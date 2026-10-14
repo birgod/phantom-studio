@@ -360,6 +360,12 @@ public:
   float rotZ() const;
   void setRotZ(float v);
 
+  // A relative edit (phRelativeChange) of one transform channel -- named as
+  // mixed() names it: "posX", "rotY", "sizeW", "opacity2d", ... -- applied to
+  // each selected node's own value.
+  Q_INVOKABLE void adjustTransform(const QString &channel,
+                                   const QVariant &edit);
+
   QVariantMap positionMeta() const;
   QVariantMap rotationMeta() const;
   QVariantMap scaleMeta() const;
@@ -578,6 +584,8 @@ private:
   void applyHeaderProperty(std::string name, PhVariant value,
                            bool toSelection = true);
 
+  // After the command history changed (a command landed, undo, redo).
+  void refreshFromHistory();
   void clearResourcePropertyChangeConnection();
   void attachResourcePropertyChangeConnection();
   void refreshFromNodeChange(uint64_t revision);
@@ -657,6 +665,9 @@ private:
   void applyTransform(const std::string &activeId, std::string name,
                       std::function<PhVariant(PhObject *, bool)> valueFor,
                       std::function<void()> refresh);
+  // One Euler angle (0 = X) of the panel's node and every other selected node,
+  // in degrees.
+  void applyEulerChange(int axis, std::function<float(float)> change);
   uint64_t editSessionIdFor(const std::string &sceneId) const;
   void finishEdit(bool refreshAfterCommit);
   bool hasSceneId(const std::string &sceneId) const;

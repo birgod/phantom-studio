@@ -55,7 +55,7 @@ GridLayout {
             readonly property int cellDecimals: root.decimals
 
             function sync(force) {
-                if (force || !cellField.activeFocus)
+                if (force || (!cellField.activeFocus && !scrub.scrubbing))
                     cellField.text = root.formattedValue(cellValue)
             }
             onCellValueChanged: sync(false)
@@ -77,25 +77,40 @@ GridLayout {
             // editingFinished also fires on plain focus-out, which would commit
             // a stale value over one driven from elsewhere.
             property bool dirty: false
+            // What a relative "+=1" is relative to: the value shown before it.
+            property real base: 0
             Component.onCompleted: sync(true)
             onActiveFocusChanged: {
-                if (activeFocus) { dirty = false; root.editBegin() }
+                if (activeFocus) { dirty = false; base = cellValue; root.editBegin() }
                 else root.editEnd()
             }
             onTextEdited: {
                 dirty = true
-                var v = NumberExpr.evaluate(text)
+                var v = NumberExpr.resolve(text, base)
                 if (Number.isFinite(v))
                     root.cellCommit(root.keyOf(cellRow, cellCol), v)
             }
             onEditingFinished: {
                 if (!dirty) return
                 dirty = false
-                var v = NumberExpr.evaluate(text)
+                var v = NumberExpr.resolve(text, base)
                 if (Number.isFinite(v)) {
                     text = root.formattedValue(v)
+                    base = v
                     root.cellCommit(root.keyOf(cellRow, cellCol), v)
                 }
+            }
+            PhScrubArea {
+                id: scrub
+                field: cellField
+                step: root.step
+                property real start: 0
+                onScrubStarted: { start = cellField.cellValue; root.editBegin() }
+                onScrubbed: total => {
+                    cellField.text = root.formattedValue(start + total)
+                    root.cellCommit(root.keyOf(cellField.cellRow, cellField.cellCol), start + total)
+                }
+                onScrubFinished: root.editEnd()
             }
             WheelHandler {
                 enabled: cellField.activeFocus
@@ -106,9 +121,10 @@ GridLayout {
                     if (delta === 0) return
                     var s = (wheel.modifiers & Qt.ShiftModifier)
                             ? root.step * 10 : root.step
-                    var v = NumberExpr.evaluate(cellField.text)
+                    var v = NumberExpr.resolve(cellField.text, cellField.base)
                     if (!Number.isFinite(v)) v = cellField.cellValue
                     v += (delta / 120) * s
+                    cellField.base = v
                     cellField.text = root.formattedValue(v)
                     root.cellCommit(root.keyOf(cellField.cellRow, cellField.cellCol), v)
                     wheel.accepted = true

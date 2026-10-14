@@ -472,17 +472,44 @@ template <class T> PhVariant phWrap(const T &v) {
     return PhVariant(v);
 }
 
-// One channel of a node's vector property set to `v`, the others kept as each
+// How a transform channel changes: to a value, or -- a relative edit -- from
+// each node's own.
+using ChannelChange = std::function<float(float)>;
+
+ChannelChange channelSetTo(float v) {
+  return [v](float) { return v; };
+}
+
+// One channel of a node's vector property changed, the others kept as each
 // node has them (PhPropertyModel::applyTransform).
 template <typename Get>
-std::function<PhVariant(PhObject *, bool)> node3dChannel(Get get, int channel,
-                                                         float v) {
-  return [get, channel, v](PhObject *object, bool) -> PhVariant {
+std::function<PhVariant(PhObject *, bool)>
+node3dChannel(Get get, int channel, ChannelChange change) {
+  return [get, channel, change](PhObject *object, bool) -> PhVariant {
     auto *node = dynamic_cast<PhNode3d *>(object);
     if (!node)
       return {};
     PhVector3f value = (node->transform().*get)();
-    value[channel] = v;
+    value[channel] = change(value[channel]);
+    return phWrap(value);
+  };
+}
+
+template <typename Get>
+std::function<PhVariant(PhObject *, bool)> node3dChannel(Get get, int channel,
+                                                         float v) {
+  return node3dChannel(get, channel, channelSetTo(v));
+}
+
+template <typename Get>
+std::function<PhVariant(PhObject *, bool)>
+node2dChannel(Get get, int channel, ChannelChange change) {
+  return [get, channel, change](PhObject *object, bool) -> PhVariant {
+    auto *node = dynamic_cast<PhNode2d *>(object);
+    if (!node)
+      return {};
+    PhVector2f value = (node->*get)();
+    value[channel] = change(value[channel]);
     return phWrap(value);
   };
 }
@@ -490,13 +517,18 @@ std::function<PhVariant(PhObject *, bool)> node3dChannel(Get get, int channel,
 template <typename Get>
 std::function<PhVariant(PhObject *, bool)> node2dChannel(Get get, int channel,
                                                          float v) {
-  return [get, channel, v](PhObject *object, bool) -> PhVariant {
+  return node2dChannel(get, channel, channelSetTo(v));
+}
+
+// A 2D node's scalar property (rotation, opacity) changed from each node's own.
+template <typename Get>
+std::function<PhVariant(PhObject *, bool)> node2dScalar(Get get,
+                                                        ChannelChange change) {
+  return [get, change](PhObject *object, bool) -> PhVariant {
     auto *node = dynamic_cast<PhNode2d *>(object);
     if (!node)
       return {};
-    PhVector2f value = (node->*get)();
-    value[channel] = v;
-    return phWrap(value);
+    return PhVariant(change((node->*get)()));
   };
 }
 
@@ -872,25 +904,45 @@ void PhPropertyModel::setCommandServer(PhCommandServer *cs) {
             [guard]() {
               if (!guard)
                 return;
-              guard->_rotCacheValid = false;
-              // A command landed (e.g. a value edited on the graph canvas, or
-              // undo/redo): refresh the selected graph node so its properties
-              // mirror the change. Suppressed mid-gesture — a rebuild would
-              // tear down the field being edited.
-              if (guard->_editGestureActive)
+              guard->refreshFromHistory();
+              // Undo/redo run the command on this thread and return before the
+              // runtime has stepped, so the directory just read may still hold
+              // the value from before it -- the same as what the panel shows,
+              // which then never changes. Read again once the runtime has
+              // published the step after the command.
+              auto runtime = guard->runtimeForSceneId(guard->_sceneId);
+              if (!runtime || !runtime->isThreaded())
                 return;
-              if (!guard->_objectId.empty())
-                guard->refreshObjectSnapshot(true);
-              if (!guard->_nodeId.empty() || !guard->_node2dId.empty())
-                guard->refreshSelection();
-              // Scene-level properties (e.g. frame rate) edited via undo/redo
-              // must re-sync too, so their fields mirror the restored value.
-              if (!guard->_sceneId.empty())
-                guard->refreshSceneSnapshot(true);
+              runtime->postTask([](PhScene &) {}, [guard]() {
+                QMetaObject::invokeMethod(
+                    guard,
+                    [guard]() {
+                      if (guard)
+                        guard->refreshFromHistory();
+                    },
+                    Qt::QueuedConnection);
+              });
             },
             Qt::QueuedConnection);
     });
   }
+}
+
+void PhPropertyModel::refreshFromHistory() {
+  _rotCacheValid = false;
+  // A command landed (e.g. a value edited on the graph canvas, or undo/redo):
+  // refresh the selection so its properties mirror the change. Suppressed
+  // mid-gesture — a rebuild would tear down the field being edited.
+  if (_editGestureActive)
+    return;
+  if (!_objectId.empty())
+    refreshObjectSnapshot(true);
+  if (!_nodeId.empty() || !_node2dId.empty())
+    refreshSelection();
+  // Scene-level properties (e.g. frame rate) edited via undo/redo must re-sync
+  // too, so their fields mirror the restored value.
+  if (!_sceneId.empty())
+    refreshSceneSnapshot(true);
 }
 
 void PhPropertyModel::setMixed(QVariantMap mixed, int hiddenComponents) {
@@ -3282,31 +3334,35 @@ float PhPropertyModel::rotX() const {
     refreshRotCache();
   return _cachedRotX;
 }
-void PhPropertyModel::setRotX(float v) {
+void PhPropertyModel::applyEulerChange(int axis,
+                                       std::function<float(float)> change) {
   if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   if (!_rotCacheValid)
     refreshRotCache();
-  _cachedRotX = v;
+  float *cached[] = {&_cachedRotX, &_cachedRotY, &_cachedRotZ};
+  *cached[axis] = change(*cached[axis]);
   // The panel's node keeps the angles it shows (an Euler triple is not unique,
   // and the field must not jump); the rest change this angle of their own.
   const auto activeRot = PhQuaternionf::fromEuler(
       _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad);
   applyTransform(
       _nodeId, "rotation",
-      [activeRot, v](PhObject *object, bool active) -> PhVariant {
+      [activeRot, axis, change](PhObject *object, bool active) -> PhVariant {
         auto *node = dynamic_cast<PhNode3d *>(object);
         if (!node)
           return {};
         if (active)
           return phWrap(activeRot);
         auto euler = node->transform().rotation().toEuler();
-        euler[0] = v * kDeg2Rad;
+        euler[axis] = change(euler[axis] * kRad2Deg) * kDeg2Rad;
         return phWrap(
             PhQuaternionf::fromEuler(euler.x(), euler.y(), euler.z()));
       },
       [this] { refreshFromLocalEdit(); });
 }
+
+void PhPropertyModel::setRotX(float v) { applyEulerChange(0, channelSetTo(v)); }
 float PhPropertyModel::rotY() const {
   if (_nodeId.empty())
     return 0.0f;
@@ -3314,31 +3370,7 @@ float PhPropertyModel::rotY() const {
     refreshRotCache();
   return _cachedRotY;
 }
-void PhPropertyModel::setRotY(float v) {
-  if (_nodeId.empty() || !hasSceneId(_sceneId))
-    return;
-  if (!_rotCacheValid)
-    refreshRotCache();
-  _cachedRotY = v;
-  // The panel's node keeps the angles it shows (an Euler triple is not unique,
-  // and the field must not jump); the rest change this angle of their own.
-  const auto activeRot = PhQuaternionf::fromEuler(
-      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad);
-  applyTransform(
-      _nodeId, "rotation",
-      [activeRot, v](PhObject *object, bool active) -> PhVariant {
-        auto *node = dynamic_cast<PhNode3d *>(object);
-        if (!node)
-          return {};
-        if (active)
-          return phWrap(activeRot);
-        auto euler = node->transform().rotation().toEuler();
-        euler[1] = v * kDeg2Rad;
-        return phWrap(
-            PhQuaternionf::fromEuler(euler.x(), euler.y(), euler.z()));
-      },
-      [this] { refreshFromLocalEdit(); });
-}
+void PhPropertyModel::setRotY(float v) { applyEulerChange(1, channelSetTo(v)); }
 float PhPropertyModel::rotZ() const {
   if (_nodeId.empty())
     return 0.0f;
@@ -3346,30 +3378,55 @@ float PhPropertyModel::rotZ() const {
     refreshRotCache();
   return _cachedRotZ;
 }
-void PhPropertyModel::setRotZ(float v) {
-  if (_nodeId.empty() || !hasSceneId(_sceneId))
+void PhPropertyModel::setRotZ(float v) { applyEulerChange(2, channelSetTo(v)); }
+
+void PhPropertyModel::adjustTransform(const QString &channel,
+                                      const QVariant &edit) {
+  auto relative = phRelativeChange(phPlainQmlValue(edit));
+  if (!relative)
     return;
-  if (!_rotCacheValid)
-    refreshRotCache();
-  _cachedRotZ = v;
-  // The panel's node keeps the angles it shows (an Euler triple is not unique,
-  // and the field must not jump); the rest change this angle of their own.
-  const auto activeRot = PhQuaternionf::fromEuler(
-      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad);
-  applyTransform(
-      _nodeId, "rotation",
-      [activeRot, v](PhObject *object, bool active) -> PhVariant {
-        auto *node = dynamic_cast<PhNode3d *>(object);
-        if (!node)
-          return {};
-        if (active)
-          return phWrap(activeRot);
-        auto euler = node->transform().rotation().toEuler();
-        euler[2] = v * kDeg2Rad;
-        return phWrap(
-            PhQuaternionf::fromEuler(euler.x(), euler.y(), euler.z()));
-      },
-      [this] { refreshFromLocalEdit(); });
+  const ChannelChange change = [relative = std::move(*relative)](float v) {
+    return static_cast<float>(relative(v));
+  };
+  const auto refresh3d = [this] { refreshFromLocalEdit(); };
+  const auto refresh2d = [this] { refreshFromLocalEdit2d(); };
+  // Channels by the names PhPropertyModel::mixed() reports them under.
+  if (channel == "posX" || channel == "posY" || channel == "posZ")
+    applyTransform(_nodeId, "position",
+                   node3dChannel(&PhTransformf::position,
+                                 channel.back().unicode() - 'X', change),
+                   refresh3d);
+  else if (channel == "scaleX" || channel == "scaleY" || channel == "scaleZ")
+    applyTransform(_nodeId, "scale",
+                   node3dChannel(&PhTransformf::scale,
+                                 channel.back().unicode() - 'X', change),
+                   refresh3d);
+  else if (channel == "rotX" || channel == "rotY" || channel == "rotZ")
+    applyEulerChange(channel.back().unicode() - 'X', change);
+  else if (channel == "posX2d" || channel == "posY2d")
+    applyTransform(_node2dId, "position",
+                   node2dChannel(&PhNode2d::position, channel == "posY2d",
+                                 change),
+                   refresh2d);
+  else if (channel == "scaleX2d" || channel == "scaleY2d")
+    applyTransform(_node2dId, "scale",
+                   node2dChannel(&PhNode2d::scale, channel == "scaleY2d",
+                                 change),
+                   refresh2d);
+  else if (channel == "sizeW" || channel == "sizeH")
+    applyTransform(_node2dId, "size",
+                   node2dChannel(&PhNode2d::size, channel == "sizeH", change),
+                   refresh2d);
+  else if (channel == "pivotX" || channel == "pivotY")
+    applyTransform(_node2dId, "pivot",
+                   node2dChannel(&PhNode2d::pivot, channel == "pivotY", change),
+                   refresh2d);
+  else if (channel == "rot2d")
+    applyTransform(_node2dId, "rotation",
+                   node2dScalar(&PhNode2d::rotation, change), refresh2d);
+  else if (channel == "opacity2d")
+    applyTransform(_node2dId, "opacity",
+                   node2dScalar(&PhNode2d::opacity, change), refresh2d);
 }
 
 namespace {
@@ -4385,6 +4442,62 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
   return props;
 }
 
+std::optional<std::function<double(double)>>
+phRelativeChange(const QVariant &value) {
+  if (value.typeId() != QMetaType::QVariantMap)
+    return std::nullopt;
+  const QVariantMap map = value.toMap();
+  const QString op = map.value("relative").toString();
+  if (op.size() != 1 || !QStringLiteral("+-*/").contains(op))
+    return std::nullopt;
+  const double by = map.value("by").toDouble();
+  const double lo = map.contains("min")
+                        ? map.value("min").toDouble()
+                        : -std::numeric_limits<double>::infinity();
+  const double hi = map.contains("max")
+                        ? map.value("max").toDouble()
+                        : std::numeric_limits<double>::infinity();
+  const char c = op.at(0).toLatin1();
+  return [c, by, lo, hi](double current) {
+    const double v = c == '+'   ? current + by
+                     : c == '-' ? current - by
+                     : c == '*' ? current * by
+                                : current / by;
+    // Dividing by zero leaves the value where it was rather than at infinity.
+    return std::isfinite(v) ? std::clamp(v, lo, hi) : current;
+  };
+}
+
+namespace {
+
+// A number an edit carries: what it says, or -- a relative edit -- `current`
+// changed by it.
+double numberFrom(const QVariant &value, double current) {
+  if (auto change = phRelativeChange(value))
+    return (*change)(current);
+  return value.toDouble();
+}
+
+int intFrom(const QVariant &value, int current) {
+  if (auto change = phRelativeChange(value))
+    return static_cast<int>(std::lround((*change)(current)));
+  return value.toInt();
+}
+
+// One channel of a vector edit: the value it names, or the current one when
+// the edit leaves that channel out.
+float floatChannel(const QVariantMap &map, const char *key, float current) {
+  return map.contains(key)
+             ? static_cast<float>(numberFrom(map.value(key), current))
+             : current;
+}
+
+int intChannel(const QVariantMap &map, const char *key, int current) {
+  return map.contains(key) ? intFrom(map.value(key), current) : current;
+}
+
+} // namespace
+
 bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
                            PhVariant &outValue) {
   using VT = PhVariant::ValueType;
@@ -4393,10 +4506,10 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
     outValue = value.toBool();
     return true;
   case VT::FLOAT:
-    outValue = value.toFloat();
+    outValue = static_cast<float>(numberFrom(value, current.toFloat()));
     return true;
   case VT::DOUBLE:
-    outValue = static_cast<double>(value.toDouble());
+    outValue = numberFrom(value, current.toDouble());
     return true;
   case VT::INT8:
   case VT::INT16:
@@ -4406,7 +4519,8 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
   case VT::UINT16:
   case VT::UINT32:
   case VT::UINT64:
-    outValue = static_cast<int32_t>(value.toInt());
+    outValue = static_cast<int32_t>(
+        intFrom(value, static_cast<int>(current.toInteger())));
     return true;
   case VT::STRING:
     outValue = value.toString().toStdString();
@@ -4428,19 +4542,17 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
       PhVector2f c;
       if (auto p = current.getAs<PhVector2f>())
         c = *p;
-      outValue = std::make_shared<PhVector2f>(
-          map.contains("x") ? map.value("x").toFloat() : c.x(),
-          map.contains("y") ? map.value("y").toFloat() : c.y());
+      outValue = std::make_shared<PhVector2f>(floatChannel(map, "x", c.x()),
+                                              floatChannel(map, "y", c.y()));
       return true;
     }
     if (ti == typeid(PhVector3f)) {
       PhVector3f c;
       if (auto p = current.getAs<PhVector3f>())
         c = *p;
-      outValue = std::make_shared<PhVector3f>(
-          map.contains("x") ? map.value("x").toFloat() : c.x(),
-          map.contains("y") ? map.value("y").toFloat() : c.y(),
-          map.contains("z") ? map.value("z").toFloat() : c.z());
+      outValue = std::make_shared<PhVector3f>(floatChannel(map, "x", c.x()),
+                                              floatChannel(map, "y", c.y()),
+                                              floatChannel(map, "z", c.z()));
       return true;
     }
     if (ti == typeid(PhVector4f)) {
@@ -4448,10 +4560,8 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
       if (auto p = current.getAs<PhVector4f>())
         c = *p;
       outValue = std::make_shared<PhVector4f>(
-          map.contains("x") ? map.value("x").toFloat() : c.x(),
-          map.contains("y") ? map.value("y").toFloat() : c.y(),
-          map.contains("z") ? map.value("z").toFloat() : c.z(),
-          map.contains("w") ? map.value("w").toFloat() : c.w());
+          floatChannel(map, "x", c.x()), floatChannel(map, "y", c.y()),
+          floatChannel(map, "z", c.z()), floatChannel(map, "w", c.w()));
       return true;
     }
     if (ti == typeid(PhQuaternionf)) {
@@ -4459,10 +4569,8 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
       if (auto p = current.getAs<PhQuaternionf>())
         c = *p;
       outValue = std::make_shared<PhQuaternionf>(
-          map.contains("x") ? map.value("x").toFloat() : c.x(),
-          map.contains("y") ? map.value("y").toFloat() : c.y(),
-          map.contains("z") ? map.value("z").toFloat() : c.z(),
-          map.contains("w") ? map.value("w").toFloat() : c.w());
+          floatChannel(map, "x", c.x()), floatChannel(map, "y", c.y()),
+          floatChannel(map, "z", c.z()), floatChannel(map, "w", c.w()));
       return true;
     }
     if (ti == typeid(PhMatrix2f)) {
@@ -4481,19 +4589,17 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
       PhVector2i c;
       if (auto p = current.getAs<PhVector2i>())
         c = *p;
-      outValue = std::make_shared<PhVector2i>(
-          map.contains("x") ? map.value("x").toInt() : c.x(),
-          map.contains("y") ? map.value("y").toInt() : c.y());
+      outValue = std::make_shared<PhVector2i>(intChannel(map, "x", c.x()),
+                                              intChannel(map, "y", c.y()));
       return true;
     }
     if (ti == typeid(PhVector3i)) {
       PhVector3i c;
       if (auto p = current.getAs<PhVector3i>())
         c = *p;
-      outValue = std::make_shared<PhVector3i>(
-          map.contains("x") ? map.value("x").toInt() : c.x(),
-          map.contains("y") ? map.value("y").toInt() : c.y(),
-          map.contains("z") ? map.value("z").toInt() : c.z());
+      outValue = std::make_shared<PhVector3i>(intChannel(map, "x", c.x()),
+                                              intChannel(map, "y", c.y()),
+                                              intChannel(map, "z", c.z()));
       return true;
     }
     if (ti == typeid(PhVector4i)) {
@@ -4501,10 +4607,8 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
       if (auto p = current.getAs<PhVector4i>())
         c = *p;
       outValue = std::make_shared<PhVector4i>(
-          map.contains("x") ? map.value("x").toInt() : c.x(),
-          map.contains("y") ? map.value("y").toInt() : c.y(),
-          map.contains("z") ? map.value("z").toInt() : c.z(),
-          map.contains("w") ? map.value("w").toInt() : c.w());
+          intChannel(map, "x", c.x()), intChannel(map, "y", c.y()),
+          intChannel(map, "z", c.z()), intChannel(map, "w", c.w()));
       return true;
     }
     return false;

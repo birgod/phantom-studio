@@ -57,7 +57,7 @@ RowLayout {
             readonly property var rowSyncKey: root.syncKey
             readonly property var rowForceSyncKey: root.forceSyncKey
             function sync(force) {
-                if (force || !channelField.activeFocus)
+                if (force || (!channelField.activeFocus && !scrub.scrubbing))
                     channelField.text = root.formattedValue(channelValue)
             }
             onChannelValueChanged: sync(false)
@@ -78,17 +78,37 @@ RowLayout {
                 // would commit a value frozen at focus time over one driven
                 // externally.
                 property bool _dirty: false
+                // What a relative "+=0.1" is relative to: the value shown
+                // before it.
+                property real _base: 0
                 Component.onCompleted: channel.sync(true)
-                onActiveFocusChanged: { if (activeFocus) { _dirty = false; root.editBegin() } else root.editEnd() }
-                onTextEdited: { _dirty = true; var v = NumberExpr.evaluate(text); if (Number.isFinite(v)) root.commitChannel(channel.modelData.key, v) }
+                onActiveFocusChanged: {
+                    if (activeFocus) { _dirty = false; _base = channel.channelValue; root.editBegin() }
+                    else root.editEnd()
+                }
+                onTextEdited: { _dirty = true; var v = NumberExpr.resolve(text, _base); if (Number.isFinite(v)) root.commitChannel(channel.modelData.key, v) }
                 onEditingFinished: {
                     if (!_dirty) return
                     _dirty = false
-                    var v = NumberExpr.evaluate(text)
+                    var v = NumberExpr.resolve(text, _base)
                     if (Number.isFinite(v)) {
                         v = Math.max(0, Math.min(1, v))
+                        _base = v
                         text = root.formattedValue(v); root.commitChannel(channel.modelData.key, v)
                     }
+                }
+                PhScrubArea {
+                    id: scrub
+                    field: channelField
+                    step: root.step
+                    property real _start: 0
+                    onScrubStarted: { _start = channel.channelValue; root.editBegin() }
+                    onScrubbed: total => {
+                        var v = Math.max(0, Math.min(1, _start + total))
+                        channelField.text = root.formattedValue(v)
+                        root.commitChannel(channel.modelData.key, v)
+                    }
+                    onScrubFinished: root.editEnd()
                 }
                 WheelHandler {
                     enabled: channelField.activeFocus
@@ -97,9 +117,10 @@ RowLayout {
                         var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                         if (delta === 0) return
                         var s = (wheel.modifiers & Qt.ShiftModifier) ? root.step * 10 : root.step
-                        var v = NumberExpr.evaluate(channelField.text)
+                        var v = NumberExpr.resolve(channelField.text, channelField._base)
                         if (!Number.isFinite(v)) v = channel.channelValue
                         v = Math.max(0, Math.min(1, v + (delta / 120) * s))
+                        channelField._base = v
                         channelField.text = root.formattedValue(v)
                         root.wheelStep(channel.modelData.key, v); wheel.accepted = true
                     }

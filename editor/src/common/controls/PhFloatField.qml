@@ -28,6 +28,10 @@ RowLayout {
     // `value` (the active object's).
     property bool mixed: false
     signal commit(real v)
+    // While mixed, "+=10", the wheel and a scrub change each selected object
+    // from its own value: a relative edit (NumberExpr.relativeEdit) for the
+    // host to apply to every one of them.
+    signal commitRelative(var edit)
     signal editBegin()
     signal editEnd()
 
@@ -39,7 +43,7 @@ RowLayout {
     Component.onCompleted: syncValue()
 
     function syncText(force) {
-        if (force || (!field.activeFocus && !sliderItem.pressed))
+        if (force || (!field.activeFocus && !sliderItem.pressed && !scrub.scrubbing))
             field.text = mixed ? "\u2014" : formattedValue(value)
     }
     function syncValue(force) {
@@ -53,13 +57,24 @@ RowLayout {
         var n = Math.abs(v) < Math.pow(10, -decimals) * 0.5 ? 0 : v
         return n.toFixed(decimals)
     }
+    // The typed value; a relative one ("+=10") is relative to what the field
+    // showed before it.
     function parsedValue(fallback) {
-        var v = NumberExpr.evaluate(field.text)
+        var v = NumberExpr.resolve(field.text, field._base)
         if (!Number.isFinite(v)) return fallback
         return clamped(integer ? Math.round(v) : v)
     }
     function clamped(v) {
         return Math.max(min, Math.min(max, v))
+    }
+    // Each selected object changed from its own value; the field shows what
+    // that makes of the active one's.
+    function commitRelativeChange(op, by) {
+        root.commitRelative(NumberExpr.relativeEdit(op, by, min, max))
+        var v = NumberExpr.apply(op, by, field._base)
+        if (Number.isFinite(v)) field._base = clamped(integer ? Math.round(v) : v)
+        field._relative = true
+        field.text = formattedValue(field._base)
     }
 
     // The wheel only fires while the field is focused (WheelHandler
@@ -123,22 +138,44 @@ RowLayout {
         // Typed into since it took focus. A mixed field left untouched goes
         // back to "—"; an edited one keeps what was typed until the model has it.
         property bool _typed: false
+        // What a relative "+=10" is relative to: the value shown before it,
+        // which each committed edit moves on.
+        property real _base: 0
+        // A relative edit reached a mixed selection: still mixed, so "—"
+        // again once editing ends.
+        property bool _relative: false
         Component.onCompleted: root.syncText(true)
         onActiveFocusChanged: {
             if (activeFocus) {
-                _dirty = false; _typed = false
+                _dirty = false; _typed = false; _relative = false; _base = value
                 if (root.mixed) text = formattedValue(value)
                 root.editBegin()
             } else {
                 root.editEnd()
-                if (root.mixed && !_typed) root.syncText()
+                if (root.mixed && (!_typed || _relative)) root.syncText()
             }
         }
-        onTextEdited: { _dirty = true; _typed = true; var v = parsedValue(NaN); if (Number.isFinite(v)) root.commit(v) }
+        onTextEdited: {
+            _dirty = true; _typed = true
+            // Mixed, a relative edit is each object's own, made once on Enter
+            // rather than again with every key.
+            if (root.mixed && NumberExpr.isRelative(text)) return
+            var v = parsedValue(NaN)
+            if (Number.isFinite(v)) { _relative = false; root.commit(v) }
+        }
         onEditingFinished: {
             if (!_dirty) return
             _dirty = false
-            var v = parsedValue(NaN); if (Number.isFinite(v)) { text = formattedValue(v); root.commit(v) }
+            var p = NumberExpr.parse(text)
+            if (p !== null && p.op !== undefined && root.mixed) {
+                root.commitRelativeChange(p.op, p.by)
+                return
+            }
+            var v = parsedValue(NaN)
+            if (Number.isFinite(v)) {
+                text = formattedValue(v); _base = v; _relative = false
+                root.commit(v)
+            }
         }
         WheelHandler {
             // Only scrub with the wheel while the field is being edited
@@ -149,11 +186,44 @@ RowLayout {
                 var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                 if (delta === 0) return
                 var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
+                field._typed = true; wheel.accepted = true
+                if (root.mixed) {
+                    // Whatever was typed is replaced, not committed on focus-out.
+                    field._dirty = false
+                    root.commitRelativeChange("+", (delta / 120) * s)
+                    return
+                }
                 var v = parsedValue(value) + (delta / 120) * s
                 v = clamped(integer ? Math.round(v) : v)
-                field._typed = true
-                field.text = formattedValue(v); root.wheelStep(v); wheel.accepted = true
+                field._base = v
+                field.text = formattedValue(v); root.wheelStep(v)
             }
+        }
+        PhScrubArea {
+            id: scrub
+            field: field
+            step: root.step
+            // Whole values would race past a pixel each.
+            pixelsPerStep: root.integer ? 4 : 1
+            property real _start: 0
+            property real _sent: 0
+            onScrubStarted: { _start = root.value; _sent = 0; root.editBegin() }
+            onScrubbed: total => {
+                if (root.integer) total = Math.round(total)
+                // The readout is driven locally: the model is frozen during
+                // the gesture.
+                field.text = formattedValue(clamped(_start + total))
+                if (root.mixed) {
+                    // Each object moves by the same amount from its own value.
+                    var by = total - _sent
+                    if (by === 0) return
+                    _sent = total
+                    root.commitRelative(NumberExpr.relativeEdit("+", by, root.min, root.max))
+                    return
+                }
+                root.commit(clamped(_start + total))
+            }
+            onScrubFinished: { root.editEnd(); if (root.mixed) root.syncText() }
         }
     }
 }

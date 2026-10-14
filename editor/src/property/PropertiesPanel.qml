@@ -511,6 +511,7 @@ Rectangle {
                 mixedX: !!propertyModel.mixed.posX2d; mixedY: !!propertyModel.mixed.posY2d
                 onXCommit: v => propertyModel.posX2d = v
                 onYCommit: v => propertyModel.posY2d = v
+                onRelativeCommit: (key, e) => propertyModel.adjustTransform(key === "x" ? "posX2d" : "posY2d", e)
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
             PhFloatField {
@@ -520,6 +521,7 @@ Rectangle {
                 value: propertyModel.rot2d
                 mixed: !!propertyModel.mixed.rot2d
                 onCommit: v => propertyModel.rot2d = v
+                onCommitRelative: e => propertyModel.adjustTransform("rot2d", e)
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
             PhVec2Field {
@@ -530,6 +532,7 @@ Rectangle {
                 mixedX: !!propertyModel.mixed.scaleX2d; mixedY: !!propertyModel.mixed.scaleY2d
                 onXCommit: v => propertyModel.scaleX2d = v
                 onYCommit: v => propertyModel.scaleY2d = v
+                onRelativeCommit: (key, e) => propertyModel.adjustTransform(key === "x" ? "scaleX2d" : "scaleY2d", e)
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
             PhVec2Field {
@@ -540,6 +543,7 @@ Rectangle {
                 mixedX: !!propertyModel.mixed.sizeW; mixedY: !!propertyModel.mixed.sizeH
                 onXCommit: v => propertyModel.sizeW = v
                 onYCommit: v => propertyModel.sizeH = v
+                onRelativeCommit: (key, e) => propertyModel.adjustTransform(key === "x" ? "sizeW" : "sizeH", e)
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
             PhVec2Field {
@@ -550,6 +554,7 @@ Rectangle {
                 mixedX: !!propertyModel.mixed.pivotX; mixedY: !!propertyModel.mixed.pivotY
                 onXCommit: v => propertyModel.pivotX = v
                 onYCommit: v => propertyModel.pivotY = v
+                onRelativeCommit: (key, e) => propertyModel.adjustTransform(key === "x" ? "pivotX" : "pivotY", e)
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
             PhFloatField {
@@ -560,6 +565,7 @@ Rectangle {
                 value: propertyModel.opacity2d
                 mixed: !!propertyModel.mixed.opacity2d
                 onCommit: v => propertyModel.opacity2d = v
+                onCommitRelative: e => propertyModel.adjustTransform("opacity2d", e)
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
         }
@@ -679,6 +685,7 @@ Rectangle {
                 onXCommit: v => propertyModel.posX = v
                 onYCommit: v => propertyModel.posY = v
                 onZCommit: v => propertyModel.posZ = v
+                onRelativeCommit: (key, e) => propertyModel.adjustTransform("pos" + key.toUpperCase(), e)
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
 
             // Rotation
@@ -694,6 +701,7 @@ Rectangle {
                 onXCommit: v => propertyModel.rotX = v
                 onYCommit: v => propertyModel.rotY = v
                 onZCommit: v => propertyModel.rotZ = v
+                onRelativeCommit: (key, e) => propertyModel.adjustTransform("rot" + key.toUpperCase(), e)
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
 
             // Scale
@@ -709,6 +717,7 @@ Rectangle {
                 onXCommit: v => propertyModel.scaleX = v
                 onYCommit: v => propertyModel.scaleY = v
                 onZCommit: v => propertyModel.scaleZ = v
+                onRelativeCommit: (key, e) => propertyModel.adjustTransform("scale" + key.toUpperCase(), e)
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
         }
 

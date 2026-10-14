@@ -4,6 +4,7 @@
 #include <PhVariant.hpp>
 #include <QString>
 #include <QVariantList>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -88,8 +89,16 @@ std::optional<PhScenePropertyEdit> phMakeListValueEdit(PhObject *object,
 QVariant phPlainQmlValue(const QVariant &value);
 
 // Convert an edited QML value to a PhVariant of the same shape as `current`.
+// A number, or one channel of a vector, may be a relative edit (below).
 bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
                            PhVariant &outValue);
+
+// A numeric field's "+=10": how to change a number rather than what it
+// becomes, as {"relative": "+", "by": 10, "min": 0, "max": 1} (min/max
+// optional). Each selected object applies it to its own value, which is how
+// one edit reaches a selection whose values differ. nullopt for a plain value.
+std::optional<std::function<double(double)>>
+phRelativeChange(const QVariant &value);
 
 // "MeshRendererComponent3d" -> "Mesh Renderer".
 QString phDisplayTypeName(const QString &typeName);

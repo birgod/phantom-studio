@@ -80,6 +80,13 @@ RowLayout {
         var apply = commit
         Qt.callLater(function() { apply(n, value) })
     }
+    // A relative edit of one vector channel (PhChannelField.commitRelative),
+    // merged per channel on each selected object like an absolute one.
+    function doCommitChannel(key, edit) {
+        var m = {}
+        m[key] = edit
+        doCommit(m)
+    }
     function doEditEnd() {
         // Close the gesture after its deferred final commit.
         var finish = editEnd
@@ -288,6 +295,7 @@ RowLayout {
             value: Number(prop.value ?? 0)
             mixed: field.pMixed
             onCommit: v => field.doCommit(v)
+            onCommitRelative: e => field.doCommit(e)
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         } }
@@ -578,6 +586,7 @@ RowLayout {
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
             onXCommit: nx => field.doCommit({x: nx})
             onYCommit: ny => field.doCommit({y: ny})
+            onRelativeCommit: (key, e) => field.doCommitChannel(key, e)
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         } }
@@ -590,6 +599,7 @@ RowLayout {
             onXCommit: nx => field.doCommit({x: nx})
             onYCommit: ny => field.doCommit({y: ny})
             onZCommit: nz => field.doCommit({z: nz})
+            onRelativeCommit: (key, e) => field.doCommitChannel(key, e)
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         } }
@@ -607,6 +617,7 @@ RowLayout {
             onYCommit: ny => field.doCommit({y: ny})
             onZCommit: nz => field.doCommit({z: nz})
             onWCommit: nw => field.doCommit({w: nw})
+            onRelativeCommit: (key, e) => field.doCommitChannel(key, e)
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         }
@@ -632,6 +643,7 @@ RowLayout {
             onYCommit: ny => field.doCommit({y: ny})
             onZCommit: nz => field.doCommit({z: nz})
             onWCommit: nw => field.doCommit({w: nw})
+            onRelativeCommit: (key, e) => field.doCommitChannel(key, e)
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         } }
@@ -646,6 +658,7 @@ RowLayout {
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
             onXCommit: nx => field.doCommit({x: Math.round(nx)})
             onYCommit: ny => field.doCommit({y: Math.round(ny)})
+            onRelativeCommit: (key, e) => field.doCommitChannel(key, e)
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         } }
@@ -659,6 +672,7 @@ RowLayout {
             onXCommit: nx => field.doCommit({x: Math.round(nx)})
             onYCommit: ny => field.doCommit({y: Math.round(ny)})
             onZCommit: nz => field.doCommit({z: Math.round(nz)})
+            onRelativeCommit: (key, e) => field.doCommitChannel(key, e)
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         } }
@@ -673,6 +687,7 @@ RowLayout {
             onYCommit: ny => field.doCommit({y: Math.round(ny)})
             onZCommit: nz => field.doCommit({z: Math.round(nz)})
             onWCommit: nw => field.doCommit({w: Math.round(nw)})
+            onRelativeCommit: (key, e) => field.doCommitChannel(key, e)
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         } }
