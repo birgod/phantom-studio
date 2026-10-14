@@ -130,6 +130,28 @@ public:
   // Rename a folder and rescan the assets under its new path.
   bool renameFolder(const std::string &dirPath, const std::string &newName);
 
+  // Copy what `path` names into destDir, the way a paste does. An asset gets a
+  // fresh id and its own copy of a project-owned data file (a reference keeps
+  // pointing at the same external file); a folder is copied whole, every asset
+  // in it the same way; any other file is copied as it is. A name already taken
+  // is auto-numbered ("Rock" -> "Rock 1"). The source may be read-only -- a
+  // plugin's asset copied into the project is a copy the user can change --
+  // but destDir may not.
+  //
+  // Returns the path of the copy, or empty when nothing was copied.
+  std::string copy(const std::string &path, const std::string &destDir);
+
+  // Move what `path` names into destDir, the way a cut and paste does. An
+  // asset keeps its id, so every reference to it still holds; the data file
+  // next to it goes with it, and a folder takes everything in it along.
+  // Refused when the name is already taken there -- renaming instead would
+  // quietly change what a script is imported by -- and for anything in a
+  // plugin's read-only assets, on either side.
+  //
+  // Returns the path it now has (the same one when it was already there), or
+  // empty when nothing moved.
+  std::string move(const std::string &path, const std::string &destDir);
+
   // The ResourceServer assets are opened into. Defaults to the engine's; set
   // it explicitly when driving an AssetServer standalone (tests, tools).
   void setResourceServer(PhResourceServer *rs);
@@ -194,6 +216,19 @@ private:
   // entry point above goes through it, the way every gated property edit goes
   // through postPropertyEdit.
   bool refuseReadOnly(const std::string &path, const char *action) const;
+  // The two halves of copy(), past its checks on destDir.
+  std::string copyAsset(const std::string &assetPath,
+                        const std::string &destDir);
+  std::string copyFolder(const std::string &dirPath,
+                         const std::string &destDir);
+  // The halves of move(), from a canonical source to a free target.
+  std::string moveAsset(const std::string &assetPath,
+                        const std::string &target);
+  std::string moveFolder(const std::string &dirPath, const std::string &target);
+  // After the files moved: `asset`, registered at `oldPath`, is now at
+  // `newPath`, its data at `newData` (empty: where it was).
+  void relocate(const std::string &oldPath, const std::string &newPath,
+                PhAsset asset, const std::string &newData);
 
   std::unordered_map<std::string, PhAsset> _byPath; // canonical path → asset
   std::unordered_map<std::string, std::string> _idToPath; // id → canonical path

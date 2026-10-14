@@ -134,10 +134,41 @@ Rectangle {
         return path !== "" && assetModel.selectedPaths.indexOf(path) >= 0
     }
 
+    // Cut and waiting for a paste: drawn faded, as a file manager does.
+    function isPathCut(path) {
+        return path !== "" && assetModel.cutPaths.indexOf(path) >= 0
+    }
+
     // Delete deletes the selection (after asking).
     function deleteSelection() {
         if (assetModel.selectedPaths.length > 0)
             assetModel.deleteInteractive(assetModel.selectedPaths[0])
+    }
+
+    // Ctrl+C / Ctrl+X / Ctrl+D act on the selection; Ctrl+V pastes into
+    // `pasteTarget`'s folder (empty: the folder the grid shows). Shared by both
+    // views' key handlers.
+    function handleClipboardKey(event, pasteTarget) {
+        if (!(event.modifiers & Qt.ControlModifier))
+            return false
+        switch (event.key) {
+        case Qt.Key_C:
+            assetModel.copyToClipboard("")
+            break
+        case Qt.Key_X:
+            assetModel.cutToClipboard("")
+            break
+        case Qt.Key_D:
+            assetModel.duplicate("")
+            break
+        case Qt.Key_V:
+            assetModel.pasteFromClipboard(pasteTarget)
+            break
+        default:
+            return false
+        }
+        event.accepted = true
+        return true
     }
 
     // ── Expansion persistence ─────────────────────────────────────────────────
@@ -260,6 +291,17 @@ Rectangle {
                 assetPanel.renamingPath = path
             }
         }
+        // Pasted: the model already selected it; bring it into sight.
+        function onPastedItem(path, row) {
+            if (assetPanel.gridMode) {
+                if (row >= 0) {
+                    assetGrid.currentIndex = row
+                    assetGrid.positionViewAtIndex(row, GridView.Contain)
+                }
+            } else {
+                assetPanel.revealInTree(path)
+            }
+        }
     }
 
     // ── Error toast ───────────────────────────────────────────────────────────
@@ -340,6 +382,9 @@ Rectangle {
                 }
 
                 Keys.onPressed: (event) => {
+                    // Before the cursor check: a paste needs no row.
+                    if (assetPanel.handleClipboardKey(event, assetPanel.selectedTreePath))
+                        return
                     var row = assetTree.currentRow
                     // Nothing focused yet: first arrow/Enter lands on row 0.
                     if (row < 0) {
@@ -416,6 +461,7 @@ Rectangle {
                     required property int row
                     readonly property var nodeIndex: treeView.index(row, 0)
                     readonly property bool selected: assetPanel.isPathSelected(model.filePath ?? "")
+                    readonly property real contentOpacity: assetPanel.isPathCut(model.filePath ?? "") ? 0.45 : 1
                     readonly property bool isRenaming: assetPanel.renamingPath === (model.filePath ?? "")
                                                        && model.assetType !== "parent"
 
@@ -455,6 +501,7 @@ Rectangle {
                         width: model.isScene ? 20 : 18
                         height: 16
                         radius: 3
+                        opacity: treeDelegate.contentOpacity
                         color: assetPanel.swatchColor(model)
                         Image {
                             anchors.fill: parent
@@ -499,6 +546,7 @@ Rectangle {
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         height: parent.height
+                        opacity: treeDelegate.contentOpacity
                         sourceComponent: treeDelegate.isRenaming ? treeRenameField : treeNameLabel
 
                         Component {
@@ -618,6 +666,8 @@ Rectangle {
                 }
 
                 Keys.onPressed: (event) => {
+                    if (assetPanel.handleClipboardKey(event, ""))
+                        return
                     switch (event.key) {
                     case Qt.Key_Up:    assetGrid.moveCurrentIndexUp();    break
                     case Qt.Key_Down:  assetGrid.moveCurrentIndexDown();  break
@@ -686,6 +736,7 @@ Rectangle {
 
                     Column {
                         anchors.centerIn: parent; spacing: 3
+                        opacity: assetPanel.isPathCut(model.filePath ?? "") ? 0.45 : 1
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: Math.round(assetPanel.cellW * 0.56)

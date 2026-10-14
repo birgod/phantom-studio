@@ -177,6 +177,16 @@ public:
   size_t renameClassInProjectFiles(const std::string &oldClassName,
                                    const std::string &newClassName);
 
+  // `code` with the class `from` called `to`, through the language's own
+  // rename -- and nothing else: no type is registered and no object or other
+  // file is touched. For source no module was loaded from yet, such as the
+  // copy of a script, which would otherwise declare a class the original
+  // already holds. Unchanged when no backend reads `languageName`.
+  std::string renameClassInCode(const std::string &languageName,
+                                const std::string &code,
+                                const std::string &from,
+                                const std::string &to) const;
+
   // What a registered language can do. Default-constructed when it is not
   // registered, which reads as "nothing", and that is the safe answer.
   PhScriptLanguageCaps languageCaps(const std::string &languageName) const;

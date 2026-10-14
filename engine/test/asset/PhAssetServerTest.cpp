@@ -203,6 +203,254 @@ TEST(PhAssetServerTest, RenameReferenceAssetLeavesExternalFileAlone) {
             fs::absolute(p.externalXml).string());
 }
 
+// A paste next to the original: the copy is numbered, gets an id of its own,
+// and owns a data file of its own -- deleting either must not take the other's.
+TEST(PhAssetServerTest, CopyBesideTheOriginalNumbersItAndOwnsItsData) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(
+      as.importAsset(p.externalXml.string(), p.assets.string()).succeeded);
+  const fs::path original = p.assets / "balloons.asset";
+
+  const std::string copied = as.copy(original.string(), p.assets.string());
+  ASSERT_FALSE(copied.empty());
+  EXPECT_TRUE(fs::equivalent(copied, p.assets / "balloons 1.asset"));
+  EXPECT_TRUE(fs::exists(p.assets / "balloons 1.xml"));
+
+  const PhAsset *a = as.getByPath(original.string());
+  const PhAsset *b = as.getByPath(copied);
+  ASSERT_NE(a, nullptr);
+  ASSERT_NE(b, nullptr);
+  EXPECT_NE(a->id, b->id);
+  EXPECT_EQ(b->originalName, "balloons 1");
+  EXPECT_TRUE(fs::equivalent(PhAssetServer::resolveSource(*b),
+                             p.assets / "balloons 1.xml"));
+
+  ASSERT_TRUE(as.deleteAsset(copied));
+  EXPECT_TRUE(fs::exists(p.assets / "balloons.xml"));
+}
+
+// Into another folder the names are free, so they are kept -- the data file's
+// too, which is what other files name it by.
+TEST(PhAssetServerTest, CopyIntoAnotherFolderKeepsTheNames) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(
+      as.importAsset(p.externalXml.string(), p.assets.string()).succeeded);
+  const fs::path sub = p.assets / "sub";
+  fs::create_directories(sub);
+
+  const std::string copied =
+      as.copy((p.assets / "balloons.asset").string(), sub.string());
+  ASSERT_FALSE(copied.empty());
+  EXPECT_TRUE(fs::exists(sub / "balloons.asset"));
+  EXPECT_TRUE(fs::exists(sub / "balloons.xml"));
+  const PhAsset *b = as.getByPath(copied);
+  ASSERT_NE(b, nullptr);
+  EXPECT_EQ(b->originalName, "balloons");
+}
+
+// A reference owns nothing, so its copy is a second reference to the same
+// external file rather than a copy of it.
+TEST(PhAssetServerTest, CopyOfAReferencePointsAtTheSameFile) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(as.importAsset(p.externalXml.string(), p.assets.string(),
+                             PhAssetMode::Reference)
+                  .succeeded);
+
+  const std::string copied =
+      as.copy((p.assets / "balloons.asset").string(), p.assets.string());
+  ASSERT_FALSE(copied.empty());
+  EXPECT_FALSE(fs::exists(p.assets / "balloons 1.xml"));
+  const PhAsset *b = as.getByPath(copied);
+  ASSERT_NE(b, nullptr);
+  EXPECT_EQ(b->mode, PhAssetMode::Reference);
+  EXPECT_EQ(PhAssetServer::resolveSource(*b),
+            fs::absolute(p.externalXml).string());
+}
+
+// A folder copies whole. Each asset in it is copied as an asset (a fresh id),
+// and the data the assets own comes along with them once, not a second time as
+// a loose file.
+TEST(PhAssetServerTest, CopyFolderCopiesEveryAssetOnce) {
+  TempProject p;
+  const fs::path modelDir = p.root / "external" / "model";
+  fs::create_directories(modelDir / "data");
+  auto touch = [](const fs::path &f) {
+    std::FILE *h = std::fopen(f.string().c_str(), "w");
+    std::fputs("x", h);
+    std::fclose(h);
+  };
+  touch(modelDir / "model.png");
+  touch(modelDir / "data" / "nested.png");
+  touch(modelDir / "data" / "notes.bin");
+
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(as.importAsset(modelDir.string(), p.assets.string()).succeeded);
+  const fs::path source = p.assets / "model";
+
+  const std::string copied = as.copy(source.string(), p.assets.string());
+  ASSERT_FALSE(copied.empty());
+  const fs::path dest = p.assets / "model 1";
+  EXPECT_TRUE(fs::equivalent(copied, dest));
+  EXPECT_TRUE(fs::exists(dest / "model.asset"));
+  EXPECT_TRUE(fs::exists(dest / "model.png"));
+  EXPECT_TRUE(fs::exists(dest / "data" / "nested.asset"));
+  EXPECT_TRUE(fs::exists(dest / "data" / "nested.png"));
+  EXPECT_TRUE(fs::exists(dest / "data" / "notes.bin"));
+  size_t entries = 0;
+  for ([[maybe_unused]] const auto &entry : fs::directory_iterator(dest))
+    ++entries;
+  EXPECT_EQ(entries, 3u) << "model.asset, model.png and data -- nothing twice";
+
+  const PhAsset *a = as.getByPath((source / "model.asset").string());
+  const PhAsset *b = as.getByPath((dest / "model.asset").string());
+  ASSERT_NE(a, nullptr);
+  ASSERT_NE(b, nullptr);
+  EXPECT_NE(a->id, b->id);
+  EXPECT_TRUE(
+      fs::equivalent(PhAssetServer::resolveSource(*b), dest / "model.png"));
+}
+
+// Into itself, a folder copy would go on copying what it had just made.
+TEST(PhAssetServerTest, CopyFolderIntoItselfIsRefused) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  const fs::path folder = p.assets / "folder";
+  fs::create_directories(folder / "inner");
+
+  EXPECT_TRUE(as.copy(folder.string(), folder.string()).empty());
+  EXPECT_TRUE(as.copy(folder.string(), (folder / "inner").string()).empty());
+  EXPECT_FALSE(fs::exists(folder / "folder"));
+  EXPECT_FALSE(fs::exists(folder / "inner" / "folder"));
+}
+
+// An open instance asset is copied as it is now, not as it was last saved:
+// the copy is of what the Property panel shows.
+TEST(PhAssetServerTest, CopyOfAnOpenInstanceAssetTakesItsCurrentValues) {
+  TempProject p;
+  PhFilePath::setAssetsRoot(p.assets.string());
+  PhResourceServer rs;
+  rs.initialize();
+  PhAssetServer as;
+  as.setResourceServer(&rs);
+  as.initialize();
+
+  const std::string box = (p.assets / "Box.asset").string();
+  ASSERT_TRUE(as.createAsset("BoxMesh3dResource", box));
+  auto boxRes =
+      std::dynamic_pointer_cast<PhBoxMesh3dResource>(as.openAsset(box));
+  ASSERT_NE(boxRes, nullptr);
+  boxRes->setSize({2.0f, 3.0f, 4.0f}); // not saved
+
+  const std::string copied = as.copy(box, p.assets.string());
+  ASSERT_FALSE(copied.empty());
+  auto copyRes =
+      std::dynamic_pointer_cast<PhBoxMesh3dResource>(as.openAsset(copied));
+  ASSERT_NE(copyRes, nullptr);
+  EXPECT_NE(copyRes.get(), boxRes.get());
+  EXPECT_EQ(copyRes->getSize(), PhVector3f(2.0f, 3.0f, 4.0f));
+
+  rs.finalize();
+}
+
+// A move is the same asset somewhere else: the id stays, so every reference
+// to it still holds, and the data file beside it goes along.
+TEST(PhAssetServerTest, MoveAssetKeepsItsIdAndTakesItsData) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(
+      as.importAsset(p.externalXml.string(), p.assets.string()).succeeded);
+  const fs::path original = p.assets / "balloons.asset";
+  const std::string id = as.getByPath(original.string())->id;
+  const fs::path sub = p.assets / "sub";
+  fs::create_directories(sub);
+
+  const std::string moved = as.move(original.string(), sub.string());
+  ASSERT_FALSE(moved.empty());
+  EXPECT_TRUE(fs::equivalent(moved, sub / "balloons.asset"));
+  EXPECT_FALSE(fs::exists(original));
+  EXPECT_FALSE(fs::exists(p.assets / "balloons.xml"));
+  EXPECT_TRUE(fs::exists(sub / "balloons.xml"));
+
+  EXPECT_EQ(as.getByPath(original.string()), nullptr);
+  const PhAsset *asset = as.getByPath(moved);
+  ASSERT_NE(asset, nullptr);
+  EXPECT_EQ(asset->id, id);
+  EXPECT_EQ(as.getById(id), asset);
+  EXPECT_TRUE(
+      fs::equivalent(PhAssetServer::resolveSource(*asset), sub / "balloons.xml"));
+}
+
+// A folder takes what is in it along, and each asset's data is found at its
+// new place -- the name it is stored under is rewritten, not just the folder.
+TEST(PhAssetServerTest, MoveFolderCarriesItsAssets) {
+  TempProject p;
+  const fs::path modelDir = p.root / "external" / "model";
+  fs::create_directories(modelDir / "data");
+  std::FILE *h = std::fopen((modelDir / "data" / "nested.png").string().c_str(),
+                            "w");
+  std::fputs("x", h);
+  std::fclose(h);
+
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(as.importAsset(modelDir.string(), p.assets.string()).succeeded);
+  const fs::path oldAsset = p.assets / "model" / "data" / "nested.asset";
+  const std::string id = as.getByPath(oldAsset.string())->id;
+  const fs::path sub = p.assets / "sub";
+  fs::create_directories(sub);
+
+  const std::string moved =
+      as.move((p.assets / "model").string(), sub.string());
+  ASSERT_FALSE(moved.empty());
+  EXPECT_FALSE(fs::exists(p.assets / "model"));
+  const fs::path newAsset = sub / "model" / "data" / "nested.asset";
+  const PhAsset *asset = as.getByPath(newAsset.string());
+  ASSERT_NE(asset, nullptr);
+  EXPECT_EQ(asset->id, id);
+  EXPECT_TRUE(fs::equivalent(PhAssetServer::resolveSource(*asset),
+                             sub / "model" / "data" / "nested.png"));
+  EXPECT_EQ(as.getByPath(oldAsset.string()), nullptr);
+}
+
+// A taken name is not renamed around: that would change what a script is
+// imported by. Nothing moves, and both stay registered where they were.
+TEST(PhAssetServerTest, MoveOntoATakenNameIsRefused) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(
+      as.importAsset(p.externalXml.string(), p.assets.string()).succeeded);
+  const fs::path sub = p.assets / "sub";
+  fs::create_directories(sub);
+  ASSERT_TRUE(as.importAsset(p.externalXml.string(), sub.string()).succeeded);
+
+  EXPECT_TRUE(
+      as.move((p.assets / "balloons.asset").string(), sub.string()).empty());
+  EXPECT_TRUE(fs::exists(p.assets / "balloons.asset"));
+  EXPECT_TRUE(fs::exists(p.assets / "balloons.xml"));
+  EXPECT_NE(as.getByPath((p.assets / "balloons.asset").string()), nullptr);
+}
+
+TEST(PhAssetServerTest, MoveFolderIntoItselfIsRefused) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  const fs::path folder = p.assets / "folder";
+  fs::create_directories(folder / "inner");
+
+  EXPECT_TRUE(as.move(folder.string(), (folder / "inner").string()).empty());
+  EXPECT_TRUE(fs::exists(folder / "inner"));
+}
+
 // The "<ownerId>#<localId>" sub-asset convention lives only in PhSubAsset;
 // these pin its round-trip so callers never rebuild the string themselves.
 TEST(PhSubAssetTest, RoundTripsOwnerAndLocalId) {
@@ -511,6 +759,40 @@ TEST(PhPluginAssetTest, PluginPrefixResolvesToTheBundle) {
   PhFilePath::clearPluginRoot("Sample");
   EXPECT_EQ(PhFilePath::toUtf8(PhFilePath::resolve("plugin://Sample/x")),
             "plugin://Sample/x");
+}
+
+// A plugin's assets take no paste, the same as every other write into them.
+TEST(PhPluginAssetTest, PasteIntoAPluginIsRefused) {
+  PhAssetServer as;
+  as.initialize();
+  MountedPlugin plugin(as);
+  ASSERT_TRUE(as.importAsset(plugin.project.externalXml.string(),
+                             plugin.project.assets.string())
+                  .succeeded);
+
+  EXPECT_TRUE(as.copy((plugin.project.assets / "balloons.asset").string(),
+                      plugin.assets.string())
+                  .empty());
+  EXPECT_FALSE(fs::exists(plugin.assets / "balloons.asset"));
+}
+
+// Neither out of a plugin nor into one: a move writes on both sides.
+TEST(PhPluginAssetTest, MoveIntoOrOutOfAPluginIsRefused) {
+  PhAssetServer as;
+  as.initialize();
+  MountedPlugin plugin(as);
+  ASSERT_TRUE(as.importAsset(plugin.project.externalXml.string(),
+                             plugin.project.assets.string())
+                  .succeeded);
+
+  EXPECT_TRUE(as.move((plugin.project.assets / "balloons.asset").string(),
+                      plugin.assets.string())
+                  .empty());
+  EXPECT_TRUE(
+      as.move(plugin.assetFile.string(), plugin.project.assets.string())
+          .empty());
+  EXPECT_TRUE(fs::exists(plugin.assetFile));
+  EXPECT_TRUE(fs::exists(plugin.project.assets / "balloons.asset"));
 }
 
 // A script's source file has to follow its asset's name. Renaming only the

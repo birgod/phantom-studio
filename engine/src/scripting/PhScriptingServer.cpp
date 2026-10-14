@@ -766,6 +766,16 @@ PhScriptingServer::renameClassInProjectFiles(const std::string &oldClassName,
   return changed;
 }
 
+std::string PhScriptingServer::renameClassInCode(
+    const std::string &languageName, const std::string &code,
+    const std::string &from, const std::string &to) const {
+  const auto backend = _impl->languageBackends.find(languageName);
+  auto language = backend == _impl->languageBackends.end()
+                      ? nullptr
+                      : backend->second.lock();
+  return language ? language->renameClass(code, from, to) : code;
+}
+
 size_t PhScriptingServer::renameScriptReferences(
     const std::string &exceptAssetId, const std::string &oldClassName,
     const std::string &newClassName, const std::string &oldImportName,

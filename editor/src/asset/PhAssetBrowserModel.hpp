@@ -34,6 +34,9 @@ class PhAssetBrowserModel : public QAbstractListModel {
   Q_PROPERTY(int sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged)
   Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY
                  sortChanged)
+  // What a Cut put on the clipboard and the next paste will move, for the
+  // views to dim. Empty once the clipboard holds anything else.
+  Q_PROPERTY(QStringList cutPaths READ cutPaths NOTIFY cutPathsChanged)
 
 public:
   enum Roles {
@@ -104,6 +107,7 @@ public:
   void setSortKey(int key);
   bool sortAscending() const { return _sortAscending; }
   void setSortAscending(bool ascending);
+  QStringList cutPaths() const { return _cutPaths; }
 
   // Read-only access to the full asset tree for the companion tree model. The
   // pointer is owned here and is invalidated on every refresh() — the tree
@@ -200,6 +204,18 @@ public:
   // Delete what `path` stands for -- the whole selection when it is part of
   // it -- after asking.
   Q_INVOKABLE void deleteInteractive(const QString &path);
+  // The clipboard is the system's. Copy and Cut put what `path` stands for on
+  // it -- the whole selection when it is part of it, and the selection when
+  // `path` is empty. Paste lands it in the folder a create from `destPath`
+  // would use (see createDirForPath): a copy as new assets, a cut by moving
+  // the originals there, ids and all. Files copied in a file manager are
+  // imported there instead.
+  Q_INVOKABLE bool copyToClipboard(const QString &path = {});
+  Q_INVOKABLE bool cutToClipboard(const QString &path = {});
+  Q_INVOKABLE bool canPaste(const QString &destPath = {}) const;
+  Q_INVOKABLE void pasteFromClipboard(const QString &destPath = {});
+  // Copy what `path` stands for next to itself, without the clipboard.
+  Q_INVOKABLE void duplicate(const QString &path = {});
   Q_INVOKABLE void importFileInteractive();
   // Containing-folder path for a create initiated from `path` (folder ->
   // itself, asset/container child -> nearest real folder, empty -> current
@@ -220,6 +236,7 @@ signals:
   void searchTextChanged();
   void viewZoomChanged();
   void sortChanged();
+  void cutPathsChanged();
   // The asset tree was rebuilt (refresh()); the companion tree model must
   // reset, as every AssetNode pointer it holds is now dangling.
   void treeRebuilt();
@@ -241,6 +258,9 @@ signals:
   // folder; `path` is its absolute path for the tree. The panel routes the
   // inline rename to whichever view is visible.
   void createdItem(const QString &path, int row);
+  // A paste landed; what it made is selected. `path` is the last of it and
+  // `row` addresses that in the grid's folder, for the view to scroll to.
+  void pastedItem(const QString &path, int row);
   void assetRenamed(const QString &oldPath, const QString &newPath);
   // An async thumbnail finished for the asset at this path; the node's
   // thumbnailUrl is already updated (the tree model refreshes from it).
@@ -316,6 +336,18 @@ private:
   void pruneSelection();
   // Delete one item without refreshing; false says why through importFailed.
   bool deleteNode(const AssetNode &node);
+  // What an action begun on `path` acts on (the whole selection when it is
+  // part of it), minus what is gone and what sits inside a folder in the set.
+  QStringList targetsFor(const QString &path) const;
+  // The folder a paste from `destPath` lands in, or empty when it can't land
+  // anywhere (nothing open, or a plugin's read-only assets).
+  QString pasteDirFor(const QString &destPath) const;
+  bool putOnClipboard(const QString &path, bool cut);
+  // Re-read what a Cut left on the clipboard into _cutPaths.
+  void syncCutPaths();
+  // A paste or duplicate made `made` (the last one landing in `dir`): show
+  // them, selected.
+  void showPasted(const QString &dir, const QStringList &made);
 
   static constexpr int kThumbnailSize = 128;
 
@@ -331,4 +363,5 @@ private:
   double _viewZoom = 1.0;
   int _sortKey = SortName;
   bool _sortAscending = true;
+  QStringList _cutPaths;
 };

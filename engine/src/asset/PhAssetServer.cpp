@@ -17,6 +17,10 @@
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
 #include <PhSceneContainer3dResource.hpp>
+#include <PhSceneIdRemap.hpp>
+#include <PhScriptNaming.hpp>
+#include <PhScriptResource.hpp>
+#include <PhScriptType.hpp>
 #include <PhScriptingServer.hpp>
 #include <PhTextureResource.hpp>
 #include <PhTypeChain.hpp>
@@ -28,6 +32,7 @@
 #include <filesystem>
 #include <ranges>
 #include <sstream>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -234,6 +239,31 @@ std::shared_ptr<PhResource> makeResource(PhTypeInfo *ti,
       res->setName(pathString(pathFromString(source).stem()));
   }
   return res;
+}
+
+bool pathExists(const fs::path &path) {
+  std::error_code ec;
+  return fs::exists(path, ec);
+}
+
+// `dir/<stem><extension>`, or the first free of "<stem> 1<extension>",
+// "<stem> 2<extension>"...: how a paste names what would otherwise land on
+// something already there.
+fs::path freePath(const fs::path &dir, const std::string &stem,
+                  const std::string &extension) {
+  for (int n = 0;; ++n) {
+    const std::string name = n == 0 ? stem : stem + " " + std::to_string(n);
+    const fs::path candidate = dir / PhFilePath::fromUtf8(name + extension);
+    if (!pathExists(candidate))
+      return candidate;
+  }
+}
+
+// The format each scene kind writes its file in (see their archives).
+PhArchive::Format sceneFileFormat(const std::string &path) {
+  if (path.ends_with(".scene") || path.ends_with(".prefab"))
+    return PhArchive::Format::YAML;
+  return PhArchive::inferFormat(path);
 }
 
 } // namespace
@@ -955,6 +985,306 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
     return false;
   scanDirectory(pathString(newDir));
   return true;
+}
+
+std::string PhAssetServer::copy(const std::string &path,
+                                const std::string &destDir) {
+  if (refuseReadOnly(destDir, "paste into"))
+    return {};
+  const fs::path dir = PhFilePath::resolve(destDir);
+  const fs::path source = PhFilePath::resolve(path);
+  std::error_code ec;
+  if (!fs::is_directory(dir, ec))
+    return {};
+  if (fs::is_directory(source, ec))
+    return copyFolder(path, destDir);
+  // A container's subresource is part of a file, not one of its own.
+  if (!fs::is_regular_file(source, ec))
+    return {};
+  if (source.extension() == ".asset")
+    return copyAsset(path, destDir);
+
+  const fs::path target = freePath(dir, pathString(source.stem()),
+                                   pathString(source.extension()));
+  return PhFile::copy(pathString(source), pathString(target), false)
+             ? pathString(target)
+             : std::string{};
+}
+
+std::string PhAssetServer::copyAsset(const std::string &assetPath,
+                                     const std::string &destDir) {
+  // Only an asset this server knows. One read straight off the disk names its
+  // project data through assets://, which resolves against whichever project
+  // is open now -- not necessarily the one it came from.
+  const PhAsset *known = getByPath(assetPath);
+  if (!known)
+    return {};
+  const PhAsset original = *known;
+  const fs::path dir = PhFilePath::resolve(destDir);
+  const std::string stem = pathString(PhFilePath::resolve(assetPath).stem());
+
+  PhAsset copy = original;
+  copy.id = PhAsset::generateId();
+
+  // A project-owned data file is copied with its asset. A reference's stays
+  // where it is, and the copy points at it the way the original does.
+  const bool ownsData = original.ownsSource();
+  const fs::path data = pathFromString(resolveSource(original));
+  std::error_code ec;
+  if (ownsData && !fs::is_regular_file(data, ec))
+    return {};
+
+  // A script's class is named after its asset and is unique across the
+  // project, so the copy's class follows the copy's name. Left alone, both
+  // files would declare the same type and the second would fail to load.
+  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  std::string oldClass;
+  if (ownsData && scripting &&
+      PhTypeChain::derivesFrom(original.typeName, "ScriptResource"))
+    oldClass = scripting->classFollowingAsset(
+        std::dynamic_pointer_cast<PhScriptResource>(openAsset(assetPath)),
+        original.originalName.empty() ? stem : original.originalName);
+
+  // The first name whose .asset, data file and class are all free. Under the
+  // original's own name (a paste into another folder) the data file keeps its
+  // name too, so the files that name it -- a model's material library, say --
+  // still find it; renamed, it is named the way renameAsset names it.
+  fs::path assetDest;
+  fs::path dataDest;
+  std::string newClass;
+  for (int n = 0;; ++n) {
+    if (n > 9999)
+      return {};
+    const std::string base = n == 0 ? stem : stem + " " + std::to_string(n);
+    assetDest = dir / PhFilePath::fromUtf8(base + ".asset");
+    if (pathExists(assetDest))
+      continue;
+    if (ownsData) {
+      dataDest = n == 0 ? dir / data.filename()
+                        : dir / PhFilePath::fromUtf8(
+                                    base + pathString(data.extension()));
+      if (pathExists(dataDest))
+        continue;
+    }
+    if (!oldClass.empty()) {
+      newClass = PhScriptNaming::classIdentifier(base);
+      if (!PhScriptType::nameConflict(newClass, "asset:" + copy.id).empty())
+        continue;
+    }
+    if (n > 0)
+      copy.originalName = base;
+    break;
+  }
+
+  if (ownsData) {
+    const std::string from = pathString(data);
+    const std::string to = pathString(dataDest);
+    PhResourceServer *rs = resourceServer();
+    const auto live = rs && isInstanceData(from) ? rs->getById(original.id)
+                                                 : nullptr;
+    bool written = false;
+    if (isSceneType(original.typeName)) {
+      // Every object in a scene carries an id unique across everything open;
+      // a copy holding the original's would collide with it once both are.
+      const PhArchive::Format format = sceneFileFormat(from);
+      if (std::optional<PhArchive> scene = PhArchiveFile::read(from, format)) {
+        PhSceneIdRemap::freshen(*scene);
+        written = PhArchiveFile::write(to, std::move(*scene), format);
+      }
+    } else if (live && live->getTypeInfo()) {
+      // The resource as it is now, which is what the Property panel shows --
+      // not as it was when the project was last saved.
+      PhArchiveRefResolver resolver = referenceResolver();
+      written = PhArchiveFile::write(
+          to, PhReflectionArchive::save(live.get(), live->getTypeInfo(),
+                                        &resolver),
+          PhArchive::Format::TOML);
+    } else if (!oldClass.empty() && newClass != oldClass) {
+      PhFile in(from);
+      if (in.open(PhFile::ReadOnly | PhFile::Text)) {
+        const std::string code = scripting->renameClassInCode(
+            scripting->getLanguageForPath(from), in.readAll(), oldClass,
+            newClass);
+        in.close();
+        PhFile out(to);
+        written = out.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text) &&
+                  out.write(code);
+      }
+    } else {
+      written = PhFile::copy(from, to, false);
+    }
+    if (!written)
+      return {};
+    copy.source = makeAssetSourcePath(to);
+  }
+
+  const std::string target = pathString(assetDest);
+  if (!copy.save(target) || !loadAsset(target)) {
+    if (ownsData)
+      PhFile::remove(pathString(dataDest));
+    PhFile::remove(target);
+    return {};
+  }
+  return target;
+}
+
+std::string PhAssetServer::copyFolder(const std::string &dirPath,
+                                      const std::string &destDir) {
+  const fs::path source = pathFromString(canonicalPath(dirPath));
+  const fs::path dir = pathFromString(canonicalPath(destDir));
+  // Into itself, it would go on copying the copy as it was being made.
+  fs::path relative;
+  if (dir == source || isPathInside(dir, source, relative)) {
+    PH_LOG_WARN("PhAssetServer: cannot copy '{}' into itself", dirPath);
+    return {};
+  }
+  const fs::path target = freePath(dir, pathString(source.filename()), {});
+  if (!PhFile::makeDir(pathString(target)))
+    return {};
+
+  // The data a folder's assets own comes along with each asset; copied again
+  // on its own, it would be there twice.
+  std::unordered_set<std::string> owned;
+  for (const PhAsset *asset : getAssetsInDirectory(pathString(source)))
+    if (asset->ownsSource())
+      owned.insert(canonicalPath(resolveSource(*asset)));
+
+  std::error_code ec;
+  for (const auto &entry : fs::directory_iterator(source, ec)) {
+    const fs::path &path = entry.path();
+    const std::string from = pathString(path);
+    std::error_code kind;
+    if (entry.is_directory(kind)) {
+      copyFolder(from, pathString(target));
+    } else if (path.extension() == ".asset") {
+      if (copyAsset(from, pathString(target)).empty())
+        PH_LOG_WARN("PhAssetServer: '{}' was not copied", from);
+    } else if (!owned.contains(canonicalPath(from))) {
+      PhFile::copy(from, pathString(target / path.filename()), false);
+    }
+  }
+  return pathString(target);
+}
+
+std::string PhAssetServer::move(const std::string &path,
+                                const std::string &destDir) {
+  if (refuseReadOnly(path, "move") || refuseReadOnly(destDir, "move into"))
+    return {};
+  const fs::path dir = pathFromString(canonicalPath(destDir));
+  const fs::path source = pathFromString(canonicalPath(path));
+  std::error_code ec;
+  if (!fs::is_directory(dir, ec))
+    return {};
+  if (source.parent_path() == dir)
+    return path;
+  const fs::path target = dir / source.filename();
+  if (pathExists(target)) {
+    PH_LOG_WARN("PhAssetServer: cannot move '{}' -- '{}' is already there",
+                path, pathString(target));
+    return {};
+  }
+  if (fs::is_directory(source, ec))
+    return moveFolder(pathString(source), pathString(target));
+  // A container's subresource is part of a file, not one of its own.
+  if (!fs::is_regular_file(source, ec))
+    return {};
+  if (source.extension() == ".asset")
+    return moveAsset(pathString(source), pathString(target));
+  return PhFile::rename(pathString(source), pathString(target))
+             ? pathString(target)
+             : std::string{};
+}
+
+std::string PhAssetServer::moveAsset(const std::string &assetPath,
+                                     const std::string &target) {
+  const PhAsset *known = getByPath(assetPath);
+  if (!known)
+    return {};
+  const PhAsset asset = *known;
+  const fs::path from = pathFromString(assetPath);
+  const fs::path to = pathFromString(target);
+
+  // The data file beside it is the asset's own and goes with it. One kept
+  // elsewhere stays where it is; the asset still names it.
+  fs::path data;
+  fs::path newData;
+  if (asset.ownsSource()) {
+    data = pathFromString(canonicalPath(resolveSource(asset)));
+    if (data.parent_path() == from.parent_path()) {
+      newData = to.parent_path() / data.filename();
+      if (pathExists(newData)) {
+        PH_LOG_WARN("PhAssetServer: cannot move '{}' -- '{}' is already there",
+                    assetPath, pathString(newData));
+        return {};
+      }
+    }
+  }
+
+  if (!newData.empty() &&
+      !PhFile::rename(pathString(data), pathString(newData)))
+    return {};
+  if (!PhFile::rename(assetPath, target)) {
+    if (!newData.empty()) // put it back rather than split the pair
+      PhFile::rename(pathString(newData), pathString(data));
+    return {};
+  }
+  relocate(assetPath, target, asset, pathString(newData));
+  return target;
+}
+
+std::string PhAssetServer::moveFolder(const std::string &dirPath,
+                                      const std::string &target) {
+  const fs::path source = pathFromString(dirPath);
+  const fs::path to = pathFromString(target);
+  // Into itself, there is nowhere for it to go.
+  fs::path relative;
+  if (to.parent_path() == source ||
+      isPathInside(to.parent_path(), source, relative)) {
+    PH_LOG_WARN("PhAssetServer: cannot move '{}' into itself", dirPath);
+    return {};
+  }
+
+  // Taken before the move, while the registry's paths still exist.
+  std::vector<std::pair<std::string, PhAsset>> contained;
+  for (const auto &[path, asset] : _byPath)
+    if (isPathInside(pathFromString(path), source, relative))
+      contained.emplace_back(path, asset);
+
+  if (!PhFile::rename(dirPath, target))
+    return {};
+
+  // Each asset follows the folder. Its data does too when the data was in the
+  // folder -- and since a project-owned file is named from the assets root, not
+  // from its .asset, the name it is known by has to be rewritten.
+  for (const auto &[path, asset] : contained) {
+    fs::path relativeAsset;
+    isPathInside(pathFromString(path), source, relativeAsset);
+    std::string newData;
+    fs::path relativeData;
+    if (asset.ownsSource() &&
+        isPathInside(pathFromString(canonicalPath(resolveSource(asset))),
+                     source, relativeData))
+      newData = pathString(to / relativeData);
+    relocate(path, pathString(to / relativeAsset), asset, newData);
+  }
+  return target;
+}
+
+void PhAssetServer::relocate(const std::string &oldPath,
+                             const std::string &newPath, PhAsset asset,
+                             const std::string &newData) {
+  if (!newData.empty()) {
+    asset.source = makeAssetSourcePath(newData);
+    // An open resource keeps its identity across the move and has to be told
+    // where its file went, exactly as on a rename (see renameAsset).
+    if (PhResourceServer *rs = resourceServer();
+        rs && !isInstanceData(newData))
+      if (auto resource = rs->getById(asset.id))
+        resource->sourceMoved(newData);
+  }
+  unloadAsset(oldPath);
+  asset.save(newPath);
+  loadAsset(newPath);
 }
 
 PH_REGISTRATION {

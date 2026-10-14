@@ -24,14 +24,17 @@
 #include <PhScriptingServer.hpp>
 #include <PhTypeChain.hpp>
 #include <QAction>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPointer>
 #include <QPushButton>
 #include <QQmlEngine>
@@ -114,6 +117,11 @@ PhAssetBrowserModel::PhAssetBrowserModel(QObject *parent)
     _sortKey = std::clamp(ui->assetSortKey, int{SortName}, int{SortDate});
     _sortAscending = ui->assetSortAscending;
   }
+  // A cut stays dimmed only while the clipboard still holds it: copying
+  // anything else, here or in another application, calls it off.
+  if (auto *clipboard = QGuiApplication::clipboard())
+    connect(clipboard, &QClipboard::dataChanged, this,
+            &PhAssetBrowserModel::syncCutPaths);
 }
 
 void PhAssetBrowserModel::setViewZoom(double zoom) {
@@ -1377,12 +1385,13 @@ void PhAssetBrowserModel::createFolderInteractive(const QString &destDir) {
     emit createdItem(newPath, row);
 }
 
-void PhAssetBrowserModel::deleteInteractive(const QString &path) {
-  QStringList paths = _selection.contains(path.toStdString())
-                          ? selectedPaths()
-                          : QStringList{path};
-  // What is inside a folder that goes goes with it; asking for it again would
-  // find nothing there.
+QStringList PhAssetBrowserModel::targetsFor(const QString &path) const {
+  const QStringList paths =
+      path.isEmpty() || _selection.contains(path.toStdString())
+          ? selectedPaths()
+          : QStringList{path};
+  // What is inside a folder in the set goes with the folder; acting on it
+  // again would find nothing there (a delete) or make it twice (a copy).
   auto inside = [&](const QString &candidate) {
     return std::ranges::any_of(paths, [&](const QString &folder) {
       return candidate != folder && candidate.startsWith(folder + '/');
@@ -1392,6 +1401,11 @@ void PhAssetBrowserModel::deleteInteractive(const QString &path) {
   for (const QString &candidate : paths)
     if (findNode(candidate) && !inside(candidate))
       targets << candidate;
+  return targets;
+}
+
+void PhAssetBrowserModel::deleteInteractive(const QString &path) {
+  const QStringList targets = targetsFor(path);
   if (targets.isEmpty())
     return;
 
@@ -1406,6 +1420,217 @@ void PhAssetBrowserModel::deleteInteractive(const QString &path) {
       deleteNode(*node);
   clearSelection();
   refresh();
+}
+
+namespace {
+
+// What the browser puts on the clipboard: the absolute paths it copied, one a
+// line. A type of its own, so a paste tells them from files a file manager
+// copied, which are imported instead.
+const QString kAssetPathsMime =
+    QStringLiteral("application/x-phantom-asset-paths");
+// Present when those paths were cut: the paste moves them rather than copies.
+const QString kAssetCutMime = QStringLiteral("application/x-phantom-asset-cut");
+
+const QMimeData *clipboardData() {
+  const QClipboard *clipboard = QGuiApplication::clipboard();
+  return clipboard ? clipboard->mimeData() : nullptr;
+}
+
+QStringList localFileUrls(const QMimeData &data) {
+  QStringList urls;
+  for (const QUrl &url : data.urls())
+    if (url.isLocalFile())
+      urls << url.toString();
+  return urls;
+}
+
+QStringList clipboardPaths(const QMimeData &data) {
+  return QString::fromUtf8(data.data(kAssetPathsMime))
+      .split('\n', Qt::SkipEmptyParts);
+}
+
+} // namespace
+
+bool PhAssetBrowserModel::copyToClipboard(const QString &path) {
+  return putOnClipboard(path, false);
+}
+
+bool PhAssetBrowserModel::cutToClipboard(const QString &path) {
+  return putOnClipboard(path, true);
+}
+
+bool PhAssetBrowserModel::putOnClipboard(const QString &path, bool cut) {
+  QStringList paths;
+  // A published subresource or a script's class row is part of a file, with
+  // nothing of its own to copy. A plugin's assets can be copied out but not
+  // moved: a cut would take them from a bundle the next update restores.
+  for (const QString &target : targetsFor(path))
+    if (const AssetNode *node = findNode(target);
+        node && !node->isVirtual && !(cut && node->readOnly))
+      paths << target;
+  auto *clipboard = QGuiApplication::clipboard();
+  if (paths.isEmpty() || !clipboard)
+    return false;
+  auto *data = new QMimeData;
+  data->setData(kAssetPathsMime, paths.join('\n').toUtf8());
+  if (cut)
+    data->setData(kAssetCutMime, QByteArray("1"));
+  data->setText(paths.join('\n'));
+  clipboard->setMimeData(data);
+  syncCutPaths();
+  return true;
+}
+
+void PhAssetBrowserModel::syncCutPaths() {
+  const QMimeData *data = clipboardData();
+  const QStringList paths = data && data->hasFormat(kAssetCutMime)
+                                ? clipboardPaths(*data)
+                                : QStringList{};
+  if (paths == _cutPaths)
+    return;
+  _cutPaths = paths;
+  emit cutPathsChanged();
+}
+
+QString PhAssetBrowserModel::pasteDirFor(const QString &destPath) const {
+  QString dir = createDirForPath(destPath);
+  if (dir.isEmpty())
+    dir = currentPath();
+  const AssetNode *node = dir.isEmpty() ? nullptr : findNode(dir);
+  return node && !node->readOnly ? dir : QString{};
+}
+
+bool PhAssetBrowserModel::canPaste(const QString &destPath) const {
+  const QMimeData *data = clipboardData();
+  return _as && data &&
+         (data->hasFormat(kAssetPathsMime) || !localFileUrls(*data).isEmpty()) &&
+         !pasteDirFor(destPath).isEmpty();
+}
+
+void PhAssetBrowserModel::pasteFromClipboard(const QString &destPath) {
+  const QMimeData *data = clipboardData();
+  if (!_as || !data)
+    return;
+  const bool ours = data->hasFormat(kAssetPathsMime);
+  const QStringList urls = ours ? QStringList{} : localFileUrls(*data);
+  if (!ours && urls.isEmpty())
+    return;
+  const QString dir = pasteDirFor(destPath);
+  if (dir.isEmpty()) {
+    emit importFailed(tr("Plugin assets are read-only."));
+    return;
+  }
+
+  // Files from a file manager come in the way a drop of them does.
+  if (!ours) {
+    navigateToPath(dir);
+    importWithDialog(urls);
+    return;
+  }
+
+  const bool cut = data->hasFormat(kAssetCutMime);
+  QStringList pasted;
+  QStringList failed;
+  // Old and new path of every asset a cut moved, the ones inside a moved
+  // folder included: whoever keys on a path -- an open scene, the Property
+  // panel -- is told, as for a rename.
+  QList<std::pair<QString, QString>> moved;
+  for (const QString &source : clipboardPaths(*data)) {
+    // Only what this browser shows: a path copied in another project names its
+    // data relative to that project, not to this one.
+    const AssetNode *node = findNode(source);
+    if (!node) {
+      failed << QFileInfo(source).fileName();
+      continue;
+    }
+    std::vector<QString> assets;
+    if (cut) {
+      std::function<void(const AssetNode &)> collect = [&](const AssetNode &n) {
+        if (!n.isVirtual && n.absolutePath.endsWith(QStringLiteral(".asset")))
+          assets.push_back(n.absolutePath);
+        for (const auto &child : n.children)
+          collect(*child);
+      };
+      collect(*node);
+    }
+    const std::string landed =
+        cut ? _as->move(source.toStdString(), dir.toStdString())
+            : _as->copy(source.toStdString(), dir.toStdString());
+    if (landed.empty()) {
+      failed << node->name;
+      continue;
+    }
+    // Always straight under `dir`, spelled the way the tree spells it.
+    const QString target =
+        QDir(dir).filePath(QFileInfo(QString::fromStdString(landed)).fileName());
+    pasted << target;
+    if (target != source)
+      for (const QString &asset : assets)
+        moved.push_back({asset, target + asset.mid(source.size())});
+  }
+  if (!failed.isEmpty())
+    emit importFailed((cut ? tr("Failed to move: %1") : tr("Failed to paste: %1"))
+                          .arg(failed.join(", ")));
+  // What was cut is where it was cut from no more; pasting it again would
+  // find nothing.
+  if (cut && !pasted.isEmpty())
+    if (auto *clipboard = QGuiApplication::clipboard())
+      clipboard->clear();
+  if (pasted.isEmpty())
+    return;
+
+  showPasted(dir, pasted);
+  for (const auto &[oldPath, newPath] : moved)
+    emit assetRenamed(oldPath, newPath);
+}
+
+void PhAssetBrowserModel::duplicate(const QString &path) {
+  if (!_as)
+    return;
+  QStringList made;
+  QStringList failed;
+  QString lastDir;
+  for (const QString &target : targetsFor(path)) {
+    const AssetNode *node = findNode(target);
+    if (!node || node->isVirtual)
+      continue;
+    // Beside itself: in the folder it is in, which has to be one the browser
+    // shows and may change -- a top-level root has neither.
+    const QString dir = QFileInfo(target).absolutePath();
+    const AssetNode *folder = findNode(dir);
+    if (!folder || folder->readOnly) {
+      failed << node->name;
+      continue;
+    }
+    const std::string copied =
+        _as->copy(target.toStdString(), dir.toStdString());
+    if (copied.empty()) {
+      failed << node->name;
+      continue;
+    }
+    made << QDir(dir).filePath(
+        QFileInfo(QString::fromStdString(copied)).fileName());
+    lastDir = dir;
+  }
+  if (!failed.isEmpty())
+    emit importFailed(tr("Failed to duplicate: %1").arg(failed.join(", ")));
+  if (!made.isEmpty())
+    showPasted(lastDir, made);
+}
+
+void PhAssetBrowserModel::showPasted(const QString &dir,
+                                     const QStringList &made) {
+  navigateToPath(dir);
+  refresh();
+  std::vector<std::string> ids;
+  for (const QString &path : made)
+    if (findNode(path))
+      ids.push_back(path.toStdString());
+  PhSelectionSet selection;
+  selection.apply(PhSelectOp::Replace, ids);
+  applySelection(std::move(selection));
+  emit pastedItem(made.back(), rowForPath(made.back()));
 }
 
 void PhAssetBrowserModel::importFileInteractive() {
@@ -1530,11 +1755,23 @@ void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
   // A plugin's bundle is replaced wholesale by the next update, so nothing in
   // it is editable. PhAssetServer refuses these anyway; offering actions that
   // always fail is worse than offering none. Only what reads stays.
+  // What the row stands for, for Copy: nothing on the empty area or "..", and
+  // nothing a published subresource or class row could hand over as a file.
+  const QString itemPath =
+      row >= parentOffset() ? pathForMenu(row, treePath) : QString{};
+  const AssetNode *menuItem = itemPath.isEmpty() ? nullptr : findNode(itemPath);
+  const bool copyable = menuItem && !menuItem->isVirtual;
+
   if (isReadOnlyTarget(row, treePath)) {
     if (auto *reveal = menu.addAction(tr("Show in File Manager")))
       connect(reveal, &QAction::triggered, this, [this, row, treePath] {
         revealPath(pathForMenu(row, treePath));
       });
+    // Copying only reads: a plugin's asset pasted into the project is one the
+    // user can change.
+    if (copyable)
+      menu.addAction(tr("Copy\tCtrl+C"), this,
+                     [this, itemPath] { copyToClipboard(itemPath); });
     return;
   }
 
@@ -1568,6 +1805,23 @@ void PhAssetBrowserModel::populateContextMenu(QMenu &menu, int row,
   if (targetIsFolder)
     menu.addAction(tr("New Folder"), this,
                    [this, createDir] { createFolderInteractive(createDir); });
+
+  // A paste lands where a New from this menu would.
+  const bool pasteable = canPaste(createDir);
+  if (copyable || pasteable) {
+    menu.addSeparator();
+    if (copyable) {
+      menu.addAction(tr("Duplicate\tCtrl+D"), this,
+                     [this, itemPath] { duplicate(itemPath); });
+      menu.addAction(tr("Copy\tCtrl+C"), this,
+                     [this, itemPath] { copyToClipboard(itemPath); });
+      menu.addAction(tr("Cut\tCtrl+X"), this,
+                     [this, itemPath] { cutToClipboard(itemPath); });
+    }
+    if (pasteable)
+      menu.addAction(tr("Paste\tCtrl+V"), this,
+                     [this, createDir] { pasteFromClipboard(createDir); });
+  }
 
   if (row >= parentOffset()) {
     menu.addSeparator();
