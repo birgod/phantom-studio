@@ -25,3 +25,6 @@
 [submodule "3rdparty/QFlexDock"]
 	path = 3rdparty/QFlexDock
 	url = https://github.com/buresu/QFlexDock.git
+[submodule "plugins/PhantomSpout/3rdparty/Spout2"]
+	path = plugins/PhantomSpout/3rdparty/Spout2
+	url = https://github.com/leadedge/Spout2.git

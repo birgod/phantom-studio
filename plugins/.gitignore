@@ -67,6 +67,8 @@
 !PhantomAssimp/**
 !PhantomASIO/
 !PhantomASIO/**
+!PhantomSpout/
+!PhantomSpout/**
 
 # Re-ignore conan-generated files that land in plugin source dirs (a later
 # pattern overrides the whitelist above).
