@@ -10,8 +10,10 @@
 // and a test that starts an engine reads and writes them like any other run.
 // That is the developer's real configuration: a test saving a user-scoped
 // setting changes how their editor behaves, and what they have set changes
-// which tests pass. So each test gets a directory of its own, which also keeps
-// one test's writes out of the next and out of the ones running beside it.
+// which tests pass. The same goes for the trash: a test deleting an asset
+// would leave it in theirs. So each test gets a directory of its own, which
+// also keeps one test's writes out of the next and out of the ones running
+// beside it.
 namespace {
 
 class TestDirectories : public testing::EmptyTestEventListener {
@@ -32,6 +34,7 @@ private:
             (std::to_string(random()) + std::to_string(random()));
     PhFilePath::setUserRoot(_root / "user");
     PhFilePath::setCacheRoot(_root / "cache");
+    PhFilePath::setTrashRoot(_root / "trash");
   }
 
   void leave() {

@@ -21,6 +21,7 @@ struct PathState {
   std::filesystem::path userRoot;
   std::filesystem::path cacheRoot;
   std::filesystem::path exeRoot;
+  std::filesystem::path trashRoot;
   // One per loaded plugin, keyed by manifest id.
   std::map<std::string, std::filesystem::path, std::less<>> pluginRoots;
 };
@@ -147,6 +148,16 @@ void PhFilePath::setCacheRoot(std::filesystem::path rootPath) {
 void PhFilePath::setExeRoot(std::filesystem::path rootPath) {
   std::lock_guard lock(stateMutex());
   state().exeRoot = std::move(rootPath);
+}
+
+void PhFilePath::setTrashRoot(std::filesystem::path rootPath) {
+  std::lock_guard lock(stateMutex());
+  state().trashRoot = std::move(rootPath);
+}
+
+std::filesystem::path PhFilePath::trashRoot() {
+  std::lock_guard lock(stateMutex());
+  return state().trashRoot;
 }
 
 std::filesystem::path PhFilePath::assetsRoot() {

@@ -136,10 +136,30 @@ TEST(PhFileTest, WritingTheSameTextLeavesTheFileAlone) {
   EXPECT_EQ(read.readAll(), "two");
 }
 
+// Tests trash into a directory of their own; a second deletion of the same
+// name does not overwrite the first.
+TEST(PhFileTest, MoveToTrashUsesTheTrashRoot) {
+  const auto root = tempRoot("phantom-file-trash-root-test");
+  const auto trash = PhFilePath::trashRoot();
+  ASSERT_FALSE(trash.empty());
+
+  for (const char *text : {"first", "second"}) {
+    const auto file = root / "victim.txt";
+    std::ofstream(file) << text;
+    EXPECT_TRUE(PhFile::moveToTrash(file.string()));
+    EXPECT_FALSE(fs::exists(file));
+  }
+  EXPECT_TRUE(fs::exists(trash / "victim.txt"));
+  EXPECT_TRUE(fs::exists(trash / "victim.txt.1"));
+}
+
 #if defined(__linux__)
 TEST(PhFileTest, MoveToTrashRemovesSourceAndRecords) {
   const auto root = tempRoot("phantom-file-trash-test");
-  // Redirect the XDG trash into a temp dir so the user's trash is untouched.
+  // The OS trash, redirected through XDG into a temp dir so the user's is
+  // untouched.
+  const auto trashRoot = PhFilePath::trashRoot();
+  PhFilePath::setTrashRoot({});
   const auto xdg = root / "data";
   fs::create_directories(xdg);
   setenv("XDG_DATA_HOME", xdg.string().c_str(), 1);
@@ -156,5 +176,6 @@ TEST(PhFileTest, MoveToTrashRemovesSourceAndRecords) {
   EXPECT_TRUE(fs::exists(xdg / "Trash" / "info" / "victim.txt.trashinfo"));
 
   unsetenv("XDG_DATA_HOME");
+  PhFilePath::setTrashRoot(trashRoot);
 }
 #endif

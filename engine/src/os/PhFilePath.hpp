@@ -24,6 +24,9 @@ public:
   static void setUserRoot(std::filesystem::path rootPath);
   static void setCacheRoot(std::filesystem::path rootPath);
   static void setExeRoot(std::filesystem::path rootPath);
+  // Where PhFile::moveToTrash puts what it removes. Empty, the default, is the
+  // OS trash; a test sets its own so it does not fill the user's.
+  static void setTrashRoot(std::filesystem::path rootPath);
 
   // Bundle directory of a loaded plugin, so "plugin://<id>/..." resolves.
   // PhPluginServer registers one as it maps each plugin and drops it on
@@ -39,6 +42,7 @@ public:
   static std::filesystem::path userRoot();
   static std::filesystem::path cacheRoot();
   static std::filesystem::path exeRoot();
+  static std::filesystem::path trashRoot();
 
   static std::filesystem::path resolve(std::string_view path);
   static std::string resolveString(std::string_view path);

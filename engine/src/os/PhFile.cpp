@@ -42,7 +42,6 @@ std::string normalizeLineEndings(std::string_view text) {
   return out;
 }
 
-#if defined(PH_PLATFORM_LINUX) || defined(PH_PLATFORM_MACOS)
 // Pick a unique destination name in dir for base, appending .N on collision.
 std::filesystem::path uniqueIn(const std::filesystem::path &dir,
                                const std::string &base) {
@@ -53,7 +52,27 @@ std::filesystem::path uniqueIn(const std::filesystem::path &dir,
     dest = dir / (base + "." + std::to_string(n));
   return dest;
 }
-#endif
+
+// The trash PhFilePath::setTrashRoot names in place of the OS's.
+bool trashInto(const std::filesystem::path &root,
+               const std::filesystem::path &src) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::create_directories(root, ec);
+  const fs::path abs = fs::absolute(src, ec);
+  if (ec || abs.filename().empty())
+    return false;
+  const fs::path dest = uniqueIn(root, pathString(abs.filename()));
+  fs::rename(abs, dest, ec);
+  if (ec) { // cross-device: copy then remove
+    ec.clear();
+    fs::copy(abs, dest, fs::copy_options::recursive, ec);
+    if (ec)
+      return false;
+    fs::remove_all(abs, ec);
+  }
+  return !ec;
+}
 
 #if defined(PH_PLATFORM_LINUX)
 // Percent-encode a path for a .trashinfo Path field (keep '/' and unreserved).
@@ -446,6 +465,8 @@ bool PhFile::moveToTrash(const std::string &path) {
   std::error_code ec;
   if (!std::filesystem::exists(resolved, ec))
     return false;
+  if (const auto root = PhFilePath::trashRoot(); !root.empty())
+    return trashInto(root, resolved);
 #if defined(PH_PLATFORM_WINDOWS)
   return trashWindows(resolved);
 #elif defined(PH_PLATFORM_MACOS)
