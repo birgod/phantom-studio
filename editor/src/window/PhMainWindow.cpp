@@ -29,6 +29,7 @@
 #include "PhTheme.hpp"
 #include "PhTimelineModel.hpp"
 #include "sceneflow/PhSceneFlowModel.hpp"
+#include "window/PhEditorOnTop.hpp"
 #include "window/PhTrayMode.hpp"
 #include <PhAssetServer.hpp>
 #include <PhAssetTypeDesc.hpp>
@@ -1740,6 +1741,31 @@ void PhMainWindow::setupHelpMenu() {
 }
 
 void PhMainWindow::setupWindowMenu() {
+  // The editor above the outputs, for a machine whose every screen is one.
+  // Remembered: there the editor would come up underneath them again. An
+  // application shortcut, so it works from a floating panel too, and from the
+  // editor switched to by keyboard while the outputs still cover it.
+  _onTop = new PhEditorOnTop(this);
+  _actOnTop = new QAction(tr("Keep Editor on &Top"), this);
+  _actOnTop->setCheckable(true);
+  _actOnTop->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
+  _actOnTop->setShortcutContext(Qt::ApplicationShortcut);
+  addAction(_actOnTop); // the menu holding it is cleared and rebuilt
+  if (const auto *ui = phUiState()) {
+    _actOnTop->setChecked(ui->editorOnTop);
+    _onTop->setEnabled(ui->editorOnTop);
+  }
+  connect(_actOnTop, &QAction::toggled, this, [this](bool on) {
+    _onTop->setEnabled(on);
+    if (auto *ui = phUiState()) {
+      ui->editorOnTop = on;
+      phPersistUiState();
+    }
+  });
+  // Hidden to the tray, there is no editor for the outputs to give way to.
+  connect(_trayMode, &PhTrayMode::activeChanged, _onTop,
+          [this](bool active) { _onTop->setEditorShown(!active); });
+
   _windowMenu = menuBar()->addMenu(tr("&Window"));
   connect(_windowMenu, &QMenu::aboutToShow, this,
           &PhMainWindow::rebuildWindowMenu);
@@ -1779,6 +1805,9 @@ void PhMainWindow::rebuildWindowMenu() {
   // Same entries as the corner button; the only access on platforms with a
   // native menu bar (macOS), where corner widgets don't exist.
   populateLayoutMenu(_windowMenu->addMenu(tr("Layouts")));
+
+  _windowMenu->addSeparator();
+  _windowMenu->addAction(_actOnTop);
 }
 
 void PhMainWindow::newProject() {

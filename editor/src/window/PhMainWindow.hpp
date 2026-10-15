@@ -38,6 +38,7 @@ class PhLogPanelModel;
 class PhCommandHistoryModel;
 class PhSceneFlowModel;
 class PhTrayMode;
+class PhEditorOnTop;
 class PhConsoleModel;
 class PhEditorState;
 namespace QFlexDock {
@@ -258,6 +259,8 @@ private:
 
   QMenu *_windowMenu = nullptr;
   PhTrayMode *_trayMode = nullptr;
+  PhEditorOnTop *_onTop = nullptr;
+  QAction *_actOnTop = nullptr; // in the Window menu, which is rebuilt
   // Set for the project opened at launch: once it has loaded, its startup mode
   // is applied (PhStartupSettings). Later project switches leave it alone.
   bool _startupModePending = false;

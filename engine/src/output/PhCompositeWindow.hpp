@@ -27,6 +27,14 @@ public:
   PhCompositeWindow(const PhCompositeWindow &) = delete;
   PhCompositeWindow &operator=(const PhCompositeWindow &) = delete;
 
+  // Whether output windows stay above every other window, the pointer hidden
+  // over them (the default). Off, they are ordinary windows and the pointer
+  // shows over them: for an editor worked on top of the outputs, on a machine
+  // with no screen but theirs. Applies to the windows open now and to those
+  // opened after. Main thread, where they are opened and closed.
+  static void setKeepAbove(bool keepAbove);
+  static bool keepAbove();
+
   PhOutputTargetCaps caps() const override;
   bool open() override;
   void close() override;

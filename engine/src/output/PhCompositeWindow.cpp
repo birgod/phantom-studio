@@ -27,6 +27,18 @@ bool eventWatch(void *userdata, SDL_Event *event) {
   return true; // keep the event in the queue
 }
 
+// The output windows open now, for setKeepAbove, and how they sit. Main thread
+// only, like opening and closing them.
+std::vector<PhWindow *> g_openWindows;
+bool g_keepAbove = true;
+
+void applyCursor() {
+  if (g_keepAbove)
+    SDL_HideCursor();
+  else
+    SDL_ShowCursor();
+}
+
 } // namespace
 
 struct PhCompositeWindow::Impl {
@@ -64,6 +76,20 @@ PhCompositeWindow::PhCompositeWindow(const std::string &title, uint32_t display,
 }
 
 PhCompositeWindow::~PhCompositeWindow() { close(); }
+
+void PhCompositeWindow::setKeepAbove(bool keepAbove) {
+  if (g_keepAbove == keepAbove)
+    return;
+  g_keepAbove = keepAbove;
+  for (PhWindow *window : g_openWindows)
+    window->setAlwaysOnTop(keepAbove);
+  // Before the first output there is no window to show a pointer over; open()
+  // sets it as it should be then.
+  if (!g_openWindows.empty())
+    applyCursor();
+}
+
+bool PhCompositeWindow::keepAbove() { return g_keepAbove; }
 
 // Presented from the output worker, not the GUI thread. The editor's thread
 // stalls for tens of milliseconds at a time -- a panel rebuilding on
@@ -109,9 +135,10 @@ bool PhCompositeWindow::open() {
   // SDL's cursor is shown only over SDL's own windows -- the editor's are Qt's
   // and set their own -- and outputs are the only SDL windows, so hiding it
   // process-wide hides it over outputs alone. It is left hidden on close, since
-  // another output may still be open.
-  _impl->window.setAlwaysOnTop(true);
-  SDL_HideCursor();
+  // another output may still be open. Unless the editor is to be worked on top
+  // of them (setKeepAbove).
+  _impl->window.setAlwaysOnTop(g_keepAbove);
+  applyCursor();
 
   // Placement and fullscreen in one step: doing them separately restores an
   // output onto the primary screen instead of the one it was put on.
@@ -142,6 +169,7 @@ bool PhCompositeWindow::open() {
     device->setSwapchainPresentMode(_impl->window.nativeWindow(),
                                     PhGpuDevice::PresentMode::Immediate);
   SDL_AddEventWatch(eventWatch, &_impl->watch);
+  g_openWindows.push_back(&_impl->window);
   return true;
 }
 
@@ -151,6 +179,7 @@ void PhCompositeWindow::close() {
   // Waits out a present in progress; one that starts after this sees the
   // window unclaimed and does nothing.
   std::lock_guard presentLock(_impl->presentMutex);
+  std::erase(g_openWindows, &_impl->window);
   SDL_RemoveEventWatch(eventWatch, &_impl->watch);
   {
     std::lock_guard clockLock(_impl->clockMutex);

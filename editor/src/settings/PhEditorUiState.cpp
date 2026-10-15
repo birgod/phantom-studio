@@ -77,6 +77,8 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("windowGeometry", &PhEditorUiState::windowGeometry)
       .meta(PhMeta::EditorVisible, false)
+      .property("editorOnTop", &PhEditorUiState::editorOnTop)
+      .meta(PhMeta::EditorVisible, false)
       .property("lastProjectPath", &PhEditorUiState::lastProjectPath)
       .meta(PhMeta::EditorVisible, false)
       .property("lastBrowseDir", &PhEditorUiState::lastBrowseDir)

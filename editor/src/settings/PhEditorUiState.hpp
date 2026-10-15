@@ -36,6 +36,10 @@ public:
   double logDetailHeight = 120.0;
 
   std::string windowGeometry; // base64 QWidget::saveGeometry()
+  // The editor kept above the outputs (PhEditorOnTop). Remembered because it
+  // is how this machine's screens are: with every one of them an output, the
+  // editor would come up underneath them again.
+  bool editorOnTop = false;
   std::string lastProjectPath;
   std::string lastBrowseDir;
   std::vector<std::string> recentProjects;
