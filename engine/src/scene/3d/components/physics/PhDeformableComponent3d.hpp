@@ -45,6 +45,9 @@ public:
   void setSoftPins(std::vector<uint32_t> vertices);
   const std::vector<PhPhysicsDeformableControlPin> &getControlPins() const;
   void setControlPins(std::vector<PhPhysicsDeformableControlPin> pins);
+  // Of the control pins, the ones held by a constraint that can give.
+  const std::vector<uint32_t> &getSoftControlPins() const;
+  void setSoftControlPins(std::vector<uint32_t> controlPoints);
   const std::vector<PhVector2f> &getTextureCoordinates() const;
   void setTextureCoordinates(std::vector<PhVector2f> coordinates);
   const std::vector<uint32_t> &getElementTextureCoordinates() const;
@@ -85,6 +88,10 @@ public:
   void setEquality(PhPhysicsDeformableEquality equality);
   std::array<float, 2> getEdgeSolref() const;
   void setEdgeSolref(const std::array<float, 2> &value);
+  std::array<float, 2> getSoftPinSolref() const;
+  void setSoftPinSolref(const std::array<float, 2> &value);
+  std::array<float, 5> getSoftPinSolimp() const;
+  void setSoftPinSolimp(const std::array<float, 5> &value);
   std::array<float, 5> getEdgeSolimp() const;
   void setEdgeSolimp(const std::array<float, 5> &value);
   float getEdgeStiffness() const;

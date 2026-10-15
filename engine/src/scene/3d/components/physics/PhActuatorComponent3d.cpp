@@ -21,6 +21,7 @@ struct PhActuatorComponent3d::Impl {
   float control = 0.0f;
   float gain = 0.0f;
   float damping = 0.0f;
+  float bias = 0.0f;
   PhPhysicsMuscleDesc muscle;
   PhRef<PhTendonComponent3d> targetTendon;
   PhRef<PhRigidBodyComponent3d> targetBody;
@@ -83,6 +84,15 @@ void PhActuatorComponent3d::setDamping(float damping) {
     return;
   _impl->damping = damping;
   notifyPropertyChanged("damping");
+}
+
+float PhActuatorComponent3d::getBias() const { return _impl->bias; }
+
+void PhActuatorComponent3d::setBias(float bias) {
+  if (_impl->bias == bias)
+    return;
+  _impl->bias = bias;
+  notifyPropertyChanged("bias");
 }
 
 const PhPhysicsMuscleDesc &PhActuatorComponent3d::getMuscle() const {
@@ -295,6 +305,8 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setGain)
       .property("damping", &PhActuatorComponent3d::getDamping,
                 &PhActuatorComponent3d::setDamping)
+      .property("bias", &PhActuatorComponent3d::getBias,
+                &PhActuatorComponent3d::setBias)
       .property("muscle", &PhActuatorComponent3d::getMuscle,
                 &PhActuatorComponent3d::setMuscle)
       .property("controlMin", &PhActuatorComponent3d::getControlMin,

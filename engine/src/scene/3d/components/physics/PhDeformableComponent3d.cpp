@@ -223,6 +223,20 @@ void PhDeformableComponent3d::setControlPins(
   notifyPropertyChanged("controlPins");
 }
 
+const std::vector<uint32_t> &
+PhDeformableComponent3d::getSoftControlPins() const {
+  return _impl->desc.softControlPins;
+}
+
+void PhDeformableComponent3d::setSoftControlPins(
+    std::vector<uint32_t> controlPoints) {
+  std::ranges::sort(controlPoints);
+  controlPoints.erase(std::unique(controlPoints.begin(), controlPoints.end()),
+                      controlPoints.end());
+  _impl->desc.softControlPins = std::move(controlPoints);
+  notifyPropertyChanged("softControlPins");
+}
+
 const std::vector<PhVector2f> &
 PhDeformableComponent3d::getTextureCoordinates() const {
   return _impl->textureCoordinates;
@@ -279,6 +293,24 @@ std::array<float, 2> PhDeformableComponent3d::getEdgeSolref() const {
 void PhDeformableComponent3d::setEdgeSolref(const std::array<float, 2> &value) {
   _impl->desc.edgeSolref = value;
   notifyPropertyChanged("edgeSolref");
+}
+
+std::array<float, 2> PhDeformableComponent3d::getSoftPinSolref() const {
+  return _impl->desc.softPinSolref;
+}
+void PhDeformableComponent3d::setSoftPinSolref(
+    const std::array<float, 2> &value) {
+  _impl->desc.softPinSolref = value;
+  notifyPropertyChanged("softPinSolref");
+}
+
+std::array<float, 5> PhDeformableComponent3d::getSoftPinSolimp() const {
+  return _impl->desc.softPinSolimp;
+}
+void PhDeformableComponent3d::setSoftPinSolimp(
+    const std::array<float, 5> &value) {
+  _impl->desc.softPinSolimp = value;
+  notifyPropertyChanged("softPinSolimp");
 }
 
 std::array<float, 5> PhDeformableComponent3d::getEdgeSolimp() const {
@@ -601,6 +633,32 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setSoftPins)
       .property("controlPins", &PhDeformableComponent3d::getControlPins,
                 &PhDeformableComponent3d::setControlPins)
+      .property("softControlPins", &PhDeformableComponent3d::getSoftControlPins,
+                &PhDeformableComponent3d::setSoftControlPins)
+      .property(
+          "softPinSolref",
+          [](const PhDeformableComponent3d &c) {
+            const auto value = c.getSoftPinSolref();
+            return std::vector<float>(value.begin(), value.end());
+          },
+          [](PhDeformableComponent3d &c, const std::vector<float> &value) {
+            auto result = c.getSoftPinSolref();
+            for (size_t i = 0; i < result.size() && i < value.size(); ++i)
+              result[i] = value[i];
+            c.setSoftPinSolref(result);
+          })
+      .property(
+          "softPinSolimp",
+          [](const PhDeformableComponent3d &c) {
+            const auto value = c.getSoftPinSolimp();
+            return std::vector<float>(value.begin(), value.end());
+          },
+          [](PhDeformableComponent3d &c, const std::vector<float> &value) {
+            auto result = c.getSoftPinSolimp();
+            for (size_t i = 0; i < result.size() && i < value.size(); ++i)
+              result[i] = value[i];
+            c.setSoftPinSolimp(result);
+          })
       .property("textureCoordinates",
                 &PhDeformableComponent3d::getTextureCoordinates,
                 &PhDeformableComponent3d::setTextureCoordinates)

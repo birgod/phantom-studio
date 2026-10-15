@@ -489,6 +489,7 @@ struct PhBulletWorld::Impl {
     btScalar control = 0;
     btScalar gain = 0;
     btScalar damping = 0;
+    btScalar bias = 0;
     PhPhysicsMuscleDesc muscle;
     std::vector<TendonActuatorPoint> points;
   };
@@ -513,6 +514,7 @@ struct PhBulletWorld::Impl {
     btScalar control = 0;
     btScalar gain = 0;
     btScalar damping = 0;
+    btScalar bias = 0;
   };
 
   struct DeformableRecord {
@@ -3450,9 +3452,9 @@ struct PhBulletWorld::Impl {
     deformableContactActuatedBodies.clear();
     deformableContactDrivenBodies.clear();
     for (const auto &actuator : snapshot.actuators) {
-      float control = actuator.control;
-      if (actuator.ctrlMin != actuator.ctrlMax)
-        control = std::clamp(control, actuator.ctrlMin, actuator.ctrlMax);
+      const float control = phPhysicsActuatorControl(
+          actuator.type, actuator.control, actuator.ctrlMin, actuator.ctrlMax,
+          actuator.gain, actuator.bias);
       const btScalar target = btScalar(actuator.gear * control);
 
       if (actuator.target == PhPhysicsActuatorTarget::Tendon) {
@@ -3534,6 +3536,7 @@ struct PhBulletWorld::Impl {
       record.control = btScalar(actuator.control);
       record.gain = btScalar(actuator.gain);
       record.damping = btScalar(actuator.damping);
+      record.bias = btScalar(actuator.bias);
       record.muscle = actuator.muscle;
       btScalar divisor = btScalar(1);
       for (const auto &attachment : tendon->attachments) {
@@ -3577,9 +3580,10 @@ struct PhBulletWorld::Impl {
       state.previousLength = length;
       state.initialized = true;
 
-      btScalar control = actuator.control;
-      if (actuator.controlMin != actuator.controlMax)
-        control = std::clamp(control, actuator.controlMin, actuator.controlMax);
+      const btScalar control = btScalar(phPhysicsActuatorControl(
+          actuator.type, float(actuator.control), float(actuator.controlMin),
+          float(actuator.controlMax), float(actuator.gain),
+          float(actuator.bias)));
       btScalar pathForce = 0;
       if (actuator.type == PhPhysicsActuatorType::Muscle) {
         state.activation = btScalar(phPhysicsMuscleActivation(
@@ -3640,7 +3644,7 @@ struct PhBulletWorld::Impl {
            btScalar(transmission.crankLength), btScalar(actuator.gear),
            btScalar(actuator.ctrlMin), btScalar(actuator.ctrlMax),
            btScalar(actuator.control), btScalar(actuator.gain),
-           btScalar(actuator.damping)});
+           btScalar(actuator.damping), btScalar(actuator.bias)});
     }
   }
 
@@ -3675,9 +3679,10 @@ struct PhBulletWorld::Impl {
           toBullet(state.lengthByVector).dot(vectorVelocity) +
           toBullet(state.lengthByAxis).dot(axisVelocity);
 
-      btScalar control = actuator.control;
-      if (actuator.controlMin != actuator.controlMax)
-        control = std::clamp(control, actuator.controlMin, actuator.controlMax);
+      const btScalar control = btScalar(phPhysicsActuatorControl(
+          actuator.type, float(actuator.control), float(actuator.controlMin),
+          float(actuator.controlMax), float(actuator.gain),
+          float(actuator.bias)));
       btScalar effort = control;
       if (actuator.type == PhPhysicsActuatorType::Position)
         effort = actuator.gain * (control - btScalar(state.length)) -

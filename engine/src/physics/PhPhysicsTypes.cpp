@@ -6,6 +6,22 @@
 #include <numbers>
 #include <utility>
 
+float phPhysicsActuatorControl(PhPhysicsActuatorType type, float control,
+                               float controlMin, float controlMax, float gain,
+                               float bias) {
+  if (controlMin != controlMax)
+    control = std::clamp(control, controlMin, controlMax);
+  switch (type) {
+  case PhPhysicsActuatorType::Muscle:
+    return control;
+  case PhPhysicsActuatorType::Position:
+  case PhPhysicsActuatorType::Velocity:
+    return gain != 0.0f ? control + bias / gain : control;
+  default:
+    return control + bias;
+  }
+}
+
 const char *phPhysicsFeatureName(PhPhysicsFeature feature) {
   switch (feature) {
   case PhPhysicsFeature::RigidBodies:

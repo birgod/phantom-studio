@@ -383,6 +383,9 @@ struct PH_API PhPhysicsActuatorDesc {
   // Derivative gain for Position actuators. MuJoCo's dampratio is compiled to
   // this value, allowing other backends to reproduce the same PD servo.
   float damping = 0.0f;
+  // Force exerted whatever the control. A velocity servo with a bias drives
+  // toward bias / gain at zero control.
+  float bias = 0.0f;
   PhPhysicsMuscleDesc muscle;
   PhPhysicsSliderCrankDesc sliderCrank;
   // A Wrench target: what one unit of control exerts on the body, stated in
@@ -393,6 +396,13 @@ struct PH_API PhPhysicsActuatorDesc {
   // Backend-specific control law, opaque to the engine.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
+
+// The control an actuator acts on: clamped to its range, then moved by its
+// bias -- through the gain of a servo, which turns control into force, or as
+// it is for a motor, whose control is force.
+PH_API float phPhysicsActuatorControl(PhPhysicsActuatorType type, float control,
+                                      float controlMin, float controlMax,
+                                      float gain, float bias);
 
 enum class PhPhysicsTendonAttachmentType {
   Point,
@@ -530,6 +540,11 @@ struct PH_API PhPhysicsDeformableDesc {
   // them all rigidly. Sorted.
   std::vector<uint32_t> softPins;
   std::vector<PhPhysicsDeformableControlPin> controlPins;
+  // Of the control pins, the ones held by a constraint that can give. Sorted.
+  std::vector<uint32_t> softControlPins;
+  // How the soft pins and soft control pins give.
+  std::array<float, 2> softPinSolref{{0.02f, 1.0f}};
+  std::array<float, 5> softPinSolimp{{0.9f, 0.95f, 0.001f, 0.5f, 2.0f}};
   float mass = 1.0f;
   float radius = 0.0f;
 

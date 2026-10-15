@@ -323,6 +323,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.gear = actuator->getGear();
           desc.gain = actuator->getGain();
           desc.damping = actuator->getDamping();
+          desc.bias = actuator->getBias();
           desc.muscle = actuator->getMuscle();
           desc.ctrlMin = actuator->getControlMin();
           desc.ctrlMax = actuator->getControlMax();

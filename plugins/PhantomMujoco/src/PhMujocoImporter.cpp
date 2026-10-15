@@ -1509,6 +1509,8 @@ void applyActuatorSettings(PhActuatorComponent3d &actuator, const mjModel *m,
   if (m->actuator_biastype[actuatorIndex] == mjBIAS_AFFINE) {
     const double kp = -m->actuator_biasprm[actuatorIndex * mjNBIAS + 1];
     const double kv = -m->actuator_biasprm[actuatorIndex * mjNBIAS + 2];
+    actuator.setBias(
+        static_cast<float>(m->actuator_biasprm[actuatorIndex * mjNBIAS]));
     if (kp != 0.0) {
       actuator.setActuatorType(PhPhysicsActuatorType::Position);
       actuator.setGain(static_cast<float>(kp));
@@ -2239,10 +2241,21 @@ PhNode3d *importMujocoScene(const std::string &path,
     default:
       continue;
     }
-    if (model->eq_objtype[e] != mjOBJ_BODY)
-      continue;
-    const int bodyA = model->eq_obj1id[e];
-    const int bodyB = model->eq_obj2id[e];
+    // eq_data holds the anchor in body A's frame for both kinds. Two sites
+    // to keep together are the same thing said of the bodies they sit on,
+    // since they meet where the model starts: the anchor is site 1.
+    int bodyA = -1;
+    int bodyB = -1;
+    const mjtNum *anchor = model->eq_data + mjNEQDATA * e;
+    if (model->eq_objtype[e] == mjOBJ_BODY) {
+      bodyA = model->eq_obj1id[e];
+      bodyB = model->eq_obj2id[e];
+    } else if (model->eq_objtype[e] == mjOBJ_SITE &&
+               model->eq_type[e] == mjEQ_CONNECT) {
+      bodyA = model->site_bodyid[model->eq_obj1id[e]];
+      bodyB = model->site_bodyid[model->eq_obj2id[e]];
+      anchor = model->site_pos + 3 * model->eq_obj1id[e];
+    }
     if (bodyA < 0 || bodyB < 0 || bodyA >= model->nbody ||
         bodyB >= model->nbody || !bodyNodes[static_cast<size_t>(bodyA)] ||
         !bodyRigid[static_cast<size_t>(bodyB)])
@@ -2255,8 +2268,6 @@ PhNode3d *importMujocoScene(const std::string &path,
     constraint->setJointType(type);
     constraint->setConnectedBody(
         PhRef<PhRigidBodyComponent3d>(bodyRigid[static_cast<size_t>(bodyB)]));
-    // eq_data holds the anchor in body A's frame for both kinds.
-    const mjtNum *anchor = model->eq_data + mjNEQDATA * e;
     constraint->setAnchor(toPhantom(anchor));
     constraint->setSettings(limitSettings.get(model->eq_solref + mjNREF * e,
                                               model->eq_solimp + mjNIMP * e));
@@ -2893,6 +2904,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       }
     }
 
+    std::vector<uint32_t> softControlPins;
     for (int e = 0; e < model->neq; ++e) {
       if (!model->eq_active0[e] || model->eq_type[e] != mjEQ_CONNECT ||
           model->eq_objtype[e] != mjOBJ_BODY)
@@ -2900,21 +2912,68 @@ PhNode3d *importMujocoScene(const std::string &path,
       const int bodyA = model->eq_obj1id[e];
       const int bodyB = model->eq_obj2id[e];
       const auto appendEqualityPin = [&](int generatedBody, int otherBody) {
-        if (model->flex_interp[f] != 0 || generatedBody < 0 ||
-            generatedBody >= model->nbody ||
+        if (generatedBody < 0 || generatedBody >= model->nbody ||
             generatedFlexOwner[static_cast<size_t>(generatedBody)] != f ||
-            otherBody < 0 || otherBody >= model->nbody)
+            otherBody < 0 || otherBody >= model->nbody ||
+            generatedFlexBody[static_cast<size_t>(otherBody)])
           return;
-        const uint32_t vertex = static_cast<uint32_t>(
-            generatedFlexVertex[static_cast<size_t>(generatedBody)]);
-        // The vertex keeps its own freedom and an equality pulls it back,
-        // unlike a <pin>, which leaves it none.
-        softPins.push_back(vertex);
-        appendPin(vertex, otherBody);
+        // The vertex or node keeps its own freedom and an equality pulls it
+        // back, unlike a <pin>, which leaves it none.
+        deformable->setSoftPinSolref(
+            {static_cast<float>(model->eq_solref[mjNREF * e]),
+             static_cast<float>(model->eq_solref[mjNREF * e + 1])});
+        std::array<float, 5> solimp{};
+        for (int i = 0; i < mjNIMP; ++i)
+          solimp[static_cast<size_t>(i)] =
+              static_cast<float>(model->eq_solimp[mjNIMP * e + i]);
+        deformable->setSoftPinSolimp(solimp);
+        const int index =
+            generatedFlexVertex[static_cast<size_t>(generatedBody)];
+        if (model->flex_interp[f] == 0) {
+          const uint32_t vertex = static_cast<uint32_t>(index);
+          softPins.push_back(vertex);
+          appendPin(vertex, otherBody);
+          return;
+        }
+        std::string targetId;
+        if (auto *target = otherBody > 0
+                               ? bodyRigid[static_cast<size_t>(otherBody)]
+                               : nullptr)
+          targetId = target->getId();
+        controlPins.push_back({static_cast<uint32_t>(index), targetId});
+        softControlPins.push_back(static_cast<uint32_t>(index));
+        // Jolt and Bullet hold the rendered mesh, so the vertex nearest the
+        // node stands in for it.
+        const FlexNodeGrid grid(model, f);
+        const PhVector3f control = grid.parameter(index);
+        uint32_t nearest = static_cast<uint32_t>(vertexCount);
+        float nearestDistance = std::numeric_limits<float>::max();
+        for (int vertex = 0; vertex < vertexCount; ++vertex) {
+          const uint32_t candidate = static_cast<uint32_t>(vertex);
+          if (std::ranges::any_of(pins, [&](const auto &pin) {
+                return pin.vertex == candidate;
+              }))
+            continue;
+          const auto *coordinate =
+              model->flex_vert0 + 3 * (vertexAddress + vertex);
+          const PhVector3f point(static_cast<float>(coordinate[0]),
+                                 static_cast<float>(coordinate[1]),
+                                 static_cast<float>(coordinate[2]));
+          const float distance = (point - control).squaredNorm();
+          if (distance < nearestDistance) {
+            nearest = candidate;
+            nearestDistance = distance;
+          }
+        }
+        if (nearest < static_cast<uint32_t>(vertexCount)) {
+          softPins.push_back(nearest);
+          appendPin(nearest, otherBody);
+        }
       };
       appendEqualityPin(bodyA, bodyB);
       appendEqualityPin(bodyB, bodyA);
     }
+    deformable->setSoftControlPins(std::move(softControlPins));
     std::sort(fixedVertices.begin(), fixedVertices.end());
     fixedVertices.erase(std::unique(fixedVertices.begin(), fixedVertices.end()),
                         fixedVertices.end());

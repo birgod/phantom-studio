@@ -474,6 +474,7 @@ struct PhJoltWorld::Impl {
     float control = 0.0f;
     float gain = 0.0f;
     float damping = 0.0f;
+    float bias = 0.0f;
     PhPhysicsMuscleDesc muscle;
     std::vector<TendonActuatorPoint> points;
   };
@@ -498,6 +499,7 @@ struct PhJoltWorld::Impl {
     float control = 0.0f;
     float gain = 0.0f;
     float damping = 0.0f;
+    float bias = 0.0f;
     bool crankDynamic = false;
     bool sliderDynamic = false;
   };
@@ -3846,9 +3848,8 @@ struct PhJoltWorld::Impl {
     };
 
     for (const auto &act : snapshot.actuators) {
-      float ctrl = act.control;
-      if (act.ctrlMin != act.ctrlMax)
-        ctrl = std::clamp(ctrl, act.ctrlMin, act.ctrlMax);
+      const float ctrl = phPhysicsActuatorControl(
+          act.type, act.control, act.ctrlMin, act.ctrlMax, act.gain, act.bias);
       const float target = act.gear * ctrl;
 
       if (act.target == PhPhysicsActuatorTarget::Tendon) {
@@ -3912,6 +3913,7 @@ struct PhJoltWorld::Impl {
       record.control = actuator.control;
       record.gain = actuator.gain;
       record.damping = actuator.damping;
+      record.bias = actuator.bias;
       record.muscle = actuator.muscle;
       float divisor = 1.0f;
       for (const auto &attachment : tendon->attachments) {
@@ -3959,9 +3961,9 @@ struct PhJoltWorld::Impl {
       state.previousLength = length;
       state.initialized = true;
 
-      float control = actuator.control;
-      if (actuator.controlMin != actuator.controlMax)
-        control = std::clamp(control, actuator.controlMin, actuator.controlMax);
+      const float control = phPhysicsActuatorControl(
+          actuator.type, actuator.control, actuator.controlMin,
+          actuator.controlMax, actuator.gain, actuator.bias);
       float pathForce = 0.0f;
       if (actuator.type == PhPhysicsActuatorType::Muscle) {
         state.activation = phPhysicsMuscleActivation(
@@ -4015,7 +4017,7 @@ struct PhJoltWorld::Impl {
            toJolt(transmission.sliderLocalAxis), actuator.type,
            transmission.crankLength, actuator.gear, actuator.ctrlMin,
            actuator.ctrlMax, actuator.control, actuator.gain, actuator.damping,
-           crank->second.motion == PhPhysicsBodyMotion::Dynamic,
+           actuator.bias, crank->second.motion == PhPhysicsBodyMotion::Dynamic,
            slider->second.motion == PhPhysicsBodyMotion::Dynamic});
     }
   }
@@ -4051,9 +4053,9 @@ struct PhJoltWorld::Impl {
           toJolt(state.lengthByVector).Dot(vectorVelocity) +
           toJolt(state.lengthByAxis).Dot(axisVelocity);
 
-      float control = actuator.control;
-      if (actuator.controlMin != actuator.controlMax)
-        control = std::clamp(control, actuator.controlMin, actuator.controlMax);
+      const float control = phPhysicsActuatorControl(
+          actuator.type, actuator.control, actuator.controlMin,
+          actuator.controlMax, actuator.gain, actuator.bias);
       float effort = control;
       if (actuator.type == PhPhysicsActuatorType::Position)
         effort = actuator.gain * (control - state.length) -

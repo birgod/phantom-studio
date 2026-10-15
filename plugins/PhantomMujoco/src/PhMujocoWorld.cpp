@@ -109,12 +109,52 @@ bool isSoftPin(const PhPhysicsDeformableDesc &deformable, uint32_t vertex) {
   return std::ranges::binary_search(deformable.softPins, vertex);
 }
 
+bool isSoftControlPin(const PhPhysicsDeformableDesc &deformable,
+                      uint32_t controlPoint) {
+  return std::ranges::binary_search(deformable.softControlPins, controlPoint);
+}
+
+// The solver of the equality that holds a soft pin.
+std::string softPinSolver(const PhPhysicsDeformableDesc &deformable) {
+  std::ostringstream xml;
+  xml << std::setprecision(9) << " solref=\"" << deformable.softPinSolref[0]
+      << ' ' << deformable.softPinSolref[1] << "\" solimp=\"";
+  for (size_t i = 0; i < deformable.softPinSolimp.size(); ++i)
+    xml << (i ? " " : "") << deformable.softPinSolimp[i];
+  xml << '"';
+  return xml.str();
+}
+
 // The MuJoCo plugin instance a description rides, if it rides one.
 const PhMujocoPluginSettingsResource *
 pluginOf(const std::shared_ptr<PhPhysicsSettingsResource> &settings) {
   const auto *plugin =
       dynamic_cast<const PhMujocoPluginSettingsResource *>(settings.get());
   return plugin && !plugin->getPlugin().empty() ? plugin : nullptr;
+}
+
+// <position> and <velocity> have no word for a constant force; an actuator
+// that exerts one is written in the general form they stand for.
+bool needsGeneralForm(const PhPhysicsActuatorDesc &actuator) {
+  return actuator.bias != 0.0f &&
+         actuator.type != PhPhysicsActuatorType::Muscle;
+}
+
+std::string generalControlLaw(const PhPhysicsActuatorDesc &actuator) {
+  float gain = 1.0f;
+  float kp = 0.0f;
+  float kv = 0.0f;
+  if (actuator.type == PhPhysicsActuatorType::Position) {
+    gain = kp = actuator.gain;
+    kv = actuator.damping;
+  } else if (actuator.type == PhPhysicsActuatorType::Velocity) {
+    gain = kv = actuator.gain;
+  }
+  std::ostringstream xml;
+  xml << std::setprecision(9) << " gainprm=\"" << gain
+      << "\" biastype=\"affine\" biasprm=\"" << actuator.bias << ' ' << -kp
+      << ' ' << -kv << '"';
+  return xml.str();
 }
 
 std::string forceRange(const PhPhysicsActuatorDesc &actuator) {
@@ -397,6 +437,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, actuator.gear);
     appendTopologyValue(out, actuator.gain);
     appendTopologyValue(out, actuator.damping);
+    appendTopologyValue(out, actuator.bias);
     appendTopologyValue(out, actuator.forceMin);
     appendTopologyValue(out, actuator.forceMax);
     appendTopologyPlugin(out, actuator.settings);
@@ -503,6 +544,13 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       appendTopologyValue(out, pin.controlPoint);
       appendTopologyString(out, pin.bodyId);
     }
+    appendTopologyValue(out, deformable.softControlPins.size());
+    for (uint32_t controlPoint : deformable.softControlPins)
+      appendTopologyValue(out, controlPoint);
+    for (float value : deformable.softPinSolref)
+      appendTopologyValue(out, value);
+    for (float value : deformable.softPinSolimp)
+      appendTopologyValue(out, value);
   }
   appendTopologyValue(out, snapshot.tactileSensors.size());
   for (const auto &sensor : snapshot.tactileSensors) {
@@ -1455,15 +1503,21 @@ struct PhMujocoWorld::Impl {
         }
       }
       if (!deformable.controlPins.empty()) {
-        const std::string &hostId = deformable.controlPins.front().bodyId;
-        const bool commonHost =
-            !hostId.empty() && bodyById.count(hostId) > 0 &&
-            std::ranges::all_of(deformable.controlPins, [&](const auto &pin) {
-              return pin.bodyId == hostId;
-            });
-        if (commonHost) {
-          pinnedDeformablesByBody[hostId].push_back(&deformable);
-          pinHostByDeformable[deformable.deformableId] = hostId;
+        // Only the welded control points ride a body; the soft ones are
+        // pulled to theirs by an equality wherever the flex is.
+        const std::string *hostId = nullptr;
+        bool commonHost = true;
+        for (const auto &pin : deformable.controlPins) {
+          if (isSoftControlPin(deformable, pin.controlPoint))
+            continue;
+          if (!hostId)
+            hostId = &pin.bodyId;
+          commonHost = commonHost && pin.bodyId == *hostId;
+        }
+        if (hostId && commonHost && !hostId->empty() &&
+            bodyById.count(*hostId) > 0) {
+          pinnedDeformablesByBody[*hostId].push_back(&deformable);
+          pinHostByDeformable[deformable.deformableId] = *hostId;
         }
       } else if (deformable.dof != PhPhysicsDeformableDof::Radial &&
                  !needsVertexBodies(deformable)) {
@@ -1568,7 +1622,8 @@ struct PhMujocoWorld::Impl {
       emitFlexElasticity(deformable, indent);
       if (host) {
         for (const auto &pin : deformable.controlPins)
-          if (pin.bodyId == host->bodyId)
+          if (pin.bodyId == host->bodyId &&
+              !isSoftControlPin(deformable, pin.controlPoint))
             xml << indent << "  <pin id=\"" << pin.controlPoint << "\"/>\n";
         if (deformable.controlPins.empty())
           for (const auto &pin : deformable.pins)
@@ -1907,11 +1962,14 @@ struct PhMujocoWorld::Impl {
           continue;
         writeEqualityHeader();
         xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
-            << vertex << "\" anchor=\"0 0 0\"/>\n";
+            << vertex << "\" anchor=\"0 0 0\"" << softPinSolver(deformable)
+            << "/>\n";
       }
-      if (host != pinHostByDeformable.end() && !deformable.controlPins.empty())
-        continue;
       for (const auto &pin : deformable.controlPins) {
+        const bool soft = isSoftControlPin(deformable, pin.controlPoint);
+        // Welded onto the body the flex was emitted inside: a <pin> said it.
+        if (!soft && host != pinHostByDeformable.end())
+          continue;
         const std::string control =
             controlBodyName(name->second, deformable, pin.controlPoint);
         if (control.empty())
@@ -1930,7 +1988,8 @@ struct PhMujocoWorld::Impl {
         xml << "    <connect body1=\"" << xmlEscape(control) << "\"";
         if (!target.empty())
           xml << " body2=\"" << xmlEscape(target) << "\"";
-        xml << " anchor=\"0 0 0\"/>\n";
+        xml << " anchor=\"0 0 0\"" << (soft ? softPinSolver(deformable) : "")
+            << "/>\n";
       }
       if (deformable.controlPins.empty()) {
         for (const auto &pin : deformable.pins) {
@@ -1954,7 +2013,10 @@ struct PhMujocoWorld::Impl {
           writeEqualityHeader();
           xml << "    <connect body1=\"" << xmlEscape(name->second) << '_'
               << pin.vertex << "\" body2=\"" << xmlEscape(body->second)
-              << "\" anchor=\"0 0 0\"/>\n";
+              << "\" anchor=\"0 0 0\""
+              << (isSoftPin(deformable, pin.vertex) ? softPinSolver(deformable)
+                                                    : "")
+              << "/>\n";
         }
       }
     }
@@ -2094,19 +2156,24 @@ struct PhMujocoWorld::Impl {
         }
         const auto actName = safeName("act", actIndex++);
         actuatorNamesById[act.actuatorId] = actName;
-        xml << "    <" << actuatorTypeName(act.type) << " name=\""
-            << xmlEscape(actName) << "\" cranksite=\""
+        xml << "    <"
+            << (needsGeneralForm(act) ? "general" : actuatorTypeName(act.type))
+            << " name=\"" << xmlEscape(actName) << "\" cranksite=\""
             << xmlEscape(sites->second.crank) << "\" slidersite=\""
             << xmlEscape(sites->second.slider) << "\" cranklength=\""
             << std::setprecision(9) << act.sliderCrank.crankLength
             << "\" gear=\"" << act.gear << "\"";
-        if (act.type == PhPhysicsActuatorType::Position && act.gain != 0.0f)
-          xml << " kp=\"" << act.gain << "\"";
-        else if (act.type == PhPhysicsActuatorType::Velocity &&
-                 act.gain != 0.0f)
-          xml << " kv=\"" << act.gain << "\"";
-        if (act.type == PhPhysicsActuatorType::Position && act.damping > 0.0f)
-          xml << " kv=\"" << act.damping << "\"";
+        if (needsGeneralForm(act))
+          xml << generalControlLaw(act);
+        else {
+          if (act.type == PhPhysicsActuatorType::Position && act.gain != 0.0f)
+            xml << " kp=\"" << act.gain << "\"";
+          else if (act.type == PhPhysicsActuatorType::Velocity &&
+                   act.gain != 0.0f)
+            xml << " kv=\"" << act.gain << "\"";
+          if (act.type == PhPhysicsActuatorType::Position && act.damping > 0.0f)
+            xml << " kv=\"" << act.damping << "\"";
+        }
         if (act.ctrlMin != act.ctrlMax)
           xml << " ctrlrange=\"" << act.ctrlMin << ' ' << act.ctrlMax
               << "\" ctrllimited=\"true\"";
@@ -2146,7 +2213,11 @@ struct PhMujocoWorld::Impl {
       actuatorNamesById[act.actuatorId] = actName;
       // A plugin's control law stands in for the built-in one.
       const auto *plugin = pluginOf(act.settings);
-      xml << "    <" << (plugin ? "plugin" : actuatorTypeName(act.type))
+      const bool general = !plugin && needsGeneralForm(act);
+      xml << "    <"
+          << (plugin    ? "plugin"
+              : general ? "general"
+                        : actuatorTypeName(act.type))
           << " name=\"" << xmlEscape(actName)
           << (viaTendon ? "\" tendon=\"" : "\" joint=\"")
           << xmlEscape(target->second) << "\" gear=\"" << std::setprecision(9)
@@ -2158,11 +2229,14 @@ struct PhMujocoWorld::Impl {
       // A servo needs its feedback gain: <position> holds a target with kp,
       // <velocity> with kv (carried on the actuator's gain field). Without it
       // MuJoCo's default kp=1 barely holds, and a heavy arm/winch sags.
-      if (act.type == PhPhysicsActuatorType::Position && act.gain != 0.0f)
+      if (general)
+        xml << generalControlLaw(act);
+      else if (act.type == PhPhysicsActuatorType::Position && act.gain != 0.0f)
         xml << " kp=\"" << std::setprecision(9) << act.gain << "\"";
       else if (act.type == PhPhysicsActuatorType::Velocity && act.gain != 0.0f)
         xml << " kv=\"" << std::setprecision(9) << act.gain << "\"";
-      if (act.type == PhPhysicsActuatorType::Position && act.damping > 0.0f)
+      if (!general && act.type == PhPhysicsActuatorType::Position &&
+          act.damping > 0.0f)
         xml << " kv=\"" << std::setprecision(9) << act.damping << "\"";
       if (act.type == PhPhysicsActuatorType::Muscle) {
         const auto &muscle = act.muscle;

@@ -55,6 +55,10 @@ public:
   float getDamping() const;
   void setDamping(float damping);
 
+  // Force exerted whatever the control.
+  float getBias() const;
+  void setBias(float bias);
+
   const PhPhysicsMuscleDesc &getMuscle() const;
   void setMuscle(PhPhysicsMuscleDesc muscle);
 
