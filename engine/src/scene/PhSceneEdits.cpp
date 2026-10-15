@@ -251,6 +251,14 @@ std::vector<PhObject *> topmostObjects(PhScene &scene,
 
 } // namespace
 
+std::string phUniqueChildName(const PhNode3d *parent, const std::string &name) {
+  return uniqueChildName(parent, name);
+}
+
+std::string phUniqueChildName(const PhNode2d *parent, const std::string &name) {
+  return uniqueChildName(parent, name);
+}
+
 std::vector<std::string>
 phTopmostSceneObjects(PhScene &scene, std::span<const std::string> ids) {
   std::vector<std::string> topmost;

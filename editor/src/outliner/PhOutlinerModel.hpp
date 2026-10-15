@@ -7,7 +7,9 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -155,6 +157,12 @@ public:
   // Rename dispatch shared by the inline editor: nodes rename in place, scenes
   // delegate to the main window (the name is asset-backed).
   Q_INVOKABLE void renameItem(const QModelIndex &index, const QString &name);
+  // The row's name as the model holds it (what a rename starts from).
+  Q_INVOKABLE QString nameOf(const QModelIndex &index) const;
+  // The name a node is given in the rename it is created with. While nothing
+  // else has happened since, it is part of the step that added the node (one
+  // undo removes it, named); otherwise it is an ordinary rename.
+  Q_INVOKABLE void nameNewItem(const QModelIndex &index, const QString &name);
   // Reorder a scene relative to another top-level scene (outliner drag). The
   // actual ordering lives in the main window's open-order list.
   Q_INVOKABLE void reorderScene(const QModelIndex &source,
@@ -351,10 +359,17 @@ private:
                                const std::string &parentId, ItemKind kind);
   std::string sceneIdForName(const QString &name) const;
 
-  QModelIndex addNode3d(const std::string &sceneId, const std::string &parentId,
-                        const QString &name);
-  QModelIndex addNode2d(const std::string &sceneId, const std::string &parentId,
-                        const QString &name);
+  // Every node the outliner makes goes in through these: one step to undo,
+  // named apart from its siblings, placed where the view looks.
+  QModelIndex insertNode3d(const std::string &sceneId,
+                           const std::string &parentId,
+                           std::unique_ptr<PhNode3d> node,
+                           const std::string &label);
+  QModelIndex insertNode2d(const std::string &sceneId,
+                           const std::string &parentId,
+                           std::unique_ptr<PhNode2d> node,
+                           const std::string &label);
+  void beginNaming(const QString &objectId);
 
   std::function<std::vector<std::string>()> _sceneOrderProvider;
   PhSceneServer *_ss = nullptr;
@@ -365,6 +380,12 @@ private:
   QModelIndex dropOne(const PhDragItem &item, const QModelIndex &parentIndex);
   PhSelectionModel *_selection = nullptr;
   size_t _historyCallbackId = 0;
+  // History changes so far, counted on the thread that made them.
+  std::shared_ptr<std::atomic<uint64_t>> _historyChanges =
+      std::make_shared<std::atomic<uint64_t>>(0);
+  // The node just made, and the history count right after making it.
+  QString _namingObjectId;
+  uint64_t _namingHistoryMark = 0;
   QString _searchText;
   SceneFilter _sceneFilter = SceneFilter::AllScenes;
   QString _activeSceneName;

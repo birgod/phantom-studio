@@ -6,6 +6,7 @@
 #include <PhAddGraphNodeCommand.hpp>
 #include <PhArchive.hpp>
 #include <PhAssetServer.hpp>
+#include <PhCameraControllerComponent3d.hpp>
 #include <PhCanvasComponent2d.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
@@ -33,6 +34,7 @@
 #include <PhScene2dArchive.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
+#include <PhSceneEdits.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
@@ -130,6 +132,42 @@ template <typename NodeT> size_t childIndexOf(NodeT *parent, NodeT *child) {
     if (parent->getChild(i) == child)
       return i;
   return parent ? parent->getChildCount() : 0;
+}
+
+// A new 3D node goes where the view looks: the editor camera's pivot, in its
+// parent's frame. Nowhere else without a view.
+void placeAtView3d(PhScene3d &scene, PhNode3d *parent, PhNode3d *node) {
+  auto *root = scene.getRootNode();
+  auto *controller =
+      root ? root->getComponentInChildren<PhCameraControllerComponent3d>()
+           : nullptr;
+  if (!controller)
+    return;
+  const PhVector3f focus = controller->getTarget();
+  const auto local = parent->getWorldMatrix().inverse() *
+                     PhVector4f(focus.x(), focus.y(), focus.z(), 1.0f);
+  node->transform().setPosition(PhVector3f(local(0), local(1), local(2)));
+}
+
+// A new 2D node goes to the middle of the view, unless it stays on its
+// parent: a layer that took its parent's size covers it where it is, and a
+// parent the view is not looking at keeps the node at its own middle.
+void placeAtView2d(PhScene2d &scene, PhNode2d *parent, PhNode2d *node) {
+  const int width = scene.getViewportWidth();
+  const int height = scene.getViewportHeight();
+  if (width <= 0 || height <= 0)
+    return;
+  const bool nested = parent != scene.getRootNode();
+  if (nested && node->size() == parent->size())
+    return;
+  const PhVector2f center = scene.viewportToWorld(width * 0.5f, height * 0.5f);
+  if (nested && !parent->containsPoint(center))
+    return;
+  const PhMatrix4f inverse = parent->getWorldMatrix().inverse();
+  node->setPosition(
+      {inverse(0, 0) * center.x() + inverse(0, 1) * center.y() + inverse(0, 3),
+       inverse(1, 0) * center.x() + inverse(1, 1) * center.y() +
+           inverse(1, 3)});
 }
 
 std::optional<PhSelectionModel::Kind>
@@ -239,11 +277,16 @@ void PhOutlinerModel::setCommandServer(PhCommandServer *cs) {
   _historyCallbackId = 0;
   if (_cs) {
     QPointer<PhOutlinerModel> guard(this);
-    _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
-      if (guard)
-        QMetaObject::invokeMethod(guard, &PhOutlinerModel::refreshAfterPublish,
-                                  Qt::QueuedConnection);
-    });
+    _historyCallbackId =
+        _cs->addHistoryChangedCallback([guard, changes = _historyChanges]() {
+          // Counted here, on whichever thread changed it, not when the queued
+          // refresh arrives: naming a new node asks what happened in between.
+          ++*changes;
+          if (guard)
+            QMetaObject::invokeMethod(guard,
+                                      &PhOutlinerModel::refreshAfterPublish,
+                                      Qt::QueuedConnection);
+        });
   }
 }
 
@@ -494,14 +537,18 @@ QModelIndex PhOutlinerModel::addNode(const QModelIndex &parentIndex,
         parentItem && parentItem->kind == ItemKind::Node3d
             ? parentItem->objectId.toStdString()
             : std::string{};
-    return addNode3d(sceneId, parentId, name);
+    return insertNode3d(sceneId, parentId,
+                        std::make_unique<PhNode3d>(name.toStdString()),
+                        "Add " + name.toStdString());
   }
   if (*sceneType == PhScene::SceneType::Scene2D) {
     const std::string parentId =
         parentItem && parentItem->kind == ItemKind::Node2d
             ? parentItem->objectId.toStdString()
             : std::string{};
-    return addNode2d(sceneId, parentId, name);
+    return insertNode2d(sceneId, parentId,
+                        std::make_unique<PhNode2d>(name.toStdString()),
+                        "Add " + name.toStdString());
   }
   if (*sceneType == PhScene::SceneType::SceneGraph)
     return addGraphNode(parentIndex, "GraphNode");
@@ -601,29 +648,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
       if (auto companion =
               phCreateComponentInstance<PhComponent2d>(companionType))
         node->addComponent(companion);
-    const QString insertedId = QString::fromStdString(node->getId());
-    auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(std::move(node));
-    const bool synchronized = runSceneTaskSync(
-        sceneId, [cs = _cs, parentId, nodeBox, nodeName](PhScene &taskScene) {
-          auto *parent = parentId.empty()
-                             ? static_cast<PhScene2d &>(taskScene).getRootNode()
-                             : findSceneNodeById<PhNode2d>(taskScene, parentId);
-          if (!parent || !*nodeBox)
-            return;
-          auto *inserted = nodeBox->get();
-          if (cs) {
-            cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-                parent, std::move(*nodeBox), "Add " + nodeName));
-          } else {
-            parent->addChild(nodeBox->release());
-          }
-          if (taskScene.getSceneState() == PhScene::SceneState::Running)
-            inserted->start();
-        });
-    if (!synchronized)
-      return {};
-    refresh();
-    return indexFromObjectId(insertedId);
+    return insertNode2d(sceneId, parentId, std::move(node), "Add " + nodeName);
   }
 
   if (*sceneType == PhScene::SceneType::Scene3D) {
@@ -638,26 +663,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
       return {};
     auto node = std::make_unique<PhNode3d>(nodeName);
     node->addComponent(component);
-    const QString insertedId = QString::fromStdString(node->getId());
-    auto nodeBox = std::make_shared<std::unique_ptr<PhNode3d>>(std::move(node));
-    const bool synchronized = runSceneTaskSync(
-        sceneId, [cs = _cs, parentId, nodeBox, nodeName](PhScene &taskScene) {
-          auto *parent = parentId.empty()
-                             ? static_cast<PhScene3d &>(taskScene).getRootNode()
-                             : findSceneNodeById<PhNode3d>(taskScene, parentId);
-          if (!parent || !*nodeBox)
-            return;
-          if (cs) {
-            cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
-                parent, std::move(*nodeBox), "Add " + nodeName, 0));
-          } else {
-            parent->insertChild(nodeBox->release(), 0);
-          }
-        });
-    if (!synchronized)
-      return {};
-    refresh();
-    return indexFromObjectId(insertedId);
+    return insertNode3d(sceneId, parentId, std::move(node), "Add " + nodeName);
   }
   return {};
 }
@@ -1250,6 +1256,11 @@ void PhOutlinerModel::renameItem(const QModelIndex &index,
     emit requestRenameScene(item->sceneName, name.trimmed());
   else
     renameNode(index, name.trimmed());
+}
+
+QString PhOutlinerModel::nameOf(const QModelIndex &index) const {
+  auto *item = itemFromIndex(index);
+  return item ? item->displayName : QString{};
 }
 
 void PhOutlinerModel::reorderScene(const QModelIndex &source,
@@ -2588,64 +2599,105 @@ PhOutlinerModel::targetItemForNodeParent(const QModelIndex &index) const {
              : nullptr;
 }
 
-QModelIndex PhOutlinerModel::addNode3d(const std::string &sceneId,
-                                       const std::string &parentId,
-                                       const QString &name) {
-  const std::string nodeName = name.toStdString();
-  auto node = std::make_unique<PhNode3d>(nodeName);
+// The node is placed and named apart from its siblings inside the one step
+// that adds it: they are the same object the command holds, so undo and redo
+// keep them without steps of their own.
+QModelIndex PhOutlinerModel::insertNode3d(const std::string &sceneId,
+                                          const std::string &parentId,
+                                          std::unique_ptr<PhNode3d> node,
+                                          const std::string &label) {
   const QString insertedId = QString::fromStdString(node->getId());
   auto nodeBox = std::make_shared<std::unique_ptr<PhNode3d>>(std::move(node));
   // New nodes go to the top of their parent's children (index 0).
-  const bool synchronized =
-      runSceneTaskSync(sceneId, [cs = _cs, parentId, nodeBox,
-                             nodeName](PhScene &taskScene) mutable {
+  const bool synchronized = runSceneTaskSync(
+      sceneId, [cs = _cs, parentId, nodeBox, label](PhScene &taskScene) {
+        auto &scene = static_cast<PhScene3d &>(taskScene);
         auto *parent = parentId.empty()
-                           ? static_cast<PhScene3d &>(taskScene).getRootNode()
+                           ? scene.getRootNode()
                            : findSceneNodeById<PhNode3d>(taskScene, parentId);
         if (!parent || !*nodeBox)
           return;
+        auto *inserted = nodeBox->get();
+        inserted->setName(phUniqueChildName(parent, inserted->getName()));
         if (cs) {
           cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
-              parent, std::move(*nodeBox), "Add " + nodeName, 0));
+              parent, std::move(*nodeBox), label, 0));
         } else {
           parent->insertChild(nodeBox->release(), 0);
         }
+        placeAtView3d(scene, parent, inserted);
       });
   if (!synchronized)
     return {};
+  beginNaming(insertedId);
   refresh();
   return indexFromObjectId(insertedId);
 }
 
-QModelIndex PhOutlinerModel::addNode2d(const std::string &sceneId,
-                                       const std::string &parentId,
-                                       const QString &name) {
-  const std::string nodeName = name.toStdString();
-  auto node = std::make_unique<PhNode2d>(nodeName);
+QModelIndex PhOutlinerModel::insertNode2d(const std::string &sceneId,
+                                          const std::string &parentId,
+                                          std::unique_ptr<PhNode2d> node,
+                                          const std::string &label) {
   const QString insertedId = QString::fromStdString(node->getId());
   auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(std::move(node));
   // New nodes go last among their siblings: in front of everything there.
   const bool synchronized = runSceneTaskSync(
-      sceneId, [cs = _cs, parentId, nodeBox, nodeName](PhScene &taskScene) {
+      sceneId, [cs = _cs, parentId, nodeBox, label](PhScene &taskScene) {
+        auto &scene = static_cast<PhScene2d &>(taskScene);
         auto *parent = parentId.empty()
-                           ? static_cast<PhScene2d &>(taskScene).getRootNode()
+                           ? scene.getRootNode()
                            : findSceneNodeById<PhNode2d>(taskScene, parentId);
         if (!parent || !*nodeBox)
           return;
         auto *inserted = nodeBox->get();
+        inserted->setName(phUniqueChildName(parent, inserted->getName()));
         if (cs) {
           cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-              parent, std::move(*nodeBox), "Add " + nodeName));
+              parent, std::move(*nodeBox), label));
         } else {
           parent->addChild(nodeBox->release());
         }
+        // After insertion: a layer takes its parent's size on attaching.
+        placeAtView2d(scene, parent, inserted);
         if (taskScene.getSceneState() == PhScene::SceneState::Running)
           inserted->start();
       });
   if (!synchronized)
     return {};
+  beginNaming(insertedId);
   refresh();
   return indexFromObjectId(insertedId);
+}
+
+void PhOutlinerModel::beginNaming(const QString &objectId) {
+  _namingObjectId = objectId;
+  _namingHistoryMark = _historyChanges->load();
+}
+
+void PhOutlinerModel::nameNewItem(const QModelIndex &index,
+                                  const QString &name) {
+  auto *item = itemFromIndex(index);
+  const QString trimmed = name.trimmed();
+  // Naming belongs to making the node only while nothing has happened since:
+  // the step that adds it is still the last one, and holds the node itself.
+  const bool partOfAdding = item && !_namingObjectId.isEmpty() &&
+                            item->objectId == _namingObjectId &&
+                            _historyChanges->load() == _namingHistoryMark;
+  _namingObjectId.clear();
+  if (!partOfAdding) {
+    renameItem(index, name);
+    return;
+  }
+  if (trimmed.isEmpty() || trimmed == item->displayName)
+    return;
+  const std::string objectId = item->objectId.toStdString();
+  const std::string newName = trimmed.toStdString();
+  if (runSceneTaskSync(
+          sceneIdForItem(item), [objectId, newName](PhScene &taskScene) {
+            if (auto *object = findSceneObjectById(taskScene, objectId))
+              object->setName(newName);
+          }))
+    notifyObjectEdited();
 }
 
 static void registerQmlTypes_PhOutlinerModel() {

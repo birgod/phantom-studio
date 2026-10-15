@@ -8,6 +8,8 @@
 #include <vector>
 
 class PhCommandServer;
+class PhNode2d;
+class PhNode3d;
 
 // Edits on a set of a scene's objects by id -- the nodes of a 2D or 3D scene,
 // or the nodes of a graph -- as the editor makes them from any panel. Each is
@@ -48,6 +50,13 @@ PH_API std::vector<std::string>
 phPasteSceneObjects(PhScene &scene, PhCommandServer *commands,
                     std::string_view text, const std::string &parentId,
                     const std::string &afterId = {});
+
+// `name`, or the first of "name (1)", "name (2)" ... no child of `parent`
+// holds yet. A name already numbered is numbered again, not twice.
+PH_API std::string phUniqueChildName(const PhNode3d *parent,
+                                     const std::string &name);
+PH_API std::string phUniqueChildName(const PhNode2d *parent,
+                                     const std::string &name);
 
 // The node `id` hangs under; empty at the top level (or for no node).
 PH_API std::string phSceneObjectParentId(PhScene &scene, const std::string &id);

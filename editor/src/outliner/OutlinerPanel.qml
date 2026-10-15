@@ -17,18 +17,56 @@ Rectangle {
 
     // Stable key of the row currently in inline-rename mode ("" = none).
     property string renamingKey: ""
+    // The name the rename opens with, read from the model by key. ⚠️ Not from
+    // the delegate: right after an insert a reused delegate can still hold the
+    // row that used to sit there, and committing that wrote another object's
+    // name into the new node.
+    property string renamingText: ""
     // renameItem() may reset the model (scene rename), which steals focus and
     // re-fires onEditingFinished; guard against the re-entrant commit.
     property bool committingRename: false
+    // The row whose rename was opened by creating it: its name is part of
+    // adding it (one undo step), not a rename of its own.
+    property string namingKey: ""
 
-    function commitRename(index, newName) {
-        if (committingRename)
+    function beginRename(key) {
+        renamingText = outlinerModel.nameOf(outlinerModel.indexForStableKey(key))
+        renamingKey = key
+    }
+
+    // The renamed row is found by its key, not the delegate's row number, for
+    // the same reason the text is.
+    function commitRename(newName) {
+        if (committingRename || renamingKey === "")
             return
         committingRename = true
+        var key = renamingKey
+        var naming = namingKey !== "" && namingKey === key
         renamingKey = "" // tear the editor down first
-        if (newName.trim().length > 0)
-            outlinerModel.renameItem(index, newName.trim())
+        namingKey = ""
+        var index = outlinerModel.indexForStableKey(key)
+        if (index.valid && newName.trim().length > 0) {
+            if (naming)
+                outlinerModel.nameNewItem(index, newName.trim())
+            else
+                outlinerModel.renameItem(index, newName.trim())
+        }
         committingRename = false
+    }
+
+    function cancelRename() {
+        renamingKey = ""
+        namingKey = ""
+    }
+
+    // A filtered tree may not show what is about to be made, so the search
+    // goes first; `index` is found again in the tree that leaves.
+    function clearSearchFor(index) {
+        if (searchField.text === "")
+            return index
+        var key = outlinerModel.stableKey(index)
+        searchField.text = ""
+        return key ? outlinerModel.indexForStableKey(key) : index
     }
 
     // Opaque cover while no project is open: a flat empty panel matching the
@@ -80,11 +118,13 @@ Rectangle {
         // Native context-menu actions delegate back here so the TreeView keeps
         // ownership of expansion/selection state.
         function onRequestCreateEmpty(parent) {
+            parent = outlinerPanel.clearSearchFor(parent)
             outlinerPanel.prepareCreation(parent)
             var newIdx = outlinerModel.addNode(parent, "Node")
             outlinerPanel.renameAfterCreation(newIdx, parent)
         }
         function onRequestCreatePreset(presetId, parent) {
+            parent = outlinerPanel.clearSearchFor(parent)
             outlinerPanel.prepareCreation(parent)
             var newIdx = outlinerModel.instantiatePreset(presetId, parent)
             outlinerPanel.renameAfterCreation(newIdx, parent)
@@ -114,7 +154,7 @@ Rectangle {
                 assetModel.refresh()
         }
         function onRenameRequested(index) {
-            outlinerPanel.renamingKey = outlinerModel.stableKey(index)
+            outlinerPanel.beginRename(outlinerModel.stableKey(index))
         }
     }
 
@@ -190,7 +230,8 @@ Rectangle {
                 break
             }
         }
-        renamingKey = key
+        beginRename(key)
+        namingKey = key
     }
 
     // The copies land as new rows, so reuse the creation bookkeeping: expand
@@ -201,6 +242,7 @@ Rectangle {
     }
 
     function pasteInto(index) {
+        index = clearSearchFor(index)
         prepareCreation(index)
         var newIdx = outlinerModel.pasteNode(index)
         rebuildAfterCreation(newIdx, index, true)
@@ -285,6 +327,7 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 4
             PhTextField {
+                id: searchField
                 Layout.fillWidth: true
                 implicitHeight: 24
                 placeholderText: "Search"
@@ -548,15 +591,20 @@ Rectangle {
                         Component {
                             id: renameField
                             PhTextField {
-                                text: nameLoader.displayName
                                 font.pixelSize: theme.font.size.medium
                                 color: theme.color.text
                                 implicitHeight: 20
                                 leftPadding: 3
                                 background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
-                                Component.onCompleted: { selectAll(); forceActiveFocus() }
-                                onEditingFinished: outlinerPanel.commitRename(nodeIndex(), text)
-                                Keys.onEscapePressed: outlinerPanel.renamingKey = ""
+                                // Assigned once, not bound: a late model update
+                                // must not overwrite what is being typed.
+                                Component.onCompleted: {
+                                    text = outlinerPanel.renamingText
+                                    selectAll()
+                                    forceActiveFocus()
+                                }
+                                onEditingFinished: outlinerPanel.commitRename(text)
+                                Keys.onEscapePressed: outlinerPanel.cancelRename()
                             }
                         }
                     }
