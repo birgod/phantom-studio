@@ -60,7 +60,7 @@ PhTrayMode::~PhTrayMode() {
 
 bool PhTrayMode::isAvailable() const { return _icon != nullptr; }
 
-void PhTrayMode::enter() {
+void PhTrayMode::enter(bool announce) {
   if (_active || !isAvailable())
     return;
   emit aboutToEnter();
@@ -78,7 +78,8 @@ void PhTrayMode::enter() {
       widget->hide();
   _active = true;
   updateMenu();
-  if (!_toldOnce) {
+  // Not counted as told when quiet: hidden by hand later, it is news then.
+  if (announce && !_toldOnce) {
     _toldOnce = true;
     _icon->showMessage(tr("Phantom Studio is still running"),
                        tr("The outputs go on. Click the icon to bring the "

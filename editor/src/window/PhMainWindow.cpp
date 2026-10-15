@@ -1712,7 +1712,7 @@ void PhMainWindow::setupMenuBar() {
           &PhMainWindow::persistOpenScenes);
   auto *actTray = new QAction(tr("Hide to &Tray"), this);
   actTray->setEnabled(_trayMode->isAvailable());
-  connect(actTray, &QAction::triggered, this, &PhMainWindow::hideToTray);
+  connect(actTray, &QAction::triggered, this, [this] { hideToTray(); });
   fileMenu->addAction(actTray);
 
   auto *actQuit = new QAction(tr("&Quit"), this);
@@ -1721,10 +1721,10 @@ void PhMainWindow::setupMenuBar() {
   fileMenu->addAction(actQuit);
 }
 
-bool PhMainWindow::hideToTray() {
+bool PhMainWindow::hideToTray(bool announce) {
   if (!_trayMode || !_trayMode->isAvailable())
     return false;
-  _trayMode->enter();
+  _trayMode->enter(announce);
   return true;
 }
 
@@ -1992,7 +1992,8 @@ void PhMainWindow::comeUp(PhStartupMode mode) {
   // Before PhEditor asked to be shown, it is not this window's to show.
   if (!std::exchange(_launchShowRequested, false))
     return;
-  if (mode == PhStartupMode::Tray && hideToTray())
+  // Quietly: whoever set the machine up to start in the tray knows it does.
+  if (mode == PhStartupMode::Tray && hideToTray(/*announce=*/false))
     return;
   presentWindow();
 }

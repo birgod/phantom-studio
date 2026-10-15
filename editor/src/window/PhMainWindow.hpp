@@ -65,8 +65,9 @@ public:
   const PhEditorSession &session() const { return _session; }
 
   // Hide every editor window to the system tray, the outputs running on (see
-  // PhTrayMode). False where there is no tray to come back from.
-  bool hideToTray();
+  // PhTrayMode). False where there is no tray to come back from. Not
+  // `announce`, the tray does not say so (PhTrayMode::enter).
+  bool hideToTray(bool announce = true);
 
   // Come up at launch: as the command line says (--tray, --editor), or else
   // as the project opened at launch says once it has loaded -- the window is

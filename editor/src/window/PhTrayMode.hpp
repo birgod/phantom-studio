@@ -41,8 +41,10 @@ public:
   bool isAvailable() const;
   bool isActive() const { return _active; }
 
-  // Hide every editor window, remembering which, and say so from the tray.
-  void enter();
+  // Hide every editor window, remembering which, and say so from the tray --
+  // unless not `announce`: a show machine starting straight into the tray has
+  // nobody at the desk wondering where the editor went.
+  void enter(bool announce = true);
   // Show them again, the main window in front.
   void leave();
   // Close the main window as it stands, hidden or showing: quitting as the
