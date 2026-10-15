@@ -1,0 +1,52 @@
+Use Conan's packages instead of fetching and building the dependencies with
+FetchContent (https://github.com/google-deepmind/mujoco/issues/1137).
+
+Abseil, Google Benchmark, Google Test and Eigen are only used by the tests and
+the Python bindings, and are not looked for. libccd is linked as Conan builds
+it, so CCD_STATIC_DEFINE (which removes its dllimport) is not defined.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a038b5e..0ec76ed 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -109,7 +109,13 @@ endif()
+ 
+ include(MujocoOptions)
+ include(MujocoMacOS)
+-include(MujocoDependencies)
++find_package(ccd REQUIRED CONFIG)
++find_package(lodepng REQUIRED CONFIG)
++find_package(Qhull REQUIRED CONFIG)
++find_package(tinyobjloader REQUIRED CONFIG)
++find_package(tinyxml2 REQUIRED CONFIG)
++find_package(MarchingCubeCpp REQUIRED CONFIG)
++find_package(miniz REQUIRED CONFIG)
+ 
+ set(MUJOCO_HEADERS
+     include/mujoco/mjassert.h
+@@ -186,7 +192,7 @@ if(EMSCRIPTEN)
+ endif()
+ 
+ 
+-target_compile_definitions(mujoco PRIVATE _GNU_SOURCE CCD_STATIC_DEFINE MUJOCO_DLL_EXPORTS -DMC_IMPLEM_ENABLE)
++target_compile_definitions(mujoco PRIVATE _GNU_SOURCE MUJOCO_DLL_EXPORTS -DMC_IMPLEM_ENABLE)
+ if(MUJOCO_ENABLE_AVX_INTRINSICS)
+   target_compile_definitions(mujoco PUBLIC mjUSEPLATFORMSIMD)
+ endif()
+@@ -208,10 +214,12 @@ target_link_options(
+ target_link_libraries(
+   mujoco
+   PRIVATE ccd
+-          lodepng
+-          qhullstatic_r
+-          tinyobjloader
+-          tinyxml2
++          lodepng::lodepng
++          $<IF:$<TARGET_EXISTS:Qhull::qhull_r>,Qhull::qhull_r,Qhull::qhullstatic_r>
++          tinyobjloader::tinyobjloader
++          tinyxml2::tinyxml2
++          marchingcubecpp::marchingcubecpp
++          miniz::miniz
+ )
+ 
+ if(NOT EMSCRIPTEN)

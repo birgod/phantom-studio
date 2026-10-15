@@ -452,7 +452,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyVector(out, deformable.friction);
     appendTopologyValue(out, deformable.contactMargin);
     appendTopologyValue(out, deformable.contactGap);
-    appendTopologyValue(out, deformable.internalCollision);
+    appendTopologyValue(out, deformable.contactPriority);
+    appendTopologyValue(out, deformable.contactSolmix);
     appendTopologyValue(out, deformable.passiveContact);
     appendTopologyValue(out, deformable.selfCollision);
     appendTopologyValue(out, deformable.equality);
@@ -1370,8 +1371,7 @@ struct PhMujocoWorld::Impl {
         const auto *data = reinterpret_cast<const uint32_t *>(
             shape.mesh->getIndexData().data());
         const auto indices = rewound(
-            std::vector<uint32_t>(data, data + shape.mesh->getIndexCount()),
-            3);
+            std::vector<uint32_t>(data, data + shape.mesh->getIndexCount()), 3);
         assets << " face=\"";
         for (size_t i = 0; i < indices.size(); ++i)
           assets << (i ? " " : "") << indices[i];
@@ -1496,9 +1496,10 @@ struct PhMujocoWorld::Impl {
       for (size_t i = 0; i < deformable.contactSolimp.size(); ++i)
         xml << (i ? " " : "") << deformable.contactSolimp[i];
       xml << "\" margin=\"" << deformable.contactMargin << "\" gap=\""
-          << deformable.contactGap << "\" internal=\""
-          << (deformable.internalCollision ? "true" : "false")
-          << "\" passive=\"" << (deformable.passiveContact ? "true" : "false")
+          << deformable.contactGap << "\" priority=\""
+          << deformable.contactPriority << "\" solmix=\""
+          << deformable.contactSolmix << "\" passive=\""
+          << (deformable.passiveContact ? "true" : "false")
           << "\" selfcollide=\"" << selfCollisionName(deformable.selfCollision)
           << "\"/>\n";
     };
@@ -1797,8 +1798,12 @@ struct PhMujocoWorld::Impl {
       // that was never declared.
       const bool hasSites = sitesByBody.count(body.bodyId) > 0;
       const bool hasSensors = tactileSensorsByBodyId.count(body.bodyId) > 0;
+      // Nor can a flex pinned inside it be said anywhere else.
+      const bool hasDeformables =
+          pinnedDeformablesByBody.count(body.bodyId) > 0 ||
+          radialDeformablesByBody.count(body.bodyId) > 0;
       if (!hasCollider && !hasChildren && !hasSites && !hasSensors &&
-          body.motion == PhPhysicsBodyMotion::Static)
+          !hasDeformables && body.motion == PhPhysicsBodyMotion::Static)
         continue; // nothing to contribute
       emitBody(body, nullptr, "    ");
     }

@@ -105,6 +105,8 @@ PH_DEFORMABLE_VALUE_ACCESSORS(uint32_t, Mask, mask)
 PH_DEFORMABLE_VALUE_ACCESSORS(int, ContactDimensions, contactDimensions)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, ContactMargin, contactMargin)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, ContactGap, contactGap)
+PH_DEFORMABLE_VALUE_ACCESSORS(int, ContactPriority, contactPriority)
+PH_DEFORMABLE_VALUE_ACCESSORS(float, ContactSolmix, contactSolmix)
 PH_DEFORMABLE_VALUE_ACCESSORS(bool, InternalCollision, internalCollision)
 PH_DEFORMABLE_VALUE_ACCESSORS(bool, PassiveContact, passiveContact)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableSelfCollision, SelfCollision,
@@ -646,6 +648,10 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setContactMargin)
       .property("contactGap", &PhDeformableComponent3d::getContactGap,
                 &PhDeformableComponent3d::setContactGap)
+      .property("contactPriority", &PhDeformableComponent3d::getContactPriority,
+                &PhDeformableComponent3d::setContactPriority)
+      .property("contactSolmix", &PhDeformableComponent3d::getContactSolmix,
+                &PhDeformableComponent3d::setContactSolmix)
       .property("internalCollision",
                 &PhDeformableComponent3d::getInternalCollision,
                 &PhDeformableComponent3d::setInternalCollision)

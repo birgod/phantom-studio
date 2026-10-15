@@ -541,6 +541,11 @@ struct PH_API PhPhysicsDeformableDesc {
   std::array<float, 5> contactSolimp{{0.9f, 0.95f, 0.001f, 0.5f, 2.0f}};
   float contactMargin = 0.0f;
   float contactGap = 0.0f;
+  // Of two touching things, the one with the higher priority supplies the
+  // contact's friction and softness; at equal priority they are mixed by
+  // solmix.
+  int contactPriority = 0;
+  float contactSolmix = 1.0f;
   bool internalCollision = false;
   bool passiveContact = false;
   PhPhysicsDeformableSelfCollision selfCollision =

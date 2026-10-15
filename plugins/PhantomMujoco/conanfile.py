@@ -7,7 +7,7 @@ class PhantomMujocoConan(ConanFile):
     default_options = {"mujoco/*:shared": True}
 
     def requirements(self):
-        self.requires("mujoco/3.14.0")
+        self.requires("mujoco/3.16.0")
 
     def generate(self):
         CMakeDeps(self).generate()

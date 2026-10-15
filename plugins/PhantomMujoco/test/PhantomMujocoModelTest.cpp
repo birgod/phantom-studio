@@ -186,10 +186,10 @@ const char *knownDeviation(const std::string &model) {
   static constexpr Known known[] = {
       // What MuJoCo compiles from the scene's single-precision geometry is not
       // what it compiles from the model's own.
-      {"surfacevel/carousel.xml",
-       "a mesh hull rebuilt from its vertices yields other contact points"},
-      {"flex/strain.xml",
-       "the strain eigenmodes MuJoCo derives from rounded vertices differ"},
+      // Nor does the scene list bodies in the file's order.
+      {"flex/bag.xml",
+       "under ipc the order alone moves it: swapping two of the file's own "
+       "bodies moves the bag a millimetre"},
       {"flex/cloth_sdf.xml",
        "a cloth settling on a distance field amplifies its rounded vertices"},
   };

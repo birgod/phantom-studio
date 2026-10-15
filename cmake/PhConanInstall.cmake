@@ -23,10 +23,12 @@ function(ph_conan_install)
             "$ENV{HOME}/anaconda3/bin"
         REQUIRED
     )
-    _ph_conan_export_recipes()
     if(NOT IS_ABSOLUTE ${PH_CONAN_CONANFILE})
         get_filename_component(PH_CONAN_CONANFILE "${PH_CONAN_CONANFILE}" ABSOLUTE)
     endif()
+    get_filename_component(conanfile_dir "${PH_CONAN_CONANFILE}" DIRECTORY)
+    _ph_conan_export_recipes("${CMAKE_SOURCE_DIR}/conan/recipes")
+    _ph_conan_export_recipes("${conanfile_dir}/conan/recipes")
     set(cmd
         ${PH_CONAN_CMD} install ${PH_CONAN_CONANFILE}
         -of ${CMAKE_BINARY_DIR}
@@ -71,8 +73,11 @@ function(ph_conan_install)
     endif()
 endfunction()
 
-# Exports the recipes kept in this repository to the local Conan cache, so a
-# requirement that names one resolves to ours rather than to conancenter's.
+# Exports the recipes kept in a folder of this repository to the local Conan
+# cache, so a requirement that names one resolves to ours rather than to
+# conancenter's. The tree's own recipes are in conan/recipes; a dependency only
+# one plugin uses keeps its recipe in that plugin's conan/recipes, next to the
+# conanfile that requires it, and goes away with the plugin.
 #
 # Laid out as conan-center-index is, which lets a recipe be copied over as is:
 #
@@ -82,16 +87,16 @@ endfunction()
 # Exported, not served as a local-recipes-index remote: the cache is looked in
 # before any remote, so a recipe already downloaded from conancenter would keep
 # winning. An export lands in the cache as the newest revision, which is the one
-# an install resolves to. Done once per configure, ahead of the first install,
-# because any conanfile in the tree may require one of these.
-function(_ph_conan_export_recipes)
+# an install resolves to. Each folder is exported once per configure, ahead of
+# the first install that may require one of its recipes.
+function(_ph_conan_export_recipes recipes_dir)
     get_property(exported GLOBAL PROPERTY PH_CONAN_RECIPES_EXPORTED)
-    if(exported)
+    if("${recipes_dir}" IN_LIST exported OR NOT IS_DIRECTORY "${recipes_dir}")
         return()
     endif()
-    set_property(GLOBAL PROPERTY PH_CONAN_RECIPES_EXPORTED TRUE)
+    set_property(GLOBAL APPEND PROPERTY PH_CONAN_RECIPES_EXPORTED "${recipes_dir}")
 
-    file(GLOB configs "${CMAKE_SOURCE_DIR}/conan/recipes/*/config.yml")
+    file(GLOB configs "${recipes_dir}/*/config.yml")
     foreach(config IN LISTS configs)
         get_filename_component(recipe_dir "${config}" DIRECTORY)
         get_filename_component(name "${recipe_dir}" NAME)

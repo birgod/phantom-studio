@@ -70,6 +70,10 @@ public:
   void setContactMargin(float margin);
   float getContactGap() const;
   void setContactGap(float gap);
+  int getContactPriority() const;
+  void setContactPriority(int priority);
+  float getContactSolmix() const;
+  void setContactSolmix(float solmix);
   bool getInternalCollision() const;
   void setInternalCollision(bool enabled);
   bool getPassiveContact() const;

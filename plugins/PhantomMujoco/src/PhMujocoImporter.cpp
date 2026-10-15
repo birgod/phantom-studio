@@ -455,7 +455,10 @@ void collectAuthoredFlexSettings(
   pugi::xml_document document;
   if (!document.load_file(path.string().c_str()))
     return;
-  for (const auto &entry : document.select_nodes("//flexcomp")) {
+  // A flex written out in <deformable> carries its elasticity as a flexcomp
+  // does.
+  for (const auto &entry :
+       document.select_nodes("//flexcomp | //deformable/flex")) {
     const pugi::xml_node node = entry.node();
     const std::string name = node.attribute("name").as_string();
     if (name.empty())
@@ -1268,8 +1271,8 @@ buildFlexMeshes(const mjModel *model, mjData *data) {
     for (int face = 0; face < faceCount; ++face) {
       for (int corner = 0; corner < 3; ++corner) {
         const size_t destination = static_cast<size_t>(face) * 3 + corner;
-        const size_t source = static_cast<size_t>(faceAddress + face) * 9 +
-                              kRewound[corner] * 3;
+        const size_t source =
+            static_cast<size_t>(faceAddress + face) * 9 + kRewound[corner] * 3;
         const float *position = scene.flexface + source;
         const float *normal = scene.flexnormal + source;
         auto &vertex = vertices[destination];
@@ -3023,7 +3026,8 @@ PhNode3d *importMujocoScene(const std::string &path,
     deformable->setContactSolimp(solimp);
     deformable->setContactMargin(static_cast<float>(model->flex_margin[f]));
     deformable->setContactGap(static_cast<float>(model->flex_gap[f]));
-    deformable->setInternalCollision(model->flex_internal[f] != 0);
+    deformable->setContactPriority(model->flex_priority[f]);
+    deformable->setContactSolmix(static_cast<float>(model->flex_solmix[f]));
     deformable->setPassiveContact(model->flex_passive[f] != 0);
     deformable->setSelfCollision(
         selfCollisionFromMujoco(model->flex_selfcollide[f]));

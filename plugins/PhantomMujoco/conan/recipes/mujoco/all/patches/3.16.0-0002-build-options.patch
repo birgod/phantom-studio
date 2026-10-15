@@ -1,0 +1,62 @@
+Let the consumer choose the C and C++ standards and position-independent code,
+build as UTF-8 on MSVC, and do not turn warnings into errors.
+
+https://github.com/google-deepmind/mujoco/pull/2693
+https://github.com/google-deepmind/mujoco/pull/3224
+
+diff --git a/cmake/MujocoOptions.cmake b/cmake/MujocoOptions.cmake
+index 4adfd57..2a2dba6 100644
+--- a/cmake/MujocoOptions.cmake
++++ b/cmake/MujocoOptions.cmake
+@@ -13,15 +13,19 @@
+ # limitations under the License.
+ 
+ # Global compilation settings
+-set(CMAKE_C_STANDARD 11)
+-set(CMAKE_C_STANDARD_REQUIRED ON)
+-set(CMAKE_CXX_STANDARD 20)
+-set(CMAKE_CXX_STANDARD_REQUIRED ON)
+-set(CMAKE_CXX_EXTENSIONS OFF)
+-if(EMSCRIPTEN)
+-  set(CMAKE_C_EXTENSIONS ON)
+-else()
+-  set(CMAKE_C_EXTENSIONS OFF)
++if(NOT CMAKE_C_STANDARD)
++  set(CMAKE_C_STANDARD 11)
++  set(CMAKE_C_STANDARD_REQUIRED ON)
++  if(EMSCRIPTEN)
++    set(CMAKE_C_EXTENSIONS ON)
++  else()
++    set(CMAKE_C_EXTENSIONS OFF)
++  endif()
++endif()
++if(NOT CMAKE_CXX_STANDARD)
++  set(CMAKE_CXX_STANDARD 20)
++  set(CMAKE_CXX_STANDARD_REQUIRED ON)
++  set(CMAKE_CXX_EXTENSIONS OFF)
+ endif()
+ set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # For LLVM tooling
+ 
+@@ -53,13 +57,12 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}"
+ 
+ set(OpenGL_GL_PREFERENCE GLVND)
+ 
+-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+ set(CMAKE_C_VISIBILITY_PRESET hidden)
+ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+ set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+ 
+ if(MSVC)
+-  add_compile_options(/Gy /Gw /Oi)
++  add_compile_options(/utf-8 /Gy /Gw /Oi)
+   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+     add_compile_options(/MP)
+   endif()
+@@ -93,7 +96,6 @@ get_mujoco_extra_link_options(EXTRA_LINK_OPTIONS)
+ 
+ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR (CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC))
+   set(EXTRA_COMPILE_OPTIONS
+-      -Werror
+       -Wall
+       -Wpedantic
+       -Wimplicit-fallthrough
