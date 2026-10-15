@@ -82,12 +82,12 @@ Rectangle {
         function onRequestCreateEmpty(parent) {
             outlinerPanel.prepareCreation(parent)
             var newIdx = outlinerModel.addNode(parent, "Node")
-            outlinerPanel.rebuildAfterCreation(newIdx, parent)
+            outlinerPanel.renameAfterCreation(newIdx, parent)
         }
         function onRequestCreatePreset(presetId, parent) {
             outlinerPanel.prepareCreation(parent)
             var newIdx = outlinerModel.instantiatePreset(presetId, parent)
-            outlinerPanel.rebuildAfterCreation(newIdx, parent)
+            outlinerPanel.renameAfterCreation(newIdx, parent)
         }
         function onRequestDelete(index) {
             outlinerModel.removeNode(index)
@@ -174,6 +174,23 @@ Rectangle {
         outlinerModel.rebuild()
         if (!selectByStableKey(newKey, selected !== true))
             syncTreeView()
+    }
+
+    // A new node is selected (and so active) and its name opens for editing,
+    // so it can be named in the same gesture. Escape keeps the default name.
+    function renameAfterCreation(newIdx, parentIdx) {
+        if (!newIdx || !newIdx.valid)
+            return
+        // Taken before the rebuild, which may replace the item behind newIdx.
+        var key = outlinerModel.stableKey(newIdx)
+        rebuildAfterCreation(newIdx, parentIdx)
+        for (var row = 0; row < treeView.rows; ++row) {
+            if (outlinerModel.stableKey(treeView.index(row, 0)) === key) {
+                treeView.positionViewAtRow(row, TableView.Contain)
+                break
+            }
+        }
+        renamingKey = key
     }
 
     // The copies land as new rows, so reuse the creation bookkeeping: expand
