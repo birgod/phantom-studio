@@ -28,3 +28,6 @@
 [submodule "plugins/PhantomSpout/3rdparty/Spout2"]
 	path = plugins/PhantomSpout/3rdparty/Spout2
 	url = https://github.com/leadedge/Spout2.git
+[submodule "plugins/PhantomSyphon/3rdparty/Syphon-Framework"]
+	path = plugins/PhantomSyphon/3rdparty/Syphon-Framework
+	url = https://github.com/Syphon/Syphon-Framework.git

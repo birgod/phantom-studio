@@ -1,0 +1,10 @@
+[plugin]
+id = "Syphon"
+name = "Syphon"
+version = "0.1.0"
+module = "Syphon"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "GPU texture sharing with other applications on this computer through Syphon (macOS): canvases out as servers, servers in as textures."
+category = "Media"
+default_enabled = false
