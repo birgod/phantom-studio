@@ -9,9 +9,23 @@ import QtQuick.Controls
 //   - an optional channel/axis accent bar;
 //   - a focus ring that survives call sites replacing `background`;
 //   - while not being edited, the start of a text too long to fit: a value's
-//     leading digits, not "…000" with them scrolled away.
+//     leading digits, not "…000" with them scrolled away;
+//   - one click behaviour on every platform: the click that starts editing
+//     selects the whole value, ready to be typed over, and clicks after it
+//     place the cursor where they land.
 TextField {
     id: control
+
+    // The click that focuses the field selects all of it. Off for a field
+    // whose text is added to rather than replaced.
+    property bool selectAllOnFocusClick: true
+
+    // Start editing with the whole value selected; what a focusing click does
+    // (PhScrubArea too, for a click that did not become a drag).
+    function beginEditing() {
+        forceActiveFocus(Qt.MouseFocusReason)
+        selectAll()
+    }
 
     function showStart() {
         if (!activeFocus)
@@ -48,6 +62,22 @@ TextField {
         border.color: theme.color.focusRing
         border.width: 1
         visible: control.activeFocus
+    }
+
+    // The focusing click. Taken here rather than left to TextInput, which
+    // would place the cursor (or start a drag selection) the way each
+    // platform's style does. Once the field has focus this steps aside, so
+    // later clicks place the cursor and drags select as usual.
+    MouseArea {
+        id: focusClick
+        anchors.fill: parent
+        // Held through its own release: disabled mid-press, it would hand the
+        // rest of the click to TextInput, which never saw it start.
+        enabled: control.selectAllOnFocusClick && !control.readOnly
+                 && (!control.activeFocus || focusClick.pressed)
+        acceptedButtons: Qt.LeftButton
+        cursorShape: Qt.IBeamCursor
+        onPressed: control.beginEditing()
     }
 
     // Right-click → native edit menu. Only RightButton is grabbed so left

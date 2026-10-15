@@ -12,7 +12,7 @@ MouseArea {
     id: area
 
     // The field this lies over; a plain click focuses it.
-    required property Item field
+    required property PhTextField field
     // Value change per pixelsPerStep pixels, before modifiers.
     property real step: 0.01
     property real pixelsPerStep: 1
@@ -66,8 +66,8 @@ MouseArea {
             finish()
             return
         }
-        field.forceActiveFocus()
-        field.selectAll()
+        // The same focusing click as any PhTextField's.
+        field.beginEditing()
     }
     onCanceled: finish()
 }
