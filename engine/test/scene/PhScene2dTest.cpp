@@ -300,6 +300,32 @@ TEST(PhTransformGizmoComponent2dTest, ABodyDragMovesTheWholeSelection) {
   EXPECT_FLOAT_EQ(outside->position().x(), -200.0f);
 }
 
+// A large layer at the back is selected and a small one is drawn over it. A
+// drag that starts where the small one is moves the selection -- the press is
+// not handed on to pick up the layer in front (a click without a drag still
+// does that; the editor decides it on the release).
+TEST(PhTransformGizmoComponent2dTest, ADragOverALayerInFrontMovesTheSelection) {
+  GizmoFixture fixture;
+  fixture.scene.setSnapEnabled(false);
+  fixture.node->setSize({400.0f, 400.0f});
+  auto *front = new PhNode2d("Front");
+  front->setPosition({100.0f, 0.0f});
+  front->setSize({50.0f, 50.0f});
+  fixture.scene.getRootNode()->addChild(front); // last: drawn in front
+  ASSERT_EQ(fixture.scene.pickNode({100.0f, 0.0f}), front);
+
+  // `front` (world x 100) sits at viewport x 600.
+  EXPECT_EQ(fixture.cursorAt(600.0f, 500.0f), PhCursorShape::Move)
+      << "the cursor says a drag here moves the selection";
+  ASSERT_TRUE(fixture.gizmo->onEvent(
+      leftButton(PhMouseButtonEvent::Action::Press, 600.0f, 500.0f)));
+  EXPECT_TRUE(fixture.gizmo->pressedBody());
+  fixture.gizmo->onEvent(
+      PhMouseMoveEvent{.x = 640.0f, .y = 500.0f, .dx = 0.0f, .dy = 0.0f});
+  EXPECT_NEAR(fixture.node->position().x(), 40.0f, 1e-3f);
+  EXPECT_FLOAT_EQ(front->position().x(), 100.0f) << "not the one in front";
+}
+
 TEST(PhTransformGizmoComponent2dTest, AChildOfAMovingNodeIsCarriedOnlyOnce) {
   GizmoFixture fixture;
   fixture.scene.setSnapEnabled(false);

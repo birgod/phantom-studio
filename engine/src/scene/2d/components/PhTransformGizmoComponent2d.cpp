@@ -92,7 +92,9 @@ struct PhTransformGizmoComponent2d::Impl {
   };
 
   PhNode2d *resolve(const PhNode2d &leader, const std::string &id) const;
-  bool isSelected(const PhNode2d &leader, const PhNode2d *node) const;
+  // Whether the canvas-space point is on the body of the leader or of anyone
+  // selected with it -- whatever is drawn in front of it there.
+  bool selectionContains(const PhNode2d &leader, const PhVector2f &point) const;
   // `withLeader`: the gizmo's own node is one of them too (a group drag,
   // where everyone moves by the same rule about the selection's box).
   void gatherFollowers(PhNode2d &leader, bool withLeader = false);
@@ -274,11 +276,16 @@ PhTransformGizmoComponent2d::Impl::resolve(const PhNode2d &leader,
   return scene ? dynamic_cast<PhNode2d *>(scene->findObjectById(id)) : nullptr;
 }
 
-bool PhTransformGizmoComponent2d::Impl::isSelected(const PhNode2d &leader,
-                                                   const PhNode2d *node) const {
-  return node &&
-         (node == &leader ||
-          std::ranges::find(selection, node->getId()) != selection.end());
+bool PhTransformGizmoComponent2d::Impl::selectionContains(
+    const PhNode2d &leader, const PhVector2f &point) const {
+  if (leader.containsPoint(point))
+    return true;
+  for (const auto &id : selection)
+    if (auto *node = resolve(leader, id);
+        node && node != &leader && node->isShown() &&
+        !node->isTransformLockedInHierarchy() && node->containsPoint(point))
+      return true;
+  return false;
 }
 
 void PhTransformGizmoComponent2d::Impl::gatherFollowers(PhNode2d &leader,
@@ -582,8 +589,11 @@ PhTransformGizmoComponent2d::hitTestGizmo(const PhVector2f &vpMouse) const {
   if (hitHandle(vpMouse, hv.mr))
     return PhTransformGizmoHandle2d::MR;
 
-  // Body hit test
-  if (node->containsPoint(viewportToCanvas(vpMouse.x(), vpMouse.y())))
+  // The body is the whole selection's, front layers or not: a drag that starts
+  // on it moves it rather than picking up whatever is drawn over it there (a
+  // click without a drag still picks that, see PhScene2dView).
+  if (_impl->selectionContains(*node,
+                               viewportToCanvas(vpMouse.x(), vpMouse.y())))
     return PhTransformGizmoHandle2d::Body;
 
   return PhTransformGizmoHandle2d::None;
@@ -613,30 +623,12 @@ bool PhTransformGizmoComponent2d::onMouseButton(const PhMouseButtonEvent &e) {
   if (e.action == PhMouseButtonEvent::Action::Press) {
     PhVector2f vp{e.x, e.y};
     PhTransformGizmoHandle2d hit = hitTestGizmo(vp);
-    auto *scene = static_cast<PhScene2d *>(node->getScene());
-    PhNode2d *topmost =
-        scene ? scene->pickNode(
-                    viewportToCanvas(e.x, e.y),
-                    static_cast<uint32_t>(PhNode2dFlag::NotSelectable))
-              : nullptr;
-    // The body of any selected node drags the whole selection.
-    if (hit == PhTransformGizmoHandle2d::None && topmost != node &&
-        _impl->isSelected(*node, topmost))
-      hit = PhTransformGizmoHandle2d::Body;
     if (hit == PhTransformGizmoHandle2d::None)
       return false;
     // A body press with Shift pans the view (canvas controller); with Ctrl it
     // is the editor's, adding to or taking from the selection.
     if (hit == PhTransformGizmoHandle2d::Body &&
         (e.modifiers & (PhModShift | PhModCtrl)))
-      return false;
-
-    // A body press only moves the selection when one of it is the topmost
-    // node under the cursor. If another node is drawn in front here, don't
-    // consume the press so the editor can reselect that front layer (handles
-    // still win above).
-    if (hit == PhTransformGizmoHandle2d::Body && scene &&
-        !_impl->isSelected(*node, topmost))
       return false;
 
     _impl->pressedBody = hit == PhTransformGizmoHandle2d::Body;
