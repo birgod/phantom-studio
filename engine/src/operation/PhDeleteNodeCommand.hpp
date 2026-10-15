@@ -9,9 +9,25 @@
 // while it is deleted and reinserts it at its original index on undo.
 template <typename NodeT> class PhDeleteNodeCommand : public PhCommand {
   PhRef<NodeT> _parentRef;
-  NodeT *_savedNode = nullptr;
+  PhRef<NodeT> _nodeRef;
+  NodeT *_savedNode = nullptr; // held only while deleted (_ownsNode)
   size_t _childIndex = 0;
   bool _ownsNode = false;
+
+  // The node while it is in the scene. Other things than this command delete
+  // nodes -- closing the scene, a script -- so it is never held by pointer
+  // there. Stopping play rewinds the scene and may rebuild it as a new object
+  // under the same id, so that one is looked for under the parent.
+  NodeT *liveNode() const {
+    if (auto *node = _nodeRef.get())
+      return node;
+    auto *parent = _parentRef.get();
+    for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
+      if (auto *child = parent->getChild(i);
+          child && child->getId() == _nodeRef.getId())
+        return child;
+    return nullptr;
+  }
 
 public:
   explicit PhDeleteNodeCommand(NodeT *node) {
@@ -21,13 +37,13 @@ public:
     if (!parent)
       return;
     _parentRef = parent;
+    _nodeRef = node;
     for (size_t i = 0; i < parent->getChildCount(); ++i) {
       if (parent->getChild(i) == node) {
         _childIndex = i;
         break;
       }
     }
-    _savedNode = node;
   }
 
   ~PhDeleteNodeCommand() override {
@@ -36,23 +52,23 @@ public:
   }
 
   void execute() override {
-    if (!_savedNode)
+    if (_ownsNode)
       return;
-    auto *parent = _savedNode->getParent();
-    if (!parent) {
-      parent = _parentRef.get(); // re-execute after undo
-      if (!parent)
-        return;
-    }
-    parent->removeChild(_savedNode);
+    auto *node = liveNode();
+    auto *parent = node ? node->getParent() : nullptr;
+    if (!parent)
+      return;
+    parent->removeChild(node);
+    _savedNode = node;
     _ownsNode = true;
   }
 
   void undo() override {
     auto *parent = _parentRef.get();
-    if (!parent || !_savedNode)
+    if (!_ownsNode || !parent)
       return;
     parent->insertChild(_savedNode, _childIndex);
+    _savedNode = nullptr;
     _ownsNode = false;
   }
 

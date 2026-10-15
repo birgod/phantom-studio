@@ -10,6 +10,29 @@
 
 class PhCommand;
 
+// Gets work onto the thread a command belongs to and waits for it. A command is
+// executed on the thread that owns what it edits -- a scene's runtime thread --
+// but undo and redo arrive on whichever thread asks (the editor's, for Ctrl+Z),
+// so they are replayed through this. Unlike phRunWhereOwned, a command does not
+// name what it edits (a deleted node belongs to no scene), so the thread it was
+// executed on stands for it.
+using PhCommandDispatch = std::function<void(const std::function<void()> &)>;
+
+// While it lives, commands executed on this thread are undone and redone
+// through `dispatch`. A thread that owns objects holds one for as long as it
+// runs.
+class PH_API PhCommandDispatchScope {
+public:
+  explicit PhCommandDispatchScope(
+      std::shared_ptr<const PhCommandDispatch> dispatch);
+  ~PhCommandDispatchScope();
+  PhCommandDispatchScope(const PhCommandDispatchScope &) = delete;
+  PhCommandDispatchScope &operator=(const PhCommandDispatchScope &) = delete;
+
+private:
+  std::shared_ptr<const PhCommandDispatch> _previous;
+};
+
 class PH_API PhCommandServer : public PhSubsystem {
 public:
   PhCommandServer();
@@ -39,6 +62,9 @@ public:
   void removeHistoryChangedCallback(size_t id);
 
 private:
+  // Runs an undo's or redo's command, then lets the next one in.
+  void replay(const std::function<void()> &run);
+
   struct Impl;
   std::unique_ptr<Impl> _impl;
 };

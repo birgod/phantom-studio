@@ -1,3 +1,4 @@
+#include <PhCommand.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
@@ -190,6 +191,45 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsEventDispatch) {
   EXPECT_NE(scene->eventThread, callerThread);
   EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{30}));
   EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+}
+
+namespace {
+
+struct ThreadRecordingCommand : public PhCommand {
+  std::vector<std::thread::id> *threads;
+  explicit ThreadRecordingCommand(std::vector<std::thread::id> *t)
+      : threads(t) {}
+  void execute() override { threads->push_back(std::this_thread::get_id()); }
+  void undo() override { threads->push_back(std::this_thread::get_id()); }
+  std::string getName() const override { return "Record"; }
+};
+
+} // namespace
+
+// Ctrl+Z arrives on the editor's thread while the loop walks the scene: a
+// command executed by a task is undone and redone on the loop thread, and left
+// alone once its runtime is gone.
+TEST(PhSceneRuntimeTest, CommandsExecutedOnTheLoopAreReplayedThere) {
+  PhCommandServer cs;
+  std::vector<std::thread::id> threads;
+  auto runtime =
+      std::make_unique<PhSceneRuntime>(std::make_shared<RecordingScene>());
+  runtime->setThreaded(true);
+
+  ASSERT_TRUE(runtime->runTaskSync([&](PhScene &) {
+    cs.execute(std::make_unique<ThreadRecordingCommand>(&threads));
+  }));
+  cs.undo();
+  cs.redo();
+  ASSERT_EQ(threads.size(), 3u);
+  EXPECT_NE(threads[0], std::this_thread::get_id());
+  EXPECT_EQ(threads[1], threads[0]);
+  EXPECT_EQ(threads[2], threads[0]);
+
+  runtime.reset();
+  cs.undo();
+  cs.redo();
+  EXPECT_EQ(threads.size(), 3u);
 }
 
 TEST(PhSceneRuntimeTest, ProcessesTasksInFifoOrderWhileStopped) {

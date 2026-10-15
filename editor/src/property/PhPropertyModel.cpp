@@ -913,11 +913,12 @@ void PhPropertyModel::setCommandServer(PhCommandServer *cs) {
               if (!guard)
                 return;
               guard->refreshFromHistory();
-              // Undo/redo run the command on this thread and return before the
-              // runtime has stepped, so the directory just read may still hold
-              // the value from before it -- the same as what the panel shows,
-              // which then never changes. Read again once the runtime has
-              // published the step after the command.
+              // A command executed on this thread (not by a runtime task) is
+              // undone here too and returns before the runtime has stepped, so
+              // the directory just read may still hold the value from before
+              // it -- the same as what the panel shows, which then never
+              // changes. Read again once the runtime has published the step
+              // after the command.
               auto runtime = guard->runtimeForSceneId(guard->_sceneId);
               if (!runtime || !runtime->isThreaded())
                 return;

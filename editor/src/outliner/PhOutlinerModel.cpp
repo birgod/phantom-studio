@@ -1841,21 +1841,38 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
   auto *parentWidget = qobject_cast<QWidget *>(QObject::parent());
   QMenu menu(parentWidget);
 
+  // The actions run inside menu.exec()'s event loop, where a queued refresh may
+  // already have rebuilt the tree, so the row is found again by its key then:
+  // `index` may point at an item that is gone. Nothing when the row went.
+  const QString key = stableKey(index);
+  auto rowNow = [this, key]() -> std::optional<QModelIndex> {
+    if (key.isEmpty())
+      return QModelIndex();
+    const QModelIndex now = indexForStableKey(key);
+    if (!now.isValid())
+      return std::nullopt;
+    return now;
+  };
+
   if (canCreateChild(index)) {
     QMenu *add = menu.addMenu(isGraphSceneItem(index) ? tr("Add Graph Node")
                                                       : tr("Add Object"));
-    add->addAction(tr("Empty Node"), this,
-                   [this, index] { emit requestCreateEmpty(index); });
+    add->addAction(tr("Empty Node"), this, [this, rowNow] {
+      if (auto row = rowNow())
+        emit requestCreateEmpty(*row);
+    });
 
     const QVariantList presets = presetCatalog(index);
     if (!presets.isEmpty()) {
       add->addSeparator();
-      auto appendPreset = [this, index](QMenu *target,
-                                        const QVariantMap &preset) {
+      auto appendPreset = [this, rowNow](QMenu *target,
+                                         const QVariantMap &preset) {
         const QString id = preset.value("id").toString();
-        target->addAction(
-            preset.value("name").toString(), this,
-            [this, id, index] { emit requestCreatePreset(id, index); });
+        target->addAction(preset.value("name").toString(), this,
+                          [this, id, rowNow] {
+                            if (auto row = rowNow())
+                              emit requestCreatePreset(id, *row);
+                          });
       };
 
       if (isGraphSceneItem(index)) {
@@ -1893,35 +1910,49 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
   if (item) {
     if (!menu.isEmpty())
       menu.addSeparator();
-    menu.addAction(tr("Rename"), this,
-                   [this, index] { emit renameRequested(index); });
+    menu.addAction(tr("Rename"), this, [this, rowNow] {
+      if (auto row = rowNow())
+        emit renameRequested(*row);
+    });
   }
 
   if (canDuplicate(index) || canPaste(index)) {
     if (!menu.isEmpty())
       menu.addSeparator();
     if (canDuplicate(index)) {
-      menu.addAction(tr("Duplicate\tCtrl+D"), this,
-                     [this, index] { emit requestDuplicate(index); });
-      menu.addAction(tr("Copy\tCtrl+C"), this,
-                     [this, index] { emit requestCopy(index); });
+      menu.addAction(tr("Duplicate\tCtrl+D"), this, [this, rowNow] {
+        if (auto row = rowNow())
+          emit requestDuplicate(*row);
+      });
+      menu.addAction(tr("Copy\tCtrl+C"), this, [this, rowNow] {
+        if (auto row = rowNow())
+          emit requestCopy(*row);
+      });
       if (canDelete(index))
-        menu.addAction(tr("Cut\tCtrl+X"), this,
-                       [this, index] { emit requestCut(index); });
+        menu.addAction(tr("Cut\tCtrl+X"), this, [this, rowNow] {
+          if (auto row = rowNow())
+            emit requestCut(*row);
+        });
     }
     if (canPaste(index))
-      menu.addAction(tr("Paste\tCtrl+V"), this,
-                     [this, index] { emit requestPaste(index); });
+      menu.addAction(tr("Paste\tCtrl+V"), this, [this, rowNow] {
+        if (auto row = rowNow())
+          emit requestPaste(*row);
+      });
   }
 
   if (canDelete(index)) {
     menu.addSeparator();
-    menu.addAction(tr("Delete"), this,
-                   [this, index] { emit requestDelete(index); });
+    menu.addAction(tr("Delete"), this, [this, rowNow] {
+      if (auto row = rowNow())
+        emit requestDelete(*row);
+    });
   }
   if (canSavePrefab(index))
-    menu.addAction(tr("Save as Prefab"), this,
-                   [this, index] { emit requestSavePrefab(index); });
+    menu.addAction(tr("Save as Prefab"), this, [this, rowNow] {
+      if (auto row = rowNow())
+        emit requestSavePrefab(*row);
+    });
 
   // A canvas going out to a window: this is where that window's screen is
   // chosen. One entry per window device, so a canvas sent to a stream and a

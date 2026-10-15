@@ -9,14 +9,62 @@
 #include <stack>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 static constexpr size_t kMaxHistory = 200;
 
+namespace {
+
+thread_local std::shared_ptr<const PhCommandDispatch> tCurrentDispatch;
+
+// A command executed on a thread that owns what it edits, replayed there.
+class PhDispatchedCommand final : public PhCommand {
+public:
+  PhDispatchedCommand(std::unique_ptr<PhCommand> inner,
+                      std::shared_ptr<const PhCommandDispatch> dispatch)
+      : _inner(std::move(inner)), _dispatch(std::move(dispatch)) {}
+
+  void execute() override {
+    (*_dispatch)([this] { _inner->execute(); });
+  }
+  void undo() override {
+    (*_dispatch)([this] { _inner->undo(); });
+  }
+  std::string getName() const override { return _inner->getName(); }
+
+  bool canMerge(const PhCommand *other) const override {
+    auto *o = dynamic_cast<const PhDispatchedCommand *>(other);
+    return o && o->_dispatch == _dispatch && _inner->canMerge(o->_inner.get());
+  }
+  void mergeWith(PhCommand *other) override {
+    if (auto *o = dynamic_cast<PhDispatchedCommand *>(other))
+      _inner->mergeWith(o->_inner.get());
+  }
+
+private:
+  std::unique_ptr<PhCommand> _inner;
+  std::shared_ptr<const PhCommandDispatch> _dispatch;
+};
+
+} // namespace
+
+PhCommandDispatchScope::PhCommandDispatchScope(
+    std::shared_ptr<const PhCommandDispatch> dispatch)
+    : _previous(std::exchange(tCurrentDispatch, std::move(dispatch))) {}
+
+PhCommandDispatchScope::~PhCommandDispatchScope() {
+  tCurrentDispatch = std::move(_previous);
+}
+
 struct PhCommandServer::Impl {
   mutable std::mutex mutex;
-  std::deque<std::unique_ptr<PhCommand>> history;
+  // Shared so an undo or redo running outside the lock keeps its command even
+  // when an edit meanwhile discards it from the history.
+  std::deque<std::shared_ptr<PhCommand>> history;
   size_t cursor = 0; // points past the last executed command
+  // An undo or redo is running its command (outside the lock).
+  bool replaying = false;
 
   std::stack<std::unique_ptr<PhCommandGroup>> groupStack;
 
@@ -50,6 +98,9 @@ void PhCommandServer::finalize() { clear(); }
 void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
   if (!cmd)
     return;
+  if (tCurrentDispatch)
+    cmd = std::make_unique<PhDispatchedCommand>(std::move(cmd),
+                                                tCurrentDispatch);
 
   std::vector<std::function<void()>> callbacks;
   bool handled = false;
@@ -98,28 +149,47 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
   notifyHistoryCallbacks(callbacks);
 }
 
+// The command of an undo or redo runs outside the lock: it may wait for the
+// thread that owns what it edits, and that thread may be executing a command
+// of its own meanwhile.
 void PhCommandServer::undo() {
-  std::vector<std::function<void()>> callbacks;
+  std::shared_ptr<PhCommand> cmd;
   {
     std::lock_guard lock(_impl->mutex);
-    if (_impl->cursor == 0)
+    if (_impl->cursor == 0 || _impl->replaying)
       return;
-    --_impl->cursor;
-    _impl->history[_impl->cursor]->undo();
-    callbacks = _impl->historyCallbackSnapshot();
+    cmd = _impl->history[--_impl->cursor];
+    _impl->replaying = true;
   }
-  notifyHistoryCallbacks(callbacks);
+  replay([&cmd] { cmd->undo(); });
 }
 
 void PhCommandServer::redo() {
-  std::vector<std::function<void()>> callbacks;
+  std::shared_ptr<PhCommand> cmd;
   {
     std::lock_guard lock(_impl->mutex);
-    if (_impl->cursor >= _impl->history.size())
+    if (_impl->cursor >= _impl->history.size() || _impl->replaying)
       return;
-    _impl->history[_impl->cursor]->execute();
-    ++_impl->cursor;
-    callbacks = _impl->historyCallbackSnapshot();
+    cmd = _impl->history[_impl->cursor++];
+    _impl->replaying = true;
+  }
+  replay([&cmd] { cmd->execute(); });
+}
+
+void PhCommandServer::replay(const std::function<void()> &run) {
+  std::vector<std::function<void()>> callbacks;
+  struct Done {
+    Impl &impl;
+    std::vector<std::function<void()>> &callbacks;
+    ~Done() {
+      std::lock_guard lock(impl.mutex);
+      impl.replaying = false;
+      callbacks = impl.historyCallbackSnapshot();
+    }
+  };
+  {
+    Done done{*_impl, callbacks};
+    run();
   }
   notifyHistoryCallbacks(callbacks);
 }

@@ -254,6 +254,19 @@ struct PhSceneRuntime::Impl {
   std::atomic<bool> threaded{false};
   std::atomic<bool> loopRunning{false};
 
+  // What commands executed on the loop thread are undone and redone through
+  // (PhCommandDispatchScope): their undo arrives on the editor's thread while
+  // this thread walks the same scene. The commands outlive the runtime, so the
+  // runtime is let go of under the lock when it goes, and a command of a closed
+  // scene is then left alone.
+  struct CommandHost {
+    std::mutex mutex;
+    PhSceneRuntime *runtime = nullptr;
+    std::atomic<std::thread::id> loopThreadId{};
+  };
+  std::shared_ptr<CommandHost> commandHost = std::make_shared<CommandHost>();
+  std::shared_ptr<const PhCommandDispatch> commandDispatch;
+
   std::atomic<float> currentFPS{0.0f};
   // The frames counted toward the next currentFPS reading, and the tick the
   // count began at (0 = not started). Stepping thread only.
@@ -377,11 +390,30 @@ PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
   if (_impl->scene)
     if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
       es->registerQueue(_impl->scene.get(), &_impl->eventQueue);
+  _impl->commandHost->runtime = this;
+  _impl->commandDispatch = std::make_shared<const PhCommandDispatch>(
+      [host = _impl->commandHost](const std::function<void()> &work) {
+        // The loop thread itself (the first execute) runs it in place and
+        // never waits for the lock: whoever holds it may be waiting for this
+        // thread.
+        if (host->loopThreadId.load() == std::this_thread::get_id()) {
+          work();
+          return;
+        }
+        std::lock_guard lock(host->mutex);
+        if (host->runtime)
+          host->runtime->runTaskSync([&work](PhScene &) { work(); });
+      });
   refreshLifecycleSnapshot();
   publishObjectDirectory();
 }
 
 PhSceneRuntime::~PhSceneRuntime() {
+  {
+    // After an undo in flight has run: its loop is still there to run it.
+    std::lock_guard lock(_impl->commandHost->mutex);
+    _impl->commandHost->runtime = nullptr;
+  }
   setThreaded(false); // join the loop thread if running
   if (_impl->scene &&
       _impl->scene->getSceneState() != PhScene::SceneState::Stopped)
@@ -826,6 +858,7 @@ void PhSceneRuntime::setThreaded(bool threaded) {
       _impl->thread.request_stop();
       _impl->thread.join();
     }
+    _impl->commandHost->loopThreadId.store({});
     // Under the lock runTaskSync queues with: a caller arriving after this
     // sees the loop gone and runs its task where it is, and one already
     // waiting has its task -- and everything queued ahead of it -- run here,
@@ -870,6 +903,8 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
     std::lock_guard lock(_impl->threadIdentityMutex);
     _impl->runtimeThreadId = std::this_thread::get_id();
   }
+  _impl->commandHost->loopThreadId.store(std::this_thread::get_id());
+  PhCommandDispatchScope commandScope(_impl->commandDispatch);
   // It paces the scene by sleeping to each step (sleepUntil, followSource).
   PhThread::setCurrentThreadPunctual();
 

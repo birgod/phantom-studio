@@ -139,6 +139,87 @@ TEST(PhCommandServerTest, SerializesConcurrentExecuteCalls) {
   EXPECT_EQ(cs.getCursorPosition(), 100u);
 }
 
+namespace {
+
+struct ThreadRecordingCommand : public PhCommand {
+  std::vector<std::thread::id> *threads;
+  explicit ThreadRecordingCommand(std::vector<std::thread::id> *t)
+      : threads(t) {}
+  void execute() override { threads->push_back(std::this_thread::get_id()); }
+  void undo() override { threads->push_back(std::this_thread::get_id()); }
+  std::string getName() const override { return "Record"; }
+};
+
+} // namespace
+
+// A command executed on a thread that owns what it edits is undone and redone
+// there, whichever thread asks.
+TEST(PhCommandServerTest, UndoRedoRunWhereTheCommandWasExecuted) {
+  PhCommandServer cs;
+  std::vector<std::thread::id> threads;
+  std::thread::id owner;
+  int dispatched = 0;
+  auto dispatch = std::make_shared<const PhCommandDispatch>(
+      [&](const std::function<void()> &work) {
+        ++dispatched;
+        if (std::this_thread::get_id() == owner) {
+          work();
+          return;
+        }
+        std::thread([&] { work(); }).join();
+      });
+
+  std::thread([&] {
+    owner = std::this_thread::get_id();
+    PhCommandDispatchScope scope(dispatch);
+    cs.execute(std::make_unique<ThreadRecordingCommand>(&threads));
+  }).join();
+  // Outside any scope a command runs where it is asked to.
+  int v = 0;
+  cs.execute(std::make_unique<CounterCommand>(&v, 1));
+  cs.undo();
+  EXPECT_EQ(v, 0);
+  EXPECT_EQ(dispatched, 1);
+  cs.undo();
+  cs.redo();
+
+  ASSERT_EQ(threads.size(), 3u);
+  EXPECT_EQ(threads[0], owner);
+  EXPECT_NE(threads[1], std::this_thread::get_id());
+  EXPECT_NE(threads[2], std::this_thread::get_id());
+  EXPECT_EQ(dispatched, 3);
+}
+
+// The thread an undo waits for may be executing a command of its own: the
+// history is not held while the undone command runs.
+TEST(PhCommandServerTest, UndoDoesNotHoldHistoryWhileItsCommandRuns) {
+  PhCommandServer cs;
+  int v = 0;
+  auto dispatch = std::make_shared<const PhCommandDispatch>(
+      [&](const std::function<void()> &work) {
+        if (v == 0) {
+          work(); // the first execute, on the owning thread
+          return;
+        }
+        std::thread([&] {
+          cs.execute(std::make_unique<CounterCommand>(&v, 10));
+          work();
+        }).join();
+      });
+  {
+    PhCommandDispatchScope scope(dispatch);
+    cs.execute(std::make_unique<CounterCommand>(&v, 1));
+  }
+
+  cs.undo();
+  EXPECT_EQ(v, 10);
+  // The edit made meanwhile took the undone one's place in the history.
+  EXPECT_FALSE(cs.canRedo());
+  EXPECT_EQ(cs.getHistoryNames().size(), 1u);
+  cs.undo();
+  EXPECT_EQ(v, 0);
+}
+
 // ============================================================================
 // PhSetPropertyCommand
 // ============================================================================
@@ -331,6 +412,48 @@ TEST(PhStructuralCommandTest, DeleteNodeCommandOwnsDeletedNode) {
   }
 
   EXPECT_EQ(CountingNode3d::destroyed, 1);
+}
+
+// Delete, undo, and the node goes some other way (its scene closed, a script):
+// redo has nothing to delete and must not reach the freed node.
+TEST(PhStructuralCommandTest, DeleteNodeRedoSkipsNodeDestroyedElsewhere) {
+  PhNode3d root("Root");
+  auto *node = new PhNode3d("Gone");
+  root.addChild(node);
+
+  PhDeleteNodeCommand<PhNode3d> cmd(node);
+  cmd.execute();
+  cmd.undo();
+  root.removeChild(node);
+  delete node;
+
+  cmd.execute();
+  cmd.undo();
+  EXPECT_EQ(root.getChildCount(), 0u);
+}
+
+// Stopping play rewinds the scene, which may rebuild a node as a new object
+// under the same id: redo deletes that one.
+TEST(PhStructuralCommandTest, DeleteNodeRedoFindsNodeRebuiltUnderItsId) {
+  PhNode3d root("Root");
+  auto *node = new PhNode3d("Rebuilt");
+  root.addChild(node);
+  const std::string id = node->getId();
+
+  PhDeleteNodeCommand<PhNode3d> cmd(node);
+  cmd.execute();
+  cmd.undo();
+  root.removeChild(node);
+  delete node;
+  auto *rebuilt = new PhNode3d("Rebuilt");
+  rebuilt->setId(id);
+  root.addChild(rebuilt);
+
+  cmd.execute();
+  EXPECT_EQ(root.getChildCount(), 0u);
+  cmd.undo();
+  ASSERT_EQ(root.getChildCount(), 1u);
+  EXPECT_EQ(root.getChild(0), rebuilt);
 }
 
 TEST(PhStructuralCommandTest, MoveNodeReparentsAndUndoes) {
