@@ -14,6 +14,7 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <algorithm>
 
 namespace {
 
@@ -184,6 +185,28 @@ PhArchive::Format formatForScene(const std::string &path) {
     return PhArchive::Format::YAML;
   return PhArchive::inferFormat(path);
 }
+
+// Before format 2 the first sibling was in front; now the last one is.
+void reverseSiblings(PhArchive &list) {
+  if (!list.isArray())
+    return;
+  auto &nodes = list.elements();
+  std::reverse(nodes.begin(), nodes.end());
+  for (auto &node : nodes)
+    if (node.has("children"))
+      reverseSiblings(node["children"]);
+}
+
+// `list` names the member holding the top-level nodes: "nodes" in a scene,
+// "children" in a prefab (the file is one node).
+std::optional<PhArchive> readFile(const std::string &path, const char *list) {
+  std::optional<PhArchive> document =
+      PhArchiveFile::read(path, formatForScene(path));
+  if (document && PhArchiveFile::versionOf(*document) < 2 &&
+      document->has(list))
+    reverseSiblings((*document)[list]);
+  return document;
+}
 } // namespace
 
 bool PhScene2dArchive::savePrefab(const PhNode2d &node,
@@ -192,8 +215,7 @@ bool PhScene2dArchive::savePrefab(const PhNode2d &node,
 }
 
 PhNode2d *PhScene2dArchive::instantiatePrefab(const std::string &path) {
-  const std::optional<PhArchive> node =
-      PhArchiveFile::read(path, formatForScene(path));
+  const std::optional<PhArchive> node = readFile(path, "children");
   if (!node)
     return nullptr;
   return instantiateNode(*node);
@@ -206,8 +228,7 @@ bool PhScene2dArchive::saveToFile(const PhScene2d &scene,
 
 bool PhScene2dArchive::loadFromFile(PhScene2d &scene, const std::string &path,
                                     PhAssetServer *as) {
-  const std::optional<PhArchive> node =
-      PhArchiveFile::read(path, formatForScene(path));
+  const std::optional<PhArchive> node = readFile(path, "nodes");
   if (!node)
     return false;
   return loadScene(scene, *node, as);
@@ -225,8 +246,7 @@ bool PhScene2dArchive::instantiateScene(PhScene2d &scene, const PhArchive &node,
 bool PhScene2dArchive::instantiateSceneFromFile(PhScene2d &scene,
                                                 const std::string &path,
                                                 PhAssetServer *as) {
-  const std::optional<PhArchive> node =
-      PhArchiveFile::read(path, formatForScene(path));
+  const std::optional<PhArchive> node = readFile(path, "nodes");
   if (!node)
     return false;
   return instantiateScene(scene, *node, as);

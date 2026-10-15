@@ -35,4 +35,9 @@ std::optional<PhArchive> read(const std::string &path,
   return document;
 }
 
+int64_t versionOf(const PhArchive &document) {
+  const PhArchive *version = document.find(VersionKey);
+  return version ? version->asInt() : 0;
+}
+
 } // namespace PhArchiveFile

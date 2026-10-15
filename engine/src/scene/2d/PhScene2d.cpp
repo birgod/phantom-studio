@@ -378,8 +378,8 @@ void PhScene2d::collectRenderNodes(PhNode2d *parent,
   if (!parent)
     return;
 
-  // Topmost hierarchy item draws in front: emit later siblings first (behind).
-  for (size_t i = parent->getChildCount(); i-- > 0;) {
+  // Painter's order: a later sibling draws over an earlier one.
+  for (size_t i = 0; i < parent->getChildCount(); ++i) {
     auto *c = parent->getChild(i);
     if (!c || !c->isShown())
       continue;

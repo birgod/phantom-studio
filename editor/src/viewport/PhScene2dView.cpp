@@ -763,7 +763,7 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   QPointer<PhScene2dView> view(this);
   QPointer<PhSelectionModel> selection(_selection);
 
-  // New nodes go to the top of the target's children (index 0), in the order
+  // New nodes go last among the target's children (in front), in the order
   // they were dragged. A canvas drops at the scene root; other content drops
   // into the canvas under it (else the first canvas), positioned in that
   // canvas's local frame.
@@ -778,19 +778,20 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
           return;
         {
           PhCommandGroupScope group(cs, dropped.size(), "Add Items");
-          for (auto it = dropped.rbegin(); it != dropped.rend(); ++it) {
+          for (auto it = dropped.begin(); it != dropped.end(); ++it) {
             auto &nodeBox = *it->node;
             if (!nodeBox)
               continue;
             auto *inserted = nodeBox.get();
-            insertedIds->insert(insertedIds->begin(), inserted->getId());
+            insertedIds->push_back(inserted->getId());
 
             PhNode2d *parent = root;
             if (!inserted->getComponent<PhCanvasComponent2d>()) {
+              // The canvas in front under the drop: the last one drawn.
               const auto canvases = scene2d.getCanvases();
-              for (auto *c : canvases)
-                if (c->containsPoint(it->world)) {
-                  parent = c;
+              for (auto c = canvases.rbegin(); c != canvases.rend(); ++c)
+                if ((*c)->containsPoint(it->world)) {
+                  parent = *c;
                   break;
                 }
               if (parent == root && !canvases.empty())
@@ -809,9 +810,9 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
             const std::string name = inserted->getName();
             if (cs) {
               cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-                  parent, std::move(nodeBox), "Add " + name, 0));
+                  parent, std::move(nodeBox), "Add " + name));
             } else {
-              parent->insertChild(nodeBox.release(), 0);
+              parent->addChild(nodeBox.release());
             }
             if (scene.getSceneState() == PhScene::SceneState::Running)
               inserted->start();

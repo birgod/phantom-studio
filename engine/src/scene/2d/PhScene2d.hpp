@@ -181,6 +181,6 @@ protected:
 private:
   // Flatten the subtree into back-to-front draw order: each node is emitted
   // before its children (children render on top), and siblings draw in
-  // hierarchy order (topmost in front).
+  // hierarchy order (the last in front).
   void collectRenderNodes(PhNode2d *parent, std::vector<PhNode2d *> &out) const;
 };

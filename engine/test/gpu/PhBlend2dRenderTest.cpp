@@ -147,9 +147,9 @@ TEST_F(PhBlend2dRender, BlendModeIsPerNode) {
   // different pipelines -- the cache is keyed on the shader, so the mode has to
   // be part of that key or the second node silently inherits the first's.
   OverlapFixture fixture;
-  // Siblings draw front-to-back by index, so child 0 lands on top: making that
-  // one additive puts the two modes in one pass, in that order.
-  fixture.left->setBlendMode(PhRendererComponent2d::BlendMode::Additive);
+  // Siblings draw back to front by index, so the last child lands on top:
+  // making that one additive puts the two modes in one pass, in that order.
+  fixture.right->setBlendMode(PhRendererComponent2d::BlendMode::Additive);
 
   PhImage image;
   ASSERT_TRUE(fixture.readBack(image));
@@ -158,9 +158,8 @@ TEST_F(PhBlend2dRender, BlendModeIsPerNode) {
   EXPECT_NEAR(overlap.r, kHalf * 2.0f, 0.03f)
       << "the additive layer on top should add to the normal one below";
 
-  // Right of the overlap only the Normal layer is drawn.
-  const PhColor normalOnly =
-      image.getPixel(kCanvasSize * 7 / 8, kCanvasSize / 2);
+  // Left of the overlap only the Normal layer is drawn.
+  const PhColor normalOnly = image.getPixel(kCanvasSize / 8, kCanvasSize / 2);
   EXPECT_NEAR(normalOnly.r, kHalf, 0.02f);
 }
 
@@ -175,10 +174,10 @@ TEST_F(PhBlend2dRender, BlendModeIsPerNode) {
 TEST_F(PhBlend2dRender, ComplementaryRampsSumToOne) {
   auto rampedSurface = [](bool rightEdge, PhImage &out) {
     OverlapFixture fixture;
-    // Child 0: siblings draw front-to-back by index, so a layer that dims what
-    // is under it has to be the first child, not the last one added.
+    // Last: siblings draw back to front by index, so a layer that dims what
+    // is under it goes after them.
     auto *node = new PhNode2d("Blend");
-    fixture.canvas->getNode()->insertChild(node, 0);
+    fixture.canvas->getNode()->addChild(node);
     node->setSize(
         {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
     PhEdgeBlend blend;
@@ -212,10 +211,10 @@ TEST_F(PhBlend2dRender, ComplementaryRampsSumToOne) {
 TEST_F(PhBlend2dRender, AMultiplyLayerOnlyDarkens) {
   OverlapFixture fixture;
 
-  // Child 0: siblings draw front-to-back by index, so a layer that dims what is
-  // under it has to be the first child, not the last one added.
+  // Last: siblings draw back to front by index, so a layer that dims what is
+  // under it goes after them.
   auto *node = new PhNode2d("Blend");
-  fixture.canvas->getNode()->insertChild(node, 0);
+  fixture.canvas->getNode()->addChild(node);
   node->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   PhEdgeBlend blend;
@@ -255,7 +254,7 @@ TEST_F(PhBlend2dRender, AFreshEdgeBlendDoesNotPaintOverTheShow) {
 
   // Added the way a person does: default settings, nothing configured.
   auto *node = new PhNode2d("Blend");
-  fixture.canvas->getNode()->insertChild(node, 0);
+  fixture.canvas->getNode()->addChild(node);
   node->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   node->addComponent(std::make_shared<PhEdgeBlendComponent2d>());
@@ -274,7 +273,7 @@ TEST_F(PhBlend2dRender, TheFlatWidthRowsShapeTheRamp) {
   OverlapFixture fixture;
 
   auto *node = new PhNode2d("Blend");
-  fixture.canvas->getNode()->insertChild(node, 0);
+  fixture.canvas->getNode()->addChild(node);
   node->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   auto edge = std::make_shared<PhEdgeBlendComponent2d>();

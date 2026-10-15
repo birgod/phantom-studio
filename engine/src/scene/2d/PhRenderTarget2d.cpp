@@ -34,7 +34,7 @@ void phCollectDrawSubtree2d(PhNode2d *node, std::vector<PhNode2d *> &out) {
 void phCollectDrawNodes2d(PhNode2d *parent, std::vector<PhNode2d *> &out) {
   if (!parent)
     return;
-  for (size_t i = parent->getChildCount(); i-- > 0;)
+  for (size_t i = 0; i < parent->getChildCount(); ++i)
     phCollectDrawSubtree2d(parent->getChild(i), out);
 }
 

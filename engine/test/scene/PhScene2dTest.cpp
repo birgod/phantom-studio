@@ -1,3 +1,4 @@
+#include <PhArchiveFile.hpp>
 #include <PhCanvasComponent2d.hpp>
 #include <PhCanvasControllerComponent2d.hpp>
 #include <PhComponent2d.hpp>
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
@@ -800,8 +802,8 @@ TEST(PhScene2dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
 // -- a selection you cannot move reads as the lock being broken.
 namespace {
 
-// Two overlapping layers on one canvas. Sibling index 0 is the one in front
-// (PhScene2d draws siblings front-to-back), so `front` is added first.
+// Two overlapping layers on one canvas. The last sibling is the one in front
+// (PhScene2d draws siblings back to front), so `front` is added last.
 struct PickFixture {
   PhScene2d scene;
   PhNode2d *canvas = nullptr;
@@ -813,8 +815,8 @@ struct PickFixture {
     scene.getRootNode()->addChild(canvas);
     canvas->setSize({1000.0f, 1000.0f});
     canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
-    front = addLayer("Front");
     back = addLayer("Back");
+    front = addLayer("Front");
   }
 
   PhNode2d *addLayer(const char *name) {
@@ -882,4 +884,55 @@ TEST(PhScene2dPickTest, ALockIsInherited) {
   EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f}), nullptr);
   EXPECT_TRUE(f.scene.pickAllNodes({0.0f, 0.0f}).empty())
       << "pickAllNodes answers the same question";
+}
+
+// Siblings are stored back to front: the last one is in front. Files written
+// before format 2 stored the front one first, so they are reversed as read --
+// an old show must not come back with its layers stacked the other way.
+TEST(PhScene2dArchiveTest, AnOlderFileKeepsItsLayersInFront) {
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() /
+      ("PhScene2dArchiveTest_" +
+       std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "Old.scene").string();
+
+  PickFixture f;
+  ASSERT_TRUE(PhScene2dArchive::saveToFile(f.scene, path));
+
+  const auto names = [](const PhNode2d &parent) {
+    std::vector<std::string> out;
+    for (auto *child : parent.getChildren())
+      out.push_back(child->getName());
+    return out;
+  };
+  const auto canvasOf = [](const PhScene2d &scene) -> const PhNode2d & {
+    return *scene.getRootNode()->getChild(0);
+  };
+
+  PhScene2d current;
+  ASSERT_TRUE(PhScene2dArchive::loadFromFile(current, path));
+  EXPECT_EQ(names(canvasOf(current)),
+            (std::vector<std::string>{"Back", "Front"}))
+      << "a file of this version reads as written";
+
+  // The same scene as an older engine wrote it: front first.
+  std::optional<PhArchive> document =
+      PhArchiveFile::read(path, PhArchive::Format::YAML);
+  ASSERT_TRUE(document);
+  (*document)[PhArchiveFile::VersionKey] = PhArchive(int64_t{1});
+  auto &children = (*document)["nodes"].elements().front()["children"];
+  std::reverse(children.elements().begin(), children.elements().end());
+  {
+    std::ofstream out(path, std::ios::trunc);
+    out << document->dump(PhArchive::Format::YAML);
+  }
+
+  PhScene2d old;
+  ASSERT_TRUE(PhScene2dArchive::loadFromFile(old, path));
+  EXPECT_EQ(names(canvasOf(old)), (std::vector<std::string>{"Back", "Front"}))
+      << "the layer that was in front is still in front";
+
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
 }

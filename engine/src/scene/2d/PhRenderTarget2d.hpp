@@ -50,10 +50,12 @@ private:
 };
 
 // What drawing `parent`'s content means, back to front: a node before its
-// children, later siblings behind earlier ones (the topmost in the outliner is
+// children, later siblings over earlier ones (the bottom row in the outliner is
 // in front). Stops at a node that is not shown, at a canvas (it has a frame of
 // its own), and below a node whose components draw its children themselves.
-PH_API void phCollectDrawNodes2d(PhNode2d *parent, std::vector<PhNode2d *> &out);
+PH_API void phCollectDrawNodes2d(PhNode2d *parent,
+                                 std::vector<PhNode2d *> &out);
 
 // The same, starting with `node` itself.
-PH_API void phCollectDrawSubtree2d(PhNode2d *node, std::vector<PhNode2d *> &out);
+PH_API void phCollectDrawSubtree2d(PhNode2d *node,
+                                   std::vector<PhNode2d *> &out);

@@ -609,9 +609,9 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
           auto *inserted = nodeBox->get();
           if (cs) {
             cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-                parent, std::move(*nodeBox), "Add " + nodeName, 0));
+                parent, std::move(*nodeBox), "Add " + nodeName));
           } else {
-            parent->insertChild(nodeBox->release(), 0);
+            parent->addChild(nodeBox->release());
           }
           if (taskScene.getSceneState() == PhScene::SceneState::Running)
             inserted->start();
@@ -843,15 +843,20 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor,
     if (auto refused = componentDropRefusal(items.front(), parentIndex))
       return refused->empty() ? dropComponent(items.front(), parentIndex)
                               : QModelIndex();
-  // Each goes in at the top of the target, so the last is dropped first and
-  // they end up in the order they were dragged.
+  // They end up in the order they were dragged. A 3D drop goes in at the top
+  // of the target, so the last is dropped first; a 2D one goes in last (in
+  // front), so the first is.
+  const auto sceneType =
+      _ss ? _ss->getSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
+  const bool atTop = sceneType != PhScene::SceneType::Scene2D;
   std::vector<QString> made;
   {
     PhCommandGroupScope group(_cs, items.size(), "Add Items");
-    for (auto it = items.rbegin(); it != items.rend(); ++it) {
-      const QModelIndex index = dropOne(*it, parentIndex);
+    for (size_t i = 0; i < items.size(); ++i) {
+      const QModelIndex index =
+          dropOne(items[atTop ? items.size() - 1 - i : i], parentIndex);
       if (auto *item = itemFromIndex(index))
-        made.insert(made.begin(), item->objectId);
+        made.insert(atTop ? made.begin() : made.end(), item->objectId);
     }
   }
   if (made.empty())
@@ -947,9 +952,9 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
           }
           if (cs) {
             cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-                parent, std::move(*nodeBox), "Add " + name, 0));
+                parent, std::move(*nodeBox), "Add " + name));
           } else {
-            parent->insertChild(nodeBox->release(), 0);
+            parent->addChild(nodeBox->release());
           }
           if (taskScene.getSceneState() == PhScene::SceneState::Running)
             inserted->start();
@@ -2615,7 +2620,7 @@ QModelIndex PhOutlinerModel::addNode2d(const std::string &sceneId,
   auto node = std::make_unique<PhNode2d>(nodeName);
   const QString insertedId = QString::fromStdString(node->getId());
   auto nodeBox = std::make_shared<std::unique_ptr<PhNode2d>>(std::move(node));
-  // New nodes go to the top of their parent's children (index 0).
+  // New nodes go last among their siblings: in front of everything there.
   const bool synchronized = runSceneTask(
       sceneId, [cs = _cs, parentId, nodeBox, nodeName](PhScene &taskScene) {
         auto *parent = parentId.empty()
@@ -2626,9 +2631,9 @@ QModelIndex PhOutlinerModel::addNode2d(const std::string &sceneId,
         auto *inserted = nodeBox->get();
         if (cs) {
           cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-              parent, std::move(*nodeBox), "Add " + nodeName, 0));
+              parent, std::move(*nodeBox), "Add " + nodeName));
         } else {
-          parent->insertChild(nodeBox->release(), 0);
+          parent->addChild(nodeBox->release());
         }
         if (taskScene.getSceneState() == PhScene::SceneState::Running)
           inserted->start();
