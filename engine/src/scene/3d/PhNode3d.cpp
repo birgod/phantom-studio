@@ -25,6 +25,19 @@ struct PhNode3d::Impl {
   std::unordered_map<PhComponent3d *, PhObject::PropertyChangeConnectionId>
       componentPropertyChangeConnections;
 
+  // The by-type index lists components in node order, as getComponents()
+  // promises; rebuilt for one type whenever its members move.
+  void reindex(std::type_index type) {
+    std::vector<PhComponent3d *> ofType;
+    for (const auto &c : components)
+      if (std::type_index(typeid(*c)) == type)
+        ofType.push_back(c.get());
+    if (ofType.empty())
+      componentsByType.erase(type);
+    else
+      componentsByType[type] = std::move(ofType);
+  }
+
   bool active = true;
   bool destroyPending = false;
 
@@ -248,6 +261,11 @@ std::string PhNode3d::componentConflict(const PhComponent3d &component) const {
 }
 
 void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
+  insertComponent(std::move(component), SIZE_MAX);
+}
+
+void PhNode3d::insertComponent(std::shared_ptr<PhComponent3d> component,
+                               size_t index) {
   if (!component) {
     return;
   }
@@ -259,14 +277,16 @@ void PhNode3d::addComponent(std::shared_ptr<PhComponent3d> component) {
   }
 
   component->setNode(this);
-  _impl->components.push_back(component);
+  index = std::min(index, _impl->components.size());
+  _impl->components.insert(_impl->components.begin() +
+                               static_cast<std::ptrdiff_t>(index),
+                           component);
   _impl->componentPropertyChangeConnections[component.get()] =
       component->onPropertyChanged([this](const PhPropertyChangeEvent &event) {
         notifyPropertyChanged(std::string("component.") + event.propertyPath);
       });
 
-  std::type_index typeIdx(typeid(*component));
-  _impl->componentsByType[typeIdx].push_back(component.get());
+  _impl->reindex(typeid(*component));
 
   if (isLoaded())
     component->load();
@@ -378,6 +398,34 @@ void PhNode3d::removeComponent(PhComponent3d *component) {
 
   component->setNode(nullptr);
   notifyPropertyChanged("components");
+}
+
+bool PhNode3d::moveComponent(PhComponent3d *component, size_t index) {
+  auto &components = _impl->components;
+  auto it =
+      std::find_if(components.begin(), components.end(),
+                   [component](const auto &c) { return c.get() == component; });
+  if (it == components.end())
+    return false;
+  const auto from = static_cast<size_t>(it - components.begin());
+  index = std::min(index, components.size() - 1);
+  if (from == index)
+    return true;
+  auto keep = std::move(*it);
+  components.erase(it);
+  components.insert(components.begin() + static_cast<std::ptrdiff_t>(index),
+                    std::move(keep));
+  _impl->reindex(typeid(*component));
+  notifyPropertyChanged("components");
+  return true;
+}
+
+size_t PhNode3d::getComponentIndex(const PhComponent3d *component) const {
+  const auto &components = _impl->components;
+  for (size_t i = 0; i < components.size(); ++i)
+    if (components[i].get() == component)
+      return i;
+  return SIZE_MAX;
 }
 
 std::shared_ptr<PhComponent3d>
@@ -787,6 +835,10 @@ PH_REGISTRATION {
       .params({"typeName", "properties"})
       .meta(PhMeta::ReturnsTypeNamedBy, "Component3d")
       .method("getComponentCount", &PhNode3d::getComponentCount)
+      .method("moveComponent", &PhNode3d::moveComponent)
+      .params({"component", "index"})
+      .method("getComponentIndex", &PhNode3d::getComponentIndex)
+      .params({"component"})
       .method("findComponent", &PhNode3d::findComponent)
       .params({"typeName"})
       .meta(PhMeta::ReturnsTypeNamedBy, "Component3d")

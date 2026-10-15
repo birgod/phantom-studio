@@ -10,6 +10,7 @@
 #include "PhResourceServer.hpp"
 #include "PhScene2d.hpp"
 #include "PhSceneIdRemap.hpp"
+#include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -107,6 +108,34 @@ PhNode2d *PhScene2dArchive::instantiateNode(const PhArchive &node) {
   PhArchive fresh = node;
   PhSceneIdRemap::freshen(fresh);
   return createNodeImpl(fresh, makeResolver(nullptr));
+}
+
+PhArchive PhScene2dArchive::saveComponent(const PhComponent2d &component) {
+  PhTypeInfo *type = component.getTypeInfo();
+  if (!type)
+    return {};
+  PhArchiveRefResolver refs = makeResolver(nullptr);
+  return PhReflectionArchive::save(const_cast<PhComponent2d *>(&component),
+                                   type, &refs);
+}
+
+std::shared_ptr<PhComponent2d>
+PhScene2dArchive::instantiateComponent(const PhArchive &component) {
+  PhArchive fresh = component;
+  PhSceneIdRemap::freshen(fresh);
+  PhArchiveRefResolver refs = makeResolver(nullptr);
+  PhVariant created = PhReflectionArchive::create(fresh, &refs);
+  auto object = created.getObjectRef();
+  PhTypeInfo *type = PhTypeRegistry::getType(&created.getTypeInfo());
+  void *base =
+      object && type
+          ? PhTypeChain::upcast(type, PhTypeRegistry::getType<PhComponent2d>(),
+                                object.get())
+          : nullptr;
+  if (!base)
+    return nullptr;
+  return std::shared_ptr<PhComponent2d>(object,
+                                        static_cast<PhComponent2d *>(base));
 }
 
 PhArchive PhScene2dArchive::saveScene(const PhScene2d &scene) {

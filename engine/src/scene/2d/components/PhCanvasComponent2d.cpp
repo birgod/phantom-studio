@@ -174,7 +174,7 @@ bool PhCanvasComponent2d::render(PhGpuCommandBuffer &cb) {
   // statistics follow from screen back to source.
   PhFrameStamp oldest;
   for (auto *drawn : nodes)
-    if (auto *provider = drawn->getComponent<PhTextureProvider2d>())
+    if (auto *provider = drawn->getEnabledComponent<PhTextureProvider2d>())
       if (auto *resource = provider->texture())
         if (auto *gpu = resource->getGpuTexture()) {
           const PhFrameStamp stamp = gpu->contentStamp();

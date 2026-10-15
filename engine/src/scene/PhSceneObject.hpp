@@ -79,6 +79,10 @@ public:
 protected:
   virtual void onEnable();
   virtual void onDisable();
+  // `enabled` changed, started or not. onEnable / onDisable are the playing
+  // half; this is for what an object does in the editor too (content that
+  // plays while stopped stops when its component is switched off).
+  virtual void onEnabledChanged(bool /*enabled*/) {}
   virtual void onLateUpdate(double deltaTime);
 
   void setStarted(bool started);

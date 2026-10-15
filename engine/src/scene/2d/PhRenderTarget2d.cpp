@@ -15,7 +15,7 @@ namespace {
 
 bool drawsOwnChildren(const PhNode2d &node) {
   for (auto *c : node.getAllComponents())
-    if (c && c->drawsChildren())
+    if (c && c->isEnabled() && c->drawsChildren())
       return true;
   return false;
 }
@@ -140,7 +140,8 @@ bool PhRenderTarget2d::render(PhGpuCommandBuffer &cb, const PhNode2d &frame,
 
   for (auto *n : nodes)
     for (auto *comp : n->getAllComponents())
-      comp->renderOffscreen2d(cb);
+      if (comp->isEnabled())
+        comp->renderOffscreen2d(cb);
 
   PhGpuColorTargetInfo colorTarget;
   if (impl.msaaTexture) {
@@ -184,7 +185,8 @@ bool PhRenderTarget2d::render(PhGpuCommandBuffer &cb, const PhNode2d &frame,
 
   for (auto *n : nodes)
     for (auto *comp : n->getAllComponents())
-      comp->render2d(cb, ortho);
+      if (comp->isEnabled())
+        comp->render2d(cb, ortho);
 
   cb.endRenderPass();
 

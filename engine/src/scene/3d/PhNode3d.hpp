@@ -59,6 +59,13 @@ public:
   std::string componentConflict(const PhComponent3d &component) const;
   // Ignores `component` when it conflicts with one already on the node.
   void addComponent(std::shared_ptr<PhComponent3d> component);
+  // The same, at `index` among the components (past the end appends).
+  void insertComponent(std::shared_ptr<PhComponent3d> component, size_t index);
+  // Puts a component already here at `index` (clamped), without detaching it:
+  // its lifecycle is untouched. Order is what the scene is saved and driven in.
+  bool moveComponent(PhComponent3d *component, size_t index);
+  // Where `component` sits among the components, or SIZE_MAX.
+  size_t getComponentIndex(const PhComponent3d *component) const;
   PhComponent3d *createComponent(const std::string &typeName);
   PhComponent3d *createComponentWithProperties(
       const std::string &typeName,

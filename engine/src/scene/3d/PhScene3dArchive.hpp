@@ -3,10 +3,12 @@
 #include "PhApi.hpp"
 #include "PhArchive.hpp"
 #include "PhReflectionArchive.hpp"
+#include <memory>
 #include <string>
 
 class PhScene3d;
 class PhNode3d;
+class PhComponent3d;
 class PhResourceServer;
 class PhAssetServer;
 class PhSceneContainer3dResource;
@@ -25,6 +27,13 @@ public:
   // Restores the archive under fresh object ids (see PhSceneIdRemap). Use when
   // the original may still be in the scene: prefab drops, duplicate, paste.
   static PhNode3d *instantiateNode(const PhArchive &node);
+
+  // One component on its own, as a node's list holds it: the unit Copy
+  // Component carries. instantiateComponent gives it a fresh id; null when the
+  // archive names no 3D component type this build knows.
+  static PhArchive saveComponent(const PhComponent3d &component);
+  static std::shared_ptr<PhComponent3d>
+  instantiateComponent(const PhArchive &component);
 
   // Prefab file I/O: a prefab is just a node subtree on disk.
   static bool savePrefab(const PhNode3d &node, const std::string &path);

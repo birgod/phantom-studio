@@ -352,6 +352,11 @@ std::string PhNode2d::componentConflict(const PhComponent2d &component) const {
 }
 
 void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
+  insertComponent(std::move(component), SIZE_MAX);
+}
+
+void PhNode2d::insertComponent(std::shared_ptr<PhComponent2d> component,
+                               size_t index) {
   if (!component)
     return;
   if (const std::string conflict = componentConflict(*component);
@@ -361,7 +366,10 @@ void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
     return;
   }
   component->setNode(this);
-  _impl->components.push_back(component);
+  index = std::min(index, _impl->components.size());
+  _impl->components.insert(_impl->components.begin() +
+                               static_cast<std::ptrdiff_t>(index),
+                           component);
   applyPreferredSize();
   _impl->componentPropertyChangeConnections[component.get()] =
       component->onPropertyChanged([this](const PhPropertyChangeEvent &event) {
@@ -371,8 +379,7 @@ void PhNode2d::addComponent(std::shared_ptr<PhComponent2d> component) {
     component->load();
   if (isStarted() && isEnabled() && isActiveInHierarchy())
     component->start();
-  if (!_impl->activeInHierarchy)
-    component->onActiveInHierarchyChanged(false);
+  component->noteActivity(_impl->activeInHierarchy);
   // It may be one that decides which children are shown.
   for (auto *child : _impl->children)
     child->refreshActivity();
@@ -423,6 +430,37 @@ void PhNode2d::removeComponent(PhComponent2d *component) {
   for (auto *child : _impl->children)
     child->refreshActivity();
   notifyPropertyChanged("components");
+}
+
+bool phComponentEnabled(const PhComponent2d *component) {
+  return component && component->isEnabled();
+}
+
+bool PhNode2d::moveComponent(PhComponent2d *component, size_t index) {
+  auto &components = _impl->components;
+  auto it =
+      std::find_if(components.begin(), components.end(),
+                   [component](const auto &c) { return c.get() == component; });
+  if (it == components.end())
+    return false;
+  const auto from = static_cast<size_t>(it - components.begin());
+  index = std::min(index, components.size() - 1);
+  if (from == index)
+    return true;
+  auto keep = std::move(*it);
+  components.erase(it);
+  components.insert(components.begin() + static_cast<std::ptrdiff_t>(index),
+                    std::move(keep));
+  notifyPropertyChanged("components");
+  return true;
+}
+
+size_t PhNode2d::getComponentIndex(const PhComponent2d *component) const {
+  const auto &components = _impl->components;
+  for (size_t i = 0; i < components.size(); ++i)
+    if (components[i].get() == component)
+      return i;
+  return SIZE_MAX;
 }
 
 std::shared_ptr<PhComponent2d>
@@ -533,7 +571,8 @@ void PhNode2d::update(double deltaTime) {
   // call the base, so without this line a script on the node never ticks.
   onUpdate(deltaTime);
   for (auto &c : _impl->components)
-    c->update(deltaTime);
+    if (c->isEnabled())
+      c->update(deltaTime);
   for (auto *child : _impl->children)
     child->update(deltaTime);
 }
@@ -552,7 +591,7 @@ bool PhNode2d::isShown() const {
     return false;
   if (auto *parent = _impl->parent)
     for (const auto &c : parent->_impl->components)
-      if (c && !c->showsChild(*this))
+      if (c && c->isEnabled() && !c->showsChild(*this))
         return false;
   return true;
 }
@@ -570,7 +609,7 @@ void PhNode2d::refreshActivity() {
   if (active != _impl->activeInHierarchy) {
     _impl->activeInHierarchy = active;
     for (auto &c : _impl->components)
-      c->onActiveInHierarchyChanged(active);
+      c->noteActivity(active);
   }
   for (auto *child : _impl->children)
     child->refreshActivity();
@@ -699,6 +738,10 @@ PH_REGISTRATION {
       .params({"typeName", "properties"})
       .meta(PhMeta::ReturnsTypeNamedBy, "Component2d")
       .method("getComponentCount", &PhNode2d::getComponentCount)
+      .method("moveComponent", &PhNode2d::moveComponent)
+      .params({"component", "index"})
+      .method("getComponentIndex", &PhNode2d::getComponentIndex)
+      .params({"component"})
       .method("findComponent", &PhNode2d::findComponent)
       .params({"typeName"})
       .meta(PhMeta::ReturnsTypeNamedBy, "Component2d")

@@ -400,7 +400,7 @@ static void updateNodeContent(PhNode2d *node) {
   if (!node || !node->isShown())
     return;
   for (auto *comp : node->getAllComponents())
-    if (comp)
+    if (comp && comp->isEnabled())
       comp->updateContent();
   for (size_t i = 0; i < node->getChildCount(); ++i)
     updateNodeContent(node->getChild(i));
@@ -488,7 +488,7 @@ static bool nodeHasLiveContent(const PhNode2d *node) {
   if (!node || !node->isShown())
     return false;
   for (auto *comp : node->getAllComponents())
-    if (comp && comp->hasLiveContent())
+    if (comp && comp->isEnabled() && comp->hasLiveContent())
       return true;
   for (size_t i = 0; i < node->getChildCount(); ++i)
     if (nodeHasLiveContent(node->getChild(i)))

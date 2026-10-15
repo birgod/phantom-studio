@@ -73,11 +73,17 @@ public:
 
   // --- Activity -------------------------------------------------------------
 
-  // The node started or stopped taking part in the scene: its own `active`, an
-  // ancestor's, or a switcher choosing another child. Content with a clock of
-  // its own (a movie) pauses here rather than playing on unseen. A component
-  // is told only of changes; until then it may assume it is active.
+  // The component started or stopped taking part in the scene: its node's
+  // `active`, an ancestor's, a switcher choosing another child, or its own
+  // `enabled`. Content with a clock of its own (a movie) pauses here rather
+  // than playing on unseen. A component is told only of changes; until then
+  // it may assume it is active.
   virtual void onActiveInHierarchyChanged(bool /*active*/) {}
+
+  // Whether this component takes part: enabled, and its node is active in
+  // hierarchy as last told (`nodeActive`). Tells onActiveInHierarchyChanged
+  // when the answer changes. Driven by the node and by `enabled`.
+  void noteActivity(bool nodeActive);
 
   // Start over: whatever this plays over time goes back to its beginning.
   // Asked by whoever shows it anew -- a switcher selecting a branch.
@@ -91,4 +97,7 @@ public:
   // author, a drag, or a restored scene -- is never overwritten, so this can
   // be opinionated without being in the way.
   virtual PhVector2f preferredNodeSize() const { return {0.0f, 0.0f}; }
+
+protected:
+  void onEnabledChanged(bool enabled) override;
 };

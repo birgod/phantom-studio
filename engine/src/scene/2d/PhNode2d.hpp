@@ -106,6 +106,14 @@ public:
   std::string componentConflict(const PhComponent2d &component) const;
   // Ignores `component` when it conflicts with one already on the node.
   void addComponent(std::shared_ptr<PhComponent2d> component);
+  // The same, at `index` among the components (past the end appends).
+  void insertComponent(std::shared_ptr<PhComponent2d> component, size_t index);
+  // Puts a component already here at `index` (clamped), without detaching it:
+  // its lifecycle is untouched. Order is what the scene is saved, drawn and
+  // driven in.
+  bool moveComponent(PhComponent2d *component, size_t index);
+  // Where `component` sits among the components, or SIZE_MAX.
+  size_t getComponentIndex(const PhComponent2d *component) const;
   PhComponent2d *createComponent(const std::string &typeName);
   PhComponent2d *createComponentWithProperties(
       const std::string &typeName,
@@ -119,6 +127,9 @@ public:
   PhComponent2d *findComponentInChildren(const std::string &typeName) const;
   PhComponent2d *findComponentInParent(const std::string &typeName) const;
   template <typename T> T *getComponent() const;
+  // The first enabled one: what a sibling draws with. A switched-off source,
+  // shape or material is not there.
+  template <typename T> T *getEnabledComponent() const;
   template <typename T> std::vector<T *> getComponents() const;
   std::vector<PhComponent2d *> getAllComponents() const;
 
@@ -162,6 +173,19 @@ public:
 
 template <typename T> T *PhNode2d::getComponent() const {
   for (auto *c : getAllComponents()) {
+    if (auto *d = dynamic_cast<T *>(c))
+      return d;
+  }
+  return nullptr;
+}
+
+// PhComponent2d is incomplete here.
+PH_API bool phComponentEnabled(const PhComponent2d *component);
+
+template <typename T> T *PhNode2d::getEnabledComponent() const {
+  for (auto *c : getAllComponents()) {
+    if (!phComponentEnabled(c))
+      continue;
     if (auto *d = dynamic_cast<T *>(c))
       return d;
   }

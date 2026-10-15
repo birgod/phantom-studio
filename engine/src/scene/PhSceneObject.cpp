@@ -28,6 +28,7 @@ void PhSceneObject::setEnabled(bool enabled) {
   }
 
   notifyPropertyChanged("enabled");
+  onEnabledChanged(enabled);
 
   if (!_impl->started) {
     return;

@@ -298,7 +298,7 @@ void updateNodeContent(PhNode3d *node) {
   if (!node || !node->isActiveInHierarchy())
     return;
   for (auto *component : node->getAllComponents())
-    if (component)
+    if (component && component->isEnabled())
       component->updateContent();
   for (size_t i = 0; i < node->getChildCount(); ++i)
     updateNodeContent(node->getChild(i));

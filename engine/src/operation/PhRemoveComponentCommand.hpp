@@ -7,6 +7,7 @@
 #include <string>
 
 // Detaches a component (by index) from a node, keeping it alive for redo.
+// Undo puts it back where it was, not at the end: order is part of the node.
 template <typename NodeT> class PhRemoveComponentCommand : public PhCommand {
   using CompT = typename NodeT::ComponentType;
   PhRef<NodeT> _nodeRef;
@@ -34,7 +35,7 @@ public:
     auto *node = _nodeRef.get();
     if (!node || !_component)
       return;
-    node->addComponent(_component);
+    node->insertComponent(_component, _index);
   }
 
   std::string getName() const override { return "Remove Component"; }

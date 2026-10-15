@@ -22,6 +22,7 @@
 #include "PhSceneContainer3dResource.hpp"
 #include "PhSceneIdRemap.hpp"
 #include "PhTransform.hpp"
+#include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -393,6 +394,35 @@ PhNode3d *PhScene3dArchive::instantiateNode(const PhArchive &node) {
   PhNode3d *root = createNodeImpl(fresh, refs);
   refs.runDeferred();
   return root;
+}
+
+PhArchive PhScene3dArchive::saveComponent(const PhComponent3d &component) {
+  PhTypeInfo *type = component.getTypeInfo();
+  if (!type)
+    return {};
+  PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
+  return PhReflectionArchive::save(const_cast<PhComponent3d *>(&component),
+                                   type, &refs);
+}
+
+std::shared_ptr<PhComponent3d>
+PhScene3dArchive::instantiateComponent(const PhArchive &component) {
+  PhArchive fresh = component;
+  PhSceneIdRemap::freshen(fresh);
+  PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
+  PhVariant created = PhReflectionArchive::create(fresh, &refs);
+  refs.runDeferred();
+  auto object = created.getObjectRef();
+  PhTypeInfo *type = PhTypeRegistry::getType(&created.getTypeInfo());
+  void *base =
+      object && type
+          ? PhTypeChain::upcast(type, PhTypeRegistry::getType<PhComponent3d>(),
+                                object.get())
+          : nullptr;
+  if (!base)
+    return nullptr;
+  return std::shared_ptr<PhComponent3d>(object,
+                                        static_cast<PhComponent3d *>(base));
 }
 
 PhArchive PhScene3dArchive::saveScene(const PhScene3d &scene,

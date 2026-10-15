@@ -38,6 +38,7 @@ class PhTextureResource;
 class PhLiveTextureFeed;
 class PhMediaResource;
 class PhMediaSource;
+class PhCommand;
 class QTimer;
 
 class PH_EDITOR_API PhPropertyModel : public QObject {
@@ -200,6 +201,11 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   // for this user across sessions. Negative: fit the labels.
   Q_PROPERTY(double labelRatio READ labelRatio WRITE setLabelRatio NOTIFY
                  labelRatioChanged)
+  // The cards folded shut, by what they show: a component's reflected type
+  // name, or "Transform". One answer for every object -- folding a Mesh
+  // Renderer folds them all, as in Unity -- kept for this user.
+  Q_PROPERTY(QStringList collapsedCards READ collapsedCards NOTIFY
+                 collapsedCardsChanged)
   // Media transport (video / audio). Position and duration are in seconds;
   // playbackChanged fires often (per frame / per tick) without a full preview
   // rebuild so the seek bar animates smoothly.
@@ -444,6 +450,30 @@ public:
   Q_INVOKABLE void reassignComponentScript(int index);
   Q_INVOKABLE void reassignComponent2dScript(int index);
 
+  // ── Component cards ──────────────────────────────────────────────────────
+  // `index` is the component's place on the active node, as the card's
+  // modelData.index says; `is2d` which list it is in. The card's own switches
+  // (enabled, locked) are plain property edits: setComponentProperty.
+  //
+  // The card's menu: Reset, Move Up / Down, Copy, Paste As New, Paste Values,
+  // Duplicate, Remove, Collapse / Expand All.
+  Q_INVOKABLE void showComponentMenu(int index, bool is2d);
+  // Back to a new component's values, here and on the same type of every other
+  // selected node. One step to undo.
+  Q_INVOKABLE void resetComponent(int index, bool is2d);
+  Q_INVOKABLE void copyComponent(int index, bool is2d);
+  // What the clipboard holds, as a new component on every selected node.
+  Q_INVOKABLE void pasteComponentAsNew(bool is2d);
+  // The clipboard's values onto this component and its counterparts.
+  Q_INVOKABLE void pasteComponentValues(int index, bool is2d);
+  // A copy right after it, on the active node.
+  Q_INVOKABLE void duplicateComponent(int index, bool is2d);
+  // Reorders the active node: the component at `index` goes in front of the
+  // one at `before`, or last when `before` is negative. Dragging a card.
+  Q_INVOKABLE void moveComponent(int index, int before, bool is2d);
+  // One card up (-1) or down (+1), past components the panel does not show.
+  Q_INVOKABLE void moveComponentBy(int index, int step, bool is2d);
+
   Q_INVOKABLE void runScriptResource();
   Q_INVOKABLE void runScriptResourceWithCode(const QString &code);
   Q_INVOKABLE QVariantList completeScriptResource(const QString &code,
@@ -486,6 +516,10 @@ public:
   void setPreviewExpanded(bool expanded);
   double labelRatio() const { return _labelRatio; }
   void setLabelRatio(double ratio);
+  QStringList collapsedCards() const { return _collapsedCards; }
+  Q_INVOKABLE void setCardCollapsed(const QString &key, bool collapsed);
+  // Every card the panel shows at once (Alt-click on a fold arrow).
+  Q_INVOKABLE void setAllCardsCollapsed(bool collapsed);
   bool videoPreviewPlaying() const { return _videoPlaying; }
   bool audioPreviewPlaying() const { return _audioPlaying; }
   double previewPosition() const {
@@ -538,6 +572,7 @@ signals:
   void previewChanged();
   void previewExpandedChanged();
   void labelRatioChanged();
+  void collapsedCardsChanged();
   void playbackChanged();
   // An asset was created from here (New Script), so whatever shows the asset
   // tree has to look again -- it has no other way to learn the file appeared.
@@ -703,6 +738,18 @@ private:
   template <class NodeT>
   void removeFromSelection(const std::string &activeId, int index,
                            std::function<void()> refresh);
+  // The component values commands (reset, paste values) on the active node's
+  // component at `index` and its counterparts, as one step to undo.
+  template <class NodeT>
+  void setComponentValues(
+      int index, std::function<std::unique_ptr<PhCommand>(PhObject *)> make);
+  template <class NodeT> void moveComponentOnNode(int index, int to, int step);
+  template <class NodeT> void duplicateComponentOnNode(int index);
+  // The active node's id and refresh for one list.
+  const std::string &componentNodeId(bool is2d) const {
+    return is2d ? _node2dId : _nodeId;
+  }
+  void refreshComponents(bool is2d);
   void refreshAfterRuntimePropertyEdit(
       const std::shared_ptr<PhSceneRuntime> &runtime,
       std::function<void()> nonThreadedRefresh);
@@ -744,6 +791,7 @@ private:
   QString _previewAssetPath; // guards stale async thumbnail results
   bool _previewExpanded = true;
   double _labelRatio = -1.0;
+  QStringList _collapsedCards;
   std::unique_ptr<PhScene3dPreview> _orbitPreview;
   std::unique_ptr<PhMaterial3dPreview> _materialPreview;
   std::unique_ptr<PhMediaDecoder> _videoDecoder;

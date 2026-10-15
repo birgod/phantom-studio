@@ -293,7 +293,7 @@ bool PhRendererComponent2d::hasLiveContent() const {
   auto *node = getNode();
   if (!node)
     return false;
-  auto *tp = node->getComponent<PhTextureProvider2d>();
+  auto *tp = node->getEnabledComponent<PhTextureProvider2d>();
   auto *tex = tp ? tp->texture() : nullptr;
   return tex && tex->isLive();
 }
@@ -302,7 +302,7 @@ void PhRendererComponent2d::onUpdateContent() {
   auto *node = getNode();
   if (!node)
     return;
-  auto *tp = node->getComponent<PhTextureProvider2d>();
+  auto *tp = node->getEnabledComponent<PhTextureProvider2d>();
   auto *tex = tp ? tp->texture() : nullptr;
   if (!tex)
     return;
@@ -329,18 +329,18 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   if (!node)
     return;
 
-  auto *tp = node->getComponent<PhTextureProvider2d>();
+  auto *tp = node->getEnabledComponent<PhTextureProvider2d>();
 
   // A shape provider with nothing to draw draws nothing -- a text with no font
   // yet, a vector shape with no points. Only a renderer with no provider at all
   // is the plain quad; filling it in for an empty shape put a solid block where
   // the text was going to be.
-  auto *sp = node->getComponent<PhShapeProvider2d>();
+  auto *sp = node->getEnabledComponent<PhShapeProvider2d>();
   const PhShape2d *shape = sp ? sp->shape() : &_impl->defaultShape;
   if (!shape || shape->empty())
     return;
 
-  auto *mp = node->getComponent<PhMaterialProvider2d>();
+  auto *mp = node->getEnabledComponent<PhMaterialProvider2d>();
   PhMaterial2d *material =
       (mp && mp->material()) ? mp->material() : &_impl->defaultMaterial;
   PhTextureResource *tex = material->textureResource();

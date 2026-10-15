@@ -31,36 +31,201 @@ Rectangle {
     // definition, so the rows in every card start and end at the same x and
     // the values line up across them -- the transform used to sit outside any
     // card, 8px wider on each side than the components below it.
+    //
+    // The header is Unity's: a fold arrow (Alt folds every card), the
+    // component's enabled switch, its title, its own edit lock and a menu
+    // (right-click anywhere on the header too). Dragging the header reorders.
     component PropertyCard: Rectangle {
         id: card
         property string title: ""
-        property bool removable: false
-        signal removeClicked()
-        default property alias content: cardBody.data
+        property string toolTip: ""
+        // What the fold is kept under (a component's type name); folding one
+        // card folds that card on every object.
+        property string cardKey: ""
+        readonly property bool collapsed:
+            cardKey !== "" && propertyModel.collapsedCards.indexOf(cardKey) >= 0
+        // A component's switches and menu; the transform has none.
+        property bool isComponent: false
+        property bool cardEnabled: true
+        property bool cardLocked: false
+        // Where a dragged card would land: a line above this one, or below it.
+        property bool dropAbove: false
+        property bool dropBelow: false
+        signal enabledToggled(bool on)
+        signal lockToggled()
+        signal menuRequested()
+        // A header drag, at `y` in the parent's coordinates; ended by dropped().
+        signal dragMoved(real y)
+        signal dropped()
+        default property alias content: cardContent.data
 
         Layout.fillWidth: true; Layout.bottomMargin: 2
         color: theme.color.section.background; radius: theme.metric.spacingSmall
         implicitHeight: cardBody.implicitHeight + 16
+        opacity: headerArea.dragging ? 0.6 : 1.0
+
+        Rectangle {
+            visible: card.dropAbove || card.dropBelow
+            x: 4; width: parent.width - 8; height: 2; radius: 1
+            y: card.dropAbove ? -3 : parent.height + 1
+            color: theme.color.accent
+        }
 
         ColumnLayout {
             id: cardBody
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
             spacing: 4
-            RowLayout {
+
+            Item {
                 Layout.fillWidth: true
-                Layout.minimumHeight: 18
-                Text { text: card.title; color: theme.color.syntax.type
-                       font.pixelSize: theme.font.size.normal; font.bold: true }
-                Item { Layout.fillWidth: true }
-                PhToolButton {
-                    visible: card.removable
-                    text: "x"; font.pixelSize: theme.font.size.tiny - 1
-                    implicitWidth: 18; implicitHeight: 18
-                    enabled: !propertyModel.headerLocked
-                    onClicked: card.removeClicked()
+                implicitHeight: Math.max(18, header.implicitHeight)
+
+                // Under the controls: a press on the bare header folds the
+                // card, a drag reorders it, a right-click opens the menu.
+                MouseArea {
+                    id: headerArea
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    hoverEnabled: true
+                    // The panel scrolls vertically, and would take the drag.
+                    preventStealing: card.isComponent
+                    property real pressY: 0
+                    property bool dragging: false
+                    onPressed: mouse => { pressY = mouse.y; dragging = false }
+                    onPositionChanged: mouse => {
+                        if (!card.isComponent || card.cardLocked || !(mouse.buttons & Qt.LeftButton))
+                            return
+                        if (!dragging && Math.abs(mouse.y - pressY) > 4)
+                            dragging = true
+                        if (dragging)
+                            card.dragMoved(mapToItem(card.parent, mouse.x, mouse.y).y)
+                    }
+                    onReleased: mouse => {
+                        if (dragging) {
+                            dragging = false
+                            card.dropped()
+                        }
+                    }
+                    onCanceled: if (dragging) { dragging = false; card.dropped() }
+                    onClicked: mouse => {
+                        if (mouse.button === Qt.RightButton) {
+                            if (card.isComponent)
+                                card.menuRequested()
+                        } else if (mouse.modifiers & Qt.AltModifier) {
+                            propertyModel.setAllCardsCollapsed(!card.collapsed)
+                        } else {
+                            propertyModel.setCardCollapsed(card.cardKey, !card.collapsed)
+                        }
+                    }
+                    cursorShape: dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                }
+
+                RowLayout {
+                    id: header
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
+                    spacing: 4
+                    Image {
+                        visible: card.cardKey !== ""
+                        Layout.preferredWidth: 12; Layout.preferredHeight: 12
+                        sourceSize.width: 12; sourceSize.height: 12; smooth: true
+                        source: "image://phicon/" + (card.collapsed ? "chevron-right" : "chevron-down")
+                                + "?color=" + encodeURIComponent(theme.color.textMuted)
+                    }
+                    PhCheckBox {
+                        visible: card.isComponent
+                        enabled: !propertyModel.headerLocked && !card.cardLocked
+                        checked: card.cardEnabled
+                        onToggled: card.enabledToggled(checked)
+                        PhToolTip { text: "Enabled"; hovered: parent.hovered }
+                    }
+                    Text {
+                        id: titleText
+                        Layout.fillWidth: true
+                        text: card.title; elide: Text.ElideRight
+                        color: card.cardEnabled ? theme.color.syntax.type : theme.color.textDisabled
+                        font.pixelSize: theme.font.size.normal; font.bold: true
+                        PhToolTip {
+                            text: card.toolTip
+                            hovered: headerArea.containsMouse && !headerArea.dragging
+                        }
+                    }
+                    // The component's own lock, inside the node's: while the
+                    // node is locked this one shows that and cannot be undone
+                    // here.
+                    PhToolButton {
+                        visible: card.isComponent
+                        implicitWidth: 18; implicitHeight: 18
+                        padding: 1
+                        enabled: !propertyModel.headerLocked
+                        toolTip: propertyModel.headerLocked ? "Locked with its node"
+                                 : card.cardLocked ? "Unlock" : "Lock edits"
+                        onClicked: card.lockToggled()
+                        contentItem: Image {
+                            sourceSize.width: 14; sourceSize.height: 14; smooth: true
+                            fillMode: Image.Pad
+                            source: "image://phicon/"
+                                    + (card.cardLocked || propertyModel.headerLocked ? "lock" : "lock-open")
+                                    + "?color=" + encodeURIComponent(
+                                        propertyModel.headerLocked ? theme.color.textDisabled
+                                        : card.cardLocked ? theme.color.warning
+                                                          : theme.color.textMuted)
+                        }
+                    }
+                    PhToolButton {
+                        visible: card.isComponent
+                        implicitWidth: 18; implicitHeight: 18
+                        padding: 1
+                        toolTip: "Component menu"
+                        onClicked: card.menuRequested()
+                        contentItem: Image {
+                            sourceSize.width: 14; sourceSize.height: 14; smooth: true
+                            fillMode: Image.Pad
+                            source: "image://phicon/dots-vertical?color="
+                                    + encodeURIComponent(theme.color.textMuted)
+                        }
+                    }
                 }
             }
+
+            ColumnLayout {
+                id: cardContent
+                visible: !card.collapsed
+                Layout.fillWidth: true
+                spacing: 4
+            }
         }
+    }
+
+    // A card being dragged by its header: which list, which component, and
+    // the component it would go in front of (-1: last; -2: nowhere yet).
+    property bool dragIs2d: false
+    property int dragFrom: -1
+    property int dropBefore: -2
+    function dragOver(repeater, is2d, from, y) {
+        dragIs2d = is2d; dragFrom = from
+        for (var i = 0; i < repeater.count; ++i) {
+            var item = repeater.itemAt(i)
+            if (item && y < item.y + item.height / 2) {
+                dropBefore = item.compIndex
+                return
+            }
+        }
+        dropBefore = -1
+    }
+    function dropCard() {
+        if (dragFrom >= 0 && dropBefore !== -2 && dropBefore !== dragFrom)
+            propertyModel.moveComponent(dragFrom, dropBefore, dragIs2d)
+        dragFrom = -1; dropBefore = -2
+    }
+    function dropMarkAbove(is2d, index) {
+        return dragFrom >= 0 && dragIs2d === is2d && dropBefore === index
+               && index !== dragFrom
+    }
+    function dropMarkBelow(is2d, repeater, index) {
+        if (dragFrom < 0 || dragIs2d !== is2d || dropBefore !== -1)
+            return false
+        var last = repeater.itemAt(repeater.count - 1)
+        return !!last && last.compIndex === index && index !== dragFrom
     }
 
     // One label column for every row in the panel, so the values line up.
@@ -501,7 +666,7 @@ Rectangle {
         // Transform: a card like the components below, so the values line up.
         PropertyCard {
             visible: propertyModel.hasNode2d
-            title: "Transform"
+            title: "Transform"; cardKey: "Transform"
 
             PhVec2Field {
                 enabled: !propertyModel.headerLocked
@@ -587,13 +752,25 @@ Rectangle {
         }
 
         Repeater {
+            id: components2dRepeater
             model: propertyModel.hasNode2d ? propertyModel.components2d : []
             delegate: PropertyCard {
                 id: comp2dDelegate
                 title: modelData.type ?? ""
-                removable: true
-                onRemoveClicked: propertyModel.removeComponent2dAt(modelData.index)
+                toolTip: modelData.description ?? ""
+                cardKey: modelData.typeName ?? ""
+                isComponent: true
+                cardEnabled: modelData.enabled !== false
+                cardLocked: modelData.locked === true
                 readonly property int compIndex: modelData.index
+                readonly property bool editable: !propertyModel.headerLocked && !cardLocked
+                dropAbove: root.dropMarkAbove(true, compIndex)
+                dropBelow: root.dropMarkBelow(true, components2dRepeater, compIndex)
+                onEnabledToggled: on => propertyModel.setComponent2dProperty(compIndex, "enabled", on)
+                onLockToggled: propertyModel.setComponent2dProperty(compIndex, "locked", !cardLocked)
+                onMenuRequested: propertyModel.showComponentMenu(compIndex, true)
+                onDragMoved: y => root.dragOver(components2dRepeater, true, compIndex, y)
+                onDropped: root.dropCard()
 
                     // The script this component runs, as for a 3D one.
                     RowLayout {
@@ -624,7 +801,7 @@ Rectangle {
                             text: qsTr("Reassign...")
                             font.pixelSize: theme.font.size.tiny
                             implicitHeight: 18
-                            enabled: !propertyModel.headerLocked
+                            enabled: comp2dDelegate.editable
                             onClicked: propertyModel.reassignComponent2dScript(
                                            comp2dDelegate.compIndex)
                         }
@@ -632,7 +809,7 @@ Rectangle {
                             text: qsTr("Remove Script")
                             font.pixelSize: theme.font.size.tiny
                             implicitHeight: 18
-                            enabled: !propertyModel.headerLocked
+                            enabled: comp2dDelegate.editable
                             onClicked: propertyModel.removeComponent2dScript(
                                            comp2dDelegate.compIndex)
                         }
@@ -642,7 +819,7 @@ Rectangle {
                     Repeater {
                         model: modelData.properties ?? []
                         delegate: PropertyField {
-                            enabled: !propertyModel.headerLocked
+                            enabled: comp2dDelegate.editable
                             prop: modelData
                             labelColumn: root.labels
                             revisionKey: propertyModel.revision
@@ -670,7 +847,7 @@ Rectangle {
         // Transform: a card like the components below, so the values line up.
         PropertyCard {
             visible: propertyModel.hasNode
-            title: "Transform"
+            title: "Transform"; cardKey: "Transform"
 
             // Position
             PhVec3Field {
@@ -740,13 +917,25 @@ Rectangle {
 
         // Component list
         Repeater {
+            id: componentsRepeater
             model: propertyModel.hasNode ? propertyModel.components : []
             delegate: PropertyCard {
                 id: compDelegate
                 title: modelData.type ?? ""
-                removable: true
-                onRemoveClicked: propertyModel.removeComponentAt(modelData.index)
+                toolTip: modelData.description ?? ""
+                cardKey: modelData.typeName ?? ""
+                isComponent: true
+                cardEnabled: modelData.enabled !== false
+                cardLocked: modelData.locked === true
                 readonly property int compIndex: modelData.index
+                readonly property bool editable: !propertyModel.headerLocked && !cardLocked
+                dropAbove: root.dropMarkAbove(false, compIndex)
+                dropBelow: root.dropMarkBelow(false, componentsRepeater, compIndex)
+                onEnabledToggled: on => propertyModel.setComponentProperty(compIndex, "enabled", on)
+                onLockToggled: propertyModel.setComponentProperty(compIndex, "locked", !cardLocked)
+                onMenuRequested: propertyModel.showComponentMenu(compIndex, false)
+                onDragMoved: y => root.dragOver(componentsRepeater, false, compIndex, y)
+                onDropped: root.dropCard()
                     PhErrorBanner { Layout.fillWidth: true; text: modelData.error ?? "" }
 
                     // The script this component runs, when it runs one. An
@@ -781,7 +970,7 @@ Rectangle {
                             text: qsTr("Reassign...")
                             font.pixelSize: theme.font.size.tiny
                             implicitHeight: 18
-                            enabled: !propertyModel.headerLocked
+                            enabled: compDelegate.editable
                             onClicked: propertyModel.reassignComponentScript(
                                            compDelegate.compIndex)
                         }
@@ -789,7 +978,7 @@ Rectangle {
                             text: qsTr("Remove Script")
                             font.pixelSize: theme.font.size.tiny
                             implicitHeight: 18
-                            enabled: !propertyModel.headerLocked
+                            enabled: compDelegate.editable
                             onClicked: propertyModel.removeComponentScript(
                                            compDelegate.compIndex)
                         }
@@ -800,7 +989,7 @@ Rectangle {
                     Repeater {
                         model: modelData.properties ?? []
                         delegate: PropertyField {
-                            enabled: !propertyModel.headerLocked
+                            enabled: compDelegate.editable
                             prop: modelData
                             labelColumn: root.labels
                             revisionKey: propertyModel.revision

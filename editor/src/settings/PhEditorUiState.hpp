@@ -24,6 +24,8 @@ public:
   // negative while it fits the labels (PhLabelColumn::chosenRatio).
   double propertyLabelRatio = -1.0;
   double settingsLabelRatio = -1.0;
+  // Property cards folded shut, by component type name (PhPropertyModel).
+  std::vector<std::string> collapsedPropertyCards;
 
   bool logCollapse = false;
   bool logShowInfo = true;
