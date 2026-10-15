@@ -232,6 +232,35 @@ TEST(PhSceneRuntimeTest, CommandsExecutedOnTheLoopAreReplayedThere) {
   EXPECT_EQ(threads.size(), 3u);
 }
 
+// A runtime going away (its scene closed) takes its commands out of the
+// engine's history, a runtime without a thread of its own too.
+TEST(PhSceneRuntimeTest, ClosingARuntimeDropsItsCommands) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhCommandServer>())
+    engine.registerSubsystem(std::make_unique<PhCommandServer>());
+  auto *cs = engine.getSubsystem<PhCommandServer>();
+  ASSERT_NE(cs, nullptr);
+  cs->clear();
+
+  std::vector<std::thread::id> threads;
+  cs->execute(std::make_unique<ThreadRecordingCommand>(&threads)); // no scene
+  auto runtime =
+      std::make_unique<PhSceneRuntime>(std::make_shared<RecordingScene>());
+  ASSERT_TRUE(runtime->runTaskSync([&](PhScene &) {
+    cs->execute(std::make_unique<ThreadRecordingCommand>(&threads));
+  }));
+  cs->undo();
+  EXPECT_EQ(threads.size(), 3u);
+  ASSERT_TRUE(cs->canRedo());
+
+  runtime.reset();
+  EXPECT_EQ(cs->getHistoryNames(), (std::vector<std::string>{"Record"}));
+  EXPECT_FALSE(cs->canRedo());
+  cs->undo();
+  EXPECT_EQ(threads.size(), 4u);
+  cs->clear();
+}
+
 TEST(PhSceneRuntimeTest, ProcessesTasksInFifoOrderWhileStopped) {
   auto scene = std::make_shared<RecordingScene>();
   PhSceneRuntime runtime(scene);

@@ -220,6 +220,96 @@ TEST(PhCommandServerTest, UndoDoesNotHoldHistoryWhileItsCommandRuns) {
   EXPECT_EQ(v, 0);
 }
 
+namespace {
+
+// Asks the server something as it goes, as a command holding a node does when
+// the node's teardown reaches back into the editor.
+struct QueryingOnDestroyCommand : public PhCommand {
+  PhCommandServer *server;
+  int *destroyed;
+  QueryingOnDestroyCommand(PhCommandServer *s, int *d)
+      : server(s), destroyed(d) {}
+  ~QueryingOnDestroyCommand() override {
+    server->canUndo();
+    ++*destroyed;
+  }
+  void execute() override {}
+  void undo() override {}
+  std::string getName() const override { return "Query"; }
+};
+
+} // namespace
+
+// Commands the history lets go of -- past the limit, replaced by a new edit,
+// cleared -- are destroyed with the history's lock let go of.
+TEST(PhCommandServerTest, ReleasedCommandsAreDestroyedOutsideTheLock) {
+  PhCommandServer cs;
+  int destroyed = 0;
+  int v = 0;
+  cs.execute(std::make_unique<QueryingOnDestroyCommand>(&cs, &destroyed));
+  for (int i = 0; i < 200; ++i)
+    cs.execute(std::make_unique<CounterCommand>(&v, 1));
+  EXPECT_EQ(destroyed, 1);
+
+  cs.execute(std::make_unique<QueryingOnDestroyCommand>(&cs, &destroyed));
+  cs.undo();
+  cs.execute(std::make_unique<CounterCommand>(&v, 1));
+  EXPECT_EQ(destroyed, 2);
+
+  cs.execute(std::make_unique<QueryingOnDestroyCommand>(&cs, &destroyed));
+  cs.clear();
+  EXPECT_EQ(destroyed, 3);
+}
+
+// A closed scene's steps leave the history, and what they held goes then; a
+// step that also edited another scene keeps that part.
+TEST(PhCommandServerTest, ForgetDropsWhatRanThroughADispatch) {
+  PhCommandServer cs;
+  auto closing = std::make_shared<const PhCommandDispatch>(
+      [](const std::function<void()> &work) { work(); });
+  auto staying = std::make_shared<const PhCommandDispatch>(
+      [](const std::function<void()> &work) { work(); });
+  int closingValue = 0;
+  int stayingValue = 0;
+  int destroyed = 0;
+
+  {
+    PhCommandDispatchScope scope(closing);
+    cs.execute(std::make_unique<QueryingOnDestroyCommand>(&cs, &destroyed));
+  }
+  {
+    PhCommandDispatchScope scope(staying);
+    cs.execute(std::make_unique<CounterCommand>(&stayingValue, 1));
+  }
+  cs.beginGroup("Both");
+  {
+    PhCommandDispatchScope scope(closing);
+    cs.execute(std::make_unique<CounterCommand>(&closingValue, 10));
+  }
+  {
+    PhCommandDispatchScope scope(staying);
+    cs.execute(std::make_unique<CounterCommand>(&stayingValue, 10));
+  }
+  cs.endGroup();
+  {
+    PhCommandDispatchScope scope(closing);
+    cs.execute(std::make_unique<CounterCommand>(&closingValue, 100));
+  }
+  cs.undo(); // one undone step of the closing scene, behind the cursor
+
+  cs.forget(*closing);
+  EXPECT_EQ(destroyed, 1);
+  EXPECT_EQ(cs.getHistoryNames(), (std::vector<std::string>{"Counter", "Both"}));
+  EXPECT_EQ(cs.getCursorPosition(), 2u);
+  EXPECT_FALSE(cs.canRedo());
+
+  cs.undo();
+  EXPECT_EQ(stayingValue, 1);
+  EXPECT_EQ(closingValue, 10); // its part of "Both" is gone
+  cs.undo();
+  EXPECT_EQ(stayingValue, 0);
+}
+
 // ============================================================================
 // PhSetPropertyCommand
 // ============================================================================
@@ -454,6 +544,75 @@ TEST(PhStructuralCommandTest, DeleteNodeRedoFindsNodeRebuiltUnderItsId) {
   cmd.undo();
   ASSERT_EQ(root.getChildCount(), 1u);
   EXPECT_EQ(root.getChild(0), rebuilt);
+}
+
+// Deleted during play, then play stopped and the rewind rebuilt it: undo does
+// not put a second node under the same id beside it.
+TEST(PhStructuralCommandTest, DeleteNodeUndoKeepsTheRebuiltNode) {
+  CountingNode3d::destroyed = 0;
+  PhNode3d root("Root");
+  auto *node = new CountingNode3d("Played");
+  root.addChild(node);
+  const std::string id = node->getId();
+
+  PhDeleteNodeCommand<PhNode3d> cmd(node);
+  cmd.execute();
+  auto *rebuilt = new PhNode3d("Played");
+  rebuilt->setId(id);
+  root.addChild(rebuilt);
+
+  cmd.undo();
+  ASSERT_EQ(root.getChildCount(), 1u);
+  EXPECT_EQ(root.getChild(0), rebuilt);
+  EXPECT_EQ(CountingNode3d::destroyed, 1);
+  cmd.execute();
+  EXPECT_EQ(root.getChildCount(), 0u);
+}
+
+// Inserted before play; play deleted it and stopping rebuilt it: undo takes the
+// rebuilt one out.
+TEST(PhStructuralCommandTest, InsertNodeUndoFindsNodeRebuiltUnderItsId) {
+  PhNode3d root("Root");
+  auto node = std::make_unique<PhNode3d>("Added");
+  auto *inserted = node.get();
+  const std::string id = node->getId();
+
+  PhInsertNodeCommand<PhNode3d> cmd(&root, std::move(node));
+  cmd.execute();
+  root.removeChild(inserted);
+  delete inserted;
+  auto *rebuilt = new PhNode3d("Added");
+  rebuilt->setId(id);
+  root.addChild(rebuilt);
+
+  cmd.undo();
+  EXPECT_EQ(root.getChildCount(), 0u);
+  cmd.execute();
+  ASSERT_EQ(root.getChildCount(), 1u);
+  EXPECT_EQ(root.getChild(0), rebuilt);
+}
+
+// Undone during play, then stopping rebuilt it: redo does not put a second
+// node under the same id beside it.
+TEST(PhStructuralCommandTest, InsertNodeRedoKeepsTheRebuiltNode) {
+  CountingNode3d::destroyed = 0;
+  PhNode3d root("Root");
+  auto node = std::make_unique<CountingNode3d>("Added");
+  const std::string id = node->getId();
+
+  PhInsertNodeCommand<PhNode3d> cmd(&root, std::move(node));
+  cmd.execute();
+  cmd.undo();
+  auto *rebuilt = new PhNode3d("Added");
+  rebuilt->setId(id);
+  root.addChild(rebuilt);
+
+  cmd.execute();
+  ASSERT_EQ(root.getChildCount(), 1u);
+  EXPECT_EQ(root.getChild(0), rebuilt);
+  EXPECT_EQ(CountingNode3d::destroyed, 1);
+  cmd.undo();
+  EXPECT_EQ(root.getChildCount(), 0u);
 }
 
 TEST(PhStructuralCommandTest, MoveNodeReparentsAndUndoes) {

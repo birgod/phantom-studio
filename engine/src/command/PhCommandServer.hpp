@@ -53,6 +53,13 @@ public:
 
   void clear();
 
+  // Drops what was executed through `dispatch`, once the thread behind it will
+  // run nothing more (its scene closed): it can no longer be undone or redone,
+  // and what it holds -- a deleted node -- goes now, alongside the scene,
+  // rather than whenever the history lets go of it, possibly after the
+  // subsystems it holds onto. A step that also edited elsewhere keeps that.
+  void forget(const PhCommandDispatch &dispatch);
+
   // History query
   size_t getCursorPosition() const;
   std::vector<std::string> getHistoryNames() const;

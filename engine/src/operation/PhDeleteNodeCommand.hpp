@@ -14,6 +14,16 @@ template <typename NodeT> class PhDeleteNodeCommand : public PhCommand {
   size_t _childIndex = 0;
   bool _ownsNode = false;
 
+  // The parent's child of the node's id: what stopping play rebuilt it as.
+  NodeT *rebuiltNode() const {
+    auto *parent = _parentRef.get();
+    for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
+      if (auto *child = parent->getChild(i);
+          child && child->getId() == _nodeRef.getId())
+        return child;
+    return nullptr;
+  }
+
   // The node while it is in the scene. Other things than this command delete
   // nodes -- closing the scene, a script -- so it is never held by pointer
   // there. Stopping play rewinds the scene and may rebuild it as a new object
@@ -21,12 +31,7 @@ template <typename NodeT> class PhDeleteNodeCommand : public PhCommand {
   NodeT *liveNode() const {
     if (auto *node = _nodeRef.get())
       return node;
-    auto *parent = _parentRef.get();
-    for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
-      if (auto *child = parent->getChild(i);
-          child && child->getId() == _nodeRef.getId())
-        return child;
-    return nullptr;
+    return rebuiltNode();
   }
 
 public:
@@ -67,7 +72,12 @@ public:
     auto *parent = _parentRef.get();
     if (!_ownsNode || !parent)
       return;
-    parent->insertChild(_savedNode, _childIndex);
+    // Deleted during play, then play stopped: the rewind already brought it
+    // back as a new object, and a second one under its id is not to be had.
+    if (rebuiltNode())
+      delete _savedNode;
+    else
+      parent->insertChild(_savedNode, _childIndex);
     _savedNode = nullptr;
     _ownsNode = false;
   }

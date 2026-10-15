@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhCommand.hpp"
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,6 +19,16 @@ public:
   }
 
   bool isEmpty() const { return _commands.empty(); }
+
+  // Every command in it, a nested group's included.
+  void forEachCommand(const std::function<void(PhCommand &)> &visit) {
+    for (auto &cmd : _commands) {
+      if (auto *group = dynamic_cast<PhCommandGroup *>(cmd.get()))
+        group->forEachCommand(visit);
+      else
+        visit(*cmd);
+    }
+  }
 
   void execute() override {
     for (auto &cmd : _commands)
