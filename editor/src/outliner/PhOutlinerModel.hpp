@@ -10,8 +10,11 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
+
+struct PhDragItem;
 
 class PhAssetServer;
 class PhCommandServer;
@@ -302,6 +305,12 @@ private:
   // their loop thread and wait for it.
   bool runSceneTaskSync(const std::string &sceneId,
                         std::function<void(PhScene &)> task);
+  // A component dragged off a property card onto the node row at `index`,
+  // moved there (a copy with Ctrl held): nullopt when `item` is not a
+  // component of this scene, else why it cannot go -- empty when it can.
+  std::optional<std::string>
+  componentDropRefusal(const PhDragItem &item, const QModelIndex &index) const;
+  QModelIndex dropComponent(const PhDragItem &item, const QModelIndex &index);
 
   bool acceptsScene(const std::string &sceneId, const QString &name) const;
   bool itemMatchesSearch(const Item *item) const;

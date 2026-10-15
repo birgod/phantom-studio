@@ -473,6 +473,20 @@ public:
   Q_INVOKABLE void moveComponent(int index, int before, bool is2d);
   // One card up (-1) or down (+1), past components the panel does not show.
   Q_INVOKABLE void moveComponentBy(int index, int step, bool is2d);
+  // The drag descriptor a card's header carries out of the panel: the
+  // component as an object (PhDragItem), which the outliner takes as "move it
+  // onto this node" and a reference field as the object itself.
+  Q_INVOKABLE QString componentDrag(int index, bool is2d) const;
+
+  // The transform card's menu: Reset (position, rotation, scale), Copy
+  // Transform, Paste Transform -- the latter two on the selection.
+  Q_INVOKABLE void showTransformMenu(bool is2d);
+  // A row's menu, from a right-click on its label: Reset to Default, Copy
+  // Value, Paste Value. `target` says whose row it is: "node" (a transform
+  // row), "component" (the card at `index`), "object" (a graph node) or
+  // "resource". `editable` is false for a row that cannot be written.
+  Q_INVOKABLE void showPropertyMenu(const QString &target, int index, bool is2d,
+                                    const QString &name, bool editable);
 
   Q_INVOKABLE void runScriptResource();
   Q_INVOKABLE void runScriptResourceWithCode(const QString &code);
@@ -750,6 +764,22 @@ private:
     return is2d ? _node2dId : _nodeId;
   }
   void refreshComponents(bool is2d);
+  // Whose row a row menu acts on, resolved on the runtime thread; null for a
+  // resource, which lives here.
+  std::function<PhObject *(PhScene &)> rowTarget(const QString &target,
+                                                 int index, bool is2d) const;
+  // The row's value, read where it lives (Copy Value).
+  std::string copyRowValue(const QString &target, int index, bool is2d,
+                           const std::string &name);
+  // A value for the row of each selected object, from its own object.
+  void setRowValue(const QString &target, int index, bool is2d,
+                   const std::string &name,
+                   std::function<PhVariant(PhObject &)> valueFor);
+  // Several properties of the selected nodes, as one step named `label`.
+  void setNodeValues(
+      bool is2d, std::string label,
+      std::function<std::vector<std::pair<std::string, PhVariant>>(PhObject &)>
+          valuesFor);
   void refreshAfterRuntimePropertyEdit(
       const std::shared_ptr<PhSceneRuntime> &runtime,
       std::function<void()> nonThreadedRefresh);

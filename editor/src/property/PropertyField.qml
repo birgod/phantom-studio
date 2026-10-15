@@ -47,6 +47,9 @@ RowLayout {
     property var codeComplete: null
     // Optional code execution hook: function(name, code).
     property var codeRun: null
+    // Optional row menu, from a right-click on the label: function(name,
+    // editable) -- Reset to Default, Copy Value, Paste Value.
+    property var rowMenu: null
 
     readonly property string pName: prop.name ?? ""
     // Friendly display name (PhNaming: "frameRate" -> "Frame Rate").
@@ -249,6 +252,12 @@ RowLayout {
            elide: Text.ElideRight
            onImplicitWidthChanged: field.reportLabel()
            PhToolTip { text: field.toolTipText() }
+           MouseArea {
+               anchors.fill: parent
+               enabled: field.rowMenu !== null
+               acceptedButtons: Qt.RightButton
+               onClicked: field.rowMenu(field.pName, field.enabled && !field.pReadonly)
+           }
            PhLabelColumnHandle { column: field.labelColumn } }
     Loader {
         Layout.fillWidth: true

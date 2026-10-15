@@ -1909,11 +1909,11 @@ void PhSceneRuntime::postPropertyEdit(uint64_t sessionId,
 void PhSceneRuntime::postPropertyEdits(uint64_t sessionId,
                                        PropertyEditsBuilder builder,
                                        PhCommandServer *commandServer,
-                                       bool enforceLock) {
+                                       bool enforceLock, std::string label) {
   if (!builder)
     return;
   postTask([this, sessionId, builder = std::move(builder), commandServer,
-            enforceLock](PhScene &scene) mutable {
+            enforceLock, label = std::move(label)](PhScene &scene) mutable {
     auto edits = builder(scene);
     // Edit lock: reject editor-driven property edits on locked objects. The
     // "locked" property itself is always allowed so unlock is never trapped.
@@ -1938,7 +1938,8 @@ void PhSceneRuntime::postPropertyEdits(uint64_t sessionId,
     }
 
     // Each edit is discrete; together they are one step to undo.
-    const std::string label = "Set " + edits.front().name;
+    if (label.empty())
+      label = "Set " + edits.front().name;
     PhCommandGroupScope group(commandServer, edits.size(), label);
     for (auto &edit : edits) {
       PhPropertyEditSession session;

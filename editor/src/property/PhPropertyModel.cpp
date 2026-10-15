@@ -45,6 +45,7 @@
 #include <PhObjectPreset.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhPreviewServer.hpp>
+#include <PhPropertyClipboard.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhQuaternion.hpp>
 #include <PhRemoveComponentCommand.hpp>
@@ -4741,8 +4742,9 @@ void phFillScriptSlot(QVariantMap &m, const PhObject *object) {
 // What a component's card shows besides its rows: its two switches, what its
 // type says it is for (the title's tooltip), and whether a new one can be made
 // to reset it to.
-void phFillCardState(QVariantMap &m, const std::string &typeName, bool enabled,
-                     bool locked) {
+void phFillCardState(QVariantMap &m, const std::string &id,
+                     const std::string &typeName, bool enabled, bool locked) {
+  m["componentId"] = QString::fromStdString(id);
   m["enabled"] = enabled;
   m["locked"] = locked;
   const PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
@@ -4769,7 +4771,8 @@ QVariantList buildComponentSnapshot(PhNode3d *node) {
     // keys its conflict check off it (see PhComponentRules.hpp).
     m["typeName"] =
         typeInfo ? QString::fromStdString(typeInfo->getName()) : QString();
-    phFillCardState(m, typeInfo ? typeInfo->getName() : std::string(),
+    phFillCardState(m, comp->getId(),
+                    typeInfo ? typeInfo->getName() : std::string(),
                     comp->isEnabled(), comp->isLocked());
     m["type"] =
         typeInfo
@@ -4800,7 +4803,8 @@ QVariantList buildComponent2dSnapshot(PhNode2d *node) {
     // keys its conflict check off it (see PhComponentRules.hpp).
     m["typeName"] =
         typeInfo ? QString::fromStdString(typeInfo->getName()) : QString();
-    phFillCardState(m, typeInfo ? typeInfo->getName() : std::string(),
+    phFillCardState(m, comp->getId(),
+                    typeInfo ? typeInfo->getName() : std::string(),
                     comp->isEnabled(), comp->isLocked());
     m["type"] =
         typeInfo
@@ -4828,7 +4832,8 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
     m["index"] =
         entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
     m["typeName"] = QString::fromStdString(entry->typeName);
-    phFillCardState(m, entry->typeName, entry->active, entry->locked);
+    phFillCardState(m, entry->id, entry->typeName, entry->active,
+                    entry->locked);
     m["type"] =
         entry->typeName.empty()
             ? QString("Unknown")
@@ -4854,7 +4859,8 @@ QVariantList buildComponent2dSnapshot(const PhSceneObjectDirectory &directory,
     m["index"] =
         entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
     m["typeName"] = QString::fromStdString(entry->typeName);
-    phFillCardState(m, entry->typeName, entry->active, entry->locked);
+    phFillCardState(m, entry->id, entry->typeName, entry->active,
+                    entry->locked);
     m["type"] =
         entry->typeName.empty()
             ? QString("Unknown")
@@ -6619,6 +6625,236 @@ void PhPropertyModel::showComponentMenu(int index, bool is2d) {
   add(tr("Collapse All"), true, [this] { setAllCardsCollapsed(true); });
   add(tr("Expand All"), true, [this] { setAllCardsCollapsed(false); });
   menu->popup(QCursor::pos());
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// Property rows and the transform card
+// ──────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// What the transform card copies, and what its Reset sets back. A 2D node's
+// size is copied but not reset: a new node's size is nobody's choice, and
+// going back to it would shrink what the node shows to a default square.
+const std::vector<std::string> &transformCopied(bool is2d) {
+  static const std::vector<std::string> node3d{"position", "rotation", "scale"};
+  static const std::vector<std::string> node2d{"position", "rotation", "scale",
+                                               "size", "pivot"};
+  return is2d ? node2d : node3d;
+}
+const std::vector<std::string> &transformReset(bool is2d) {
+  static const std::vector<std::string> node2d{"position", "rotation", "scale",
+                                               "pivot"};
+  return is2d ? node2d : transformCopied(false);
+}
+std::string_view transformKind(bool is2d) {
+  return is2d ? "transform2d" : "transform3d";
+}
+
+} // namespace
+
+std::function<PhObject *(PhScene &)>
+PhPropertyModel::rowTarget(const QString &target, int index, bool is2d) const {
+  if (target == "object") {
+    if (_objectId.empty())
+      return {};
+    return [id = _objectId](PhScene &scene) {
+      return findSceneObjectById(scene, id);
+    };
+  }
+  const bool component = target == "component";
+  const std::string nodeId = componentNodeId(is2d);
+  if (nodeId.empty() || (!component && target != "node"))
+    return {};
+  if (is2d)
+    return [nodeId, index, component](PhScene &scene) -> PhObject * {
+      auto *node = findSceneNodeById<PhNode2d>(scene, nodeId);
+      if (component)
+        return componentAt(node, index);
+      return node;
+    };
+  return [nodeId, index, component](PhScene &scene) -> PhObject * {
+    auto *node = findSceneNodeById<PhNode3d>(scene, nodeId);
+    if (component)
+      return componentAt(node, index);
+    return node;
+  };
+}
+
+std::string PhPropertyModel::copyRowValue(const QString &target, int index,
+                                          bool is2d, const std::string &name) {
+  if (target == "resource")
+    return _resource ? phCopyPropertyValue(*_resource, name) : std::string();
+  auto where = rowTarget(target, index, is2d);
+  auto runtime = runtimeForSceneId(_sceneId);
+  std::string text;
+  if (where && runtime)
+    runtime->runTaskSync(
+        [&text, &where, &name](PhScene &scene) {
+          if (PhObject *object = where(scene))
+            text = phCopyPropertyValue(*object, name);
+        },
+        PhSceneRuntime::Publish::WithNextStep);
+  return text;
+}
+
+void PhPropertyModel::setRowValue(
+    const QString &target, int index, bool is2d, const std::string &name,
+    std::function<PhVariant(PhObject &)> valueFor) {
+  auto make =
+      [name, valueFor](PhObject *object) -> std::optional<PhScenePropertyEdit> {
+    PhVariant value = valueFor(*object);
+    if (!value.isValid())
+      return std::nullopt;
+    return PhScenePropertyEdit{PhRef<PhObject>(object), name, std::move(value)};
+  };
+  if (target == "resource") {
+    if (!_resource)
+      return;
+    if (PhVariant value = valueFor(*_resource); value.isValid()) {
+      applyResourceProperty(_resource.get(), name, std::move(value));
+      refreshFromResourceLocalEdit();
+    }
+    return;
+  }
+  if (target == "object") {
+    applyObjectEdit(make);
+    return;
+  }
+  auto where = rowTarget(target, index, is2d);
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (!where || !runtime)
+    return;
+  postEdit(runtime, 0, where, make);
+  refreshAfterRuntimePropertyEdit(runtime,
+                                  [this, is2d] { refreshComponents(is2d); });
+}
+
+void PhPropertyModel::setNodeValues(
+    bool is2d, std::string label,
+    std::function<std::vector<std::pair<std::string, PhVariant>>(PhObject &)>
+        valuesFor) {
+  const std::string nodeId = componentNodeId(is2d);
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (nodeId.empty() || !runtime)
+    return;
+  std::vector<std::string> ids{nodeId};
+  ids.insert(ids.end(), _selectionOthers.begin(), _selectionOthers.end());
+  runtime->postPropertyEdits(
+      0,
+      [ids = std::move(ids), valuesFor = std::move(valuesFor)](PhScene &scene) {
+        std::vector<PhScenePropertyEdit> edits;
+        for (const auto &id : ids)
+          if (PhObject *node = findSceneObjectById(scene, id))
+            for (auto &[name, value] : valuesFor(*node))
+              edits.push_back({PhRef<PhObject>(node), name, std::move(value)});
+        return edits;
+      },
+      _cs, true, std::move(label));
+  refreshAfterRuntimePropertyEdit(runtime,
+                                  [this, is2d] { refreshComponents(is2d); });
+}
+
+void PhPropertyModel::showPropertyMenu(const QString &target, int index,
+                                       bool is2d, const QString &name,
+                                       bool editable) {
+  const std::string property = name.toStdString();
+  const std::string clipboard = clipboardText().toStdString();
+  auto *menu = new QMenu(qobject_cast<QWidget *>(parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  auto add = [this, menu](const QString &text, bool enabled,
+                          std::function<void()> act) {
+    QAction *action = menu->addAction(text);
+    action->setEnabled(enabled);
+    connect(action, &QAction::triggered, this, std::move(act));
+  };
+  add(tr("Reset to Default"), editable, [=, this] {
+    setRowValue(target, index, is2d, property, [property](PhObject &object) {
+      return phDefaultPropertyValue(object, property);
+    });
+  });
+  menu->addSeparator();
+  add(tr("Copy Value"), true, [=, this] {
+    const std::string text = copyRowValue(target, index, is2d, property);
+    if (QClipboard *board = QGuiApplication::clipboard();
+        board && !text.empty())
+      board->setText(QString::fromStdString(text));
+  });
+  add(tr("Paste Value"), editable && !clipboard.empty(), [=, this] {
+    setRowValue(target, index, is2d, property,
+                [property, clipboard](PhObject &object) {
+                  return phPastedPropertyValue(object, property, clipboard);
+                });
+  });
+  menu->popup(QCursor::pos());
+}
+
+void PhPropertyModel::showTransformMenu(bool is2d) {
+  const bool editable = !headerLocked();
+  const std::string clipboard = clipboardText().toStdString();
+  auto *menu = new QMenu(qobject_cast<QWidget *>(parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  auto add = [this, menu](const QString &text, bool enabled,
+                          std::function<void()> act) {
+    QAction *action = menu->addAction(text);
+    action->setEnabled(enabled);
+    connect(action, &QAction::triggered, this, std::move(act));
+  };
+  add(tr("Reset"), editable, [this, is2d] {
+    setNodeValues(is2d, "Reset Transform", [is2d](PhObject &node) {
+      std::vector<std::pair<std::string, PhVariant>> values;
+      for (const auto &name : transformReset(is2d))
+        if (PhVariant value = phDefaultPropertyValue(node, name);
+            value.isValid())
+          values.emplace_back(name, std::move(value));
+      return values;
+    });
+  });
+  menu->addSeparator();
+  add(tr("Copy Transform"), true, [this, is2d] {
+    const std::string text = [&] {
+      std::string out;
+      auto where = rowTarget("node", -1, is2d);
+      auto runtime = runtimeForSceneId(_sceneId);
+      if (where && runtime)
+        runtime->runTaskSync(
+            [&](PhScene &scene) {
+              if (PhObject *node = where(scene))
+                out = phCopyProperties(*node, transformCopied(is2d),
+                                       transformKind(is2d));
+            },
+            PhSceneRuntime::Publish::WithNextStep);
+      return out;
+    }();
+    if (QClipboard *board = QGuiApplication::clipboard();
+        board && !text.empty())
+      board->setText(QString::fromStdString(text));
+  });
+  add(tr("Paste Transform"),
+      editable && phIsPropertiesCopy(clipboard, transformKind(is2d)),
+      [this, is2d, clipboard] {
+        setNodeValues(
+            is2d, "Paste Transform", [is2d, clipboard](PhObject &node) {
+              return phPastedProperties(node, clipboard, transformKind(is2d));
+            });
+      });
+  menu->popup(QCursor::pos());
+}
+
+QString PhPropertyModel::componentDrag(int index, bool is2d) const {
+  for (const QVariant &c : is2d ? _components2dSnapshot : _componentsSnapshot) {
+    const QVariantMap card = c.toMap();
+    if (card.value("index").toInt() != index)
+      continue;
+    PhDragItem item;
+    item.kind = PhDragItem::Kind::Object;
+    item.objectId = card.value("componentId").toString();
+    item.typeName = card.value("typeName").toString();
+    item.sceneId = QString::fromStdString(_sceneId);
+    item.label = card.value("type").toString();
+    return PhDragItem::describe(std::span(&item, 1));
+  }
+  return {};
 }
 
 static void registerQmlTypes_PhPropertyModel() {

@@ -32,6 +32,8 @@ RowLayout {
     // from its own value: a relative edit (NumberExpr.relativeEdit) for the
     // host to apply to every one of them.
     signal commitRelative(var edit)
+    // A right-click on the label: the row's menu, which the panel owns.
+    signal labelMenuRequested()
     signal editBegin()
     signal editEnd()
 
@@ -98,6 +100,8 @@ RowLayout {
     Layout.fillWidth: true; spacing: theme.metric.spacingTiny
     Text { visible: label.length > 0; text: label; color: theme.color.textMuted
            font.pixelSize: theme.font.size.normal; Layout.preferredWidth: root.labelWidth
+           MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton
+                       onClicked: root.labelMenuRequested() }
            PhLabelColumnHandle { column: root.labelColumn } }
     Slider {
         id: sliderItem

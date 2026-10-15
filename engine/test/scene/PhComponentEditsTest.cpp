@@ -1,11 +1,15 @@
+#include <PhCameraComponent3d.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
 #include <PhComponentClipboard.hpp>
+#include <PhComponentEdits.hpp>
 #include <PhComponentValuesCommand.hpp>
 #include <PhLightComponent3d.hpp>
 #include <PhMoveComponentCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
+#include <PhPropertyClipboard.hpp>
+#include <PhPropertyEditSession.hpp>
 #include <PhRemoveComponentCommand.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
@@ -130,8 +134,8 @@ TEST(PhComponentEditsTest, ValuesPasteOntoTheSameTypeOnly) {
   EXPECT_FLOAT_EQ(to.lights[0]->getIntensity(), 1.0f);
 
   auto probe = std::make_shared<Probe2d>();
-  EXPECT_FALSE(PhPasteComponentValuesCommand(probe.get(), copy)
-                   .changesAnything());
+  EXPECT_FALSE(
+      PhPasteComponentValuesCommand(probe.get(), copy).changesAnything());
 }
 
 TEST(PhComponentEditsTest, PastingAsNewMakesAnotherOne) {
@@ -192,4 +196,121 @@ TEST(PhComponentEditsTest, ADisabledSwitcherShowsEveryChild) {
   EXPECT_TRUE(b->isActiveInHierarchy());
   switcher->setEnabled(true);
   EXPECT_FALSE(b->isActiveInHierarchy());
+}
+
+TEST(PhComponentEditsTest, ARowsDefaultIsWhatANewOneHas) {
+  Lights t(1);
+  t.lights[0]->setIntensity(9.0f);
+  EXPECT_FLOAT_EQ(phDefaultPropertyValue(*t.lights[0], "intensity").toReal(),
+                  PhLightComponent3d().getIntensity());
+  EXPECT_EQ(*phDefaultPropertyValue(*t.node, "scale").getAs<PhVector3f>(),
+            PhVector3f(1.0f, 1.0f, 1.0f));
+}
+
+TEST(PhComponentEditsTest, APlainValueCopiesAsTextAndPastesFromText) {
+  Lights t(2);
+  t.lights[0]->setIntensity(7.5f);
+  const std::string text = phCopyPropertyValue(*t.lights[0], "intensity");
+  EXPECT_EQ(text, "7.5") << "a number pastes into any text field too";
+
+  PhPropertyEditSession session;
+  session.apply(&t.commands, t.lights[1], "intensity",
+                phPastedPropertyValue(*t.lights[1], "intensity", text));
+  EXPECT_FLOAT_EQ(t.lights[1]->getIntensity(), 7.5f);
+  // Text the property cannot read leaves it alone.
+  session.apply(&t.commands, t.lights[1], "intensity",
+                phPastedPropertyValue(*t.lights[1], "intensity", "bright"));
+  EXPECT_FLOAT_EQ(t.lights[1]->getIntensity(), 7.5f);
+}
+
+TEST(PhComponentEditsTest, AStructuredValueCopiesAsATable) {
+  Lights t(2);
+  const PhColor amber(1.0f, 0.5f, 0.25f, 1.0f);
+  t.lights[0]->setColor(amber);
+  const std::string text = phCopyPropertyValue(*t.lights[0], "color");
+  ASSERT_NE(text.find("phantomProperties"), std::string::npos) << text;
+
+  const PhVariant pasted = phPastedPropertyValue(*t.lights[1], "color", text);
+  ASSERT_TRUE(pasted.isValid());
+  EXPECT_EQ(*pasted.getAs<PhColor>(), amber);
+  EXPECT_FALSE(phPastedPropertyValue(*t.lights[1], "color", "red").isValid())
+      << "a colour is never read from loose text";
+}
+
+TEST(PhComponentEditsTest, ATransformCopiesFromNodeToNode) {
+  PhScene3d scene;
+  PhNode3d *from = scene.createNode("From");
+  PhNode3d *to = scene.createNode("To");
+  from->transform().setPosition(PhVector3f(1.0f, 2.0f, 3.0f));
+  from->transform().setScale(PhVector3f(2.0f, 2.0f, 2.0f));
+  const std::vector<std::string> names{"position", "rotation", "scale"};
+  const std::string text = phCopyProperties(*from, names, "transform3d");
+  EXPECT_TRUE(phIsPropertiesCopy(text, "transform3d"));
+  EXPECT_FALSE(phIsPropertiesCopy(text, "transform2d"));
+
+  const auto values = phPastedProperties(*to, text, "transform3d");
+  ASSERT_EQ(values.size(), 3u);
+  for (const auto &[name, value] : values)
+    PhPropertyEditSession::applyDirect(to, name, value);
+  EXPECT_EQ(to->transform().position(), PhVector3f(1.0f, 2.0f, 3.0f));
+  EXPECT_EQ(to->transform().scale(), PhVector3f(2.0f, 2.0f, 2.0f));
+}
+
+TEST(PhComponentEditsTest, AComponentMovesToAnotherNodeInOneStep) {
+  Lights t(2);
+  PhNode3d *other = t.scene.createNode("Other");
+  const std::string id = t.lights[1]->getId();
+  ASSERT_EQ(phComponentDropRefusal(t.scene, id, other->getId(), false), "");
+
+  EXPECT_EQ(
+      phDropComponentOnNode(t.scene, &t.commands, id, other->getId(), false),
+      id)
+      << "the same component, moved";
+  EXPECT_EQ(t.lights[1]->getNode(), other);
+  EXPECT_EQ(t.node->getComponentCount(), 1u);
+
+  t.commands.undo();
+  EXPECT_EQ(t.lights[1]->getNode(), t.node);
+  EXPECT_EQ(t.node->getComponentIndex(t.lights[1]), 1u) << "back in its place";
+  EXPECT_EQ(other->getComponentCount(), 0u);
+
+  const std::string copy =
+      phDropComponentOnNode(t.scene, &t.commands, id, other->getId(), true);
+  EXPECT_FALSE(copy.empty());
+  EXPECT_NE(copy, id);
+  EXPECT_EQ(t.node->getComponentCount(), 2u) << "a copy leaves the original";
+  EXPECT_EQ(other->getComponentCount(), 1u);
+}
+
+TEST(PhComponentEditsTest, AComponentDoesNotGoWhereItCannot) {
+  PhScene3d scene;
+  PhCommandServer commands;
+  PhNode3d *a = scene.createNode("A");
+  PhNode3d *b = scene.createNode("B");
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  a->addComponent(camera);
+  b->addComponent(std::make_shared<PhCameraComponent3d>());
+
+  EXPECT_NE(phComponentDropRefusal(scene, camera->getId(), b->getId(), false),
+            "")
+      << "B already has the one camera it may have";
+  EXPECT_NE(phComponentDropRefusal(scene, camera->getId(), a->getId(), false),
+            "")
+      << "already there";
+  PhNode3d *c = scene.createNode("C");
+  c->setLocked(true);
+  EXPECT_NE(phComponentDropRefusal(scene, camera->getId(), c->getId(), false),
+            "");
+  c->setLocked(false);
+  camera->setLocked(true);
+  EXPECT_NE(phComponentDropRefusal(scene, camera->getId(), c->getId(), false),
+            "")
+      << "a locked component stays";
+  EXPECT_EQ(phComponentDropRefusal(scene, camera->getId(), c->getId(), true),
+            "")
+      << "but can be copied";
+  EXPECT_TRUE(phDropComponentOnNode(scene, &commands, camera->getId(),
+                                    b->getId(), false)
+                  .empty());
+  EXPECT_EQ(a->getComponentCount(), 1u);
 }

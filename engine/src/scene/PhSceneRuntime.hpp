@@ -182,10 +182,11 @@ public:
                         PhCommandServer *commandServer,
                         bool enforceLock = true);
   // Several edits from one action -- the same row of every selected object --
-  // as one step to undo (or, in a session, part of its one step).
+  // as one step to undo (or, in a session, part of its one step), named
+  // `label` in the history ("Set <first property>" when empty).
   void postPropertyEdits(uint64_t sessionId, PropertyEditsBuilder builder,
                          PhCommandServer *commandServer,
-                         bool enforceLock = true);
+                         bool enforceLock = true, std::string label = {});
   void endPropertyEdit(uint64_t sessionId, PhCommandServer *commandServer);
   void setRenderRequest(PhSceneRenderRequest request);
   void removeRenderRequest(uint64_t viewportId);

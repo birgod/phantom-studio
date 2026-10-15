@@ -10,6 +10,7 @@
 #include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
+#include <PhComponentEdits.hpp>
 #include <PhDisplay.hpp>
 #include <PhDropServer.hpp>
 #include <PhEngine.hpp>
@@ -772,9 +773,76 @@ bool PhOutlinerModel::addScriptComponent(const std::string &sceneId,
 // Drop an asset (or object) onto the active scene's root. PhDropServer decides
 // what the payload becomes (container/mesh/prefab → 3D node, texture → 2D
 // sprite, …); this just picks the target by scene kind and commits the node.
+namespace {
+// Ctrl at the drop copies rather than moves, as for files.
+bool copyingDrop() {
+  return QGuiApplication::queryKeyboardModifiers() & Qt::ControlModifier;
+}
+} // namespace
+
+std::optional<std::string>
+PhOutlinerModel::componentDropRefusal(const PhDragItem &item,
+                                      const QModelIndex &index) const {
+  auto *target = itemFromIndex(index);
+  if (item.kind != PhDragItem::Kind::Object || item.sceneId.isEmpty() ||
+      !target ||
+      (target->kind != ItemKind::Node3d && target->kind != ItemKind::Node2d))
+    return std::nullopt;
+  const std::string sceneId = sceneIdForItem(target);
+  auto runtime = runtimeForSceneId(sceneId);
+  if (!runtime)
+    return std::nullopt;
+  if (item.sceneId.toStdString() != sceneId)
+    return std::string("A component stays in its own scene");
+  const std::string componentId = item.objectId.toStdString();
+  const std::string nodeId = target->objectId.toStdString();
+  std::optional<std::string> answer;
+  runtime->runTaskSync(
+      [&](PhScene &scene) {
+        PhObject *object = scene.findObjectByIdString(componentId);
+        if (dynamic_cast<PhComponent3d *>(object) ||
+            dynamic_cast<PhComponent2d *>(object))
+          answer =
+              phComponentDropRefusal(scene, componentId, nodeId, copyingDrop());
+      },
+      PhSceneRuntime::Publish::WithNextStep);
+  return answer;
+}
+
+QModelIndex PhOutlinerModel::dropComponent(const PhDragItem &item,
+                                           const QModelIndex &index) {
+  auto *target = itemFromIndex(index);
+  if (!target)
+    return {};
+  const std::string sceneId = sceneIdForItem(target);
+  const std::string nodeId = target->objectId.toStdString();
+  const std::string componentId = item.objectId.toStdString();
+  const bool copy = copyingDrop();
+  std::string landed;
+  runSceneTaskSync(sceneId, [&](PhScene &scene) {
+    landed = phDropComponentOnNode(scene, _cs, componentId, nodeId, copy);
+  });
+  if (landed.empty())
+    return {};
+  refresh();
+  // The node it went to, so the property panel shows it there.
+  const QModelIndex landedOn =
+      indexFromObjectId(QString::fromStdString(nodeId));
+  if (auto *node = itemFromIndex(landedOn); node && _selection)
+    if (const auto kind = selectionKindFor(node->kind)) {
+      const std::vector<std::string> ids{nodeId};
+      _selection->pick(*kind, node->sceneId, ids, PhSelectOp::Replace);
+    }
+  return landedOn;
+}
+
 QModelIndex PhOutlinerModel::dropItem(const QString &descriptor,
                                       const QModelIndex &parentIndex) {
   const auto items = PhDragItem::parseAll(descriptor);
+  if (items.size() == 1)
+    if (auto refused = componentDropRefusal(items.front(), parentIndex))
+      return refused->empty() ? dropComponent(items.front(), parentIndex)
+                              : QModelIndex();
   // Each goes in at the top of the target, so the last is dropped first and
   // they end up in the order they were dragged.
   std::vector<QString> made;
@@ -945,6 +1013,9 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
 // per-row highlight so an incompatible drop reads as rejected before release.
 bool PhOutlinerModel::canDropItem(const QString &descriptor,
                                   const QModelIndex &parentIndex) const {
+  if (const auto items = PhDragItem::parseAll(descriptor); items.size() == 1)
+    if (auto refused = componentDropRefusal(items.front(), parentIndex))
+      return refused->empty();
   if (!itemFromIndex(parentIndex) || !canCreateChild(parentIndex))
     return false;
   auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();

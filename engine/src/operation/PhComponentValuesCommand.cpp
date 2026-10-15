@@ -2,6 +2,7 @@
 #include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhComponentClipboard.hpp"
+#include "PhPropertyClipboard.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
@@ -32,19 +33,6 @@ PhArchiveRefResolver idsOnly() {
   };
   r.resolve = [](const std::string &, PhTypeInfo *) { return PhVariant(); };
   return r;
-}
-
-// A new instance of `type`, kept alive by the variant.
-PhObject *freshInstance(PhTypeInfo *type, PhVariant &holder) {
-  if (!type || type->getConstructorCount() == 0)
-    return nullptr;
-  holder = type->create();
-  auto object = holder.getObjectRef();
-  PhTypeInfo *made = PhTypeRegistry::getType(&holder.getTypeInfo());
-  if (!object || !made)
-    return nullptr;
-  return static_cast<PhObject *>(PhTypeChain::upcast(
-      made, PhTypeRegistry::getType<PhObject>(), object.get()));
 }
 
 } // namespace
@@ -115,8 +103,7 @@ PhResetComponentCommand::PhResetComponentCommand(PhObject *component)
     : PhComponentValuesCommand(component, "Reset Component") {
   if (!component)
     return;
-  PhVariant holder;
-  if (PhObject *fresh = freshInstance(component->getTypeInfo(), holder))
+  if (auto fresh = phNewObjectOf(component->getTypeInfo()))
     takeValuesFrom(*fresh);
 }
 
