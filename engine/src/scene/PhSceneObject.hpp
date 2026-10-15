@@ -4,6 +4,7 @@
 #include "PhObject.hpp"
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 // Flags shared by 2D/3D components (mirrors PhNodeFlag for nodes).
 // EditorOnly components (e.g. gizmos) are skipped by serialization and hidden
@@ -37,6 +38,11 @@ public:
   // Effective lock: true when this object or an ancestor (node parent chain /
   // owning node) is locked.
   virtual bool isLockedInHierarchy() const;
+  // Whether an edit from the editor -- the panel, a gizmo, an AI tool -- may
+  // not change `name` now. The object's lock covers everything but itself; a
+  // node's transform lock covers its transform. The one question every edit
+  // path asks, so a lock has one meaning wherever an edit comes from.
+  virtual bool isPropertyLocked(std::string_view name) const;
 
   bool isLoaded() const;
   bool isStarted() const;

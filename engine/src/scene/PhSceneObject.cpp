@@ -53,6 +53,10 @@ void PhSceneObject::setLocked(bool locked) {
 
 bool PhSceneObject::isLockedInHierarchy() const { return isLocked(); }
 
+bool PhSceneObject::isPropertyLocked(std::string_view name) const {
+  return name != "locked" && isLockedInHierarchy();
+}
+
 bool PhSceneObject::isLoaded() const { return _impl->loaded; }
 
 bool PhSceneObject::isStarted() const { return _impl->started; }

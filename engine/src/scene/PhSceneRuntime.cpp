@@ -1978,16 +1978,15 @@ void PhSceneRuntime::postPropertyEdits(uint64_t sessionId,
   postTask([this, sessionId, builder = std::move(builder), commandServer,
             enforceLock, label = std::move(label)](PhScene &scene) mutable {
     auto edits = builder(scene);
-    // Edit lock: reject editor-driven property edits on locked objects. The
-    // "locked" property itself is always allowed so unlock is never trapped.
-    // Runtime/graph-driven edits (enforceLock=false) bypass the lock.
+    // Edit lock: reject editor-driven property edits the object's locks
+    // cover (isPropertyLocked; the lock itself is never covered, so unlock is
+    // never trapped). Runtime/graph-driven edits (enforceLock=false) bypass it.
     std::erase_if(edits, [enforceLock](const PhScenePropertyEdit &edit) {
       auto *target = edit.target.get();
       if (!target)
         return true;
       auto *so = dynamic_cast<PhSceneObject *>(target);
-      return enforceLock && edit.name != "locked" && so &&
-             so->isLockedInHierarchy();
+      return enforceLock && so && so->isPropertyLocked(edit.name);
     });
     if (edits.empty())
       return;

@@ -200,6 +200,7 @@ struct Node3dSnapshot {
   bool active = false;
   bool locked = false;     // effective (self or ancestor)
   bool selfLocked = false; // this node's own lock flag
+  bool transformLocked = false;
   PhVector3f position = PhVector3f(0.0f, 0.0f, 0.0f);
   PhVector3f scale = PhVector3f(1.0f, 1.0f, 1.0f);
   PhQuaternionf rotation = PhQuaternionf::Identity();
@@ -212,6 +213,7 @@ struct Node2dSnapshot {
   bool active = false;
   bool locked = false;     // effective (self or ancestor)
   bool selfLocked = false; // this node's own lock flag
+  bool transformLocked = false;
   PhVector2f position = PhVector2f(0.0f, 0.0f);
   float rotation = 0.0f;
   PhVector2f scale = PhVector2f(1.0f, 1.0f);
@@ -1045,6 +1047,7 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
     _nodeActiveSnapshot = false;
     _nodeLockedSnapshot = false;
     _nodeSelfLockedSnapshot = false;
+    _nodeTransformLockedSnapshot = false;
     _nodePositionSnapshot = PhVector3f(0.0f, 0.0f, 0.0f);
     _nodeScaleSnapshot = PhVector3f(1.0f, 1.0f, 1.0f);
     _nodeRotationSnapshot = PhQuaternionf::Identity();
@@ -1074,6 +1077,7 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
     }
     _nodeLockedSnapshot = snapshot.locked;
     _nodeSelfLockedSnapshot = snapshot.selfLocked;
+    _nodeTransformLockedSnapshot = snapshot.transformLocked;
     _nodePositionSnapshot = snapshot.position;
     _nodeScaleSnapshot = snapshot.scale;
     _nodeRotationSnapshot = snapshot.rotation;
@@ -1132,6 +1136,7 @@ void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
     _node2dActiveSnapshot = false;
     _node2dLockedSnapshot = false;
     _node2dSelfLockedSnapshot = false;
+    _node2dTransformLockedSnapshot = false;
     _node2dPositionSnapshot = PhVector2f(0.0f, 0.0f);
     _node2dRotationSnapshot = 0.0f;
     _node2dScaleSnapshot = PhVector2f(1.0f, 1.0f);
@@ -1161,6 +1166,7 @@ void PhPropertyModel::refreshComponent2dSnapshot(bool emitChanged) {
     }
     _node2dLockedSnapshot = snapshot.locked;
     _node2dSelfLockedSnapshot = snapshot.selfLocked;
+    _node2dTransformLockedSnapshot = snapshot.transformLocked;
     _node2dPositionSnapshot = snapshot.position;
     _node2dRotationSnapshot = snapshot.rotation;
     _node2dScaleSnapshot = snapshot.scale;
@@ -2516,6 +2522,28 @@ bool PhPropertyModel::headerLocked() const {
   default:
     return false;
   }
+}
+
+bool PhPropertyModel::headerTransformLocked() const {
+  switch (headerKind()) {
+  case HeaderKind::Node3d:
+    return !_nodeId.empty() && _nodeTransformLockedSnapshot;
+  case HeaderKind::Node2d:
+    return !_node2dId.empty() && _node2dTransformLockedSnapshot;
+  default:
+    return false;
+  }
+}
+
+void PhPropertyModel::setHeaderTransformLocked(bool locked) {
+  const auto kind = headerKind();
+  if (kind != HeaderKind::Node3d && kind != HeaderKind::Node2d)
+    return;
+  // Shown at once; the edit's refresh confirms it.
+  (kind == HeaderKind::Node3d ? _nodeTransformLockedSnapshot
+                              : _node2dTransformLockedSnapshot) = locked;
+  emit headerChanged();
+  applyHeaderProperty("transformLocked", PhVariant(locked));
 }
 
 bool PhPropertyModel::headerHasActive() const {
@@ -4884,6 +4912,7 @@ Node3dSnapshot buildNode3dSnapshot(PhNode3d *node) {
   snapshot.active = node->isActive();
   snapshot.locked = node->isLockedInHierarchy();
   snapshot.selfLocked = node->isLocked();
+  snapshot.transformLocked = node->isTransformLocked();
   snapshot.position = node->transform().position();
   snapshot.scale = node->transform().scale();
   snapshot.rotation = node->transform().rotation();
@@ -4932,6 +4961,7 @@ buildNode3dSnapshot(const PhSceneObjectDirectory &directory,
   snapshot.active = entry->active;
   snapshot.locked = entry->lockedInHierarchy;
   snapshot.selfLocked = entry->locked;
+  snapshot.transformLocked = entry->transformLocked;
   if (auto value = directoryObjectValue<PhVector3f>(*entry, "position"))
     snapshot.position = *value;
   if (auto value = directoryObjectValue<PhVector3f>(*entry, "scale"))
@@ -4952,6 +4982,7 @@ Node2dSnapshot buildNode2dSnapshot(PhNode2d *node) {
   snapshot.active = node->isActive();
   snapshot.locked = node->isLockedInHierarchy();
   snapshot.selfLocked = node->isLocked();
+  snapshot.transformLocked = node->isTransformLocked();
   snapshot.position = node->position();
   snapshot.rotation = node->rotation();
   snapshot.scale = node->scale();
@@ -4975,6 +5006,7 @@ buildNode2dSnapshot(const PhSceneObjectDirectory &directory,
   snapshot.active = entry->active;
   snapshot.locked = entry->lockedInHierarchy;
   snapshot.selfLocked = entry->locked;
+  snapshot.transformLocked = entry->transformLocked;
   if (auto value = directoryObjectValue<PhVector2f>(*entry, "position"))
     snapshot.position = *value;
   if (auto value = directoryFloatValue(*entry, "rotation"))
@@ -6791,7 +6823,7 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
 }
 
 void PhPropertyModel::showTransformMenu(bool is2d) {
-  const bool editable = !headerLocked();
+  const bool editable = !headerLocked() && !headerTransformLocked();
   const std::string clipboard = clipboardText().toStdString();
   auto *menu = new QMenu(qobject_cast<QWidget *>(parent()));
   menu->setAttribute(Qt::WA_DeleteOnClose);

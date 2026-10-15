@@ -74,6 +74,7 @@ struct PhNode2d::Impl {
   std::unordered_map<PhComponent2d *, PhObject::PropertyChangeConnectionId>
       componentPropertyChangeConnections;
   bool active = true;
+  bool transformLocked = false;
   // What the components were last told (refreshActivity). They start out
   // assuming they are active.
   bool activeInHierarchy = true;
@@ -622,6 +623,34 @@ void PhNode2d::rewind() {
     child->rewind();
 }
 
+bool PhNode2d::isTransformLocked() const { return _impl->transformLocked; }
+
+void PhNode2d::setTransformLocked(bool locked) {
+  if (_impl->transformLocked == locked)
+    return;
+  _impl->transformLocked = locked;
+  notifyPropertyChanged("transformLocked");
+}
+
+bool PhNode2d::isTransformLockedInHierarchy() const {
+  return isTransformLocked() || isLockedInHierarchy();
+}
+
+bool PhNode2d::isTransformProperty(std::string_view name) {
+  // "position.x" is the position.
+  name = name.substr(0, name.find('.'));
+  for (std::string_view transform :
+       {"position", "rotation", "scale", "size", "pivot", "opacity"})
+    if (name == transform)
+      return true;
+  return false;
+}
+
+bool PhNode2d::isPropertyLocked(std::string_view name) const {
+  return PhSceneObject::isPropertyLocked(name) ||
+         (isTransformLocked() && isTransformProperty(name));
+}
+
 bool PhNode2d::isLockedInHierarchy() const {
   if (isLocked())
     return true;
@@ -681,6 +710,14 @@ PH_REGISTRATION {
       .property(
           "active", [](const PhNode2d &n) { return n.isActive(); },
           [](PhNode2d &n, bool v) { n.setActive(v); })
+      .property(
+          "transformLocked",
+          [](const PhNode2d &n) { return n.isTransformLocked(); },
+          [](PhNode2d &n, bool v) { n.setTransformLocked(v); })
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "The transform takes no edits from the editor; the components "
+            "still do")
       .property(
           "tag", [](const PhNode2d &n) { return n.getTag(); },
           [](PhNode2d &n, const std::string &v) { n.setTag(v); })

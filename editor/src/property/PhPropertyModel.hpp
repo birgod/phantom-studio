@@ -175,6 +175,10 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(bool headerLocked READ headerLocked WRITE setHeaderLocked NOTIFY
                  headerChanged)
   Q_PROPERTY(bool headerHasLock READ headerHasLock NOTIFY headerChanged)
+  // A node's transform lock (PhNode3d::isTransformLocked): the Transform
+  // card's own switch.
+  Q_PROPERTY(bool headerTransformLocked READ headerTransformLocked WRITE
+                 setHeaderTransformLocked NOTIFY headerChanged)
   Q_PROPERTY(
       bool headerLockInherited READ headerLockInherited NOTIFY headerChanged)
   Q_PROPERTY(bool headerHasTag READ headerHasTag NOTIFY headerChanged)
@@ -511,6 +515,8 @@ public:
   bool headerHasLock() const;
   bool headerLockInherited() const;
   void setHeaderLocked(bool locked);
+  bool headerTransformLocked() const;
+  void setHeaderTransformLocked(bool locked);
   void setHeaderActive(bool active);
   bool headerHasTag() const;
   QString headerTag() const;
@@ -858,6 +864,7 @@ private:
   bool _nodeActiveSnapshot = false;
   bool _nodeLockedSnapshot = false;     // effective
   bool _nodeSelfLockedSnapshot = false; // own flag
+  bool _nodeTransformLockedSnapshot = false;
   // Locked value the user just requested; holds until the (lagging) directory
   // snapshot confirms it, so an in-flight stale read can't revert the toggle.
   std::optional<bool> _nodeLockPending;
@@ -869,6 +876,7 @@ private:
   bool _node2dActiveSnapshot = false;
   bool _node2dLockedSnapshot = false;
   bool _node2dSelfLockedSnapshot = false;
+  bool _node2dTransformLockedSnapshot = false;
   std::optional<bool> _node2dLockPending;
   PhVector2f _node2dPositionSnapshot = PhVector2f(0.0f, 0.0f);
   float _node2dRotationSnapshot = 0.0f;

@@ -39,6 +39,7 @@ struct PhNode3d::Impl {
   }
 
   bool active = true;
+  bool transformLocked = false;
   bool destroyPending = false;
 
   std::string tag;
@@ -641,6 +642,33 @@ bool PhNode3d::isActiveInHierarchy() const {
   return true;
 }
 
+bool PhNode3d::isTransformLocked() const { return _impl->transformLocked; }
+
+void PhNode3d::setTransformLocked(bool locked) {
+  if (_impl->transformLocked == locked)
+    return;
+  _impl->transformLocked = locked;
+  notifyPropertyChanged("transformLocked");
+}
+
+bool PhNode3d::isTransformLockedInHierarchy() const {
+  return isTransformLocked() || isLockedInHierarchy();
+}
+
+bool PhNode3d::isTransformProperty(std::string_view name) {
+  // "position.x" is the position.
+  name = name.substr(0, name.find('.'));
+  for (std::string_view transform : {"position", "rotation", "scale"})
+    if (name == transform)
+      return true;
+  return false;
+}
+
+bool PhNode3d::isPropertyLocked(std::string_view name) const {
+  return PhSceneObject::isPropertyLocked(name) ||
+         (isTransformLocked() && isTransformProperty(name));
+}
+
 bool PhNode3d::isLockedInHierarchy() const {
   for (const PhNode3d *current = this; current;
        current = current->getParent()) {
@@ -792,6 +820,14 @@ PH_REGISTRATION {
       .readonly_property(
           "activeInHierarchy",
           [](const PhNode3d &n) { return n.isActiveInHierarchy(); })
+      .property(
+          "transformLocked",
+          [](const PhNode3d &n) { return n.isTransformLocked(); },
+          [](PhNode3d &n, bool v) { n.setTransformLocked(v); })
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "The transform takes no edits from the editor; the components "
+            "still do")
       .property(
           "tag", [](const PhNode3d &n) { return n.getTag(); },
           [](PhNode3d &n, const std::string &v) { n.setTag(v); })

@@ -76,6 +76,7 @@ struct PH_API PhSceneObjectDirectoryEntry {
   bool hiddenInHierarchy = false;
   bool locked = false;            // self lock
   bool lockedInHierarchy = false; // self or ancestor locked
+  bool transformLocked = false;   // a node's transform lock (own)
 };
 
 struct PH_API PhSceneObjectKind {

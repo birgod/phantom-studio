@@ -94,6 +94,17 @@ public:
   bool isActive() const;
   bool isActiveInHierarchy() const;
   bool isLockedInHierarchy() const override;
+  // Transform lock: the transform (the property panel's Transform card) takes
+  // no edits from the editor, while the components still do. Inside the
+  // node's own lock, which holds the transform too. Not inherited: a child's
+  // transform is its own.
+  bool isTransformLocked() const;
+  void setTransformLocked(bool locked);
+  // Either lock holds the transform: what a gizmo asks before moving it.
+  bool isTransformLockedInHierarchy() const;
+  bool isPropertyLocked(std::string_view name) const override;
+  // The properties the transform lock covers.
+  static bool isTransformProperty(std::string_view name);
 
   void setTag(const std::string &tag);
   const std::string &getTag() const;

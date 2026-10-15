@@ -313,7 +313,7 @@ void PhTransformGizmoComponent2d::Impl::gatherFollowers(PhNode2d &leader,
     // A node under another that moves is carried by it; one above the gizmo's
     // own would carry that one along a second time.
     if (isAncestor(&leader, node) || isAncestor(node, &leader) ||
-        node->isLockedInHierarchy() ||
+        node->isTransformLockedInHierarchy() ||
         std::ranges::any_of(nodes, [&](const PhNode2d *other) {
           return isAncestor(other, node);
         }))
@@ -593,8 +593,8 @@ PhTransformGizmoComponent2d::hitTestGizmo(const PhVector2f &vpMouse) const {
 // Event handling
 // ---------------------------------------------------------------------------
 bool PhTransformGizmoComponent2d::onEvent(const PhEvent &event) {
-  // A locked node cannot be transformed via the gizmo.
-  if (auto *node = getNode(); node && node->isLockedInHierarchy())
+  // A locked node, or one whose transform is locked, is not moved here.
+  if (auto *node = getNode(); node && node->isTransformLockedInHierarchy())
     return false;
   if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
     return onMouseButton(*e);

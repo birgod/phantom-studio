@@ -4,8 +4,8 @@
 #include "PhEngine.hpp"
 #include "PhEvent.hpp"
 #include "PhGpuCommandBuffer.hpp"
-#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflectionArchive.hpp"
@@ -228,7 +228,7 @@ void PhTransformGizmoComponent3d::Impl::gatherTargets(PhNode3d &leader) {
   };
   for (auto *node : nodes) {
     // A node under another that moves is carried by it.
-    if (node->isLockedInHierarchy() ||
+    if (node->isTransformLockedInHierarchy() ||
         std::ranges::any_of(nodes, [&](const PhNode3d *other) {
           return isAncestor(other, node);
         }))
@@ -566,8 +566,8 @@ void PhTransformGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
 // Event handling
 // ---------------------------------------------------------------------------
 bool PhTransformGizmoComponent3d::onEvent(const PhEvent &event) {
-  // A locked node cannot be transformed via the gizmo.
-  if (auto *node = getNode(); node && node->isLockedInHierarchy())
+  // A locked node, or one whose transform is locked, is not moved here.
+  if (auto *node = getNode(); node && node->isTransformLockedInHierarchy())
     return false;
   if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
     return onMouseButton(*e);

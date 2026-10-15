@@ -293,12 +293,11 @@ PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
       PhObject *target = PhObjectRegistry::resolve(objectId);
       if (!target)
         return;
-      if (propName != "locked")
-        if (auto *so = dynamic_cast<PhSceneObject *>(target);
-            so && so->isLockedInHierarchy()) {
-          locked = true;
-          return;
-        }
+      if (auto *so = dynamic_cast<PhSceneObject *>(target);
+          so && so->isPropertyLocked(propName)) {
+        locked = true;
+        return;
+      }
       PhPropertyEditSession session;
       session.apply(commands, target, propName,
                     valueFor(*target, propName, args.at("value")));
@@ -310,7 +309,7 @@ PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
   if (error)
     rethrowAsRuntimeError(error);
   if (locked)
-    throw std::runtime_error("object is locked: " + objectId);
+    throw std::runtime_error("'" + propName + "' is locked on " + objectId);
   if (!applied)
     throw std::runtime_error("object not found: " + objectId);
   return true;
@@ -337,11 +336,12 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
       PhObject *target = PhObjectRegistry::resolve(objectId);
       if (!target)
         return;
-      if (auto *so = dynamic_cast<PhSceneObject *>(target);
-          so && so->isLockedInHierarchy()) {
-        locked = true;
-        return;
-      }
+      if (auto *so = dynamic_cast<PhSceneObject *>(target))
+        for (auto it = args["values"].begin(); it != args["values"].end(); ++it)
+          if (so->isPropertyLocked(it.key())) {
+            locked = true;
+            return;
+          }
 
       if (commands)
         commands->beginGroup("Set properties");
@@ -367,7 +367,8 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
   if (error)
     rethrowAsRuntimeError(error);
   if (locked)
-    throw std::runtime_error("object is locked: " + objectId);
+    throw std::runtime_error("a lock on " + objectId +
+                             " covers these properties");
   if (!applied)
     throw std::runtime_error("object not found: " + objectId);
   return true;

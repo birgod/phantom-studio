@@ -51,6 +51,9 @@ Rectangle {
         property bool cardLocked: false
         // The ⋮ menu (and right-click); every component has one.
         property bool hasMenu: isComponent
+        // Its own edit lock (cardLocked): every component, and the transform.
+        property bool hasLock: isComponent
+        property string lockToolTip: "Lock edits"
         // Dragged past `dragBounds` (the panel), the header carries this
         // descriptor out as an ordinary drag: onto another node in the
         // outliner, the component moves there.
@@ -183,12 +186,12 @@ Rectangle {
                     // node is locked this one shows that and cannot be undone
                     // here.
                     PhToolButton {
-                        visible: card.isComponent
+                        visible: card.hasLock
                         implicitWidth: 18; implicitHeight: 18
                         padding: 1
                         enabled: !propertyModel.headerLocked
                         toolTip: propertyModel.headerLocked ? "Locked with its node"
-                                 : card.cardLocked ? "Unlock" : "Lock edits"
+                                 : card.cardLocked ? "Unlock" : card.lockToolTip
                         onClicked: card.lockToggled()
                         contentItem: Image {
                             sourceSize.width: 14; sourceSize.height: 14; smooth: true
@@ -258,6 +261,11 @@ Rectangle {
         var last = repeater.itemAt(repeater.count - 1)
         return !!last && last.compIndex === index && index !== dragFrom
     }
+
+    // The Transform card's rows take edits: neither the node nor its transform
+    // is locked.
+    readonly property bool transformEditable:
+        !propertyModel.headerLocked && !propertyModel.headerTransformLocked
 
     // One label column for every row in the panel, so the values line up.
     readonly property PhLabelColumn labels: PhLabelColumn {
@@ -702,11 +710,15 @@ Rectangle {
             title: "Transform"; cardKey: "Transform"
             hasMenu: true
             onMenuRequested: propertyModel.showTransformMenu(true)
+            hasLock: true
+            lockToolTip: "Lock the transform (the components stay editable)"
+            cardLocked: propertyModel.headerTransformLocked
+            onLockToggled: propertyModel.headerTransformLocked = !propertyModel.headerTransformLocked
 
             PhVec2Field {
-                enabled: !propertyModel.headerLocked
+                enabled: root.transformEditable
                 label: "Position"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "position", !propertyModel.headerLocked); decimals: 1; step: 1.0
+                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "position", root.transformEditable); decimals: 1; step: 1.0
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 vx: propertyModel.posX2d; vy: propertyModel.posY2d
                 mixedX: !!propertyModel.mixed.posX2d; mixedY: !!propertyModel.mixed.posY2d
@@ -716,9 +728,9 @@ Rectangle {
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
             PhFloatField {
-                enabled: !propertyModel.headerLocked
+                enabled: root.transformEditable
                 label: "Rotation"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "rotation", !propertyModel.headerLocked); decimals: 2; step: 1.0
+                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "rotation", root.transformEditable); decimals: 2; step: 1.0
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 value: propertyModel.rot2d
                 mixed: !!propertyModel.mixed.rot2d
@@ -727,9 +739,9 @@ Rectangle {
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
             PhVec2Field {
-                enabled: !propertyModel.headerLocked
+                enabled: root.transformEditable
                 label: "Scale"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "scale", !propertyModel.headerLocked); decimals: 3; step: 0.01
+                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "scale", root.transformEditable); decimals: 3; step: 0.01
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 vx: propertyModel.scaleX2d; vy: propertyModel.scaleY2d
                 mixedX: !!propertyModel.mixed.scaleX2d; mixedY: !!propertyModel.mixed.scaleY2d
@@ -739,9 +751,9 @@ Rectangle {
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
             PhVec2Field {
-                enabled: !propertyModel.headerLocked
+                enabled: root.transformEditable
                 label: "Size"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "size", !propertyModel.headerLocked); decimals: 1; step: 1.0
+                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "size", root.transformEditable); decimals: 1; step: 1.0
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 vx: propertyModel.sizeW; vy: propertyModel.sizeH
                 mixedX: !!propertyModel.mixed.sizeW; mixedY: !!propertyModel.mixed.sizeH
@@ -751,9 +763,9 @@ Rectangle {
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
             PhVec2Field {
-                enabled: !propertyModel.headerLocked
+                enabled: root.transformEditable
                 label: "Pivot"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "pivot", !propertyModel.headerLocked); decimals: 3; step: 0.01
+                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "pivot", root.transformEditable); decimals: 3; step: 0.01
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 vx: propertyModel.pivotX; vy: propertyModel.pivotY
                 mixedX: !!propertyModel.mixed.pivotX; mixedY: !!propertyModel.mixed.pivotY
@@ -763,9 +775,9 @@ Rectangle {
                 onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
             }
             PhFloatField {
-                enabled: !propertyModel.headerLocked
+                enabled: root.transformEditable
                 label: "Opacity"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "opacity", !propertyModel.headerLocked)
+                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "opacity", root.transformEditable)
                 slider: true; min: 0; max: 1; step: 0.01
                 syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
                 value: propertyModel.opacity2d
@@ -895,12 +907,16 @@ Rectangle {
             title: "Transform"; cardKey: "Transform"
             hasMenu: true
             onMenuRequested: propertyModel.showTransformMenu(false)
+            hasLock: true
+            lockToolTip: "Lock the transform (the components stay editable)"
+            cardLocked: propertyModel.headerTransformLocked
+            onLockToggled: propertyModel.headerTransformLocked = !propertyModel.headerTransformLocked
 
             // Position
             PhVec3Field {
-                enabled: !propertyModel.headerLocked
+                enabled: root.transformEditable
                 label: "Position"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "position", !propertyModel.headerLocked)
+                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "position", root.transformEditable)
                 decimals: propertyModel.positionMeta.decimals ?? 3
                 step:     propertyModel.positionMeta.step     ?? 0.1
                 syncKey: propertyModel.revision
@@ -915,9 +931,9 @@ Rectangle {
 
             // Rotation
             PhVec3Field {
-                enabled: !propertyModel.headerLocked
+                enabled: root.transformEditable
                 label: "Rotation"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "rotation", !propertyModel.headerLocked)
+                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "rotation", root.transformEditable)
                 decimals: propertyModel.rotationMeta.decimals ?? 2
                 step:     propertyModel.rotationMeta.step     ?? 1.0
                 syncKey: propertyModel.revision
@@ -932,9 +948,9 @@ Rectangle {
 
             // Scale
             PhVec3Field {
-                enabled: !propertyModel.headerLocked
+                enabled: root.transformEditable
                 label: "Scale"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "scale", !propertyModel.headerLocked)
+                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "scale", root.transformEditable)
                 decimals: propertyModel.scaleMeta.decimals ?? 3
                 step:     propertyModel.scaleMeta.step     ?? 0.01
                 syncKey: propertyModel.revision

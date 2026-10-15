@@ -13,6 +13,7 @@
 #include <PhRemoveComponentCommand.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
+#include <PhScene3dArchive.hpp>
 #include <PhSceneEdits.hpp>
 #include <PhSwitcherComponent2d.hpp>
 #include <gtest/gtest.h>
@@ -313,4 +314,43 @@ TEST(PhComponentEditsTest, AComponentDoesNotGoWhereItCannot) {
                                     b->getId(), false)
                   .empty());
   EXPECT_EQ(a->getComponentCount(), 1u);
+}
+
+TEST(PhComponentEditsTest, ATransformLockCoversTheTransformOnly) {
+  Lights t(1);
+  t.node->setTransformLocked(true);
+  for (const char *name : {"position", "rotation", "scale", "position.x"})
+    EXPECT_TRUE(t.node->isPropertyLocked(name)) << name;
+  EXPECT_FALSE(t.node->isPropertyLocked("tag"));
+  EXPECT_FALSE(t.node->isPropertyLocked("transformLocked"))
+      << "it can always be switched back off";
+  EXPECT_FALSE(t.lights[0]->isPropertyLocked("intensity"))
+      << "the components stay editable";
+  EXPECT_TRUE(t.node->isTransformLockedInHierarchy());
+
+  PhNode3d *child = t.node->createChild("Child");
+  EXPECT_FALSE(child->isPropertyLocked("position")) << "not inherited";
+
+  t.node->setTransformLocked(false);
+  t.node->setLocked(true);
+  EXPECT_TRUE(t.node->isTransformLockedInHierarchy())
+      << "the node's lock holds the transform too";
+  EXPECT_TRUE(t.node->isPropertyLocked("transformLocked"));
+  EXPECT_FALSE(t.node->isPropertyLocked("locked"));
+
+  PhScene2d scene2d;
+  PhNode2d *layer = scene2d.getRootNode()->createChild("Layer");
+  layer->setTransformLocked(true);
+  EXPECT_TRUE(layer->isPropertyLocked("size"));
+  EXPECT_FALSE(layer->isPropertyLocked("tag"));
+}
+
+TEST(PhComponentEditsTest, ATransformLockIsSaved) {
+  PhScene3d scene;
+  PhNode3d *node = scene.createNode("Held");
+  node->setTransformLocked(true);
+  std::unique_ptr<PhNode3d> copy(
+      PhScene3dArchive::instantiateNode(PhScene3dArchive::saveNode(*node)));
+  ASSERT_TRUE(copy);
+  EXPECT_TRUE(copy->isTransformLocked());
 }

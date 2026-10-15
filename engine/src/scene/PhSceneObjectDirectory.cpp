@@ -311,6 +311,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   }
   if (auto *node = dynamic_cast<const PhNode3d *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Node3d;
+    entry.transformLocked = node->isTransformLocked();
     if (auto *parent = node->getParent())
       entry.parentId = parent->getId();
     entry.active = node->isActive();
@@ -319,6 +320,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.hiddenInHierarchy = node->hasFlag(PhNodeFlag::HiddenInHierarchy);
   } else if (auto *node = dynamic_cast<const PhNode2d *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Node2d;
+    entry.transformLocked = node->isTransformLocked();
     if (auto *parent = node->getParent())
       entry.parentId = parent->getId();
     entry.active = node->isActive();
@@ -412,6 +414,8 @@ PH_REGISTRATION {
       .property("siblingIndex", &PhSceneObjectDirectoryEntry::siblingIndex)
       .property("active", &PhSceneObjectDirectoryEntry::active)
       .property("locked", &PhSceneObjectDirectoryEntry::locked)
+      .property("transformLocked",
+                &PhSceneObjectDirectoryEntry::transformLocked)
       .property("error", &PhSceneObjectDirectoryEntry::error)
       .property("scriptClass", &PhSceneObjectDirectoryEntry::scriptClass)
       .property("editableProperties",
