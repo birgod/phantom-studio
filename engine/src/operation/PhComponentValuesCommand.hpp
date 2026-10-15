@@ -26,6 +26,12 @@ public:
   // Whether anything differs. A command that changes nothing need not be run.
   bool changesAnything() const { return !_edits.empty(); }
 
+  // Not copyable (it owns its edits). Said outright: an exported class has
+  // every implicit member generated, and a copy of the edits does not compile.
+  PhComponentValuesCommand(const PhComponentValuesCommand &) = delete;
+  PhComponentValuesCommand &
+  operator=(const PhComponentValuesCommand &) = delete;
+
 protected:
   PhComponentValuesCommand(PhObject *target, std::string name);
   void takeValuesFrom(PhObject &source);

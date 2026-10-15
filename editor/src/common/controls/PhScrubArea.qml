@@ -1,7 +1,8 @@
 import QtQuick
 
 // Drag a numeric field sideways to change its value, the way Blender's number
-// fields work. Covers the field while it is not being edited: a press that
+// fields work, the sideways arrow showing only while it does. Covers the field
+// while it is not being edited: a press that
 // moves scrubs, a press that does not is a click that starts editing with the
 // text selected, ready to be typed over. Once the field has focus this steps
 // aside, so the mouse places the cursor and selects text as usual.
@@ -37,7 +38,9 @@ MouseArea {
     enabled: !field.activeFocus
     acceptedButtons: Qt.LeftButton
     hoverEnabled: true
-    cursorShape: Qt.SizeHorCursor
+    // A text cursor until the drag begins: the sideways arrow is wide enough
+    // to cover the value being read.
+    cursorShape: _scrubbing ? Qt.SizeHorCursor : Qt.IBeamCursor
     // The panel's scroll view must not take a sideways drag for its own.
     preventStealing: true
 
