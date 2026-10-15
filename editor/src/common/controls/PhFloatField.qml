@@ -67,6 +67,17 @@ RowLayout {
     function clamped(v) {
         return Math.max(min, Math.min(max, v))
     }
+    // The slider follows what the field commits. The model is frozen during
+    // the edit gesture, so waiting for `value` would leave the handle where
+    // the gesture began.
+    function showOnSlider(v) {
+        if (!sliderItem.pressed) sliderItem.value = v
+    }
+    // A value from the field: committed, and shown on the slider.
+    function commitFromField(v) {
+        showOnSlider(v)
+        root.commit(v)
+    }
     // Each selected object changed from its own value; the field shows what
     // that makes of the active one's.
     function commitRelativeChange(op, by) {
@@ -75,13 +86,14 @@ RowLayout {
         if (Number.isFinite(v)) field._base = clamped(integer ? Math.round(v) : v)
         field._relative = true
         field.text = formattedValue(field._base)
+        showOnSlider(field._base)
     }
 
     // The wheel only fires while the field is focused (WheelHandler
     // enabled: activeFocus), so the focus edit-session is already open — just
     // commit into it. A separate wheel session used to end on a timer, which
     // committed mid-edit and rebuilt the delegate, stealing focus.
-    function wheelStep(v) { root.commit(v) }
+    function wheelStep(v) { commitFromField(v) }
 
     Layout.fillWidth: true; spacing: theme.metric.spacingTiny
     Text { visible: label.length > 0; text: label; color: theme.color.textMuted
@@ -99,8 +111,12 @@ RowLayout {
             var v = integer ? Math.round(value) : value
             _lastValue = v
             // Drive the readout locally: the model is frozen during the drag
-            // gesture, so onValueChanged won't fire to update the text.
-            if (!field.activeFocus) field.text = formattedValue(v)
+            // gesture, so onValueChanged won't fire to update the text. Even a
+            // focused field follows: the slider is what is being moved now,
+            // and whatever was typed is replaced rather than committed again
+            // on focus-out.
+            field.text = formattedValue(v)
+            field._base = v; field._dirty = false
             root.commit(v)
         }
         onPressedChanged: {
@@ -161,7 +177,7 @@ RowLayout {
             // rather than again with every key.
             if (root.mixed && NumberExpr.isRelative(text)) return
             var v = parsedValue(NaN)
-            if (Number.isFinite(v)) { _relative = false; root.commit(v) }
+            if (Number.isFinite(v)) { _relative = false; root.commitFromField(v) }
         }
         onEditingFinished: {
             if (!_dirty) return
@@ -174,7 +190,7 @@ RowLayout {
             var v = parsedValue(NaN)
             if (Number.isFinite(v)) {
                 text = formattedValue(v); _base = v; _relative = false
-                root.commit(v)
+                root.commitFromField(v)
             }
         }
         WheelHandler {
@@ -218,10 +234,11 @@ RowLayout {
                     var by = total - _sent
                     if (by === 0) return
                     _sent = total
+                    root.showOnSlider(clamped(_start + total))
                     root.commitRelative(NumberExpr.relativeEdit("+", by, root.min, root.max))
                     return
                 }
-                root.commit(clamped(_start + total))
+                root.commitFromField(clamped(_start + total))
             }
             onScrubFinished: { root.editEnd(); if (root.mixed) root.syncText() }
         }
