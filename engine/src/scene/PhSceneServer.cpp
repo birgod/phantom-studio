@@ -17,6 +17,7 @@
 #include "PhScene.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
+#include <algorithm>
 #include <mutex>
 #include <shared_mutex>
 #include <stdexcept>
@@ -63,6 +64,33 @@ struct PhSceneServer::Impl {
   std::mutex openedMutex;
   std::vector<std::pair<size_t, OpenedCallback>> opened;
   size_t nextOpenedId = 1;
+  std::mutex modifiedMutex;
+  std::vector<std::pair<size_t, ModifiedCallback>> modified;
+  size_t nextModifiedId = 1;
+
+  // The path a runtime's scene is registered under now: a rename moves it.
+  std::string nameOf(const PhSceneRuntime *runtime) const {
+    std::shared_lock lock(mutex);
+    for (const auto &[name, entry] : entries)
+      if (entry.runtime.get() == runtime)
+        return name;
+    return {};
+  }
+
+  void notifyModified(const PhSceneRuntime *runtime, const std::string &sceneId,
+                      bool now) {
+    const std::string name = nameOf(runtime);
+    if (name.empty())
+      return;
+    std::vector<ModifiedCallback> callbacks;
+    {
+      std::lock_guard lock(modifiedMutex);
+      for (const auto &[id, callback] : modified)
+        callbacks.push_back(callback);
+    }
+    for (const auto &callback : callbacks)
+      callback(name, sceneId, now);
+  }
 };
 
 PhSceneServer::PhSceneServer() : _impl(std::make_unique<Impl>()) {}
@@ -100,6 +128,9 @@ void PhSceneServer::finalize() {
   unloadAllScenes();
   {
     std::unique_lock lock(_impl->mutex);
+    for (auto &[_, entry] : _impl->entries)
+      if (entry.runtime)
+        entry.runtime->setModifiedCallback({});
     _impl->entries.clear();
   }
   _impl->initialized = false;
@@ -233,6 +264,7 @@ std::vector<PhSceneInfo> PhSceneServer::getSceneInfos() const {
         .hasRuntime = true,
         .targetFps = entry.runtime->getTargetFPS(),
         .currentFps = entry.runtime->getCurrentFPS(),
+        .modified = entry.runtime->isModified(),
     });
   }
   return infos;
@@ -310,6 +342,11 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   if (!registerScene(assetPath, scene))
     return {};
   loadScene(scene->getId());
+  // What the file holds is the scene as it stands loaded: whatever loading
+  // settles on its own (references found, a format migrated) is not an edit.
+  if (auto runtime = getRuntimeForSceneId(scene->getId()))
+    runtime->runTaskSync([&runtime](PhScene &) { runtime->markSaved(); },
+                         PhSceneRuntime::Publish::WithNextStep);
 
   std::vector<OpenedCallback> callbacks;
   {
@@ -347,8 +384,55 @@ bool PhSceneServer::saveSceneAsset(const std::string &assetPath) {
     // Opened again the way it was left: running or not.
     scene.setAutoStart(scene.isRunning());
     saved = scene.saveToFile(path);
+    if (saved)
+      runtime->markSaved();
   });
   return saved;
+}
+
+bool PhSceneServer::isSceneModified(const std::string &assetPath) const {
+  const auto runtime = getRuntimeForSceneId(getSceneId(assetPath));
+  if (!runtime)
+    return false;
+  bool modified = false;
+  runtime->runTaskSync(
+      [&](PhScene &) { modified = runtime->refreshModified(); },
+      PhSceneRuntime::Publish::WithNextStep);
+  return modified;
+}
+
+std::vector<std::string> PhSceneServer::getModifiedScenes() const {
+  std::vector<std::pair<std::string, std::shared_ptr<PhSceneRuntime>>> entries;
+  {
+    std::shared_lock lock(_impl->mutex);
+    for (const auto &[name, entry] : _impl->entries)
+      if (entry.runtime)
+        entries.emplace_back(name, entry.runtime);
+  }
+  std::vector<std::string> result;
+  for (const auto &[name, runtime] : entries) {
+    bool modified = false;
+    runtime->runTaskSync(
+        [&](PhScene &) { modified = runtime->refreshModified(); },
+        PhSceneRuntime::Publish::WithNextStep);
+    if (modified)
+      result.push_back(name);
+  }
+  std::ranges::sort(result);
+  return result;
+}
+
+size_t PhSceneServer::addModifiedCallback(ModifiedCallback callback) {
+  std::lock_guard lock(_impl->modifiedMutex);
+  const size_t id = _impl->nextModifiedId++;
+  _impl->modified.emplace_back(id, std::move(callback));
+  return id;
+}
+
+void PhSceneServer::removeModifiedCallback(size_t id) {
+  std::lock_guard lock(_impl->modifiedMutex);
+  std::erase_if(_impl->modified,
+                [id](const auto &entry) { return entry.first == id; });
 }
 
 bool PhSceneServer::registerScene(const std::string &name,
@@ -364,6 +448,10 @@ bool PhSceneServer::registerScene(const std::string &name,
 
   auto runtime = std::make_shared<PhSceneRuntime>(scene);
   const auto snapshot = runtime->lifecycleSnapshot();
+  runtime->setModifiedCallback([impl = _impl.get(), runtime = runtime.get(),
+                                sceneId = snapshot.sceneId](bool modified) {
+    impl->notifyModified(runtime, sceneId, modified);
+  });
   _impl->entries[name] = {
       .sceneId = snapshot.sceneId,
       .sceneType = snapshot.sceneType,
@@ -384,8 +472,10 @@ bool PhSceneServer::unregisterScene(const std::string &name) {
     _impl->entries.erase(it);
   }
 
-  if (runtime)
+  if (runtime) {
+    runtime->setModifiedCallback({});
     runtime->unload();
+  }
   return true;
 }
 
@@ -595,7 +685,8 @@ PH_REGISTRATION {
       .property("state", &PhSceneInfo::state)
       .property("loaded", &PhSceneInfo::loaded)
       .property("targetFps", &PhSceneInfo::targetFps)
-      .property("currentFps", &PhSceneInfo::currentFps);
+      .property("currentFps", &PhSceneInfo::currentFps)
+      .property("modified", &PhSceneInfo::modified);
 
   PhType<PhSceneServer>("SceneServer")
       .module("Scene")
@@ -670,6 +761,18 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Write an open scene (by its asset path, as getSceneInfos names "
             "it) back to its file.")
+      .method("isSceneModified", &PhSceneServer::isSceneModified)
+      .meta(PhMeta::ReadOnly, true)
+      .params({"assetPath"})
+      .meta(PhMeta::Description,
+            "Whether an open scene holds something its file does not: whether "
+            "saveSceneAsset would write anything else. An edit undone, or a "
+            "play session rewound on stop, is no change.")
+      .method("getModifiedScenes", &PhSceneServer::getModifiedScenes)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The asset paths of the open scenes that hold something their "
+            "file does not (see isSceneModified).")
       .method("loadScene", &PhSceneServer::loadScene)
       .params({"sceneId"})
       .method("unloadScene", &PhSceneServer::unloadScene)

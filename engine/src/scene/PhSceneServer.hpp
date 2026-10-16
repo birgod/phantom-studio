@@ -24,6 +24,9 @@ struct PH_API PhSceneInfo {
   bool hasRuntime = false;
   float targetFps = 0.0f;
   float currentFps = 0.0f;
+  // Holds something its file does not, as of the scene's last look
+  // (isSceneModified asks now).
+  bool modified = false;
 };
 
 class PH_API PhSceneServer : public PhSubsystem, public PhObject {
@@ -82,6 +85,18 @@ public:
   void removeOpenedCallback(size_t id);
   // Write an open scene back to its asset's file, on the scene's own thread.
   bool saveSceneAsset(const std::string &assetPath);
+
+  // Whether an open scene holds something its file does not: whether saving
+  // it would write anything else. Asked of the scene now, on its own thread.
+  bool isSceneModified(const std::string &assetPath) const;
+  // The asset paths of the open scenes that do.
+  std::vector<std::string> getModifiedScenes() const;
+  // Told whenever a scene comes to hold something its file does not, or stops
+  // to. On the scene's own thread.
+  using ModifiedCallback = std::function<void(
+      const std::string &assetPath, const std::string &sceneId, bool modified)>;
+  size_t addModifiedCallback(ModifiedCallback callback);
+  void removeModifiedCallback(size_t id);
 
   bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);
   bool unregisterScene(const std::string &name);

@@ -118,6 +118,7 @@ warning = "$amber"
 error = "$red"
 errorSoft = "$orange"
 info = "$blue"
+modified = "$gray80"          # unsaved: a quiet dot, quieter than the text
 
 # Chrome that C++ tints directly.
 icon = "#b4b8c2"

@@ -218,6 +218,23 @@ public:
   PhFrameRatio getTargetFrameRatio() const;
   float getTargetFPS() const;
 
+  // Whether the scene still holds what its file does: whether saving it now
+  // would write the same archive (PhScene::saveArchive) that was there when it
+  // was opened or last saved. Compared by what would be written, not by what
+  // was done to it, so an edit undone, or a play session rewound, is no change.
+  //
+  // Takes the scene as it is now as what its file holds. Called when it has
+  // just been read or written. Runtime thread.
+  void markSaved();
+  // Compares now and returns the answer. Runtime thread.
+  bool refreshModified();
+  // The last answer, from any thread. False for a scene never marked saved.
+  bool isModified() const;
+  // Told, on the runtime thread, whenever the answer changes. The runtime asks
+  // again by itself after steps that may have changed the scene: an edit, an
+  // event, a playing step.
+  void setModifiedCallback(std::function<void(bool modified)> callback);
+
 private:
   // Play-state transitions. The threaded loop stays running independent of
   // these so an opened-but-stopped scene still renders; controls are queued for
@@ -261,4 +278,8 @@ private:
   void capturePlayBaseline();
   void restorePlayBaseline();
   void publishObjectDirectory();
+  // After a step that may have changed the scene, compare it with its file
+  // again -- not more often than every so often, as the whole scene is
+  // serialized to answer.
+  void checkModified(bool changed, bool running);
 };

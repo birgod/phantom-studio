@@ -412,6 +412,10 @@ bool PhScene2d::saveToFile(const std::string &path) const {
   return PhScene2dArchive::saveToFile(*this, path);
 }
 
+PhArchive PhScene2d::saveArchive() const {
+  return PhScene2dArchive::saveScene(*this);
+}
+
 bool PhScene2d::loadFromFile(const std::string &path) {
   return PhScene2dArchive::loadFromFile(*this, path);
 }
@@ -722,12 +726,16 @@ PH_REGISTRATION {
                          [](const PhScene2d &s) {
                            return static_cast<int32_t>(s.getViewportHeight());
                          })
+      // Where the editor is looking and whether it snaps: the editor's, kept
+      // in its session, not the scene's. Saved, a pan would be an edit.
       .property(
           "viewZoom", [](const PhScene2d &s) { return s.getViewZoom(); },
           [](PhScene2d &s, float v) { s.setViewZoom(v); })
+      .meta(PhMeta::Transient, true)
       .property(
           "snapEnabled", [](const PhScene2d &s) { return s.isSnapEnabled(); },
           [](PhScene2d &s, bool v) { s.setSnapEnabled(v); })
+      .meta(PhMeta::Transient, true)
       .readonly_property("viewOffsetX", &PhScene2d::getViewOffsetX)
       .readonly_property("viewOffsetY", &PhScene2d::getViewOffsetY)
       .property(

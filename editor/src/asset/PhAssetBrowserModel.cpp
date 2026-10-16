@@ -1509,6 +1509,26 @@ void PhAssetBrowserModel::syncCutPaths() {
   emit cutPathsChanged();
 }
 
+void PhAssetBrowserModel::setAssetModified(const QString &canonicalPath,
+                                           bool modified) {
+  if (_modifiedPaths.contains(canonicalPath) == modified)
+    return;
+  if (modified)
+    _modifiedPaths << canonicalPath;
+  else
+    _modifiedPaths.removeAll(canonicalPath);
+  emit modifiedPathsChanged();
+}
+
+bool PhAssetBrowserModel::isPathModified(const QString &path) const {
+  if (_modifiedPaths.isEmpty() || path.isEmpty())
+    return false;
+  // The engine names an asset by where its file really is; the views by the
+  // path they listed it under, which can go through a link.
+  const QString canonical = QFileInfo(path).canonicalFilePath();
+  return _modifiedPaths.contains(canonical.isEmpty() ? path : canonical);
+}
+
 QString PhAssetBrowserModel::pasteDirFor(const QString &destPath) const {
   QString dir = createDirForPath(destPath);
   if (dir.isEmpty())

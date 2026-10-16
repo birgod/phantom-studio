@@ -510,6 +510,10 @@ bool PhGraphScene::saveToFile(const std::string &path) const {
   return PhGraphArchive::saveToFile(*this, path);
 }
 
+PhArchive PhGraphScene::saveArchive() const {
+  return PhGraphArchive::saveScene(*this);
+}
+
 bool PhGraphScene::loadFromFile(const std::string &path) {
   return PhGraphArchive::loadFromFile(*this, path);
 }

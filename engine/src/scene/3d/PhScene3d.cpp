@@ -312,6 +312,10 @@ bool PhScene3d::saveToFile(const std::string &path) const {
   return PhScene3dArchive::saveToFile(*this, path);
 }
 
+PhArchive PhScene3d::saveArchive() const {
+  return PhScene3dArchive::saveScene(*this);
+}
+
 bool PhScene3d::loadFromFile(const std::string &path) {
   return PhScene3dArchive::loadFromFile(*this, path);
 }

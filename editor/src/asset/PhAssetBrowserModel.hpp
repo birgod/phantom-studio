@@ -37,6 +37,11 @@ class PhAssetBrowserModel : public QAbstractListModel {
   // What a Cut put on the clipboard and the next paste will move, for the
   // views to dim. Empty once the clipboard holds anything else.
   Q_PROPERTY(QStringList cutPaths READ cutPaths NOTIFY cutPathsChanged)
+  // The assets that hold something their files do not (PhAssetServer), by
+  // canonical path: what the views mark as unsaved. Read through
+  // isPathModified, which takes a path as the views have it.
+  Q_PROPERTY(
+      QStringList modifiedPaths READ modifiedPaths NOTIFY modifiedPathsChanged)
 
 public:
   enum Roles {
@@ -108,6 +113,9 @@ public:
   bool sortAscending() const { return _sortAscending; }
   void setSortAscending(bool ascending);
   QStringList cutPaths() const { return _cutPaths; }
+  QStringList modifiedPaths() const { return _modifiedPaths; }
+  void setAssetModified(const QString &canonicalPath, bool modified);
+  Q_INVOKABLE bool isPathModified(const QString &path) const;
 
   // Read-only access to the full asset tree for the companion tree model. The
   // pointer is owned here and is invalidated on every refresh() — the tree
@@ -237,6 +245,7 @@ signals:
   void viewZoomChanged();
   void sortChanged();
   void cutPathsChanged();
+  void modifiedPathsChanged();
   // The asset tree was rebuilt (refresh()); the companion tree model must
   // reset, as every AssetNode pointer it holds is now dangling.
   void treeRebuilt();
@@ -367,4 +376,5 @@ private:
   int _sortKey = SortName;
   bool _sortAscending = true;
   QStringList _cutPaths;
+  QStringList _modifiedPaths;
 };

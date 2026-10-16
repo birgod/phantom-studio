@@ -139,6 +139,11 @@ Rectangle {
         return path !== "" && assetModel.cutPaths.indexOf(path) >= 0
     }
 
+    // Holds something its file does not: saving the project would write it.
+    function isPathModified(path) {
+        return assetModel.modifiedPaths.length > 0 && assetModel.isPathModified(path)
+    }
+
     // Delete deletes the selection (after asking).
     function deleteSelection() {
         if (assetModel.selectedPaths.length > 0)
@@ -539,11 +544,22 @@ Rectangle {
                         }
                     }
 
+                    // Unsaved, said the way a document's tab says it.
+                    Rectangle {
+                        id: treeModifiedMark
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 6; height: 6; radius: 3
+                        visible: assetPanel.isPathModified(model.filePath ?? "")
+                        color: theme.color.modified
+                    }
+
                     Loader {
                         anchors.left: treeSwatch.right
                         anchors.leftMargin: 6
-                        anchors.right: parent.right
-                        anchors.rightMargin: 8
+                        anchors.right: treeModifiedMark.visible ? treeModifiedMark.left : parent.right
+                        anchors.rightMargin: treeModifiedMark.visible ? 6 : 8
                         anchors.verticalCenter: parent.verticalCenter
                         height: parent.height
                         opacity: treeDelegate.contentOpacity
@@ -762,6 +778,19 @@ Rectangle {
                                 sourceSize.height: Math.round(assetPanel.cellW * 0.26)
                                 source: "image://phicon/" + assetDelegate.icon
                                         + "?color=" + assetPanel.iconColorArg(model)
+                            }
+                            // Unsaved: a mark on the corner, outside the
+                            // picture so no thumbnail can hide it.
+                            Rectangle {
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.rightMargin: -3
+                                anchors.topMargin: -3
+                                width: 9; height: 9; radius: 4.5
+                                visible: assetPanel.isPathModified(model.filePath ?? "")
+                                color: theme.color.modified
+                                border.color: theme.color.background
+                                border.width: 1.5
                             }
                             // Clipped on its own, not with the swatch: see the
                             // tree's badge.

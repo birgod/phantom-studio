@@ -359,6 +359,29 @@ struct PhSceneRuntime::Impl {
   std::optional<PhArchive> playBaseline;
   PhArchiveRefTable playBaselineRefs;
 
+  // What the scene's file holds, as the scene writes it (markSaved). Runtime
+  // thread.
+  std::optional<PhArchive> savedForm;
+  std::atomic<bool> modified{false};
+  // A step since the last comparison may have changed the scene, and when that
+  // comparison was made. Runtime thread.
+  bool modifiedCheckOwed = false;
+  uint64_t lastModifiedCheckTick = 0;
+  std::mutex modifiedCallbackMutex;
+  std::function<void(bool)> modifiedCallback;
+
+  void setModified(bool now) {
+    if (modified.exchange(now) == now)
+      return;
+    std::function<void(bool)> callback;
+    {
+      std::lock_guard lock(modifiedCallbackMutex);
+      callback = modifiedCallback;
+    }
+    if (callback)
+      callback(now);
+  }
+
   uint64_t tickLastTime = 0;
   double tickAccumulator = 0.0;
 
@@ -1667,6 +1690,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     }
   }
 
+  checkModified(running || tasksRan || eventsRan, running);
+
   // A queued UI refresh must only run after the directory reflects the task
   // it follows. Invoking it from inside the task races this publish on a
   // threaded runtime and can put a stale property value back into the editor.
@@ -2095,6 +2120,52 @@ void PhSceneRuntime::refreshLifecycleSnapshot() {
   }
   std::lock_guard lock(_impl->lifecycleMutex);
   _impl->lifecycleSnapshot = std::move(snapshot);
+}
+
+void PhSceneRuntime::markSaved() {
+  _impl->modifiedCheckOwed = false;
+  _impl->lastModifiedCheckTick = SDL_GetPerformanceCounter();
+  PhArchive form = _impl->scene ? _impl->scene->saveArchive() : PhArchive();
+  if (form.isNull())
+    _impl->savedForm.reset();
+  else
+    _impl->savedForm = std::move(form);
+  _impl->setModified(false);
+}
+
+bool PhSceneRuntime::refreshModified() {
+  if (!_impl->savedForm || !_impl->scene)
+    return false;
+  _impl->modifiedCheckOwed = false;
+  _impl->lastModifiedCheckTick = SDL_GetPerformanceCounter();
+  const bool now = !(_impl->scene->saveArchive() == *_impl->savedForm);
+  _impl->setModified(now);
+  return now;
+}
+
+bool PhSceneRuntime::isModified() const { return _impl->modified.load(); }
+
+void PhSceneRuntime::setModifiedCallback(
+    std::function<void(bool modified)> callback) {
+  std::lock_guard lock(_impl->modifiedCallbackMutex);
+  _impl->modifiedCallback = std::move(callback);
+}
+
+void PhSceneRuntime::checkModified(bool changed, bool running) {
+  if (!_impl->savedForm)
+    return;
+  if (changed)
+    _impl->modifiedCheckOwed = true;
+  if (!_impl->modifiedCheckOwed)
+    return;
+  // Soon after an edit, so the editor says so while the hand is still on it;
+  // less often while playing, when every step changes something and a big
+  // scene would pay for its whole archive each time.
+  const uint64_t frequency = SDL_GetPerformanceFrequency();
+  const uint64_t interval = running ? frequency : frequency / 4;
+  if (SDL_GetPerformanceCounter() - _impl->lastModifiedCheckTick < interval)
+    return;
+  refreshModified();
 }
 
 void PhSceneRuntime::publishObjectDirectory() {

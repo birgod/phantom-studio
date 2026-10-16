@@ -202,6 +202,8 @@ void PhScene::setSceneState(SceneState state) { _impl->sceneState = state; }
 
 bool PhScene::saveToFile(const std::string &) const { return false; }
 
+PhArchive PhScene::saveArchive() const { return {}; }
+
 bool PhScene::loadFromFile(const std::string &) { return false; }
 
 PH_REGISTRATION {

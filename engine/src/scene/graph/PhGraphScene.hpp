@@ -123,6 +123,7 @@ public:
   bool loadArchiveText(const std::string &text,
                        const std::string &format = "yaml");
   bool saveToFile(const std::string &path) const override;
+  PhArchive saveArchive() const override;
   bool loadFromFile(const std::string &path) override;
 
   std::vector<PhObject *> collectObjects() const override;

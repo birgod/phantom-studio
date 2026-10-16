@@ -13,10 +13,12 @@
 #include <PhSceneContainer3dResource.hpp>
 #include <PhTextResource.hpp>
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
+#include <thread>
 
 namespace {
 namespace fs = std::filesystem;
@@ -1222,4 +1224,114 @@ TEST(PhAssetOverridesTest, ReimportKeepsTheEdits) {
       PhAsset::load(assetFile.string()).overrides.find("magFilter");
   ASSERT_NE(filter, nullptr);
   EXPECT_EQ(filter->asString(), "Nearest");
+}
+
+// ── Whether an asset needs saving ───────────────────────────────────────────
+
+// Asked of the asset -- would saving it write anything? -- not of what was done
+// to it: a value put back is no edit, and a save leaves nothing to save.
+TEST(PhAssetSaveStateTest, AnInstanceAssetNeedsSavingUntilItIsSaved) {
+  TempProject p;
+  PhFilePath::setAssetsRoot(p.assets.string());
+  PhResourceServer rs;
+  rs.initialize();
+  PhAssetServer as;
+  as.setResourceServer(&rs);
+  as.initialize();
+
+  const std::string box = (p.assets / "Box.asset").string();
+  ASSERT_TRUE(as.createAsset("BoxMesh3dResource", box));
+  auto res = std::dynamic_pointer_cast<PhBoxMesh3dResource>(as.openAsset(box));
+  ASSERT_NE(res, nullptr);
+  EXPECT_FALSE(as.isAssetModified(box)) << "just opened";
+
+  const PhVector3f original = res->getSize();
+  res->setSize({2.0f, 3.0f, 4.0f});
+  EXPECT_TRUE(as.isAssetModified(box));
+  EXPECT_EQ(as.getModifiedAssets(),
+            std::vector<std::string>{fs::canonical(box).string()});
+  res->setSize(original);
+  EXPECT_FALSE(as.isAssetModified(box)) << "put back";
+
+  res->setSize({2.0f, 3.0f, 4.0f});
+  ASSERT_TRUE(as.saveInstanceAsset(box));
+  EXPECT_FALSE(as.isAssetModified(box)) << "saved";
+
+  // Read back, it is what was written.
+  const std::string id = as.getByPath(box)->id;
+  res.reset();
+  rs.destroy(id);
+  ASSERT_NE(as.openAsset(box), nullptr);
+  EXPECT_FALSE(as.isAssetModified(box)) << "reopened";
+  rs.finalize();
+}
+
+// An imported one is saved as overrides: it needs saving while what was done
+// to it differs from what its .asset keeps -- taking an edit back included.
+TEST(PhAssetSaveStateTest, AnImportedAssetNeedsSavingUntilItsOverridesAre) {
+  TempProject p;
+  const fs::path png = p.root / "label.png";
+  ASSERT_TRUE(writePng(png));
+  const std::string assetFile = (p.assets / "label.asset").string();
+  Session session(p.assets);
+  ASSERT_TRUE(
+      session.as.importAsset(png.string(), p.assets.string()).succeeded);
+  auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
+      session.as.openAsset(assetFile));
+  ASSERT_NE(texture, nullptr);
+  EXPECT_FALSE(session.as.isAssetModified(assetFile)) << "just opened";
+
+  texture->setWrapV(PhTextureWrap::ClampToEdge);
+  EXPECT_TRUE(session.as.isAssetModified(assetFile));
+  session.as.saveAssets();
+  EXPECT_FALSE(session.as.isAssetModified(assetFile)) << "saved";
+
+  texture->setWrapV(PhTextureWrap::Repeat);
+  EXPECT_TRUE(session.as.isAssetModified(assetFile))
+      << "the .asset still says ClampToEdge";
+  session.as.saveAssets();
+  EXPECT_FALSE(session.as.isAssetModified(assetFile));
+}
+
+// Whoever shows it is told from update(), without asking -- an edit made
+// without a command (a remote tool, a script) included.
+TEST(PhAssetSaveStateTest, WhoeverListensIsToldWhenAnAssetComesToNeedSaving) {
+  TempProject p;
+  PhFilePath::setAssetsRoot(p.assets.string());
+  PhResourceServer rs;
+  rs.initialize();
+  PhAssetServer as;
+  as.setResourceServer(&rs);
+  as.initialize();
+  const std::string box = (p.assets / "Box.asset").string();
+  ASSERT_TRUE(as.createAsset("BoxMesh3dResource", box));
+  auto res = std::dynamic_pointer_cast<PhBoxMesh3dResource>(as.openAsset(box));
+  ASSERT_NE(res, nullptr);
+
+  std::vector<std::pair<std::string, bool>> told;
+  const size_t listener =
+      as.addModifiedCallback([&](const std::string &path, bool modified) {
+        told.emplace_back(path, modified);
+      });
+  const auto waitFor = [&](size_t count) {
+    const auto until =
+        std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (told.size() < count && std::chrono::steady_clock::now() < until) {
+      as.update();
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return told.size() >= count;
+  };
+  as.update();
+  EXPECT_TRUE(told.empty()) << "nothing to tell yet";
+
+  res->setSize({2.0f, 3.0f, 4.0f});
+  ASSERT_TRUE(waitFor(1));
+  ASSERT_TRUE(as.saveInstanceAsset(box));
+  ASSERT_TRUE(waitFor(2));
+  as.removeModifiedCallback(listener);
+  const std::string canonical = fs::canonical(box).string();
+  EXPECT_EQ(told, (std::vector<std::pair<std::string, bool>>{
+                      {canonical, true}, {canonical, false}}));
+  rs.finalize();
 }

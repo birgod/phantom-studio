@@ -3,15 +3,22 @@
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
+#include <PhFrameRate.hpp>
+#include <PhNode3d.hpp>
 #include <PhScene.hpp>
+#include <PhScene3d.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <chrono>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
+#include <vector>
 
 // A scene saved in an asset is opened, named and saved by the engine. Its name
 // is its file's, so it lives in one place and a rename cannot leave a stale
@@ -157,4 +164,113 @@ TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
   EXPECT_TRUE(versioned(root / "phantom.toml"));
   ASSERT_TRUE(engine.load(project));
   EXPECT_EQ(engine.getProjectName(), "Smoke");
+}
+
+// Whether a scene is unsaved is asked of the scene -- would saving it write
+// anything else? -- not of what was done to it. Opening one is not an edit,
+// whatever its type settles on as it loads; an edit put back is no edit.
+TEST_F(PhSceneAssetTest, ASceneIsUnsavedOnlyWhileItHoldsWhatItsFileDoesNot) {
+  for (const char *type : {"Scene3d", "Scene2d", "GraphScene"}) {
+    const std::string path =
+        PhFilePath::toUtf8(root / "assets" / (std::string(type) + ".asset"));
+    ASSERT_TRUE(assets->createAsset(type, path)) << type;
+    const std::string sceneId = scenes->openSceneAsset(path);
+    ASSERT_FALSE(sceneId.empty()) << type;
+    auto runtime = scenes->getRuntimeForSceneId(sceneId);
+    EXPECT_FALSE(scenes->isSceneModified(path)) << type << ": just opened";
+
+    const auto setFrameRate = [&](PhFrameRate rate) {
+      runtime->runTaskSync(
+          [rate](PhScene &scene) { scene.setFrameRate(rate); });
+    };
+    PhFrameRate original = PhFrameRate::Fps_60;
+    runtime->runTaskSync([&](PhScene &scene) { original = scene.frameRate(); });
+    ASSERT_NE(original, PhFrameRate::Fps_30) << type;
+    setFrameRate(PhFrameRate::Fps_30);
+    EXPECT_TRUE(scenes->isSceneModified(path)) << type;
+    EXPECT_EQ(scenes->getModifiedScenes(), std::vector<std::string>{path})
+        << type;
+    EXPECT_TRUE(scenes->getSceneInfos().front().modified) << type;
+
+    setFrameRate(original);
+    EXPECT_FALSE(scenes->isSceneModified(path)) << type << ": put back";
+
+    setFrameRate(PhFrameRate::Fps_30);
+    ASSERT_TRUE(scenes->saveSceneAsset(path)) << type;
+    EXPECT_FALSE(scenes->isSceneModified(path)) << type << ": saved";
+
+    // Read back, it is what was written.
+    ASSERT_TRUE(scenes->unregisterScene(path)) << type;
+    ASSERT_FALSE(scenes->openSceneAsset(path).empty()) << type;
+    EXPECT_FALSE(scenes->isSceneModified(path)) << type << ": reopened";
+    scenes->unregisterScene(path);
+  }
+}
+
+// A node made and deleted again leaves the scene as its file has it.
+TEST_F(PhSceneAssetTest, ANodeAddedAndRemovedLeavesTheSceneSaved) {
+  const std::string path = PhFilePath::toUtf8(root / "assets" / "Stage.asset");
+  ASSERT_TRUE(assets->createAsset("Scene3d", path));
+  const std::string sceneId = scenes->openSceneAsset(path);
+  auto runtime = scenes->getRuntimeForSceneId(sceneId);
+  ASSERT_NE(runtime, nullptr);
+
+  PhNode3d *node = nullptr;
+  runtime->runTaskSync([&](PhScene &scene) {
+    node = static_cast<PhScene3d &>(scene).createNode("Prop");
+  });
+  EXPECT_TRUE(scenes->isSceneModified(path));
+  runtime->runTaskSync([&](PhScene &scene) {
+    auto *root3d = static_cast<PhScene3d &>(scene).getRootNode();
+    root3d->removeChild(node);
+    delete node;
+  });
+  EXPECT_FALSE(scenes->isSceneModified(path));
+  scenes->unregisterScene(path);
+}
+
+// Whoever shows it is told, without asking: the runtime looks again after a
+// step that may have changed the scene.
+TEST_F(PhSceneAssetTest, WhoeverListensIsToldWhenASceneComesToNeedSaving) {
+  const std::string path = PhFilePath::toUtf8(root / "assets" / "Stage.asset");
+  ASSERT_TRUE(assets->createAsset("Scene3d", path));
+  const std::string sceneId = scenes->openSceneAsset(path);
+  auto runtime = scenes->getRuntimeForSceneId(sceneId);
+  ASSERT_NE(runtime, nullptr);
+
+  std::mutex mutex;
+  std::vector<std::pair<std::string, bool>> told;
+  const size_t listener = scenes->addModifiedCallback(
+      [&](const std::string &assetPath, const std::string &, bool modified) {
+        std::lock_guard lock(mutex);
+        told.emplace_back(assetPath, modified);
+      });
+  const auto waitFor = [&](size_t count) {
+    const auto until =
+        std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < until) {
+      runtime->update();
+      {
+        std::lock_guard lock(mutex);
+        if (told.size() >= count)
+          return true;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+  };
+
+  PhFrameRate original = PhFrameRate::Fps_60;
+  runtime->runTaskSync([&](PhScene &scene) {
+    original = scene.frameRate();
+    scene.setFrameRate(original == PhFrameRate::Fps_30 ? PhFrameRate::Fps_24
+                                                       : PhFrameRate::Fps_30);
+  });
+  ASSERT_TRUE(waitFor(1));
+  runtime->runTaskSync([&](PhScene &scene) { scene.setFrameRate(original); });
+  ASSERT_TRUE(waitFor(2));
+  scenes->removeModifiedCallback(listener);
+  EXPECT_EQ(told, (std::vector<std::pair<std::string, bool>>{{path, true},
+                                                             {path, false}}));
+  scenes->unregisterScene(path);
 }

@@ -6,8 +6,11 @@
 #include "PhAssetImporter.hpp"
 #include <PhApi.hpp>
 #include <PhSubsystem.hpp>
+#include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -170,7 +173,7 @@ public:
   // is a .res TOML) back to its data file. False when the asset is not one, or
   // when writing failed. Lets an editor save the single document it has open
   // instead of the whole project.
-  bool saveInstanceAsset(const std::string &assetPath) const;
+  bool saveInstanceAsset(const std::string &assetPath);
 
   // Write what was changed on one opened source-backed resource (an imported
   // image, a model's textures) into its .asset, as the properties that differ
@@ -181,6 +184,23 @@ public:
   // Both of the above for every asset. Called on project save, mirroring how
   // scenes persist.
   void saveAssets();
+
+  // Whether saving an opened asset would write anything: an instance-backed
+  // resource that no longer holds what its .res does, an imported one whose
+  // edits differ from the overrides its .asset keeps. Asked now.
+  bool isAssetModified(const std::string &assetPath);
+  // The paths of the opened assets that are.
+  std::vector<std::string> getModifiedAssets();
+  // Told, on the thread that runs update(), whenever an asset comes to need
+  // saving or stops to. While one is set, update() looks again after any edit
+  // and every second (a resource can be set without a command: a remote tool,
+  // a script).
+  using ModifiedCallback =
+      std::function<void(const std::string &assetPath, bool modified)>;
+  size_t addModifiedCallback(ModifiedCallback callback);
+  void removeModifiedCallback(size_t id);
+  // Once per engine update, on the thread resources are edited on.
+  void update();
 
   // Open an asset by its id (resolves the path internally).
   std::shared_ptr<PhResource> openAssetById(const std::string &id);
@@ -220,10 +240,15 @@ public:
 
 private:
   bool registerAsset(PhAsset asset, const std::string &canonicalPath);
-  // Remember what a freshly read source-backed resource looks like, then put
-  // the asset's overrides on it. Once per resource instance.
-  void applyOverrides(const PhAsset &asset,
-                      const std::shared_ptr<PhResource> &resource);
+  // Remember what a freshly read resource looks like -- what saving it is
+  // compared against -- then put the asset's overrides on it. Once per
+  // resource instance.
+  void trackResource(const PhAsset &asset,
+                     const std::shared_ptr<PhResource> &resource);
+  // Whether saving the asset at this canonical path would write anything, and
+  // for an imported one what its overrides would become.
+  struct PendingSave;
+  PendingSave pendingSave(const std::string &canonicalPath);
   // Tell an open resource where its file went, without that reading as an
   // edit on the next save.
   void followSourceMove(const std::string &assetId, PhResource &resource,
@@ -251,14 +276,27 @@ private:
   std::vector<std::shared_ptr<PhAssetImporter>> _importers;
   std::vector<PhAssetMount> _mounts;
 
-  // A source-backed resource as its file produced it, before its overrides:
-  // what the next save diffs against. Keyed by asset id.
+  // A resource as its file holds it: what the next save diffs against. For a
+  // source-backed one, what its file produced before its overrides; for an
+  // instance-backed one, what its .res says. Keyed by asset id.
   struct SourceBaseline {
     std::weak_ptr<PhResource> resource;
+    bool instanceData = false;
     PhArchive state;
     std::unordered_map<std::string, PhArchive> subresources; // by local id
   };
   std::mutex _baselineMutex;
   std::unordered_map<std::string, SourceBaseline> _baselines;
   PhResourceServer *_resourceServer = nullptr;
+
+  // Who is told about modified assets, and what they were last told.
+  std::mutex _modifiedMutex;
+  std::vector<std::pair<size_t, ModifiedCallback>> _modifiedCallbacks;
+  size_t _nextModifiedId = 1;
+  std::set<std::string> _modifiedAssets; // canonical paths
+  // Something may have changed since update() last looked: an edit through
+  // the command history, a save, an asset opened.
+  std::atomic<bool> _modifiedCheckOwed{true};
+  uint64_t _lastModifiedCheckNs = 0;
+  size_t _historyCallback = 0;
 };

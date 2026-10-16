@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhArchive.hpp"
 #include "PhEvent.hpp"
 #include "PhFrameRate.hpp"
 #include "PhObject.hpp"
@@ -77,6 +78,10 @@ public:
   // The scene's contents to and from its file. Each scene type writes its own
   // archive; the base has none.
   virtual bool saveToFile(const std::string &path) const;
+  // What saveToFile writes, before it is put in a format: what a scene is
+  // compared by to tell whether it still holds what its file does. Null for a
+  // scene type with no file.
+  virtual PhArchive saveArchive() const;
   virtual bool loadFromFile(const std::string &path);
 
   bool isRunning() const;

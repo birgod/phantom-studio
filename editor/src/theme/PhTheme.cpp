@@ -367,8 +367,10 @@ QString PhTheme::dockStyleSheet() const {
              // the row they are in paint anything behind themselves.
              "\nQFlexDock--DockTabGroup #dockTitleBar {"
              " background: transparent; }"
+             // Unsaved: the same dot the asset browser shows.
              "\nQFlexDock--DockTabBar {"
-             " qproperty-activeIndicatorColor: transparent; }"
+             " qproperty-activeIndicatorColor: transparent;"
+             " qproperty-dirtyMarkColor: %12; }"
              "\nQFlexDock--DockTabBar::tab {"
              " background: transparent; border: none; margin: 0;"
              " padding: %3px %4px; color: %5;"
@@ -397,5 +399,6 @@ QString PhTheme::dockStyleSheet() const {
       .arg(qss(color(QStringLiteral("tabHover"))), background,
            qss(color(QStringLiteral("splitterHover"))),
            qss(color(QStringLiteral("border"))))
-      .arg(dockWindowRadius());
+      .arg(dockWindowRadius())
+      .arg(qss(color(QStringLiteral("modified"))));
 }

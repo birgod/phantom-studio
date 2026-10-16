@@ -3,6 +3,7 @@
 #include "PhFileAssetImporter.hpp"
 #include <PhArchive.hpp>
 #include <PhArchiveFile.hpp>
+#include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
@@ -29,6 +30,7 @@
 #include <PhVariant.hpp>
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <ranges>
 #include <sstream>
@@ -310,6 +312,16 @@ bool PhAssetServer::initialize() {
 }
 
 void PhAssetServer::finalize() {
+  if (_historyCallback != 0) {
+    if (auto *commands =
+            PhEngine::getInstance().getSubsystem<PhCommandServer>())
+      commands->removeHistoryChangedCallback(_historyCallback);
+    _historyCallback = 0;
+  }
+  {
+    std::lock_guard lock(_modifiedMutex);
+    _modifiedAssets.clear();
+  }
   _idToPath.clear();
   _byPath.clear();
   _importers.clear();
@@ -727,7 +739,7 @@ void PhAssetServer::preloadAll() {
     if (rs->isCreated(id))
       continue;
     const std::string source = resolveSource(*asset);
-    applyOverrides(*asset, rs->createAsyncInternal(id, [ti, source]() {
+    trackResource(*asset, rs->createAsyncInternal(id, [ti, source]() {
       return makeResource(ti, source);
     }));
   }
@@ -762,15 +774,15 @@ PhAssetServer::openAsset(const std::string &assetPath) {
   // so they resolve/serialize like any other (e.g. imported model meshes).
   if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
     container->publishInto(*rs);
-  applyOverrides(*asset, resource);
+  trackResource(*asset, resource);
   return resource;
 }
 
 // After publishing, so a subresource's references to its siblings are written
 // by the global ids they will have when the overrides are read back.
-void PhAssetServer::applyOverrides(
-    const PhAsset &asset, const std::shared_ptr<PhResource> &resource) {
-  if (!resource || isInstanceData(resolveSource(asset)))
+void PhAssetServer::trackResource(const PhAsset &asset,
+                                  const std::shared_ptr<PhResource> &resource) {
+  if (!resource)
     return;
   {
     std::lock_guard lock(_baselineMutex);
@@ -778,10 +790,19 @@ void PhAssetServer::applyOverrides(
     if (it != _baselines.end() && it->second.resource.lock() == resource)
       return;
   }
+  _modifiedCheckOwed = true;
 
   SourceBaseline baseline;
   baseline.resource = resource;
   baseline.state = editableState(*resource);
+  // A .res holds the whole resource and has no overrides: what it says is
+  // what was just read from it.
+  if (isInstanceData(resolveSource(asset))) {
+    baseline.instanceData = true;
+    std::lock_guard lock(_baselineMutex);
+    _baselines[asset.id] = std::move(baseline);
+    return;
+  }
   auto *container = dynamic_cast<PhResourceContainer *>(resource.get());
   if (container)
     for (const auto &entry : container->getResourceEntries())
@@ -851,7 +872,7 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
   return result;
 }
 
-bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) const {
+bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) {
   PhResourceServer *rs = resourceServer();
   if (!rs)
     return false;
@@ -879,35 +900,60 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) const {
     return false;
 
   PhArchiveRefResolver resolver = PhAssetServer::referenceResolver();
-  return PhArchiveFile::write(
-      src, PhReflectionArchive::save(res.get(), ti, &resolver),
-      PhArchive::Format::TOML);
+  if (!PhArchiveFile::write(src,
+                            PhReflectionArchive::save(res.get(), ti, &resolver),
+                            PhArchive::Format::TOML))
+    return false;
+  // What the file holds now.
+  {
+    std::lock_guard lock(_baselineMutex);
+    SourceBaseline &baseline = _baselines[asset.id];
+    baseline.resource = res;
+    baseline.instanceData = true;
+    baseline.state = editableState(*res);
+  }
+  _modifiedCheckOwed = true;
+  return true;
 }
 
-bool PhAssetServer::saveOverrides(const std::string &assetPath) {
-  const auto known = _byPath.find(canonicalPath(assetPath));
+struct PhAssetServer::PendingSave {
+  bool modified = false;
+  PhArchive overrides;
+  PhArchive subresources;
+};
+
+PhAssetServer::PendingSave
+PhAssetServer::pendingSave(const std::string &canonicalPath) {
+  PendingSave pending;
+  const auto known = _byPath.find(canonicalPath);
   if (known == _byPath.end() || mountFor(known->first))
-    return false;
-  PhAsset &asset = known->second;
+    return pending;
+  const PhAsset &asset = known->second;
 
   SourceBaseline baseline;
   {
     std::lock_guard lock(_baselineMutex);
     const auto it = _baselines.find(asset.id);
     if (it == _baselines.end())
-      return false;
+      return pending;
     baseline = it->second;
   }
   const auto resource = baseline.resource.lock();
-  if (!resource)
-    return false;
+  // Still being read in the background: nothing has been done to it yet.
+  if (!resource || resource->getState() == ResourceState::Loading)
+    return pending;
 
-  PhArchive overrides =
-      changedMembers(baseline.state, editableState(*resource));
+  if (baseline.instanceData) {
+    pending.modified = asset.mode == PhAssetMode::Internal &&
+                       !(editableState(*resource) == baseline.state);
+    return pending;
+  }
+
+  pending.overrides = changedMembers(baseline.state, editableState(*resource));
   // Overrides of subresources the file no longer has are kept: the model may
   // be mid-way through being re-exported, and the next read may bring them
   // back.
-  PhArchive subresources = asset.subresourceOverrides;
+  pending.subresources = asset.subresourceOverrides;
   if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
     for (const auto &entry : container->getResourceEntries()) {
       const auto base = baseline.subresources.find(entry.id);
@@ -916,18 +962,36 @@ bool PhAssetServer::saveOverrides(const std::string &assetPath) {
       PhArchive changed =
           changedMembers(base->second, editableState(*entry.resource));
       if (changed.isNull())
-        subresources.remove(entry.id);
+        pending.subresources.remove(entry.id);
       else
-        subresources[entry.id] = std::move(changed);
+        pending.subresources[entry.id] = std::move(changed);
     }
-  if (subresources.isObject() && subresources.size() == 0)
-    subresources = PhArchive();
+  if (pending.subresources.isObject() && pending.subresources.size() == 0)
+    pending.subresources = PhArchive();
 
-  if (overrides == asset.overrides &&
-      subresources == asset.subresourceOverrides)
+  pending.modified = !(pending.overrides == asset.overrides) ||
+                     !(pending.subresources == asset.subresourceOverrides);
+  return pending;
+}
+
+bool PhAssetServer::saveOverrides(const std::string &assetPath) {
+  const auto known = _byPath.find(canonicalPath(assetPath));
+  if (known == _byPath.end() || mountFor(known->first))
+    return false;
+  {
+    std::lock_guard lock(_baselineMutex);
+    const auto it = _baselines.find(known->second.id);
+    if (it == _baselines.end() || it->second.instanceData ||
+        it->second.resource.expired())
+      return false;
+  }
+  PendingSave pending = pendingSave(known->first);
+  if (!pending.modified)
     return true;
-  asset.overrides = std::move(overrides);
-  asset.subresourceOverrides = std::move(subresources);
+  PhAsset &asset = known->second;
+  asset.overrides = std::move(pending.overrides);
+  asset.subresourceOverrides = std::move(pending.subresources);
+  _modifiedCheckOwed = true;
   return asset.save(known->first);
 }
 
@@ -936,6 +1000,82 @@ void PhAssetServer::saveAssets() {
     saveInstanceAsset(path);
     saveOverrides(path);
   }
+}
+
+bool PhAssetServer::isAssetModified(const std::string &assetPath) {
+  return pendingSave(canonicalPath(assetPath)).modified;
+}
+
+std::vector<std::string> PhAssetServer::getModifiedAssets() {
+  std::vector<std::string> result;
+  for (const auto &[path, asset] : _byPath)
+    if (pendingSave(path).modified)
+      result.push_back(path);
+  std::ranges::sort(result);
+  return result;
+}
+
+size_t PhAssetServer::addModifiedCallback(ModifiedCallback callback) {
+  std::lock_guard lock(_modifiedMutex);
+  const size_t id = _nextModifiedId++;
+  _modifiedCallbacks.emplace_back(id, std::move(callback));
+  _modifiedCheckOwed = true;
+  return id;
+}
+
+void PhAssetServer::removeModifiedCallback(size_t id) {
+  std::lock_guard lock(_modifiedMutex);
+  std::erase_if(_modifiedCallbacks,
+                [id](const auto &entry) { return entry.first == id; });
+}
+
+void PhAssetServer::update() {
+  std::vector<ModifiedCallback> callbacks;
+  {
+    std::lock_guard lock(_modifiedMutex);
+    for (const auto &[id, callback] : _modifiedCallbacks)
+      callbacks.push_back(callback);
+  }
+  // No one to tell: nothing is worth comparing every asset for.
+  if (callbacks.empty())
+    return;
+
+  // Most edits are commands; it is the moment to look again.
+  if (_historyCallback == 0)
+    if (auto *commands =
+            PhEngine::getInstance().getSubsystem<PhCommandServer>())
+      _historyCallback = commands->addHistoryChangedCallback(
+          [this] { _modifiedCheckOwed = true; });
+
+  const auto nowNs = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+  constexpr uint64_t kSweepNs = 1'000'000'000;
+  const bool owed = _modifiedCheckOwed.exchange(false);
+  if (!owed && nowNs - _lastModifiedCheckNs < kSweepNs)
+    return;
+  _lastModifiedCheckNs = nowNs;
+
+  std::set<std::string> now;
+  for (const auto &[path, asset] : _byPath)
+    if (pendingSave(path).modified)
+      now.insert(path);
+
+  std::vector<std::pair<std::string, bool>> changes;
+  {
+    std::lock_guard lock(_modifiedMutex);
+    for (const auto &path : now)
+      if (!_modifiedAssets.contains(path))
+        changes.emplace_back(path, true);
+    for (const auto &path : _modifiedAssets)
+      if (!now.contains(path))
+        changes.emplace_back(path, false);
+    _modifiedAssets = std::move(now);
+  }
+  for (const auto &[path, modified] : changes)
+    for (const auto &callback : callbacks)
+      callback(path, modified);
 }
 
 bool PhAssetServer::deleteAsset(const std::string &assetPath) {
@@ -1480,6 +1620,21 @@ PH_REGISTRATION {
       .method("saveOverrides", &PhAssetServer::saveOverrides)
       .params({"assetPath"})
       .method("saveAssets", &PhAssetServer::saveAssets)
+      .method("isAssetModified", &PhAssetServer::isAssetModified)
+      .meta(PhMeta::ReadOnly, true)
+      .params({"assetPath"})
+      .meta(PhMeta::Description,
+            "Whether saving an opened asset would write anything: a resource "
+            "made in the project (.res) that no longer holds what its file "
+            "does, or an imported one whose edits differ from the overrides "
+            "its .asset keeps.")
+      .method("getModifiedAssets", &PhAssetServer::getModifiedAssets)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The paths of the opened assets that saveAssets would write (see "
+            "isAssetModified).")
+      .method("update", &PhAssetServer::update)
+      .meta(PhMeta::Internal, true)
       .method("availableAssetTypes", &PhAssetServer::availableAssetTypes)
       .meta(PhMeta::ReadOnly, true)
       .method("createFolder", &PhAssetServer::createFolder)

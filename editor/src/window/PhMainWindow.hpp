@@ -232,6 +232,18 @@ private:
                         PhTextEditorModel *model, QQuickWidget *content);
   // Asks about unsaved changes first; the document stays open if told to.
   void closeTextDocument(const QString &key);
+  // A scene tab closed by the user: asks about unsaved changes first, as a
+  // text document does.
+  void requestCloseScene(const QString &assetPath);
+  // Whether anything holds what its file does not -- an open scene, an
+  // asset, a text document -- and, when something does, asks whether to save
+  // it before going on. False: stay (the user cancelled, or a save failed).
+  bool confirmUnsavedChanges(const QString &action);
+  // The tab of an open scene says whether it holds what its file does not.
+  void setSceneModified(const QString &assetPath, bool modified);
+  // The window says whether anything does (the title's [*]).
+  void refreshWindowModified();
+  void updateWindowTitle();
 
   // A QML-hosting widget wired up for the editor (providers + shared context).
   //
@@ -310,6 +322,9 @@ private:
   // too (PhSceneServer::addOpenedCallback). Set while this window opens one
   // itself, so its own opens are not answered twice.
   size_t _sceneOpenedCallback = 0;
+  // Unsaved state, as the engine tells it (PhSceneServer / PhAssetServer).
+  size_t _sceneModifiedCallback = 0;
+  size_t _assetModifiedCallback = 0;
   bool _openingScene = false;
   QStringList _sceneOpenOrder; // explicit scene order (see sceneTabOrder)
 

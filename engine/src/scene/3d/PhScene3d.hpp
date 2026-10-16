@@ -177,6 +177,7 @@ public:
   bool hasLiveContent() const override;
   void updateContent() override;
   bool saveToFile(const std::string &path) const override;
+  PhArchive saveArchive() const override;
   bool loadFromFile(const std::string &path) override;
 
   // Register a component to receive events before the normal tree traversal.

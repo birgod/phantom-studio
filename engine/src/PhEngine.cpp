@@ -368,6 +368,9 @@ void PhEngine::update(PhEventPollMode eventPollMode) {
   // Drain main-thread thumbnail jobs (GPU renders of shared resources).
   if (auto *ts = getSubsystem<PhPreviewServer>())
     ts->update();
+  // Which assets now need saving, for whoever shows it.
+  if (auto *as = getSubsystem<PhAssetServer>())
+    as->update();
 }
 
 size_t PhEngine::getSubsystemCount() const {

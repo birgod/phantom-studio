@@ -487,7 +487,7 @@ QIcon menuBarIcon(const QString &name, const QColor &color) {
 } // namespace
 
 PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
-  setWindowTitle("Phantom Studio");
+  updateWindowTitle();
   setMinimumSize(1280, 720);
   setupMenuBar();
 
@@ -505,7 +505,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhMainWindow::openProject);
   connect(_editorState, &PhEditorState::openRecentRequested, this,
           [this](const QString &path) {
-            if (QFileInfo::exists(path))
+            if (QFileInfo::exists(path) &&
+                confirmUnsavedChanges(
+                    tr("Save the changes before closing this project?")))
               loadProject(path);
           });
   PhLog::addSink(std::make_shared<PhQtLogSink>(_logModel));
@@ -544,6 +546,31 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                   self->openSceneAsset(path);
               },
               Qt::QueuedConnection);
+        });
+  // What holds something its file does not is marked where it is shown: a
+  // scene on its tab, an asset in the browser, anything in the title.
+  if (auto *ss = engine.getSubsystem<PhSceneServer>())
+    _sceneModifiedCallback = ss->addModifiedCallback(
+        [self = QPointer<PhMainWindow>(this)](
+            const std::string &assetPath, const std::string &, bool modified) {
+          // On the scene's own thread.
+          if (!self)
+            return;
+          QMetaObject::invokeMethod(
+              self,
+              [self, path = QString::fromStdString(assetPath), modified] {
+                if (self)
+                  self->setSceneModified(path, modified);
+              },
+              Qt::QueuedConnection);
+        });
+  if (auto *as = engine.getSubsystem<PhAssetServer>())
+    _assetModifiedCallback = as->addModifiedCallback(
+        [this](const std::string &assetPath, bool modified) {
+          // On this thread: the engine's update is driven from here.
+          _assetModel->setAssetModified(QString::fromStdString(assetPath),
+                                        modified);
+          refreshWindowModified();
         });
   connect(_assetModel, &PhAssetBrowserModel::assetEditorRequested, this,
           &PhMainWindow::openAssetEditor);
@@ -863,8 +890,12 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
 }
 
 PhMainWindow::~PhMainWindow() {
-  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
     ss->removeOpenedCallback(_sceneOpenedCallback);
+    ss->removeModifiedCallback(_sceneModifiedCallback);
+  }
+  if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>())
+    as->removeModifiedCallback(_assetModifiedCallback);
 
   // Stop the MCP server first so no HTTP worker is blocked waiting on the GUI
   // thread while we tear the window down.
@@ -889,6 +920,10 @@ void PhMainWindow::showEvent(QShowEvent *event) {
 }
 
 void PhMainWindow::closeEvent(QCloseEvent *event) {
+  if (!confirmUnsavedChanges(tr("Save the changes before quitting?"))) {
+    event->ignore();
+    return;
+  }
   // Final capture, now rather than when the debounce timer would get to it.
   persistOpenScenes();
   if (auto *ui = phUiState()) {
@@ -1050,8 +1085,10 @@ void PhMainWindow::showTextDocument(const QString &key, const QString &panelId,
   DockPanel *panel = createDocumentPanel(panelId, model->title(), {}, content);
   // Unsaved changes show on the tab, and are asked about before it closes.
   panel->setDirty(model->dirty());
-  connect(model, &PhTextEditorModel::dirtyChanged, panel,
-          [panel, model] { panel->setDirty(model->dirty()); });
+  connect(model, &PhTextEditorModel::dirtyChanged, panel, [this, panel, model] {
+    panel->setDirty(model->dirty());
+    refreshWindowModified();
+  });
   connect(panel, &DockPanel::closeRequested, this,
           [this, key] { closeTextDocument(key); });
   _textEntries.emplace(key, TextEntry{model, panel});
@@ -1165,15 +1202,17 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // --- Scene2d path ---
   if (opened.sceneType == PhScene::SceneType::Scene2D) {
     const auto *saved = savedViewFor(assetPath);
-    sceneRuntime->runTaskSync([saved](PhScene &taskScene) {
+    sceneRuntime->runTaskSync([saved, sceneRuntime](PhScene &taskScene) {
       auto &scene = static_cast<PhScene2d &>(taskScene);
       // A fresh scene (no file, or a file with no canvas) needs at least one
-      // canvas to host content.
+      // canvas to host content. It is how the scene opens, not an edit: a new
+      // scene is not unsaved before anything is done to it.
       if (scene.getCanvases().empty()) {
         auto *canvasNode = new PhNode2d("Canvas");
         canvasNode->setSize({1920.0f, 1080.0f});
         canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
         scene.getRootNode()->addChild(canvasNode);
+        sceneRuntime->markSaved();
       }
       // Restore the saved canvas pan/zoom before the view first lays out: the
       // view only auto-fits a default (zoom 1, offset 0) view, so a restored
@@ -1814,7 +1853,9 @@ void PhMainWindow::newProject() {
   const QString startPath = QDir(lastBrowseDir()).filePath(tr("NewProject"));
   const QString projectDir =
       QFileDialog::getSaveFileName(this, tr("New Project"), startPath);
-  if (projectDir.isEmpty())
+  if (projectDir.isEmpty() ||
+      !confirmUnsavedChanges(tr("Save the changes before closing this "
+                                "project?")))
     return;
   QDir dir(projectDir);
   if (!dir.mkpath(".") || !dir.mkpath("assets")) {
@@ -1843,6 +1884,9 @@ void PhMainWindow::openProject() {
                          tr("phantom.toml not found in:\n%1").arg(projectDir));
     return;
   }
+  if (!confirmUnsavedChanges(tr("Save the changes before closing this "
+                                "project?")))
+    return;
   loadProject(tomlPath);
 }
 
@@ -1899,8 +1943,7 @@ void PhMainWindow::saveProjectAs() {
   saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
   saveLastProjectPath(_phantomTomlPath);
 
-  setWindowTitle(
-      QString("Phantom Studio — %1").arg(QFileInfo(projectDir).fileName()));
+  updateWindowTitle();
 }
 
 void PhMainWindow::loadProject(const QString &phantomTomlPath) {
@@ -1970,8 +2013,8 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   persistOpenScenes();
   refreshEditorState();
 
-  setWindowTitle(QString("Phantom Studio — %1")
-                     .arg(QFileInfo(phantomTomlPath).absoluteDir().dirName()));
+  updateWindowTitle();
+  refreshWindowModified();
 
   // After the scenes are open: a show that goes to the tray still has to run.
   if (atLaunch) {
@@ -2112,6 +2155,114 @@ std::vector<std::string> PhMainWindow::sceneTabOrder() const {
 void PhMainWindow::noteSceneOpened(const QString &assetPath) {
   if (!_sceneOpenOrder.contains(assetPath))
     _sceneOpenOrder.push_back(assetPath);
+  // Changes from here on are told (setSceneModified); what is already so is
+  // asked.
+  if (auto runtime = runtimeForPath(assetPath))
+    setSceneModified(assetPath, runtime->isModified());
+}
+
+void PhMainWindow::setSceneModified(const QString &assetPath, bool modified) {
+  if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
+    it->second.panel->setDirty(modified);
+  refreshWindowModified();
+}
+
+void PhMainWindow::refreshWindowModified() {
+  bool modified = !_assetModel->modifiedPaths().isEmpty();
+  for (const auto &[_, entry] : _sceneEntries)
+    modified = modified || entry.panel->isDirty();
+  for (const auto &[_, entry] : _textEntries)
+    modified = modified || entry.model->dirty();
+  setWindowModified(modified);
+}
+
+void PhMainWindow::updateWindowTitle() {
+  // [*] is where Qt puts the unsaved mark (setWindowModified).
+  if (_phantomTomlPath.isEmpty())
+    setWindowTitle(QStringLiteral("Phantom Studio[*]"));
+  else
+    setWindowTitle(
+        QStringLiteral("Phantom Studio — %1[*]")
+            .arg(QFileInfo(_phantomTomlPath).absoluteDir().dirName()));
+}
+
+void PhMainWindow::requestCloseScene(const QString &assetPath) {
+  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  if (ss && ss->isSceneModified(assetPath.toStdString())) {
+    if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
+      _dockManager->activatePanel(it->second.panel->id());
+    const auto answer = QMessageBox::question(
+        this, tr("Close Scene"),
+        tr("Save the changes to \"%1\"?")
+            .arg(QFileInfo(assetPath).completeBaseName()),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+        QMessageBox::Save);
+    // (The question ran an event loop: the scene may be gone by now.)
+    if (answer == QMessageBox::Cancel || !_sceneEntries.contains(assetPath))
+      return;
+    if (answer == QMessageBox::Save &&
+        !ss->saveSceneAsset(assetPath.toStdString())) {
+      QMessageBox::warning(this, tr("Save Failed"),
+                           tr("Failed to save scene:\n%1").arg(assetPath));
+      return;
+    }
+  }
+  closeSceneByPath(assetPath);
+}
+
+bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
+  // What is typed reaches a text model when it is saved or run. Handed over
+  // now, so that it is what gets asked about.
+  for (const auto &[_, entry] : _textEntries)
+    if (auto *qw = qobject_cast<QQuickWidget *>(entry.panel->widget()))
+      if (auto *root = qw->rootObject())
+        QMetaObject::invokeMethod(root, "commit");
+
+  auto &engine = PhEngine::getInstance();
+  auto *ss = engine.getSubsystem<PhSceneServer>();
+  auto *as = engine.getSubsystem<PhAssetServer>();
+  const auto unsaved = [&] {
+    QStringList names;
+    if (ss)
+      for (const auto &path : ss->getModifiedScenes())
+        names << QFileInfo(QString::fromStdString(path)).completeBaseName();
+    if (as)
+      for (const auto &path : as->getModifiedAssets())
+        names << QFileInfo(QString::fromStdString(path)).completeBaseName();
+    for (const auto &[_, entry] : _textEntries)
+      if (entry.model->dirty())
+        names << entry.model->title();
+    return names;
+  };
+  const QStringList names = unsaved();
+  if (names.isEmpty())
+    return true;
+
+  // From the tray, the window is not on screen to ask from.
+  if (!isVisible())
+    presentWindow();
+  constexpr int kListed = 12;
+  QString list = names.mid(0, kListed).join(QStringLiteral("\n"));
+  if (names.size() > kListed)
+    list += tr("\n... and %1 more").arg(names.size() - kListed);
+  QMessageBox box(
+      QMessageBox::Question, tr("Unsaved Changes"), question,
+      QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+  box.setDefaultButton(QMessageBox::Save);
+  box.setInformativeText(list);
+  const int answer = box.exec();
+  if (answer == QMessageBox::Cancel)
+    return false;
+  if (answer == QMessageBox::Discard)
+    return true;
+
+  saveProject();
+  for (const auto &[_, entry] : _textEntries)
+    if (entry.model->dirty())
+      entry.model->save();
+  // A save that failed has already said so; staying keeps what it could not
+  // write.
+  return unsaved().isEmpty();
 }
 
 // Hand a file to the editor the user configured. False when none is set, which
@@ -2745,7 +2896,7 @@ DockPanel *PhMainWindow::createScenePanel(const QString &id,
   DockPanel *panel = createDocumentPanel(id, title, iconName, content);
   // By the panel, not by the path of today: a rename moves the scene's entry.
   connect(panel, &DockPanel::closeRequested, this,
-          [this, panel] { closeSceneByPath(scenePathFor(panel)); });
+          [this, panel] { requestCloseScene(scenePathFor(panel)); });
   return panel;
 }
 
