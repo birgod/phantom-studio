@@ -439,20 +439,21 @@ PhVector3f PhScene3d::placementPoint(float screenX, float screenY,
   // screen tolerance, so a hit on one is not a point on anything.
   float bestT = std::numeric_limits<float>::max();
   std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
-    if (!node || !node->isActiveInHierarchy())
+    // An excluded node takes what is under it along: a thing being placed
+    // (a drop preview) must not land on itself.
+    if (!node || !node->isActiveInHierarchy() ||
+        (node->getFlags() & excludeFlags) != 0)
       return;
-    if ((node->getFlags() & excludeFlags) == 0) {
-      for (auto *c : node->getAllComponents()) {
-        auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
-        if (!mesh || !mesh->isEnabled())
-          continue;
-        const auto resource = mesh->getMesh();
-        if (!resource || resource->getTopology() == PhMesh3d::Topology::Lines)
-          continue;
-        const float t = mesh->pick(ctx);
-        if (t >= 0.0f && t < bestT)
-          bestT = t;
-      }
+    for (auto *c : node->getAllComponents()) {
+      auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
+      if (!mesh || !mesh->isEnabled())
+        continue;
+      const auto resource = mesh->getMesh();
+      if (!resource || resource->getTopology() == PhMesh3d::Topology::Lines)
+        continue;
+      const float t = mesh->pick(ctx);
+      if (t >= 0.0f && t < bestT)
+        bestT = t;
     }
     for (size_t i = 0; i < node->getChildCount(); ++i)
       walk(node->getChild(i));

@@ -1021,6 +1021,21 @@ TEST(PhScene3dTest, APlacementIgnoresMarkersAndTheNotSelectable) {
   EXPECT_NEAR(p.z(), 5.1f, 1e-2f) << "10 from the near plane at z = -4.9";
 }
 
+TEST(PhScene3dTest, APlacementSkipsAnExcludedSubtree) {
+  MarqueeFixture f;
+  // The upper box moved under an unselectable parent: what is being placed
+  // (a drop preview) is never a surface for itself.
+  auto *preview = new PhNode3d("Preview");
+  preview->setFlag(PhNodeFlag::NotSelectable);
+  f.scene.getRootNode()->removeChild(f.upper);
+  preview->addChild(f.upper);
+  f.scene.getRootNode()->addChild(preview);
+  const PhVector3f p = f.scene.placementPoint(
+      400.0f, 144.0f, *f.view, 800, 600, 10.0f,
+      static_cast<uint32_t>(PhNodeFlag::NotSelectable));
+  EXPECT_GT(p.z(), 0.0f) << "went past the box, not onto it";
+}
+
 TEST(PhScene3dTest, APlacementOffEverySurfaceLandsOnTheGround) {
   PhScene3d scene;
   PhNode3d viewNode("ViewCamera");

@@ -203,7 +203,9 @@ public:
   // Where something put at a viewport pixel goes, in world space: on the
   // nearest mesh surface under it, else on the ground plane (y = 0) in front
   // of the camera, else `fallbackDistance` along the ray. Only solid geometry
-  // counts as a surface -- not lines, camera or light overlays.
+  // counts as a surface -- not lines, camera or light overlays. Unlike
+  // pickNode, a node carrying `excludeFlags` is skipped with everything under
+  // it, so a thing being placed can be kept from landing on itself.
   PhVector3f placementPoint(float screenX, float screenY,
                             const PhCameraComponent3d &camera,
                             uint32_t viewportWidth, uint32_t viewportHeight,

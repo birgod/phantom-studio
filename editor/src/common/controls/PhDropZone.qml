@@ -39,10 +39,20 @@ DropArea {
     property bool showAvailable: true
     property real radius: 0
     property real borderWidth: 2
+    // Tint the zone while it would take the drag. Off where the zone shows the
+    // thing itself in place (a view's drop preview), which a tint would veil.
+    property bool fillOnAccept: true
 
     // Hovered and taken on release. Handlers may accept with an action of
     // their own; the drop is accepted (the proposed action) before this runs.
     signal itemDropped(string descriptor, var drop)
+    // While a drag it would take is over it: where it came in and each move
+    // after, in the zone's coordinates, until it leaves or is let go of
+    // somewhere it is not taken. A drop is itemDropped alone -- no end before
+    // it -- so what was shown can become the real thing.
+    signal hoverStarted(string descriptor, real x, real y)
+    signal hoverMoved(real x, real y)
+    signal hoverEnded()
 
     readonly property bool acceptable: containsDrag && _verdict
     readonly property bool rejecting: containsDrag && !_verdict
@@ -62,8 +72,11 @@ DropArea {
     }
 
     onEntered: (drag) => {
-        _verdict = _takes(drag.getDataAsString(editor.dragKey), drag)
-        if (!_verdict && passThrough)
+        var descriptor = drag.getDataAsString(editor.dragKey)
+        _verdict = _takes(descriptor, drag)
+        if (_verdict)
+            zone.hoverStarted(descriptor, drag.x, drag.y)
+        else if (passThrough)
             drag.accepted = false
     }
     // Claimed to say no: every move is refused, which is what turns the cursor
@@ -71,14 +84,24 @@ DropArea {
     onPositionChanged: (drag) => {
         if (!_verdict)
             drag.accepted = false
+        else
+            zone.hoverMoved(drag.x, drag.y)
     }
-    onExited: _verdict = false
+    onExited: {
+        if (_verdict)
+            zone.hoverEnded()
+        _verdict = false
+    }
     onDropped: (drop) => {
         var descriptor = drop.getDataAsString(editor.dragKey)
+        var hovering = _verdict
         var take = _verdict && _takes(descriptor, drop)
         _verdict = false
-        if (!take)
+        if (!take) {
+            if (hovering)
+                zone.hoverEnded()
             return
+        }
         drop.accept()
         zone.itemDropped(descriptor, drop)
     }
@@ -88,7 +111,7 @@ DropArea {
         visible: zone.showOverlay
                  && (zone.containsDrag || (zone.showAvailable && zone.available))
         radius: zone.radius
-        color: zone.acceptable ? theme.color.drop.acceptFill
+        color: zone.acceptable ? (zone.fillOnAccept ? theme.color.drop.acceptFill : "transparent")
              : zone.rejecting ? theme.color.drop.rejectFill : "transparent"
         border.width: zone.containsDrag ? zone.borderWidth : 1
         border.color: zone.acceptable ? theme.color.drop.accept

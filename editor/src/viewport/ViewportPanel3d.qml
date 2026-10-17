@@ -13,15 +13,30 @@ Rectangle {
     PhMarqueeRect { area: scene3dView.marqueeRect }
 
     // Assets dropped here land where the cursor points into the scene: on the
-    // surface under it, else on the ground.
+    // surface under it, else on the ground. While the drag is over the view
+    // the thing itself is shown there (a drop preview), so the frame says
+    // "yes" and nothing covers it.
     PhDropZone {
         anchors.fill: parent
         accepts: (descriptor) => scene3dView.canDropItem(descriptor)
-        acceptText: qsTr("Add to scene")
+        acceptText: ""
+        fillOnAccept: false
         rejectText: qsTr("Can't be added to a 3D scene")
+        onHoverStarted: (descriptor, x, y) => scene3dView.beginDropPreview(descriptor, x, y)
+        onHoverMoved: (x, y) => scene3dView.moveDropPreview(x, y)
+        onHoverEnded: scene3dView.endDropPreview()
         onItemDropped: (descriptor, drop) => {
             scene3dView.dropItem(descriptor, drop.x, drop.y)
             viewportPanel.forceActiveFocus()
+        }
+    }
+    // A drag that ends without reaching the view's own handlers (Esc over
+    // another panel, a drop elsewhere) still takes the preview down.
+    Connections {
+        target: editor
+        function onActiveDragChanged() {
+            if (editor.activeDrag === "")
+                scene3dView.endDropPreview()
         }
     }
 
