@@ -472,33 +472,12 @@ void PhScene3dView::beginDropPreview(const QString &descriptor, qreal vpX,
           placeUnder(*holder->getChild(i), *holder, points[i]);
       },
       [view] {
-        if (!view)
-          return;
-        view->_dropPreviewMoveInFlight = false;
-        if (view->_dropPreviewMovePending)
-          view->sendDropPreviewMove();
-        view->update();
+        if (view)
+          view->dropPreviewMoveLanded();
       });
 }
 
-void PhScene3dView::moveDropPreview(qreal vpX, qreal vpY) {
-  if (_dropPreviewId.empty())
-    return;
-  _dropPreviewPos = QPointF(vpX, vpY);
-  // The drag moves far faster than the scene steps: keep the newest position
-  // and send it when the one in flight has landed.
-  if (_dropPreviewMoveInFlight) {
-    _dropPreviewMovePending = true;
-    return;
-  }
-  sendDropPreviewMove();
-}
-
 void PhScene3dView::sendDropPreviewMove() {
-  if (_dropPreviewId.empty())
-    return;
-  _dropPreviewMoveInFlight = true;
-  _dropPreviewMovePending = false;
   const DropAim aim{_cameraNodeId, _cameraComponent,
                     static_cast<uint32_t>(width()),
                     static_cast<uint32_t>(height())};
@@ -517,12 +496,8 @@ void PhScene3dView::sendDropPreviewMove() {
           placeUnder(*holder->getChild(i), *holder, points[i]);
       },
       [view] {
-        if (!view)
-          return;
-        view->_dropPreviewMoveInFlight = false;
-        if (view->_dropPreviewMovePending)
-          view->sendDropPreviewMove();
-        view->update();
+        if (view)
+          view->dropPreviewMoveLanded();
       });
 }
 

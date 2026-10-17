@@ -22,13 +22,34 @@ bool drawsOwnChildren(const PhNode2d &node) {
 
 } // namespace
 
-void phCollectDrawSubtree2d(PhNode2d *node, std::vector<PhNode2d *> &out) {
-  if (!node || !node->isShown() || node->getComponent<PhCanvasComponent2d>())
-    return;
+namespace {
+
+void collectSubtree(PhNode2d *node, std::vector<PhNode2d *> &out) {
   if (!node->hasFlag(PhNode2dFlag::HiddenInHierarchy))
     out.push_back(node);
   if (!drawsOwnChildren(*node))
     phCollectDrawNodes2d(node, out);
+}
+
+} // namespace
+
+void phCollectDrawSubtree2d(PhNode2d *node, std::vector<PhNode2d *> &out) {
+  if (!node || !node->isShown() || node->getComponent<PhCanvasComponent2d>() ||
+      node->hasFlag(PhNode2dFlag::EditorOnly))
+    return;
+  collectSubtree(node, out);
+}
+
+void phCollectEditorOnlyDrawNodes2d(PhNode2d *root,
+                                    std::vector<PhNode2d *> &out) {
+  if (!root || !root->isShown())
+    return;
+  if (root->hasFlag(PhNode2dFlag::EditorOnly)) {
+    collectSubtree(root, out);
+    return;
+  }
+  for (size_t i = 0; i < root->getChildCount(); ++i)
+    phCollectEditorOnlyDrawNodes2d(root->getChild(i), out);
 }
 
 void phCollectDrawNodes2d(PhNode2d *parent, std::vector<PhNode2d *> &out) {

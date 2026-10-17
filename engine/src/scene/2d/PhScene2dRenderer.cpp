@@ -1,6 +1,7 @@
 #include "PhScene2dRenderer.hpp"
 #include "PhByteArray.hpp"
 #include "PhCanvasComponent2d.hpp"
+#include "PhComponent2d.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -13,6 +14,7 @@
 #include "PhImage.hpp"
 #include "PhNode2d.hpp"
 #include "PhPrimitiveBatch.hpp"
+#include "PhRenderTarget2d.hpp"
 #include "PhScene2d.hpp"
 #include <algorithm>
 #include <cstring>
@@ -399,6 +401,16 @@ bool PhScene2dRenderer::render(PhScene2d &scene,
   scene.renderCanvases(*commandBuffer);
   const std::vector<PhNode2d *> canvases = scene.getCanvases();
 
+  // What only the editor draws (a drop preview): no canvas carries it, so it
+  // is drawn here, over them. Its offscreen work goes first, outside a pass.
+  std::vector<PhNode2d *> editorOnly;
+  if (_impl->editorOverlays)
+    phCollectEditorOnlyDrawNodes2d(scene.getRootNode(), editorOnly);
+  for (auto *node : editorOnly)
+    for (auto *comp : node->getAllComponents())
+      if (comp->isEnabled())
+        comp->renderOffscreen2d(*commandBuffer);
+
   // Pass 2: composite the canvases into the viewport render target.
   PhGpuColorTargetInfo colorTarget;
   if (_impl->msaaTarget) {
@@ -435,6 +447,13 @@ bool PhScene2dRenderer::render(PhScene2d &scene,
       _impl->compositor.drawTextured(*commandBuffer, mvp, *tex, *sampler,
                                      canvasNode->opacity());
   }
+
+  // In the viewport's frame rather than a canvas's: the same placement, as
+  // a canvas's content is its world matrix under the canvas's.
+  for (auto *node : editorOnly)
+    for (auto *comp : node->getAllComponents())
+      if (comp->isEnabled())
+        comp->render2d(*commandBuffer, ortho);
 
   if (_impl->editorOverlays) {
     // Hover and selection outlines (under the selection gizmo)

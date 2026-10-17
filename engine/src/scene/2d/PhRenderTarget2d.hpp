@@ -52,10 +52,18 @@ private:
 // What drawing `parent`'s content means, back to front: a node before its
 // children, later siblings over earlier ones (the bottom row in the outliner is
 // in front). Stops at a node that is not shown, at a canvas (it has a frame of
-// its own), and below a node whose components draw its children themselves.
+// its own), at an editor-only node (see below), and below a node whose
+// components draw its children themselves.
 PH_API void phCollectDrawNodes2d(PhNode2d *parent,
                                  std::vector<PhNode2d *> &out);
 
 // The same, starting with `node` itself.
 PH_API void phCollectDrawSubtree2d(PhNode2d *node,
                                    std::vector<PhNode2d *> &out);
+
+// What only the editor's view draws, under `root`: each shown EditorOnly node
+// with its content, in tree order. Never drawn into a canvas -- and so never
+// to an output -- an editor-only node (a drop preview, say) is drawn by the
+// editor over the canvases, where it would land in them.
+PH_API void phCollectEditorOnlyDrawNodes2d(PhNode2d *root,
+                                           std::vector<PhNode2d *> &out);

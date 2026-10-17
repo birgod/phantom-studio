@@ -366,6 +366,31 @@ bool PhSceneView::canDropItem(const QString &descriptor) const {
   return target && PhDragItem::canDropAny(descriptor, *target);
 }
 
+void PhSceneView::moveDropPreview(qreal viewportX, qreal viewportY) {
+  if (_dropPreviewId.empty())
+    return;
+  _dropPreviewPos = QPointF(viewportX, viewportY);
+  // The drag moves far faster than the scene steps: keep the newest position
+  // and send it when the one in flight has landed.
+  if (_dropPreviewMoveInFlight) {
+    _dropPreviewMovePending = true;
+    return;
+  }
+  _dropPreviewMoveInFlight = true;
+  _dropPreviewMovePending = false;
+  sendDropPreviewMove();
+}
+
+void PhSceneView::dropPreviewMoveLanded() {
+  _dropPreviewMoveInFlight = false;
+  if (_dropPreviewMovePending && !_dropPreviewId.empty()) {
+    _dropPreviewMoveInFlight = true;
+    _dropPreviewMovePending = false;
+    sendDropPreviewMove();
+  }
+  update();
+}
+
 void PhSceneView::deleteSelection() {
   PhSelectionEdits edits(_selection);
   edits.remove(baseSceneId(), edits.selectedIn(baseSceneId()));

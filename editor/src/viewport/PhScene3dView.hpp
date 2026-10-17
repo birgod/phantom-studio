@@ -82,16 +82,10 @@ public:
   // it was aimed.
   void dropItem(const QString &descriptor, qreal viewportX,
                 qreal viewportY) override;
-
-  // What a drop would make, shown in the scene while the drag is over the
-  // view (Unity's drag preview): begin makes it, move puts it where the
-  // cursor points, end takes it away. It is editor-only -- not drawn to the
-  // outputs, not simulated, not in the outliner, not saved -- and a drop
-  // while it is up keeps it, as the real thing, where it was shown.
-  Q_INVOKABLE void beginDropPreview(const QString &descriptor, qreal viewportX,
-                                    qreal viewportY);
-  Q_INVOKABLE void moveDropPreview(qreal viewportX, qreal viewportY);
-  Q_INVOKABLE void endDropPreview();
+  // Placed as a drop would be; also left out of the simulation.
+  void beginDropPreview(const QString &descriptor, qreal viewportX,
+                        qreal viewportY) override;
+  void endDropPreview() override;
 
 signals:
   void gizmoModeChanged();
@@ -118,6 +112,7 @@ protected:
   std::optional<PhDropTarget> dropTarget() const override {
     return _hasScene3d ? std::optional(PhDropTarget::Scene3d) : std::nullopt;
   }
+  void sendDropPreviewMove() override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
   void doInvalidateSceneGraph() override;
@@ -163,16 +158,6 @@ private:
   // True while a plain (non-gizmo) left/middle drag is orbiting/panning the
   // camera, so the nav gizmo orientation can be refreshed live.
   bool _cameraDragging = false;
-
-  // The drop preview: the editor-only node holding what a drop would make
-  // (empty: none up), and the drag it was made for. Moves are coalesced to
-  // one scene task in flight, as pointer moves are, the newest position kept.
-  void sendDropPreviewMove();
-  std::string _dropPreviewId;
-  QString _dropPreviewDescriptor;
-  QPointF _dropPreviewPos;
-  bool _dropPreviewMoveInFlight = false;
-  bool _dropPreviewMovePending = false;
 
   // Click-to-select: a plain left press the gizmo did not take picks on
   // release when it did not travel, and drags out a marquee when it did.

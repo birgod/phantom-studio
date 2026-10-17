@@ -7,6 +7,7 @@
 #include <PhDropServer.hpp>
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
+#include <QPointF>
 #include <QQuickItem>
 #include <QRectF>
 #include <QSGSimpleTextureNode>
@@ -69,6 +70,17 @@ public:
   Q_INVOKABLE virtual void dropItem(const QString &descriptor, qreal viewportX,
                                     qreal viewportY) {}
 
+  // What a drop would make, shown in the scene while the drag is over the
+  // view (Unity's drag preview): begin makes it, move puts it where the
+  // cursor points, end takes it away. It is editor-only -- not drawn to the
+  // outputs, not in the outliner, not saved -- and a drop while it is up
+  // keeps it, as the real thing, where it was shown. A kind of view that has
+  // none leaves these as they are.
+  Q_INVOKABLE virtual void beginDropPreview(const QString &descriptor,
+                                            qreal viewportX, qreal viewportY) {}
+  Q_INVOKABLE void moveDropPreview(qreal viewportX, qreal viewportY);
+  Q_INVOKABLE virtual void endDropPreview() {}
+
   // Edits on the selection from the view's keys (PhSelectionEdits). They act
   // only on a selection of this view's scene; paste goes beside the active
   // object, or to the top level when there is none.
@@ -129,6 +141,20 @@ protected:
   virtual std::optional<PhDropTarget> dropTarget() const {
     return std::nullopt;
   }
+
+  // The drop preview's bookkeeping, the same for every kind of view: the
+  // editor-only node holding it (empty: none up), the drag it was made for,
+  // and the newest cursor position. Moves are coalesced to one scene task in
+  // flight, as pointer moves are: a view sends the newest position in
+  // sendDropPreviewMove and calls dropPreviewMoveLanded once its task has
+  // run, which sends what arrived meanwhile.
+  virtual void sendDropPreviewMove() {}
+  void dropPreviewMoveLanded();
+  std::string _dropPreviewId;
+  QString _dropPreviewDescriptor;
+  QPointF _dropPreviewPos;
+  bool _dropPreviewMoveInFlight = false;
+  bool _dropPreviewMovePending = false;
   virtual void doRender() = 0;
   virtual QSGNode *doUpdatePaintNode(QSGNode *oldNode) = 0;
   virtual void doInvalidateSceneGraph() = 0;

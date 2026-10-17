@@ -20,6 +20,7 @@
 #include <QPointer>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <utility>
 
 namespace {
 PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
@@ -27,6 +28,51 @@ PhNode2d *findNode2dById(PhScene *scene, const std::string &id) {
       id.empty())
     return nullptr;
   return dynamic_cast<PhNode2d *>(scene->findObjectById(id));
+}
+
+// The later items of a set dropped at once step down-right from the cursor,
+// so they do not land in one stack.
+constexpr qreal kDropStepPx = 24.0;
+
+// The drop preview: drawn by the editor's view and never into a canvas, so no
+// output shows it (EditorOnly, see phCollectEditorOnlyDrawNodes2d); kept out
+// of the outliner, the file and the modified check, and never picked.
+constexpr const char *kDropPreviewName = "DropPreview";
+constexpr uint32_t kDropPreviewFlags =
+    static_cast<uint32_t>(PhNode2dFlag::EditorOnly) |
+    static_cast<uint32_t>(PhNode2dFlag::HiddenInHierarchy) |
+    static_cast<uint32_t>(PhNode2dFlag::NotSerializable) |
+    static_cast<uint32_t>(PhNode2dFlag::NotSelectable);
+
+// What a node dropped at world point `w` goes under: a canvas at the scene
+// root; other content into the canvas in front under the point (the last one
+// drawn), else the first canvas, so it is rendered.
+PhNode2d *dropParent(PhScene2d &scene, const PhNode2d &node,
+                     const PhVector2f &w) {
+  PhNode2d *root = scene.getRootNode();
+  if (node.getComponent<PhCanvasComponent2d>())
+    return root;
+  const auto canvases = scene.getCanvases();
+  for (auto c = canvases.rbegin(); c != canvases.rend(); ++c)
+    if ((*c)->containsPoint(w))
+      return *c;
+  return canvases.empty() ? root : canvases.front();
+}
+
+// Put `node` at world point `w` in the frame of `parent` (which it need not be
+// in yet).
+void placeUnder(PhNode2d &node, const PhNode2d &parent, const PhVector2f &w) {
+  const PhMatrix4f inv = parent.getWorldMatrix().inverse();
+  node.setPosition({inv(0, 0) * w.x() + inv(0, 1) * w.y() + inv(0, 3),
+                    inv(1, 0) * w.x() + inv(1, 1) * w.y() + inv(1, 3)});
+}
+
+void deleteNode(PhNode2d *node) {
+  if (!node)
+    return;
+  if (auto *parent = node->getParent())
+    parent->removeChild(node);
+  delete node;
 }
 } // namespace
 
@@ -38,6 +84,9 @@ PhScene2dView::PhScene2dView(QQuickItem *parent) : PhSceneView(parent) {}
 PhScene2dView::~PhScene2dView() = default;
 
 void PhScene2dView::setSceneId(std::string sceneId) {
+  // Taken out of the scene it is in, before the view leaves it.
+  if (baseSceneId() != sceneId)
+    endDropPreview();
   if (_hasScene2d && _canvasController) {
     auto controller = _canvasController;
     runSceneTask([controller](PhScene &scene) {
@@ -729,34 +778,47 @@ void PhScene2dView::updateRuntimeRenderRequest() {
 // ---------------------------------------------------------------------------
 // Drop item
 // ---------------------------------------------------------------------------
+std::vector<PhVector2f> PhScene2dView::dropPoints(const QPointF &at,
+                                                  size_t count) const {
+  std::vector<PhVector2f> points;
+  for (size_t i = 0; i < count; ++i) {
+    const qreal step = kDropStepPx * static_cast<qreal>(i);
+    const QPointF w = viewportToWorld(at + QPointF(step, step));
+    points.emplace_back(static_cast<float>(w.x()), static_cast<float>(w.y()));
+  }
+  return points;
+}
+
 void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   if (!_hasScene2d)
     return;
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
-  if (!drops)
-    return;
 
-  // Each dragged item becomes a node, the later ones stepping down-right from
-  // the cursor so a selection dropped at once does not land in one stack.
-  struct Dropped {
-    std::shared_ptr<std::unique_ptr<PhNode2d>> node;
-    PhVector2f world;
-  };
-  std::vector<Dropped> dropped;
-  constexpr qreal kStepPx = 24.0;
-  for (const PhDragItem &item : PhDragItem::parseAll(descriptor)) {
-    auto outcome = drops->resolve(PhDropTarget::Scene2d, item.toPayload());
-    if (!outcome.node2d)
-      continue;
-    const qreal step = kStepPx * static_cast<qreal>(dropped.size());
-    const QPointF world = viewportToWorld(QPointF(vpX + step, vpY + step));
-    dropped.push_back(
-        {std::make_shared<std::unique_ptr<PhNode2d>>(std::move(outcome.node2d)),
-         PhVector2f(static_cast<float>(world.x()),
-                    static_cast<float>(world.y()))});
+  // A preview up for this drag is what lands, where it was shown; without
+  // one the items are made now.
+  std::vector<std::string> holderIds;
+  if (!_dropPreviewId.empty() && _dropPreviewDescriptor == descriptor) {
+    holderIds = std::exchange(_dropPreviewHolderIds, {});
+    _dropPreviewId.clear();
+    _dropPreviewDescriptor.clear();
+    _dropPreviewMovePending = false;
+  } else {
+    endDropPreview();
   }
-  if (dropped.empty())
-    return;
+  auto made = std::make_shared<std::vector<std::unique_ptr<PhNode2d>>>();
+  if (holderIds.empty()) {
+    auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+    if (!drops)
+      return;
+    for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
+      if (auto outcome =
+              drops->resolve(PhDropTarget::Scene2d, item.toPayload());
+          outcome.node2d)
+        made->push_back(std::move(outcome.node2d));
+    if (made->empty())
+      return;
+  }
+  const auto points = dropPoints(
+      QPointF(vpX, vpY), holderIds.empty() ? made->size() : holderIds.size());
 
   auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
   const std::string sceneId = baseSceneId();
@@ -764,59 +826,49 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   QPointer<PhSelectionModel> selection(_selection);
 
   // New nodes go last among the target's children (in front), in the order
-  // they were dragged. A canvas drops at the scene root; other content drops
-  // into the canvas under it (else the first canvas), positioned in that
-  // canvas's local frame.
+  // they were dragged, each where dropParent puts it and positioned in that
+  // parent's frame.
   auto insertedIds = std::make_shared<std::vector<std::string>>();
   runSceneTask(
-      [cs, dropped = std::move(dropped), insertedIds](PhScene &scene) {
+      [cs, made, holderIds, points, insertedIds](PhScene &scene) {
         if (scene.getSceneType() != PhScene::SceneType::Scene2D)
           return;
         auto &scene2d = static_cast<PhScene2d &>(scene);
-        auto *root = scene2d.getRootNode();
-        if (!root)
+        if (!scene2d.getRootNode())
           return;
-        {
-          PhCommandGroupScope group(cs, dropped.size(), "Add Items");
-          for (auto it = dropped.begin(); it != dropped.end(); ++it) {
-            auto &nodeBox = *it->node;
-            if (!nodeBox)
-              continue;
-            auto *inserted = nodeBox.get();
-            insertedIds->push_back(inserted->getId());
-
-            PhNode2d *parent = root;
-            if (!inserted->getComponent<PhCanvasComponent2d>()) {
-              // The canvas in front under the drop: the last one drawn.
-              const auto canvases = scene2d.getCanvases();
-              for (auto c = canvases.rbegin(); c != canvases.rend(); ++c)
-                if ((*c)->containsPoint(it->world)) {
-                  parent = *c;
-                  break;
-                }
-              if (parent == root && !canvases.empty())
-                parent = canvases.front();
-            }
-
-            PhVector2f localPos = it->world;
-            if (parent != root) {
-              const PhMatrix4f inv = parent->getWorldMatrix().inverse();
-              const PhVector2f &w = it->world;
-              localPos = {inv(0, 0) * w.x() + inv(0, 1) * w.y() + inv(0, 3),
-                          inv(1, 0) * w.x() + inv(1, 1) * w.y() + inv(1, 3)};
-            }
-            inserted->setPosition(localPos);
-
-            const std::string name = inserted->getName();
-            if (cs) {
-              cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
-                  parent, std::move(nodeBox), "Add " + name));
-            } else {
-              parent->addChild(nodeBox.release());
-            }
-            if (scene.getSceneState() == PhScene::SceneState::Running)
-              inserted->start();
+        std::vector<std::unique_ptr<PhNode2d>> nodes;
+        if (!holderIds.empty()) {
+          // Out of the preview: one item to a holder, in dragged order.
+          for (const std::string &id : holderIds) {
+            PhNode2d *holder = findNode2dById(&scene, id);
+            PhNode2d *item =
+                holder && holder->getChildCount() > 0 ? holder->getChild(0)
+                                                      : nullptr;
+            if (item)
+              holder->removeChild(item);
+            nodes.emplace_back(item);
+            deleteNode(holder);
           }
+        } else {
+          nodes = std::move(*made);
+        }
+
+        PhCommandGroupScope group(cs, nodes.size(), "Add Items");
+        for (size_t i = 0; i < nodes.size() && i < points.size(); ++i) {
+          if (!nodes[i])
+            continue;
+          PhNode2d *inserted = nodes[i].get();
+          PhNode2d *parent = dropParent(scene2d, *inserted, points[i]);
+          placeUnder(*inserted, *parent, points[i]);
+          insertedIds->push_back(inserted->getId());
+          const std::string name = inserted->getName();
+          if (cs)
+            cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
+                parent, std::move(nodes[i]), "Add " + name));
+          else
+            parent->addChild(nodes[i].release());
+          if (scene.getSceneState() == PhScene::SceneState::Running)
+            inserted->start();
         }
       },
       // After the publish: the outliner and the panel read the directory.
@@ -830,6 +882,116 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
           view->setSelectedNodeId(insertedIds->front());
         view->update();
       });
+}
+
+void PhScene2dView::beginDropPreview(const QString &descriptor, qreal vpX,
+                                     qreal vpY) {
+  endDropPreview();
+  if (!_hasScene2d)
+    return;
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops)
+    return;
+
+  // An editor-only holder for each item, the node the drop would insert under
+  // it: the items of a set can land in different canvases, and each holder
+  // goes into the one its item is over.
+  auto holders = std::make_shared<std::vector<std::unique_ptr<PhNode2d>>>();
+  std::vector<std::string> ids;
+  for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
+    if (auto outcome = drops->resolve(PhDropTarget::Scene2d, item.toPayload());
+        outcome.node2d) {
+      auto holder = std::make_unique<PhNode2d>(kDropPreviewName);
+      holder->setFlags(kDropPreviewFlags);
+      holder->addChild(outcome.node2d.release());
+      ids.push_back(holder->getId());
+      holders->push_back(std::move(holder));
+    }
+  if (holders->empty())
+    return;
+
+  _dropPreviewHolderIds = ids;
+  _dropPreviewId = ids.front();
+  _dropPreviewDescriptor = descriptor;
+  _dropPreviewPos = QPointF(vpX, vpY);
+  _dropPreviewMovePending = false;
+  _dropPreviewMoveInFlight = true;
+  QPointer<PhScene2dView> view(this);
+  runSceneTask(
+      [holders, points = dropPoints(_dropPreviewPos, holders->size())](
+          PhScene &scene) {
+        if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+          return;
+        auto &scene2d = static_cast<PhScene2d &>(scene);
+        if (!scene2d.getRootNode())
+          return;
+        // One preview at a time: any left behind (a drag that ended where
+        // nothing heard of it) goes first.
+        std::vector<PhNode2d *> parents{scene2d.getRootNode()};
+        for (auto *canvas : scene2d.getCanvases())
+          parents.push_back(canvas);
+        for (auto *parent : parents)
+          for (size_t i = parent->getChildCount(); i-- > 0;)
+            if (PhNode2d *stale = parent->getChild(i);
+                stale->getName() == kDropPreviewName &&
+                stale->getFlags() == kDropPreviewFlags)
+              deleteNode(stale);
+
+        for (size_t i = 0; i < holders->size() && i < points.size(); ++i) {
+          PhNode2d *holder = (*holders)[i].release();
+          PhNode2d *item = holder->getChild(0);
+          dropParent(scene2d, *item, points[i])->addChild(holder);
+          placeUnder(*item, *holder, points[i]);
+        }
+      },
+      [view] {
+        if (view)
+          view->dropPreviewMoveLanded();
+      });
+}
+
+void PhScene2dView::sendDropPreviewMove() {
+  QPointer<PhScene2dView> view(this);
+  runSceneTask(
+      [ids = _dropPreviewHolderIds,
+       points = dropPoints(_dropPreviewPos, _dropPreviewHolderIds.size())](
+          PhScene &scene) {
+        if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+          return;
+        auto &scene2d = static_cast<PhScene2d &>(scene);
+        for (size_t i = 0; i < ids.size() && i < points.size(); ++i) {
+          PhNode2d *holder = findNode2dById(&scene, ids[i]);
+          if (!holder || holder->getChildCount() == 0)
+            continue;
+          PhNode2d *item = holder->getChild(0);
+          // Over another canvas now: into that one, as the drop would be.
+          PhNode2d *parent = dropParent(scene2d, *item, points[i]);
+          if (holder->getParent() != parent) {
+            if (auto *old = holder->getParent())
+              old->removeChild(holder);
+            parent->addChild(holder);
+          }
+          placeUnder(*item, *holder, points[i]);
+        }
+      },
+      [view] {
+        if (view)
+          view->dropPreviewMoveLanded();
+      });
+}
+
+void PhScene2dView::endDropPreview() {
+  if (_dropPreviewId.empty())
+    return;
+  auto ids = std::exchange(_dropPreviewHolderIds, {});
+  _dropPreviewId.clear();
+  _dropPreviewDescriptor.clear();
+  _dropPreviewMovePending = false;
+  postSceneTask([ids](PhScene &scene) {
+    for (const std::string &id : ids)
+      deleteNode(findNode2dById(&scene, id));
+  });
+  update();
 }
 
 static void registerQmlTypes_PhScene2dView() {

@@ -69,15 +69,30 @@ Rectangle {
         }
 
         // Assets dropped here land where they are let go, in the canvas
-        // under the cursor.
+        // under the cursor. While the drag is over the view the thing itself
+        // is shown there (a drop preview), so the frame says "yes" and
+        // nothing covers it.
         PhDropZone {
             anchors.fill: parent
             accepts: (descriptor) => scene2dView.canDropItem(descriptor)
-            acceptText: qsTr("Add to scene")
+            acceptText: ""
+            fillOnAccept: false
             rejectText: qsTr("Can't be added to a 2D scene")
+            onHoverStarted: (descriptor, x, y) => scene2dView.beginDropPreview(descriptor, x, y)
+            onHoverMoved: (x, y) => scene2dView.moveDropPreview(x, y)
+            onHoverEnded: scene2dView.endDropPreview()
             onItemDropped: (descriptor, drop) => {
                 scene2dView.dropItem(descriptor, drop.x, drop.y)
                 scene2dView.forceActiveFocus()
+            }
+        }
+        // A drag that ends without reaching the view's own handlers (Esc
+        // over another panel, a drop elsewhere) still takes the preview down.
+        Connections {
+            target: editor
+            function onActiveDragChanged() {
+                if (editor.activeDrag === "")
+                    scene2dView.endDropPreview()
             }
         }
     }

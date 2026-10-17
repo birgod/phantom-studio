@@ -10,6 +10,7 @@
 #include <PhMediaResource.hpp>
 #include <PhMediaSource.hpp>
 #include <PhNode2d.hpp>
+#include <PhRenderTarget2d.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
@@ -961,4 +962,25 @@ TEST(PhScene2dArchiveTest, AnOlderFileKeepsItsLayersInFront) {
 
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
+}
+
+// An editor-only node (a drop preview) is never drawn into a canvas, and so
+// never reaches an output; the editor's view finds it to draw it itself.
+TEST(PhScene2dTest, AnEditorOnlyNodeIsDrawnByTheEditorAlone) {
+  PhNode2d canvas("Canvas");
+  auto *layer = new PhNode2d("Layer");
+  auto *preview = new PhNode2d("Preview");
+  preview->setFlag(PhNode2dFlag::EditorOnly);
+  auto *item = new PhNode2d("Item");
+  preview->addChild(item);
+  canvas.addChild(layer);
+  canvas.addChild(preview);
+
+  std::vector<PhNode2d *> drawn;
+  phCollectDrawNodes2d(&canvas, drawn);
+  EXPECT_EQ(drawn, (std::vector<PhNode2d *>{layer}));
+
+  std::vector<PhNode2d *> editorOnly;
+  phCollectEditorOnlyDrawNodes2d(&canvas, editorOnly);
+  EXPECT_EQ(editorOnly, (std::vector<PhNode2d *>{preview, item}));
 }

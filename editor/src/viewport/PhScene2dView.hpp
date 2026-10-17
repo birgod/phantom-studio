@@ -6,10 +6,12 @@
 #include <PhCanvasControllerComponent2d.hpp>
 #include <PhShapeEditComponent2d.hpp>
 #include <PhTransformGizmoComponent2d.hpp>
+#include <PhVector.hpp>
 #include <QPointF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 #include <string>
+#include <vector>
 
 class PhScene2d;
 
@@ -58,6 +60,11 @@ public:
   // position, in the canvas under it.
   void dropItem(const QString &descriptor, qreal viewportX,
                 qreal viewportY) override;
+  // Each item is shown in the canvas a drop would put it in, drawn by the
+  // editor over that canvas rather than into it, so no output shows it.
+  void beginDropPreview(const QString &descriptor, qreal viewportX,
+                        qreal viewportY) override;
+  void endDropPreview() override;
 
   // Edit mode: arrow-key nudge of the active editor's selected points. dirX and
   // dirY are -1/0/1 in screen orientation (up = +screen); fine uses a smaller
@@ -93,12 +100,19 @@ protected:
   std::optional<PhDropTarget> dropTarget() const override {
     return _hasScene2d ? std::optional(PhDropTarget::Scene2d) : std::nullopt;
   }
+  void sendDropPreviewMove() override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
   void doInvalidateSceneGraph() override;
 
 private:
   QPointF viewportToWorld(const QPointF &vp) const;
+  // Where `count` items let go of at viewport point `at` land, in world space:
+  // the later ones a step down-right, so a set does not land in one stack.
+  std::vector<PhVector2f> dropPoints(const QPointF &at, size_t count) const;
+  // The drop preview's holders, one per item in dragged order
+  // (_dropPreviewId is the first).
+  std::vector<std::string> _dropPreviewHolderIds;
   void setSelectedNodeId(std::string objectId);
   void reflectSelection(const PhSelectionModel::Selection &selection) override;
   void refreshViewState(bool notify = true);
