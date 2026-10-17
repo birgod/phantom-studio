@@ -51,15 +51,19 @@ struct PhRendererComponent2d::Impl {
   uint64_t uploadedRevision = 0;
   bool uploadedFlipH = false;
   bool uploadedFlipV = false;
+  PhRectf uploadedSource{0.0f, 0.0f, 1.0f, 1.0f};
 
   std::unique_ptr<PhGpuTexture> whiteTexture;
   std::unique_ptr<PhGpuSampler> whiteSampler;
 
   PhGpuPipeline *ensurePipeline(const PhMaterial2d &mat,
                                 PhVertexLayout2d layout, BlendMode blend);
-  // Upload `shape`, mirroring UVs of PosUV geometry per flipH/flipV so flip
-  // applies to any shape (rect or warp), not just the default rect.
-  bool uploadShape(const PhShape2d &shape, bool flipH, bool flipV);
+  // Upload `shape`, mirroring UVs of PosUV geometry per flipH/flipV and then
+  // squeezing them into `source` (the crop), so both apply to any shape (rect
+  // or warp), not just the default rect. Flip first: a crop names part of the
+  // picture, and a flip mirrors that part rather than choosing another.
+  bool uploadShape(const PhShape2d &shape, bool flipH, bool flipV,
+                   const PhRectf &source);
   bool ensureWhite();
 };
 
@@ -164,10 +168,11 @@ PhGpuPipeline *PhRendererComponent2d::Impl::ensurePipeline(
 }
 
 bool PhRendererComponent2d::Impl::uploadShape(const PhShape2d &shape,
-                                              bool flipH, bool flipV) {
+                                              bool flipH, bool flipV,
+                                              const PhRectf &source) {
   if (uploadedShape == &shape && uploadedRevision == shape.revision &&
-      uploadedFlipH == flipH && uploadedFlipV == flipV && vertexBuffer &&
-      indexBuffer)
+      uploadedFlipH == flipH && uploadedFlipV == flipV &&
+      uploadedSource == source && vertexBuffer && indexBuffer)
     return true;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -182,14 +187,18 @@ bool PhRendererComponent2d::Impl::uploadShape(const PhShape2d &shape,
   if (vbytes == 0 || ibytes == 0)
     return false;
 
-  // Copy so flip can mirror the UVs without touching the provider's shape.
+  // Copy so flip and crop can rewrite the UVs without touching the provider's
+  // shape.
   std::vector<float> verts = shape.vertices;
-  if (shape.layout == PhVertexLayout2d::PosUV && (flipH || flipV)) {
+  const bool cropped = source != PhRectf(0.0f, 0.0f, 1.0f, 1.0f);
+  if (shape.layout == PhVertexLayout2d::PosUV && (flipH || flipV || cropped)) {
     for (size_t i = 0; i + 3 < verts.size(); i += 4) {
       if (flipH)
         verts[i + 2] = 1.0f - verts[i + 2];
       if (flipV)
         verts[i + 3] = 1.0f - verts[i + 3];
+      verts[i + 2] = source.x() + verts[i + 2] * source.width();
+      verts[i + 3] = source.y() + verts[i + 3] * source.height();
     }
   }
 
@@ -220,6 +229,7 @@ bool PhRendererComponent2d::Impl::uploadShape(const PhShape2d &shape,
   uploadedRevision = shape.revision;
   uploadedFlipH = flipH;
   uploadedFlipV = flipV;
+  uploadedSource = source;
   return true;
 }
 
@@ -314,11 +324,16 @@ void PhRendererComponent2d::onUpdateContent() {
   // Only while nobody has chosen a size. That is what stops it fighting a hand
   // resize, and what stops it overwriting a restored scene when the media
   // finally loads a second after the file opened.
+  //
+  // The cropped size, so a crop keeps the picture's scale: the whole frame at
+  // that size would stretch what is left of it.
   auto *gpu = tex->getGpuTexture();
   if (!gpu || !gpu->isValid())
     return;
-  const PhVector2f content{static_cast<float>(gpu->width()),
-                           static_cast<float>(gpu->height())};
+  const PhRectf source = tp->sourceRect();
+  const PhVector2f content{
+      static_cast<float>(gpu->width()) * source.width(),
+      static_cast<float>(gpu->height()) * source.height()};
   if (content.x() > 0.0f && content.y() > 0.0f)
     node->setSizeIfUnauthored(content);
 }
@@ -352,6 +367,9 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   // its own UV convention and must not inherit a neighbouring source's flip.
   const bool fh = !materialTexture && tp && tp->flipHorizontal();
   const bool fv = !materialTexture && tp && tp->flipVertical();
+  const PhRectf source = !materialTexture && tp
+                             ? tp->sourceRect()
+                             : PhRectf(0.0f, 0.0f, 1.0f, 1.0f);
 
   // A source with no picture yet draws nothing. Only a renderer with no source
   // at all falls back to its tint alone.
@@ -380,7 +398,7 @@ void PhRendererComponent2d::render2d(PhGpuCommandBuffer &cb,
   if (lookup && (!lookupTexture || !lookupTexture->isValid() ||
                  !lookupSampler || !lookupSampler->isValid()))
     return;
-  if (!_impl->uploadShape(*shape, fh, fv))
+  if (!_impl->uploadShape(*shape, fh, fv, source))
     return;
 
   PhMatrix4f mvp = ortho * node->getRenderMatrix();

@@ -4,6 +4,7 @@
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
 #include <PhCanvasControllerComponent2d.hpp>
+#include <PhCropEditComponent2d.hpp>
 #include <PhShapeEditComponent2d.hpp>
 #include <PhTransformGizmoComponent2d.hpp>
 #include <PhVector.hpp>
@@ -24,12 +25,17 @@ class PH_EDITOR_API PhScene2dView : public PhSceneView {
   // the overlay that edits that node's shape (warp lattice, vector outline).
   // Which editor that is comes from the shape provider's PhMeta::EditComponent,
   // never from the tool -- a node carries at most one (PhComponentRules).
+  // Crop swaps it for the crop tool, on a node whose picture can be cropped.
+  // Its own mode rather than part of Edit: a warped picture has both.
   Q_PROPERTY(
       ToolMode toolMode READ toolMode WRITE setToolMode NOTIFY toolModeChanged)
   // False when the selected node has nothing to edit, so the UI can disable
   // the Edit affordance instead of switching to an empty overlay.
   Q_PROPERTY(bool selectionEditable READ selectionEditable NOTIFY
                  selectionEditableChanged)
+  // The same for Crop: whether the selected node's source can be cropped.
+  Q_PROPERTY(bool selectionCroppable READ selectionCroppable NOTIFY
+                 selectionCroppableChanged)
   // Whether drags are pulled onto canvas/layer centres, canvas edges and
   // guide lines. One switch for the whole 2D editor: the scene holds it, every
   // drag reads it there, so Select and Edit cannot disagree about it.
@@ -37,7 +43,7 @@ class PH_EDITOR_API PhScene2dView : public PhSceneView {
                  snapEnabledChanged)
 
 public:
-  enum ToolMode { Select, Edit };
+  enum ToolMode { Select, Edit, Crop };
   Q_ENUM(ToolMode)
 
   explicit PhScene2dView(QQuickItem *parent = nullptr);
@@ -52,6 +58,7 @@ public:
   ToolMode toolMode() const { return _toolMode; }
   void setToolMode(ToolMode mode);
   bool selectionEditable() const { return _selectionEditable; }
+  bool selectionCroppable() const { return _selectionCroppable; }
   bool snapEnabled() const { return _snapEnabled; }
   void setSnapEnabled(bool enabled);
 
@@ -77,9 +84,13 @@ signals:
   void viewChanged();
   void toolModeChanged();
   void selectionEditableChanged();
+  void selectionCroppableChanged();
   void snapEnabledChanged();
 
 protected:
+  // A double-click on a croppable picture crops it, and one while cropping is
+  // done, the way a slide editor has it.
+  void mouseDoubleClickEvent(QMouseEvent *e) override;
   void onViewportResized(uint32_t w, uint32_t h) override;
   void onHoverEntered() override;
   void onHoverLeft() override;
@@ -119,8 +130,8 @@ private:
   void updateRuntimeRenderRequest();
 
   // Overlay attachment: the gizmo in Select mode, the node's shape editor in
-  // Edit mode. Detach always removes both, so a mode or selection change never
-  // leaves a stale overlay behind.
+  // Edit mode, the crop tool in Crop mode. Detach always removes all of them,
+  // so a mode or selection change never leaves a stale overlay behind.
   void detachOverlays(const std::string &nodeId);
   void attachOverlay(const std::string &nodeId);
   // Reflected name of the editor for `nodeId`'s shape provider, empty when it
@@ -128,6 +139,7 @@ private:
   static std::string editComponentTypeFor(PhScene2d &scene,
                                           const std::string &nodeId);
   void setSelectionEditable(bool editable);
+  void setSelectionCroppable(bool croppable);
   // Push the snap switch onto the scene, which is where every drag reads it.
   // Also called when a scene is attached, so a switched-off toggle survives
   // opening another scene.
@@ -159,6 +171,7 @@ private:
 
   ToolMode _toolMode = Select;
   bool _selectionEditable = false;
+  bool _selectionCroppable = false;
   bool _snapEnabled = true;
 
   std::shared_ptr<PhTransformGizmoComponent2d> _gizmoComponent;
@@ -166,5 +179,7 @@ private:
   // node's editable component changes. Held through the base interface: the
   // view never names a concrete editor.
   std::shared_ptr<PhShapeEditComponent2d> _editComponent;
+  // One for the view, moved to whichever node is cropped, as the gizmo is.
+  std::shared_ptr<PhCropEditComponent2d> _cropComponent;
   std::shared_ptr<PhCanvasControllerComponent2d> _canvasController;
 };

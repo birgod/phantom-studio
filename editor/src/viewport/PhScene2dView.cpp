@@ -14,6 +14,7 @@
 #include <PhScene2d.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhShapeProvider2d.hpp>
+#include <PhTextureCrop2d.hpp>
 #include <QCoreApplication>
 #include <QImage>
 #include <QMouseEvent>
@@ -103,6 +104,7 @@ void PhScene2dView::setSceneId(std::string sceneId) {
     _selectedObjectId.clear();
     _editComponent.reset();
     setSelectionEditable(false);
+    setSelectionCroppable(false);
     _viewZoom = 1.0f;
     _viewOffset = QPointF(0.0, 0.0);
   }
@@ -169,14 +171,16 @@ void PhScene2dView::detachOverlays(const std::string &nodeId) {
     return;
   auto gizmo = _gizmoComponent;
   auto editor = _editComponent;
-  runSceneTask([gizmo, editor, nodeId](PhScene &scene) {
+  auto crop = _cropComponent;
+  runSceneTask([gizmo, editor, crop, nodeId](PhScene &scene) {
     if (scene.getSceneType() != PhScene::SceneType::Scene2D)
       return;
     auto &scene2d = static_cast<PhScene2d &>(scene);
     auto *node = findNode2dById(&scene2d, nodeId);
     for (PhComponent2d *overlay :
          {static_cast<PhComponent2d *>(gizmo.get()),
-          static_cast<PhComponent2d *>(editor.get())}) {
+          static_cast<PhComponent2d *>(editor.get()),
+          static_cast<PhComponent2d *>(crop.get())}) {
       if (!overlay)
         continue;
       scene2d.removePriorityEventHandler(overlay);
@@ -250,6 +254,37 @@ void PhScene2dView::attachOverlay(const std::string &nodeId) {
     return;
   }
 
+  if (_toolMode == Crop) {
+    if (!_cropComponent)
+      _cropComponent = std::make_shared<PhCropEditComponent2d>();
+    QPointer<PhScene2dView> view(this);
+    const std::string sceneId = baseSceneId();
+    runSceneTask([view, sceneId, nodeId, crop = _cropComponent](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+        return;
+      auto &scene2d = static_cast<PhScene2d &>(scene);
+      auto *node = findNode2dById(&scene2d, nodeId);
+      if (node) {
+        node->addComponent(crop);
+        scene2d.addPriorityEventHandler(crop.get());
+      }
+      const bool cropping = node && crop->hasTarget();
+      if (cropping || !view)
+        return;
+      // Selected something with no picture to crop (from the outliner, say):
+      // back to Select, as Edit does, rather than an overlay with nothing on.
+      QMetaObject::invokeMethod(
+          view,
+          [view, sceneId, nodeId] {
+            if (view && view->baseSceneId() == sceneId &&
+                view->_selectedObjectId == nodeId && view->_toolMode == Crop)
+              view->setToolMode(Select);
+          },
+          Qt::QueuedConnection);
+    });
+    return;
+  }
+
   if (!_gizmoComponent)
     _gizmoComponent = std::make_shared<PhTransformGizmoComponent2d>();
   auto gizmo = _gizmoComponent;
@@ -268,6 +303,13 @@ void PhScene2dView::setSelectionEditable(bool editable) {
     return;
   _selectionEditable = editable;
   emit selectionEditableChanged();
+}
+
+void PhScene2dView::setSelectionCroppable(bool croppable) {
+  if (_selectionCroppable == croppable)
+    return;
+  _selectionCroppable = croppable;
+  emit selectionCroppableChanged();
 }
 
 void PhScene2dView::setSnapEnabled(bool enabled) {
@@ -452,11 +494,16 @@ void PhScene2dView::onHoverMoved(float x, float y) {
   if (!_hasScene2d)
     return;
 
-  // Exactly one overlay is attached per mode, so both branches feed the same
+  // Exactly one overlay is attached per mode, so every branch feeds the same
   // busy / cursor logic -- Select asks the gizmo, Edit asks whichever shape
-  // editor the node resolved to.
+  // editor the node resolved to, Crop the crop tool (a shape editor too, as
+  // far as this goes).
   auto gizmo = _toolMode == Select ? _gizmoComponent : nullptr;
-  auto editor = _toolMode == Edit ? _editComponent : nullptr;
+  std::shared_ptr<PhShapeEditComponent2d> editor;
+  if (_toolMode == Edit)
+    editor = _editComponent;
+  else if (_toolMode == Crop)
+    editor = _cropComponent;
   const std::string selectedId = _selectedObjectId;
   const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
@@ -498,6 +545,11 @@ void PhScene2dView::onHoverMoved(float x, float y) {
 void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
                                       bool consumed) {
   _clickPending = false;
+  // A press the crop tool did not take is off the picture: cropping is done,
+  // and the press goes on to do what it does in Select -- picking what it hit.
+  if (!consumed && _toolMode == Crop &&
+      event.button == PhMouseButtonEvent::Button::Left)
+    setToolMode(Select);
   // The gizmo took a press on the body of the selection: a drag moves all of
   // it, a click without one picks out the node clicked.
   if (consumed && event.button == PhMouseButtonEvent::Button::Left &&
@@ -698,20 +750,59 @@ void PhScene2dView::onRuntimeChanged() {
 void PhScene2dView::onObjectDirectoryChanged(
     const PhSceneObjectDirectory &directory) {
   bool editable = false;
+  bool croppable = false;
   if (!_selectedObjectId.empty()) {
     for (const auto *component : directory.childObjects(
              _selectedObjectId, PhSceneObjectKind::Component2d)) {
-      if (!phEditComponentFor(
-               PhTypeRegistry::getTypeByName(component->typeName))
-               .empty()) {
-        editable = true;
-        break;
-      }
+      PhTypeInfo *type = PhTypeRegistry::getTypeByName(component->typeName);
+      editable = editable || !phEditComponentFor(type).empty();
+      croppable = croppable || phIsCroppable2d(type);
     }
   }
   setSelectionEditable(editable);
+  setSelectionCroppable(croppable);
   if (!editable && _toolMode == Edit)
     setToolMode(Select);
+  if (!croppable && _toolMode == Crop)
+    setToolMode(Select);
+}
+
+void PhScene2dView::mouseDoubleClickEvent(QMouseEvent *e) {
+  if (e->button() != Qt::LeftButton || !_hasScene2d) {
+    PhSceneView::mouseDoubleClickEvent(e);
+    return;
+  }
+  e->accept();
+  if (_toolMode == Crop) {
+    setToolMode(Select);
+    return;
+  }
+  if (_toolMode != Select || !_selectionCroppable || _selectedObjectId.empty())
+    return;
+  // Only on the picture itself: a double-click beside it is not about it.
+  const std::string sceneId = baseSceneId();
+  const std::string selectedId = _selectedObjectId;
+  const QPointF at = e->position();
+  QPointer<PhScene2dView> view(this);
+  postSceneTask([view, sceneId, selectedId, at](PhScene &scene) {
+    if (scene.getSceneType() != PhScene::SceneType::Scene2D)
+      return;
+    auto &scene2d = static_cast<PhScene2d &>(scene);
+    PhNode2d *node = findNode2dById(&scene2d, selectedId);
+    if (!node || !node->containsPoint(scene2d.viewportToWorld(
+                     static_cast<float>(at.x()), static_cast<float>(at.y()))))
+      return;
+    if (view)
+      QMetaObject::invokeMethod(
+          view,
+          [view, sceneId, selectedId] {
+            if (view && view->baseSceneId() == sceneId &&
+                view->_selectedObjectId == selectedId &&
+                view->_toolMode == Select && view->_selectionCroppable)
+              view->setToolMode(Crop);
+          },
+          Qt::QueuedConnection);
+  });
 }
 
 void PhScene2dView::onPreRender() {}

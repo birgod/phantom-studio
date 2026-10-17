@@ -2,6 +2,7 @@
 #include <PhCanvasComponent2d.hpp>
 #include <PhCanvasControllerComponent2d.hpp>
 #include <PhComponent2d.hpp>
+#include <PhCropEditComponent2d.hpp>
 #include <PhCursor.hpp>
 #include <PhEvent.hpp>
 #include <PhFileFontResource.hpp>
@@ -509,6 +510,246 @@ TEST(PhSpriteComponent2dTest, SourceAndRendererEditsNotifyNode) {
             changed.end());
 }
 
+TEST(PhSpriteComponent2dTest, CropEditsNotifyNode) {
+  PhNode2d node("SpriteNode");
+  auto sprite = std::make_shared<PhSpriteComponent2d>();
+  node.addComponent(sprite);
+
+  std::vector<std::string> changed;
+  node.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+    changed.push_back(event.propertyPath);
+  });
+
+  sprite->setCropLeft(0.1f);
+  sprite->setCropTop(0.2f);
+  sprite->setCropRight(0.3f);
+  sprite->setCropBottom(0.4f);
+  for (const char *name : {"component.cropLeft", "component.cropTop",
+                           "component.cropRight", "component.cropBottom"})
+    EXPECT_NE(std::find(changed.begin(), changed.end(), name), changed.end())
+        << name;
+
+  const PhRectf source = sprite->sourceRect();
+  EXPECT_FLOAT_EQ(source.x(), 0.1f);
+  EXPECT_FLOAT_EQ(source.y(), 0.2f);
+  EXPECT_FLOAT_EQ(source.width(), 0.6f);
+  EXPECT_FLOAT_EQ(source.height(), 0.4f);
+
+  // The same value again is not a change.
+  changed.clear();
+  sprite->setCropLeft(0.1f);
+  EXPECT_TRUE(changed.empty());
+}
+
+// A crop stays inside the picture and never meets the opposite edge: a crop
+// with nothing left would be a layer with no picture and no handles to find.
+TEST(PhSpriteComponent2dTest, CropEdgesStayInsideThePicture) {
+  PhSpriteComponent2d sprite;
+  sprite.setCropLeft(-0.5f);
+  EXPECT_FLOAT_EQ(sprite.getCropLeft(), 0.0f);
+  sprite.setCropLeft(2.0f);
+  EXPECT_LT(sprite.getCropLeft(), 1.0f);
+  EXPECT_GT(sprite.sourceRect().width(), 0.0f);
+
+  sprite.setCropLeft(0.6f);
+  sprite.setCropRight(0.6f);
+  EXPECT_FLOAT_EQ(sprite.getCropLeft(), 0.6f) << "the edge set first stays";
+  EXPECT_LT(sprite.getCropRight(), 0.4f);
+  EXPECT_GT(sprite.sourceRect().width(), 0.0f);
+
+  sprite.setCropTop(0.3f);
+  sprite.setCropBottom(0.3f);
+  EXPECT_FLOAT_EQ(sprite.sourceRect().height(), 0.4f)
+      << "edges that leave room are taken as they are";
+}
+
+// The whole crop is one value, so putting one back is one step: four edge
+// rows put back one at a time would pass through crops the clamp rejects.
+TEST(PhSpriteComponent2dTest, ACropValueMovesAllEdgesAtOnce) {
+  PhSpriteComponent2d sprite;
+  sprite.setCrop({.left = 0.0f, .top = 0.0f, .right = 0.6f, .bottom = 0.0f});
+  // A narrow crop moved from one side of the picture to the other.
+  sprite.setCrop({.left = 0.6f, .top = 0.0f, .right = 0.0f, .bottom = 0.0f});
+  EXPECT_FLOAT_EQ(sprite.getCropLeft(), 0.6f);
+  EXPECT_FLOAT_EQ(sprite.getCropRight(), 0.0f);
+
+  sprite.setCrop({.left = 0.7f, .top = -1.0f, .right = 0.7f, .bottom = 2.0f});
+  EXPECT_FLOAT_EQ(sprite.getCropLeft(), 0.7f);
+  EXPECT_FLOAT_EQ(sprite.getCropTop(), 0.0f);
+  EXPECT_GT(sprite.sourceRect().width(), 0.0f) << "something is always left";
+  EXPECT_GT(sprite.sourceRect().height(), 0.0f);
+}
+
+namespace {
+
+// A 100x100 sprite layer at the origin of a 1000x1000 view, under the crop
+// tool. Viewport = world + (500, 500), y flipped: the layer spans 450..550.
+// No command server, so a drag's result stands once it is let go.
+struct CropFixture {
+  PhScene2d scene;
+  PhNode2d *node = nullptr;
+  std::shared_ptr<PhSpriteComponent2d> sprite =
+      std::make_shared<PhSpriteComponent2d>();
+  std::shared_ptr<PhCropEditComponent2d> tool =
+      std::make_shared<PhCropEditComponent2d>();
+
+  CropFixture() {
+    scene.setViewportSize(1000, 1000);
+    scene.setViewZoom(1.0f);
+    scene.setViewOffset(0.0f, 0.0f);
+    node = new PhNode2d("Picture");
+    node->setPosition({0.0f, 0.0f});
+    node->setSize({100.0f, 100.0f});
+    scene.getRootNode()->addChild(node);
+    node->addComponent(sprite);
+    node->addComponent(tool);
+  }
+
+  bool press(float x, float y) {
+    return tool->onEvent(PhMouseButtonEvent{PhMouseButtonEvent::Button::Left,
+                                            PhMouseButtonEvent::Action::Press,
+                                            x, y, PhModNone});
+  }
+  void dragTo(float x, float y) {
+    tool->onEvent(PhMouseMoveEvent{.x = x, .y = y, .dx = 0.0f, .dy = 0.0f});
+  }
+  void release(float x, float y) {
+    tool->onEvent(PhMouseButtonEvent{PhMouseButtonEvent::Button::Left,
+                                     PhMouseButtonEvent::Action::Release, x, y,
+                                     PhModNone});
+  }
+  void drag(PhVector2f from, PhVector2f to) {
+    ASSERT_TRUE(press(from.x(), from.y()));
+    dragTo(to.x(), to.y());
+    release(to.x(), to.y());
+  }
+};
+
+} // namespace
+
+// Moving an edge trims the picture and leaves the rest of it where it was on
+// screen, at the scale it was: the node shrinks to what is left.
+TEST(PhCropEditComponent2dTest, AnEdgeTrimsWithoutMovingThePicture) {
+  CropFixture f;
+  f.drag({450.0f, 500.0f}, {475.0f, 500.0f}); // the left edge, a quarter in
+
+  EXPECT_NEAR(f.sprite->getCropLeft(), 0.25f, 1e-4f);
+  EXPECT_NEAR(f.sprite->getCropRight(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.node->size().x(), 75.0f, 1e-3f);
+  EXPECT_NEAR(f.node->size().y(), 100.0f, 1e-3f);
+  // Its right edge stays at world x 50, so its middle is at 12.5.
+  EXPECT_NEAR(f.node->position().x(), 12.5f, 1e-3f);
+  EXPECT_NEAR(f.node->position().y(), 0.0f, 1e-3f);
+}
+
+// The top edge, in a frame where y is up: a corner moves two edges at once.
+TEST(PhCropEditComponent2dTest, ACornerMovesBothOfItsEdges) {
+  CropFixture f;
+  f.drag({450.0f, 450.0f}, {470.0f, 480.0f}); // top-left, in and down
+
+  EXPECT_NEAR(f.sprite->getCropLeft(), 0.2f, 1e-4f);
+  EXPECT_NEAR(f.sprite->getCropTop(), 0.3f, 1e-4f);
+  EXPECT_NEAR(f.sprite->getCropBottom(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.node->size().x(), 80.0f, 1e-3f);
+  EXPECT_NEAR(f.node->size().y(), 70.0f, 1e-3f);
+  EXPECT_NEAR(f.node->position().x(), 10.0f, 1e-3f);
+  EXPECT_NEAR(f.node->position().y(), -15.0f, 1e-3f);
+}
+
+// A cropped edge can be pulled back out as far as the picture goes, and no
+// further.
+TEST(PhCropEditComponent2dTest, AnEdgePullsBackOutToThePicturesEdge) {
+  CropFixture f;
+  f.sprite->setCropLeft(0.5f); // the layer shows the right half
+  f.drag({450.0f, 500.0f}, {0.0f, 500.0f});
+
+  EXPECT_NEAR(f.sprite->getCropLeft(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.node->size().x(), 200.0f, 1e-3f);
+  EXPECT_NEAR(f.node->position().x(), -50.0f, 1e-3f);
+}
+
+// Inside the picture the drag slides it under the window, which stays put.
+TEST(PhCropEditComponent2dTest, DraggingInsideSlidesThePicture) {
+  CropFixture f;
+  f.sprite->setCropLeft(0.25f);
+  f.sprite->setCropRight(0.25f);
+  f.drag({500.0f, 500.0f}, {520.0f, 500.0f}); // the picture moves right
+
+  EXPECT_NEAR(f.sprite->getCropLeft(), 0.15f, 1e-4f);
+  EXPECT_NEAR(f.sprite->getCropRight(), 0.35f, 1e-4f);
+  EXPECT_FLOAT_EQ(f.node->size().x(), 100.0f);
+  EXPECT_FLOAT_EQ(f.node->position().x(), 0.0f);
+
+  // Only as far as the picture still fills the window.
+  f.drag({500.0f, 500.0f}, {900.0f, 500.0f});
+  EXPECT_NEAR(f.sprite->getCropLeft(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.sprite->getCropRight(), 0.5f, 1e-4f);
+}
+
+// Mirrored, the left of the layer is the right of the picture: the handle
+// trims what is under it, whichever edge of the picture that is.
+TEST(PhCropEditComponent2dTest, AFlippedLayerTrimsWhatIsUnderTheHandle) {
+  CropFixture f;
+  f.sprite->setFlipHorizontal(true);
+  f.drag({450.0f, 500.0f}, {475.0f, 500.0f});
+
+  EXPECT_NEAR(f.sprite->getCropRight(), 0.25f, 1e-4f);
+  EXPECT_NEAR(f.sprite->getCropLeft(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.node->position().x(), 12.5f, 1e-3f);
+}
+
+// Off the picture the press is not the tool's: the editor takes it as the end
+// of cropping. A click without a drag changes nothing.
+TEST(PhCropEditComponent2dTest, APressOffThePictureIsLeftToTheEditor) {
+  CropFixture f;
+  EXPECT_FALSE(f.press(300.0f, 300.0f));
+
+  ASSERT_TRUE(f.press(450.0f, 500.0f));
+  f.dragTo(451.0f, 500.0f);
+  f.release(451.0f, 500.0f);
+  EXPECT_FLOAT_EQ(f.sprite->getCropLeft(), 0.0f);
+  EXPECT_FLOAT_EQ(f.node->size().x(), 100.0f);
+
+  // A source that cannot be cropped gives the tool nothing to do.
+  PhNode2d plain("Plain");
+  auto tool = std::make_shared<PhCropEditComponent2d>();
+  plain.addComponent(tool);
+  EXPECT_FALSE(tool->hasTarget());
+}
+
+TEST(PhCropEditComponent2dTest, TheCursorSaysWhichWayAHandleMoves) {
+  CropFixture f;
+  auto cursorAt = [&](float x, float y) {
+    f.dragTo(x, y);
+    return f.tool->desiredCursor();
+  };
+  EXPECT_EQ(cursorAt(450.0f, 500.0f), PhCursorShape::ResizeH);
+  EXPECT_EQ(cursorAt(500.0f, 450.0f), PhCursorShape::ResizeV);
+  EXPECT_EQ(cursorAt(550.0f, 550.0f), PhCursorShape::ResizeNWSE);
+  EXPECT_EQ(cursorAt(550.0f, 450.0f), PhCursorShape::ResizeNESW);
+  EXPECT_EQ(cursorAt(500.0f, 500.0f), PhCursorShape::Move);
+  EXPECT_EQ(cursorAt(300.0f, 300.0f), PhCursorShape::Default);
+}
+
+TEST(PhScene2dArchiveTest, ASpriteStoresItsCropAsOneValue) {
+  PhNode2d node("Sprite");
+  auto sprite = std::make_shared<PhSpriteComponent2d>();
+  sprite->setCrop({.left = 0.1f, .top = 0.2f, .right = 0.3f, .bottom = 0.4f});
+  node.addComponent(sprite);
+
+  const PhArchive archive = PhScene2dArchive::saveNode(node);
+  const PhArchive &saved = archive.find("components")->elements().front();
+  EXPECT_NE(saved.find("crop"), nullptr);
+  EXPECT_EQ(saved.find("cropLeft"), nullptr) << "the rows are views of it";
+
+  std::unique_ptr<PhNode2d> restored(PhScene2dArchive::createNode(archive));
+  ASSERT_NE(restored, nullptr);
+  auto *loaded = dynamic_cast<PhSpriteComponent2d *>(
+      restored->findComponent("SpriteComponent2d"));
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_EQ(loaded->getCrop(), sprite->getCrop());
+}
+
 TEST(PhTextComponent2dTest, ContentModeTracksTextLayoutSize) {
   const std::string fontPath = findFont();
   if (fontPath.empty())
@@ -699,6 +940,10 @@ TEST(PhScene2dArchiveTest, MediaPlayerPropertiesPersistTogether) {
   media->setPlayOnStart(false);
   media->setFlipHorizontal(true);
   media->setFlipVertical(true);
+  media->setCropLeft(0.1f);
+  media->setCropTop(0.2f);
+  media->setCropRight(0.3f);
+  media->setCropBottom(0.4f);
   node.addComponent(media);
 
   const PhArchive archive = PhScene2dArchive::saveNode(node);
@@ -712,6 +957,7 @@ TEST(PhScene2dArchiveTest, MediaPlayerPropertiesPersistTogether) {
   EXPECT_EQ(saved.find("source")->asString(), source->getId());
   ASSERT_NE(saved.find("playing"), nullptr);
   EXPECT_TRUE(saved.find("playing")->asBool());
+  EXPECT_NE(saved.find("crop"), nullptr);
   EXPECT_EQ(saved.find("duration"), nullptr);
 
   std::unique_ptr<PhNode2d> restored(PhScene2dArchive::createNode(archive));
@@ -726,6 +972,10 @@ TEST(PhScene2dArchiveTest, MediaPlayerPropertiesPersistTogether) {
   EXPECT_FALSE(loaded->getPlayOnStart());
   EXPECT_TRUE(loaded->flipHorizontal());
   EXPECT_TRUE(loaded->flipVertical());
+  EXPECT_FLOAT_EQ(loaded->getCropLeft(), 0.1f);
+  EXPECT_FLOAT_EQ(loaded->getCropTop(), 0.2f);
+  EXPECT_FLOAT_EQ(loaded->getCropRight(), 0.3f);
+  EXPECT_FLOAT_EQ(loaded->getCropBottom(), 0.4f);
 }
 
 TEST(PhScene2dContentTest, AMediaPlayerReportsLiveBeforeItsFirstFrame) {

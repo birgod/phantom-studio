@@ -15,6 +15,14 @@ Rectangle {
         ViewportEditKeys { id: editKeys; view: scene2dView }
 
         Keys.onPressed: (event) => {
+            // Esc or Enter finishes cropping, as clicking off the picture does.
+            if (scene2dView.toolMode === PhScene2dView.Crop
+                    && (event.key === Qt.Key_Escape || event.key === Qt.Key_Return
+                        || event.key === Qt.Key_Enter)) {
+                scene2dView.toolMode = PhScene2dView.Select
+                event.accepted = true
+                return
+            }
             // In Edit mode Delete and Ctrl+A are the shape's points'; the rest
             // of the edit keys act on the nodes in either mode.
             if (scene2dView.toolMode === PhScene2dView.Edit) {
@@ -32,10 +40,11 @@ Rectangle {
             if (editKeys.handle(event))
                 return
 
-            // Tab toggles Select <-> Edit. Entering Edit needs something to
-            // edit; when there is nothing it stays in Select rather than
-            // switching to an empty overlay. Accepted either way, so Tab never
-            // walks the focus chain out of the viewport.
+            // Tab toggles Select <-> Edit (and leaves Crop for Select).
+            // Entering Edit needs something to edit; when there is nothing it
+            // stays in Select rather than switching to an empty overlay.
+            // Accepted either way, so Tab never walks the focus chain out of
+            // the viewport.
             // Shift+Tab (Qt reports it as Backtab) toggles snapping, the way
             // Blender does. The modifier keys stay the per-drag escape hatch;
             // this is the switch you leave where you put it.
@@ -46,7 +55,7 @@ Rectangle {
             }
 
             if (event.key === Qt.Key_Tab) {
-                if (scene2dView.toolMode === PhScene2dView.Edit)
+                if (scene2dView.toolMode !== PhScene2dView.Select)
                     scene2dView.toolMode = PhScene2dView.Select
                 else if (scene2dView.selectionEditable)
                     scene2dView.toolMode = PhScene2dView.Edit
@@ -135,7 +144,8 @@ Rectangle {
 
     // Tool mode (top-left). Select transforms the node; Edit edits whatever
     // shape it carries -- the viewport does not name warp or vector shape, the
-    // node's own component decides which editor appears.
+    // node's own component decides which editor appears. Crop trims the
+    // picture of an image or movie layer.
     Row {
         anchors.top: parent.top
         anchors.left: parent.left
@@ -156,6 +166,19 @@ Rectangle {
             active: scene2dView.selectionEditable
             checked: scene2dView.toolMode === PhScene2dView.Edit
             onTapped: scene2dView.toolMode = PhScene2dView.Edit
+        }
+        ViewportToolButton {
+            icon: "crop"
+            label: scene2dView.selectionCroppable
+                   ? qsTr("Crop (double-click the picture)")
+                   : qsTr("Only an image or movie layer can be cropped")
+            active: scene2dView.selectionCroppable
+            checked: scene2dView.toolMode === PhScene2dView.Crop
+            // Pressed again, it is done -- the way the picture's own
+            // double-click toggles it.
+            onTapped: scene2dView.toolMode =
+                      scene2dView.toolMode === PhScene2dView.Crop
+                      ? PhScene2dView.Select : PhScene2dView.Crop
         }
     }
 

@@ -36,4 +36,11 @@ public:
   // its picture: the rest of the node is then left empty. Honored, and
   // ignored, where the flips are.
   virtual PhRectf contentRect() const { return {0.0f, 0.0f, 1.0f, 1.0f}; }
+
+  // Which part of the texture is shown, in fractions of it (0..1, origin at
+  // the picture's top-left, unflipped). The whole texture unless the source is
+  // cropped. Applied to whatever UVs the renderer draws with, a warp's
+  // included: a warp carries its own geometry, but which part of the picture
+  // goes on it is still the source's call.
+  virtual PhRectf sourceRect() const { return {0.0f, 0.0f, 1.0f, 1.0f}; }
 };

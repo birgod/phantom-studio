@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhComponent2d.hpp"
 #include "PhRef.hpp"
+#include "PhTextureCrop2d.hpp"
 #include "PhTextureProvider2d.hpp"
 #include "PhTransportProvider.hpp"
 #include <memory>
@@ -26,6 +27,7 @@ class PhTransport;
  */
 class PH_API PhMediaPlayerComponent2d : public PhComponent2d,
                                         public PhTextureProvider2d,
+                                        public PhCroppable2d,
                                         public PhTransportProvider {
 private:
   struct Impl;
@@ -58,6 +60,18 @@ public:
   bool getPlayOnStart() const;
   void setFlipHorizontal(bool flip);
   void setFlipVertical(bool flip);
+  // What is trimmed off each edge of the frame, and its flat rows; see
+  // PhSpriteComponent2d.
+  PhTextureCrop2d getCrop() const override;
+  void setCrop(const PhTextureCrop2d &crop) override;
+  float getCropLeft() const;
+  void setCropLeft(float crop);
+  float getCropTop() const;
+  void setCropTop(float crop);
+  float getCropRight() const;
+  void setCropRight(float crop);
+  float getCropBottom() const;
+  void setCropBottom(float crop);
   double duration() const;
 
   // Whether the current source has a playhead, which is what makes loop,
@@ -76,6 +90,7 @@ public:
   PhTextureResource *texture() const override;
   bool flipHorizontal() const override;
   bool flipVertical() const override;
+  PhRectf sourceRect() const override;
 
   // PhTransportProvider: the open source's playhead, so a timeline can conduct
   // it. Null for a live input, which the timeline reads as nothing to conduct.

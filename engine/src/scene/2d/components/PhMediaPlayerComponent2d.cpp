@@ -5,6 +5,7 @@
 #include "PhMediaPlayback.hpp"
 #include "PhMediaResource.hpp"
 #include "PhReflection.hpp"
+#include "PhTextureCrop2d.hpp"
 #include "PhVideoFrame.hpp"
 
 struct PhMediaPlayerComponent2d::Impl {
@@ -12,6 +13,7 @@ struct PhMediaPlayerComponent2d::Impl {
   bool playOnStart = true;
   bool flipH = false;
   bool flipV = false;
+  PhTextureCrop2d crop;
   std::shared_ptr<PhImageTextureResource> frameTexture =
       std::make_shared<PhImageTextureResource>(PhTextureWrap::ClampToEdge);
   std::shared_ptr<const PhImage> lastFrame; // last frame pushed to the texture
@@ -111,8 +113,51 @@ void PhMediaPlayerComponent2d::setFlipVertical(bool flip) {
   notifyPropertyChanged("flipVertical");
 }
 
+PhTextureCrop2d PhMediaPlayerComponent2d::getCrop() const {
+  return _impl->crop;
+}
+
+void PhMediaPlayerComponent2d::setCrop(const PhTextureCrop2d &crop) {
+  const PhTextureCrop2d was = _impl->crop;
+  _impl->crop = crop.normalized();
+  if (_impl->crop == was)
+    return;
+  notifyPropertyChanged("crop");
+  if (_impl->crop.left != was.left)
+    notifyPropertyChanged("cropLeft");
+  if (_impl->crop.top != was.top)
+    notifyPropertyChanged("cropTop");
+  if (_impl->crop.right != was.right)
+    notifyPropertyChanged("cropRight");
+  if (_impl->crop.bottom != was.bottom)
+    notifyPropertyChanged("cropBottom");
+}
+
+#define PH_MEDIA_CROP_ACCESSORS(Name, member, opposite, property)             \
+  float PhMediaPlayerComponent2d::getCrop##Name() const {                      \
+    return _impl->crop.member;                                                 \
+  }                                                                            \
+  void PhMediaPlayerComponent2d::setCrop##Name(float crop) {                   \
+    if (!PhTextureCrop2d::setEdge(_impl->crop.member, _impl->crop.opposite,    \
+                                  crop))                                       \
+      return;                                                                  \
+    notifyPropertyChanged("crop");                                             \
+    notifyPropertyChanged(property);                                           \
+  }
+
+PH_MEDIA_CROP_ACCESSORS(Left, left, right, "cropLeft")
+PH_MEDIA_CROP_ACCESSORS(Top, top, bottom, "cropTop")
+PH_MEDIA_CROP_ACCESSORS(Right, right, left, "cropRight")
+PH_MEDIA_CROP_ACCESSORS(Bottom, bottom, top, "cropBottom")
+
+#undef PH_MEDIA_CROP_ACCESSORS
+
 PhTextureResource *PhMediaPlayerComponent2d::texture() const {
   return _impl->frameTexture.get();
+}
+
+PhRectf PhMediaPlayerComponent2d::sourceRect() const {
+  return _impl->crop.sourceRect();
 }
 
 PhTransport *PhMediaPlayerComponent2d::transport() {
@@ -204,6 +249,33 @@ PH_REGISTRATION {
           "flipVertical",
           [](const PhMediaPlayerComponent2d &m) { return m.flipVertical(); },
           [](PhMediaPlayerComponent2d &m, bool v) { m.setFlipVertical(v); })
+      .property("crop", &PhMediaPlayerComponent2d::getCrop,
+                &PhMediaPlayerComponent2d::setCrop)
+      .meta(PhMeta::EditorVisible, false)
+      .property("cropLeft", &PhMediaPlayerComponent2d::getCropLeft,
+                &PhMediaPlayerComponent2d::setCropLeft)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Widget, "slider")
+      .property("cropTop", &PhMediaPlayerComponent2d::getCropTop,
+                &PhMediaPlayerComponent2d::setCropTop)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Widget, "slider")
+      .property("cropRight", &PhMediaPlayerComponent2d::getCropRight,
+                &PhMediaPlayerComponent2d::setCropRight)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Widget, "slider")
+      .property("cropBottom", &PhMediaPlayerComponent2d::getCropBottom,
+                &PhMediaPlayerComponent2d::setCropBottom)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Widget, "slider")
       .readonly_property("duration", &PhMediaPlayerComponent2d::duration)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .method("play", &PhMediaPlayerComponent2d::play)
