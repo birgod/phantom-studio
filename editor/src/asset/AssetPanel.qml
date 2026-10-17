@@ -265,6 +265,40 @@ Rectangle {
         return m.assetType !== "parent" && (!m.isDirectory || m.isContainer)
     }
 
+    // ── Dragging out ──────────────────────────────────────────────────────────
+    // What is being dragged stays faded where it came from until the drag
+    // ends, and a card with its thumbnail and name follows the cursor -- the
+    // two ways a drag says it is one.
+    property var draggingPaths: []
+    function isPathDragging(path) {
+        return draggingPaths.length > 0 && draggingPaths.indexOf(path) >= 0
+    }
+
+    // Arm `delegate` (a tree row or grid cell, which carry `dragDescriptor`
+    // and `dragPreview` for their Drag) to carry `m` out: the whole selection
+    // when it is part of one, else it alone. Called just before Drag.active
+    // turns on, since both are read as the drag starts.
+    function prepareDrag(m, delegate) {
+        var path = m.filePath ?? ""
+        var descriptor = assetModel.dragFor(path, m.typeName ?? "", assetModel.selectedPaths)
+        var parsed = JSON.parse(descriptor)
+        delegate.dragDescriptor = descriptor
+        delegate.dragPreview = editor.dragPreview({
+            title: m.fileName ?? "",
+            count: parsed.items ? parsed.items.length : 1,
+            icon: iconName(m),
+            color: String(swatchColor(m)),
+            thumbnail: m.thumbnailUrl ?? ""
+        })
+        draggingPaths = isPathSelected(path)
+            ? Array.prototype.slice.call(assetModel.selectedPaths) : [path]
+    }
+
+    function finishDrag() {
+        draggingPaths = []
+        editor.endDrag()
+    }
+
     // Opaque cover while no project is open.
     Rectangle {
         anchors.fill: parent
@@ -466,17 +500,31 @@ Rectangle {
                     required property int row
                     readonly property var nodeIndex: treeView.index(row, 0)
                     readonly property bool selected: assetPanel.isPathSelected(model.filePath ?? "")
-                    readonly property real contentOpacity: assetPanel.isPathCut(model.filePath ?? "") ? 0.45 : 1
+                    readonly property real contentOpacity:
+                        assetPanel.isPathCut(model.filePath ?? "")
+                        || assetPanel.isPathDragging(model.filePath ?? "") ? 0.45 : 1
                     readonly property bool isRenaming: assetPanel.renamingPath === (model.filePath ?? "")
                                                        && model.assetType !== "parent"
 
+                    // Set by assetPanel.prepareDrag as the drag begins.
+                    property string dragDescriptor: ""
+                    property string dragPreview: ""
                     Drag.active: treeMouse.isDragging
                     Drag.dragType: Drag.Automatic
-                    Drag.mimeData: ({ "application/x-phantom-dragitem":
-                        assetModel.dragFor(model.filePath ?? "", model.typeName ?? "",
-                           assetModel.selectedPaths) })
-                    Drag.hotSpot.x: width / 2
-                    Drag.hotSpot.y: height / 2
+                    // An asset dropped anywhere adds something; it never moves
+                    // the file, so the cursor says copy.
+                    Drag.supportedActions: Qt.CopyAction
+                    Drag.proposedAction: Qt.CopyAction
+                    Drag.mimeData: ({ "application/x-phantom-dragitem": treeDelegate.dragDescriptor })
+                    Drag.imageSource: treeDelegate.dragPreview
+                    // The card hangs below-right of the pointer, clear of it.
+                    Drag.hotSpot.x: -16
+                    Drag.hotSpot.y: -16
+                    Drag.onDragStarted: editor.beginDrag(treeDelegate.dragDescriptor)
+                    // isDragging stays set until the next press: cleared here,
+                    // a drag cancelled with Esc while the button is still down
+                    // would start again on the next move.
+                    Drag.onDragFinished: assetPanel.finishDrag()
 
                     Rectangle {
                         anchors.fill: parent
@@ -597,6 +645,10 @@ Rectangle {
                         enabled: !treeDelegate.isRenaming
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         hoverEnabled: true
+                        // The view would take the press as a flick before the
+                        // drag threshold is reached, and the drag never
+                        // starts (the outliner's rows do the same).
+                        preventStealing: true
                         property point pressPos
                         property bool isDragging: false
 
@@ -608,8 +660,10 @@ Rectangle {
                             if (pressed && !isDragging && assetPanel.isDraggable(model)) {
                                 var dx = mouse.x - pressPos.x
                                 var dy = mouse.y - pressPos.y
-                                if (dx * dx + dy * dy > 64)
+                                if (dx * dx + dy * dy > 64) {
+                                    assetPanel.prepareDrag(model, treeDelegate)
                                     isDragging = true
+                                }
                             }
                         }
                         onReleased: { isDragging = false }
@@ -739,20 +793,27 @@ Rectangle {
                     readonly property string displayName: model.fileName ?? ""
                     readonly property string icon: assetPanel.iconName(model)
 
-                    Drag.active: rma.isDragging
-                    Drag.dragType: Drag.Automatic
                     // Every asset drags as the same unified descriptor; the drop
                     // target decides what it becomes (see PhEditor.dragKey /
-                    // PhDropServer).
-                    Drag.mimeData: ({ "application/x-phantom-dragitem":
-                        assetModel.dragFor(model.filePath ?? "", model.typeName ?? "",
-                           assetModel.selectedPaths) })
-                    Drag.hotSpot.x: width / 2
-                    Drag.hotSpot.y: height / 2
+                    // PhDropServer). Set by assetPanel.prepareDrag; see the
+                    // tree row for the rest.
+                    property string dragDescriptor: ""
+                    property string dragPreview: ""
+                    Drag.active: rma.isDragging
+                    Drag.dragType: Drag.Automatic
+                    Drag.supportedActions: Qt.CopyAction
+                    Drag.proposedAction: Qt.CopyAction
+                    Drag.mimeData: ({ "application/x-phantom-dragitem": assetDelegate.dragDescriptor })
+                    Drag.imageSource: assetDelegate.dragPreview
+                    Drag.hotSpot.x: -16
+                    Drag.hotSpot.y: -16
+                    Drag.onDragStarted: editor.beginDrag(assetDelegate.dragDescriptor)
+                    Drag.onDragFinished: assetPanel.finishDrag()
 
                     Column {
                         anchors.centerIn: parent; spacing: 3
-                        opacity: assetPanel.isPathCut(model.filePath ?? "") ? 0.45 : 1
+                        opacity: assetPanel.isPathCut(model.filePath ?? "")
+                                 || assetPanel.isPathDragging(model.filePath ?? "") ? 0.45 : 1
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: Math.round(assetPanel.cellW * 0.56)
@@ -842,6 +903,8 @@ Rectangle {
 
                     MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        // As the tree's rows: a flick must not take the drag.
+                        preventStealing: true
                         property point pressPos
                         property bool isDragging: false
 
@@ -853,8 +916,10 @@ Rectangle {
                             if (pressed && !isDragging && assetPanel.isDraggable(model)) {
                                 var dx = mouse.x - pressPos.x
                                 var dy = mouse.y - pressPos.y
-                                if (dx * dx + dy * dy > 64)
+                                if (dx * dx + dy * dy > 64) {
+                                    assetPanel.prepareDrag(model, assetDelegate)
                                     isDragging = true
+                                }
                             }
                         }
                         onReleased: { isDragging = false }
@@ -902,27 +967,19 @@ Rectangle {
                 onClicked: (mouse) => assetModel.showContextMenu(-1)
             }
 
-            // Drop zone
-            DropArea {
+            // Files from the desktop import here.
+            PhDropZone {
                 anchors.fill: parent
                 keys: ["text/uri-list"]
-                onDropped: (drop) => {
+                radius: 4
+                acceptText: qsTr("Drop to import")
+                onItemDropped: (descriptor, drop) => {
                     var urls = []
                     for (var i = 0; i < drop.urls.length; i++)
                         urls.push(drop.urls[i].toString())
                     // Deferred past the drop: the dialog is modal, and the drag
                     // source (Explorer) stays blocked until the drop returns.
                     Qt.callLater(() => assetModel.importWithDialog(urls))
-                }
-                Rectangle {
-                    anchors.fill: parent; visible: parent.containsDrag
-                    color: theme.color.accent; opacity: 0.08; radius: 4
-                    border.color: theme.color.accent; border.width: 2
-                }
-                Text {
-                    anchors.centerIn: parent; visible: parent.containsDrag
-                    text: "Drop to import"; color: theme.color.accent
-                    font.pixelSize: theme.font.size.huge; font.bold: true
                 }
             }
         }

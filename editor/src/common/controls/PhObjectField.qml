@@ -62,10 +62,15 @@ RowLayout {
     Rectangle {
         id: fieldRect
         Layout.fillWidth: true; implicitHeight: 24; radius: 2
-        color: (drop.containsDrag && drop.acceptable) ? theme.color.selectionSoft
-                                                      : theme.color.control.background
-        border.color: (drop.containsDrag && drop.acceptable) || activeFocus
-                      ? theme.color.focusRing : "transparent"
+        // The drop zone's state in the field's own box: lit while a drag that
+        // fits is on, red when one that does not is held over it.
+        color: drop.dropState === "accept" ? theme.color.selectionSoft
+             : drop.dropState === "reject" ? theme.color.drop.rejectFill
+             : theme.color.control.background
+        border.color: drop.dropState === "accept" || activeFocus ? theme.color.focusRing
+                    : drop.dropState === "reject" ? theme.color.drop.reject
+                    : drop.dropState === "available" ? theme.color.drop.available
+                    : "transparent"
         border.width: 1
         activeFocusOnTab: true
         // This field focuses the container itself rather than a TextInput.
@@ -131,37 +136,33 @@ RowLayout {
                                  : theme.color.control.textDisabled
             font.pixelSize: theme.font.size.small; elide: Text.ElideMiddle
         }
-        DropArea {
+        // The engine answers whether this slot takes the dragged payload, so
+        // an incompatible drag reads as refused instead of silently doing
+        // nothing on release. The field's box shows the state (dropState).
+        PhDropZone {
             id: drop
             anchors.fill: parent
+            showOverlay: false
             enabled: (root.acceptDrops || root.choiceIds !== null) && !root.readOnly
             keys: root.choiceIds !== null ? [editor.dragKey, root.outlinerDragKey]
                                           : [editor.dragKey]
-            // The engine answers whether this slot takes the dragged payload,
-            // so an incompatible drag reads as rejected instead of silently
-            // doing nothing on release.
-            property bool acceptable: false
-            onEntered: event => {
-                acceptable = root.choiceIds !== null
-                    ? root.choiceForDrag(event) !== ""
-                    : editor.canDropOnSlot(event.getDataAsString(editor.dragKey),
-                                           root.refTypeName)
-                if (!acceptable)
-                    event.accepted = false
-            }
-            onExited: acceptable = false
-            onDropped: event => {
-                acceptable = false
+            // A fixed set of choices reads the outliner's key too, which only
+            // the event carries; asked without one (`available`), the
+            // descriptor is all there is.
+            accepts: (descriptor, event) => root.choiceIds !== null
+                ? (event ? root.choiceForDrag(event) !== ""
+                         : !!descriptor
+                           && editor.objectChoiceForDrop(descriptor, root.choiceIds) !== "")
+                : editor.canDropOnSlot(descriptor, root.refTypeName)
+            onItemDropped: (descriptor, event) => {
                 if (root.choiceIds !== null) {
-                    var choice = root.choiceForDrag(event)
-                    if (choice !== "")
-                        root.commitId(choice)
+                    root.commitId(root.choiceForDrag(event))
                     return
                 }
-                var raw = event.getDataAsString(editor.dragKey)
-                if (!raw || !editor.canDropOnSlot(raw, root.refTypeName))
-                    return
-                var item = JSON.parse(raw)
+                // A slot holds one value: of a dragged set, the first.
+                var item = JSON.parse(descriptor)
+                if (item.items)
+                    item = item.items[0] ?? {}
                 if (item.kind === "object" && item.objectId)
                     root.commitId(item.objectId)
                 else if (item.path)

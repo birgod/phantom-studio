@@ -12,6 +12,7 @@
 #include "PhEditorUiState.hpp"
 #include "PhGraphModel.hpp"
 #include "PhIconProvider.hpp"
+#include "PhDragPreviewProvider.hpp"
 #include "PhLiveImageProvider.hpp"
 #include "PhLogPanelModel.hpp"
 #include "PhLspClient.hpp"
@@ -316,6 +317,7 @@ QString panelIconName(const QString &key) {
 void prepareQmlEngine(QQmlEngine *engine) {
   PhIconProvider::install(engine);
   PhLiveImageProvider::install(engine);
+  PhDragPreviewProvider::install(engine);
   engine->setOutputWarningsToStandardError(true);
   QObject::connect(engine, &QQmlEngine::warnings,
                    [](const QList<QQmlError> &warns) {

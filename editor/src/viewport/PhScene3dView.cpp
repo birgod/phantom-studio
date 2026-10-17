@@ -1,10 +1,13 @@
 #include "PhScene3dView.hpp"
+#include "PhDragItem.hpp"
 #include "PhViewportSettings.hpp"
 #include <PhCameraComponent3d.hpp>
+#include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneEdits.hpp>
 #include <PhSettingsServer.hpp>
 #include <QColor>
 #include <QCoreApplication>
@@ -263,6 +266,98 @@ void PhScene3dView::reflectSelection(
                      PhScene &) { gizmo->setSelection(ids); });
   updateRuntimeRenderRequest();
   update();
+}
+
+void PhScene3dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
+  if (!_hasScene3d || _cameraNodeId.empty())
+    return;
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops)
+    return;
+
+  // Each dragged item becomes a node, the later ones aimed a step down-right
+  // of the cursor so a selection dropped at once does not land in one heap.
+  struct Dropped {
+    std::shared_ptr<std::unique_ptr<PhNode3d>> node;
+    PhVector2f at;
+  };
+  std::vector<Dropped> dropped;
+  constexpr qreal kStepPx = 24.0;
+  for (const PhDragItem &item : PhDragItem::parseAll(descriptor)) {
+    auto outcome = drops->resolve(PhDropTarget::Scene3d, item.toPayload());
+    if (!outcome.node3d)
+      continue;
+    const qreal step = kStepPx * static_cast<qreal>(dropped.size());
+    dropped.push_back(
+        {std::make_shared<std::unique_ptr<PhNode3d>>(std::move(outcome.node3d)),
+         PhVector2f(static_cast<float>(vpX + step),
+                    static_cast<float>(vpY + step))});
+  }
+  if (dropped.empty())
+    return;
+
+  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  const std::string sceneId = baseSceneId();
+  const std::string cameraNodeId = _cameraNodeId;
+  const uint32_t viewportWidth = static_cast<uint32_t>(width());
+  const uint32_t viewportHeight = static_cast<uint32_t>(height());
+  auto controller = _cameraComponent;
+  QPointer<PhScene3dView> view(this);
+  QPointer<PhSelectionModel> selection(_selection);
+  auto insertedIds = std::make_shared<std::vector<std::string>>();
+  runSceneTask(
+      [cs, dropped = std::move(dropped), cameraNodeId, viewportWidth,
+       viewportHeight, controller, insertedIds](PhScene &scene) {
+        if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+          return;
+        auto &scene3d = static_cast<PhScene3d &>(scene);
+        auto *cameraNode = findNode3dById(&scene3d, cameraNodeId);
+        auto *camera = cameraNode
+                           ? cameraNode->getComponent<PhCameraComponent3d>()
+                           : nullptr;
+        auto *root = scene3d.getRootNode();
+        if (!camera || !root)
+          return;
+        // Off every surface and the ground, an item goes as far out as the
+        // camera's pivot: where the view is looking.
+        const PhVector3f eye = cameraNode->transform().position();
+        const float reach =
+            controller ? (controller->getTarget() - eye).norm() : 5.0f;
+        // All aimed before any goes in, or the second would land on the first.
+        std::vector<PhVector3f> points;
+        for (const Dropped &d : dropped)
+          points.push_back(scene3d.placementPoint(
+              d.at.x(), d.at.y(), *camera, viewportWidth, viewportHeight,
+              reach > 1e-3f ? reach : 5.0f,
+              static_cast<uint32_t>(PhNodeFlag::NotSelectable)));
+        const PhMatrix4f toRoot = root->getWorldMatrix().inverse();
+
+        PhCommandGroupScope group(cs, dropped.size(), "Add Items");
+        // Each goes in at the top of the root, as a drop on the scene's
+        // outliner row does; the last first, so they read in dragged order.
+        for (size_t i = dropped.size(); i-- > 0;) {
+          auto &nodeBox = *dropped[i].node;
+          if (!nodeBox)
+            continue;
+          const PhVector3f &w = points[i];
+          const auto local = toRoot * PhVector4f(w.x(), w.y(), w.z(), 1.0f);
+          nodeBox->transform().setPosition(
+              PhVector3f(local(0), local(1), local(2)));
+          const std::string id =
+              phInsertDroppedNode3d(scene, cs, std::move(nodeBox), {}, 0);
+          if (!id.empty())
+            insertedIds->insert(insertedIds->begin(), id);
+        }
+      },
+      // After the publish: the outliner and the panel read the directory.
+      [view, selection, sceneId, insertedIds] {
+        if (!view || view->baseSceneId() != sceneId || insertedIds->empty())
+          return;
+        if (selection)
+          selection->pick(PhSelectionModel::Kind::Node3d, sceneId, *insertedIds,
+                          PhSelectOp::Replace);
+        view->update();
+      });
 }
 
 int PhScene3dView::gizmoMode() const { return _gizmoMode; }

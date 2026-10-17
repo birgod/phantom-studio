@@ -2,8 +2,10 @@
 
 #include "PhDropServer.hpp"
 #include "PhEditorApi.hpp"
+#include <PhScene.hpp>
 #include <QJsonObject>
 #include <QString>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -36,6 +38,15 @@ struct PH_EDITOR_API PhDragItem {
   static QString describe(std::span<const PhDragItem> items);
 
   QJsonObject toJson() const;
+
+  // The question every drop target asks of the engine: would any of the
+  // dragged items make something at `target`? A set is taken when one of it
+  // fits; the rest are skipped at the drop, as the targets have always done.
+  static bool canDropAny(const QString &descriptor, PhDropTarget target,
+                         const PhDropSlot &slot = {});
+  // Where a drop into a scene of `type` goes; none for a kind nothing drops
+  // into.
+  static std::optional<PhDropTarget> sceneTarget(PhScene::SceneType type);
 
   PhDropPayload toPayload() const {
     PhDropPayload p;

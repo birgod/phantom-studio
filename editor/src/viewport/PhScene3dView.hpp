@@ -76,6 +76,13 @@ public:
   PhVector3f cameraTarget() const { return _cameraStateTarget; }
   void applyCameraState(const PhVector3f &position, const PhVector3f &target);
 
+  // Each dropped item lands where the cursor points into the scene (see
+  // PhScene3d::placementPoint), at the top of the scene root, and the set is
+  // selected -- what dropping it on the scene's outliner row does, put where
+  // it was aimed.
+  void dropItem(const QString &descriptor, qreal viewportX,
+                qreal viewportY) override;
+
 signals:
   void gizmoModeChanged();
   void projectionChanged();
@@ -98,6 +105,9 @@ protected:
   void onNavDragEnd() override;
   void onRuntimeChanged() override;
   void refreshRenderRequest() override { updateRuntimeRenderRequest(); }
+  std::optional<PhDropTarget> dropTarget() const override {
+    return _hasScene3d ? std::optional(PhDropTarget::Scene3d) : std::nullopt;
+  }
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
   void doInvalidateSceneGraph() override;

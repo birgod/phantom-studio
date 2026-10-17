@@ -75,6 +75,12 @@ separator = "$gray35"
 
 icon = "#4d4d4d"
 
+[color.drop]
+available = "#801a8a76"
+acceptFill = "#1f1a8a76"
+rejectFill = "#1ac72a2a"
+label = "#f0ffffff"
+
 [color.control]
 primary = "#1e6fb8"
 primaryHover = "#2a82cf"

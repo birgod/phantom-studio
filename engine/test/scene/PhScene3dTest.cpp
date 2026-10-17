@@ -996,6 +996,47 @@ TEST(PhScene3dTest, AMarqueeRespectsNotSelectable) {
           .empty());
 }
 
+TEST(PhScene3dTest, APlacementLandsOnTheSurfaceUnderTheCursor) {
+  MarqueeFixture f;
+  // The upper box's middle on screen: the ray meets its front face.
+  const PhVector3f p =
+      f.scene.placementPoint(400.0f, 144.0f, *f.view, 800, 600, 10.0f);
+  EXPECT_NEAR(p.z(), -0.5f, 1e-3f);
+  EXPECT_NEAR(p.x(), 0.0f, 1e-3f);
+  EXPECT_GT(p.y(), 1.0f);
+  EXPECT_LT(p.y(), 2.0f);
+}
+
+TEST(PhScene3dTest, APlacementIgnoresMarkersAndTheNotSelectable) {
+  MarqueeFixture f;
+  f.upper->setFlag(PhNodeFlag::NotSelectable);
+  // Through the upper box, which may not be aimed at, and level: nothing is
+  // under the cursor and the ground is never reached, so it goes out along
+  // the ray as far as it was told.
+  const PhVector3f p = f.scene.placementPoint(
+      400.0f, 300.0f, *f.view, 800, 600, 10.0f,
+      static_cast<uint32_t>(PhNodeFlag::NotSelectable));
+  EXPECT_NEAR(p.x(), 0.0f, 1e-3f);
+  EXPECT_NEAR(p.y(), 0.0f, 1e-3f);
+  EXPECT_NEAR(p.z(), 5.1f, 1e-2f) << "10 from the near plane at z = -4.9";
+}
+
+TEST(PhScene3dTest, APlacementOffEverySurfaceLandsOnTheGround) {
+  PhScene3d scene;
+  PhNode3d viewNode("ViewCamera");
+  viewNode.transform().setPosition({0.0f, 5.0f, -5.0f});
+  viewNode.transform().lookAt({0.0f, 0.0f, 0.0f});
+  auto view = std::make_shared<PhCameraComponent3d>();
+  view->setResolution({640, 480});
+  view->setPerspective(60.0f, 0.1f, 100.0f);
+  viewNode.addComponent(view);
+
+  const PhVector3f p = scene.placementPoint(400.0f, 300.0f, *view, 800, 600,
+                                            1.0f);
+  // Straight at the origin, on the ground.
+  EXPECT_LT(p.norm(), 1e-3f) << p.x() << ", " << p.y() << ", " << p.z();
+}
+
 namespace {
 
 PhVector2f toScreen(const PhCameraComponent3d &camera,

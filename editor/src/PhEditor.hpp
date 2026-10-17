@@ -217,6 +217,28 @@ public:
                                      const QString &sceneId,
                                      const QString &label) const;
 
+  // The descriptor of the editor drag under way, empty when there is none.
+  // Every panel is its own QQuickWidget, and a drop target only hears of a
+  // drag once the cursor is over it; this is how the others know one is on,
+  // so each can say up front whether it would take it (PhDropZone.available).
+  // Sources report it from Drag.onDragStarted / onDragFinished. A drag from
+  // outside the editor (files from the desktop) never sets it.
+  Q_PROPERTY(QString activeDrag READ activeDrag NOTIFY activeDragChanged)
+  QString activeDrag() const { return _activeDrag; }
+  Q_INVOKABLE void beginDrag(const QString &descriptor);
+  Q_INVOKABLE void endDrag();
+
+  // The picture that follows the cursor during a drag, as an image URL for
+  // Drag.imageSource (see PhDragPreviewProvider). `spec` holds:
+  //   title      what is dragged (the first of a set)
+  //   count      how many are (a stack and a number when more than one)
+  //   icon       a phicon name, drawn when there is no thumbnail
+  //   color      the swatch behind the icon or thumbnail
+  //   thumbnail  an image URL (a file:// thumbnail), optional
+  // Set it before Drag.active turns on: the picture is read as the drag
+  // starts and not looked at again.
+  Q_INVOKABLE QString dragPreview(const QVariantMap &spec) const;
+
   // True when a reference slot accepting `refTypeName` would take this dragged
   // descriptor. Drop targets call it on enter so an incompatible drag is
   // visibly rejected instead of silently doing nothing. Empty refTypeName
@@ -240,6 +262,9 @@ public:
   Q_INVOKABLE QString thumbnailForResource(const QString &resourceId,
                                            int size = 32) const;
 
+signals:
+  void activeDragChanged();
+
 private:
   PhEditor() = default;
   ~PhEditor() override;
@@ -262,4 +287,5 @@ private:
   std::unique_ptr<QTimer> _engineUpdateTimer;
   PhEditorHost *_host = nullptr;
   std::vector<PhPanelDescriptor> _pendingPanels;
+  QString _activeDrag;
 };

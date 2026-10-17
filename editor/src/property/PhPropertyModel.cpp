@@ -6186,20 +6186,13 @@ QStringList PhPropertyModel::componentTypes2d() const {
 // knows which node is being looked at.
 
 bool PhPropertyModel::canDropComponent(const QString &descriptor) const {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
-  if (!drops)
-    return false;
-
   // Whichever kind of node the panel is showing; nothing selected takes no
   // drop at all.
   if (_nodeId.empty() && _node2dId.empty())
     return false;
-  const PhDropTarget target =
-      _nodeId.empty() ? PhDropTarget::Component2d : PhDropTarget::Component3d;
-  return std::ranges::any_of(
-      PhDragItem::parseAll(descriptor), [&](const PhDragItem &item) {
-        return drops->canAccept(target, item.toPayload());
-      });
+  return PhDragItem::canDropAny(descriptor, _nodeId.empty()
+                                                ? PhDropTarget::Component2d
+                                                : PhDropTarget::Component3d);
 }
 
 bool PhPropertyModel::dropComponent(const QString &descriptor) {

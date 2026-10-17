@@ -75,6 +75,37 @@ TEST(PhSceneEditsTest, CopiesLandBesideTheirOriginals) {
   EXPECT_EQ(t.top(), (std::vector<std::string>{"A", "B", "C"}));
 }
 
+TEST(PhSceneEditsTest, ADroppedNodeGoesInAtTheTopAsOneStep) {
+  Tree3d t;
+  auto dropped = std::make_unique<PhNode3d>("Dropped");
+  const std::string expectedId = dropped->getId();
+  const std::string id =
+      phInsertDroppedNode3d(t.scene, &t.commands, std::move(dropped), {}, 0);
+  EXPECT_EQ(id, expectedId);
+  EXPECT_EQ(t.top(), (std::vector<std::string>{"Dropped", "A", "B", "C"}));
+
+  t.commands.undo();
+  EXPECT_EQ(t.top(), (std::vector<std::string>{"A", "B", "C"}));
+}
+
+TEST(PhSceneEditsTest, ADroppedNodeGoesUnderTheNodeNamed) {
+  Tree3d t;
+  phInsertDroppedNode3d(t.scene, &t.commands,
+                        std::make_unique<PhNode3d>("Dropped"), t.b->getId(), 0);
+  EXPECT_EQ(childNames(*t.b), (std::vector<std::string>{"Dropped", "B1"}));
+  // A parent that is not there is the root.
+  phInsertDroppedNode3d(t.scene, &t.commands,
+                        std::make_unique<PhNode3d>("Stray"), "nobody", 0);
+  EXPECT_EQ(t.top().front(), "Stray");
+}
+
+TEST(PhSceneEditsTest, NothingDropsIntoASceneOfAnotherKind) {
+  PhScene2d scene;
+  EXPECT_TRUE(phInsertDroppedNode3d(scene, nullptr,
+                                    std::make_unique<PhNode3d>("Dropped"), {})
+                  .empty());
+}
+
 TEST(PhSceneEditsTest, ANumberedNameIsNumberedAgainNotTwice) {
   Tree3d t;
   const Ids first =

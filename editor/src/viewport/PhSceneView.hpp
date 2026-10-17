@@ -4,6 +4,7 @@
 #include "PhSelectionModel.hpp"
 #include "PhSharedFrameSurface.hpp"
 #include <PhCursor.hpp>
+#include <PhDropServer.hpp>
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
 #include <QQuickItem>
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 class QTimer;
@@ -58,6 +60,14 @@ public:
 
   // The shared selection: picks here are reported to it and the view shows it.
   void setSelectionModel(PhSelectionModel *selection);
+
+  // Drag descriptors (PhDragItem) dropped on the view. canDropItem answers
+  // whether any of it would make something in the scene shown, for the drop
+  // zone's feedback; dropItem makes it at a viewport point (logical pixels),
+  // where the kind of view decides what "at" means.
+  Q_INVOKABLE bool canDropItem(const QString &descriptor) const;
+  Q_INVOKABLE virtual void dropItem(const QString &descriptor, qreal viewportX,
+                                    qreal viewportY) {}
 
   // Edits on the selection from the view's keys (PhSelectionEdits). They act
   // only on a selection of this view's scene; paste goes beside the active
@@ -115,6 +125,10 @@ protected:
   virtual void onNavDrag(NavTool tool, float dx, float dy) {}
   virtual void onNavDragEnd() {}
   virtual void onPreRender() {}
+  // Where a drop on this view goes (PhDropServer), while it shows a scene.
+  virtual std::optional<PhDropTarget> dropTarget() const {
+    return std::nullopt;
+  }
   virtual void doRender() = 0;
   virtual QSGNode *doUpdatePaintNode(QSGNode *oldNode) = 0;
   virtual void doInvalidateSceneGraph() = 0;

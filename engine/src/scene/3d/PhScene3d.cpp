@@ -3,12 +3,15 @@
 #include "PhComponent3d.hpp"
 #include "PhEvent.hpp"
 #include "PhLightComponent3d.hpp"
+#include "PhMesh3dResource.hpp"
+#include "PhMeshComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhScene3dImpl.hpp"
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <mutex>
 #include <vector>
@@ -320,16 +323,17 @@ bool PhScene3d::loadFromFile(const std::string &path) {
   return PhScene3dArchive::loadFromFile(*this, path);
 }
 
-PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
-                              const PhCameraComponent3d &camera,
-                              uint32_t viewportWidth, uint32_t viewportHeight,
-                              uint32_t excludeFlags) {
+namespace {
+
+// Screen pixel -> world ray (same unprojection the gizmo uses). False for an
+// empty viewport.
+bool makePickContext(float screenX, float screenY,
+                     const PhCameraComponent3d &camera, uint32_t viewportWidth,
+                     uint32_t viewportHeight, PhPickContext &ctx) {
   const float w = static_cast<float>(viewportWidth);
   const float h = static_cast<float>(viewportHeight);
   if (w <= 0.0f || h <= 0.0f)
-    return nullptr;
-
-  // Screen pixel -> world ray (same unprojection the gizmo uses).
+    return false;
   const float ndcX = 2.0f * screenX / w - 1.0f;
   const float ndcY = 1.0f - 2.0f * screenY / h;
   const PhMatrix4f invVP = camera.getViewProjectionMatrix().inverse();
@@ -338,13 +342,25 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
     const float iw = hv(3);
     return PhVector3f(hv(0) / iw, hv(1) / iw, hv(2) / iw);
   };
-  PhPickContext ctx;
   ctx.cursor = {screenX, screenY};
   ctx.rayOrigin = unproject(0.0f);
   ctx.rayDirection = (unproject(1.0f) - ctx.rayOrigin).normalized();
   ctx.viewProjection = camera.getViewProjectionMatrix();
   ctx.viewportWidth = w;
   ctx.viewportHeight = h;
+  return true;
+}
+
+} // namespace
+
+PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
+                              const PhCameraComponent3d &camera,
+                              uint32_t viewportWidth, uint32_t viewportHeight,
+                              uint32_t excludeFlags) {
+  PhPickContext ctx;
+  if (!makePickContext(screenX, screenY, camera, viewportWidth, viewportHeight,
+                       ctx))
+    return nullptr;
 
   // Type-agnostic traversal: each component reports its own hit distance via
   // PhComponent3d::pick. The nearest world-space hit wins, so a component
@@ -406,6 +422,53 @@ PhScene3d::pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
   };
   walk(getRootNode());
   return hits;
+}
+
+PhVector3f PhScene3d::placementPoint(float screenX, float screenY,
+                                     const PhCameraComponent3d &camera,
+                                     uint32_t viewportWidth,
+                                     uint32_t viewportHeight,
+                                     float fallbackDistance,
+                                     uint32_t excludeFlags) {
+  PhPickContext ctx;
+  if (!makePickContext(screenX, screenY, camera, viewportWidth, viewportHeight,
+                       ctx))
+    return PhVector3f::Zero();
+
+  // The nearest solid surface. Lines (grids, wire overlays) are picked with a
+  // screen tolerance, so a hit on one is not a point on anything.
+  float bestT = std::numeric_limits<float>::max();
+  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
+    if (!node || !node->isActiveInHierarchy())
+      return;
+    if ((node->getFlags() & excludeFlags) == 0) {
+      for (auto *c : node->getAllComponents()) {
+        auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
+        if (!mesh || !mesh->isEnabled())
+          continue;
+        const auto resource = mesh->getMesh();
+        if (!resource || resource->getTopology() == PhMesh3d::Topology::Lines)
+          continue;
+        const float t = mesh->pick(ctx);
+        if (t >= 0.0f && t < bestT)
+          bestT = t;
+      }
+    }
+    for (size_t i = 0; i < node->getChildCount(); ++i)
+      walk(node->getChild(i));
+  };
+  walk(getRootNode());
+  if (bestT < std::numeric_limits<float>::max())
+    return ctx.rayOrigin + ctx.rayDirection * bestT;
+
+  // The ground, when the ray comes down onto it within sight.
+  constexpr float kGroundReach = 1000.0f;
+  if (std::abs(ctx.rayDirection.y()) > 1e-4f) {
+    const float t = -ctx.rayOrigin.y() / ctx.rayDirection.y();
+    if (t > 0.0f && t < kGroundReach)
+      return ctx.rayOrigin + ctx.rayDirection * t;
+  }
+  return ctx.rayOrigin + ctx.rayDirection * std::max(fallbackDistance, 0.0f);
 }
 
 void PhScene3d::removeNodeSafe(PhNode3d *node) {

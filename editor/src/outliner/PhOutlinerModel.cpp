@@ -976,48 +976,18 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
   }
 
   auto outcome = drops->resolve(PhDropTarget::Scene3d, payload);
-  PhNode3d *node = outcome.node3d.release();
-  if (!node)
+  if (!outcome.node3d)
     return {};
-  const QString insertedId = QString::fromStdString(node->getId());
-  const std::string name = node->getName();
-  auto nodeBox = std::make_shared<std::unique_ptr<PhNode3d>>(
-      std::unique_ptr<PhNode3d>(node));
+  const QString insertedId = QString::fromStdString(outcome.node3d->getId());
+  auto nodeBox =
+      std::make_shared<std::unique_ptr<PhNode3d>>(std::move(outcome.node3d));
   // dropItem returns the inserted model index immediately. Wait for the
   // runtime task so its object directory is published before refresh() reads
   // it; an async refresh can otherwise race the runtime snapshot publication.
-  const bool synchronized = runSceneTaskSync(sceneId, [cs = _cs, nodeBox, name,
-                                                       parentId](
-                                                          PhScene &taskScene) {
-    if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
-      return;
-    auto &scene3d = static_cast<PhScene3d &>(taskScene);
-    auto *root = scene3d.getRootNode();
-    if (!root || !*nodeBox)
-      return;
-    PhNode3d *parent = parentId.empty()
-                           ? nullptr
-                           : findSceneNodeById<PhNode3d>(taskScene, parentId);
-    if (!parent)
-      parent = root;
-    // A dropped subtree that carries physics but no world of its own (a
-    // prefab of loose bodies, say) needs one to simulate; an imported model
-    // brings its own. Checked before the node is moved into the scene.
-    const bool hasPhysics =
-        (*nodeBox)->getComponentInChildren<PhRigidBodyComponent3d>() != nullptr;
-    const bool bringsWorld =
-        (*nodeBox)->getComponentInChildren<PhPhysicsWorldComponent3d>() !=
-        nullptr;
-    if (cs) {
-      cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
-          parent, std::move(*nodeBox), "Add " + name, 0));
-    } else {
-      parent->insertChild(nodeBox->release(), 0);
-    }
-    if (hasPhysics && !bringsWorld && scene3d.getPhysicsWorlds().empty())
-      if (auto *worldNode = scene3d.createNode("Physics World"))
-        worldNode->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());
-  });
+  const bool synchronized = runSceneTaskSync(
+      sceneId, [cs = _cs, nodeBox, parentId](PhScene &taskScene) {
+        phInsertDroppedNode3d(taskScene, cs, std::move(*nodeBox), parentId, 0);
+      });
   if (!synchronized)
     return {};
   refresh();
@@ -1033,30 +1003,11 @@ bool PhOutlinerModel::canDropItem(const QString &descriptor,
       return refused->empty();
   if (!itemFromIndex(parentIndex) || !canCreateChild(parentIndex))
     return false;
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
-  auto sceneType =
+  const auto sceneType =
       _ss ? _ss->getSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
-  if (!drops || !sceneType)
-    return false;
-  PhDropTarget target;
-  switch (*sceneType) {
-  case PhScene::SceneType::Scene2D:
-    target = PhDropTarget::Scene2d;
-    break;
-  case PhScene::SceneType::Scene3D:
-    target = PhDropTarget::Scene3d;
-    break;
-  case PhScene::SceneType::SceneGraph:
-    target = PhDropTarget::SceneGraph;
-    break;
-  default:
-    return false;
-  }
-  // Takes the drop when any of the dragged items makes something here.
-  return std::ranges::any_of(
-      PhDragItem::parseAll(descriptor), [&](const PhDragItem &item) {
-        return drops->canAccept(target, item.toPayload());
-      });
+  const auto target = sceneType ? PhDragItem::sceneTarget(*sceneType)
+                                : std::optional<PhDropTarget>();
+  return target && PhDragItem::canDropAny(descriptor, *target);
 }
 
 QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,

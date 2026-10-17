@@ -1,8 +1,10 @@
 #include "PhDragItem.hpp"
 
 #include <PhAsset.hpp>
+#include <PhEngine.hpp>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <algorithm>
 
 namespace {
 
@@ -61,6 +63,30 @@ QString PhDragItem::describe(std::span<const PhDragItem> items) {
     o["items"] = list;
   }
   return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+bool PhDragItem::canDropAny(const QString &descriptor, PhDropTarget target,
+                            const PhDropSlot &slot) {
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops)
+    return false;
+  return std::ranges::any_of(parseAll(descriptor), [&](const PhDragItem &item) {
+    return drops->canAccept(target, item.toPayload(), slot);
+  });
+}
+
+std::optional<PhDropTarget> PhDragItem::sceneTarget(PhScene::SceneType type) {
+  switch (type) {
+  case PhScene::SceneType::Scene2D:
+    return PhDropTarget::Scene2d;
+  case PhScene::SceneType::Scene3D:
+    return PhDropTarget::Scene3d;
+  case PhScene::SceneType::SceneGraph:
+    return PhDropTarget::SceneGraph;
+  case PhScene::SceneType::Custom:
+    break;
+  }
+  return std::nullopt;
 }
 
 QJsonObject PhDragItem::toJson() const {

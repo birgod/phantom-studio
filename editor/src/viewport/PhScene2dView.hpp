@@ -54,10 +54,10 @@ public:
   void setSnapEnabled(bool enabled);
 
   Q_INVOKABLE void resetView();
-  // Drop a unified drag descriptor at a viewport point; the engine instancer
-  // builds the node and it is placed at the mapped canvas position.
-  Q_INVOKABLE void dropItem(const QString &descriptor, qreal viewportX,
-                            qreal viewportY);
+  // The engine instancer builds each node; it is placed at the mapped canvas
+  // position, in the canvas under it.
+  void dropItem(const QString &descriptor, qreal viewportX,
+                qreal viewportY) override;
 
   // Edit mode: arrow-key nudge of the active editor's selected points. dirX and
   // dirY are -1/0/1 in screen orientation (up = +screen); fine uses a smaller
@@ -90,6 +90,9 @@ protected:
   onObjectDirectoryChanged(const PhSceneObjectDirectory &directory) override;
   void refreshRenderRequest() override { updateRuntimeRenderRequest(); }
   void onPreRender() override;
+  std::optional<PhDropTarget> dropTarget() const override {
+    return _hasScene2d ? std::optional(PhDropTarget::Scene2d) : std::nullopt;
+  }
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
   void doInvalidateSceneGraph() override;

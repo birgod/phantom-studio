@@ -200,6 +200,15 @@ public:
   pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
                   const PhCameraComponent3d &camera, uint32_t viewportWidth,
                   uint32_t viewportHeight, uint32_t excludeFlags = 0);
+  // Where something put at a viewport pixel goes, in world space: on the
+  // nearest mesh surface under it, else on the ground plane (y = 0) in front
+  // of the camera, else `fallbackDistance` along the ray. Only solid geometry
+  // counts as a surface -- not lines, camera or light overlays.
+  PhVector3f placementPoint(float screenX, float screenY,
+                            const PhCameraComponent3d &camera,
+                            uint32_t viewportWidth, uint32_t viewportHeight,
+                            float fallbackDistance,
+                            uint32_t excludeFlags = 0);
 
   void removeNodeSafe(PhNode3d *node);
   void flushPendingDeletions() override;

@@ -125,6 +125,19 @@ icon = "#b4b8c2"
 iconMuted = "$gray70"
 iconActive = "$gray95"
 
+# Drag and drop targets (PhDropZone). `available` outlines every target that
+# would take what is being dragged, from the moment the drag starts; hovering
+# one turns it `accept` -- or `reject` when it would not take it, so a refusal
+# is shown where it happens rather than only as a cursor.
+[color.drop]
+available = "#804ec9b0"
+accept = "$teal"
+acceptFill = "#1f4ec9b0"
+reject = "$red"
+rejectFill = "#1af44747"
+label = "#e6202020"          # the pill saying what a drop would do
+labelText = "$gray98"
+
 # Buttons and other raised, clickable chrome.
 [color.control]
 background = "$gray45"

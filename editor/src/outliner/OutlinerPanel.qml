@@ -496,6 +496,12 @@ Rectangle {
                     readonly property bool lockedHier: model.lockedInHierarchy === true
                     // Locked through a parent: shown but not directly togglable.
                     readonly property bool inheritedLock: lockedHier && !lockedSelf
+                    // An asset drag is on that this row would not take: it
+                    // steps back, so the rows that would stand out.
+                    readonly property bool dropDimmed: editor.activeDrag !== ""
+                                                       && !assetDrop.available
+                                                       && !assetDrop.acceptable
+                    readonly property real dropOpacity: dropDimmed ? 0.4 : 1.0
 
                     function dropMode(y) {
                         if (y < implicitHeight * 0.15)
@@ -551,7 +557,7 @@ Rectangle {
                         height: 16
                         radius: 3
                         color: outlinerPanel.typeBadgeColor(model.sceneType)
-                        opacity: isScene ? 0.95 : 0.35
+                        opacity: (isScene ? 0.95 : 0.35) * dropOpacity
                         Image {
                             anchors.centerIn: parent
                             width: 12
@@ -573,6 +579,7 @@ Rectangle {
                         anchors.rightMargin: isScene ? 70 : (hasActiveToggle ? 28 : 8)
                         anchors.verticalCenter: parent.verticalCenter
                         height: parent.height
+                        opacity: dropOpacity
                         readonly property string displayName:
                             model.nodeName ?? model.display ?? ""
                         sourceComponent: isRenaming ? renameField : nameLabel
@@ -875,46 +882,25 @@ Rectangle {
 
                     // Asset drags land on a specific row: a scene parents at its
                     // root, a node parents under itself. The engine answers
-                    // whether the drop would produce anything, so an
-                    // incompatible asset never highlights.
-                    DropArea {
+                    // whether the drop would produce anything, so a row that
+                    // would not take it is refused as it is hovered, and dims
+                    // (dropDimmed) the moment the drag starts.
+                    PhDropZone {
+                        id: assetDrop
                         anchors.fill: parent
                         z: 11
-                        keys: [editor.dragKey]
-                        property bool acceptable: false
-
-                        onEntered: (drag) => {
-                            var desc = drag.getDataAsString(editor.dragKey)
-                            // An unreadable descriptor is "cannot tell yet", not
-                            // "incompatible": let the drop decide rather than
-                            // falling through to the whole-panel target.
-                            acceptable = !desc
-                                || outlinerModel.canDropItem(desc, nodeIndex())
-                            if (!acceptable)
-                                drag.accepted = false
-                        }
-                        onExited: acceptable = false
-                        onDropped: (drop) => {
-                            acceptable = false
-                            var desc = drop.getDataAsString(editor.dragKey)
-                            if (!desc || !outlinerModel.canDropItem(desc, nodeIndex()))
-                                return
+                        // A row is too small to say why; its tint says no.
+                        showAvailable: false
+                        rejectText: ""
+                        borderWidth: 1
+                        accepts: (descriptor) => outlinerModel.canDropItem(descriptor, nodeIndex())
+                        onItemDropped: (descriptor, drop) => {
                             outlinerPanel.prepareCreation(nodeIndex())
                             // The model selects what it made (all of a dragged set).
-                            var newIdx = outlinerModel.dropItem(desc, nodeIndex())
+                            var newIdx = outlinerModel.dropItem(descriptor, nodeIndex())
                             outlinerPanel.rebuildAfterCreation(newIdx, nodeIndex(), true)
                             if (newIdx.valid)
                                 treeView.expand(row)
-                            drop.accept()
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            visible: parent.containsDrag && parent.acceptable
-                            color: theme.color.accent
-                            opacity: 0.10
-                            border.color: theme.color.accent
-                            border.width: 1
                         }
                     }
                 }

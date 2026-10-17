@@ -68,30 +68,16 @@ Rectangle {
             event.accepted = true
         }
 
-        DropArea {
+        // Assets dropped here land where they are let go, in the canvas
+        // under the cursor.
+        PhDropZone {
             anchors.fill: parent
-            keys: [editor.dragKey]
-
-            onDropped: (drop) => {
-                var desc = drop.getDataAsString(editor.dragKey)
-                if (desc !== "")
-                    scene2dView.dropItem(desc, drop.x, drop.y)
-            }
-
-            Rectangle {
-                anchors.fill: parent
-                color: theme.color.viewport.canvasFill
-                visible: parent.containsDrag
-                border.color: theme.color.viewport.canvasBorder
-                border.width: 2
-                radius: 4
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "Drop to add sprite"
-                    color: theme.color.viewport.canvasBorder
-                    font.pixelSize: theme.font.size.huge
-                }
+            accepts: (descriptor) => scene2dView.canDropItem(descriptor)
+            acceptText: qsTr("Add to scene")
+            rejectText: qsTr("Can't be added to a 2D scene")
+            onItemDropped: (descriptor, drop) => {
+                scene2dView.dropItem(descriptor, drop.x, drop.y)
+                scene2dView.forceActiveFocus()
             }
         }
     }

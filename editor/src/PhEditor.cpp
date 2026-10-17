@@ -3,6 +3,7 @@
 #include "PhMainWindow.hpp"
 #include "PhUserDialog.hpp"
 #include "common/PhDragItem.hpp"
+#include "common/PhDragPreviewProvider.hpp"
 #include "theme/PhTheme.hpp"
 #include "viewport/PhSharedFrameSurface.hpp"
 #include "window/PhWindowBackdrop.hpp"
@@ -321,6 +322,19 @@ QString PhEditor::makeObjectDrag(const QString &objectId,
   item.sceneId = sceneId;
   item.label = label;
   return PhDragItem::describe(std::span(&item, 1));
+}
+
+void PhEditor::beginDrag(const QString &descriptor) {
+  if (_activeDrag == descriptor)
+    return;
+  _activeDrag = descriptor;
+  emit activeDragChanged();
+}
+
+void PhEditor::endDrag() { beginDrag({}); }
+
+QString PhEditor::dragPreview(const QVariantMap &spec) const {
+  return PhDragPreviewProvider::urlFor(spec);
 }
 
 bool PhEditor::canDropOnSlot(const QString &descriptor,

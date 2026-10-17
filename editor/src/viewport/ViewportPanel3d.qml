@@ -12,6 +12,19 @@ Rectangle {
     PhScene3dView { id: scene3dView; objectName: "sceneView"; anchors.fill: parent }
     PhMarqueeRect { area: scene3dView.marqueeRect }
 
+    // Assets dropped here land where the cursor points into the scene: on the
+    // surface under it, else on the ground.
+    PhDropZone {
+        anchors.fill: parent
+        accepts: (descriptor) => scene3dView.canDropItem(descriptor)
+        acceptText: qsTr("Add to scene")
+        rejectText: qsTr("Can't be added to a 3D scene")
+        onItemDropped: (descriptor, drop) => {
+            scene3dView.dropItem(descriptor, drop.x, drop.y)
+            viewportPanel.forceActiveFocus()
+        }
+    }
+
     // View shortcuts. The scene view takes focus on click and does not consume
     // key events, so they arrive here. Numpad and top-row digits both work:
     // KeypadModifier is simply not part of the match.

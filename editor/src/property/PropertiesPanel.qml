@@ -284,35 +284,15 @@ Rectangle {
     // A script dropped anywhere on the panel becomes a component of whatever
     // is being looked at -- the same thing dropping it on the node's outliner
     // row does, reached from where the components already are.
-    DropArea {
+    // Laid over the reference fields, so whatever it would not take goes on
+    // to them (passThrough) rather than being refused here.
+    PhDropZone {
         anchors.fill: parent
         z: 99
-        keys: [editor.dragKey]
-        property bool acceptable: false
-
-        onEntered: (drag) => {
-            var desc = drag.getDataAsString(editor.dragKey)
-            acceptable = !!desc && propertyModel.canDropComponent(desc)
-            if (!acceptable)
-                drag.accepted = false
-        }
-        onExited: acceptable = false
-        onDropped: (drop) => {
-            acceptable = false
-            var desc = drop.getDataAsString(editor.dragKey)
-            if (!desc || !propertyModel.dropComponent(desc))
-                return
-            drop.accept()
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            visible: parent.containsDrag && parent.acceptable
-            color: theme.color.accent
-            opacity: 0.10
-            border.color: theme.color.accent
-            border.width: 1
-        }
+        passThrough: true
+        accepts: (descriptor) => !!descriptor && propertyModel.canDropComponent(descriptor)
+        acceptText: qsTr("Add as component")
+        onItemDropped: (descriptor, drop) => propertyModel.dropComponent(descriptor)
     }
 
     // Opaque cover while no project is open.

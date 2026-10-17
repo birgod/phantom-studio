@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhScene.hpp"
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,6 +51,18 @@ PH_API std::vector<std::string>
 phPasteSceneObjects(PhScene &scene, PhCommandServer *commands,
                     std::string_view text, const std::string &parentId,
                     const std::string &afterId = {});
+
+// Puts a node made by a drop (PhDropServer) into a 3D scene, under `parentId`
+// (empty or not found: the root) at child `index`. A subtree that carries
+// physics but no world of its own -- a prefab of loose bodies, say -- gets one
+// when the scene has none, or it would not simulate. Returns the node's id;
+// empty when there is no node or the scene is not 3D. Every place a drop makes
+// a 3D node goes through here, so the outliner and the viewport cannot differ.
+PH_API std::string phInsertDroppedNode3d(PhScene &scene,
+                                         PhCommandServer *commands,
+                                         std::unique_ptr<PhNode3d> node,
+                                         const std::string &parentId,
+                                         size_t index = 0);
 
 // `name`, or the first of "name (1)", "name (2)" ... no child of `parent`
 // holds yet. A name already numbered is numbered again, not twice.

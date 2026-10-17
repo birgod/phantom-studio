@@ -1,4 +1,5 @@
 #include "PhSceneView.hpp"
+#include "PhDragItem.hpp"
 #include "PhInputTranslator.hpp"
 #include "PhSelectionEdits.hpp"
 #include <PhEngine.hpp>
@@ -358,6 +359,11 @@ void PhSceneView::setSelectionModel(PhSelectionModel *selection) {
             [this](const PhSelectionModel::Selection &current) {
               reflectSelection(current);
             });
+}
+
+bool PhSceneView::canDropItem(const QString &descriptor) const {
+  const auto target = hasScene() ? dropTarget() : std::nullopt;
+  return target && PhDragItem::canDropAny(descriptor, *target);
 }
 
 void PhSceneView::deleteSelection() {

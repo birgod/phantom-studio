@@ -80,11 +80,13 @@ Rectangle {
 
     // Files from the desktop, assets from the asset browser: dropped on the
     // box the message is written in, which is where they are going.
-    DropArea {
+    PhDropZone {
         id: attachDrop
         anchors.fill: parent
         keys: ["text/uri-list", editor.dragKey]
-        onDropped: drop => {
+        radius: composer.radius
+        acceptText: qsTr("Drop to attach")
+        onItemDropped: (descriptor, drop) => {
             let error = ""
             if (drop.hasUrls) {
                 const paths = []
@@ -92,31 +94,13 @@ Rectangle {
                     paths.push(drop.urls[i].toString())
                 error = agentModel.attachFiles(paths)
             } else {
-                error = agentModel.attachDropped(drop.getDataAsString(editor.dragKey))
+                error = agentModel.attachDropped(descriptor)
             }
             drop.accept(Qt.CopyAction)
             if (error.length > 0)
                 composer.report(error)
             else
                 composer.focusInput()
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            visible: attachDrop.containsDrag
-            radius: composer.radius
-            color: theme.color.accent
-            opacity: 0.08
-            border.color: theme.color.accent
-            border.width: 2
-        }
-        PhLabel {
-            anchors.centerIn: parent
-            visible: attachDrop.containsDrag
-            text: "Drop to attach"
-            color: theme.color.accent
-            font.pixelSize: theme.font.size.medium
-            font.bold: true
         }
     }
 
