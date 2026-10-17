@@ -947,36 +947,54 @@ QString normalizeUrl(const QString &url) {
 // the importer, we only choose the mode and reveal what came back.
 bool PhAssetBrowserModel::importAsset(const QString &sourceUrl,
                                       PhAssetMode mode) {
+  return importSources({{sourceUrl, mode}});
+}
+
+bool PhAssetBrowserModel::importSources(
+    const std::vector<std::pair<QString, PhAssetMode>> &sources) {
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return false;
   }
-  const QString src = normalizeUrl(sourceUrl);
-  const QFileInfo info(src);
-  if (!info.exists()) {
-    emit importFailed(QString("File not found: %1").arg(src));
-    return false;
+  const QString dir = _currentNode->absolutePath;
+  QStringList names;
+  QStringList failed;
+  for (const auto &[url, mode] : sources) {
+    const QString src = normalizeUrl(url);
+    const QFileInfo info(src);
+    if (!info.exists()) {
+      failed << info.fileName();
+      continue;
+    }
+    const PhImportResult result =
+        _as->importAsset(src.toStdString(), dir.toStdString(), mode);
+    if (!result.succeeded) {
+      failed << info.fileName();
+      continue;
+    }
+    // Open the produced assets so their resources (and any subresources) are
+    // live; a folder import reveals the folder itself.
+    for (const auto &imported : result.assets)
+      _as->openAsset(imported.assetPath);
+    names << info.completeBaseName();
   }
-
-  const PhImportResult result = _as->importAsset(
-      src.toStdString(), _currentNode->absolutePath.toStdString(), mode);
-  if (!result.succeeded) {
-    emit importFailed(QString("Failed to import: %1").arg(info.fileName()));
+  // Said once for the lot, not once a file.
+  if (!failed.isEmpty())
+    emit importFailed(tr("Failed to import: %1").arg(failed.join(", ")));
+  if (names.isEmpty())
     return false;
-  }
 
-  // Open the produced assets so their resources (and any subresources) are
-  // live; a folder import reveals the folder itself.
-  for (const auto &imported : result.assets)
-    _as->openAsset(imported.assetPath);
   refresh();
-  // Shown where it landed in whichever view is up: the tree opens the folders
-  // above it, which a drop into a collapsed folder needs.
-  const int row = rowForChildName(info.completeBaseName());
-  if (const QString path = pathForRow(row); !path.isEmpty())
-    selectByPath(path);
-  else
-    selectAsset(row);
+  QStringList made;
+  for (const QString &name : names)
+    if (const QString path = pathForRow(rowForChildName(name));
+        !path.isEmpty() && !made.contains(path))
+      made << path;
+  // All of it selected, the last shown where it landed in whichever view is
+  // up -- the tree opens the folders above it, which a drop into a collapsed
+  // folder needs. What a paste of the same files would show.
+  if (!made.isEmpty())
+    showPasted(dir, made);
   return true;
 }
 
@@ -989,37 +1007,71 @@ bool PhAssetBrowserModel::importAsCopy(const QString &sourceUrl) {
 }
 
 void PhAssetBrowserModel::importWithDialog(const QStringList &sourceUrls) {
-  for (const QString &url : sourceUrls) {
-    const QString src = normalizeUrl(url);
-    const QString filename = QFileInfo(src).fileName();
+  // A folder is always copied whole (referencing a folder is ill-defined --
+  // there is no single file to link), so only the files are asked about, and
+  // all of them at once: a selection dropped together is one decision.
+  QStringList folders;
+  QStringList files;
+  for (const QString &url : sourceUrls)
+    (QFileInfo(normalizeUrl(url)).isDir() ? folders : files) << url;
 
-    // A folder is always copied whole (referencing a folder is ill-defined --
-    // there is no single file to link), so skip the Reference/Copy prompt.
-    if (QFileInfo(src).isDir()) {
-      importAsCopy(url);
-      continue;
-    }
-
-    QMessageBox msgBox;
-    msgBox.setWindowTitle("Import Asset");
-    msgBox.setText(QString("Import \"%1\"").arg(filename));
-    msgBox.setInformativeText(
-        "Reference — links to the original file.\n"
-        "Copy — copies the file into the project's data directory.");
-
-    QPushButton *refBtn =
-        msgBox.addButton("Reference", QMessageBox::AcceptRole);
-    QPushButton *copyBtn = msgBox.addButton("Copy", QMessageBox::ActionRole);
-    msgBox.addButton("Cancel", QMessageBox::RejectRole);
-    msgBox.setDefaultButton(refBtn);
-
-    PhEditor::getInstance().execDialog(msgBox);
-
-    if (msgBox.clickedButton() == refBtn)
-      importAsReference(url);
-    else if (msgBox.clickedButton() == copyBtn)
-      importAsCopy(url);
+  PhAssetMode fileMode = PhAssetMode::Reference;
+  if (!files.isEmpty()) {
+    const std::optional<PhAssetMode> chosen =
+        askImportMode(files, !folders.isEmpty());
+    // Cancel is for the whole drop, the folders in it too.
+    if (!chosen)
+      return;
+    fileMode = *chosen;
   }
+
+  std::vector<std::pair<QString, PhAssetMode>> sources;
+  for (const QString &url : folders)
+    sources.emplace_back(url, PhAssetMode::Copy);
+  for (const QString &url : files)
+    sources.emplace_back(url, fileMode);
+  importSources(sources);
+}
+
+std::optional<PhAssetMode>
+PhAssetBrowserModel::askImportMode(const QStringList &fileUrls,
+                                   bool withFolders) const {
+  // The names, as many as read at a glance; the rest are counted.
+  constexpr qsizetype kNamesShown = 8;
+  QStringList names;
+  for (qsizetype i = 0; i < fileUrls.size() && i < kNamesShown; ++i)
+    names << QFileInfo(normalizeUrl(fileUrls[i])).fileName();
+  if (fileUrls.size() > kNamesShown)
+    names << tr("and %1 more").arg(fileUrls.size() - kNamesShown);
+
+  QMessageBox msgBox;
+  msgBox.setWindowTitle(tr("Import Assets"));
+  msgBox.setText(fileUrls.size() == 1
+                     ? tr("Import \"%1\"").arg(names.front())
+                     : tr("Import %1 files").arg(fileUrls.size()));
+  QString info =
+      tr("Reference — links to the original file.\n"
+         "Copy — copies the file into the project's data directory.");
+  if (fileUrls.size() > 1)
+    info = names.join("\n") + "\n\n" +
+           tr("The choice applies to all of them.") + "\n" + info;
+  if (withFolders)
+    info += "\n" + tr("Folders are always copied.");
+  msgBox.setInformativeText(info);
+
+  QPushButton *refBtn =
+      msgBox.addButton(tr("Reference"), QMessageBox::AcceptRole);
+  QPushButton *copyBtn = msgBox.addButton(tr("Copy"), QMessageBox::ActionRole);
+  msgBox.addButton(tr("Cancel"), QMessageBox::RejectRole);
+  msgBox.setDefaultButton(refBtn);
+
+  PhEditor::getInstance().execDialog(msgBox);
+
+  if (msgBox.clickedButton() == refBtn)
+    return PhAssetMode::Reference;
+  if (msgBox.clickedButton() == copyBtn)
+    return PhAssetMode::Copy;
+  return std::nullopt;
 }
 
 QString PhAssetBrowserModel::importDirFor(const QString &path) const {
