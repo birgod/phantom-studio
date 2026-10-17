@@ -589,10 +589,7 @@ void PhAssetBrowserModel::showContextMenuForPath(const QString &path) {
   }
   if (node->parent)
     navigateToPath(node->parent->absolutePath);
-  auto *parent = qobject_cast<QWidget *>(this->parent());
-  QMenu menu(parent);
-  populateContextMenu(menu, rowForPath(path), path);
-  menu.exec(QCursor::pos());
+  popUpContextMenu(rowForPath(path), path);
 }
 
 void PhAssetBrowserModel::refresh() {
@@ -1916,10 +1913,17 @@ void PhAssetBrowserModel::runAssetAction(const QString &path,
 }
 
 void PhAssetBrowserModel::showContextMenu(int row) {
-  auto *parent = qobject_cast<QWidget *>(this->parent());
-  QMenu menu(parent);
-  populateContextMenu(menu, row, {});
-  menu.exec(QCursor::pos());
+  popUpContextMenu(row, {});
+}
+
+void PhAssetBrowserModel::popUpContextMenu(int row, const QString &treePath) {
+  // Popped up rather than exec'd: Delete, Paste and the rest refresh the
+  // model, and a nested event loop would destroy the row or cell whose click
+  // opened the menu while its handler is still on the stack.
+  auto *menu = new QMenu(qobject_cast<QWidget *>(this->parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  populateContextMenu(*menu, row, treePath);
+  menu->popup(QCursor::pos());
 }
 
 void PhAssetBrowserModel::showSortMenu() {

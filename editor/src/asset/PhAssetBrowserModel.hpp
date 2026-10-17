@@ -295,6 +295,8 @@ private:
   // action through renameRequestedPath (tree view); empty uses renameRequested
   // with `row` (grid view).
   void populateContextMenu(class QMenu &menu, int row, const QString &treePath);
+  // Builds that menu and pops it up at the cursor without blocking.
+  void popUpContextMenu(int row, const QString &treePath);
   QString pathForMenu(int row, const QString &treePath) const;
   bool isReadOnlyTarget(int row, const QString &treePath) const;
   // Append the verbs the asset's reflected type declares through

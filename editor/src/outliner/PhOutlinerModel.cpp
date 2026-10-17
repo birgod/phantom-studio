@@ -1810,10 +1810,15 @@ void PhOutlinerModel::sendOutputToScreen(const std::string &targetId,
 
 void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
   auto *parentWidget = qobject_cast<QWidget *>(QObject::parent());
-  QMenu menu(parentWidget);
+  // Popped up rather than exec'd: Delete, Cut and a refresh remove rows, and
+  // a nested event loop would destroy the row whose click opened the menu
+  // while its handler is still on the stack -- which Qt aborts on.
+  auto *menuPtr = new QMenu(parentWidget);
+  menuPtr->setAttribute(Qt::WA_DeleteOnClose);
+  QMenu &menu = *menuPtr;
 
-  // The actions run inside menu.exec()'s event loop, where a queued refresh may
-  // already have rebuilt the tree, so the row is found again by its key then:
+  // The actions run while the menu is up, when a queued refresh may already
+  // have rebuilt the tree, so the row is found again by its key then:
   // `index` may point at an item that is gone. Nothing when the row went.
   const QString key = stableKey(index);
   auto rowNow = [this, key]() -> std::optional<QModelIndex> {
@@ -2000,16 +2005,18 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     if (!menu.isEmpty())
       menu.addSeparator();
     menu.addAction(tr("Close Scene"), this, [this, path = item->sceneName] {
-      // Defer past menu.exec()'s nested event loop: closing the scene tears
-      // it down (PhMainWindow::closeSceneByPath) and rebuilds this model
-      // synchronously, under the menu that is still unwinding.
+      // Deferred past the menu's own handling of the click: closing the
+      // scene tears it down (PhMainWindow::closeSceneByPath) and rebuilds
+      // this model synchronously, under the menu that is still unwinding.
       QTimer::singleShot(0, this,
                          [this, path] { emit requestCloseScene(path); });
     });
   }
 
-  if (!menu.isEmpty())
-    menu.exec(QCursor::pos());
+  if (menu.isEmpty())
+    delete menuPtr;
+  else
+    menu.popup(QCursor::pos());
 }
 
 void PhOutlinerModel::showFilterMenu() {

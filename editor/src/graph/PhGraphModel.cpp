@@ -625,6 +625,12 @@ QStringList PhGraphModel::nodesFor(const QString &id) const {
 
 void PhGraphModel::showNodeMenu(const QString &id) {
   auto *parent = qobject_cast<QWidget *>(this->parent());
+  // Popped up rather than exec'd: Delete, Cut, Group and the rest rebuild the
+  // nodes, and a nested event loop would destroy the node whose click opened
+  // the menu while its handler is still on the stack.
+  auto *menuPtr = new QMenu(parent);
+  menuPtr->setAttribute(Qt::WA_DeleteOnClose);
+  QMenu &menu = *menuPtr;
   bool locked = false;
   bool isGroup = false;
   QVariantMap nodeMap;
@@ -645,7 +651,6 @@ void PhGraphModel::showNodeMenu(const QString &id) {
     const bool output = nodeMap.value("anchorSide").toString() == "output";
     const QVariantList pins =
         (output ? nodeMap.value("inputs") : nodeMap.value("outputs")).toList();
-    QMenu menu(parent);
     const int next = pins.size() + 1;
     const QString base = output ? QStringLiteral("out") : QStringLiteral("in");
     menu.addAction(output ? tr("Add Output") : tr("Add Input"), this,
@@ -710,11 +715,9 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                            [this, portId] { removeGroupSlotForPort(portId); });
       }
     }
-    menu.exec(QCursor::pos());
+    menu.popup(QCursor::pos());
     return;
   }
-
-  QMenu menu(parent);
 
   // Group the current multi-selection (falling back to just this node). Hidden
   // for anchors, which cannot be grouped.
@@ -791,7 +794,7 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                          : tr("Delete Node"),
       this, [this, editSel] { removeNodes(editSel); });
   del->setEnabled(!locked);
-  menu.exec(QCursor::pos());
+  menu.popup(QCursor::pos());
 }
 
 bool PhGraphModel::addEmbeddedScript(const QString &nodeId,
