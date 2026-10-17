@@ -970,7 +970,13 @@ bool PhAssetBrowserModel::importAsset(const QString &sourceUrl,
   for (const auto &imported : result.assets)
     _as->openAsset(imported.assetPath);
   refresh();
-  selectAsset(rowForChildName(info.completeBaseName()));
+  // Shown where it landed in whichever view is up: the tree opens the folders
+  // above it, which a drop into a collapsed folder needs.
+  const int row = rowForChildName(info.completeBaseName());
+  if (const QString path = pathForRow(row); !path.isEmpty())
+    selectByPath(path);
+  else
+    selectAsset(row);
   return true;
 }
 
@@ -1014,6 +1020,22 @@ void PhAssetBrowserModel::importWithDialog(const QStringList &sourceUrls) {
     else if (msgBox.clickedButton() == copyBtn)
       importAsCopy(url);
   }
+}
+
+QString PhAssetBrowserModel::importDirFor(const QString &path) const {
+  return pasteDirFor(path);
+}
+
+void PhAssetBrowserModel::importInto(const QStringList &sourceUrls,
+                                     const QString &destDir) {
+  const QString dir = pasteDirFor(destDir);
+  if (dir.isEmpty()) {
+    emit importFailed(tr("Plugin assets are read-only."));
+    return;
+  }
+  // Imports land in the folder the grid shows (importAsset).
+  navigateToPath(dir);
+  importWithDialog(sourceUrls);
 }
 
 bool PhAssetBrowserModel::reimport(const QString &assetPath) {

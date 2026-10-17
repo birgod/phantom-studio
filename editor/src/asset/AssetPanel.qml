@@ -299,6 +299,51 @@ Rectangle {
         editor.endDrag()
     }
 
+    // ── Files dropped in from the desktop ─────────────────────────────────────
+    // A row (or a grid folder) takes them into its folder: the folder itself,
+    // or the one an asset row is in. Empty space takes them into the tree's
+    // root, or the folder the grid shows. While a drop is held over one, that
+    // folder and everything shown in it light up and the bar at the bottom
+    // names it, so where the files go is never a guess.
+    property string importTarget: ""
+    property var importOwner: null
+
+    // The folder empty space stands for.
+    function fallbackImportPath() {
+        return gridMode ? "" : assetModel.rootPath
+    }
+
+    function beginImportHover(owner, path) {
+        importTarget = assetModel.importDirFor(path)
+        importOwner = owner
+    }
+
+    // Only the zone that set it clears it: leaving one row and entering the
+    // next can arrive in either order.
+    function endImportHover(owner) {
+        if (importOwner !== owner)
+            return
+        importTarget = ""
+        importOwner = null
+    }
+
+    function isInImportTarget(path) {
+        return importTarget !== "" && path !== ""
+               && (path === importTarget || path.startsWith(importTarget + "/"))
+    }
+
+    function importDropped(drop, path) {
+        var urls = []
+        for (var i = 0; i < drop.urls.length; i++)
+            urls.push(drop.urls[i].toString())
+        var dir = assetModel.importDirFor(path)
+        importTarget = ""
+        importOwner = null
+        // Deferred past the drop: the dialog is modal, and the drag source
+        // (Explorer) stays blocked until the drop returns.
+        Qt.callLater(() => assetModel.importInto(urls, dir))
+    }
+
     // Opaque cover while no project is open.
     Rectangle {
         anchors.fill: parent
@@ -532,6 +577,16 @@ Rectangle {
                              : treeMouse.containsMouse ? theme.color.rowHover : "transparent"
                     }
 
+                    // Files held over this folder, or over something in it:
+                    // the folder's own row is framed, its contents tinted.
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: assetPanel.isInImportTarget(model.filePath ?? "")
+                        color: theme.color.drop.acceptFill
+                        border.color: theme.color.drop.accept
+                        border.width: (model.filePath ?? "") === assetPanel.importTarget ? 1 : 0
+                    }
+
                     // Expand/collapse chevron.
                     Image {
                         id: chevron
@@ -712,6 +767,24 @@ Rectangle {
                         enabled: hasChildren
                         onClicked: treeView.toggleExpanded(row)
                     }
+
+                    // Files from the desktop, into this row's folder. The
+                    // folder shows it (above); this only says no, for a folder
+                    // that cannot take them.
+                    PhDropZone {
+                        id: treeImportDrop
+                        anchors.fill: parent
+                        z: 3
+                        keys: ["text/uri-list"]
+                        showOverlay: rejecting
+                        rejectText: ""
+                        borderWidth: 1
+                        accepts: () => assetModel.importDirFor(model.filePath ?? "") !== ""
+                        onHoverStarted: assetPanel.beginImportHover(treeImportDrop, model.filePath ?? "")
+                        onHoverEnded: assetPanel.endImportHover(treeImportDrop)
+                        onItemDropped: (descriptor, drop) =>
+                            assetPanel.importDropped(drop, model.filePath ?? "")
+                    }
                 }
             }
 
@@ -782,9 +855,14 @@ Rectangle {
                     width: assetPanel.cellW - 4; height: assetPanel.cellH - 4
                     readonly property bool selected: model.assetType !== "parent"
                                                      && assetPanel.isPathSelected(model.filePath ?? "")
-                    color: selected ? theme.color.selectionSoft
+                    // Files from the desktop held over this folder (or "..").
+                    readonly property bool importTarget: gridImportDrop.enabled
+                        && (model.filePath ?? "") === assetPanel.importTarget
+                    color: importTarget ? theme.color.drop.acceptFill
+                         : selected ? theme.color.selectionSoft
                          : rma.containsMouse ? theme.color.rowHover : "transparent"
-                    border.color: selected ? theme.color.accent : "transparent"
+                    border.color: importTarget ? theme.color.drop.accept
+                                : selected ? theme.color.accent : "transparent"
                     border.width: 1
                     radius: 3
 
@@ -901,6 +979,27 @@ Rectangle {
                         }
                     }
 
+                    // A folder (or "..") takes files from the desktop into
+                    // itself; any other cell leaves them to the grid around
+                    // it, which is the folder shown.
+                    PhDropZone {
+                        id: gridImportDrop
+                        anchors.fill: parent
+                        z: 3
+                        enabled: model.assetType === "directory"
+                                 || model.assetType === "parent"
+                        keys: ["text/uri-list"]
+                        showOverlay: rejecting
+                        rejectText: ""
+                        radius: 3
+                        borderWidth: 1
+                        accepts: () => assetModel.importDirFor(model.filePath ?? "") !== ""
+                        onHoverStarted: assetPanel.beginImportHover(gridImportDrop, model.filePath ?? "")
+                        onHoverEnded: assetPanel.endImportHover(gridImportDrop)
+                        onItemDropped: (descriptor, drop) =>
+                            assetPanel.importDropped(drop, model.filePath ?? "")
+                    }
+
                     MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         // As the tree's rows: a flick must not take the drag.
@@ -967,19 +1066,66 @@ Rectangle {
                 onClicked: (mouse) => assetModel.showContextMenu(-1)
             }
 
-            // Files from the desktop import here.
+            // Files from the desktop dropped on empty space: into the tree's
+            // root, or the folder the grid shows. Under the views, so the
+            // rows and folders over it take theirs first.
             PhDropZone {
+                id: panelImportDrop
                 anchors.fill: parent
+                z: -1
                 keys: ["text/uri-list"]
                 radius: 4
-                acceptText: qsTr("Drop to import")
-                onItemDropped: (descriptor, drop) => {
-                    var urls = []
-                    for (var i = 0; i < drop.urls.length; i++)
-                        urls.push(drop.urls[i].toString())
-                    // Deferred past the drop: the dialog is modal, and the drag
-                    // source (Explorer) stays blocked until the drop returns.
-                    Qt.callLater(() => assetModel.importWithDialog(urls))
+                // In the tree, the root's rows light up instead.
+                showOverlay: assetPanel.gridMode || rejecting
+                fillOnAccept: false
+                acceptText: ""
+                rejectText: qsTr("Plugin assets are read-only")
+                accepts: () => assetModel.importDirFor(assetPanel.fallbackImportPath()) !== ""
+                onHoverStarted: assetPanel.beginImportHover(panelImportDrop,
+                                                            assetPanel.fallbackImportPath())
+                onHoverEnded: assetPanel.endImportHover(panelImportDrop)
+                onItemDropped: (descriptor, drop) =>
+                    assetPanel.importDropped(drop, assetPanel.fallbackImportPath())
+            }
+
+            // Where the files held over the panel will go, by name.
+            Rectangle {
+                id: importBar
+                z: 10
+                visible: assetPanel.importTarget !== ""
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 8
+                width: Math.min(parent.width - 16, importRow.implicitWidth + 24)
+                height: importRow.implicitHeight + 12
+                radius: height / 2
+                color: theme.color.drop.label
+                border.color: theme.color.drop.accept
+                border.width: 1
+
+                Row {
+                    id: importRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14; height: 14
+                        sourceSize.width: 14; sourceSize.height: 14
+                        smooth: true
+                        source: "image://phicon/folder?color="
+                                + encodeURIComponent(theme.color.drop.accept.toString())
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, importBar.parent.width - 60)
+                        elide: Text.ElideMiddle
+                        text: qsTr("Import into %1").arg(
+                                  assetPanel.importTarget.substring(
+                                      assetPanel.importTarget.lastIndexOf("/") + 1))
+                        color: theme.color.drop.labelText
+                        font.pixelSize: theme.font.size.medium
+                        font.bold: true
+                    }
                 }
             }
         }

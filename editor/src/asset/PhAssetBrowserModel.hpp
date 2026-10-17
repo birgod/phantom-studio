@@ -181,6 +181,14 @@ public:
   // Re-run the importer that produced this asset.
   Q_INVOKABLE bool reimport(const QString &assetPath);
   Q_INVOKABLE void importWithDialog(const QStringList &sourceUrls);
+  // Files dropped on `path` import into this folder: the folder itself, the
+  // one an asset is in, or (empty path) the one the grid shows. Empty when
+  // that folder cannot take them -- a plugin's, which is read-only. The same
+  // answer a paste there gets.
+  Q_INVOKABLE QString importDirFor(const QString &path) const;
+  // importWithDialog into `destDir`, a folder importDirFor gave.
+  Q_INVOKABLE void importInto(const QStringList &sourceUrls,
+                              const QString &destDir);
 
   Q_INVOKABLE bool openAsset(const QString &assetPath);
   Q_INVOKABLE void activateScene(int row);
