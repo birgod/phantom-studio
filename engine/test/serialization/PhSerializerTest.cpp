@@ -324,6 +324,21 @@ TEST(PhSceneArchiveTest, NodeSubtreeRoundtrip) {
   delete restored;
 }
 
+// The angles a rotation was typed as are saved with it: 270 opens as 270,
+// not as the -90 the rotation alone would read as.
+TEST(PhSerializerTest, NodeKeepsItsEulerHint) {
+  PhNode3d node("Projector");
+  node.transform().setRotation(
+      PhQuaternionf(PhVector3f::UnitY(), -PH_HALF_PI_F));
+  node.setEulerHint({0.0f, 270.0f, 0.0f});
+
+  PhNode3d *restored =
+      PhScene3dArchive::createNode(PhScene3dArchive::saveNode(node));
+  ASSERT_NE(restored, nullptr);
+  EXPECT_EQ(restored->eulerHint(), PhVector3f(0.0f, 270.0f, 0.0f));
+  delete restored;
+}
+
 // Container-of-references serializes as an array of id strings and reconnects
 // through the resolver — the primitive behind MeshRenderer.materials etc.
 TEST(PhReflectionArchiveTest, ReferenceContainerRoundtrip) {

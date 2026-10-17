@@ -204,6 +204,7 @@ struct Node3dSnapshot {
   PhVector3f position = PhVector3f(0.0f, 0.0f, 0.0f);
   PhVector3f scale = PhVector3f(1.0f, 1.0f, 1.0f);
   PhQuaternionf rotation = PhQuaternionf::Identity();
+  PhVector3f eulerHint = PhVector3f::Zero(); // PhNode3d::eulerHint
   QVariantList components;
 };
 
@@ -243,6 +244,11 @@ struct SceneSnapshot {
 };
 
 QVariantList phReflectedProperties(PhObject *object);
+// The Euler angles, in degrees, a node's rotation is shown as given its hint
+// (PhNode3d::eulerHint): the hint while it makes the rotation, else the
+// triple nearest it.
+std::array<float, 3> shownEulerAngles(const PhQuaternionf &rotation,
+                                      const PhVector3f &hint);
 Node3dSnapshot buildNode3dSnapshot(PhNode3d *node);
 std::optional<Node3dSnapshot>
 buildNode3dSnapshot(const PhSceneObjectDirectory &directory,
@@ -977,10 +983,11 @@ void PhPropertyModel::mergeSelection3d(
     }
   }
   QVariantMap mixed;
-  const auto euler = _nodeRotationSnapshot.toEuler();
+  const auto euler =
+      shownEulerAngles(_nodeRotationSnapshot, _nodeEulerHintSnapshot);
   std::vector<QVariantList> components;
   for (const auto &other : others) {
-    const auto otherEuler = other.rotation.toEuler();
+    const auto otherEuler = shownEulerAngles(other.rotation, other.eulerHint);
     const char *axes[] = {"X", "Y", "Z"};
     for (int i = 0; i < 3; ++i) {
       const QString axis = axes[i];
@@ -1051,6 +1058,7 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
     _nodePositionSnapshot = PhVector3f(0.0f, 0.0f, 0.0f);
     _nodeScaleSnapshot = PhVector3f(1.0f, 1.0f, 1.0f);
     _nodeRotationSnapshot = PhQuaternionf::Identity();
+    _nodeEulerHintSnapshot = PhVector3f::Zero();
     _rotCacheValid = false;
     if (!_componentsSnapshot.isEmpty()) {
       _componentsSnapshot.clear();
@@ -1081,6 +1089,7 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
     _nodePositionSnapshot = snapshot.position;
     _nodeScaleSnapshot = snapshot.scale;
     _nodeRotationSnapshot = snapshot.rotation;
+    _nodeEulerHintSnapshot = snapshot.eulerHint;
     _rotCacheValid = false;
     _componentsSnapshot = std::move(snapshot.components);
   };
@@ -3343,6 +3352,55 @@ float eulerDistanceSquared(const std::array<float, 3> &a,
   const float dz = a[2] - b[2];
   return dx * dx + dy * dy + dz * dz;
 }
+
+// Degrees as the panel shows them to a rotation, and back.
+PhQuaternionf rotationFromDegrees(const std::array<float, 3> &angles) {
+  return PhQuaternionf::fromEulerYXZ(PhVector3f(
+      angles[0] * kDeg2Rad, angles[1] * kDeg2Rad, angles[2] * kDeg2Rad));
+}
+
+std::array<float, 3> degreesOf(const PhQuaternionf &rotation) {
+  const PhVector3f e = rotation.toEulerYXZ();
+  return {e.x() * kRad2Deg, e.y() * kRad2Deg, e.z() * kRad2Deg};
+}
+
+// How closely a rotation must match a hint for the hint to stand: well under
+// what a float round trip through the scene loses, well over anything a user
+// could see.
+constexpr float kHintPrecision = 1e-4f;
+
+// The triple for `rotation` nearest `reference`: each angle within a turn of
+// it, and of the two triples every rotation has, the closer.
+std::array<float, 3> degreesNearest(const PhQuaternionf &rotation,
+                                    const std::array<float, 3> &reference) {
+  const std::array<float, 3> e = degreesOf(rotation);
+  const std::array<float, 3> base = {
+      nearestEulerAngle(e[0], reference[0]),
+      nearestEulerAngle(e[1], reference[1]),
+      nearestEulerAngle(e[2], reference[2]),
+  };
+  // (x, y, z) and (180 - x, y + 180, z + 180) are the same rotation; x is the
+  // middle angle of the YXZ order.
+  const std::array<float, 3> alternate = {
+      nearestEulerAngle(180.0f - e[0], reference[0]),
+      nearestEulerAngle(e[1] + 180.0f, reference[1]),
+      nearestEulerAngle(e[2] + 180.0f, reference[2]),
+  };
+  return eulerDistanceSquared(alternate, reference) <
+                 eulerDistanceSquared(base, reference)
+             ? alternate
+             : base;
+}
+
+// A node never typed into has a zero hint, and so shows the triple nearest
+// zero -- the plainest one.
+std::array<float, 3> shownEulerAngles(const PhQuaternionf &rotation,
+                                      const PhVector3f &hint) {
+  const std::array<float, 3> h = {hint.x(), hint.y(), hint.z()};
+  if (rotationFromDegrees(h).isApprox(rotation, kHintPrecision))
+    return h;
+  return degreesNearest(rotation, h);
+}
 } // namespace
 
 void PhPropertyModel::refreshRotCache() const {
@@ -3352,41 +3410,11 @@ void PhPropertyModel::refreshRotCache() const {
     return;
   }
 
-  auto e = _nodeRotationSnapshot.toEuler();
-  std::array<float, 3> base = {
-      e.x() * kRad2Deg,
-      e.y() * kRad2Deg,
-      e.z() * kRad2Deg,
-  };
-
-  if (_rotCacheValid) {
-    const std::array<float, 3> reference = {
-        _cachedRotX,
-        _cachedRotY,
-        _cachedRotZ,
-    };
-
-    base = {
-        nearestEulerAngle(base[0], reference[0]),
-        nearestEulerAngle(base[1], reference[1]),
-        nearestEulerAngle(base[2], reference[2]),
-    };
-
-    std::array<float, 3> alternate = {
-        nearestEulerAngle(base[0] + 180.0f, reference[0]),
-        nearestEulerAngle(180.0f - base[1], reference[1]),
-        nearestEulerAngle(base[2] + 180.0f, reference[2]),
-    };
-
-    if (eulerDistanceSquared(alternate, reference) <
-        eulerDistanceSquared(base, reference)) {
-      base = alternate;
-    }
-  }
-
-  _cachedRotX = cleanDisplayZero(base[0]);
-  _cachedRotY = cleanDisplayZero(base[1]);
-  _cachedRotZ = cleanDisplayZero(base[2]);
+  const auto shown =
+      shownEulerAngles(_nodeRotationSnapshot, _nodeEulerHintSnapshot);
+  _cachedRotX = cleanDisplayZero(shown[0]);
+  _cachedRotY = cleanDisplayZero(shown[1]);
+  _cachedRotZ = cleanDisplayZero(shown[2]);
   _rotCacheValid = true;
 }
 
@@ -3401,28 +3429,43 @@ void PhPropertyModel::applyEulerChange(int axis,
                                        std::function<float(float)> change) {
   if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (!runtime)
+    return;
   if (!_rotCacheValid)
     refreshRotCache();
   float *cached[] = {&_cachedRotX, &_cachedRotY, &_cachedRotZ};
   *cached[axis] = change(*cached[axis]);
-  // The panel's node keeps the angles it shows (an Euler triple is not unique,
-  // and the field must not jump); the rest change this angle of their own.
-  const auto activeRot = PhQuaternionf::fromEuler(
-      _cachedRotX * kDeg2Rad, _cachedRotY * kDeg2Rad, _cachedRotZ * kDeg2Rad);
-  applyTransform(
-      _nodeId, "rotation",
-      [activeRot, axis, change](PhObject *object, bool active) -> PhVariant {
-        auto *node = dynamic_cast<PhNode3d *>(object);
-        if (!node)
-          return {};
-        if (active)
-          return phWrap(activeRot);
-        auto euler = node->transform().rotation().toEuler();
-        euler[axis] = change(euler[axis] * kRad2Deg) * kDeg2Rad;
-        return phWrap(
-            PhQuaternionf::fromEuler(euler.x(), euler.y(), euler.z()));
+  // The panel's node takes the angles it shows (the field must not jump); the
+  // rest change this angle of the ones they show. Each keeps its angles as its
+  // hint, in the same undo step, so they are what is shown from then on.
+  const std::array<float, 3> activeAngles = {_cachedRotX, _cachedRotY,
+                                             _cachedRotZ};
+  std::vector<std::string> ids{_nodeId};
+  ids.insert(ids.end(), _selectionOthers.begin(), _selectionOthers.end());
+  runtime->postPropertyEdits(
+      editSessionIdFor(_sceneId),
+      [ids = std::move(ids), activeAngles, axis, change](PhScene &scene) {
+        std::vector<PhScenePropertyEdit> edits;
+        for (size_t i = 0; i < ids.size(); ++i) {
+          auto *node = dynamic_cast<PhNode3d *>(findSceneObjectById(scene, ids[i]));
+          if (!node)
+            continue;
+          std::array<float, 3> angles = activeAngles;
+          if (i != 0) {
+            angles = shownEulerAngles(node->transform().rotation(),
+                                      node->eulerHint());
+            angles[axis] = change(angles[axis]);
+          }
+          edits.push_back({PhRef<PhObject>(node), "rotation",
+                           phWrap(rotationFromDegrees(angles))});
+          edits.push_back({PhRef<PhObject>(node), "eulerHint",
+                           phWrap(PhVector3f(angles[0], angles[1], angles[2]))});
+        }
+        return edits;
       },
-      [this] { refreshFromLocalEdit(); });
+      _cs);
+  refreshAfterRuntimePropertyEdit(runtime, [this] { refreshFromLocalEdit(); });
 }
 
 void PhPropertyModel::setRotX(float v) { applyEulerChange(0, channelSetTo(v)); }
@@ -4916,6 +4959,7 @@ Node3dSnapshot buildNode3dSnapshot(PhNode3d *node) {
   snapshot.position = node->transform().position();
   snapshot.scale = node->transform().scale();
   snapshot.rotation = node->transform().rotation();
+  snapshot.eulerHint = node->eulerHint();
   snapshot.components = buildComponentSnapshot(node);
   return snapshot;
 }
@@ -4968,6 +5012,8 @@ buildNode3dSnapshot(const PhSceneObjectDirectory &directory,
     snapshot.scale = *value;
   if (auto value = directoryObjectValue<PhQuaternionf>(*entry, "rotation"))
     snapshot.rotation = *value;
+  if (auto value = directoryObjectValue<PhVector3f>(*entry, "eulerHint"))
+    snapshot.eulerHint = *value;
   snapshot.components = buildComponentSnapshot(directory, nodeId);
   return snapshot;
 }

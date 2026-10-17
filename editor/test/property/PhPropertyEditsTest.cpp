@@ -48,6 +48,7 @@
 #include <chrono>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <thread>
 #include <vector>
@@ -932,6 +933,102 @@ TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
   runtime->flush();
   EXPECT_EQ(a->transform().position(), PhVector3f(9.0f, 2.0f, 3.0f));
   EXPECT_EQ(b->transform().position(), PhVector3f(9.0f, 5.0f, 3.0f));
+
+  scenes->unregisterScene(sceneName);
+}
+
+// Turning about Y in quarter turns -- projectors set round a room -- reads
+// back as it was typed: Y 180 is not shown as X 180, Z 180, and Y 90 is no
+// lock (the lock is at X 90, looking straight up or down).
+TEST_F(PhPropertyEditsTest, RotationAnglesStayAsTyped) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  constexpr auto sceneName = "property-rotation-test";
+  auto scene = std::make_shared<PhScene3d>();
+  auto *a = scene->createNode("A");
+  auto *b = scene->createNode("B");
+  auto *c = scene->createNode("C");
+  c->transform().setRotation(
+      PhQuaternionf(PhVector3f::UnitY(), std::numbers::pi_v<float> / 2));
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  ASSERT_NE(runtime, nullptr);
+
+  PhSelectionModel selection;
+  PhPropertyModel model;
+  auto select = [&](PhNode3d *node) {
+    selection.pick(PhSelectionModel::Kind::Node3d, scene->getId(),
+                   std::vector<std::string>{node->getId()},
+                   PhSelectOp::Replace);
+    model.setSelection(selection.current());
+  };
+  auto expectShown = [&](float x, float y, float z) {
+    EXPECT_NEAR(model.rotX(), x, 1e-3f);
+    EXPECT_NEAR(model.rotY(), y, 1e-3f);
+    EXPECT_NEAR(model.rotZ(), z, 1e-3f);
+  };
+
+  // Never edited here: read from the rotation alone.
+  select(c);
+  expectShown(0.0f, 90.0f, 0.0f);
+
+  for (const float y : {90.0f, 180.0f, 270.0f}) {
+    select(a);
+    model.setRotY(y);
+    runtime->flush();
+    EXPECT_TRUE(a->transform().rotation().isApprox(
+        PhQuaternionf(PhVector3f::UnitY(), y * std::numbers::pi_v<float> / 180),
+        1e-5f))
+        << y;
+    // Away and back: the rotation is read anew, and still shows as typed.
+    select(b);
+    select(a);
+    expectShown(0.0f, y, 0.0f);
+  }
+
+  // Another channel after: Y keeps its 270, not a 180-off equivalent.
+  model.setRotX(30.0f);
+  runtime->flush();
+  select(b);
+  select(a);
+  expectShown(30.0f, 270.0f, 0.0f);
+  // Kept on the node, so it is saved with the scene and opens as typed.
+  EXPECT_EQ(a->eulerHint(), PhVector3f(30.0f, 270.0f, 0.0f));
+
+  scenes->unregisterScene(sceneName);
+}
+
+// The rotation and the angles it was typed as go back together, in one step.
+TEST_F(PhPropertyEditsTest, UndoingARotationTakesItsAnglesBack) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  constexpr auto sceneName = "property-rotation-undo-test";
+  auto scene = std::make_shared<PhScene3d>();
+  auto *a = scene->createNode("A");
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  ASSERT_NE(runtime, nullptr);
+  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  ASSERT_NE(commands, nullptr);
+
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node3d, scene->getId(),
+                 std::vector<std::string>{a->getId()}, PhSelectOp::Replace);
+  PhPropertyModel model;
+  model.setCommandServer(commands);
+  model.setSelection(selection.current());
+
+  model.setRotY(180.0f);
+  runtime->flush();
+  model.setRotY(270.0f);
+  runtime->flush();
+  EXPECT_EQ(a->eulerHint(), PhVector3f(0.0f, 270.0f, 0.0f));
+
+  commands->undo();
+  runtime->flush();
+  EXPECT_EQ(a->eulerHint(), PhVector3f(0.0f, 180.0f, 0.0f));
+  EXPECT_TRUE(a->transform().rotation().isApprox(
+      PhQuaternionf(PhVector3f::UnitY(), std::numbers::pi_v<float>), 1e-5f));
 
   scenes->unregisterScene(sceneName);
 }

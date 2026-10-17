@@ -130,6 +130,31 @@ public:
     return Vector3(roll, pitch, yaw);
   }
 
+  // Euler angles for a Y-up world, as the editor shows them: (x, y, z) in
+  // radians, applied about Z, then X, then Y (R = Ry * Rx * Rz, Unity's
+  // order). Y is outermost, so turning about the vertical never locks; the
+  // lock is at X = +-90 (looking straight up or down).
+  static PhQuaternion fromEulerYXZ(const Vector3 &angles) {
+    PhQuaternion result;
+    result._data =
+        AngleAxis(angles.y(), Eigen::Vector3<Scalar>::UnitY()) *
+        AngleAxis(angles.x(), Eigen::Vector3<Scalar>::UnitX()) *
+        AngleAxis(angles.z(), Eigen::Vector3<Scalar>::UnitZ());
+    return result;
+  }
+
+  // The inverse of fromEulerYXZ, with x in [-90, 90] degrees. At the lock
+  // only y - z (x = 90) or y + z (x = -90) is determined; z is taken as 0.
+  [[nodiscard]] Vector3 toEulerYXZ() const {
+    const auto m = _data.normalized().toRotationMatrix();
+    const Scalar sx = std::clamp(-m(1, 2), Scalar(-1), Scalar(1));
+    const Scalar x = std::asin(sx);
+    if (std::abs(sx) > Scalar(1) - Scalar(1e-6))
+      return Vector3(x, std::atan2(-m(2, 0), m(0, 0)), Scalar(0));
+    return Vector3(x, std::atan2(m(0, 2), m(2, 2)),
+                   std::atan2(m(1, 0), m(1, 1)));
+  }
+
   [[nodiscard]] PhQuaternion conjugate() const {
     PhQuaternion result;
     result._data = _data.conjugate();

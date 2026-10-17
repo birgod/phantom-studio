@@ -31,6 +31,42 @@ TEST(PhQuaternionTest, FromEulerConstructor) {
   EXPECT_TRUE(rotated.isApprox({0.f, 1.f, 0.f}, 1e-6));
 }
 
+// Y outermost: a turn about the vertical is a turn about world Y whatever the
+// other two are, and reads back as one at every quarter.
+TEST(PhQuaternionTest, EulerYXZTurnsAboutYCleanly) {
+  for (const float deg : {0.0f, 90.0f, 180.0f, -90.0f, 45.0f}) {
+    const float rad = deg * PH_PI_F / 180.0f;
+    const PhQuaternionf q = PhQuaternionf::fromEulerYXZ({0.0f, rad, 0.0f});
+    EXPECT_TRUE(q.isApprox(PhQuaternionf(PhVector3f::UnitY(), rad), 1e-6f));
+    const PhVector3f e = q.toEulerYXZ();
+    EXPECT_NEAR(e.x(), 0.0f, 1e-5f) << deg;
+    EXPECT_NEAR(std::remainder(e.y() - rad, 2 * PH_PI_F), 0.0f, 1e-5f) << deg;
+    EXPECT_NEAR(e.z(), 0.0f, 1e-5f) << deg;
+  }
+}
+
+TEST(PhQuaternionTest, EulerYXZRoundTrips) {
+  const PhVector3f angles(0.3f, -2.1f, 1.2f);
+  const PhQuaternionf q = PhQuaternionf::fromEulerYXZ(angles);
+  // Z first, then X, then Y.
+  const PhQuaternionf expected = PhQuaternionf(PhVector3f::UnitY(), -2.1f) *
+                                 PhQuaternionf(PhVector3f::UnitX(), 0.3f) *
+                                 PhQuaternionf(PhVector3f::UnitZ(), 1.2f);
+  EXPECT_TRUE(q.isApprox(expected, 1e-6f));
+  EXPECT_TRUE(q.toEulerYXZ().isApprox(angles, 1e-5f));
+}
+
+TEST(PhQuaternionTest, EulerYXZAtTheLockKeepsTheRotation) {
+  // Straight down: only y - z is determined, and the triple still makes the
+  // same rotation.
+  const PhQuaternionf q =
+      PhQuaternionf::fromEulerYXZ({PH_HALF_PI_F, 0.7f, 0.2f});
+  const PhVector3f e = q.toEulerYXZ();
+  EXPECT_NEAR(e.x(), PH_HALF_PI_F, 1e-3f);
+  EXPECT_NEAR(e.z(), 0.0f, 1e-6f);
+  EXPECT_TRUE(PhQuaternionf::fromEulerYXZ(e).isApprox(q, 1e-3f));
+}
+
 TEST(PhQuaternionTest, FromTwoVectors) {
   PhVector3f from = PhVector3f::UnitX();
   PhVector3f to = PhVector3f::UnitY();

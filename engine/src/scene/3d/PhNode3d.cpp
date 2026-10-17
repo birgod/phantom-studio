@@ -18,6 +18,7 @@ struct PhNode3d::Impl {
   std::vector<PhNode3d *> children;
 
   PhTransformf transform;
+  PhVector3f eulerHint = PhVector3f::Zero();
 
   std::vector<std::shared_ptr<PhComponent3d>> components;
   std::unordered_map<std::type_index, std::vector<PhComponent3d *>>
@@ -655,10 +656,20 @@ bool PhNode3d::isTransformLockedInHierarchy() const {
   return isTransformLocked() || isLockedInHierarchy();
 }
 
+const PhVector3f &PhNode3d::eulerHint() const { return _impl->eulerHint; }
+
+void PhNode3d::setEulerHint(const PhVector3f &degrees) {
+  if (_impl->eulerHint == degrees)
+    return;
+  _impl->eulerHint = degrees;
+  notifyPropertyChanged("eulerHint");
+}
+
 bool PhNode3d::isTransformProperty(std::string_view name) {
   // "position.x" is the position.
   name = name.substr(0, name.find('.'));
-  for (std::string_view transform : {"position", "rotation", "scale"})
+  for (std::string_view transform :
+       {"position", "rotation", "scale", "eulerHint"})
     if (name == transform)
       return true;
   return false;
@@ -814,6 +825,13 @@ PH_REGISTRATION {
       .property(
           "scale", [](const PhNode3d &n) { return n.transform().scale(); },
           [](PhNode3d &n, const PhVector3f &v) { n.transform().setScale(v); })
+      .property(
+          "eulerHint", [](const PhNode3d &n) { return n.eulerHint(); },
+          [](PhNode3d &n, const PhVector3f &v) { n.setEulerHint(v); })
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "The Euler angles the rotation was last typed as, in degrees; "
+            "which of its equivalent triples the editor shows")
       .property(
           "active", [](const PhNode3d &n) { return n.isActive(); },
           [](PhNode3d &n, bool v) { n.setActive(v); })

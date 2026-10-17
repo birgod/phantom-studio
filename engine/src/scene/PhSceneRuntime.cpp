@@ -2016,17 +2016,22 @@ void PhSceneRuntime::postPropertyEdits(uint64_t sessionId,
     if (edits.empty())
       return;
 
+    // Each edit is discrete; together they are one step to undo.
+    if (label.empty())
+      label = "Set " + edits.front().name;
+
     if (sessionId != 0) {
       auto &session = _impl->propertyEditSessions[sessionId];
+      // In a gesture the session makes its one step when it ends; outside one
+      // each edit is a command, and the group makes them one step all the same.
+      PhCommandGroupScope group(session.active() ? nullptr : commandServer,
+                                edits.size(), label);
       for (auto &edit : edits)
         session.apply(commandServer, edit.target.get(), std::move(edit.name),
                       std::move(edit.value));
       return;
     }
 
-    // Each edit is discrete; together they are one step to undo.
-    if (label.empty())
-      label = "Set " + edits.front().name;
     PhCommandGroupScope group(commandServer, edits.size(), label);
     for (auto &edit : edits) {
       PhPropertyEditSession session;

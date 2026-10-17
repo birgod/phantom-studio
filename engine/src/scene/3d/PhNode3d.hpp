@@ -43,6 +43,15 @@ public:
   PhTransformf &transform();
   const PhTransformf &transform() const;
 
+  // The Euler angles (degrees, PhQuaternionf::toEulerYXZ order) the rotation
+  // was last typed as. Display only, saved with the scene: a rotation has more
+  // than one Euler triple, and this says which one to show -- Y 180 stays Y
+  // 180, not X 180 Z 180, and 270 stays 270. Nothing keeps it in step with
+  // the rotation; a reader shows it while it still makes the rotation, and
+  // the triple nearest it once it does not.
+  const PhVector3f &eulerHint() const;
+  void setEulerHint(const PhVector3f &degrees);
+
   void setParent(PhNode3d *parent);
   PhNode3d *getParent() const;
   void addChild(PhNode3d *child);

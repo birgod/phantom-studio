@@ -871,6 +871,7 @@ private:
   PhVector3f _nodePositionSnapshot = PhVector3f(0.0f, 0.0f, 0.0f);
   PhVector3f _nodeScaleSnapshot = PhVector3f(1.0f, 1.0f, 1.0f);
   PhQuaternionf _nodeRotationSnapshot = PhQuaternionf::Identity();
+  PhVector3f _nodeEulerHintSnapshot = PhVector3f::Zero();
   QString _node2dNameSnapshot;
   QString _node2dTagSnapshot;
   bool _node2dActiveSnapshot = false;
@@ -914,8 +915,10 @@ private:
   PhCommandServer *_cs = nullptr;
   size_t _historyCallbackId = 0;
 
-  // Cached Euler angles to prevent quaternion round-trip drift on repeated
-  // edits
+  // The Euler angles shown for the panel's node, in degrees (see
+  // PhQuaternionf::toEulerYXZ). Remade whenever the node is read anew, from
+  // its rotation and its hint (PhNode3d::eulerHint): a rotation has more than
+  // one Euler triple, and the hint says which one was typed.
   mutable float _cachedRotX = 0.0f;
   mutable float _cachedRotY = 0.0f;
   mutable float _cachedRotZ = 0.0f;
