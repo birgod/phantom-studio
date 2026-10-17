@@ -10,14 +10,20 @@
 #include "PhFilePath.hpp"
 #include "PhGraphNode.hpp"
 #include "PhImage.hpp"
+#include "PhImageTextureResource.hpp"
 #include "PhMaterial3dResource.hpp"
+#include "PhMediaPlayerComponent2d.hpp"
+#include "PhMediaResource.hpp"
+#include "PhMediaTextureResource.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
+#include "PhMovieResource.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPbrMaterial3dResource.hpp"
 #include "PhRef.hpp"
+#include "PhRenderTextureResource.hpp"
 #include "PhRendererComponent2d.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene2dArchive.hpp"
@@ -219,6 +225,87 @@ scriptFromPayload(PhDropServer &server, const PhDropPayload &payload) {
       server.resolveResource(payload));
 }
 
+// ---------------------------------------------------------------------------
+// 2D
+// ---------------------------------------------------------------------------
+
+// What a dropped picture is shown at when it cannot say: a live input before
+// it opens, a texture fed from elsewhere. HD, the size such sources almost
+// always are.
+const PhVector2f kFallbackLayerSize(1920.0f, 1080.0f);
+
+std::optional<PhVector2f> sizeOf(int width, int height) {
+  if (width <= 0 || height <= 0)
+    return std::nullopt;
+  return PhVector2f(static_cast<float>(width), static_cast<float>(height));
+}
+
+std::optional<PhVector2f> mediaSize(const PhMediaResource *media) {
+  // Only a file knows its frame size before it is opened; a camera or a stream
+  // finds out from its first frame.
+  if (const auto *movie = dynamic_cast<const PhMovieResource *>(media))
+    return sizeOf(movie->width(), movie->height());
+  return std::nullopt;
+}
+
+std::optional<PhVector2f> textureSize(const PhTextureResource &texture,
+                                      const PhAsset *asset) {
+  if (const auto *image = dynamic_cast<const PhImageTextureResource *>(&texture)) {
+    if (const auto pixels = image->getImage(); pixels && pixels->isValid())
+      return sizeOf(pixels->width(), pixels->height());
+    // Not decoded yet: the file the asset points at has the answer.
+    PhImage file;
+    if (asset && file.load(PhAssetServer::resolveSource(*asset).c_str()) &&
+        file.isValid())
+      return sizeOf(file.width(), file.height());
+    return std::nullopt;
+  }
+  if (const auto *render = dynamic_cast<const PhRenderTextureResource *>(&texture))
+    return sizeOf(render->getWidth(), render->getHeight());
+  if (const auto *media = dynamic_cast<const PhMediaTextureResource *>(&texture))
+    return mediaSize(media->getSource().get());
+  return std::nullopt;
+}
+
+// A layer showing `source` -- a sprite for a texture, a player for a media
+// input -- drawn by a renderer on the same node (the source/renderer split),
+// and sized to the picture so it lands pixel for pixel.
+PhNode2d *newLayer(const std::string &name,
+                   std::shared_ptr<PhComponent2d> source,
+                   std::optional<PhVector2f> size) {
+  auto *node = new PhNode2d(name);
+  node->setSize(size.value_or(kFallbackLayerSize));
+  node->addComponent(std::move(source));
+  node->addComponent(std::make_shared<PhRendererComponent2d>());
+  return node;
+}
+
+PhNode2d *layerFor(PhDropServer &server, const PhDropPayload &payload) {
+  auto resource = server.resolveResource(payload);
+  if (!resource)
+    return nullptr;
+  const PhAsset *asset =
+      server.assetServer() ? server.assetServer()->getByPath(payload.path)
+                           : nullptr;
+  // An object dragged from elsewhere has no file to be named after.
+  const std::string name =
+      payload.path.empty() ? resource->getName() : stemOf(payload.path);
+
+  if (auto texture = std::dynamic_pointer_cast<PhTextureResource>(resource)) {
+    const auto size = textureSize(*texture, asset);
+    auto sprite = std::make_shared<PhSpriteComponent2d>();
+    sprite->setTexture(PhSharedRef<PhTextureResource>(std::move(texture)));
+    return newLayer(name, std::move(sprite), size);
+  }
+  if (auto media = std::dynamic_pointer_cast<PhMediaResource>(resource)) {
+    const auto size = mediaSize(media.get());
+    auto player = std::make_shared<PhMediaPlayerComponent2d>();
+    player->setSource(PhSharedRef<PhMediaResource>(std::move(media)));
+    return newLayer(name, std::move(player), size);
+  }
+  return nullptr;
+}
+
 } // namespace
 
 PhDropOutcome PhDropServer::resolve(PhDropTarget target,
@@ -290,26 +377,9 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     } else if (const auto *factory =
                    _impl->factories2d.find(payload.typeName)) {
       node = (*factory)(payload, *this);
-    } else if (auto *as = assetServer()) {
-      // Built-in: a texture becomes a sprite node sized to its native image.
-      if (const PhAsset *asset = as->getByPath(payload.path)) {
-        PhImage image;
-        if (image.load(PhAssetServer::resolveSource(*asset).c_str()) &&
-            image.isValid()) {
-          if (auto texture = std::dynamic_pointer_cast<PhTextureResource>(
-                  resolveResource(payload))) {
-            node = new PhNode2d(stemOf(payload.path));
-            node->setSize(PhVector2f(static_cast<float>(image.width()),
-                                     static_cast<float>(image.height())));
-            // Source/renderer split: a sprite source supplies the texture, the
-            // renderer draws it.
-            auto sprite = std::make_shared<PhSpriteComponent2d>();
-            sprite->setTexture(texture);
-            node->addComponent(sprite);
-            node->addComponent(std::make_shared<PhRendererComponent2d>());
-          }
-        }
-      }
+    } else {
+      // Built-in: a texture or a media input becomes a layer showing it.
+      node = layerFor(*this, payload);
     }
     if (node && slot.hasPosition)
       node->setPosition(slot.position);
@@ -414,7 +484,8 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
   case PhDropTarget::Scene2d:
     return endsWith(payload.path, ".prefab") ||
            _impl->factories2d.find(payload.typeName) != nullptr ||
-           PhTypeChain::derivesFrom(payload.typeName, "TextureResource");
+           PhTypeChain::derivesFrom(payload.typeName, "TextureResource") ||
+           PhTypeChain::derivesFrom(payload.typeName, "MediaResource");
 
   case PhDropTarget::Scene3d:
     return endsWith(payload.path, ".prefab") ||

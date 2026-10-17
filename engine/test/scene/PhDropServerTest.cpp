@@ -5,12 +5,17 @@
 #include <PhFilePath.hpp>
 #include <PhGraphNode.hpp>
 #include <PhImageTextureResource.hpp>
+#include <PhMediaPlayerComponent2d.hpp>
 #include <PhMesh3dResource.hpp>
+#include <PhMovieResource.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflection.hpp>
+#include <PhRenderTextureResource.hpp>
+#include <PhRendererComponent2d.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
+#include <PhSpriteComponent2d.hpp>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -91,14 +96,19 @@ TEST(PhDropServerTest, Scene3dAcceptsPrefabsAndContainers) {
                       assetPayload("/p/tex.asset", "ImageTextureResource")));
 }
 
-// A 2D scene takes textures (they become sprites) and prefabs.
-TEST(PhDropServerTest, Scene2dAcceptsTextures) {
+// A 2D scene takes textures (they become sprites), media inputs (they become
+// players) and prefabs.
+TEST(PhDropServerTest, Scene2dAcceptsTexturesAndMedia) {
   PhDropServer drops;
   drops.initialize();
 
   EXPECT_TRUE(
       drops.canAccept(PhDropTarget::Scene2d,
                       assetPayload("/p/tex.asset", "ImageTextureResource")));
+  EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
+                              assetPayload("/p/clip.asset", "MovieResource")));
+  EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
+                              assetPayload("/p/cam.asset", "WebCamResource")));
   EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
                               assetPayload("/p/thing.prefab", "")));
   EXPECT_FALSE(drops.canAccept(
@@ -195,6 +205,61 @@ TEST(PhDropServerTest, OutcomeOwnsTheProducedNode) {
   EXPECT_EQ(outcome.node2d->position().x(), 12.0f);
   EXPECT_EQ(outcome.node2d->position().y(), 34.0f);
   // Destroying the outcome destroys the node; nothing to release by hand.
+}
+
+// What a 2D scene accepts it can also build: a layer whose source shows the
+// dropped resource, a renderer to draw it, and the picture's own size -- or HD
+// when the source cannot say before it opens.
+TEST(PhDropServerTest, Scene2dDropBuildsALayer) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+  auto *rs = engine.getSubsystem<PhResourceServer>();
+  ASSERT_NE(rs, nullptr);
+
+  PhDropServer drops;
+  drops.initialize();
+  const auto objectPayload = [](const std::string &id, const char *typeName) {
+    PhDropPayload payload;
+    payload.kind = PhDropPayload::Kind::Object;
+    payload.objectId = id;
+    payload.typeName = typeName;
+    return payload;
+  };
+
+  {
+    auto target = rs->create<PhRenderTextureResource>("drop-layer-target");
+    ASSERT_NE(target, nullptr);
+    target->setSize(640, 360);
+    auto outcome = drops.resolve(
+        PhDropTarget::Scene2d,
+        objectPayload("drop-layer-target", "RenderTextureResource"));
+    ASSERT_NE(outcome.node2d, nullptr);
+    auto *sprite = outcome.node2d->getComponent<PhSpriteComponent2d>();
+    ASSERT_NE(sprite, nullptr);
+    EXPECT_EQ(sprite->getTexture().get(), target.get());
+    EXPECT_NE(outcome.node2d->getComponent<PhRendererComponent2d>(), nullptr);
+    EXPECT_EQ(outcome.node2d->size().x(), 640.0f);
+    EXPECT_EQ(outcome.node2d->size().y(), 360.0f);
+  }
+
+  {
+    // No file behind it, so no frame size to read.
+    auto movie = rs->create<PhMovieResource>("drop-layer-movie");
+    ASSERT_NE(movie, nullptr);
+    auto outcome = drops.resolve(
+        PhDropTarget::Scene2d,
+        objectPayload("drop-layer-movie", "MovieResource"));
+    ASSERT_NE(outcome.node2d, nullptr);
+    auto *player = outcome.node2d->getComponent<PhMediaPlayerComponent2d>();
+    ASSERT_NE(player, nullptr);
+    EXPECT_EQ(player->getSource().get(), movie.get());
+    EXPECT_NE(outcome.node2d->getComponent<PhRendererComponent2d>(), nullptr);
+    EXPECT_EQ(outcome.node2d->size().x(), 1920.0f);
+    EXPECT_EQ(outcome.node2d->size().y(), 1080.0f);
+  }
+
+  engine.finalize();
 }
 
 // A "#<fragment>" names the subresource the container published under that id,
