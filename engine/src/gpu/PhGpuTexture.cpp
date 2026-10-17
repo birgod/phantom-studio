@@ -121,6 +121,23 @@ bool setExternalProperties(SDL_GPUDevice *device, SDL_PropertiesID props,
   return false;
 }
 
+// Gives back a fence a query has found signalled, and forgets it.
+//
+// ⚠️ Through a wait, though it has signalled. On Direct3D 12, SDL cleans up a
+// command buffer -- dropping its hold on every texture it used -- only when a
+// submit or a wait finds that buffer's fence signalled. A fence given back is
+// reset by the very next submit, before that submit looks: released straight
+// after a query, the buffer behind it is never cleaned. Done every frame,
+// none ever is, each keeps every texture it drew into, and a cycled one (a
+// canvas's) takes a fresh backing every frame -- 6670x1200 ran 11 GB of video
+// memory out in seconds and the device was lost. The wait returns at once,
+// having cleaned it.
+void releaseSignaledFence(SDL_GPUDevice *device, SDL_GPUFence *&fence) {
+  SDL_WaitForGPUFences(device, true, &fence, 1);
+  SDL_ReleaseGPUFence(device, fence);
+  fence = nullptr;
+}
+
 } // namespace
 
 bool phIsBlockCompressed(PhGpuTextureFormat format) {
@@ -570,10 +587,8 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
       _impl->downloadSkipped = true;
       return false;
     }
-    if (!pipelined)
-      SDL_WaitForGPUFences(_impl->device, true, &_impl->pendingFence, 1);
-    SDL_ReleaseGPUFence(_impl->device, _impl->pendingFence);
-    _impl->pendingFence = nullptr;
+    // Signalled when pipelined (queried above); waited for otherwise.
+    releaseSignaledFence(_impl->device, _impl->pendingFence);
     if (_impl->pendingDest && _impl->downloadBuffer) {
       void *mapped =
           SDL_MapGPUTransferBuffer(_impl->device, _impl->downloadBuffer, false);
@@ -662,8 +677,7 @@ bool PhGpuTexture::collectPendingDownload() {
     return false;
   if (!SDL_QueryGPUFence(_impl->device, _impl->pendingFence))
     return false;
-  SDL_ReleaseGPUFence(_impl->device, _impl->pendingFence);
-  _impl->pendingFence = nullptr;
+  releaseSignaledFence(_impl->device, _impl->pendingFence);
   bool copied = false;
   if (_impl->pendingDest && _impl->downloadBuffer) {
     void *mapped =
@@ -704,8 +718,7 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
     auto &slot = _impl->readbackSlots[ready];
     if (!slot.fence || SDL_QueryGPUFence(_impl->device, slot.fence)) {
       if (slot.fence)
-        SDL_ReleaseGPUFence(_impl->device, slot.fence);
-      slot.fence = nullptr;
+        releaseSignaledFence(_impl->device, slot.fence);
       _impl->readbackInFlight.erase(_impl->readbackInFlight.begin());
       slot.mapped = SDL_MapGPUTransferBuffer(_impl->device, slot.buffer, false);
       if (slot.mapped) {
@@ -863,8 +876,7 @@ bool PhGpuTexture::writeFinished() {
     return true;
   if (!_impl->device || !SDL_QueryGPUFence(_impl->device, _impl->writeFence))
     return false;
-  SDL_ReleaseGPUFence(_impl->device, _impl->writeFence);
-  _impl->writeFence = nullptr;
+  releaseSignaledFence(_impl->device, _impl->writeFence);
   return true;
 }
 
