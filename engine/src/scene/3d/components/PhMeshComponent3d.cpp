@@ -12,15 +12,18 @@
 namespace {
 
 // Möller–Trumbore over the mesh in its own local space. Returns the nearest
-// positive hit distance along (origin, dir), or -1 if the ray misses. `dir` is
-// the local (un-normalized) ray direction, so the returned t matches the world
-// ray's t and stays comparable across nodes.
-float raycastMeshLocal(const PhMesh3dResource &mesh, const PhVector3f &origin,
-                       const PhVector3f &dir) {
+// positive hit distance along (origin, dir), or t = -1 if the ray misses, with
+// the material slot the hit triangle is drawn with. `dir` is the local
+// (un-normalized) ray direction, so the returned t matches the world ray's t
+// and stays comparable across nodes.
+PhMeshComponent3d::SurfaceHit raycastMeshLocal(const PhMesh3dResource &mesh,
+                                               const PhVector3f &origin,
+                                               const PhVector3f &dir) {
+  PhMeshComponent3d::SurfaceHit best;
   const uint8_t *vbytes = mesh.getVertexData().data();
   const uint8_t *ibytes = mesh.getIndexData().data();
   if (!vbytes || !ibytes)
-    return -1.0f;
+    return best;
 
   const size_t vstride = sizeof(PhMesh3dResource::Vertex);
   const uint32_t vcount = mesh.getVertexCount();
@@ -33,8 +36,7 @@ float raycastMeshLocal(const PhMesh3dResource &mesh, const PhVector3f &origin,
   };
 
   constexpr float eps = 1e-7f;
-  float best = -1.0f;
-  auto testTri = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
+  auto testTri = [&](uint32_t i0, uint32_t i1, uint32_t i2, uint32_t slot) {
     if (i0 >= vcount || i1 >= vcount || i2 >= vcount)
       return;
     const PhVector3f v0 = pos(i0);
@@ -54,16 +56,17 @@ float raycastMeshLocal(const PhMesh3dResource &mesh, const PhVector3f &origin,
     if (v < 0.0f || u + v > 1.0f)
       return;
     const float t = e2.dot(q) * inv;
-    if (t > eps && (best < 0.0f || t < best))
-      best = t;
+    if (t > eps && (best.t < 0.0f || t < best.t))
+      best = {t, slot};
   };
 
   // Sub-mesh index ranges are relative to each sub-mesh's vertexOffset (the GPU
-  // adds it at draw time), so mirror that here. No sub-meshes => flat range.
+  // adds it at draw time), so mirror that here. No sub-meshes => flat range,
+  // drawn with the first slot.
   const auto &subs = mesh.getSubMeshes();
   if (subs.empty()) {
     for (uint32_t i = 0; i + 2 < icount; i += 3)
-      testTri(indices[i], indices[i + 1], indices[i + 2]);
+      testTri(indices[i], indices[i + 1], indices[i + 2], 0);
   } else {
     for (const auto &s : subs) {
       const uint32_t off = static_cast<uint32_t>(s.vertexOffset);
@@ -72,7 +75,7 @@ float raycastMeshLocal(const PhMesh3dResource &mesh, const PhVector3f &origin,
         if (base + 2 >= icount)
           break;
         testTri(off + indices[base], off + indices[base + 1],
-                off + indices[base + 2]);
+                off + indices[base + 2], s.materialSlotIndex);
       }
     }
   }
@@ -231,9 +234,19 @@ float PhMeshComponent3d::pick(const PhPickContext &context) const {
     return -1.0f;
   if (mesh->getTopology() == PhMesh3d::Topology::Lines)
     return pickLines(*mesh, getNode()->getWorldMatrix(), context);
+  return pickSurface(context).t;
+}
+
+PhMeshComponent3d::SurfaceHit
+PhMeshComponent3d::pickSurface(const PhPickContext &context) const {
+  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+    return {};
+  PhMesh3dResource *mesh = _impl->mesh.get();
+  if (!mesh || mesh->getTopology() == PhMesh3d::Topology::Lines)
+    return {};
   const PhAABB &bounds = mesh->getLocalBounds();
   if (!bounds.isValid())
-    return -1.0f;
+    return {};
 
   // Transform the ray into the node's local space once (cheaper than per
   // triangle). Direction stays un-normalized so t is preserved across the
@@ -248,7 +261,7 @@ float PhMeshComponent3d::pick(const PhPickContext &context) const {
 
   float tAabb;
   if (!bounds.intersectRay(lo, ld, tAabb))
-    return -1.0f;
+    return {};
   return raycastMeshLocal(*mesh, lo, ld);
 }
 

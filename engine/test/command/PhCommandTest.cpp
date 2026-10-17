@@ -5,6 +5,7 @@
 #include <PhCreateNodeCommand.hpp>
 #include <PhDeleteNodeCommand.hpp>
 #include <PhInsertNodeCommand.hpp>
+#include <PhMeshRendererComponent3d.hpp>
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
@@ -12,6 +13,7 @@
 #include <PhReflectionArchive.hpp>
 #include <PhRemoveComponentCommand.hpp>
 #include <PhSetPropertyCommand.hpp>
+#include <PhUnlitMaterial3dResource.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
 #include <gtest/gtest.h>
@@ -370,6 +372,25 @@ TEST(PhSetPropertyCommandTest, MergeBoundary) {
   EXPECT_FLOAT_EQ(node2.transform().position().x(), 9);
   cs2.undo();
   EXPECT_FLOAT_EQ(node2.transform().position().x(), 0);
+}
+
+// A material dropped in the 3D view is recorded this way: the whole list,
+// handed over as the reflected vector it is.
+TEST(PhSetPropertyCommandTest, SetsAndUndoesAMaterialList) {
+  using Materials = std::vector<std::shared_ptr<PhMaterial3dResource>>;
+  auto kept = std::make_shared<PhUnlitMaterial3dResource>();
+  auto before = std::make_shared<PhUnlitMaterial3dResource>();
+  auto after = std::make_shared<PhUnlitMaterial3dResource>();
+  PhMeshRendererComponent3d renderer;
+  renderer.setMaterials({kept, before});
+
+  PhCommandServer cs;
+  cs.execute(std::make_unique<PhSetPropertyCommand>(
+      &renderer, "materials",
+      PhVariant(std::make_shared<Materials>(Materials{kept, after}))));
+  EXPECT_EQ(renderer.getMaterials(), (Materials{kept, after}));
+  cs.undo();
+  EXPECT_EQ(renderer.getMaterials(), (Materials{kept, before}));
 }
 
 TEST(PhSetPropertyCommandTest, SafeWhenTargetDestroyed) {

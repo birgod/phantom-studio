@@ -66,7 +66,7 @@ public:
   // whether any of it would make something in the scene shown, for the drop
   // zone's feedback; dropItem makes it at a viewport point (logical pixels),
   // where the kind of view decides what "at" means.
-  Q_INVOKABLE bool canDropItem(const QString &descriptor) const;
+  Q_INVOKABLE virtual bool canDropItem(const QString &descriptor) const;
   Q_INVOKABLE virtual void dropItem(const QString &descriptor, qreal viewportX,
                                     qreal viewportY) {}
 
@@ -147,8 +147,10 @@ protected:
   // and the newest cursor position. Moves are coalesced to one scene task in
   // flight, as pointer moves are: a view sends the newest position in
   // sendDropPreviewMove and calls dropPreviewMoveLanded once its task has
-  // run, which sends what arrived meanwhile.
+  // run, which sends what arrived meanwhile. A view whose preview is not a
+  // node of its own says it is up through hasDropPreview.
   virtual void sendDropPreviewMove() {}
+  virtual bool hasDropPreview() const { return !_dropPreviewId.empty(); }
   void dropPreviewMoveLanded();
   std::string _dropPreviewId;
   QString _dropPreviewDescriptor;

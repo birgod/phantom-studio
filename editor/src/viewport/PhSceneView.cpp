@@ -367,7 +367,7 @@ bool PhSceneView::canDropItem(const QString &descriptor) const {
 }
 
 void PhSceneView::moveDropPreview(qreal viewportX, qreal viewportY) {
-  if (_dropPreviewId.empty())
+  if (!hasDropPreview())
     return;
   _dropPreviewPos = QPointF(viewportX, viewportY);
   // The drag moves far faster than the scene steps: keep the newest position
@@ -383,7 +383,7 @@ void PhSceneView::moveDropPreview(qreal viewportX, qreal viewportY) {
 
 void PhSceneView::dropPreviewMoveLanded() {
   _dropPreviewMoveInFlight = false;
-  if (_dropPreviewMovePending && !_dropPreviewId.empty()) {
+  if (_dropPreviewMovePending && hasDropPreview()) {
     _dropPreviewMoveInFlight = true;
     _dropPreviewMovePending = false;
     sendDropPreviewMove();

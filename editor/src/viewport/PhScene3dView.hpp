@@ -80,9 +80,17 @@ public:
   // PhScene3d::placementPoint), at the top of the scene root, and the set is
   // selected -- what dropping it on the scene's outliner row does, put where
   // it was aimed.
+  //
+  // A material is the exception: it makes nothing, it goes onto the mesh
+  // under the cursor (PhScene3d::pickMaterialSlot), into the slot that part
+  // of the mesh is drawn with -- or every slot while Alt is held. One undo
+  // step; the selection stays as it was.
+  bool canDropItem(const QString &descriptor) const override;
   void dropItem(const QString &descriptor, qreal viewportX,
                 qreal viewportY) override;
-  // Placed as a drop would be; also left out of the simulation.
+  // Placed as a drop would be; also left out of the simulation. A material
+  // is shown on the mesh it would go to, and taken off again when the cursor
+  // moves on or the drag ends elsewhere.
   void beginDropPreview(const QString &descriptor, qreal viewportX,
                         qreal viewportY) override;
   void endDropPreview() override;
@@ -113,6 +121,9 @@ protected:
     return _hasScene3d ? std::optional(PhDropTarget::Scene3d) : std::nullopt;
   }
   void sendDropPreviewMove() override;
+  bool hasDropPreview() const override {
+    return PhSceneView::hasDropPreview() || _materialDrag;
+  }
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
   void doInvalidateSceneGraph() override;
@@ -130,6 +141,12 @@ private:
   // caches it on the GUI thread, emitting cameraStateChanged() so the session
   // can be persisted.
   void captureCameraState();
+
+  // The material being dragged over the view, while its preview is up (see
+  // PhScene3dView.cpp). Made here; read and written on the scene thread only.
+  struct MaterialDrag;
+  std::shared_ptr<MaterialDrag> _materialDrag;
+  void dropMaterial(std::shared_ptr<MaterialDrag> drag, const QPointF &at);
 
   PhSceneFrameNode *_node = nullptr;
   bool _hasScene3d = false;

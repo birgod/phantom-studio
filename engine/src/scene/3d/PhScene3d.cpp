@@ -5,6 +5,7 @@
 #include "PhLightComponent3d.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
+#include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
@@ -470,6 +471,44 @@ PhVector3f PhScene3d::placementPoint(float screenX, float screenY,
       return ctx.rayOrigin + ctx.rayDirection * t;
   }
   return ctx.rayOrigin + ctx.rayDirection * std::max(fallbackDistance, 0.0f);
+}
+
+PhScene3d::MaterialSlotHit
+PhScene3d::pickMaterialSlot(float screenX, float screenY,
+                            const PhCameraComponent3d &camera,
+                            uint32_t viewportWidth, uint32_t viewportHeight,
+                            uint32_t excludeFlags) {
+  PhPickContext ctx;
+  if (!makePickContext(screenX, screenY, camera, viewportWidth, viewportHeight,
+                       ctx))
+    return {};
+
+  // The nearest solid surface, whoever draws it: a surface in front hides the
+  // one behind even when it has no renderer to take a material.
+  MaterialSlotHit best;
+  float bestT = std::numeric_limits<float>::max();
+  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
+    if (!node || !node->isActiveInHierarchy())
+      return;
+    if ((node->getFlags() & excludeFlags) == 0) {
+      for (auto *c : node->getAllComponents()) {
+        auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
+        if (!mesh || !mesh->isEnabled())
+          continue;
+        const auto hit = mesh->pickSurface(ctx);
+        if (hit.t >= 0.0f && hit.t < bestT) {
+          bestT = hit.t;
+          best = {node, hit.materialSlot};
+        }
+      }
+    }
+    for (size_t i = 0; i < node->getChildCount(); ++i)
+      walk(node->getChild(i));
+  };
+  walk(getRootNode());
+  if (best.node && !best.node->getComponent<PhMeshRendererComponent3d>())
+    return {};
+  return best;
 }
 
 void PhScene3d::removeNodeSafe(PhNode3d *node) {

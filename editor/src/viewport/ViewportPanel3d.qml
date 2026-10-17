@@ -15,7 +15,8 @@ Rectangle {
     // Assets dropped here land where the cursor points into the scene: on the
     // surface under it, else on the ground. While the drag is over the view
     // the thing itself is shown there (a drop preview), so the frame says
-    // "yes" and nothing covers it.
+    // "yes" and nothing covers it. A material goes onto the mesh under the
+    // cursor instead, shown there while it is dragged over (Alt: every slot).
     PhDropZone {
         anchors.fill: parent
         accepts: (descriptor) => scene3dView.canDropItem(descriptor)

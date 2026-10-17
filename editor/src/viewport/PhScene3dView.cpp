@@ -5,17 +5,22 @@
 #include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
+#include <PhMaterial3dResource.hpp>
+#include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneEdits.hpp>
+#include <PhSetPropertyCommand.hpp>
 #include <PhSettingsServer.hpp>
 #include <QColor>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QImage>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -87,7 +92,138 @@ void deleteNode(PhNode3d *node) {
     parent->removeChild(node);
   delete node;
 }
+
+// ---------------------------------------------------------------------------
+// Material drops
+// ---------------------------------------------------------------------------
+using Materials = std::vector<std::shared_ptr<PhMaterial3dResource>>;
+
+// What a material slot accepts; the engine's PropertySlot rule decides what
+// fits, as it does for the inspector's materials list.
+PhDropSlot materialSlot() {
+  PhDropSlot slot;
+  slot.acceptedTypeName = "Material3dResource";
+  return slot;
+}
+
+// A drag of one material and nothing else. A set goes in as nodes, as before:
+// which of several materials would go where has no answer.
+bool isMaterialDrag(const QString &descriptor) {
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops)
+    return false;
+  const auto items = PhDragItem::parseAll(descriptor);
+  // An empty type passes a slot's check unseen; a material says what it is.
+  return items.size() == 1 && !items.front().typeName.isEmpty() &&
+         drops->canAccept(PhDropTarget::PropertySlot,
+                          items.front().toPayload(), materialSlot());
+}
+
+std::shared_ptr<PhMaterial3dResource> materialOf(const QString &descriptor) {
+  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  if (!drops || !isMaterialDrag(descriptor))
+    return nullptr;
+  return std::dynamic_pointer_cast<PhMaterial3dResource>(
+      drops
+          ->resolve(PhDropTarget::PropertySlot,
+                    PhDragItem::parseAll(descriptor).front().toPayload(),
+                    materialSlot())
+          .resource);
+}
+
+// Alt puts the material in every slot of the mesh, not only the part under
+// the cursor. Read when it is needed: the drag carries no modifiers.
+bool everySlot() {
+  return QGuiApplication::queryKeyboardModifiers().testFlag(Qt::AltModifier);
+}
+
+// `materials` with `material` in `slot`, or in every slot when `allSlots`. A
+// renderer with no slots yet gets it in `slot` either way.
+Materials withMaterial(Materials materials,
+                       const std::shared_ptr<PhMaterial3dResource> &material,
+                       uint32_t slot, bool allSlots) {
+  if (allSlots && !materials.empty()) {
+    std::ranges::fill(materials, material);
+    return materials;
+  }
+  if (slot >= materials.size())
+    materials.resize(slot + 1);
+  materials[slot] = material;
+  return materials;
+}
+
+// Make `renderer` hold `materials`, touching only the slots that differ, so a
+// material on a slot left alone keeps its GPU residency through a preview.
+void assignMaterials(PhMeshRendererComponent3d &renderer,
+                     const Materials &materials) {
+  const Materials current = renderer.getMaterials();
+  if (current.size() != materials.size()) {
+    renderer.setMaterials(materials);
+    return;
+  }
+  for (uint32_t i = 0; i < materials.size(); ++i)
+    if (current[i] != materials[i])
+      renderer.setMaterialAt(i, materials[i]);
+}
+
+// The mesh slot a material aimed from viewport point `at` goes to. Run on the
+// scene thread.
+PhScene3d::MaterialSlotHit aimMaterial(PhScene3d &scene, const DropAim &aim,
+                                       const QPointF &at) {
+  auto *cameraNode = findNode3dById(&scene, aim.cameraNodeId);
+  auto *camera =
+      cameraNode ? cameraNode->getComponent<PhCameraComponent3d>() : nullptr;
+  if (!camera)
+    return {};
+  return scene.pickMaterialSlot(
+      static_cast<float>(at.x()), static_cast<float>(at.y()), *camera,
+      aim.width, aim.height, static_cast<uint32_t>(PhNodeFlag::NotSelectable));
+}
+
+PhMeshRendererComponent3d *rendererOn(PhScene &scene,
+                                      const std::string &nodeId) {
+  auto *node = findNode3dById(&scene, nodeId);
+  return node ? node->getComponent<PhMeshRendererComponent3d>() : nullptr;
+}
 } // namespace
+
+// A material dragged over the view, shown on the mesh under the cursor. The
+// preview is a live edit of that mesh's renderer, with no command behind it:
+// what the renderer held is kept and put back when the cursor moves on, and
+// the drop (or the end of the drag) takes it off before anything is recorded.
+struct PhScene3dView::MaterialDrag {
+  std::shared_ptr<PhMaterial3dResource> material;
+  // The node showing it, and its renderer's materials before; empty while the
+  // cursor is over no mesh.
+  std::string nodeId;
+  Materials original;
+  // Taken off for good: a move still in flight shows nothing.
+  bool finished = false;
+
+  void takeOff(PhScene &scene) {
+    if (auto *renderer = rendererOn(scene, nodeId))
+      assignMaterials(*renderer, original);
+    nodeId.clear();
+    original.clear();
+  }
+
+  void showOn(PhScene &scene, const PhScene3d::MaterialSlotHit &hit,
+              bool allSlots) {
+    if (finished)
+      return;
+    if (!hit.node || hit.node->getId() != nodeId) {
+      takeOff(scene);
+      if (!hit.node)
+        return;
+      nodeId = hit.node->getId();
+      if (auto *renderer = rendererOn(scene, nodeId))
+        original = renderer->getMaterials();
+    }
+    if (auto *renderer = rendererOn(scene, nodeId))
+      assignMaterials(*renderer,
+                      withMaterial(original, material, hit.slot, allSlots));
+  }
+};
 
 // ---------------------------------------------------------------------------
 // PhScene3dView
@@ -332,9 +468,30 @@ void PhScene3dView::reflectSelection(
   update();
 }
 
+bool PhScene3dView::canDropItem(const QString &descriptor) const {
+  return PhSceneView::canDropItem(descriptor) ||
+         (_hasScene3d && hasScene() && isMaterialDrag(descriptor));
+}
+
 void PhScene3dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   if (!_hasScene3d || _cameraNodeId.empty())
     return;
+  // A material goes onto what it was let go over; the preview up for it, if
+  // any, only showed where.
+  if (_materialDrag && _dropPreviewDescriptor == descriptor) {
+    auto drag = std::exchange(_materialDrag, {});
+    _dropPreviewDescriptor.clear();
+    _dropPreviewMovePending = false;
+    dropMaterial(std::move(drag), QPointF(vpX, vpY));
+    return;
+  }
+  if (auto material = materialOf(descriptor)) {
+    endDropPreview();
+    auto drag = std::make_shared<MaterialDrag>();
+    drag->material = std::move(material);
+    dropMaterial(std::move(drag), QPointF(vpX, vpY));
+    return;
+  }
   // A preview up for this drag is what lands, where it was shown; without
   // one the items are made now.
   std::string previewId;
@@ -417,11 +574,61 @@ void PhScene3dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
       });
 }
 
+void PhScene3dView::dropMaterial(std::shared_ptr<MaterialDrag> drag,
+                                 const QPointF &at) {
+  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  const DropAim aim{_cameraNodeId, _cameraComponent,
+                    static_cast<uint32_t>(width()),
+                    static_cast<uint32_t>(height())};
+  QPointer<PhScene3dView> view(this);
+  runSceneTask(
+      [cs, drag, aim, at, allSlots = everySlot()](PhScene &scene) {
+        // Off first, so the edit is recorded against what the mesh held
+        // before the drag came over it.
+        drag->takeOff(scene);
+        drag->finished = true;
+        if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+          return;
+        const auto hit =
+            aimMaterial(static_cast<PhScene3d &>(scene), aim, at);
+        auto *renderer =
+            hit.node ? hit.node->getComponent<PhMeshRendererComponent3d>()
+                     : nullptr;
+        if (!renderer)
+          return;
+        const Materials before = renderer->getMaterials();
+        Materials after =
+            withMaterial(before, drag->material, hit.slot, allSlots);
+        if (after == before)
+          return;
+        if (cs)
+          cs->execute(std::make_unique<PhSetPropertyCommand>(
+              renderer, "materials",
+              PhVariant(std::make_shared<Materials>(std::move(after)))));
+        else
+          renderer->setMaterials(std::move(after));
+      },
+      [view] {
+        if (view)
+          view->update();
+      });
+}
+
 void PhScene3dView::beginDropPreview(const QString &descriptor, qreal vpX,
                                      qreal vpY) {
   endDropPreview();
   if (!_hasScene3d || _cameraNodeId.empty())
     return;
+  if (auto material = materialOf(descriptor)) {
+    _materialDrag = std::make_shared<MaterialDrag>();
+    _materialDrag->material = std::move(material);
+    _dropPreviewDescriptor = descriptor;
+    _dropPreviewPos = QPointF(vpX, vpY);
+    _dropPreviewMovePending = false;
+    _dropPreviewMoveInFlight = true;
+    sendDropPreviewMove();
+    return;
+  }
   auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
   if (!drops)
     return;
@@ -482,6 +689,22 @@ void PhScene3dView::sendDropPreviewMove() {
                     static_cast<uint32_t>(width()),
                     static_cast<uint32_t>(height())};
   QPointer<PhScene3dView> view(this);
+  if (_materialDrag) {
+    runSceneTask(
+        [drag = _materialDrag, aim, at = _dropPreviewPos,
+         allSlots = everySlot()](PhScene &scene) {
+          if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+            return;
+          drag->showOn(scene,
+                       aimMaterial(static_cast<PhScene3d &>(scene), aim, at),
+                       allSlots);
+        },
+        [view] {
+          if (view)
+            view->dropPreviewMoveLanded();
+        });
+    return;
+  }
   runSceneTask(
       [id = _dropPreviewId, aim, at = _dropPreviewPos](PhScene &scene) {
         if (scene.getSceneType() != PhScene::SceneType::Scene3D)
@@ -502,6 +725,16 @@ void PhScene3dView::sendDropPreviewMove() {
 }
 
 void PhScene3dView::endDropPreview() {
+  if (_materialDrag) {
+    _dropPreviewDescriptor.clear();
+    _dropPreviewMovePending = false;
+    postSceneTask([drag = std::exchange(_materialDrag, {})](PhScene &scene) {
+      drag->takeOff(scene);
+      drag->finished = true;
+    });
+    update();
+    return;
+  }
   if (_dropPreviewId.empty())
     return;
   const std::string id = std::exchange(_dropPreviewId, {});

@@ -211,6 +211,20 @@ public:
                             uint32_t viewportWidth, uint32_t viewportHeight,
                             float fallbackDistance,
                             uint32_t excludeFlags = 0);
+  // What a material put at a viewport pixel lands on: the nearest solid mesh
+  // surface under it, when its node has a MeshRendererComponent3d, and the
+  // material slot that part of the mesh is drawn with. A null node when the
+  // pixel shows no surface, or one nothing could put a material on. Nodes
+  // carrying `excludeFlags` are skipped as by pickNode.
+  struct MaterialSlotHit {
+    PhNode3d *node = nullptr;
+    uint32_t slot = 0;
+  };
+  MaterialSlotHit pickMaterialSlot(float screenX, float screenY,
+                                   const PhCameraComponent3d &camera,
+                                   uint32_t viewportWidth,
+                                   uint32_t viewportHeight,
+                                   uint32_t excludeFlags = 0);
 
   void removeNodeSafe(PhNode3d *node);
   void flushPendingDeletions() override;

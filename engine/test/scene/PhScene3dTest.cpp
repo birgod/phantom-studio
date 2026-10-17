@@ -7,6 +7,7 @@
 #include <PhMediaPlayerComponent3d.hpp>
 #include <PhMediaResource.hpp>
 #include <PhMediaSource.hpp>
+#include <PhMesh3d.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
@@ -1134,6 +1135,91 @@ TEST(PhTransformGizmoComponent3dTest, AStretchIsAboutTheMiddleOfTheSelection) {
   EXPECT_NEAR(l, -r, 1e-4f) << "symmetrically about it";
   EXPECT_GT(left->transform().scale().x(), 1.1f);
   EXPECT_NEAR(left->transform().scale().y(), 1.0f, 1e-4f);
+}
+
+namespace {
+
+// Two quads side by side in the plane z = 0, facing the marquee fixture's
+// view: the one at -x drawn with slot 0, the one at +x with slot 2.
+std::shared_ptr<PhMesh3dResource> twoPartMesh() {
+  using Vertex = PhMesh3d::Vertex;
+  std::vector<Vertex> vertices;
+  auto corner = [&](float x, float y) {
+    Vertex v;
+    v.position = {x, y, 0.0f};
+    vertices.push_back(v);
+  };
+  for (const float x0 : {-2.0f, 0.5f}) {
+    corner(x0, -0.5f);
+    corner(x0 + 1.5f, -0.5f);
+    corner(x0 + 1.5f, 0.5f);
+    corner(x0, 0.5f);
+  }
+  // Each part's indices are relative to its own vertexOffset.
+  const std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3};
+  auto mesh = std::make_shared<PhMesh3d>();
+  mesh->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  vertices.size() * sizeof(Vertex)),
+      static_cast<uint32_t>(vertices.size()));
+  mesh->setIndexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                  indices.size() * sizeof(uint32_t)),
+      static_cast<uint32_t>(indices.size()));
+  mesh->addSubMesh({.firstIndex = 0,
+                    .indexCount = 6,
+                    .vertexOffset = 0,
+                    .materialSlotIndex = 0});
+  mesh->addSubMesh({.firstIndex = 6,
+                    .indexCount = 6,
+                    .vertexOffset = 4,
+                    .materialSlotIndex = 2});
+  auto resource = std::make_shared<PhMesh3dResource>();
+  resource->setMesh(std::move(mesh));
+  return resource;
+}
+
+} // namespace
+
+TEST(PhScene3dTest, AMaterialLandsOnTheSlotOfThePartUnderTheCursor) {
+  MarqueeFixture f;
+  auto *node = new PhNode3d("TwoPart");
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhSharedRef<PhMesh3dResource>(twoPartMesh()));
+  node->addComponent(mesh);
+  node->addComponent(std::make_shared<PhMeshRendererComponent3d>());
+  f.scene.getRootNode()->addChild(node);
+
+  auto at = [&](const PhVector3f &world) {
+    const PhVector2f p = toScreen(*f.view, world);
+    return f.scene.pickMaterialSlot(p.x(), p.y(), *f.view, 800, 600);
+  };
+  const auto left = at({-1.25f, 0.0f, 0.0f});
+  EXPECT_EQ(left.node, node);
+  EXPECT_EQ(left.slot, 0u);
+  const auto right = at({1.25f, 0.0f, 0.0f});
+  EXPECT_EQ(right.node, node);
+  EXPECT_EQ(right.slot, 2u);
+  // Between the parts there is nothing to put it on.
+  EXPECT_EQ(at({0.0f, 0.0f, 0.0f}).node, nullptr);
+}
+
+TEST(PhScene3dTest, AMaterialNeedsARendererAndIsStoppedByWhatIsInFront) {
+  MarqueeFixture f;
+  // On the line of sight through the upper box, further back.
+  auto *back = f.addBox("Back", {0.0f, 2.4f, 3.0f});
+  back->addComponent(std::make_shared<PhMeshRendererComponent3d>());
+  const PhVector2f p = toScreen(*f.view, {0.0f, 1.5f, 0.0f});
+  auto pick = [&](uint32_t excludeFlags) {
+    return f.scene
+        .pickMaterialSlot(p.x(), p.y(), *f.view, 800, 600, excludeFlags)
+        .node;
+  };
+  // The upper box has no renderer to take it, and hides the one behind.
+  EXPECT_EQ(pick(0), nullptr);
+  // Unselectable, it lets the drop through.
+  f.upper->setFlag(PhNodeFlag::NotSelectable);
+  EXPECT_EQ(pick(static_cast<uint32_t>(PhNodeFlag::NotSelectable)), back);
 }
 
 TEST(PhScene3dTest, CameraVisualizationPickingRespectsNotSelectable) {
