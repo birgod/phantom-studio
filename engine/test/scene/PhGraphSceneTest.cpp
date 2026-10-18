@@ -2039,6 +2039,26 @@ TEST(PhGraphDataflowTest, TimerExecRunsOnInterval) {
   scene.stop();
 }
 
+TEST(PhGraphDataflowTest, AFiredOneShotTimerRepeatsWhenToldTo) {
+  PhGraphScene scene;
+  auto timer = std::make_shared<PhTimerNode>();
+  timer->setIntervalSeconds(0.5);
+  timer->setRepeat(false);
+  auto *tp = static_cast<PhTimerNode *>(scene.addNode(timer));
+
+  scene.start();
+  scene.update(0.5);
+  scene.update(0.5);
+  EXPECT_EQ(tp->tickCount(), 1u) << "a one-shot fires once";
+
+  tp->setRepeat(true);
+  scene.update(0.5);
+  EXPECT_EQ(tp->tickCount(), 2u) << "and goes on once it repeats";
+  scene.update(0.5);
+  EXPECT_EQ(tp->tickCount(), 3u);
+  scene.stop();
+}
+
 TEST(PhGraphDataflowTest, ExecSelfLoopDefersToNextTick) {
   PhGraphScene scene;
   auto timer = std::make_shared<PhTimerNode>();

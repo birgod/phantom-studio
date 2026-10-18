@@ -497,6 +497,67 @@ TEST_F(PhPlaybackSyncTest, AnMp4sPictureAndSoundAreOnOneClock) {
   movie.close();
 }
 
+// A looping movie goes back to its first picture when its clock comes round,
+// and keeps to the clock from there. The decoder reaches the end first, by as
+// much as it reads ahead: the next lap's pictures are what comes after the last
+// ones, not pictures from long ago to be thrown away.
+TEST_F(PhPlaybackSyncTest, ALoopingMovieComesRoundToItsFirstPicture) {
+  const auto dir = std::filesystem::temp_directory_path() / "PhPlaybackSync";
+  std::filesystem::create_directories(dir);
+  const auto path = (dir / "loop.mp4").string();
+  // Every picture's brightness says which it is, as above. No B-frames, so the
+  // picture starts at 0 with no edit list to apply.
+  const std::string make =
+      "ffmpeg -v error -y -f lavfi -i "
+      "\"nullsrc=s=64x64:r=30:d=2,geq=lum='16+N*2':cb=128:cr=128\" "
+      "-f lavfi -i \"sine=f=440:r=" +
+      std::to_string(rate) +
+      ":d=2\" -c:v libx264 -bf 0 -pix_fmt yuv420p -c:a aac -shortest \"" +
+      path + "\"";
+  if (std::system(make.c_str()) != 0)
+    GTEST_SKIP() << "ffmpeg is not available to make a test movie";
+
+  PhMediaPlayer movie;
+  movie.setSourcePath(path);
+  movie.setLoop(true);
+  if (!movie.open())
+    GTEST_SKIP() << "no decoder for the test movie";
+  const double length = movie.duration();
+  ASSERT_GT(length, 1.5);
+
+  movie.cue(0.0);
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!movie.isCued() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  ASSERT_TRUE(movie.isCued());
+
+  const int64_t start = server->mixFrame() + kBlock;
+  movie.playAt(static_cast<double>(start) / rate, 0.0);
+  int checkedAfterWrap = 0;
+  // At the speakers' pace, on past the end into the second lap.
+  while (server->mixFrame() < start + static_cast<int64_t>(rate * (length + 1.0))) {
+    pump();
+    std::this_thread::sleep_for(
+        std::chrono::microseconds(1'000'000 * kBlock / rate));
+    const double clock = movie.position();
+    const PhVideoFrame frame = movie.acquireFrame();
+    const double elapsed =
+        static_cast<double>(server->mixFrame() - start) / rate;
+    if (elapsed < length + 0.2 || !frame.isValid() || !frame.image ||
+        frame.image->format() != PhPixelFormat::RGBA8)
+      continue;
+    EXPECT_LT(clock, 1.5) << "the position comes round with the clock";
+    const double shown =
+        frame.image->data()[0] / (2.0 * 255.0 / 219.0) / 30.0;
+    ASSERT_NEAR(shown, clock, 3.0 / 30.0)
+        << "showing " << shown << "s when the movie is at " << clock << "s";
+    ++checkedAfterWrap;
+  }
+  EXPECT_GT(checkedAfterWrap, 10);
+  movie.close();
+}
+
 // One pulse in a graph starts everything wired to it on one sample: two audio
 // players of the graph's own and a movie on a media texture -- the texture of
 // a material on a 3D object, a resource in no scene.

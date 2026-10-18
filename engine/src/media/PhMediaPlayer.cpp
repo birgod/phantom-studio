@@ -65,18 +65,50 @@ public:
 
   // `pts` is the media time of the first frame, when known. The first push
   // after a reset says where the ring starts: a seek lands where the picture
-  // can start, and the sound around it need not start there too.
+  // can start, and the sound around it need not start there too. The first
+  // push after lap() is put where its time says, after what the last lap left
+  // in the ring: a track a little shorter or longer than the movie would
+  // otherwise move the sound off the picture by that much every lap.
   void push(const float *data, int frames, double pts) {
     std::lock_guard lock(_mtx);
-    if (std::exchange(_fresh, false) && pts >= 0.0) {
+    const bool fresh = std::exchange(_fresh, false);
+    const bool aligning = std::exchange(_aligning, false);
+    if (fresh && pts >= 0.0) {
       std::lock_guard clockLock(_clockMtx);
       _baseSec = pts;
+    } else if (aligning && pts >= 0.0) {
+      double end = 0.0;
+      {
+        std::lock_guard clockLock(_clockMtx);
+        end = _baseSec +
+              static_cast<double>(_blockStart + _blockFrames +
+                                  _count / _channels) /
+                  _sampleRate;
+      }
+      const int64_t gap = std::llround((pts - end) * _sampleRate);
+      if (gap > 0) {
+        for (int64_t i = 0; i < gap * _channels && _count < _ring.size(); ++i) {
+          _ring[(_head + _count) % _ring.size()] = 0.0f;
+          ++_count;
+        }
+      } else if (gap < 0) {
+        const int64_t skip = std::min<int64_t>(-gap, frames);
+        data += skip * _channels;
+        frames -= static_cast<int>(skip);
+      }
     }
     const size_t n = static_cast<size_t>(frames) * _channels;
     for (size_t i = 0; i < n && _count < _ring.size(); ++i) {
       _ring[(_head + _count) % _ring.size()] = data[i];
       ++_count;
     }
+  }
+
+  // The decoder went back to the start of a looping movie: what it pushes next
+  // continues the ring rather than starting it again.
+  void lap() {
+    std::lock_guard lock(_mtx);
+    _aligning = true;
   }
 
   int read(float *out, int frames, int channels) override {
@@ -181,12 +213,11 @@ public:
     _playing.store(playing);
   }
 
-  // Play media time `position` on mix frame `mixFrame`, and keep to it. A
-  // looping movie gives its length, which the anchor wraps at.
-  void startAt(int64_t mixFrame, double position, double loopLength) {
+  // Play media time `position` on mix frame `mixFrame`, and keep to it. The
+  // ring runs on through a loop's laps (lap()), so the anchor does not wrap.
+  void startAt(int64_t mixFrame, double position) {
     _anchorFrame.store(mixFrame);
     _anchorPosition.store(position);
-    _loopLength.store(loopLength);
     _anchored.store(true);
     _playing.store(true);
   }
@@ -198,13 +229,10 @@ private:
   int64_t anchorOffset() const {
     if (!_anchored.load() || !_clock)
       return 0;
-    double expected =
+    const double expected =
         _anchorPosition.load() +
         static_cast<double>(_clock->mixFrame() - _anchorFrame.load()) /
             _sampleRate;
-    const double loopLength = _loopLength.load();
-    if (loopLength > 0.0 && expected >= loopLength)
-      expected = std::fmod(expected, loopLength);
     double actual = 0.0;
     {
       std::lock_guard clockLock(_clockMtx);
@@ -231,7 +259,8 @@ private:
   std::vector<float> _scratch; // channel mapping staging, sized once
   size_t _head = 0;
   size_t _count = 0;  // samples currently buffered
-  bool _fresh = true; // nothing pushed since the last reset
+  bool _fresh = true;     // nothing pushed since the last reset
+  bool _aligning = false; // nothing pushed since the last lap
   int _channels;
   int _sampleRate;
   const PhAudioServer *_clock;
@@ -247,7 +276,6 @@ private:
   std::atomic<bool> _anchored{false};
   std::atomic<int64_t> _anchorFrame{0};
   std::atomic<double> _anchorPosition{0.0};
-  std::atomic<double> _loopLength{0.0};
 
   std::mutex _tapMtx;
   std::vector<float> _tap; // interleaved, drained by the graph thread
@@ -281,6 +309,24 @@ struct PhMediaPlayer::Impl {
   std::atomic<double> anchorTime{0.0};
   std::atomic<double> anchorPosition{0.0};
 
+  // A looping movie's laps are not wound back: every clock, every queued
+  // picture and the sound ring run on past the end, each lap the movie's
+  // length further on, and only position() is brought round into the movie.
+  // Wound back, the decoder -- which reaches the end first, by as much as it
+  // reads ahead -- would be decoding the next lap while the clock still read
+  // the last one, and every picture it made would be thrown away as stale.
+  // lapOffset is the decode thread's; lapped says one has happened since the
+  // last seek.
+  double lapOffset = 0.0;
+  std::atomic<bool> lapped{false};
+
+  // Where in the movie a clock reading is.
+  double mediaTime(double t) const {
+    if ((loop || lapped.load()) && info.duration > 0.0 && t >= info.duration)
+      return std::fmod(t, info.duration);
+    return t;
+  }
+
   float effectiveGain() const { return mute ? 0.0f : volume; }
 
   std::string resolvePath() const {
@@ -289,9 +335,11 @@ struct PhMediaPlayer::Impl {
     return sourcePath;
   }
 
-  // Video frame queue (decode thread -> render thread).
+  // Video frame queue (decode thread -> render thread). `pts` is on the clocks'
+  // time, laps included; `mediaPts` is where in the movie the picture is.
   struct VideoFrame {
     double pts;
+    double mediaPts;
     std::shared_ptr<PhImage> image;
   };
   mutable std::mutex videoMutex;
@@ -362,11 +410,8 @@ struct PhMediaPlayer::Impl {
   }
 
   double anchoredClock() const {
-    double pos = anchorPosition.load() +
-                 std::max(0.0, server->mixTime() - anchorTime.load());
-    if (loop && info.duration > 0.0 && pos >= info.duration)
-      pos = std::fmod(pos, info.duration);
-    return pos;
+    return anchorPosition.load() +
+           std::max(0.0, server->mixTime() - anchorTime.load());
   }
 
   // Back on the movie's own clock, from where the anchor had got to. The ring
@@ -393,7 +438,7 @@ struct PhMediaPlayer::Impl {
   // Requires videoMutex.
   void takeFrontLocked() {
     currentFrame = videoQueue.front().image;
-    currentPts = videoQueue.front().pts;
+    currentPts = videoQueue.front().mediaPts;
     videoQueue.pop_front();
     ++frameCount;
     fresh = false;
@@ -419,6 +464,8 @@ struct PhMediaPlayer::Impl {
   void doSeek(double sec) {
     videoEnded.store(false);
     audioEnded.store(false);
+    lapOffset = 0.0;
+    lapped.store(false);
     double landed = sec;
     decoder.seek(sec, &landed);
     clearVideo();
@@ -427,6 +474,18 @@ struct PhMediaPlayer::Impl {
     // The picture is held at the target, not at the keyframe the seek landed
     // on, so the frames decoded on the way are let go as they arrive.
     wallSet(sec, state.load() == PhPlaybackState::Playing);
+  }
+
+  // Back to the start for the next lap, leaving what is queued and the clocks
+  // where they are (see lapOffset).
+  void doLap() {
+    videoEnded.store(false);
+    audioEnded.store(false);
+    decoder.seek(0.0, nullptr);
+    lapOffset += info.duration;
+    lapped.store(true);
+    if (soundSource)
+      soundSource->lap();
   }
 
   void decodeLoop(std::stop_token stopToken);
@@ -466,10 +525,10 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
     bool wantAudio = hasAudio && !decAudioEof;
 
     if (!wantVideo && !wantAudio) {
-      if (loop) {
-        doSeek(0.0);
+      if (loop && info.duration > 0.0) {
+        doLap();
         decVideoEof = decAudioEof = false;
-        decVideoPts = decAudioPts = 0.0;
+        decVideoPts = decAudioPts = lapOffset;
       } else if (st == PhPlaybackState::Playing) {
         state.store(PhPlaybackState::Ended);
       } else {
@@ -495,9 +554,9 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
         videoEnded.store(true);
         continue;
       }
-      decVideoPts = pts;
+      decVideoPts = pts + lapOffset;
       std::lock_guard lock(videoMutex);
-      videoQueue.push_back({pts, std::move(image)});
+      videoQueue.push_back({decVideoPts, pts, std::move(image)});
     } else {
       if (soundSource->spaceFrames() < kChunkFrames) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -510,8 +569,9 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
         audioEnded.store(true);
         continue;
       }
-      soundSource->push(audioScratch.data(), n, firstPts);
-      decAudioPts = (firstPts >= 0.0 ? firstPts : decAudioPts) +
+      const double lapPts = firstPts >= 0.0 ? firstPts + lapOffset : -1.0;
+      soundSource->push(audioScratch.data(), n, lapPts);
+      decAudioPts = (lapPts >= 0.0 ? lapPts : decAudioPts) +
                     static_cast<double>(n) / audioSampleRate;
     }
   }
@@ -689,8 +749,9 @@ void PhMediaPlayer::playAt(double mixTime, double position) {
     return;
   }
   // Already cued there, the first samples are waiting in the ring; otherwise
-  // the anchor skips whatever arrives late.
-  if (!(isCued() && _impl->seekTarget == position) ||
+  // the anchor skips whatever arrives late. A movie that has lapped since is
+  // on a later lap's time, not the cue's.
+  if (!(isCued() && _impl->seekTarget == position) || _impl->lapped.load() ||
       _impl->state.load() == PhPlaybackState::Ended)
     seek(position);
   _impl->anchorTime.store(mixTime);
@@ -699,8 +760,7 @@ void PhMediaPlayer::playAt(double mixTime, double position) {
   _impl->state.store(PhPlaybackState::Playing);
   if (_impl->soundSource)
     _impl->soundSource->startAt(
-        std::llround(mixTime * _impl->server->sampleRate()), position,
-        _impl->loop ? _impl->info.duration : 0.0);
+        std::llround(mixTime * _impl->server->sampleRate()), position);
 }
 
 PhPlaybackState PhMediaPlayer::playbackState() const {
@@ -714,7 +774,9 @@ void PhMediaPlayer::setPlaying(bool playing) {
     pause();
 }
 
-double PhMediaPlayer::position() const { return _impl->masterClock(); }
+double PhMediaPlayer::position() const {
+  return _impl->mediaTime(_impl->masterClock());
+}
 
 void PhMediaPlayer::setLoop(bool loop) { _impl->loop = loop; }
 bool PhMediaPlayer::loop() const { return _impl->loop; }
@@ -780,8 +842,7 @@ std::shared_ptr<PhAudioBuffer> PhMediaPlayer::acquireAudioBuffer() {
   std::vector<float> samples = _impl->soundSource->drainTap();
   if (samples.empty())
     return nullptr;
-  const int64_t ptsNs =
-      static_cast<int64_t>(_impl->masterClock() * 1'000'000'000.0);
+  const int64_t ptsNs = static_cast<int64_t>(position() * 1'000'000'000.0);
   return std::make_shared<PhAudioBuffer>(
       std::move(samples), _impl->soundSource->channels(),
       _impl->soundSource->sampleRate(), ptsNs);

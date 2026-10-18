@@ -35,6 +35,10 @@ void PhTimerNode::setRepeat(bool repeat) {
   if (_impl->repeat == repeat)
     return;
   _impl->repeat = repeat;
+  // A one-shot that has fired goes on ticking once it is told to repeat,
+  // rather than waiting for the scene to start again.
+  if (repeat)
+    _impl->completed = false;
   notifyPropertyChanged("repeat");
 }
 
