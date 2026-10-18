@@ -483,6 +483,29 @@ TEST(PhGraphArchiveTest, AnExecPinOpensWithoutAPulse) {
   EXPECT_EQ(old.findNode(node->getId())->findInput("go")->revision(), 0u);
 }
 
+// An output is what the node last worked out. Kept in the archive, a running
+// graph whose outputs move every frame would never match its saved form.
+TEST(PhGraphArchiveTest, ADataOutputIsNotWrittenDown) {
+  PhGraphScene scene;
+  auto *node = scene.addNode(std::make_shared<PhGraphNode>("Player"));
+  auto *from = node->addInput("from", "number");
+  auto *position = node->addOutput("position", "number");
+  from->setValue(PhVariant(1.5));
+  position->setValue(PhVariant(12.0));
+
+  const PhArchive saved = PhGraphArchive::saveScene(scene);
+  position->setValue(PhVariant(13.0));
+  EXPECT_TRUE(PhGraphArchive::saveScene(scene) == saved)
+      << "a moving output is no change to the graph";
+
+  PhGraphScene loaded;
+  ASSERT_TRUE(PhGraphArchive::loadScene(loaded, saved));
+  auto *again = loaded.findNode(node->getId());
+  ASSERT_NE(again, nullptr);
+  EXPECT_DOUBLE_EQ(again->findInput("from")->value().toReal(), 1.5);
+  EXPECT_FALSE(again->findOutput("position")->value().isValid());
+}
+
 TEST(PhGraphArchiveTest, SceneRoundTrip) {
   PhGraphScene scene;
   auto *a = scene.addNode(std::make_shared<PhGraphNode>("A"));

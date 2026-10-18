@@ -62,8 +62,12 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
   for (auto *p : node.getAllPorts()) {
     if (PhTypeInfo *pt = p->getTypeInfo()) {
       PhArchive port = PhReflectionArchive::save(p, pt, &refs);
-      if (p->isExec())
-        port.remove("value"); // see isPulseCount()
+      // See isPulseCount(). A data output holds what the node last worked
+      // out, which it works out again when it runs: written down, a running
+      // graph whose outputs move each frame (a time, a player's position) never
+      // matches its file, so saving it would not take it out of modified.
+      if (p->isExec() || p->isOutput())
+        port.remove("value");
       ports.push(std::move(port));
     }
   }

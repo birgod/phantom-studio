@@ -494,10 +494,15 @@ void PhGraphExecutor::update(PhGraphScene &scene,
       // would never land. Only a run that took a pulse counts as having run --
       // one pulse reaches every node it is wired to in its own step, whichever
       // order they run in, so players it starts share one start moment.
-      const bool pulsed = _impl->takeQueuedPulses(*node);
+      //
+      // A node run only because it is busy (needsGraphTick) keeps its pulses
+      // waiting until it is not: that wait is what its trigger policy reads.
+      const bool everyFrame =
+          node->executionPolicy() == PhGraphExecutionPolicy::EveryFrame;
+      const bool pulsed = everyFrame && _impl->takeQueuedPulses(*node);
       node->process();
       _impl->snapshotInputs(*node);
-      if (pulsed)
+      if (pulsed || !everyFrame)
         ranNodes.insert(node);
       _impl->enqueueExecOutputs(*node, plan, ranNodes);
     }
