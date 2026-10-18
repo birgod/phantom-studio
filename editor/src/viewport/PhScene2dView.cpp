@@ -12,6 +12,7 @@
 #include <PhObjectPreset.hpp>
 #include <PhReflection.hpp>
 #include <PhScene2d.hpp>
+#include <PhSceneEdits.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhShapeProvider2d.hpp>
 #include <PhTextureCrop2d.hpp>
@@ -908,8 +909,53 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
     if (made->empty())
       return;
   }
-  const auto points = dropPoints(
-      QPointF(vpX, vpY), holderIds.empty() ? made->size() : holderIds.size());
+  insertAt(std::move(made), std::move(holderIds), QPointF(vpX, vpY));
+}
+
+void PhScene2dView::addObjectAt(const QString &presetId, const QPointF &at,
+                                const std::string &parentId) {
+  if (!_hasScene2d)
+    return;
+  auto node = presetId.isEmpty() ? std::make_unique<PhNode2d>("Node")
+                                 : phMakePresetNode2d(presetId.toStdString());
+  if (!node)
+    return;
+  auto made = std::make_shared<std::vector<std::unique_ptr<PhNode2d>>>();
+  made->push_back(std::move(node));
+  insertAt(std::move(made), {}, at, parentId);
+}
+
+void PhScene2dView::pickForContextMenu(const QPointF &at) {
+  const std::string sceneId = baseSceneId();
+  QPointer<PhScene2dView> view(this);
+  // What a left click there would select.
+  postSceneTask([view, sceneId, at](PhScene &scene) {
+    ContextTarget target;
+    if (scene.getSceneType() == PhScene::SceneType::Scene2D) {
+      auto &scene2d = static_cast<PhScene2d &>(scene);
+      if (PhNode2d *hit = scene2d.pickNode(
+              scene2d.viewportToWorld(static_cast<float>(at.x()),
+                                      static_cast<float>(at.y())),
+              static_cast<uint32_t>(PhNode2dFlag::NotSelectable)))
+        target = {hit->getId(), hit->getName()};
+    }
+    if (view)
+      QMetaObject::invokeMethod(
+          view,
+          [view, sceneId, at, target] {
+            if (view && view->baseSceneId() == sceneId)
+              view->showContextMenu(at, target);
+          },
+          Qt::QueuedConnection);
+  });
+}
+
+void PhScene2dView::insertAt(
+    std::shared_ptr<std::vector<std::unique_ptr<PhNode2d>>> made,
+    std::vector<std::string> holderIds, const QPointF &at,
+    std::string parentId) {
+  const auto points =
+      dropPoints(at, holderIds.empty() ? made->size() : holderIds.size());
 
   auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
   const std::string sceneId = baseSceneId();
@@ -921,7 +967,7 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   // parent's frame.
   auto insertedIds = std::make_shared<std::vector<std::string>>();
   runSceneTask(
-      [cs, made, holderIds, points, insertedIds](PhScene &scene) {
+      [cs, made, holderIds, points, parentId, insertedIds](PhScene &scene) {
         if (scene.getSceneType() != PhScene::SceneType::Scene2D)
           return;
         auto &scene2d = static_cast<PhScene2d &>(scene);
@@ -949,8 +995,12 @@ void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
           if (!nodes[i])
             continue;
           PhNode2d *inserted = nodes[i].get();
-          PhNode2d *parent = dropParent(scene2d, *inserted, points[i]);
+          PhNode2d *parent = findNode2dById(&scene, parentId);
+          if (!parent)
+            parent = dropParent(scene2d, *inserted, points[i]);
           placeUnder(*inserted, *parent, points[i]);
+          // Named apart from what is there, as the outliner names what it adds.
+          inserted->setName(phUniqueChildName(parent, inserted->getName()));
           insertedIds->push_back(inserted->getId());
           const std::string name = inserted->getName();
           if (cs)

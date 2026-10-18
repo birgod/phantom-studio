@@ -515,23 +515,78 @@ void PhScene3dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
     if (made->empty())
       return;
   }
+  insertAt(std::move(made), std::move(previewId), QPointF(vpX, vpY));
+}
 
+void PhScene3dView::addObjectAt(const QString &presetId, const QPointF &at,
+                                const std::string &parentId) {
+  if (!_hasScene3d || _cameraNodeId.empty())
+    return;
+  auto node = presetId.isEmpty() ? std::make_unique<PhNode3d>("Node")
+                                 : phMakePresetNode3d(presetId.toStdString());
+  if (!node)
+    return;
+  auto made = std::make_shared<std::vector<std::unique_ptr<PhNode3d>>>();
+  made->push_back(std::move(node));
+  insertAt(std::move(made), {}, at, parentId);
+}
+
+void PhScene3dView::pickForContextMenu(const QPointF &at) {
+  if (_cameraNodeId.empty()) {
+    showContextMenu(at, {});
+    return;
+  }
+  const std::string cameraNodeId = _cameraNodeId;
+  const uint32_t viewportWidth = static_cast<uint32_t>(width());
+  const uint32_t viewportHeight = static_cast<uint32_t>(height());
+  const std::string sceneId = baseSceneId();
+  QPointer<PhScene3dView> view(this);
+  // What a left click there would select.
+  postSceneTask([view, cameraNodeId, sceneId, at, viewportWidth,
+                 viewportHeight](PhScene &scene) {
+    ContextTarget target;
+    if (scene.getSceneType() == PhScene::SceneType::Scene3D) {
+      auto *cameraNode = findNode3dById(&scene, cameraNodeId);
+      auto *camera = cameraNode ? cameraNode->getComponent<PhCameraComponent3d>()
+                                : nullptr;
+      if (camera)
+        if (PhNode3d *hit = static_cast<PhScene3d &>(scene).pickNode(
+                static_cast<float>(at.x()), static_cast<float>(at.y()),
+                *camera, viewportWidth, viewportHeight,
+                static_cast<uint32_t>(PhNodeFlag::NotSelectable)))
+          target = {hit->getId(), hit->getName()};
+    }
+    if (view)
+      QMetaObject::invokeMethod(
+          view,
+          [view, sceneId, at, target] {
+            if (view && view->baseSceneId() == sceneId)
+              view->showContextMenu(at, target);
+          },
+          Qt::QueuedConnection);
+  });
+}
+
+void PhScene3dView::insertAt(
+    std::shared_ptr<std::vector<std::unique_ptr<PhNode3d>>> made,
+    std::string previewId, const QPointF &at, std::string parentId) {
   auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
   const std::string sceneId = baseSceneId();
   const DropAim aim{_cameraNodeId, _cameraComponent,
                     static_cast<uint32_t>(width()),
                     static_cast<uint32_t>(height())};
-  const QPointF at(vpX, vpY);
   QPointer<PhScene3dView> view(this);
   QPointer<PhSelectionModel> selection(_selection);
   auto insertedIds = std::make_shared<std::vector<std::string>>();
   runSceneTask(
-      [cs, made, previewId, aim, at, insertedIds](PhScene &scene) {
+      [cs, made, previewId, aim, at, parentId, insertedIds](PhScene &scene) {
         if (scene.getSceneType() != PhScene::SceneType::Scene3D)
           return;
         auto &scene3d = static_cast<PhScene3d &>(scene);
-        auto *root = scene3d.getRootNode();
-        if (!root)
+        PhNode3d *parent = findNode3dById(&scene3d, parentId);
+        if (!parent)
+          parent = scene3d.getRootNode();
+        if (!parent)
           return;
         std::vector<std::unique_ptr<PhNode3d>> nodes;
         if (!previewId.empty()) {
@@ -553,12 +608,16 @@ void PhScene3dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
           return;
 
         PhCommandGroupScope group(cs, nodes.size(), "Add Items");
-        // Each goes in at the top of the root, as a drop on the scene's
-        // outliner row does; the last first, so they read in dragged order.
+        // Each goes in at the top of its parent, as a drop on an outliner row
+        // does; the last first, so they read in dragged order.
+        const std::string parentIdNow =
+            parent == scene3d.getRootNode() ? std::string{} : parent->getId();
         for (size_t i = nodes.size(); i-- > 0;) {
-          placeUnder(*nodes[i], *root, points[i]);
-          const std::string id =
-              phInsertDroppedNode3d(scene, cs, std::move(nodes[i]), {}, 0);
+          placeUnder(*nodes[i], *parent, points[i]);
+          // Named apart from what is there, as the outliner names what it adds.
+          nodes[i]->setName(phUniqueChildName(parent, nodes[i]->getName()));
+          const std::string id = phInsertDroppedNode3d(
+              scene, cs, std::move(nodes[i]), parentIdNow, 0);
           if (!id.empty())
             insertedIds->insert(insertedIds->begin(), id);
         }

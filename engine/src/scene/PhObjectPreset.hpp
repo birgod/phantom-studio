@@ -9,6 +9,9 @@
 #include <string>
 #include <vector>
 
+class PhNode3d;
+class PhNode2d;
+
 // Which scene a preset can be created in.
 enum class PhSceneKind { Scene3d, Scene2d, Graph };
 
@@ -49,6 +52,16 @@ public:
   static void add(PhObjectPreset preset);
   static void remove(const std::string &id);
 };
+
+// What choosing a component preset makes, wherever it is chosen (the
+// outliner, a viewport): a node named after the preset carrying the component
+// and the companions it brings (type_meta "companionComponents" and
+// "presetCompanions"), not yet in any scene. Null when `componentType` names
+// no constructible component of that dimension.
+PH_API std::unique_ptr<PhNode3d>
+phMakePresetNode3d(const std::string &componentType);
+PH_API std::unique_ptr<PhNode2d>
+phMakePresetNode2d(const std::string &componentType);
 
 // Instantiate a reflected component by type name and return it as the requested
 // component base pointer (adjusting for the base-class offset, across any

@@ -328,6 +328,22 @@ struct PhGraphExecutor::Impl {
     }
   }
 
+  // Hand a node the pulses already queued for it, before its frame's run.
+  // True if there were any.
+  bool takeQueuedPulses(PhGraphNode &node) {
+    bool took = false;
+    for (auto it = execQueue.begin(); it != execQueue.end();) {
+      if (it->target && it->target->getNode() == &node) {
+        it->target->receivePulse(std::move(it->value));
+        it = execQueue.erase(it);
+        took = true;
+      } else {
+        ++it;
+      }
+    }
+    return took;
+  }
+
   void carryDeferredExecEvents() {
     while (!nextExecQueue.empty()) {
       auto event = std::move(nextExecQueue.front());
@@ -472,9 +488,17 @@ void PhGraphExecutor::update(PhGraphScene &scene,
       shouldProcess = true;
 
     if (shouldProcess) {
+      // A node that runs every frame has to be handed its pulses here, or by
+      // the drain after it: the drain sends a pulse for a node that already ran
+      // on to the next step, where the node runs first again, so the pulse
+      // would never land. Only a run that took a pulse counts as having run --
+      // one pulse reaches every node it is wired to in its own step, whichever
+      // order they run in, so players it starts share one start moment.
+      const bool pulsed = _impl->takeQueuedPulses(*node);
       node->process();
       _impl->snapshotInputs(*node);
-      ranNodes.insert(node);
+      if (pulsed)
+        ranNodes.insert(node);
       _impl->enqueueExecOutputs(*node, plan, ranNodes);
     }
   }

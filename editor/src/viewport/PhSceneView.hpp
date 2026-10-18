@@ -5,6 +5,7 @@
 #include "PhSharedFrameSurface.hpp"
 #include <PhCursor.hpp>
 #include <PhDropServer.hpp>
+#include <PhObjectPreset.hpp>
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
 #include <QPointF>
@@ -131,6 +132,30 @@ protected:
   static constexpr qreal kClickTravel = 4.0;
   bool isLeftButtonDown() const { return _leftDown; }
   virtual void onMarqueeFinished(const QRectF &rect, uint32_t modifiers) {}
+  // The right-click menu. A right click that does not travel asks the view
+  // what is under it (pickForContextMenu), and the menu then acts on that:
+  // it is selected unless already part of the selection, so the edits (cut,
+  // copy, paste, duplicate, delete) take what was clicked, and "Add Child"
+  // puts something under it. Off everything, the edits take the selection.
+  //
+  // presetKind says what can be made in this view's scene
+  // (PhObjectPresetRegistry), and addObjectAt makes it where the click was
+  // (logical pixels): an empty preset id is an empty node, an empty parent id
+  // is the view's usual place for new things (as a drop puts them). A view
+  // with nothing to offer answers no kind, and has no menu.
+  struct ContextTarget {
+    std::string id; // empty: the click was on nothing
+    std::string name;
+  };
+  virtual std::optional<PhSceneKind> presetKind() const { return std::nullopt; }
+  virtual void addObjectAt(const QString &presetId, const QPointF &at,
+                           const std::string &parentId) {}
+  // Finds what is under `at` on the scene thread and hands it to
+  // showContextMenu back on this one. The default finds nothing.
+  virtual void pickForContextMenu(const QPointF &at) {
+    showContextMenu(at, {});
+  }
+  void showContextMenu(const QPointF &at, const ContextTarget &target);
   // The three halves of a navigation drag. Begin snapshots the view; each
   // drag call is measured from that snapshot, never from the previous call.
   virtual void onNavDragBegin() {}
@@ -233,6 +258,8 @@ protected:
 
 private:
   bool _leftDown = false;
+  // Where the right button went down, while it is down.
+  std::optional<QPointF> _rightPressPos;
   bool _marqueeArmed = false;
   QPointF _marqueeOrigin;
   QRectF _marqueeRect;

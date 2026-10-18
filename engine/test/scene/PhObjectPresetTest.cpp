@@ -1,9 +1,15 @@
 #include <PhAsset.hpp>
 #include <PhAssetAction.hpp>
 #include <PhComponent3d.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode2d.hpp>
+#include <PhNode3d.hpp>
 #include <PhObjectPreset.hpp>
 #include <PhReflection.hpp>
+#include <PhRendererComponent2d.hpp>
 #include <PhResource.hpp>
+#include <PhSpriteComponent2d.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <string>
@@ -125,6 +131,28 @@ TEST(PhObjectPresetTest, RegisteredPresetOverridesTheDerivedOne) {
       findPreset(afterRemoval, "PresetTestComponent3d");
   ASSERT_NE(restored, nullptr);
   EXPECT_EQ(restored->displayName, "Preset Test");
+}
+
+// What a preset makes is one node, named after it, carrying the component and
+// the companions it declares -- the same from the outliner as from a viewport.
+TEST(PhObjectPresetTest, APresetMakesItsNodeWithItsCompanions) {
+  auto mesh = phMakePresetNode3d("MeshComponent3d");
+  ASSERT_NE(mesh, nullptr);
+  EXPECT_EQ(mesh->getName(), "Mesh");
+  EXPECT_NE(mesh->getComponent<PhMeshComponent3d>(), nullptr);
+  EXPECT_NE(mesh->getComponent<PhMeshRendererComponent3d>(), nullptr)
+      << "companionComponents: drawable as made";
+
+  auto sprite = phMakePresetNode2d("SpriteComponent2d");
+  ASSERT_NE(sprite, nullptr);
+  EXPECT_EQ(sprite->getName(), "Sprite");
+  EXPECT_NE(sprite->getComponent<PhSpriteComponent2d>(), nullptr);
+  EXPECT_NE(sprite->getComponent<PhRendererComponent2d>(), nullptr)
+      << "presetCompanions";
+
+  EXPECT_EQ(phMakePresetNode3d("NoSuchComponent"), nullptr);
+  EXPECT_EQ(phMakePresetNode2d("MeshComponent3d"), nullptr)
+      << "a 3D component makes no 2D node";
 }
 
 // ── Asset actions ──────────────────────────────────────────────────────────

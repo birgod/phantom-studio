@@ -191,6 +191,42 @@ public:
   }
 };
 
+// Runs every frame and counts the pulses on its exec input, the way a player
+// node reads its transport pins. The data ports only fix the run order.
+class EveryFramePulseNode : public PhGraphNode {
+public:
+  int pulseCount = 0;
+  uint64_t lastRevision = 0;
+
+  EveryFramePulseNode() {
+    addExecInput("in");
+    addInput("after", "number");
+    addOutput("order", "number");
+  }
+
+  void process() override {
+    const uint64_t revision = findInput("in")->revision();
+    if (revision != 0 && revision != lastRevision) {
+      lastRevision = revision;
+      ++pulseCount;
+    }
+  }
+};
+
+// Runs every frame and pulses each run.
+class EveryFramePulserNode : public PhGraphNode {
+public:
+  uint64_t pulse = 0;
+
+  EveryFramePulserNode() {
+    addInput("after", "number");
+    addOutput("order", "number");
+    addExecOutput("out");
+  }
+
+  void process() override { findOutput("out")->setValue(++pulse); }
+};
+
 class LifecycleGraphNode : public PhGraphNode {
 public:
   int loadCount = 0;
@@ -1029,6 +1065,25 @@ TEST(PhGraphCommandTest, SingleInputReplacedByLatestConnection) {
   cin->setAllowsMultipleConnections(true);
   commands.execute(std::make_unique<PhConnectGraphCommand>(&scene, aout, cin));
   EXPECT_EQ(scene.getConnections().size(), 2u);
+}
+
+TEST(PhGraphCommandTest, ExecInputKeepsEveryConnection) {
+  PhCommandServer commands;
+  PhGraphScene scene;
+  auto *a = scene.addNode(std::make_shared<PhGraphNode>("A"));
+  auto *b = scene.addNode(std::make_shared<PhGraphNode>("B"));
+  auto *c = scene.addNode(std::make_shared<PhGraphNode>("C"));
+  auto *aout = a->addExecOutput("out");
+  auto *bout = b->addExecOutput("out");
+  auto *cin = c->addExecInput("in");
+
+  commands.execute(std::make_unique<PhConnectGraphCommand>(&scene, aout, cin));
+  commands.execute(std::make_unique<PhConnectGraphCommand>(&scene, bout, cin));
+  EXPECT_EQ(scene.getConnections().size(), 2u);
+
+  commands.undo();
+  ASSERT_EQ(scene.getConnections().size(), 1u);
+  EXPECT_EQ(scene.getConnections().front()->fromPort(), aout);
 }
 
 // ============================================================================
@@ -1987,6 +2042,37 @@ TEST(PhGraphDataflowTest, ExecSelfLoopDefersToNextTick) {
 
   scene.update(0.016);
   EXPECT_EQ(loopPtr->processCount, 3);
+  scene.stop();
+}
+
+TEST(PhGraphDataflowTest, APulseReachesEveryFrameNodesInItsOwnStep) {
+  PhGraphScene scene;
+  auto *before = static_cast<EveryFramePulseNode *>(
+      scene.addNode(std::make_shared<EveryFramePulseNode>()));
+  auto *source = static_cast<EveryFramePulserNode *>(
+      scene.addNode(std::make_shared<EveryFramePulserNode>()));
+  auto *after = static_cast<EveryFramePulseNode *>(
+      scene.addNode(std::make_shared<EveryFramePulseNode>()));
+  // before runs ahead of the source, after behind it.
+  ASSERT_NE(scene.connect(before->findOutput("order"),
+                          source->findInput("after")),
+            nullptr);
+  ASSERT_NE(scene.connect(source->findOutput("order"),
+                          after->findInput("after")),
+            nullptr);
+  ASSERT_NE(scene.connect(source->findOutput("out"), before->findInput("in")),
+            nullptr);
+  ASSERT_NE(scene.connect(source->findOutput("out"), after->findInput("in")),
+            nullptr);
+
+  scene.start();
+  scene.update(0.016);
+  EXPECT_EQ(before->pulseCount, 1);
+  EXPECT_EQ(after->pulseCount, 1);
+
+  scene.update(0.016);
+  EXPECT_EQ(before->pulseCount, 2);
+  EXPECT_EQ(after->pulseCount, 2);
   scene.stop();
 }
 

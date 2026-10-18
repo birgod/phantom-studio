@@ -41,6 +41,7 @@
 #include <PhScriptClass.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptingServer.hpp>
+#include "PhAddObjectMenu.hpp"
 #include <PhSetPropertyCommand.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhTypeInfo.hpp>
@@ -602,68 +603,32 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
     return {};
   if (*sceneType == PhScene::SceneType::SceneGraph)
     return addGraphNode(parentIndex, componentTypeName);
-  auto *typeInfo =
-      PhTypeRegistry::getTypeByName(componentTypeName.toStdString());
-  if (!typeInfo)
-    return {};
-  const std::string nodeName =
-      typeInfo->hasMetadata("nodePreset")
-          ? typeInfo->getMetadata("nodePreset").toString()
-          : std::string("Node");
 
-  // Companion components a preset also adds (e.g. a source preset adds the
-  // renderer that draws it). Space-separated reflected type names.
-  std::vector<std::string> companions;
-  if (typeInfo->hasMetadata("presetCompanions")) {
-    const std::string list =
-        typeInfo->getMetadata("presetCompanions").toString();
-    std::string t;
-    for (char c : list) {
-      if (c == ' ' || c == '\t' || c == '\n') {
-        if (!t.empty()) {
-          companions.push_back(t);
-          t.clear();
-        }
-      } else {
-        t.push_back(c);
-      }
-    }
-    if (!t.empty())
-      companions.push_back(t);
-  }
-
+  // The node is the engine's to make (PhObjectPreset), so the outliner and the
+  // viewports make the same one.
+  auto *parentItem = itemFromIndex(parentIndex);
   if (*sceneType == PhScene::SceneType::Scene2D) {
-    auto *parentItem = itemFromIndex(parentIndex);
     const std::string parentId =
         parentItem && parentItem->kind == ItemKind::Node2d
             ? parentItem->objectId.toStdString()
             : std::string{};
-    auto component = phCreateComponentInstance<PhComponent2d>(
-        componentTypeName.toStdString());
-    if (!component)
+    auto node = phMakePresetNode2d(componentTypeName.toStdString());
+    if (!node)
       return {};
-    auto node = std::make_unique<PhNode2d>(nodeName);
-    node->addComponent(component);
-    for (const auto &companionType : companions)
-      if (auto companion =
-              phCreateComponentInstance<PhComponent2d>(companionType))
-        node->addComponent(companion);
-    return insertNode2d(sceneId, parentId, std::move(node), "Add " + nodeName);
+    const std::string label = "Add " + node->getName();
+    return insertNode2d(sceneId, parentId, std::move(node), label);
   }
 
   if (*sceneType == PhScene::SceneType::Scene3D) {
-    auto *parentItem = itemFromIndex(parentIndex);
     const std::string parentId =
         parentItem && parentItem->kind == ItemKind::Node3d
             ? parentItem->objectId.toStdString()
             : std::string{};
-    auto component = phCreateComponentInstance<PhComponent3d>(
-        componentTypeName.toStdString());
-    if (!component)
+    auto node = phMakePresetNode3d(componentTypeName.toStdString());
+    if (!node)
       return {};
-    auto node = std::make_unique<PhNode3d>(nodeName);
-    node->addComponent(component);
-    return insertNode3d(sceneId, parentId, std::move(node), "Add " + nodeName);
+    const std::string label = "Add " + node->getName();
+    return insertNode3d(sceneId, parentId, std::move(node), label);
   }
   return {};
 }
@@ -1830,7 +1795,25 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     return now;
   };
 
-  if (canCreateChild(index)) {
+  const auto sceneType =
+      _ss ? _ss->getSceneTypeForId(targetSceneId(index)) : std::nullopt;
+  if (canCreateChild(index) && !isGraphSceneItem(index) && sceneType &&
+      (*sceneType == PhScene::SceneType::Scene3D ||
+       *sceneType == PhScene::SceneType::Scene2D)) {
+    // The viewports' "Add Object", the same entries in the same submenus.
+    phFillAddObjectMenu(menu.addMenu(tr("Add Object")),
+                        *sceneType == PhScene::SceneType::Scene3D
+                            ? PhSceneKind::Scene3d
+                            : PhSceneKind::Scene2d,
+                        [this, rowNow](const QString &presetId) {
+                          if (auto row = rowNow()) {
+                            if (presetId.isEmpty())
+                              emit requestCreateEmpty(*row);
+                            else
+                              emit requestCreatePreset(presetId, *row);
+                          }
+                        });
+  } else if (canCreateChild(index)) {
     QMenu *add = menu.addMenu(isGraphSceneItem(index) ? tr("Add Graph Node")
                                                       : tr("Add Object"));
     add->addAction(tr("Empty Node"), this, [this, rowNow] {

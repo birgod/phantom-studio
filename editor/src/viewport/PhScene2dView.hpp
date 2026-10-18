@@ -111,6 +111,13 @@ protected:
   std::optional<PhDropTarget> dropTarget() const override {
     return _hasScene2d ? std::optional(PhDropTarget::Scene2d) : std::nullopt;
   }
+  // Made where the click was, into the canvas there, as a drop would be.
+  std::optional<PhSceneKind> presetKind() const override {
+    return _hasScene2d ? std::optional(PhSceneKind::Scene2d) : std::nullopt;
+  }
+  void addObjectAt(const QString &presetId, const QPointF &at,
+                   const std::string &parentId) override;
+  void pickForContextMenu(const QPointF &at) override;
   void sendDropPreviewMove() override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
@@ -121,6 +128,13 @@ private:
   // Where `count` items let go of at viewport point `at` land, in world space:
   // the later ones a step down-right, so a set does not land in one stack.
   std::vector<PhVector2f> dropPoints(const QPointF &at, size_t count) const;
+  // Puts `made` -- or, given drop preview holders, what they hold -- where
+  // viewport point `at` lands, each last among the children of `parentId`
+  // (empty or gone: the canvas there, see dropParent), as one undo step, and
+  // selects it.
+  void insertAt(std::shared_ptr<std::vector<std::unique_ptr<PhNode2d>>> made,
+                std::vector<std::string> holderIds, const QPointF &at,
+                std::string parentId = {});
   // The drop preview's holders, one per item in dragged order
   // (_dropPreviewId is the first).
   std::vector<std::string> _dropPreviewHolderIds;

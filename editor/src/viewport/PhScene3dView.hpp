@@ -124,6 +124,13 @@ protected:
   bool hasDropPreview() const override {
     return PhSceneView::hasDropPreview() || _materialDrag;
   }
+  // Made where the click points into the scene, as a drop would be.
+  std::optional<PhSceneKind> presetKind() const override {
+    return _hasScene3d ? std::optional(PhSceneKind::Scene3d) : std::nullopt;
+  }
+  void addObjectAt(const QString &presetId, const QPointF &at,
+                   const std::string &parentId) override;
+  void pickForContextMenu(const QPointF &at) override;
   void doRender() override;
   QSGNode *doUpdatePaintNode(QSGNode *oldNode) override;
   void doInvalidateSceneGraph() override;
@@ -147,6 +154,13 @@ private:
   struct MaterialDrag;
   std::shared_ptr<MaterialDrag> _materialDrag;
   void dropMaterial(std::shared_ptr<MaterialDrag> drag, const QPointF &at);
+  // Puts `made` -- or, given a drop preview's id, what the preview holds --
+  // where viewport point `at` aims (PhScene3d::placementPoint), first among
+  // the children of `parentId` (empty or gone: the scene root), as one undo
+  // step, and selects it.
+  void insertAt(std::shared_ptr<std::vector<std::unique_ptr<PhNode3d>>> made,
+                std::string previewId, const QPointF &at,
+                std::string parentId = {});
 
   PhSceneFrameNode *_node = nullptr;
   bool _hasScene3d = false;

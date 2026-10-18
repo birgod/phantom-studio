@@ -1,7 +1,12 @@
 #include "PhObjectPreset.hpp"
+#include "PhComponent2d.hpp"
+#include "PhComponent3d.hpp"
+#include "PhNode2d.hpp"
+#include "PhNode3d.hpp"
 
 #include <algorithm>
 #include <mutex>
+#include <utility>
 
 namespace {
 
@@ -58,7 +63,62 @@ void appendGraphPresets(std::vector<PhObjectPreset> &out) {
     append(type);
 }
 
+// The node a preset is wrapped in is named after it.
+std::string presetNodeName(const PhTypeInfo &type) {
+  return type.hasMetadata("nodePreset")
+             ? type.getMetadata("nodePreset").toString()
+             : std::string("Node");
+}
+
+// type_meta("presetCompanions"): components a preset adds beside its own (a
+// source preset adds the renderer that draws it). Whitespace-separated.
+std::vector<std::string> presetCompanions(const PhTypeInfo &type) {
+  std::vector<std::string> names;
+  if (!type.hasMetadata("presetCompanions"))
+    return names;
+  const std::string list = type.getMetadata("presetCompanions").toString();
+  std::string name;
+  for (const char c : list + ' ') {
+    if (c == ' ' || c == '\t' || c == '\n') {
+      if (!name.empty())
+        names.push_back(std::exchange(name, {}));
+    } else {
+      name.push_back(c);
+    }
+  }
+  return names;
+}
+
 } // namespace
+
+std::unique_ptr<PhNode3d> phMakePresetNode3d(const std::string &componentType) {
+  const PhTypeInfo *type = PhTypeRegistry::getTypeByName(componentType);
+  if (!type)
+    return nullptr;
+  auto node = std::make_unique<PhNode3d>(presetNodeName(*type));
+  // createComponent brings the component's own companions along.
+  if (!node->createComponent(componentType))
+    return nullptr;
+  for (const auto &companion : presetCompanions(*type))
+    if (!node->findComponent(companion))
+      node->createComponent(companion);
+  return node;
+}
+
+std::unique_ptr<PhNode2d> phMakePresetNode2d(const std::string &componentType) {
+  const PhTypeInfo *type = PhTypeRegistry::getTypeByName(componentType);
+  if (!type)
+    return nullptr;
+  auto component = phCreateComponentInstance<PhComponent2d>(componentType);
+  if (!component)
+    return nullptr;
+  auto node = std::make_unique<PhNode2d>(presetNodeName(*type));
+  node->addComponent(std::move(component));
+  for (const auto &companion : presetCompanions(*type))
+    if (auto made = phCreateComponentInstance<PhComponent2d>(companion))
+      node->addComponent(std::move(made));
+  return node;
+}
 
 std::vector<PhObjectPreset> PhObjectPresetRegistry::presets(PhSceneKind kind) {
   std::vector<PhObjectPreset> result;

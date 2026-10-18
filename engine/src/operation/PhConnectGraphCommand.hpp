@@ -41,8 +41,9 @@ public:
       if (!PhGraphContainer::canConnect(from, to))
         return;
       // A single-value input keeps only the most recent connection; the
-      // existing ones are displaced.
-      if (!to->allowsMultipleConnections())
+      // existing ones are displaced. An exec input holds no value, so pulses
+      // from every wire reach it.
+      if (!to->allowsMultipleConnections() && !to->isExec())
         for (auto *c : container->getConnections())
           if (c->toPort() == to)
             _replaced.push_back(container->detachConnection(c));

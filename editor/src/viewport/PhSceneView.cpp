@@ -1,4 +1,5 @@
 #include "PhSceneView.hpp"
+#include "PhAddObjectMenu.hpp"
 #include "PhDragItem.hpp"
 #include "PhInputTranslator.hpp"
 #include "PhSelectionEdits.hpp"
@@ -7,13 +8,17 @@
 #include <PhSceneRuntime.hpp>
 #include <QCursor>
 #include <QGuiApplication>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QNativeGestureEvent>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QWheelEvent>
+#include <algorithm>
 #include <atomic>
+#include <span>
+#include <utility>
 
 namespace {
 std::atomic<uint64_t> nextViewportId{1};
@@ -431,6 +436,8 @@ void PhSceneView::mousePressEvent(QMouseEvent *e) {
     _leftDown = true;
     _marqueeArmed = false;
   }
+  if (e->button() == Qt::RightButton)
+    _rightPressPos = e->position();
   flushPendingPointerMove();
   const auto event = PhInputTranslator::toPhMouseButtonEvent(
       e, PhMouseButtonEvent::Action::Press);
@@ -487,6 +494,77 @@ void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
     ungrabMouse();
   }
   e->accept();
+  // A right click, not a right drag, opens the menu -- after the grab is let
+  // go, so the menu takes the pointer.
+  if (e->button() == Qt::RightButton && _rightPressPos) {
+    const QPointF travel = e->position() - *std::exchange(_rightPressPos, {});
+    if (qAbs(travel.x()) + qAbs(travel.y()) <= kClickTravel &&
+        hasScene() && presetKind())
+      pickForContextMenu(e->position());
+  }
+}
+
+void PhSceneView::showContextMenu(const QPointF &at,
+                                  const ContextTarget &target) {
+  const auto kind = hasScene() ? presetKind() : std::nullopt;
+  if (!kind)
+    return;
+  const std::string sceneId = baseSceneId();
+  const auto selectionKind = *kind == PhSceneKind::Scene3d
+                                 ? PhSelectionModel::Kind::Node3d
+                                 : PhSelectionModel::Kind::Node2d;
+
+  // What was clicked is what the menu is about: selected, unless it is one of
+  // the selection already, which then stays whole (as in the outliner).
+  PhSelectionEdits edits(_selection);
+  if (_selection && !target.id.empty()) {
+    const auto selected = edits.selectedIn(sceneId);
+    if (std::ranges::find(selected, target.id) == selected.end())
+      _selection->pick(selectionKind, sceneId, std::span(&target.id, 1),
+                       PhSelectOp::Replace);
+  }
+  const bool hasSelection = !edits.selectedIn(sceneId).empty();
+
+  // Popped up rather than exec'd, so no nested event loop runs under the
+  // mouse handler; an action runs later, with the view perhaps gone.
+  auto *menu = new QMenu();
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  QPointer<PhSceneView> view(this);
+
+  phFillAddObjectMenu(menu->addMenu(tr("Add Object")), *kind,
+                      [view, at](const QString &presetId) {
+                        if (view)
+                          view->addObjectAt(presetId, at, {});
+                      });
+  if (!target.id.empty())
+    phFillAddObjectMenu(
+        menu->addMenu(tr("Add Child to \"%1\"")
+                          .arg(QString::fromStdString(target.name))),
+        *kind, [view, at, parentId = target.id](const QString &presetId) {
+          if (view)
+            view->addObjectAt(presetId, at, parentId);
+        });
+
+  // The edits the view's keys make (ViewportEditKeys), with their keys.
+  menu->addSeparator();
+  auto edit = [&](const QString &label, bool enabled, void (PhSceneView::*run)()) {
+    QAction *action = menu->addAction(label, menu, [view, run] {
+      if (view)
+        (view->*run)();
+    });
+    action->setEnabled(enabled);
+  };
+  edit(tr("Cut\tCtrl+X"), hasSelection, &PhSceneView::cutSelection);
+  edit(tr("Copy\tCtrl+C"), hasSelection, &PhSceneView::copySelection);
+  edit(tr("Paste\tCtrl+V"), edits.canPaste(sceneId),
+       &PhSceneView::pasteBesideSelection);
+  edit(tr("Duplicate\tCtrl+D"), hasSelection,
+       &PhSceneView::duplicateSelection);
+  menu->addSeparator();
+  edit(tr("Delete\tDel"), hasSelection, &PhSceneView::deleteSelection);
+  menu->addSeparator();
+  edit(tr("Select All\tCtrl+A"), true, &PhSceneView::selectAll);
+  menu->popup(QCursor::pos());
 }
 
 void PhSceneView::hoverEnterEvent(QHoverEvent *) { onHoverEntered(); }
