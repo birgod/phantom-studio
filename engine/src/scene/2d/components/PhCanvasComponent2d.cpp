@@ -88,9 +88,12 @@ void PhCanvasComponent2d::writeTargetTexture(PhGpuCommandBuffer &cb) {
 
   // The whole frame onto the whole texture: a texture is addressed 0..1
   // whatever its size, so stretching is what keeps the canvas filling it. The
-  // blit also converts to the texture's format.
+  // blit also converts to the texture's format. It covers every pixel, so the
+  // clear is only ever to the colour the texture was built to clear to -- any
+  // other makes Direct3D 12 take the slow clear (and its debug layer say so)
+  // every frame.
   cb.blitTexture(*frame, *color, 0, 0, static_cast<int>(color->width()),
-                 static_cast<int>(color->height()), PhColor::Transparent);
+                 static_cast<int>(color->height()), color->clearColor());
   // A copy: the same picture, from the same place.
   color->setContentStamp(frame->contentStamp());
   _impl->writtenTexture = texture;

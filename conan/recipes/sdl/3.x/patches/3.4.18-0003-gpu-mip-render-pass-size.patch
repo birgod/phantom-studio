@@ -1,0 +1,75 @@
+diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
+--- a/src/gpu/d3d12/SDL_gpu_d3d12.c
++++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
+@@ -4734,8 +4734,8 @@ static void D3D12_BeginRenderPass(
+ 
+     for (Uint32 i = 0; i < numColorTargets; i += 1) {
+         D3D12TextureContainer *container = (D3D12TextureContainer *)colorTargetInfos[i].texture;
+-        Uint32 h = container->header.info.height >> colorTargetInfos[i].mip_level;
+-        Uint32 w = container->header.info.width >> colorTargetInfos[i].mip_level;
++        Uint32 h = SDL_max(container->header.info.height >> colorTargetInfos[i].mip_level, 1);
++        Uint32 w = SDL_max(container->header.info.width >> colorTargetInfos[i].mip_level, 1);
+ 
+         // The framebuffer cannot be larger than the smallest target.
+ 
+@@ -4751,8 +4751,8 @@ static void D3D12_BeginRenderPass(
+     if (depthStencilTargetInfo != NULL) {
+         D3D12TextureContainer *container = (D3D12TextureContainer *)depthStencilTargetInfo->texture;
+ 
+-        Uint32 h = container->header.info.height >> depthStencilTargetInfo->mip_level;
+-        Uint32 w = container->header.info.width >> depthStencilTargetInfo->mip_level;
++        Uint32 h = SDL_max(container->header.info.height >> depthStencilTargetInfo->mip_level, 1);
++        Uint32 w = SDL_max(container->header.info.width >> depthStencilTargetInfo->mip_level, 1);
+ 
+         // The framebuffer cannot be larger than the smallest target.
+ 
+diff --git a/src/gpu/metal/SDL_gpu_metal.m b/src/gpu/metal/SDL_gpu_metal.m
+--- a/src/gpu/metal/SDL_gpu_metal.m
++++ b/src/gpu/metal/SDL_gpu_metal.m
+@@ -2428,8 +2428,8 @@ static void METAL_BeginRenderPass(
+         // The viewport cannot be larger than the smallest target.
+         for (Uint32 i = 0; i < numColorTargets; i += 1) {
+             MetalTextureContainer *container = (MetalTextureContainer *)colorTargetInfos[i].texture;
+-            Uint32 w = container->header.info.width >> colorTargetInfos[i].mip_level;
+-            Uint32 h = container->header.info.height >> colorTargetInfos[i].mip_level;
++            Uint32 w = SDL_max(container->header.info.width >> colorTargetInfos[i].mip_level, 1);
++            Uint32 h = SDL_max(container->header.info.height >> colorTargetInfos[i].mip_level, 1);
+ 
+             if (w < vpWidth) {
+                 vpWidth = w;
+@@ -2442,8 +2442,8 @@ static void METAL_BeginRenderPass(
+ 
+         if (depthStencilTargetInfo != NULL) {
+             MetalTextureContainer *container = (MetalTextureContainer *)depthStencilTargetInfo->texture;
+-            Uint32 w = container->header.info.width >> depthStencilTargetInfo->mip_level;
+-            Uint32 h = container->header.info.height >> depthStencilTargetInfo->mip_level;
++            Uint32 w = SDL_max(container->header.info.width >> depthStencilTargetInfo->mip_level, 1);
++            Uint32 h = SDL_max(container->header.info.height >> depthStencilTargetInfo->mip_level, 1);
+ 
+             if (w < vpWidth) {
+                 vpWidth = w;
+diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -8202,8 +8202,8 @@ static void VULKAN_BeginRenderPass(
+     for (i = 0; i < numColorTargets; i += 1) {
+         VulkanTextureContainer *textureContainer = (VulkanTextureContainer *)colorTargetInfos[i].texture;
+ 
+-        w = textureContainer->header.info.width >> colorTargetInfos[i].mip_level;
+-        h = textureContainer->header.info.height >> colorTargetInfos[i].mip_level;
++        w = SDL_max(textureContainer->header.info.width >> colorTargetInfos[i].mip_level, 1);
++        h = SDL_max(textureContainer->header.info.height >> colorTargetInfos[i].mip_level, 1);
+ 
+         // The framebuffer cannot be larger than the smallest attachment.
+ 
+@@ -8219,8 +8219,8 @@ static void VULKAN_BeginRenderPass(
+     if (depthStencilTargetInfo != NULL) {
+         VulkanTextureContainer *textureContainer = (VulkanTextureContainer *)depthStencilTargetInfo->texture;
+ 
+-        w = textureContainer->header.info.width >> depthStencilTargetInfo->mip_level;
+-        h = textureContainer->header.info.height >> depthStencilTargetInfo->mip_level;
++        w = SDL_max(textureContainer->header.info.width >> depthStencilTargetInfo->mip_level, 1);
++        h = SDL_max(textureContainer->header.info.height >> depthStencilTargetInfo->mip_level, 1);
+ 
+         // The framebuffer cannot be larger than the smallest attachment.
+ 

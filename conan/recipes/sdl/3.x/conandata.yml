@@ -9,3 +9,5 @@ patches:
       patch_source: "https://github.com/libsdl-org/SDL/pull/14157"
     - patch_file: "patches/3.4.18-0002-wayland-output-name.patch"
       patch_description: "The name a Wayland compositor gives an output (its connector's) as a display property. The display's name is the output's description, which does not say which output it is."
+    - patch_file: "patches/3.4.18-0003-gpu-mip-render-pass-size.patch"
+      patch_description: "A render pass into a mip level is sized at least 1x1 on each side, as the level is. Shifted down without that, the short side of a texture that is not square reaches 0 first: the pass's default viewport and scissor come out empty, so SDL_GenerateMipmapsForGPUTexture leaves the last levels of such a texture unwritten (and Direct3D 12's debug layer warns DRAW_EMPTY_SCISSOR_RECTANGLE for each, every time)."
