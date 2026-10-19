@@ -223,6 +223,19 @@ set_target_properties(PhGpuTextureUploadTest PROPERTIES
 # Holds its own GPU device, like the other render tests.
 ph_gtest_discover_tests(PhGpuTextureUploadTest PROPERTIES RUN_SERIAL TRUE)
 
+add_executable(PhGpuFenceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuFenceTest.cpp)
+
+target_link_libraries(PhGpuFenceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhGpuFenceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the other render tests.
+ph_gtest_discover_tests(PhGpuFenceTest PROPERTIES RUN_SERIAL TRUE)
+
 add_executable(PhGpuSharedTextureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuSharedTextureTest.cpp)
 
 target_link_libraries(PhGpuSharedTextureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

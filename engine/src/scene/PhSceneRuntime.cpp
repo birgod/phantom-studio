@@ -9,6 +9,7 @@
 #include "PhEventServer.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
+#include "PhGpuFence.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuSharedSwapchain.hpp"
 #include "PhGpuTexture.hpp"
@@ -38,6 +39,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -410,6 +412,10 @@ struct PhSceneRuntime::Impl {
   int64_t displayStepNs = 0;
   // Likewise for a 3D scene's offscreen cameras.
   bool offscreenCamerasDrawn = false;
+
+  // Where each of the last steps' GPU work ends, oldest first: what a step
+  // waits on before it submits more (see stepRuntime).
+  std::deque<std::unique_ptr<PhGpuFence>> stepFences;
 
   // Fixed-timestep interpolation: the last two world poses per dynamic body, so
   // a rendered frame shows a smooth blend between physics steps instead of the
@@ -1190,6 +1196,20 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // finish their step of this moment first (see PhSceneBoard).
   waitForSources();
 
+  // ⚠️ No further ahead of the GPU than two steps. Nothing else holds a step
+  // back from it: every submission below goes without waiting, and the step
+  // runs on the clock. On a GPU slower than what the scene asks of it (a
+  // 6670x1200 canvas with its mips, four movies and two other scenes on a
+  // Radeon 780M), the steps queued up behind it without end -- each holding
+  // its own backing of every cycled texture it drew into, the canvas's 43MB
+  // among them -- and video memory ran out ~500MB/s until the device was
+  // lost. Waited for outside the GPU lock, so only this scene waits.
+  constexpr size_t kGpuStepsInFlight = 2;
+  while (_impl->stepFences.size() >= kGpuStepsInFlight) {
+    _impl->stepFences.front()->wait();
+    _impl->stepFences.pop_front();
+  }
+
   // Content arrives on its own clock, so it is brought up to date once per step
   // -- before any view is drawn and whether or not any is. Doing it per view
   // would take one frame per view from a source with a playhead and show one of
@@ -1662,6 +1682,14 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   }
 
   publishShared(); // a scene with no views
+
+  // Where this step's GPU work ends: an empty submission, queued behind all of
+  // it, for the next steps to wait on (above).
+  if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+    if (auto *device = gs->getDevice())
+      if (auto cb = device->acquireCommandBuffer())
+        if (auto fence = cb->submitAndAcquireFence())
+          _impl->stepFences.push_back(std::move(fence));
 
   _impl->scene->flushPendingDeletions();
 

@@ -1,6 +1,7 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuDeviceRef.hpp"
+#include "PhGpuFence.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
 #include "PhGpuTexture.hpp"
@@ -370,6 +371,22 @@ bool PhGpuCommandBuffer::submit(bool waitForIdle) {
 
   invalidate();
 
+  return result;
+}
+
+std::unique_ptr<PhGpuFence> PhGpuCommandBuffer::submitAndAcquireFence() {
+  if (!_impl->commandBuffer)
+    return nullptr;
+
+  SDL_GPUFence *fence =
+      SDL_SubmitGPUCommandBufferAndAcquireFence(_impl->commandBuffer);
+  // Submitted either way: it is SDL's again.
+  invalidate();
+  if (!fence)
+    return nullptr;
+
+  auto result = std::make_unique<PhGpuFence>();
+  result->initInternal(_impl->device, fence);
   return result;
 }
 

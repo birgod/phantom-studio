@@ -8,6 +8,7 @@
 
 class PhGpuDevice;
 class PhGpuDeviceRef;
+class PhGpuFence;
 class PhGpuTexture;
 class PhGpuPipeline;
 class PhGpuBuffer;
@@ -135,6 +136,10 @@ public:
   // and safe for CPU-readback paths). Pass false for present-only paths (e.g.
   // swapchain output) to avoid a per-submit full-device stall.
   bool submit(bool waitForIdle = true);
+
+  // Submit without waiting, and hand back what tells when it has run. Null
+  // when the submission failed.
+  std::unique_ptr<PhGpuFence> submitAndAcquireFence();
 
   // Invalidate the command buffer (for internal use after submission)
   void invalidate();
