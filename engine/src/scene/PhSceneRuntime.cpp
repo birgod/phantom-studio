@@ -407,8 +407,9 @@ struct PhSceneRuntime::Impl {
   // When the step before this one began, for a scene stepped by its source
   // (followSource): what its wait for the source is counted from.
   std::chrono::steady_clock::time_point followedAt{};
-  // When the last step paced by a display was due to begin (PhFrameStamp
-  // nanoseconds): what the next one is counted from (PhDisplayClock::nextStep).
+  // When the last step was due to begin (PhFrameStamp nanoseconds) -- the
+  // refresh it was given when a display paced it, when it began otherwise:
+  // what the display's next one is counted from (PhDisplayClock::nextStep).
   int64_t displayStepNs = 0;
   // Likewise for a 3D scene's offscreen cameras.
   bool offscreenCamerasDrawn = false;
@@ -966,6 +967,8 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
   // does not push every frame after it: the error stays within a frame instead
   // of accumulating into a slower rate. 0 = no schedule yet (or unpaced).
   uint64_t frameDue = 0;
+  // Whether the step about to run was scheduled by the display's refresh.
+  bool displayScheduled = false;
   // The loop does not start the scene: play state is driven by Control entries
   // (start/stop/pause/resume) so an opened scene renders while still Stopped.
   refreshLifecycleSnapshot();
@@ -1001,6 +1004,16 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
 
   while (!stopToken.stop_requested()) {
     const uint64_t now = SDL_GetPerformanceCounter();
+    // ⚠️ A step the display did not schedule is still the last step, and the
+    // display's schedule goes on from it when it takes over again (its clock
+    // locked again, its rate measured back within reach of the scene's).
+    // Going on from the display's own last step instead, long past, the next
+    // blank came out as the refresh just gone, and the scene stepped at once:
+    // two steps in one refresh. A display measured close to the edge of the
+    // scene's rate crossed it a few times a second.
+    if (!displayScheduled)
+      _impl->displayStepNs = PhFrameStamp::now();
+    displayScheduled = false;
     double frameTime =
         static_cast<double>(now - lastTime) / static_cast<double>(frequency);
     lastTime = now;
@@ -1037,6 +1050,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
         const int64_t nowNs = PhFrameStamp::now();
         _impl->displayStepNs =
             clock->nextStep(_impl->displayStepNs, nowNs, refreshes);
+        displayScheduled = true;
         frameDue = 0;
         if (const int64_t aheadNs = _impl->displayStepNs - nowNs; aheadNs > 0)
           sleepUntil(SDL_GetPerformanceCounter() +
