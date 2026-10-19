@@ -1,4 +1,5 @@
 #include "PhFilePath.hpp"
+#include <cstdlib>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <random>
@@ -50,6 +51,20 @@ private:
 // Before main, so whatever a suite sets up ahead of its first test is covered.
 [[maybe_unused]] const bool installed = [] {
   testing::UnitTest::GetInstance()->listeners().Append(new TestDirectories);
+  return true;
+}();
+
+// Tests run with the graphics API's validation, which an ordinary run only has
+// when asked for (PhGpuServer.cpp): what it reports is a bug whether or not a
+// test's own checks notice. Left alone when already set either way.
+[[maybe_unused]] const bool gpuValidation = [] {
+  if (std::getenv("PH_GPU_VALIDATION"))
+    return false;
+#ifdef _WIN32
+  _putenv_s("PH_GPU_VALIDATION", "1");
+#else
+  setenv("PH_GPU_VALIDATION", "1", 0);
+#endif
   return true;
 }();
 
