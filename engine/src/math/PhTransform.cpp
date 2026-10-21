@@ -9,10 +9,10 @@ PH_REGISTRATION {
                    const PhVector3f &>()
       .property("position", &PhTransformf::position, &PhTransformf::setPosition)
       .meta(PhMeta::Decimals, 3)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Step, 0.01f)
       .property("rotation", &PhTransformf::rotation, &PhTransformf::setRotation)
       .meta(PhMeta::Decimals, 2)
-      .meta(PhMeta::Step, 1.0f)
+      .meta(PhMeta::Step, 0.1f)
       .property(
           "scale", &PhTransformf::scale,
           PhOverload<void(const PhVector3f &)>::of(&PhTransformf::setScale))

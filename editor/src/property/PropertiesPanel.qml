@@ -898,7 +898,7 @@ Rectangle {
                 label: "Position"; labelColumn: root.labels
                 onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "position", root.transformEditable)
                 decimals: propertyModel.positionMeta.decimals ?? 3
-                step:     propertyModel.positionMeta.step     ?? 0.1
+                step:     propertyModel.positionMeta.step     ?? 0.01
                 syncKey: propertyModel.revision
                 forceSyncKey: propertyModel.nodeKey
                 vx: propertyModel.posX; vy: propertyModel.posY; vz: propertyModel.posZ
@@ -915,7 +915,7 @@ Rectangle {
                 label: "Rotation"; labelColumn: root.labels
                 onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "rotation", root.transformEditable)
                 decimals: propertyModel.rotationMeta.decimals ?? 2
-                step:     propertyModel.rotationMeta.step     ?? 1.0
+                step:     propertyModel.rotationMeta.step     ?? 0.1
                 syncKey: propertyModel.revision
                 forceSyncKey: propertyModel.nodeKey
                 vx: propertyModel.rotX; vy: propertyModel.rotY; vz: propertyModel.rotZ
