@@ -91,11 +91,27 @@ RowLayout {
         showOnSlider(field._base)
     }
 
-    // The wheel only fires while the field is focused (WheelHandler
+    // `ticks` steps up or down from what the field shows: wheel notches or
+    // the arrow keys, Shift x10. Both only reach a focused field (WheelHandler
     // enabled: activeFocus), so the focus edit-session is already open — just
     // commit into it. A separate wheel session used to end on a timer, which
-    // committed mid-edit and rebuilt the delegate, stealing focus.
-    function wheelStep(v) { commitFromField(v) }
+    // committed mid-edit and rebuilt the delegate, stealing focus. The new
+    // value is left selected, ready to be typed over.
+    function stepBy(ticks, modifiers) {
+        var s = (modifiers & Qt.ShiftModifier) ? step * 10 : step
+        field._typed = true
+        if (mixed) {
+            // Whatever was typed is replaced, not committed on focus-out.
+            field._dirty = false
+            commitRelativeChange("+", ticks * s)
+        } else {
+            var v = parsedValue(value) + ticks * s
+            v = clamped(integer ? Math.round(v) : v)
+            field._base = v
+            field.text = formattedValue(v); commitFromField(v)
+        }
+        field.selectAll()
+    }
 
     Layout.fillWidth: true; spacing: theme.metric.spacingTiny
     Text { visible: label.length > 0; text: label; color: theme.color.textMuted
@@ -205,20 +221,12 @@ RowLayout {
             onWheel: wheel => {
                 var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                 if (delta === 0) return
-                var s = (wheel.modifiers & Qt.ShiftModifier) ? step * 10 : step
-                field._typed = true; wheel.accepted = true
-                if (root.mixed) {
-                    // Whatever was typed is replaced, not committed on focus-out.
-                    field._dirty = false
-                    root.commitRelativeChange("+", (delta / 120) * s)
-                    return
-                }
-                var v = parsedValue(value) + (delta / 120) * s
-                v = clamped(integer ? Math.round(v) : v)
-                field._base = v
-                field.text = formattedValue(v); root.wheelStep(v)
+                wheel.accepted = true
+                root.stepBy(delta / 120, wheel.modifiers)
             }
         }
+        Keys.onUpPressed: event => root.stepBy(1, event.modifiers)
+        Keys.onDownPressed: event => root.stepBy(-1, event.modifiers)
         PhScrubArea {
             id: scrub
             field: field

@@ -34,10 +34,6 @@ RowLayout {
         root.commit(c.r, c.g, c.b, c.a)
     }
 
-    // Wheel coalescing: one gesture per burst of wheel ticks.
-    // Wheel only fires while a channel is focused (WheelHandler enabled:
-    // activeFocus), so commit into the already-open focus session directly.
-    function wheelStep(key, v) { root.commitChannel(key, v) }
 
     Layout.fillWidth: true; spacing: 2
     Text { visible: label.length > 0; text: label; color: theme.color.textMuted
@@ -110,19 +106,31 @@ RowLayout {
                     }
                     onScrubFinished: root.editEnd()
                 }
+                // `ticks` steps up or down from what the channel shows: wheel
+                // notches or the arrow keys, Shift x10. Both only reach a
+                // focused channel, so this commits into the already-open
+                // focus session directly. The new value is left selected,
+                // ready to be typed over.
+                function stepBy(ticks, modifiers) {
+                    var s = (modifiers & Qt.ShiftModifier) ? root.step * 10 : root.step
+                    var v = NumberExpr.resolve(text, _base)
+                    if (!Number.isFinite(v)) v = channel.channelValue
+                    v = Math.max(0, Math.min(1, v + ticks * s))
+                    _base = v
+                    text = root.formattedValue(v)
+                    selectAll()
+                    root.commitChannel(channel.modelData.key, v)
+                }
+                Keys.onUpPressed: event => stepBy(1, event.modifiers)
+                Keys.onDownPressed: event => stepBy(-1, event.modifiers)
                 WheelHandler {
                     enabled: channelField.activeFocus
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                     onWheel: wheel => {
                         var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
                         if (delta === 0) return
-                        var s = (wheel.modifiers & Qt.ShiftModifier) ? root.step * 10 : root.step
-                        var v = NumberExpr.resolve(channelField.text, channelField._base)
-                        if (!Number.isFinite(v)) v = channel.channelValue
-                        v = Math.max(0, Math.min(1, v + (delta / 120) * s))
-                        channelField._base = v
-                        channelField.text = root.formattedValue(v)
-                        root.wheelStep(channel.modelData.key, v); wheel.accepted = true
+                        wheel.accepted = true
+                        channelField.stepBy(delta / 120, wheel.modifiers)
                     }
                 }
             }

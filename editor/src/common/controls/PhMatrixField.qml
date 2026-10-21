@@ -112,6 +112,21 @@ GridLayout {
                 }
                 onScrubFinished: root.editEnd()
             }
+            // `ticks` steps up or down from what the cell shows: wheel notches
+            // or the arrow keys, Shift x10. The new value is left selected,
+            // ready to be typed over.
+            function stepBy(ticks, modifiers) {
+                var s = (modifiers & Qt.ShiftModifier) ? root.step * 10 : root.step
+                var v = NumberExpr.resolve(text, base)
+                if (!Number.isFinite(v)) v = cellValue
+                v += ticks * s
+                base = v
+                text = root.formattedValue(v)
+                selectAll()
+                root.cellCommit(root.keyOf(cellRow, cellCol), v)
+            }
+            Keys.onUpPressed: event => stepBy(1, event.modifiers)
+            Keys.onDownPressed: event => stepBy(-1, event.modifiers)
             WheelHandler {
                 enabled: cellField.activeFocus
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -119,15 +134,8 @@ GridLayout {
                     var delta = wheel.angleDelta.y !== 0
                                 ? wheel.angleDelta.y : wheel.pixelDelta.y
                     if (delta === 0) return
-                    var s = (wheel.modifiers & Qt.ShiftModifier)
-                            ? root.step * 10 : root.step
-                    var v = NumberExpr.resolve(cellField.text, cellField.base)
-                    if (!Number.isFinite(v)) v = cellField.cellValue
-                    v += (delta / 120) * s
-                    cellField.base = v
-                    cellField.text = root.formattedValue(v)
-                    root.cellCommit(root.keyOf(cellField.cellRow, cellField.cellCol), v)
                     wheel.accepted = true
+                    cellField.stepBy(delta / 120, wheel.modifiers)
                 }
             }
         }

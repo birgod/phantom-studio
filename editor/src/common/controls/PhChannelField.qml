@@ -103,28 +103,38 @@ PhTextField {
         }
     }
 
-    // The wheel only fires while the channel is focused, so it commits into
-    // the focus edit session that is already open.
+    // `ticks` steps up or down from what the channel shows: wheel notches or
+    // the arrow keys, Shift x10. Both only reach a focused channel, so this
+    // commits into the focus edit session that is already open. The new value
+    // is left selected, ready to be typed over.
+    function stepBy(ticks, modifiers) {
+        var s = (modifiers & Qt.ShiftModifier) ? step * 10 : step
+        _typed = true
+        if (mixed) {
+            // Whatever was typed is replaced, not committed on focus-out.
+            _dirty = false
+            commitRelativeChange("+", ticks * s)
+        } else {
+            var v = NumberExpr.resolve(text, _base)
+            if (!Number.isFinite(v)) v = value
+            v += ticks * s
+            _base = v
+            text = formattedValue(v)
+            commit(v)
+        }
+        selectAll()
+    }
+    Keys.onUpPressed: event => stepBy(1, event.modifiers)
+    Keys.onDownPressed: event => stepBy(-1, event.modifiers)
+
     WheelHandler {
         enabled: control.activeFocus
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: wheel => {
             var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y
             if (delta === 0) return
-            var s = (wheel.modifiers & Qt.ShiftModifier) ? control.step * 10 : control.step
-            control._typed = true; wheel.accepted = true
-            if (control.mixed) {
-                // Whatever was typed is replaced, not committed on focus-out.
-                control._dirty = false
-                control.commitRelativeChange("+", (delta / 120) * s)
-                return
-            }
-            var v = NumberExpr.resolve(control.text, control._base)
-            if (!Number.isFinite(v)) v = control.value
-            v += (delta / 120) * s
-            control._base = v
-            control.text = control.formattedValue(v)
-            control.commit(v)
+            wheel.accepted = true
+            control.stepBy(delta / 120, wheel.modifiers)
         }
     }
 
