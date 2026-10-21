@@ -204,6 +204,17 @@ bool PhGpuDevice::supportsTextureFormat(PhGpuTextureFormat format,
       phToSdlTextureUsage(usage));
 }
 
+bool PhGpuDevice::supportsSampleCount(PhGpuTextureFormat format,
+                                      PhGpuSampleCount count) const {
+  if (count == PhGpuSampleCount::Count1)
+    return true;
+  if (!_impl->device || format == PhGpuTextureFormat::Unknown)
+    return false;
+  return SDL_GPUTextureSupportsSampleCount(
+      _impl->device, phToSdlTextureFormat(format),
+      static_cast<SDL_GPUSampleCount>(static_cast<uint8_t>(count)));
+}
+
 void *PhGpuDevice::nativeDevice() const { return _impl->device; }
 
 PH_REGISTRATION {

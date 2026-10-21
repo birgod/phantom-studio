@@ -96,6 +96,7 @@ struct PhSurfaceMaterial3dResource::Impl {
   // What the cached pipeline pointers were built for.
   PhShadingMode pipelineMode = PhShadingMode::Full;
   PhMesh3d::Topology pipelineTopology = PhMesh3d::Topology::Triangles;
+  PhGpuSampleCount pipelineSampleCount = PhGpuSampleCount::Count1;
 };
 
 // Fragment uniform block for the unlit shader, which is what wireframe draws
@@ -171,21 +172,26 @@ const char *PhSurfaceMaterial3dResource::shaderNameFor(
 
 bool PhSurfaceMaterial3dResource::ensurePipeline(
     bool instanced, const PhMaterialRenderContext &ctx) {
-  // The cached pointer is only good for the mode and topology it was built for;
-  // a viewport that switches modes rebuilds, and the process-wide cache means
-  // the previous one is still there to switch back to.
+  // The cached pointer is only good for the mode, topology and sample count it
+  // was built for; a viewport that switches modes rebuilds -- as does a
+  // material seen by an MSAA camera and a single-sampled view in turn -- and
+  // the process-wide cache means the previous one is still there to switch
+  // back to.
   const PhShadingMode mode = ctx.shadingMode;
+  const bool sameState = _impl->pipelineMode == mode &&
+                         _impl->pipelineTopology == ctx.topology &&
+                         _impl->pipelineSampleCount == ctx.sampleCount;
   PhGpuPipeline *&activePipeline =
       instanced ? _impl->instancedPipeline : _impl->pipeline;
-  if (activePipeline && activePipeline->isValid() &&
-      _impl->pipelineMode == mode && _impl->pipelineTopology == ctx.topology)
+  if (activePipeline && activePipeline->isValid() && sameState)
     return true;
-  if (_impl->pipelineMode != mode || _impl->pipelineTopology != ctx.topology) {
+  if (!sameState) {
     _impl->pipeline = nullptr;
     _impl->instancedPipeline = nullptr;
   }
   _impl->pipelineMode = mode;
   _impl->pipelineTopology = ctx.topology;
+  _impl->pipelineSampleCount = ctx.sampleCount;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
@@ -206,14 +212,11 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   }
   _impl->fallbackTex = cache.fallbackTex.get();
 
-  // Single-sampled: the scene's HDR target has no MSAA, because the post
-  // chain's FXAA replaced it and a resolved depth buffer could not be shared
-  // with the overlay pass.
   const bool wireframe = mode == PhShadingMode::Wireframe;
   const SurfacePipelineKey key{shaderNameFor(ctx),
                                _impl->doubleSided,
                                _impl->transparent,
-                               PhGpuSampleCount::Count1,
+                               ctx.sampleCount,
                                instanced,
                                wireframe,
                                ctx.topology};

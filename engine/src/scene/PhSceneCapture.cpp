@@ -150,9 +150,10 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
   renderer.setSize(width, height);
   renderer.setClearColor(clear);
   renderer.setPipelinedReadback(false);
-  // What the camera's own feed shows, FXAA or not.
+  // FXAA as the camera's own feed has it. This renderer is single-sampled, so
+  // an MSAA camera's edges show here without their anti-aliasing.
   if (camera)
-    renderer.postProcess().setFxaaEnabled(camera->isFxaaEnabled());
+    renderer.postProcess().setFxaaEnabled(camera->usesFxaa());
   bool ok = false;
   {
     std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());

@@ -826,7 +826,9 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
   {
     // Settings changed since the last frame take effect here, before any
     // target is fetched; the targets then stay as they are for the rest of the
-    // frame (see syncTargets).
+    // frame (see syncTargets). The sample count is the camera's: a target is
+    // only ever drawn by the camera rendering into it this pass.
+    rt->setSampleCount(cam->getSampleCount());
     rt->syncTargets();
     PhGpuTexture *color = rt->getColorTarget();
     PhGpuTexture *scene = rt->getSceneTarget();
@@ -834,6 +836,13 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     if (!color || !color->isValid() || !scene || !scene->isValid() || !depth ||
         !depth->isValid())
       return false;
+    // Built with the scene target, so fetched after it. Null when
+    // single-sampled, or when the device has no multisampling to give.
+    PhGpuTexture *msaaScene = rt->getMsaaSceneTarget();
+    PhGpuTexture *msaaDepth = rt->getMsaaDepthTarget();
+    const bool msaa = msaaScene && msaaDepth;
+    const PhGpuSampleCount sampleCount =
+        msaa ? msaaScene->sampleCount() : PhGpuSampleCount::Count1;
 
     // The size in effect, not getWidth()/getHeight(): the editor may already
     // have asked for another one that the next sync will build.
@@ -842,19 +851,24 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     const float aspect =
         targetHeight > 0.0f ? targetWidth / targetHeight : 1.0f;
 
+    // Multisampled, the pass draws into the MSAA pair and resolves only its
+    // colour into the scene target: tone mapping and everything after it are
+    // the same either way.
     PhGpuColorTargetInfo colorInfo;
-    colorInfo.texture = scene;
+    colorInfo.texture = msaa ? msaaScene : scene;
+    colorInfo.resolveTexture = msaa ? scene : nullptr;
     colorInfo.clearColor = rt->getSceneClearColor();
     colorInfo.clear = true;
     colorInfo.store = true;
 
     PhGpuDepthStencilTargetInfo depthInfo;
-    depthInfo.texture = depth;
+    depthInfo.texture = msaa ? msaaDepth : depth;
     depthInfo.clearDepth = 1.0f;
     depthInfo.clearDepthEnabled = true;
     // Kept for the overlay pass, which draws after tone mapping and still has
-    // to be occluded by the geometry in front of it.
-    depthInfo.storeDepth = true;
+    // to be occluded by the geometry in front of it. A multisampled one cannot
+    // be resolved for it, so there is nothing to keep.
+    depthInfo.storeDepth = !msaa;
 
     if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
       return false;
@@ -880,7 +894,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
 
     if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground)
       _impl->skyboxRenderer.render(commandBuffer, _impl->frameEnvironment,
-                                   viewProjection, cameraPos);
+                                   viewProjection, cameraPos, sampleCount);
 
     PhMeshRenderBatch3d meshBatch;
     PhRender3dContext context{commandBuffer,
@@ -894,6 +908,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                               PhShadingMode::Full,
                               PhRender3dPass::Opaque,
                               &meshBatch};
+    context.sampleCount = sampleCount;
     renderNode(getRootNode(), context);
     meshBatch.flush(context);
 
@@ -903,14 +918,15 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     commandBuffer.endRenderPass();
 
     // Exposure / tone mapping / FXAA from the HDR scene target into the colour
-    // target other materials sample. FXAA as the camera asks: a target is
-    // only ever drawn by the camera rendering into it this pass.
-    rt->postProcessChain().setFxaaEnabled(cam->isFxaaEnabled());
+    // target other materials sample, FXAA as the camera asks.
+    rt->postProcessChain().setFxaaEnabled(cam->usesFxaa());
     if (!rt->postProcess(commandBuffer))
       return false;
 
     // Overlay-pass components draw onto the finished image, against the depth
-    // the scene left behind.
+    // the scene left behind -- or, after a multisampled pass, which left none
+    // behind, against an empty one: in front of everything. At runtime only a
+    // grid somebody placed draws here; the editor's own is editor-only.
     PhGpuColorTargetInfo overlayColor;
     overlayColor.texture = color;
     overlayColor.clear = false;
@@ -918,13 +934,15 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
 
     PhGpuDepthStencilTargetInfo overlayDepth;
     overlayDepth.texture = depth;
-    overlayDepth.clearDepthEnabled = false;
+    overlayDepth.clearDepth = 1.0f;
+    overlayDepth.clearDepthEnabled = msaa;
     overlayDepth.storeDepth = false;
 
     if (commandBuffer.beginRenderPass(&overlayColor, 1, &overlayDepth)) {
       context.pass = PhRender3dPass::Overlay;
       context.projectors = nullptr;
       context.overlayFormat = color->format();
+      context.sampleCount = PhGpuSampleCount::Count1;
       renderNode(getRootNode(), context);
       commandBuffer.endRenderPass();
     }

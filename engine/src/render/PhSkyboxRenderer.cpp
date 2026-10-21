@@ -23,39 +23,45 @@ static_assert(sizeof(SkyboxBlock) == 112, "SkyboxBlock must be 112 bytes");
 
 struct PhSkyboxRenderer::Impl {
   std::unique_ptr<PhGpuShader> shader;
-  std::shared_ptr<PhGpuPipeline> pipeline;
+  // One per sample count of the pass drawn in, indexed by PhGpuSampleCount.
+  std::shared_ptr<PhGpuPipeline> pipelines[4];
 
-  bool ensurePipeline();
+  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount);
 };
 
-bool PhSkyboxRenderer::Impl::ensurePipeline() {
+PhGpuPipeline *
+PhSkyboxRenderer::Impl::ensurePipeline(PhGpuSampleCount sampleCount) {
+  auto &pipeline = pipelines[static_cast<size_t>(sampleCount)];
   if (pipeline && pipeline->isValid())
-    return true;
+    return pipeline.get();
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
-    return false;
+    return nullptr;
   auto *device = gs->getDevice();
 
-  auto gpuShader = device->newShader();
-  if (!gpuShader->loadVertexBytecodeFromFile(
-          "exe://shader/fullscreen.vert.spv") ||
-      !gpuShader->loadFragmentBytecodeFromFile(
-          "exe://shader/skybox.frag.spv")) {
-    PH_LOG_ERROR("PhSkyboxRenderer: failed to load shaders");
-    return false;
+  if (!shader || !shader->isValid()) {
+    auto gpuShader = device->newShader();
+    if (!gpuShader->loadVertexBytecodeFromFile(
+            "exe://shader/fullscreen.vert.spv") ||
+        !gpuShader->loadFragmentBytecodeFromFile(
+            "exe://shader/skybox.frag.spv")) {
+      PH_LOG_ERROR("PhSkyboxRenderer: failed to load shaders");
+      return nullptr;
+    }
+    gpuShader->setVertexUniformBufferCount(0);
+    gpuShader->setFragmentSamplerCount(1);
+    gpuShader->setFragmentUniformBufferCount(1);
+    if (!gpuShader->create() || !gpuShader->isValid())
+      return nullptr;
+    shader = std::move(gpuShader);
   }
-  gpuShader->setVertexUniformBufferCount(0);
-  gpuShader->setFragmentSamplerCount(1);
-  gpuShader->setFragmentUniformBufferCount(1);
-  if (!gpuShader->create() || !gpuShader->isValid())
-    return false;
 
   PhGpuGraphicsPipelineDesc desc;
-  desc.shader = gpuShader.get();
+  desc.shader = shader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
   desc.colorAttachmentFormats = {PhPostProcessChain::HdrFormat};
-  desc.sampleCount = PhGpuSampleCount::Count1;
+  desc.sampleCount = sampleCount;
   // Covers the frame and never occludes anything: the geometry that follows
   // draws over it, so there is nothing to test or write.
   desc.depthTestEnable = false;
@@ -66,12 +72,11 @@ bool PhSkyboxRenderer::Impl::ensurePipeline() {
   created->setDescriptor(desc);
   if (!created->create()) {
     PH_LOG_ERROR("PhSkyboxRenderer: pipeline create failed");
-    return false;
+    return nullptr;
   }
 
-  shader = std::move(gpuShader);
   pipeline = std::move(created);
-  return true;
+  return pipeline.get();
 }
 
 PhSkyboxRenderer::PhSkyboxRenderer() : _impl(std::make_unique<Impl>()) {}
@@ -80,13 +85,15 @@ PhSkyboxRenderer::~PhSkyboxRenderer() = default;
 bool PhSkyboxRenderer::render(PhGpuCommandBuffer &cb,
                               const PhEnvironmentRenderData &environment,
                               const PhMatrix4f &viewProjection,
-                              const PhVector3f &cameraPosition) {
+                              const PhVector3f &cameraPosition,
+                              PhGpuSampleCount sampleCount) {
   if (!environment.source || !environment.sourceSampler)
     return false;
-  if (!_impl->ensurePipeline())
+  PhGpuPipeline *pipeline = _impl->ensurePipeline(sampleCount);
+  if (!pipeline)
     return false;
 
-  cb.bindGraphicsPipeline(*_impl->pipeline);
+  cb.bindGraphicsPipeline(*pipeline);
   cb.bindFragmentSampler(0, *environment.source, *environment.sourceSampler);
 
   SkyboxBlock block{};
@@ -112,6 +119,7 @@ bool PhSkyboxRenderer::render(PhGpuCommandBuffer &cb,
 }
 
 void PhSkyboxRenderer::invalidate() {
-  _impl->pipeline.reset();
+  for (auto &pipeline : _impl->pipelines)
+    pipeline.reset();
   _impl->shader.reset();
 }

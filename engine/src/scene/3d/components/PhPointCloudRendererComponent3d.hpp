@@ -63,5 +63,6 @@ protected:
   void onStop() override;
 
 private:
-  bool ensurePipeline();
+  // The pipeline for a pass of this many samples; null when it cannot be made.
+  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount);
 };

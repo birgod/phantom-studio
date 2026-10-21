@@ -35,7 +35,8 @@ static_assert(sizeof(PointCloudUniform) == 112);
 struct PhPointCloudRendererComponent3d::Impl {
   PhResourceRef<PhPointCloudResource> pointCloud;
   std::unique_ptr<PhGpuShader> gpuShader;
-  std::shared_ptr<PhGpuPipeline> pipeline;
+  // One per sample count of the pass drawn in, indexed by PhGpuSampleCount.
+  std::shared_ptr<PhGpuPipeline> pipelines[4];
   bool active = false;
 
   PhPointCloudColorMode colorMode = PhPointCloudColorMode::Attribute;
@@ -141,33 +142,38 @@ float PhPointCloudRendererComponent3d::getPickRadius() const {
   return _impl->pickRadius;
 }
 
-bool PhPointCloudRendererComponent3d::ensurePipeline() {
-  if (_impl->pipeline) {
-    return true;
+PhGpuPipeline *
+PhPointCloudRendererComponent3d::ensurePipeline(PhGpuSampleCount sampleCount) {
+  auto &slot = _impl->pipelines[static_cast<size_t>(sampleCount)];
+  if (slot) {
+    return slot.get();
   }
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice()) {
-    return false;
+    return nullptr;
   }
   auto *device = gs->getDevice();
 
-  auto gpuShader = device->newShader();
-  if (!gpuShader->loadVertexBytecodeFromFile(
-          "exe://shader/point_cloud.vert.spv") ||
-      !gpuShader->loadFragmentBytecodeFromFile(
-          "exe://shader/point_cloud.frag.spv")) {
-    return false;
-  }
-  gpuShader->setVertexUniformBufferCount(1);
-  gpuShader->setFragmentUniformBufferCount(0);
-  gpuShader->setFragmentSamplerCount(0);
-  if (!gpuShader->create() || !gpuShader->isValid()) {
-    return false;
+  if (!_impl->gpuShader) {
+    auto gpuShader = device->newShader();
+    if (!gpuShader->loadVertexBytecodeFromFile(
+            "exe://shader/point_cloud.vert.spv") ||
+        !gpuShader->loadFragmentBytecodeFromFile(
+            "exe://shader/point_cloud.frag.spv")) {
+      return nullptr;
+    }
+    gpuShader->setVertexUniformBufferCount(1);
+    gpuShader->setFragmentUniformBufferCount(0);
+    gpuShader->setFragmentSamplerCount(0);
+    if (!gpuShader->create() || !gpuShader->isValid()) {
+      return nullptr;
+    }
+    _impl->gpuShader = std::move(gpuShader);
   }
 
   PhGpuGraphicsPipelineDesc desc;
-  desc.shader = gpuShader.get();
+  desc.shader = _impl->gpuShader.get();
   desc.topology = PhGpuPrimitiveTopology::PointList;
   desc.vertexBindings.push_back({0, sizeof(PhPointCloudResource::GpuPoint),
                                  PhGpuVertexInputRate::Vertex});
@@ -184,9 +190,7 @@ bool PhPointCloudRendererComponent3d::ensurePipeline() {
            offsetof(PhPointCloudResource::GpuPoint, intensity))});
 
   desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
-  // The 3D targets are single-sampled; the post-process chain's FXAA does
-  // the anti-aliasing.
-  desc.sampleCount = PhGpuSampleCount::Count1;
+  desc.sampleCount = sampleCount;
   desc.depthTestEnable = true;
   desc.depthWriteEnable = true;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
@@ -199,18 +203,21 @@ bool PhPointCloudRendererComponent3d::ensurePipeline() {
   auto pipeline = device->newPipeline();
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
-    return false;
+    return nullptr;
   }
 
-  _impl->gpuShader = std::move(gpuShader);
-  _impl->pipeline = std::move(pipeline);
-  return true;
+  slot = std::move(pipeline);
+  return slot.get();
 }
 
 void PhPointCloudRendererComponent3d::render3d(
     const PhRender3dContext &context) {
   auto *resource = _impl->pointCloud.get();
-  if (!resource || resource->getPointCount() == 0 || !ensurePipeline()) {
+  if (!resource || resource->getPointCount() == 0) {
+    return;
+  }
+  PhGpuPipeline *pipeline = ensurePipeline(context.sampleCount);
+  if (!pipeline) {
     return;
   }
 
@@ -238,7 +245,7 @@ void PhPointCloudRendererComponent3d::render3d(
   uniform.maxIntensity = _impl->maxIntensity;
 
   auto &cb = context.commandBuffer;
-  cb.bindGraphicsPipeline(*_impl->pipeline);
+  cb.bindGraphicsPipeline(*pipeline);
   cb.pushVertexUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
                      sizeof(uniform)));
@@ -331,7 +338,8 @@ void PhPointCloudRendererComponent3d::onUnload() {
 }
 
 void PhPointCloudRendererComponent3d::onStop() {
-  _impl->pipeline.reset();
+  for (auto &pipeline : _impl->pipelines)
+    pipeline.reset();
   _impl->gpuShader.reset();
 }
 

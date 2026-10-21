@@ -76,7 +76,27 @@ struct Settings {
   PhRenderTextureFormat format = PhRenderTextureFormat::RGBA8;
   PhColor clearColor = PhColor::Transparent;
   bool mipmaps = false;
+  PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
 };
+
+// The most the device does at or below `wanted`, for both of the scene pass's
+// attachments.
+PhGpuSampleCount supportedSampleCount(const PhGpuDevice &device,
+                                      PhGpuSampleCount wanted) {
+  for (auto count : {PhGpuSampleCount::Count8, PhGpuSampleCount::Count4,
+                     PhGpuSampleCount::Count2})
+    if (count <= wanted &&
+        device.supportsSampleCount(PhPostProcessChain::HdrFormat, count) &&
+        device.supportsSampleCount(PhGpuTextureFormat::D32F, count))
+      return count;
+  return PhGpuSampleCount::Count1;
+}
+
+bool matchesTarget(const PhGpuTexture *texture, int width, int height,
+                   PhGpuSampleCount sampleCount) {
+  return matchesSize(texture, width, height) &&
+         texture->sampleCount() == sampleCount;
+}
 
 } // namespace
 
@@ -93,6 +113,10 @@ struct PhRenderTextureResource::Impl {
 
   std::unique_ptr<PhGpuTexture> sceneTarget;
   std::unique_ptr<PhGpuTexture> depthTarget;
+  // What a multisampled scene pass draws into before its colour is resolved
+  // into sceneTarget. Null while the pass is single-sampled.
+  std::unique_ptr<PhGpuTexture> msaaSceneTarget;
+  std::unique_ptr<PhGpuTexture> msaaDepthTarget;
   // Set once a 3D camera asks for the scene or depth target. A canvas only
   // writes the colour target, and should not pay for an HDR target and a depth
   // buffer it never draws into.
@@ -188,6 +212,24 @@ bool PhRenderTextureResource::getMipmaps() const {
   return _impl->requestedSettings().mipmaps;
 }
 
+void PhRenderTextureResource::setSampleCount(PhGpuSampleCount count) {
+  std::lock_guard lock(_impl->settingsMutex);
+  _impl->requested.sampleCount = count;
+}
+
+PhGpuSampleCount PhRenderTextureResource::getSampleCount() const {
+  return _impl->msaaSceneTarget ? _impl->msaaSceneTarget->sampleCount()
+                                : PhGpuSampleCount::Count1;
+}
+
+PhGpuTexture *PhRenderTextureResource::getMsaaSceneTarget() const {
+  return _impl->msaaSceneTarget.get();
+}
+
+PhGpuTexture *PhRenderTextureResource::getMsaaDepthTarget() const {
+  return _impl->msaaDepthTarget.get();
+}
+
 PhGpuTexture *PhRenderTextureResource::getColorTarget() const {
   return getGpuTexture();
 }
@@ -280,18 +322,59 @@ void PhRenderTextureResource::buildTargets() {
       _impl->sceneTarget->clearColor() == sceneClear;
   const bool depthMatches =
       matchesSize(_impl->depthTarget.get(), width, height);
-  if (sceneMatches && depthMatches)
-    return;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
+  PhGpuDevice &device = *gs->getDevice();
+
+  // Multisampled, the scene pass draws into a pair of its own and only its
+  // colour is resolved into the scene target -- a depth buffer cannot be
+  // resolved -- so the overlay pass gets a depth buffer of its own, empty.
+  const PhGpuSampleCount sampleCount =
+      supportedSampleCount(device, settings.sampleCount);
+  if (sampleCount == PhGpuSampleCount::Count1) {
+    _impl->msaaSceneTarget.reset();
+    _impl->msaaDepthTarget.reset();
+  } else {
+    if (!matchesTarget(_impl->msaaSceneTarget.get(), width, height,
+                       sampleCount) ||
+        _impl->msaaSceneTarget->clearColor() != sceneClear) {
+      _impl->msaaSceneTarget = device.newTexture();
+      _impl->msaaSceneTarget->setType(PhGpuTextureType::Texture2D);
+      _impl->msaaSceneTarget->setFormat(PhPostProcessChain::HdrFormat);
+      _impl->msaaSceneTarget->setUsage(PhGpuTextureUsage::ColorTarget);
+      _impl->msaaSceneTarget->setSize(width, height);
+      _impl->msaaSceneTarget->setMipLevels(1);
+      _impl->msaaSceneTarget->setSampleCount(sampleCount);
+      _impl->msaaSceneTarget->setClearColor(sceneClear);
+      if (!_impl->msaaSceneTarget->create())
+        _impl->msaaSceneTarget.reset();
+    }
+    if (!matchesTarget(_impl->msaaDepthTarget.get(), width, height,
+                       sampleCount)) {
+      _impl->msaaDepthTarget = device.newTexture();
+      _impl->msaaDepthTarget->setType(PhGpuTextureType::Texture2D);
+      _impl->msaaDepthTarget->setFormat(PhGpuTextureFormat::D32F);
+      _impl->msaaDepthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
+      _impl->msaaDepthTarget->setSize(width, height);
+      _impl->msaaDepthTarget->setMipLevels(1);
+      _impl->msaaDepthTarget->setSampleCount(sampleCount);
+      if (!_impl->msaaDepthTarget->create())
+        _impl->msaaDepthTarget.reset();
+    }
+    // Half a pair is no pass at all.
+    if (!_impl->msaaSceneTarget || !_impl->msaaDepthTarget) {
+      _impl->msaaSceneTarget.reset();
+      _impl->msaaDepthTarget.reset();
+    }
+  }
 
   // The scene renders here in linear HDR; the post chain resolves it into the
-  // sampled colour target. Single-sampled throughout, so the depth buffer can
-  // be shared with the overlay pass that runs after tone mapping.
+  // sampled colour target. Single-sampled, so the depth buffer can be shared
+  // with the overlay pass that runs after tone mapping.
   if (!sceneMatches) {
-    _impl->sceneTarget = gs->getDevice()->newTexture();
+    _impl->sceneTarget = device.newTexture();
     _impl->sceneTarget->setType(PhGpuTextureType::Texture2D);
     _impl->sceneTarget->setFormat(PhPostProcessChain::HdrFormat);
     _impl->sceneTarget->setUsage(PhGpuTextureUsage::ColorTarget |
@@ -304,7 +387,7 @@ void PhRenderTextureResource::buildTargets() {
   }
 
   if (!depthMatches) {
-    _impl->depthTarget = gs->getDevice()->newTexture();
+    _impl->depthTarget = device.newTexture();
     _impl->depthTarget->setType(PhGpuTextureType::Texture2D);
     _impl->depthTarget->setFormat(PhGpuTextureFormat::D32F);
     _impl->depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
@@ -377,6 +460,8 @@ void PhRenderTextureResource::onDisable() {
   PhTextureResource::onDisable();
   _impl->sceneTarget.reset();
   _impl->depthTarget.reset();
+  _impl->msaaSceneTarget.reset();
+  _impl->msaaDepthTarget.reset();
   _impl->postProcess.invalidate();
   // Nothing is built any more, so the next build takes the settings as they
   // are by then, and only the targets its users ask for again.

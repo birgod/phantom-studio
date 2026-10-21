@@ -12,6 +12,13 @@ class PhRenderTextureResource;
 class PH_API PhCameraComponent3d : public PhComponent3d {
 public:
   enum class ProjectionType { Perspective, Orthographic };
+  // How what this camera renders into a texture or a 2D layer is
+  // anti-aliased. FXAA smooths the finished picture, which is cheap but cannot
+  // tell an edge of the geometry from one painted in a texture, so it smears
+  // text and thin lines too. MSAA samples only the coverage of the geometry
+  // several times and leaves textures alone -- what projection mapping
+  // content wants -- for more memory.
+  enum class AntiAliasing { None, FXAA, MSAA2x, MSAA4x, MSAA8x };
 
 private:
   struct Impl;
@@ -73,12 +80,13 @@ public:
   void setCullingEnabled(bool enabled);
   bool isCullingEnabled() const;
 
-  // FXAA over what this camera renders into a texture or a 2D layer. On by
-  // default; off for a picture that is all texture -- projection mapping
-  // content -- where it smears text and thin lines and has no geometry edges
-  // to smooth.
-  void setFxaaEnabled(bool enabled);
-  bool isFxaaEnabled() const;
+  // FXAA by default.
+  void setAntiAliasing(AntiAliasing mode);
+  AntiAliasing getAntiAliasing() const;
+  // The two halves of it a renderer asks for: whether the post chain runs FXAA,
+  // and how many samples the scene pass takes (Count1 unless MSAA).
+  bool usesFxaa() const;
+  PhGpuSampleCount getSampleCount() const;
 
   // Render target. When set, this camera renders into the texture each frame
   // (like Unity's Camera.targetTexture). Null = renders to the main viewport.

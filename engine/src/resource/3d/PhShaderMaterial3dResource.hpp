@@ -71,9 +71,14 @@ public:
   void updateTextures() override;
 
 protected:
-  // Bind the pipeline (called from bind())
-  bool bindPipeline(PhGpuCommandBuffer &cb);
+  // Bind the pipeline for a pass of this many samples (called from bind()),
+  // building it the first time that count is drawn with.
+  bool bindPipeline(PhGpuCommandBuffer &cb,
+                    PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1);
   // Bind fragment sampler at slot, identified by insertion-order index
   void bindTextureSlot(PhGpuCommandBuffer &cb, uint32_t slot,
                        const std::string &name);
+
+private:
+  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount);
 };

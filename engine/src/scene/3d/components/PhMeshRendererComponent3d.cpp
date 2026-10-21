@@ -68,6 +68,8 @@ static_assert(sizeof(ProjectorBlock) == 336,
 
 // Normal, Additive, Multiply -- mirrors PhProjectorComponent3d::BlendMode.
 constexpr size_t BLEND_MODE_COUNT = 3;
+// Count1 to Count8 -- PhGpuSampleCount's values index it.
+constexpr size_t SAMPLE_COUNT_COUNT = 4;
 
 namespace {
 
@@ -75,8 +77,8 @@ struct ProjectorPipelineCache {
   std::unique_ptr<PhGpuShader> shader;
   // One per blend mode: the fold happens in the shader, but how the result
   // meets what is already on the surface is blend state, which belongs to the
-  // pipeline.
-  std::shared_ptr<PhGpuPipeline> pipeline[BLEND_MODE_COUNT];
+  // pipeline. And one per sample count of the pass it draws in.
+  std::shared_ptr<PhGpuPipeline> pipeline[SAMPLE_COUNT_COUNT][BLEND_MODE_COUNT];
   std::unique_ptr<PhGpuShader> depthShader;
   std::shared_ptr<PhGpuPipeline> depthPipeline;
   // The server whose teardown this cache is hooked into. Null once that server
@@ -99,8 +101,9 @@ void ensureTeardownRegistered(PhGpuServer &server) {
   cache.teardownServer = &server;
   server.addDeviceTeardownHandler([] {
     auto &cache = projectorPipelineCache();
-    for (auto &pipeline : cache.pipeline)
-      pipeline.reset();
+    for (auto &perCount : cache.pipeline)
+      for (auto &pipeline : perCount)
+        pipeline.reset();
     cache.shader.reset();
     cache.depthPipeline.reset();
     cache.depthShader.reset();
@@ -108,10 +111,11 @@ void ensureTeardownRegistered(PhGpuServer &server) {
   });
 }
 
-bool ensureProjectorPipeline() {
+bool ensureProjectorPipeline(PhGpuSampleCount sampleCount) {
   auto &cache = projectorPipelineCache();
+  auto &pipelines = cache.pipeline[static_cast<size_t>(sampleCount)];
   bool complete = true;
-  for (const auto &pipeline : cache.pipeline)
+  for (const auto &pipeline : pipelines)
     complete = complete && pipeline && pipeline->isValid();
   if (complete)
     return true;
@@ -122,22 +126,27 @@ bool ensureProjectorPipeline() {
   auto *device = gs->getDevice();
   ensureTeardownRegistered(*gs);
 
-  auto shader = device->newShader();
-  if (!shader->loadVertexBytecodeFromFile("exe://shader/projector.vert.spv") ||
-      !shader->loadFragmentBytecodeFromFile("exe://shader/projector.frag.spv"))
-    return false;
+  if (!cache.shader || !cache.shader->isValid()) {
+    auto shader = device->newShader();
+    if (!shader->loadVertexBytecodeFromFile(
+            "exe://shader/projector.vert.spv") ||
+        !shader->loadFragmentBytecodeFromFile(
+            "exe://shader/projector.frag.spv"))
+      return false;
 
-  shader->setVertexUniformBufferCount(1);
-  // Per projector slot: the projected texture plus its occlusion depth map.
-  // One image per projector, plus the one shadow atlas they all read their
-  // occlusion out of.
-  shader->setFragmentSamplerCount(MAX_PROJECTORS + 1);
-  shader->setFragmentUniformBufferCount(1);
-  if (!shader->create() || !shader->isValid())
-    return false;
+    shader->setVertexUniformBufferCount(1);
+    // Per projector slot: the projected texture plus its occlusion depth map.
+    // One image per projector, plus the one shadow atlas they all read their
+    // occlusion out of.
+    shader->setFragmentSamplerCount(MAX_PROJECTORS + 1);
+    shader->setFragmentUniformBufferCount(1);
+    if (!shader->create() || !shader->isValid())
+      return false;
+    cache.shader = std::move(shader);
+  }
 
   PhGpuGraphicsPipelineDesc desc;
-  desc.shader = shader.get();
+  desc.shader = cache.shader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
 
   PhGpuVertexBinding vb;
@@ -164,9 +173,7 @@ bool ensureProjectorPipeline() {
           offsetof(PhMesh3dResource::Vertex, texCoord));
 
   desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
-  // The 3D targets are single-sampled; the post-process chain's FXAA does
-  // the anti-aliasing.
-  desc.sampleCount = PhGpuSampleCount::Count1;
+  desc.sampleCount = sampleCount;
   desc.depthTestEnable = true;
   desc.depthWriteEnable = false;
   desc.depthCompareOp = PhGpuCompareOp::LessOrEqual;
@@ -198,10 +205,8 @@ bool ensureProjectorPipeline() {
     pipeline->setDescriptor(desc);
     if (!pipeline->create())
       return false;
-    cache.pipeline[mode] = std::move(pipeline);
+    pipelines[mode] = std::move(pipeline);
   }
-
-  cache.shader = std::move(shader);
   return true;
 }
 
@@ -271,7 +276,8 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
   // on it -- so the first one names the pipeline.
   const auto mode = static_cast<size_t>(std::clamp(
       batch.front()->blendMode, 0, static_cast<int>(BLEND_MODE_COUNT) - 1));
-  commandBuffer.bindGraphicsPipeline(*cache.pipeline[mode]);
+  commandBuffer.bindGraphicsPipeline(
+      *cache.pipeline[static_cast<size_t>(materialContext.sampleCount)][mode]);
 
   ProjectorTransformBlock tb{};
   std::memcpy(tb.mvp, materialContext.mvp.data(), sizeof(tb.mvp));
@@ -418,6 +424,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
   materialContext.cameraPosition = context.cameraPosition;
   materialContext.lighting = context.lighting;
   materialContext.shadingMode = context.shadingMode;
+  materialContext.sampleCount = context.sampleCount;
 
   for (const auto &group : _impl->groups) {
     auto *mesh = group.key.mesh;
@@ -533,6 +540,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.lighting = context.lighting;
   ctx.shadingMode = context.shadingMode;
   ctx.topology = mesh->getTopology();
+  ctx.sampleCount = context.sampleCount;
 
   auto *vb = mesh->getVertexBuffer();
   auto *ib = mesh->getIndexBuffer();
@@ -589,7 +597,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   if (wantTransparent || ctx.topology != PhMesh3d::Topology::Triangles)
     return;
   if (!_impl->receiveProjectors || !context.projectors ||
-      context.projectors->empty() || !ensureProjectorPipeline())
+      context.projectors->empty() || !ensureProjectorPipeline(ctx.sampleCount))
     return;
   // Every projector reads its occlusion out of the shared atlas, so without one
   // there is nothing to sample and the pass is skipped rather than binding

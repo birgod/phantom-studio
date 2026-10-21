@@ -75,6 +75,10 @@ public:
       PhGpuTextureFormat format,
       PhGpuTextureType type = PhGpuTextureType::Texture2D,
       PhGpuTextureUsage usage = PhGpuTextureUsage::Sampler) const;
+  // Whether a render target of this format can be multisampled this many
+  // times. Count1 always can.
+  bool supportsSampleCount(PhGpuTextureFormat format,
+                           PhGpuSampleCount count) const;
 
   // Get native device handle (for debugging)
   void *nativeDevice() const;

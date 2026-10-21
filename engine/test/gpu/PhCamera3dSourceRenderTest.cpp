@@ -327,15 +327,57 @@ TEST_F(PhCamera3dSourceRender,
   EXPECT_GT(edges, 0) << "the edge is not anti-aliased at all";
 }
 
-// With the camera's FXAA off, nothing smooths the picture after it is drawn:
-// the scene pass is single-sampled, so every pixel of the ball is either all
-// ball or none of it. What projection mapping content asks for -- FXAA there
-// only smears the texture.
-TEST_F(PhCamera3dSourceRender, WithoutFxaaTheEdgeIsLeftHard) {
+// The camera's anti-aliasing decides how the ball's edge comes out. With none,
+// the scene pass is single-sampled and nothing smooths the picture after it,
+// so every pixel is all ball or none of it. FXAA smooths the finished picture;
+// MSAA samples the edge's coverage. Either leaves partly covered pixels.
+TEST_F(PhCamera3dSourceRender, TheCamerasAntiAliasingDecidesTheEdge) {
+  using AntiAliasing = PhCameraComponent3d::AntiAliasing;
   point(_layer);
   _layer->setResolutionMode(PhCamera3dSourceComponent2d::ResolutionMode::Layer);
   _layer->getNode()->setSize({kLayerWidth * 4, kLayerHeight * 4});
-  editStudio([&] { _camera->setFxaaEnabled(false); });
+  frames(4);
+  if (!_layer->texture())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  auto edgesWith = [&](AntiAliasing mode) {
+    editStudio([&] { _camera->setAntiAliasing(mode); });
+    frames(4);
+    auto picture = _layer->texture()->acquireImage();
+    EXPECT_TRUE(picture && picture->isValid());
+    if (!picture || !picture->isValid())
+      return -1;
+    const PhColor inside =
+        picture->getPixel(picture->width() / 2, picture->height() / 4);
+    EXPECT_GT(inside.a, 0.9f) << "the ball is not where it is expected";
+    EXPECT_GT(inside.r, 0.5f) << "the ball is not red";
+    int edges = 0;
+    for (int y = 0; y < picture->height(); ++y)
+      for (int x = 0; x < picture->width(); ++x)
+        if (const float a = picture->getPixel(x, y).a; a > 0.01f && a < 0.99f)
+          ++edges;
+    return edges;
+  };
+
+  EXPECT_EQ(edgesWith(AntiAliasing::None), 0)
+      << "the edge was smoothed with no anti-aliasing";
+  EXPECT_GT(edgesWith(AntiAliasing::FXAA), 0) << "FXAA did not smooth it";
+  EXPECT_GT(edgesWith(AntiAliasing::MSAA4x), 0) << "MSAA did not smooth it";
+  // And back to a single sample: the multisampled targets go with it.
+  EXPECT_EQ(edgesWith(AntiAliasing::None), 0)
+      << "the multisampled pass outlived the setting";
+}
+
+// ⚠️ MSAA resolves the premultiplied scene colour, so an edge pixel is part
+// ball and part nothing -- never part black. Averaged straight, the transparent
+// black around the ball would darken its rim over whatever is beneath.
+TEST_F(PhCamera3dSourceRender, AnMsaaEdgeIsNotDarkenedByTheEmptinessAroundIt) {
+  point(_layer);
+  _layer->setResolutionMode(PhCamera3dSourceComponent2d::ResolutionMode::Layer);
+  _layer->getNode()->setSize({kLayerWidth * 4, kLayerHeight * 4});
+  editStudio([&] {
+    _camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::MSAA4x);
+  });
   frames(4);
 
   auto *texture = _layer->texture();
@@ -343,28 +385,25 @@ TEST_F(PhCamera3dSourceRender, WithoutFxaaTheEdgeIsLeftHard) {
     GTEST_SKIP() << "offscreen render unavailable";
   auto picture = texture->acquireImage();
   ASSERT_TRUE(picture && picture->isValid());
-  ASSERT_GT(picture->getPixel(picture->width() / 2, picture->height() / 4).a,
-            0.9f)
-      << "the ball is not where it is expected";
+  const float inside =
+      picture->getPixel(picture->width() / 2, picture->height() / 4).r;
+  ASSERT_GT(inside, 0.5f) << "the ball is not where it is expected";
 
   int edges = 0;
-  for (int y = 0; y < picture->height(); ++y)
-    for (int x = 0; x < picture->width(); ++x)
-      if (const float a = picture->getPixel(x, y).a; a > 0.01f && a < 0.99f)
+  for (int y = 0; y < picture->height(); ++y) {
+    for (int x = 0; x < picture->width(); ++x) {
+      const PhColor pixel = picture->getPixel(x, y);
+      if (pixel.a < 0.1f)
+        continue;
+      if (pixel.a < 0.99f)
         ++edges;
-  EXPECT_EQ(edges, 0) << "the edge was smoothed with FXAA off";
-
-  // And on again, the edge is smoothed as before.
-  editStudio([&] { _camera->setFxaaEnabled(true); });
-  frames(4);
-  picture = _layer->texture()->acquireImage();
-  ASSERT_TRUE(picture && picture->isValid());
-  edges = 0;
-  for (int y = 0; y < picture->height(); ++y)
-    for (int x = 0; x < picture->width(); ++x)
-      if (const float a = picture->getPixel(x, y).a; a > 0.01f && a < 0.99f)
-        ++edges;
-  EXPECT_GT(edges, 0) << "FXAA did not come back on";
+      EXPECT_GT(pixel.r, inside * 0.9f)
+          << "darkened at (" << x << ", " << y << "), alpha " << pixel.a;
+      if (::testing::Test::HasFailure())
+        return;
+    }
+  }
+  EXPECT_GT(edges, 0) << "the edge is not anti-aliased at all";
 }
 
 // ⚠️ The layer's shape is not written back to the camera: the camera may be

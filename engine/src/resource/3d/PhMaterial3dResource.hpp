@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhColor.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhLighting3d.hpp"
 #include "PhMatrix.hpp"
 #include "PhMesh3d.hpp"
@@ -27,6 +28,9 @@ struct PhMaterialRenderContext {
   // How the mesh being drawn groups its indices. Part of the pipeline, so the
   // material has to know before it binds one.
   PhMesh3d::Topology topology = PhMesh3d::Topology::Triangles;
+  // Samples per pixel of the pass (PhRender3dContext::sampleCount), likewise
+  // part of the pipeline.
+  PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
 };
 
 class PH_API PhMaterial3dResource : public PhResource {

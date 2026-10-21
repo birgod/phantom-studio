@@ -213,7 +213,7 @@ struct PhCameraComponent3d::Impl {
   // Culling
   bool cullingEnabled = true;
   // Read by the scene's render thread while the editor may set it.
-  std::atomic<bool> fxaaEnabled{true};
+  std::atomic<AntiAliasing> antiAliasing{AntiAliasing::FXAA};
 
   // Render target (null = main viewport)
   PhSharedRef<PhRenderTextureResource> targetTexture;
@@ -390,14 +390,31 @@ bool PhCameraComponent3d::isCullingEnabled() const {
   return _impl->cullingEnabled;
 }
 
-void PhCameraComponent3d::setFxaaEnabled(bool enabled) {
-  if (_impl->fxaaEnabled.exchange(enabled) == enabled)
+void PhCameraComponent3d::setAntiAliasing(AntiAliasing mode) {
+  if (_impl->antiAliasing.exchange(mode) == mode)
     return;
-  notifyPropertyChanged("fxaa");
+  notifyPropertyChanged("antiAliasing");
 }
 
-bool PhCameraComponent3d::isFxaaEnabled() const {
-  return _impl->fxaaEnabled.load();
+PhCameraComponent3d::AntiAliasing PhCameraComponent3d::getAntiAliasing() const {
+  return _impl->antiAliasing.load();
+}
+
+bool PhCameraComponent3d::usesFxaa() const {
+  return getAntiAliasing() == AntiAliasing::FXAA;
+}
+
+PhGpuSampleCount PhCameraComponent3d::getSampleCount() const {
+  switch (getAntiAliasing()) {
+  case AntiAliasing::MSAA2x:
+    return PhGpuSampleCount::Count2;
+  case AntiAliasing::MSAA4x:
+    return PhGpuSampleCount::Count4;
+  case AntiAliasing::MSAA8x:
+    return PhGpuSampleCount::Count8;
+  default:
+    return PhGpuSampleCount::Count1;
+  }
 }
 
 void PhCameraComponent3d::setTargetTexture(
@@ -500,14 +517,22 @@ PH_REGISTRATION {
           "cullingEnabled",
           [](const PhCameraComponent3d &c) { return c.isCullingEnabled(); },
           [](PhCameraComponent3d &c, bool v) { c.setCullingEnabled(v); })
-      .property(
-          "fxaa", [](const PhCameraComponent3d &c) { return c.isFxaaEnabled(); },
-          [](PhCameraComponent3d &c, bool v) { c.setFxaaEnabled(v); })
+      .begin_enum<PhCameraComponent3d::AntiAliasing>("CameraAntiAliasing")
+      .value("None", PhCameraComponent3d::AntiAliasing::None)
+      .value("FXAA", PhCameraComponent3d::AntiAliasing::FXAA)
+      .value("MSAA2x", PhCameraComponent3d::AntiAliasing::MSAA2x)
+      .value("MSAA4x", PhCameraComponent3d::AntiAliasing::MSAA4x)
+      .value("MSAA8x", PhCameraComponent3d::AntiAliasing::MSAA8x)
+      .end_enum()
+      .property("antiAliasing", &PhCameraComponent3d::getAntiAliasing,
+                &PhCameraComponent3d::setAntiAliasing)
       .meta(PhMeta::Description,
-            "Smooths jagged polygon edges in what this camera renders into a "
-            "texture or a 2D layer. Turn it off for a picture that is all "
-            "texture, such as projection mapping content: there it only "
-            "smears text and thin lines.")
+            "How jagged polygon edges are smoothed in what this camera "
+            "renders into a texture or a 2D layer. FXAA is cheap but also "
+            "smears text and thin lines painted in textures. MSAA smooths "
+            "only the edges of the geometry and leaves textures sharp -- the "
+            "one for projection mapping -- at the cost of memory: 4x on a "
+            "1920x1200 camera takes about 110 MB more.")
       .property("targetTexture", &PhCameraComponent3d::getTargetTexture,
                 &PhCameraComponent3d::setTargetTexture);
 }

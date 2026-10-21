@@ -72,9 +72,22 @@ public:
   PhGpuTexture *getDepthTarget() const;
 
   // HDR target the scene actually renders into, before exposure and tone
-  // mapping. Single-sampled: the chain's FXAA does the anti-aliasing, and a
-  // single-sampled depth buffer is one the overlay pass can share.
+  // mapping. Single-sampled, so a single-sampled depth buffer is one the
+  // overlay pass can share; a multisampled scene pass resolves into it.
   PhGpuTexture *getSceneTarget() const;
+
+  // Multisampling of the scene pass, asked for by the camera rendering into
+  // this before the frame's syncTargets(), like the other settings. Not a
+  // property: it is the camera's to decide. A count the device cannot do falls
+  // back to the most it can below it.
+  void setSampleCount(PhGpuSampleCount count);
+  // What the targets are built to: Count1 unless the multisampled pair exists.
+  PhGpuSampleCount getSampleCount() const;
+  // The multisampled colour and depth the scene pass draws into before its
+  // colour is resolved into the scene target. Null while single-sampled; built
+  // alongside the scene target, so fetch that first.
+  PhGpuTexture *getMsaaSceneTarget() const;
+  PhGpuTexture *getMsaaDepthTarget() const;
   // What the scene target is cleared to: the clear colour, linearized for it.
   PhColor getSceneClearColor() const;
 

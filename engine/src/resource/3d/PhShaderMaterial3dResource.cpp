@@ -17,7 +17,8 @@
 
 struct PhShaderMaterial3dResource::Impl {
   std::unique_ptr<PhGpuShader> gpuShader;
-  std::shared_ptr<PhGpuPipeline> pipeline;
+  // One per sample count of the pass drawn in, indexed by PhGpuSampleCount.
+  std::shared_ptr<PhGpuPipeline> pipelines[4];
 
   // Textures stored in insertion order so slot indices are deterministic
   std::vector<std::string> textureOrder;
@@ -53,9 +54,26 @@ bool PhShaderMaterial3dResource::loadShader(const std::string &vertSpvPath,
     return false;
   }
 
-  auto pipeline = device->newPipeline();
+  _impl->gpuShader = std::move(gpuShader);
+  for (auto &pipeline : _impl->pipelines)
+    pipeline.reset();
+  // The single-sampled one now, so a shader that cannot make a pipeline is
+  // known to fail here.
+  return ensurePipeline(PhGpuSampleCount::Count1) != nullptr;
+}
+
+PhGpuPipeline *
+PhShaderMaterial3dResource::ensurePipeline(PhGpuSampleCount sampleCount) {
+  auto &slot = _impl->pipelines[static_cast<size_t>(sampleCount)];
+  if (slot)
+    return slot.get();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!_impl->gpuShader || !gs || !gs->getDevice())
+    return nullptr;
+
+  auto pipeline = gs->getDevice()->newPipeline();
   PhGpuGraphicsPipelineDesc desc;
-  desc.shader = gpuShader.get();
+  desc.shader = _impl->gpuShader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
 
   PhGpuVertexBinding vb;
@@ -82,21 +100,18 @@ bool PhShaderMaterial3dResource::loadShader(const std::string &vertSpvPath,
           offsetof(PhMesh3dResource::Vertex, texCoord));
 
   desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
-  // The 3D targets are single-sampled; the post-process chain's FXAA does
-  // the anti-aliasing.
-  desc.sampleCount = PhGpuSampleCount::Count1;
+  desc.sampleCount = sampleCount;
   desc.depthTestEnable = true;
   desc.depthWriteEnable = true;
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
 
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
-    return false;
+    return nullptr;
   }
 
-  _impl->gpuShader = std::move(gpuShader);
-  _impl->pipeline = std::move(pipeline);
-  return true;
+  slot = std::move(pipeline);
+  return slot.get();
 }
 
 void PhShaderMaterial3dResource::setTexture(
@@ -162,10 +177,15 @@ PhColor PhShaderMaterial3dResource::getColor(const std::string &name) const {
                                         : PhColor(0.0f, 0.0f, 0.0f, 1.0f);
 }
 
-bool PhShaderMaterial3dResource::bindPipeline(PhGpuCommandBuffer &cb) {
-  if (!_impl->pipeline)
+bool PhShaderMaterial3dResource::bindPipeline(PhGpuCommandBuffer &cb,
+                                              PhGpuSampleCount sampleCount) {
+  // Nothing loaded is nothing to bind, at any count.
+  if (!_impl->pipelines[0])
     return false;
-  cb.bindGraphicsPipeline(*_impl->pipeline);
+  auto *pipeline = ensurePipeline(sampleCount);
+  if (!pipeline)
+    return false;
+  cb.bindGraphicsPipeline(*pipeline);
   return true;
 }
 
@@ -186,7 +206,7 @@ void PhShaderMaterial3dResource::bindTextureSlot(PhGpuCommandBuffer &cb,
 
 bool PhShaderMaterial3dResource::bind(PhGpuCommandBuffer &cb,
                                       const PhMaterialRenderContext &ctx) {
-  if (!bindPipeline(cb))
+  if (!bindPipeline(cb, ctx.sampleCount))
     return false;
 
   PhByteArray mvpData(reinterpret_cast<const uint8_t *>(ctx.mvp.data()),

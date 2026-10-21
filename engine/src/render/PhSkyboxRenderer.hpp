@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhEnvironmentMap.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhMatrix.hpp"
 #include "PhVector.hpp"
 #include <memory>
@@ -22,11 +23,13 @@ public:
   PhSkyboxRenderer(const PhSkyboxRenderer &) = delete;
   PhSkyboxRenderer &operator=(const PhSkyboxRenderer &) = delete;
 
-  // Draw inside the caller's already-open render pass.
+  // Draw inside the caller's already-open render pass, of `sampleCount`
+  // samples per pixel.
   bool render(PhGpuCommandBuffer &cb,
               const PhEnvironmentRenderData &environment,
               const PhMatrix4f &viewProjection,
-              const PhVector3f &cameraPosition);
+              const PhVector3f &cameraPosition,
+              PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1);
 
   void invalidate();
 

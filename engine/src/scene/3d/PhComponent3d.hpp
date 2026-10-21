@@ -99,6 +99,10 @@ struct PhRender3dContext {
   // image is -- a render texture can pick its own. Opaque and Transparent
   // always draw into PhPostProcessChain::HdrFormat.
   PhGpuTextureFormat overlayFormat = PhGpuTextureFormat::RGBA8;
+  // Samples per pixel of the pass being drawn, which every pipeline drawing
+  // in it has to be built for: above Count1 for a camera with MSAA in the
+  // Opaque and Transparent passes; the Overlay pass is always single-sampled.
+  PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
 };
 
 // Context for PhComponent3d::renderGizmo. Editor-only visualizations append
