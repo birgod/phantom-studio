@@ -20,6 +20,10 @@ public:
   void setAddressModeU(PhGpuSamplerAddressMode mode);
   void setAddressModeV(PhGpuSamplerAddressMode mode);
   void setAddressModeW(PhGpuSamplerAddressMode mode);
+  // Taps along the long axis of a footprint drawn at a slant. 1 is off. Only
+  // takes effect with both filters Linear: the hardware has no anisotropic
+  // point filter.
+  void setMaxAnisotropy(float maxAnisotropy);
 
   // Lifecycle
   bool create();

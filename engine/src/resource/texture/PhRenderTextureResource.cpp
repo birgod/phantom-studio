@@ -7,6 +7,8 @@
 #include "PhImage.hpp"
 #include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -19,6 +21,13 @@ namespace {
 PhColor toSceneClear(const PhColor &c) {
   return PhColor(std::pow(c.r, 2.2f) * c.a, std::pow(c.g, 2.2f) * c.a,
                  std::pow(c.b, 2.2f) * c.a, c.a);
+}
+
+// Down to 1x1 along the longer side.
+uint32_t mipLevelsFor(int width, int height, bool mipmaps) {
+  return mipmaps ? static_cast<uint32_t>(std::bit_width(
+                       static_cast<uint32_t>(std::max(width, height))))
+                 : 1u;
 }
 
 bool matchesSize(const PhGpuTexture *texture, int width, int height) {
@@ -66,6 +75,7 @@ struct Settings {
   int height = 1080;
   PhRenderTextureFormat format = PhRenderTextureFormat::RGBA8;
   PhColor clearColor = PhColor::Transparent;
+  bool mipmaps = false;
 };
 
 } // namespace
@@ -164,6 +174,20 @@ PhColor PhRenderTextureResource::getClearColor() const {
   return _impl->requestedSettings().clearColor;
 }
 
+void PhRenderTextureResource::setMipmaps(bool enabled) {
+  {
+    std::lock_guard lock(_impl->settingsMutex);
+    if (_impl->requested.mipmaps == enabled)
+      return;
+    _impl->requested.mipmaps = enabled;
+  }
+  markDirty();
+}
+
+bool PhRenderTextureResource::getMipmaps() const {
+  return _impl->requestedSettings().mipmaps;
+}
+
 PhGpuTexture *PhRenderTextureResource::getColorTarget() const {
   return getGpuTexture();
 }
@@ -203,6 +227,13 @@ bool PhRenderTextureResource::postProcess(PhGpuCommandBuffer &cb) {
   return _impl->postProcess.render(cb, *scene, *color);
 }
 
+void PhRenderTextureResource::generateMipmaps(PhGpuCommandBuffer &cb) {
+  // The built target's, not the setting: a setting changed this frame has
+  // not been applied yet.
+  if (PhGpuTexture *color = getColorTarget(); color && color->isValid())
+    cb.generateMipmaps(*color);
+}
+
 bool PhRenderTextureResource::isSelfEnabled() const { return true; }
 
 void PhRenderTextureResource::syncTargets() {
@@ -233,10 +264,11 @@ void PhRenderTextureResource::buildTargets() {
   // isGpuReady() first: getGpuTexture() on a texture that is not ready would
   // come back to prepareGpuResources().
   const PhGpuTextureFormat colorFormat = toGpuFormat(settings.format);
+  const uint32_t mipLevels = mipLevelsFor(width, height, settings.mipmaps);
   const PhGpuTexture *current = isGpuReady() ? getGpuTexture() : nullptr;
   if ((!matchesSize(current, width, height) ||
-       current->format() != colorFormat) &&
-      !createColorTarget(width, height, colorFormat))
+       current->format() != colorFormat || current->mipLevels() != mipLevels) &&
+      !createColorTarget(width, height, colorFormat, mipLevels))
     return;
 
   if (!_impl->sceneTargetsWanted)
@@ -370,5 +402,13 @@ PH_REGISTRATION {
       .property("format", &PhRenderTextureResource::getFormat,
                 &PhRenderTextureResource::setFormat)
       .property("clearColor", &PhRenderTextureResource::getClearColor,
-                &PhRenderTextureResource::setClearColor);
+                &PhRenderTextureResource::setClearColor)
+      .property("mipmaps", &PhRenderTextureResource::getMipmaps,
+                &PhRenderTextureResource::setMipmaps)
+      .meta(PhMeta::Description,
+            "Keeps smaller copies of every frame, for a surface that shows "
+            "the texture smaller than it is -- a far wall, a screen at an "
+            "angle. Without them thin lines and text break up into jagged "
+            "noise there. Costs a third more memory and a little GPU time "
+            "per frame.");
 }

@@ -10,6 +10,7 @@
 #include "PhReflection.hpp"
 #include "PhYCoCgResolver.hpp"
 #include "PhYuvResolver.hpp"
+#include <algorithm>
 #include <mutex>
 #include <unordered_map>
 
@@ -43,6 +44,7 @@ struct PhTextureResource::Impl {
   PhTextureFilter magFilter = PhTextureFilter::Linear;
   PhTextureWrap wrapU = PhTextureWrap::Repeat;
   PhTextureWrap wrapV = PhTextureWrap::Repeat;
+  bool anisotropic = false;
 };
 
 PhTextureResource::PhTextureResource(PhTextureWrap wrap)
@@ -413,7 +415,8 @@ PhGpuSampler *PhTextureResource::currentSampler() {
   const uint32_t key = static_cast<uint32_t>(_impl->minFilter) |
                        static_cast<uint32_t>(_impl->magFilter) << 1 |
                        static_cast<uint32_t>(_impl->wrapU) << 2 |
-                       static_cast<uint32_t>(_impl->wrapV) << 4;
+                       static_cast<uint32_t>(_impl->wrapV) << 4 |
+                       static_cast<uint32_t>(_impl->anisotropic) << 6;
   if (auto it = _impl->samplers.find(key); it != _impl->samplers.end())
     return it->second.get();
 
@@ -445,6 +448,7 @@ PhGpuSampler *PhTextureResource::currentSampler() {
   sampler->setAddressModeU(mapWrap(_impl->wrapU));
   sampler->setAddressModeV(mapWrap(_impl->wrapV));
   sampler->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
+  sampler->setMaxAnisotropy(_impl->anisotropic ? 16.0f : 1.0f);
   if (!sampler->create())
     return nullptr;
 
@@ -454,7 +458,8 @@ PhGpuSampler *PhTextureResource::currentSampler() {
 }
 
 bool PhTextureResource::createColorTarget(int width, int height,
-                                          PhGpuTextureFormat format) {
+                                          PhGpuTextureFormat format,
+                                          uint32_t mipLevels) {
   if (width <= 0 || height <= 0)
     return false;
 
@@ -477,7 +482,7 @@ bool PhTextureResource::createColorTarget(int width, int height,
   _impl->gpuTexture->setSize(width, height);
   _impl->gpuTexture->setUsage(PhGpuTextureUsage::ColorTarget |
                               PhGpuTextureUsage::Sampler);
-  _impl->gpuTexture->setMipLevels(1);
+  _impl->gpuTexture->setMipLevels(std::max(mipLevels, 1u));
 
   if (!_impl->gpuTexture->create())
     return false;
@@ -581,6 +586,10 @@ PhTextureWrap PhTextureResource::getWrapV() const {
   return readLocked(_impl->gpuMutex, _impl->wrapV);
 }
 
+bool PhTextureResource::getAnisotropicFiltering() const {
+  return readLocked(_impl->gpuMutex, _impl->anisotropic);
+}
+
 // A sampler setting only changes which sampler the next getGpuSampler() hands
 // out. The texture is left alone -- rebuilding it from here, on whatever thread
 // the setter runs, would pull it out from under a renderer, and for a render
@@ -611,6 +620,13 @@ void PhTextureResource::setWrapV(PhTextureWrap mode) {
     return;
   markDirty();
   notifyPropertyChanged("wrapV");
+}
+
+void PhTextureResource::setAnisotropicFiltering(bool enabled) {
+  if (!assignLocked(_impl->gpuMutex, _impl->anisotropic, enabled))
+    return;
+  markDirty();
+  notifyPropertyChanged("anisotropicFiltering");
 }
 
 void PhTextureResource::update() {}
@@ -687,5 +703,13 @@ PH_REGISTRATION {
                 &PhTextureResource::setMagFilter)
       .meta(PhMeta::Description,
             "How the picture is sampled when it is drawn larger than it is. "
-            "Nearest keeps pixel art and test patterns sharp.");
+            "Nearest keeps pixel art and test patterns sharp.")
+      .property("anisotropicFiltering",
+                &PhTextureResource::getAnisotropicFiltering,
+                &PhTextureResource::setAnisotropicFiltering)
+      .meta(PhMeta::Description,
+            "Samples along the slant where the picture is seen at an angle -- "
+            "a wall or a floor running away from the camera -- so it stays "
+            "sharp one way without breaking up the other. Needs both filters "
+            "Linear, and works best on a texture with mipmaps.");
 }

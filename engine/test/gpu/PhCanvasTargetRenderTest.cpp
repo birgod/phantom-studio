@@ -208,6 +208,49 @@ TEST_F(PhCanvasTargetRender, ARebuiltTextureGetsTheFrameAgain) {
   EXPECT_GT(red, 0) << "the rebuilt texture stayed empty";
 }
 
+// With mipmaps the target carries a whole chain, down to 1x1, and the frame
+// still lands in the level everything reads at full size.
+TEST_F(PhCanvasTargetRender, MipmapsGiveTheTargetAWholeChain) {
+  _target->setSize(kSize * 4, kSize);
+  _target->setMipmaps(true);
+  edit([&] { _canvas->setTargetTexture(_target); });
+
+  auto image = _target->acquireImage();
+  if (!image)
+    GTEST_SKIP() << "offscreen render unavailable";
+  // 128 wide: 128, 64, 32, 16, 8, 4, 2, 1.
+  EXPECT_EQ(_target->getColorTarget()->mipLevels(), 8u);
+
+  const PhImage master = masterImage();
+  for (int y : {kSize / 8, kSize / 2, kSize - 1 - kSize / 8})
+    EXPECT_NEAR(image->getPixel(kSize * 2, y).r,
+                master.getPixel(kSize / 2, y).r, 0.1f)
+        << "row " << y;
+}
+
+// Turning them off again rebuilds the target as a single level, and it is
+// filled again without the canvas drawing anything new.
+TEST_F(PhCanvasTargetRender, TurningMipmapsOffRebuildsASingleLevel) {
+  _target->setMipmaps(true);
+  edit([&] { _canvas->setTargetTexture(_target); });
+  if (!_target->acquireImage())
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(_target->getColorTarget()->mipLevels(), 1u);
+
+  _target->setMipmaps(false);
+  idleStep();
+
+  auto image = _target->acquireImage();
+  ASSERT_TRUE(image && image->isValid());
+  EXPECT_EQ(_target->getColorTarget()->mipLevels(), 1u);
+  int red = 0;
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x)
+      if (image->getPixel(x, y).r > 0.9f)
+        ++red;
+  EXPECT_GT(red, 0) << "the rebuilt texture stayed empty";
+}
+
 // Taking the texture away stops the copies, and leaves the canvas as it was.
 TEST_F(PhCanvasTargetRender, ClearingTheTargetLeavesTheCanvasAlone) {
   edit([&] { _canvas->setTargetTexture(_target); });

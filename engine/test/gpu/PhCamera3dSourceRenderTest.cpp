@@ -327,6 +327,46 @@ TEST_F(PhCamera3dSourceRender,
   EXPECT_GT(edges, 0) << "the edge is not anti-aliased at all";
 }
 
+// With the camera's FXAA off, nothing smooths the picture after it is drawn:
+// the scene pass is single-sampled, so every pixel of the ball is either all
+// ball or none of it. What projection mapping content asks for -- FXAA there
+// only smears the texture.
+TEST_F(PhCamera3dSourceRender, WithoutFxaaTheEdgeIsLeftHard) {
+  point(_layer);
+  _layer->setResolutionMode(PhCamera3dSourceComponent2d::ResolutionMode::Layer);
+  _layer->getNode()->setSize({kLayerWidth * 4, kLayerHeight * 4});
+  editStudio([&] { _camera->setFxaaEnabled(false); });
+  frames(4);
+
+  auto *texture = _layer->texture();
+  if (!texture)
+    GTEST_SKIP() << "offscreen render unavailable";
+  auto picture = texture->acquireImage();
+  ASSERT_TRUE(picture && picture->isValid());
+  ASSERT_GT(picture->getPixel(picture->width() / 2, picture->height() / 4).a,
+            0.9f)
+      << "the ball is not where it is expected";
+
+  int edges = 0;
+  for (int y = 0; y < picture->height(); ++y)
+    for (int x = 0; x < picture->width(); ++x)
+      if (const float a = picture->getPixel(x, y).a; a > 0.01f && a < 0.99f)
+        ++edges;
+  EXPECT_EQ(edges, 0) << "the edge was smoothed with FXAA off";
+
+  // And on again, the edge is smoothed as before.
+  editStudio([&] { _camera->setFxaaEnabled(true); });
+  frames(4);
+  picture = _layer->texture()->acquireImage();
+  ASSERT_TRUE(picture && picture->isValid());
+  edges = 0;
+  for (int y = 0; y < picture->height(); ++y)
+    for (int x = 0; x < picture->width(); ++x)
+      if (const float a = picture->getPixel(x, y).a; a > 0.01f && a < 0.99f)
+        ++edges;
+  EXPECT_GT(edges, 0) << "FXAA did not come back on";
+}
+
 // ⚠️ The layer's shape is not written back to the camera: the camera may be
 // shown somewhere else at another one, and changing it every frame would be a
 // property change every frame.

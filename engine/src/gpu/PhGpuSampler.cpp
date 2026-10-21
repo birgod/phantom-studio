@@ -3,6 +3,7 @@
 #include "PhGpuDeviceRef.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
+#include <algorithm>
 
 namespace {
 SDL_GPUFilter convertFilter(PhGpuSamplerFilter filter) {
@@ -39,6 +40,7 @@ struct PhGpuSampler::Impl {
   PhGpuSamplerAddressMode addressModeU = PhGpuSamplerAddressMode::Repeat;
   PhGpuSamplerAddressMode addressModeV = PhGpuSamplerAddressMode::Repeat;
   PhGpuSamplerAddressMode addressModeW = PhGpuSamplerAddressMode::Repeat;
+  float maxAnisotropy = 1.0f;
 };
 
 PhGpuSampler::PhGpuSampler() : _impl(std::make_unique<Impl>()) {}
@@ -65,6 +67,10 @@ void PhGpuSampler::setAddressModeW(PhGpuSamplerAddressMode mode) {
   _impl->addressModeW = mode;
 }
 
+void PhGpuSampler::setMaxAnisotropy(float maxAnisotropy) {
+  _impl->maxAnisotropy = maxAnisotropy;
+}
+
 bool PhGpuSampler::create() {
   if (_impl->sampler)
     return false;
@@ -80,11 +86,17 @@ bool PhGpuSampler::create() {
   createInfo.address_mode_v = convertAddressMode(_impl->addressModeV);
   createInfo.address_mode_w = convertAddressMode(_impl->addressModeW);
   createInfo.mip_lod_bias = 0.0f;
-  createInfo.max_anisotropy = 1.0f;
+  // Direct3D 12 encodes anisotropy as a bit on top of the basic filter, and
+  // with a point filter under it the result is no filter at all.
+  const bool anisotropic = _impl->maxAnisotropy > 1.0f &&
+                           _impl->minFilter == PhGpuSamplerFilter::Linear &&
+                           _impl->magFilter == PhGpuSamplerFilter::Linear;
+  createInfo.max_anisotropy =
+      anisotropic ? std::min(_impl->maxAnisotropy, 16.0f) : 1.0f;
   createInfo.compare_op = SDL_GPU_COMPAREOP_NEVER;
   createInfo.min_lod = 0.0f;
   createInfo.max_lod = 1000.0f;
-  createInfo.enable_anisotropy = false;
+  createInfo.enable_anisotropy = anisotropic;
   createInfo.enable_compare = false;
 
   _impl->sampler = SDL_CreateGPUSampler(_impl->device, &createInfo);

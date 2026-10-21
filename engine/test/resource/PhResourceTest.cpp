@@ -153,6 +153,31 @@ TEST(PhRenderTextureTest, DefaultsToEightBitFormat) {
   EXPECT_EQ(texture.getFormat(), PhRenderTextureFormat::RGBA16F);
 }
 
+// Off unless asked for: a chain costs memory and a pass per frame, and most
+// targets are shown at their own size.
+TEST(PhRenderTextureTest, MipmapsAreOffByDefault) {
+  PhRenderTextureResource texture;
+
+  EXPECT_FALSE(texture.getMipmaps());
+
+  texture.setMipmaps(true);
+  EXPECT_TRUE(texture.getMipmaps());
+}
+
+TEST(PhTextureResourceTest, AnisotropicFilteringIsOffByDefaultAndNotifies) {
+  PhRenderTextureResource texture;
+  std::vector<std::string> changed;
+  texture.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+    changed.push_back(event.propertyPath);
+  });
+
+  EXPECT_FALSE(texture.getAnisotropicFiltering());
+  texture.setAnisotropicFiltering(true);
+  EXPECT_TRUE(texture.getAnisotropicFiltering());
+  EXPECT_NE(std::find(changed.begin(), changed.end(), "anisotropicFiltering"),
+            changed.end());
+}
+
 // PhAudioPlayer: transport control (device-independent; the audio server is
 // absent here, so position advances only via seek, not real playback).
 TEST(PhAudioPlayerTest, TransportControl) {

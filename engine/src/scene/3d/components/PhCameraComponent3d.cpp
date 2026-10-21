@@ -7,6 +7,7 @@
 #include "PhRenderTextureResource.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <numbers>
 
@@ -211,6 +212,8 @@ struct PhCameraComponent3d::Impl {
 
   // Culling
   bool cullingEnabled = true;
+  // Read by the scene's render thread while the editor may set it.
+  std::atomic<bool> fxaaEnabled{true};
 
   // Render target (null = main viewport)
   PhSharedRef<PhRenderTextureResource> targetTexture;
@@ -387,6 +390,16 @@ bool PhCameraComponent3d::isCullingEnabled() const {
   return _impl->cullingEnabled;
 }
 
+void PhCameraComponent3d::setFxaaEnabled(bool enabled) {
+  if (_impl->fxaaEnabled.exchange(enabled) == enabled)
+    return;
+  notifyPropertyChanged("fxaa");
+}
+
+bool PhCameraComponent3d::isFxaaEnabled() const {
+  return _impl->fxaaEnabled.load();
+}
+
 void PhCameraComponent3d::setTargetTexture(
     PhSharedRef<PhRenderTextureResource> texture) {
   _impl->targetTexture = std::move(texture);
@@ -487,6 +500,14 @@ PH_REGISTRATION {
           "cullingEnabled",
           [](const PhCameraComponent3d &c) { return c.isCullingEnabled(); },
           [](PhCameraComponent3d &c, bool v) { c.setCullingEnabled(v); })
+      .property(
+          "fxaa", [](const PhCameraComponent3d &c) { return c.isFxaaEnabled(); },
+          [](PhCameraComponent3d &c, bool v) { c.setFxaaEnabled(v); })
+      .meta(PhMeta::Description,
+            "Smooths jagged polygon edges in what this camera renders into a "
+            "texture or a 2D layer. Turn it off for a picture that is all "
+            "texture, such as projection mapping content: there it only "
+            "smears text and thin lines.")
       .property("targetTexture", &PhCameraComponent3d::getTargetTexture,
                 &PhCameraComponent3d::setTargetTexture);
 }

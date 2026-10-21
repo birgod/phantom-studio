@@ -94,6 +94,7 @@ void PhCanvasComponent2d::writeTargetTexture(PhGpuCommandBuffer &cb) {
   // every frame.
   cb.blitTexture(*frame, *color, 0, 0, static_cast<int>(color->width()),
                  static_cast<int>(color->height()), color->clearColor());
+  texture->generateMipmaps(cb);
   // A copy: the same picture, from the same place.
   color->setContentStamp(frame->contentStamp());
   _impl->writtenTexture = texture;

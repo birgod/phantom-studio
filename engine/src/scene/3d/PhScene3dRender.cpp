@@ -781,8 +781,10 @@ void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
     if (!scene)
       continue;
     if (renderPanoramicViewLocked(commandBuffer, *camera, *scene) &&
-        rt->postProcess(commandBuffer))
+        rt->postProcess(commandBuffer)) {
+      rt->generateMipmaps(commandBuffer);
       _impl->offscreenVersions[rt] = rt->getVersion();
+    }
   }
 }
 
@@ -901,7 +903,9 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     commandBuffer.endRenderPass();
 
     // Exposure / tone mapping / FXAA from the HDR scene target into the colour
-    // target other materials sample.
+    // target other materials sample. FXAA as the camera asks: a target is
+    // only ever drawn by the camera rendering into it this pass.
+    rt->postProcessChain().setFxaaEnabled(cam->isFxaaEnabled());
     if (!rt->postProcess(commandBuffer))
       return false;
 
@@ -924,6 +928,8 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       renderNode(getRootNode(), context);
       commandBuffer.endRenderPass();
     }
+    // From the finished picture, overlays and all.
+    rt->generateMipmaps(commandBuffer);
 
     // This scene's picture of this step, for whoever passes it on to say where
     // it came from (output statistics).

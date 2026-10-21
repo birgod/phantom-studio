@@ -73,6 +73,13 @@ public:
   void setCullingEnabled(bool enabled);
   bool isCullingEnabled() const;
 
+  // FXAA over what this camera renders into a texture or a 2D layer. On by
+  // default; off for a picture that is all texture -- projection mapping
+  // content -- where it smears text and thin lines and has no geometry edges
+  // to smooth.
+  void setFxaaEnabled(bool enabled);
+  bool isFxaaEnabled() const;
+
   // Render target. When set, this camera renders into the texture each frame
   // (like Unity's Camera.targetTexture). Null = renders to the main viewport.
   void setTargetTexture(PhSharedRef<PhRenderTextureResource> texture);

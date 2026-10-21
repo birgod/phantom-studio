@@ -49,6 +49,10 @@ public:
   void setWrapU(PhTextureWrap mode);
   PhTextureWrap getWrapV() const;
   void setWrapV(PhTextureWrap mode);
+  // 16x anisotropic filtering, for a picture seen at a slant on a 3D surface.
+  // Needs both filters Linear; with either Nearest it is ignored.
+  bool getAnisotropicFiltering() const;
+  void setAnisotropicFiltering(bool enabled);
 
   // Called once per frame by owners (e.g. a texture source component).
   // Override in streaming textures to upload new data.
@@ -79,8 +83,10 @@ protected:
 
   // Create a GPU color target (ColorTarget|Sampler) + sampler owned by the
   // base. Used by render targets (e.g. PhRenderTextureResource). No image
-  // upload.
-  bool createColorTarget(int width, int height, PhGpuTextureFormat format);
+  // upload. With `mipLevels` above 1 whoever writes it fills the levels below
+  // (PhGpuCommandBuffer::generateMipmaps).
+  bool createColorTarget(int width, int height, PhGpuTextureFormat format,
+                         uint32_t mipLevels = 1);
 
   // Publish a texture drawn and owned elsewhere as this resource's contents
   // (a 2D canvas master frame). The shared_ptr keeps it alive for as long as

@@ -11,6 +11,7 @@
 #include "PhNode3d.hpp"
 #include "PhObjectRegistry.hpp"
 #include "PhPanoramicCameraComponent3d.hpp"
+#include "PhPostProcessChain.hpp"
 #include "PhProjectorComponent3d.hpp"
 #include "PhReflection.hpp"
 #include "PhScene2d.hpp"
@@ -149,6 +150,9 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
   renderer.setSize(width, height);
   renderer.setClearColor(clear);
   renderer.setPipelinedReadback(false);
+  // What the camera's own feed shows, FXAA or not.
+  if (camera)
+    renderer.postProcess().setFxaaEnabled(camera->isFxaaEnabled());
   bool ok = false;
   {
     std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());

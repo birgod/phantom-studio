@@ -51,6 +51,12 @@ public:
   void setClearColor(const PhColor &color);
   PhColor getClearColor() const;
 
+  // A full mip chain on the colour target, refilled after every frame written
+  // into it, so a surface showing it smaller than it is filters it down
+  // instead of skipping texels.
+  void setMipmaps(bool enabled);
+  bool getMipmaps() const;
+
   // The setters above only record what is asked for: they are called from the
   // editor while a camera may be rendering into the targets on another thread.
   // This rebuilds whichever targets no longer match. Call it under
@@ -75,6 +81,10 @@ public:
   // Run exposure / tone mapping / FXAA from the scene target into the color
   // target. Must be called outside a render pass.
   bool postProcess(PhGpuCommandBuffer &cb);
+  // Refill the colour target's mip chain from what was just written into it;
+  // nothing without mipmaps. Call outside a render pass, once the frame is
+  // complete -- after any overlay drawn onto it.
+  void generateMipmaps(PhGpuCommandBuffer &cb);
   PhPostProcessChain &postProcessChain();
 
   bool isSelfEnabled() const override;
