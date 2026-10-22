@@ -53,17 +53,18 @@ public:
   bool getImu() const;
   void setImu(bool enabled);
 
-  // Depth / infrared profile, and the colour one; 0 = the camera's default.
-  int getWidth() const;
-  void setWidth(int width);
-  int getHeight() const;
-  void setHeight(int height);
-  int getColorWidth() const;
-  void setColorWidth(int width);
-  int getColorHeight() const;
-  void setColorHeight(int height);
-  int getFps() const;
-  void setFps(int fps);
+  // Resolution and frame rate, as "848x480@30"; empty is the camera's
+  // default. Depth and infrared share one (they come off the same imagers).
+  // A mode the camera cannot run falls back to its default, with a warning.
+  std::string getDepthMode() const;
+  void setDepthMode(const std::string &mode);
+  std::string getColorMode() const;
+  void setColorMode(const std::string &mode);
+  // The modes the camera offers, "mode\tlabel" per line, default first
+  // (options_method). Asked of the camera this asset names, or of the first
+  // connected one; with infrared on, depth lists only modes both can run.
+  std::string getDepthModeListStr() const;
+  std::string getColorModeListStr() const;
 
   // Resample colour onto the depth grid and hand it over with each depth
   // frame: what colours a point cloud. The Color sensor keeps the original.

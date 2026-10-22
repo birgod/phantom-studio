@@ -152,19 +152,47 @@ TEST_F(RealsenseTest, AlignsDepthOntoTheColourGrid) {
   EXPECT_FALSE(device->find<PhDepthSensor>()->toDevice().isIdentity(1e-6f));
 }
 
-TEST_F(RealsenseTest, HonoursARequestedProfileAndRestartsOnChange) {
-  device->setWidth(640);
-  device->setHeight(480);
-  device->setFps(30);
+TEST_F(RealsenseTest, OffersTheModesTheCameraHas) {
+  const std::string depthModes = device->getDepthModeListStr();
+  const std::string colorModes = device->getColorModeListStr();
+  std::cout << "depth modes:\n" << depthModes << "\ncolour modes:\n"
+            << colorModes << "\n";
+  // The camera's own default first, stored as empty.
+  EXPECT_EQ(depthModes.rfind("\tCamera default", 0), 0u);
+  EXPECT_NE(depthModes.find("\n848x480@30\t848 x 480  30 fps"),
+            std::string::npos);
+  EXPECT_NE(depthModes.find("\n640x480@30\t"), std::string::npos);
+  EXPECT_NE(colorModes.find("\n1280x720@30\t"), std::string::npos);
+  // Biggest first.
+  EXPECT_LT(depthModes.find("848x480@30"), depthModes.find("640x480@30"));
+
+  // What is set is what reads back; anything else is the default.
+  device->setDepthMode("640x480@15");
+  EXPECT_EQ(device->getDepthMode(), "640x480@15");
+  device->setDepthMode("not a mode");
+  EXPECT_EQ(device->getDepthMode(), "");
+
+  // A mode this camera cannot run stays listed, marked, so it is not lost.
+  device->setColorMode("7x7@1");
+  EXPECT_NE(device->getColorModeListStr().find("\n7x7@1\t7 x 7  1 fps "
+                                               "(not available)"),
+            std::string::npos);
+}
+
+TEST_F(RealsenseTest, HonoursTheChosenModesAndRestartsOnChange) {
+  device->setDepthMode("640x480@30");
+  device->setColorMode("640x480@30");
   device->enable();
   auto depth = device->find<PhDepthSensor>();
   auto frame = frameAfter(depth, 0);
   ASSERT_TRUE(frame);
   EXPECT_EQ(frame->depth->width(), 640);
+  auto color = frameAfter(device->find<PhCameraSensor>("Color"), 0);
+  ASSERT_TRUE(color);
+  EXPECT_EQ(color->image->width(), 640);
 
   // Changed while streaming: the driver restarts with it.
-  device->setWidth(848);
-  device->setHeight(480);
+  device->setDepthMode("848x480@30");
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(15);
   while (std::chrono::steady_clock::now() < deadline) {

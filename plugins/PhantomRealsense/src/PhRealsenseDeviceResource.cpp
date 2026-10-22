@@ -11,6 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <thread>
 
 namespace {
@@ -31,6 +32,53 @@ constexpr auto kStallTimeout = std::chrono::seconds(3);
 // integrates them loses none between steps.
 constexpr size_t kImuHistory = 512;
 
+// One stream profile: a size and a rate. All zero is the camera's own choice,
+// which is also what librealsense reads zeros as.
+struct Mode {
+  int width = 0;
+  int height = 0;
+  int fps = 0;
+
+  bool isDefault() const { return width == 0 && height == 0 && fps == 0; }
+
+  // "848x480@30", the form a scene stores; empty for the default.
+  std::string toString() const {
+    if (isDefault())
+      return {};
+    return std::to_string(width) + "x" + std::to_string(height) + "@" +
+           std::to_string(fps);
+  }
+
+  // Anything that does not read as a mode is the default.
+  static Mode parse(const std::string &text) {
+    Mode mode;
+    char x = 0, at = 0;
+    std::istringstream in(text);
+    if (!(in >> mode.width >> x >> mode.height >> at >> mode.fps) ||
+        x != 'x' || at != '@' || mode.width <= 0 || mode.height <= 0 ||
+        mode.fps <= 0)
+      return {};
+    return mode;
+  }
+
+  std::string label() const {
+    return std::to_string(width) + " x " + std::to_string(height) + "  " +
+           std::to_string(fps) + " fps";
+  }
+
+  bool operator==(const Mode &) const = default;
+  // Biggest first, then fastest: the order the dropdown lists them in.
+  bool operator<(const Mode &other) const {
+    const long long area = 1LL * width * height;
+    const long long otherArea = 1LL * other.width * other.height;
+    if (area != otherArea)
+      return area > otherArea;
+    if (width != other.width)
+      return width > other.width;
+    return fps > other.fps;
+  }
+};
+
 // What a driver is started with. A change restarts the stream.
 struct Config {
   std::string serial;
@@ -38,11 +86,9 @@ struct Config {
   bool depth = true;
   bool infrared = false;
   bool imu = false;
-  int width = 0;
-  int height = 0;
-  int colorWidth = 0;
-  int colorHeight = 0;
-  int fps = 0;
+  // Depth and infrared share the stereo imagers, so they share a mode.
+  Mode depthMode;
+  Mode colorMode;
   bool registerColor = true;
   bool alignDepthToColor = false;
 
@@ -181,6 +227,92 @@ bool hasStream(const rs2::device &device, rs2_stream stream, int index) {
   return false;
 }
 
+// The modes a camera offers for one stream in one format.
+std::vector<Mode> modesOf(const rs2::device &device, rs2_stream stream,
+                          int index, rs2_format format) {
+  std::vector<Mode> modes;
+  for (auto &&sensor : device.query_sensors())
+    for (auto &&profile : sensor.get_stream_profiles()) {
+      if (profile.stream_type() != stream || profile.format() != format ||
+          (index >= 0 && profile.stream_index() != index))
+        continue;
+      auto video = profile.as<rs2::video_stream_profile>();
+      if (!video)
+        continue;
+      const Mode mode{video.width(), video.height(), video.fps()};
+      if (std::ranges::find(modes, mode) == modes.end())
+        modes.push_back(mode);
+    }
+  std::sort(modes.begin(), modes.end());
+  return modes;
+}
+
+// What the connected cameras are and what they can run, as the property
+// panel asks for it. The panel asks on every refresh and enumerating USB
+// devices is not free, so the answer is kept for a moment.
+struct Camera {
+  std::string serial;
+  std::string name;
+  std::vector<Mode> depthModes;    // Z16
+  std::vector<Mode> infraredModes; // Y8 of the left imager
+  std::vector<Mode> colorModes;    // RGB8
+};
+
+std::vector<Camera> connectedCameras() {
+  constexpr auto kFresh = std::chrono::seconds(2);
+  static std::mutex mutex;
+  static std::vector<Camera> cached;
+  static Clock::time_point taken;
+  std::lock_guard<std::mutex> lock(mutex);
+  if (taken != Clock::time_point{} && Clock::now() - taken < kFresh)
+    return cached;
+  std::vector<Camera> cameras;
+  try {
+    rs2::context context;
+    for (auto &&device : context.query_devices()) {
+      Camera camera;
+      camera.serial = infoOf(device, RS2_CAMERA_INFO_SERIAL_NUMBER);
+      if (camera.serial.empty())
+        continue;
+      camera.name = infoOf(device, RS2_CAMERA_INFO_NAME);
+      camera.depthModes =
+          modesOf(device, RS2_STREAM_DEPTH, -1, RS2_FORMAT_Z16);
+      camera.infraredModes =
+          modesOf(device, RS2_STREAM_INFRARED, 1, RS2_FORMAT_Y8);
+      camera.colorModes =
+          modesOf(device, RS2_STREAM_COLOR, -1, RS2_FORMAT_RGB8);
+      cameras.push_back(std::move(camera));
+    }
+  } catch (const rs2::error &e) {
+    PH_LOG_WARN("realsense: could not enumerate cameras: {}", e.what());
+  }
+  cached = cameras;
+  taken = Clock::now();
+  return cameras;
+}
+
+// A mode dropdown (options_method): the camera's default first, then every
+// mode in `modes`. The chosen one stays listed when this camera cannot run it
+// (another camera, or none plugged in), so the panel still shows what is set.
+std::string modeListStr(const std::vector<Mode> &modes, const Mode &chosen) {
+  std::string list = "\tCamera default";
+  for (const Mode &mode : modes)
+    list += "\n" + mode.toString() + "\t" + mode.label();
+  if (!chosen.isDefault() && std::ranges::find(modes, chosen) == modes.end())
+    list += "\n" + chosen.toString() + "\t" + chosen.label() +
+            " (not available)";
+  return list;
+}
+
+// The camera a resource names, or the first connected when it names none.
+const Camera *cameraFor(const std::vector<Camera> &cameras,
+                        const std::string &serial) {
+  for (const Camera &camera : cameras)
+    if (serial.empty() || camera.serial == serial)
+      return &camera;
+  return nullptr;
+}
+
 // A running camera: its pipeline, its claim, and the turn from what it hands
 // over to what the sensors publish. Made and destroyed on the driver thread.
 class Session {
@@ -287,26 +419,26 @@ private:
         rs2_stream stream;
         int index;
         rs2_format format;
-        int width, height;
+        Mode mode;
       };
       std::vector<Request> requests;
       auto want = [&](bool enabled, rs2_stream stream, int index,
-                      rs2_format format, int width, int height) {
+                      rs2_format format, const Mode &mode) {
         if (enabled && hasStream(device, stream, index))
-          requests.push_back({stream, index, format, width, height});
+          requests.push_back({stream, index, format, mode});
       };
       want(_sensors.color != nullptr, RS2_STREAM_COLOR, -1, RS2_FORMAT_RGB8,
-           config.colorWidth, config.colorHeight);
+           config.colorMode);
       want(_sensors.depth != nullptr, RS2_STREAM_DEPTH, -1, RS2_FORMAT_Z16,
-           config.width, config.height);
+           config.depthMode);
       want(_sensors.infrared1 != nullptr, RS2_STREAM_INFRARED, 1,
-           RS2_FORMAT_Y8, config.width, config.height);
+           RS2_FORMAT_Y8, config.depthMode);
       want(_sensors.infrared2 != nullptr, RS2_STREAM_INFRARED, 2,
-           RS2_FORMAT_Y8, config.width, config.height);
+           RS2_FORMAT_Y8, config.depthMode);
       want(_sensors.imu != nullptr, RS2_STREAM_ACCEL, -1,
-           RS2_FORMAT_MOTION_XYZ32F, 0, 0);
+           RS2_FORMAT_MOTION_XYZ32F, {});
       want(_sensors.imu != nullptr, RS2_STREAM_GYRO, -1,
-           RS2_FORMAT_MOTION_XYZ32F, 0, 0);
+           RS2_FORMAT_MOTION_XYZ32F, {});
       if (requests.empty()) {
         why = _serial + " has none of the streams asked for";
         return false;
@@ -319,13 +451,9 @@ private:
         rs2::config cfg;
         cfg.enable_device(_serial);
         for (const auto &r : requests) {
-          const bool video =
-              r.stream != RS2_STREAM_ACCEL && r.stream != RS2_STREAM_GYRO;
-          if (video && exact)
-            cfg.enable_stream(r.stream, r.index, r.width, r.height, r.format,
-                              config.fps);
-          else
-            cfg.enable_stream(r.stream, r.index, 0, 0, r.format, 0);
+          const Mode mode = exact ? r.mode : Mode{};
+          cfg.enable_stream(r.stream, r.index, mode.width, mode.height,
+                            r.format, mode.fps);
         }
         return cfg;
       };
@@ -520,6 +648,11 @@ struct PhRealsenseDeviceResource::Impl {
 
   std::condition_variable_any wake;
   std::jthread driver;
+
+  Config snapshot() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return config;
+  }
 
   template <typename T> T get(T Config::*field) const {
     std::lock_guard<std::mutex> lock(mutex);
@@ -756,21 +889,54 @@ void PhRealsenseDeviceResource::setSerial(const std::string &serial) {
 
 std::string PhRealsenseDeviceResource::getDeviceListStr() const {
   std::string list;
-  try {
-    rs2::context context;
-    for (auto &&device : context.query_devices()) {
-      const std::string serial = infoOf(device, RS2_CAMERA_INFO_SERIAL_NUMBER);
-      if (serial.empty())
-        continue;
-      if (!list.empty())
-        list += '\n';
-      list += serial + "\t" + infoOf(device, RS2_CAMERA_INFO_NAME) + " (" +
-              serial + ")";
-    }
-  } catch (const rs2::error &e) {
-    PH_LOG_WARN("realsense: could not enumerate cameras: {}", e.what());
+  for (const Camera &camera : connectedCameras()) {
+    if (!list.empty())
+      list += '\n';
+    list += camera.serial + "\t" + camera.name + " (" + camera.serial + ")";
   }
   return list;
+}
+
+std::string PhRealsenseDeviceResource::getDepthMode() const {
+  return _impl->get(&Config::depthMode).toString();
+}
+
+void PhRealsenseDeviceResource::setDepthMode(const std::string &mode) {
+  if (_impl->assign(&Config::depthMode, Mode::parse(mode)))
+    configured("depthMode", false);
+}
+
+std::string PhRealsenseDeviceResource::getDepthModeListStr() const {
+  const Config config = _impl->snapshot();
+  const auto cameras = connectedCameras();
+  const Camera *camera = cameraFor(cameras, config.serial);
+  if (!camera)
+    return modeListStr({}, config.depthMode);
+  // With infrared on, only what both can run: they share the imagers.
+  std::vector<Mode> modes = camera->depthModes;
+  if (config.infrared)
+    std::erase_if(modes, [&](const Mode &mode) {
+      return std::ranges::find(camera->infraredModes, mode) ==
+             camera->infraredModes.end();
+    });
+  return modeListStr(modes, config.depthMode);
+}
+
+std::string PhRealsenseDeviceResource::getColorMode() const {
+  return _impl->get(&Config::colorMode).toString();
+}
+
+void PhRealsenseDeviceResource::setColorMode(const std::string &mode) {
+  if (_impl->assign(&Config::colorMode, Mode::parse(mode)))
+    configured("colorMode", false);
+}
+
+std::string PhRealsenseDeviceResource::getColorModeListStr() const {
+  const Config config = _impl->snapshot();
+  const auto cameras = connectedCameras();
+  const Camera *camera = cameraFor(cameras, config.serial);
+  return modeListStr(camera ? camera->colorModes : std::vector<Mode>{},
+                     config.colorMode);
 }
 
 std::string PhRealsenseDeviceResource::getDeviceName() const {
@@ -818,46 +984,6 @@ bool PhRealsenseDeviceResource::getImu() const {
 void PhRealsenseDeviceResource::setImu(bool enabled) {
   if (_impl->assign(&Config::imu, enabled))
     configured("imu", true);
-}
-
-int PhRealsenseDeviceResource::getWidth() const {
-  return _impl->get(&Config::width);
-}
-void PhRealsenseDeviceResource::setWidth(int width) {
-  if (_impl->assign(&Config::width, std::max(0, width)))
-    configured("width", false);
-}
-
-int PhRealsenseDeviceResource::getHeight() const {
-  return _impl->get(&Config::height);
-}
-void PhRealsenseDeviceResource::setHeight(int height) {
-  if (_impl->assign(&Config::height, std::max(0, height)))
-    configured("height", false);
-}
-
-int PhRealsenseDeviceResource::getColorWidth() const {
-  return _impl->get(&Config::colorWidth);
-}
-void PhRealsenseDeviceResource::setColorWidth(int width) {
-  if (_impl->assign(&Config::colorWidth, std::max(0, width)))
-    configured("colorWidth", false);
-}
-
-int PhRealsenseDeviceResource::getColorHeight() const {
-  return _impl->get(&Config::colorHeight);
-}
-void PhRealsenseDeviceResource::setColorHeight(int height) {
-  if (_impl->assign(&Config::colorHeight, std::max(0, height)))
-    configured("colorHeight", false);
-}
-
-int PhRealsenseDeviceResource::getFps() const {
-  return _impl->get(&Config::fps);
-}
-void PhRealsenseDeviceResource::setFps(int fps) {
-  if (_impl->assign(&Config::fps, std::max(0, fps)))
-    configured("fps", false);
 }
 
 bool PhRealsenseDeviceResource::getRegisterColor() const {
@@ -935,17 +1061,21 @@ PH_REGISTRATION {
                 &PhRealsenseDeviceResource::setInfrared)
       .property("imu", &PhRealsenseDeviceResource::getImu,
                 &PhRealsenseDeviceResource::setImu)
-      .property("width", &PhRealsenseDeviceResource::getWidth,
-                &PhRealsenseDeviceResource::setWidth)
-      .meta(PhMeta::Description, "Depth and infrared width. 0 = default.")
-      .property("height", &PhRealsenseDeviceResource::getHeight,
-                &PhRealsenseDeviceResource::setHeight)
-      .property("colorWidth", &PhRealsenseDeviceResource::getColorWidth,
-                &PhRealsenseDeviceResource::setColorWidth)
-      .property("colorHeight", &PhRealsenseDeviceResource::getColorHeight,
-                &PhRealsenseDeviceResource::setColorHeight)
-      .property("fps", &PhRealsenseDeviceResource::getFps,
-                &PhRealsenseDeviceResource::setFps)
+      .method("getDepthModeListStr",
+              &PhRealsenseDeviceResource::getDepthModeListStr)
+      .property("depthMode", &PhRealsenseDeviceResource::getDepthMode,
+                &PhRealsenseDeviceResource::setDepthMode)
+      .meta("options_method", "getDepthModeListStr")
+      .meta(PhMeta::Description,
+            "Depth (and infrared) resolution and frame rate, as the camera "
+            "offers them.")
+      .method("getColorModeListStr",
+              &PhRealsenseDeviceResource::getColorModeListStr)
+      .property("colorMode", &PhRealsenseDeviceResource::getColorMode,
+                &PhRealsenseDeviceResource::setColorMode)
+      .meta("options_method", "getColorModeListStr")
+      .meta(PhMeta::Description,
+            "Colour resolution and frame rate, as the camera offers them.")
       .property("registerColor", &PhRealsenseDeviceResource::getRegisterColor,
                 &PhRealsenseDeviceResource::setRegisterColor)
       .meta(PhMeta::Description,
