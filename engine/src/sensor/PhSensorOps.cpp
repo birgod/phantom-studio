@@ -2,6 +2,7 @@
 #include "PhImage.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 namespace PhSensorOps {
@@ -16,24 +17,6 @@ PhMatrix4f scanToScene() {
   m(2, 0) = 1.0f;  // scene z = forward
   m(3, 3) = 1.0f;
   return m;
-}
-
-PhColor colorAt(const PhImage &image, int x, int y) {
-  const uint8_t *px =
-      image.data() + (static_cast<size_t>(y) * image.width() + x) *
-                         image.bytesPerPixel();
-  switch (image.format()) {
-  case PhPixelFormat::R8:
-    return PhColor(px[0] / 255.0f, px[0] / 255.0f, px[0] / 255.0f, 1.0f);
-  case PhPixelFormat::RGB8:
-  case PhPixelFormat::RGBA8:
-    return PhColor(px[0] / 255.0f, px[1] / 255.0f, px[2] / 255.0f, 1.0f);
-  case PhPixelFormat::BGR8:
-  case PhPixelFormat::BGRA8:
-    return PhColor(px[2] / 255.0f, px[1] / 255.0f, px[0] / 255.0f, 1.0f);
-  default:
-    return PhColor::White;
-  }
 }
 
 bool colorUsable(const PhImage *color, const PhImage &depth) {
@@ -93,24 +76,65 @@ PhPointCloud depthToPointCloud(const PhImage &depth,
   const bool scene = params.axes == PhSensorAxes::Scene;
   const bool colored = colorUsable(color, depth);
 
-  const auto *values = reinterpret_cast<const float *>(depth.data());
-  std::vector<PhPointCloud::Point> points;
-  points.reserve(static_cast<size_t>(w / stride + 1) * (h / stride + 1));
-  for (int y = 0; y < h; y += stride) {
-    for (int x = 0; x < w; x += stride) {
-      const float z = values[static_cast<size_t>(y) * w + x];
-      if (!(z > 0.0f) || z < minDepth || z > maxDepth)
-        continue;
-      PhPointCloud::Point point;
-      point.position = intrinsics.deproject((x + 0.5f) * sx, (y + 0.5f) * sy, z);
-      if (scene)
-        point.position.y() = -point.position.y();
-      point.color = colored ? colorAt(*color, x, y) : PhColor::White;
-      point.intensity = z;
-      points.push_back(point);
+  // One pass, straight into the layout the GPU draws (PackedPoint): this runs
+  // on every frame of a live depth camera, for up to a few hundred thousand
+  // pixels, so nothing is built twice. A ray's x and y per unit depth depend
+  // only on its column and its row, so they are worked out once each.
+  std::vector<float> rayX, rayY;
+  for (int x = 0; x < w; x += stride)
+    rayX.push_back(((x + 0.5f) * sx - intrinsics.cx) / intrinsics.fx);
+  for (int y = 0; y < h; y += stride)
+    rayY.push_back(((y + 0.5f) * sy - intrinsics.cy) / intrinsics.fy *
+                   (scene ? -1.0f : 1.0f));
+
+  // Where r, g and b sit in a pixel of the colour image, and its size.
+  int ri = 0, gi = 0, bi = 0, pixelBytes = 0;
+  if (colored) {
+    pixelBytes = color->bytesPerPixel();
+    switch (color->format()) {
+    case PhPixelFormat::R8:
+      break;
+    case PhPixelFormat::BGR8:
+    case PhPixelFormat::BGRA8:
+      ri = 2, gi = 1, bi = 0;
+      break;
+    default: // RGB8, RGBA8
+      ri = 0, gi = 1, bi = 2;
+      break;
     }
   }
-  cloud.setPoints(points);
+
+  const auto *values = reinterpret_cast<const float *>(depth.data());
+  PhByteArray data(rayX.size() * rayY.size() *
+                   sizeof(PhPointCloud::PackedPoint));
+  auto *out = reinterpret_cast<PhPointCloud::PackedPoint *>(data.data());
+  uint32_t count = 0;
+  for (size_t row = 0; row < rayY.size(); ++row) {
+    const int y = static_cast<int>(row) * stride;
+    const float *depthRow = values + static_cast<size_t>(y) * w;
+    const uint8_t *colorRow =
+        colored ? color->data() + static_cast<size_t>(y) * w * pixelBytes
+                : nullptr;
+    for (size_t col = 0; col < rayX.size(); ++col) {
+      const int x = static_cast<int>(col) * stride;
+      const float z = depthRow[x];
+      if (!(z > 0.0f) || z < minDepth || z > maxDepth)
+        continue;
+      PhPointCloud::PackedPoint &point = out[count++];
+      point.position = PhVector3f(rayX[col] * z, rayY[row] * z, z);
+      if (colorRow) {
+        const uint8_t *px = colorRow + static_cast<size_t>(x) * pixelBytes;
+        point.color[0] = px[ri];
+        point.color[1] = px[gi];
+        point.color[2] = px[bi];
+        point.color[3] = 255;
+      } else {
+        std::memset(point.color, 255, sizeof(point.color));
+      }
+      point.intensity = z;
+    }
+  }
+  cloud.setPackedPoints(std::move(data), count);
   cloud.setSensorToLocal(scene ? phSensorOpticalToScene()
                                : PhMatrix4f::Identity());
   return cloud;

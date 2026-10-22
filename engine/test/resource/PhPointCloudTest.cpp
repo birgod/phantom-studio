@@ -50,7 +50,9 @@ TEST(PhPointCloudTest, SetPointsBuildsStandardSchemaAndBounds) {
   EXPECT_EQ(cloud.getFrameId(), "sensor");
   EXPECT_EQ(cloud.getTimestampNs(), 123u);
   EXPECT_EQ(cloud.getPointCount(), 2u);
-  EXPECT_EQ(cloud.getPointStride(), 32u);
+  // The packed layout, which is also what the renderer draws.
+  EXPECT_EQ(cloud.getPointStride(), 20u);
+  EXPECT_TRUE(cloud.isPacked());
   EXPECT_TRUE(cloud.hasAttribute("position"));
   EXPECT_TRUE(cloud.hasAttribute("color"));
   EXPECT_TRUE(cloud.hasAttribute("intensity"));

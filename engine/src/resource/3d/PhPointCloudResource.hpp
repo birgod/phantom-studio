@@ -10,11 +10,9 @@ class PhGpuBuffer;
 
 class PH_API PhPointCloudResource : public PhResource {
 public:
-  struct GpuPoint {
-    PhVector3f position;
-    PhColor color = PhColor::White;
-    float intensity = 0.0f;
-  };
+  // The vertex the renderer draws: the cloud's own packed layout, so a cloud
+  // already in it is uploaded as it is.
+  using GpuPoint = PhPointCloud::PackedPoint;
 
 private:
   struct Impl;

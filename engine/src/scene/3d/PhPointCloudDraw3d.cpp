@@ -29,11 +29,12 @@ static_assert(sizeof(PointCloudUniform) == 112);
 
 struct PhPointCloudDraw3d::Impl {
   std::unique_ptr<PhGpuShader> gpuShader;
-  // One per sample count of the pass drawn in, indexed by PhGpuSampleCount.
-  std::shared_ptr<PhGpuPipeline> pipelines[4];
+  // One per sample count of the pass drawn in (indexed by PhGpuSampleCount),
+  // for one-pixel points and for squares.
+  std::shared_ptr<PhGpuPipeline> pipelines[4][2];
 
-  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount) {
-    auto &slot = pipelines[static_cast<size_t>(sampleCount)];
+  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount, bool squares) {
+    auto &slot = pipelines[static_cast<size_t>(sampleCount)][squares ? 1 : 0];
     if (slot)
       return slot.get();
 
@@ -60,14 +61,17 @@ struct PhPointCloudDraw3d::Impl {
     using GpuPoint = PhPointCloudResource::GpuPoint;
     PhGpuGraphicsPipelineDesc desc;
     desc.shader = gpuShader.get();
-    desc.topology = PhGpuPrimitiveTopology::PointList;
+    // A point per instance either way: one vertex of a point list, or the four
+    // of a square's strip (see point_cloud.vert.hlsl).
+    desc.topology = squares ? PhGpuPrimitiveTopology::TriangleStrip
+                            : PhGpuPrimitiveTopology::PointList;
     desc.vertexBindings.push_back(
-        {0, sizeof(GpuPoint), PhGpuVertexInputRate::Vertex});
+        {0, sizeof(GpuPoint), PhGpuVertexInputRate::Instance});
     desc.vertexAttributes.push_back(
         {0, 0, PhGpuVertexFormat::Float3,
          static_cast<uint32_t>(offsetof(GpuPoint, position))});
     desc.vertexAttributes.push_back(
-        {1, 0, PhGpuVertexFormat::Float4,
+        {1, 0, PhGpuVertexFormat::UByte4Norm,
          static_cast<uint32_t>(offsetof(GpuPoint, color))});
     desc.vertexAttributes.push_back(
         {2, 0, PhGpuVertexFormat::Float,
@@ -102,7 +106,12 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
                               const PhMatrix4f &model, const Style &style) {
   if (cloud.getPointCount() == 0)
     return;
-  PhGpuPipeline *pipeline = _impl->ensurePipeline(context.sampleCount);
+  // Squares need the viewport to size them in pixels; without one, or at a
+  // pixel, a point is a point.
+  const bool squares = style.pointSize > 1.0f && context.viewportWidth > 0.0f &&
+                       context.viewportHeight > 0.0f;
+  PhGpuPipeline *pipeline =
+      _impl->ensurePipeline(context.sampleCount, squares);
   if (!pipeline)
     return;
   auto *pointBuffer = cloud.getPointBuffer();
@@ -120,7 +129,11 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
   const PhAABB &bounds = cloud.getLocalBounds();
   uniform.heightRange[0] = bounds.isValid() ? bounds.min.y() : 0.0f;
   uniform.heightRange[1] = bounds.isValid() ? bounds.max.y() : 1.0f;
-  uniform.pointSize = style.pointSize;
+  if (squares) {
+    uniform.heightRange[2] = 2.0f / context.viewportWidth;
+    uniform.heightRange[3] = 2.0f / context.viewportHeight;
+  }
+  uniform.pointSize = squares ? style.pointSize : 1.0f;
   uniform.colorMode = static_cast<int32_t>(style.colorMode);
   uniform.minIntensity = style.minIntensity;
   uniform.maxIntensity = style.maxIntensity;
@@ -131,11 +144,12 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
                      sizeof(uniform)));
   cb.bindVertexBuffer(0, *pointBuffer, 0);
-  cb.draw(cloud.getPointCount());
+  cb.draw(squares ? 4 : 1, cloud.getPointCount());
 }
 
 void PhPointCloudDraw3d::release() {
-  for (auto &pipeline : _impl->pipelines)
-    pipeline.reset();
+  for (auto &perSampleCount : _impl->pipelines)
+    for (auto &pipeline : perSampleCount)
+      pipeline.reset();
   _impl->gpuShader.reset();
 }

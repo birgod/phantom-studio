@@ -39,6 +39,20 @@ public:
     float intensity = 0.0f;
   };
 
+  // The layout setPoints() writes: 20 bytes, colour as 8-bit RGBA. It is also
+  // the GPU vertex layout (PhPointCloudResource), so a cloud in it goes to the
+  // GPU as its bytes are -- no per-point repacking on every frame of a live
+  // sensor. A producer that makes millions of points a second fills these
+  // directly and hands them over with setPackedPoints().
+  struct PackedPoint {
+    PhVector3f position;
+    uint8_t color[4] = {255, 255, 255, 255};
+    float intensity = 0.0f;
+  };
+
+  // Whether the cloud is laid out as PackedPoint, whoever filled it.
+  bool isPacked() const;
+
 private:
   uint64_t _timestampNs = 0;
   std::string _frameId;
@@ -48,6 +62,13 @@ private:
   uint32_t _pointStride = 0;
   std::vector<Attribute> _attributes;
   PhAABB _bounds;
+  // Where the standard attributes are in _attributes (-1: absent), looked up
+  // once per layout rather than by name on every point read.
+  int _positionIndex = -1;
+  int _colorIndex = -1;
+  int _intensityIndex = -1;
+
+  void indexAttributes();
 
 public:
   PhPointCloud();
@@ -64,6 +85,9 @@ public:
   void setPointData(PhByteArray data, uint32_t pointCount, uint32_t pointStride,
                     std::vector<Attribute> attributes);
   void setPoints(const std::vector<Point> &points);
+  // `data` holds at least `pointCount` PackedPoints; anything past them is
+  // dropped.
+  void setPackedPoints(PhByteArray data, uint32_t pointCount);
 
   const PhByteArray &getPointData() const;
   uint32_t getPointCount() const;

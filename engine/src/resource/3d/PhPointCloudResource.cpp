@@ -12,7 +12,7 @@
 #include <filesystem>
 #include <mutex>
 
-static_assert(sizeof(PhPointCloudResource::GpuPoint) == 32);
+static_assert(sizeof(PhPointCloudResource::GpuPoint) == 20);
 
 namespace {
 
@@ -140,31 +140,40 @@ void PhPointCloudResource::prepareGpuResources() {
     return;
   }
 
-  PhByteArray gpuData(static_cast<size_t>(count) * sizeof(GpuPoint));
-  auto *dst = reinterpret_cast<GpuPoint *>(gpuData.data());
-  for (uint32_t i = 0; i < count; ++i) {
-    PhVector3f position;
-    if (!_impl->pointCloud.readPosition(i, position)) {
-      continue;
+  // A cloud already in the vertex layout (setPoints, setPackedPoints: every
+  // live sensor) goes up as its own bytes. Anything else -- a file decoded in
+  // its own layout -- is repacked once, here.
+  const bool packed = _impl->pointCloud.isPacked();
+  if (!packed) {
+    PhByteArray gpuData(static_cast<size_t>(count) * sizeof(GpuPoint));
+    auto *dst = reinterpret_cast<GpuPoint *>(gpuData.data());
+    PhColor color;
+    for (uint32_t i = 0; i < count; ++i) {
+      GpuPoint &point = dst[i];
+      if (!_impl->pointCloud.readPosition(i, point.position))
+        point.position = PhVector3f(0.0f, 0.0f, 0.0f);
+      if (!_impl->pointCloud.readColor(i, color))
+        color = PhColor::White;
+      point.color[0] = PhColor::floatToByte(color.r);
+      point.color[1] = PhColor::floatToByte(color.g);
+      point.color[2] = PhColor::floatToByte(color.b);
+      point.color[3] = PhColor::floatToByte(color.a);
+      if (!_impl->pointCloud.readIntensity(i, point.intensity))
+        point.intensity = 0.0f;
     }
-    dst[i].position = position;
-    if (!_impl->pointCloud.readColor(i, dst[i].color)) {
-      dst[i].color = PhColor::White;
-    }
-    if (!_impl->pointCloud.readIntensity(i, dst[i].intensity)) {
-      dst[i].intensity = 0.0f;
-    }
+    _impl->gpuPointData = std::move(gpuData);
   }
-  _impl->gpuPointData = std::move(gpuData);
+  const PhByteArray &upload =
+      packed ? _impl->pointCloud.getPointData() : _impl->gpuPointData;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice()) {
     return;
   }
 
-  const auto needed = static_cast<uint32_t>(_impl->gpuPointData.size());
+  const auto needed = static_cast<uint32_t>(upload.size());
   if (_impl->pointBuffer && _impl->pointBuffer->size() >= needed &&
-      _impl->pointBuffer->update(_impl->gpuPointData, 0)) {
+      _impl->pointBuffer->update(upload, 0)) {
     _impl->gpuReady = true;
     clearDirty();
     incrementVersion();
@@ -189,7 +198,7 @@ void PhPointCloudResource::prepareGpuResources() {
     _impl->pointBuffer.reset();
     return;
   }
-  if (!_impl->pointBuffer->update(_impl->gpuPointData, 0)) {
+  if (!_impl->pointBuffer->update(upload, 0)) {
     _impl->pointBuffer->destroy();
     _impl->pointBuffer.reset();
     return;

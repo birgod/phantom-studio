@@ -2,6 +2,8 @@ cbuffer PointCloudBlock : register(b0, space1)
 {
     float4x4 mvp;
     float4 constantColor;
+    // xy: the height range the Height mode spans; zw: clip-space units per
+    // pixel, (2 / viewport width, 2 / viewport height).
     float4 heightRange;
     float pointSize;
     int colorMode;
@@ -9,13 +11,22 @@ cbuffer PointCloudBlock : register(b0, space1)
     float maxIntensity;
 };
 
+// One point per instance. A point list cannot be drawn bigger than a pixel on
+// D3D12 or Metal (point size is fixed there), so a point wider than that is a
+// screen-aligned square: four vertices of a strip, placed by SV_VertexID. At a
+// size of one pixel it is drawn as a point list, one vertex per point, and the
+// vertex id is always 0.
 struct Input
 {
     float3 position : TEXCOORD0;
     float4 color : TEXCOORD1;
     float intensity : TEXCOORD2;
+    uint vertexId : SV_VertexID;
 };
 
+// The order the original point pipeline was built with on every backend. The
+// point size is always one: Vulkan needs it written for a point list, and the
+// squares above are what make a point bigger.
 struct Output
 {
     float4 color : TEXCOORD0;
@@ -32,8 +43,16 @@ float4 heightColor(float y)
 Output main(Input input)
 {
     Output output;
-    output.position = mul(mvp, float4(input.position, 1.0));
-    output.pointSize = pointSize;
+    float4 clip = mul(mvp, float4(input.position, 1.0));
+    if (pointSize > 1.0) {
+        // Strip order: (-,-) (+,-) (-,+) (+,+). Offset after projection, by
+        // w, so the square stays the same number of pixels at any distance.
+        float2 corner = float2((input.vertexId & 1) ? 0.5 : -0.5,
+                               (input.vertexId & 2) ? 0.5 : -0.5);
+        clip.xy += corner * pointSize * heightRange.zw * clip.w;
+    }
+    output.position = clip;
+    output.pointSize = 1.0;
 
     if (colorMode == 1) {
         output.color = constantColor;
