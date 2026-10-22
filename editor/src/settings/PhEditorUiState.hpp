@@ -20,6 +20,8 @@ public:
   int assetSortKey = 0;
   bool assetSortAscending = true;
   bool propertyPreviewExpanded = true;
+  // What the property panel shows a material on (PhMaterialPreviewShape name).
+  std::string materialPreviewShape = "Sphere";
   // Where the label column was dragged, as a fraction of the panel's width;
   // negative while it fits the labels (PhLabelColumn::chosenRatio).
   double propertyLabelRatio = -1.0;

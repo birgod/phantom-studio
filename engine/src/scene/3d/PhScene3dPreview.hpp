@@ -37,11 +37,11 @@ public:
   bool isOpen() const;
   void close();
 
-  // Camera orbit around the framed center, radians; yaw spins around +Y,
-  // pitch is clamped short of the poles. Defaults to a 3/4 view.
-  void setOrbit(float yaw, float pitch);
-  float yaw() const;
-  float pitch() const;
+  // Turn the camera around the framed center by these angles, radians (see
+  // PhPreviewOrbit3d: nothing stops it at the poles). Starts at a 3/4 view,
+  // where resetView() returns. A scene's own camera is not turned.
+  void rotate(float yaw, float pitch);
+  void resetView();
 
   // Render the current view into a size x size RGBA frame (null on failure).
   std::shared_ptr<PhImage> render(int size);

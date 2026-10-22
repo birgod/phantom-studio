@@ -556,6 +556,28 @@ void queueResourceRuntimeUpdate(PhResource *resource,
     rs->queueReload(*resource);
 }
 
+struct PreviewShapeEntry {
+  PhMaterialPreviewShape shape;
+  const char *name;
+  const char *icon;
+};
+
+constexpr PreviewShapeEntry kPreviewShapes[] = {
+    {PhMaterialPreviewShape::Sphere, "Sphere", "sphere"},
+    {PhMaterialPreviewShape::Box, "Box", "cube"},
+    {PhMaterialPreviewShape::Plane, "Plane", "square"},
+    {PhMaterialPreviewShape::Cylinder, "Cylinder", "cylinder"},
+    {PhMaterialPreviewShape::Torus, "Torus", "lifebuoy"},
+    {PhMaterialPreviewShape::Capsule, "Capsule", "capsule"},
+};
+
+const PreviewShapeEntry *findPreviewShape(const QString &name) {
+  for (const auto &entry : kPreviewShapes)
+    if (name == QLatin1String(entry.name))
+      return &entry;
+  return nullptr;
+}
+
 } // namespace
 
 PhPropertyModel::PhPropertyModel(QObject *parent)
@@ -573,6 +595,9 @@ PhPropertyModel::PhPropertyModel(QObject *parent)
           &PhPropertyModel::updatePreview);
   if (const auto *ui = phUiState()) {
     _previewExpanded = ui->propertyPreviewExpanded;
+    if (const QString shape = QString::fromStdString(ui->materialPreviewShape);
+        findPreviewShape(shape))
+      _previewShape = shape;
     _labelRatio = ui->propertyLabelRatio;
     for (const auto &key : ui->collapsedPropertyCards)
       _collapsedCards.append(QString::fromStdString(key));
@@ -1655,6 +1680,9 @@ namespace {
 constexpr int kPreviewSize = 512;
 constexpr const char *kLivePreviewKey = "property/preview";
 
+// Radians of orbit per pixel dragged.
+constexpr float kOrbitSensitivity = 0.01f;
+
 QString versionedFileUrl(const QString &filePath) {
   if (filePath.isEmpty())
     return {};
@@ -1703,25 +1731,15 @@ void PhPropertyModel::updatePreview() {
     if (sourceInfo.isFile())
       info = sourceInfo.fileName() + QStringLiteral("  •  ") +
              QLocale().formattedDataSize(sourceInfo.size());
-    if (kind == QStringLiteral("material")) {
-      // Live render of the inspected (possibly unsaved) material: this runs
-      // again on every resource edit via headerChanged, so the ball follows
-      // the sliders.
-      if (auto material =
-              std::dynamic_pointer_cast<PhMaterial3dResource>(_resource)) {
-        material->load();
-        if (!_materialPreview)
-          _materialPreview = std::make_unique<PhMaterial3dPreview>();
-        if (auto frame = _materialPreview->render(material, kPreviewSize)) {
-          PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
-          _previewAssetPath = assetPath;
-          _previewKind = kind;
-          _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
-          _previewInfo = info;
-          emit previewChanged();
-          return;
-        }
-      }
+    // Live render of the inspected (possibly unsaved) material: this runs
+    // again on every resource edit via headerChanged, so the ball follows the
+    // sliders.
+    if (kind == QStringLiteral("material") && renderMaterialPreview()) {
+      _previewAssetPath = assetPath;
+      _previewKind = kind;
+      _previewInfo = info;
+      emit previewChanged();
+      return;
     }
     if (kind == QStringLiteral("texture")) {
       // Live texture (video / webcam / render target): hold an enable claim
@@ -1825,8 +1843,50 @@ void PhPropertyModel::updatePreview() {
 
 QObject *PhPropertyModel::previewTextureFeed() const { return _textureFeed; }
 
+bool PhPropertyModel::renderMaterialPreview() {
+  auto material = std::dynamic_pointer_cast<PhMaterial3dResource>(_resource);
+  if (!material)
+    return false;
+  material->load();
+  if (!_materialPreview)
+    _materialPreview = std::make_unique<PhMaterial3dPreview>();
+  if (const auto *entry = findPreviewShape(_previewShape))
+    _materialPreview->setShape(entry->shape);
+  auto frame = _materialPreview->render(material, kPreviewSize);
+  if (!frame)
+    return false;
+  PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
+  _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
+  return true;
+}
+
+QVariantList PhPropertyModel::previewShapes() const {
+  QVariantList shapes;
+  for (const auto &entry : kPreviewShapes)
+    shapes.append(QVariantMap{{"name", QString::fromLatin1(entry.name)},
+                              {"icon", QString::fromLatin1(entry.icon)}});
+  return shapes;
+}
+
+void PhPropertyModel::setPreviewShape(const QString &shape) {
+  if (shape == _previewShape || !findPreviewShape(shape))
+    return;
+  _previewShape = shape;
+  if (auto *ui = phUiState()) {
+    ui->materialPreviewShape = shape.toStdString();
+    phPersistUiState();
+  }
+  emit previewShapeChanged();
+  if (_previewKind == QStringLiteral("material") && renderMaterialPreview())
+    emit previewChanged();
+}
+
 void PhPropertyModel::resetInteractivePreview() {
   _orbitPreview.reset();
+  // The next material starts from the home view too; the shape is the user's
+  // and stays.
+  if (_materialPreview)
+    _materialPreview->resetView();
   _videoDecoder.reset();
   if (_videoTimer)
     _videoTimer->stop();
@@ -1931,6 +1991,17 @@ void PhPropertyModel::stepMediaPreview() {
 }
 
 void PhPropertyModel::orbitPreview(qreal dx, qreal dy) {
+  // Drag right -> orbit right (the shape appears to turn with the cursor).
+  const float yaw = static_cast<float>(dx) * kOrbitSensitivity;
+  const float pitch = static_cast<float>(dy) * kOrbitSensitivity;
+  if (_previewKind == QStringLiteral("material")) {
+    if (!_materialPreview)
+      return;
+    _materialPreview->rotate(yaw, pitch);
+    if (renderMaterialPreview())
+      emit previewChanged();
+    return;
+  }
   if (!_orbitPreview || !_orbitPreview->isOpen()) {
     auto preview = std::make_unique<PhScene3dPreview>();
     if (_previewKind == QStringLiteral("mesh")) {
@@ -1954,11 +2025,27 @@ void PhPropertyModel::orbitPreview(qreal dx, qreal dy) {
     }
     _orbitPreview = std::move(preview);
   }
-  constexpr float sensitivity = 0.01f;
-  // Drag right -> orbit right (the model appears to turn with the cursor).
-  _orbitPreview->setOrbit(
-      _orbitPreview->yaw() + static_cast<float>(dx) * sensitivity,
-      _orbitPreview->pitch() + static_cast<float>(dy) * sensitivity);
+  _orbitPreview->rotate(yaw, pitch);
+  if (auto frame = _orbitPreview->render(kPreviewSize)) {
+    PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
+    _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
+    emit previewChanged();
+  }
+}
+
+void PhPropertyModel::resetPreviewView() {
+  if (_previewKind == QStringLiteral("material")) {
+    if (!_materialPreview)
+      return;
+    _materialPreview->resetView();
+    if (renderMaterialPreview())
+      emit previewChanged();
+    return;
+  }
+  // No session yet: the thumbnail on show is already the home view.
+  if (!_orbitPreview)
+    return;
+  _orbitPreview->resetView();
   if (auto frame = _orbitPreview->render(kPreviewSize)) {
     PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
     _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);

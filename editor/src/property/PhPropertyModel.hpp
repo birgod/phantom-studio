@@ -201,6 +201,11 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(QObject *previewTextureFeed READ previewTextureFeed CONSTANT)
   Q_PROPERTY(bool previewExpanded READ previewExpanded WRITE setPreviewExpanded
                  NOTIFY previewExpandedChanged)
+  // What a "material" preview is shown on (PhMaterialPreviewShape by name),
+  // kept for this user. The shapes are [{name, icon}].
+  Q_PROPERTY(QString previewShape READ previewShape WRITE setPreviewShape NOTIFY
+                 previewShapeChanged)
+  Q_PROPERTY(QVariantList previewShapes READ previewShapes CONSTANT)
   // Where the label column was dragged (PhLabelColumn::chosenRatio), kept
   // for this user across sessions. Negative: fit the labels.
   Q_PROPERTY(double labelRatio READ labelRatio WRITE setLabelRatio NOTIFY
@@ -534,6 +539,9 @@ public:
   QObject *previewTextureFeed() const;
   bool previewExpanded() const { return _previewExpanded; }
   void setPreviewExpanded(bool expanded);
+  QString previewShape() const { return _previewShape; }
+  void setPreviewShape(const QString &shape);
+  QVariantList previewShapes() const;
   double labelRatio() const { return _labelRatio; }
   void setLabelRatio(double ratio);
   QStringList collapsedCards() const { return _collapsedCards; }
@@ -548,10 +556,12 @@ public:
   double previewDuration() const { return _previewDuration; }
 
   // Interactive preview (Unity-style footer). Orbit drags the 3D preview
-  // camera by pixel deltas; video plays through a private decoder publishing
+  // camera (a model's or a material's) by pixel deltas, and reset brings it
+  // back to where it started; video plays through a private decoder publishing
   // frames via PhLiveImageProvider; audio plays through a controllable
   // PhAudioPlayer voice (pause/stop/seek/position).
   Q_INVOKABLE void orbitPreview(qreal dx, qreal dy);
+  Q_INVOKABLE void resetPreviewView();
   Q_INVOKABLE void setVideoPreviewPlaying(bool playing);
   Q_INVOKABLE void seekVideoPreview(double seconds);
   Q_INVOKABLE void stopVideoPreview();
@@ -591,6 +601,7 @@ signals:
   void mixedChanged();
   void previewChanged();
   void previewExpandedChanged();
+  void previewShapeChanged();
   void labelRatioChanged();
   void collapsedCardsChanged();
   void playbackChanged();
@@ -689,6 +700,9 @@ private:
   // Tear down orbit session / video playback / texture claim when the
   // selection moves on.
   void resetInteractivePreview();
+  // Render the inspected material into the live preview image; false when it
+  // is not a material or the render failed.
+  bool renderMaterialPreview();
   void stepVideoPreview();
   void stepAudioPreview();
   void stepTexturePreview();
@@ -826,6 +840,7 @@ private:
   QString _previewInfo;
   QString _previewAssetPath; // guards stale async thumbnail results
   bool _previewExpanded = true;
+  QString _previewShape = QStringLiteral("Sphere");
   double _labelRatio = -1.0;
   QStringList _collapsedCards;
   std::unique_ptr<PhScene3dPreview> _orbitPreview;

@@ -1,7 +1,9 @@
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
+#include <PhMaterial3dPreview.hpp>
 #include <PhMesh3dResource.hpp>
+#include <PhPbrMaterial3dResource.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhScene3dPreview.hpp>
 #include <algorithm>
@@ -78,4 +80,70 @@ TEST_F(PhMeshPreviewRender, TheShapeIsShadedRatherThanSaturated) {
   // counted here, and well below anything the light makes.
   EXPECT_GT(p90 - p10, 0.18f)
       << "too little shading contrast (p10=" << p10 << " p90=" << p90 << ")";
+}
+
+namespace {
+
+int coveredPixels(const PhImage &frame) {
+  int covered = 0;
+  for (int y = 0; y < frame.height(); ++y)
+    for (int x = 0; x < frame.width(); ++x)
+      covered += frame.getPixel(x, y).a > 0.9f;
+  return covered;
+}
+
+bool samePicture(const PhImage &a, const PhImage &b) {
+  return a.totalBytes() == b.totalBytes() &&
+         std::equal(a.data(), a.data() + a.totalBytes(), b.data());
+}
+
+} // namespace
+
+// Each shape a material can be shown on is drawn, and is a different shape:
+// changing it swaps the geometry under the material rather than leaving the
+// sphere.
+TEST_F(PhMeshPreviewRender, AMaterialIsShownOnEveryShape) {
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f));
+  PhMaterial3dPreview preview;
+
+  std::vector<int> coverage;
+  for (auto shape :
+       {PhMaterialPreviewShape::Sphere, PhMaterialPreviewShape::Box,
+        PhMaterialPreviewShape::Plane, PhMaterialPreviewShape::Cylinder,
+        PhMaterialPreviewShape::Torus, PhMaterialPreviewShape::Capsule}) {
+    preview.setShape(shape);
+    auto frame = preview.render(material, 128);
+    ASSERT_NE(frame, nullptr) << static_cast<int>(shape);
+    const int covered = coveredPixels(*frame);
+    EXPECT_GT(covered, 128 * 128 / 8)
+        << "shape " << static_cast<int>(shape) << " is barely in the frame";
+    EXPECT_LT(covered, 128 * 128 * 9 / 10)
+        << "shape " << static_cast<int>(shape) << " is cut off by the frame";
+    coverage.push_back(covered);
+  }
+  std::sort(coverage.begin(), coverage.end());
+  EXPECT_EQ(std::adjacent_find(coverage.begin(), coverage.end()),
+            coverage.end())
+      << "two shapes covered exactly the same pixels";
+}
+
+// The material preview turns as the model preview does, and comes back.
+TEST_F(PhMeshPreviewRender, AMaterialPreviewTurnsAndResets) {
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  PhMaterial3dPreview preview;
+  preview.setShape(PhMaterialPreviewShape::Box);
+
+  auto home = preview.render(material, 64);
+  ASSERT_NE(home, nullptr);
+  preview.rotate(0.8f, 2.0f); // past straight up
+  auto turned = preview.render(material, 64);
+  ASSERT_NE(turned, nullptr);
+  EXPECT_FALSE(samePicture(*home, *turned));
+  EXPECT_GT(coveredPixels(*turned), 64 * 64 / 8);
+
+  preview.resetView();
+  auto back = preview.render(material, 64);
+  ASSERT_NE(back, nullptr);
+  EXPECT_TRUE(samePicture(*home, *back));
 }

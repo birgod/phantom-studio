@@ -6,68 +6,146 @@
 #include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhPreviewOrbit3d.hpp"
 #include "PhPrimitiveMesh3d.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dRenderer.hpp"
 #include "PhSceneRuntime.hpp"
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <mutex>
 #include <numbers>
 
 namespace {
+
 constexpr float kFovDegrees = 40.0f;
-constexpr float kSphereRadius = 0.5f;
+constexpr float kPi = std::numbers::pi_v<float>;
+// Every shape fits about this radius, so the view is framed once and stays put
+// when the shape changes.
+constexpr float kShapeRadius = 0.5f;
+const PhVector3f kHomeDirection(0.25f, 0.2f, 1.0f);
+constexpr int kShapeCount =
+    static_cast<int>(PhMaterialPreviewShape::Capsule) + 1;
+
+std::shared_ptr<PhMesh3dResource> makeShapeMesh(PhMaterialPreviewShape shape) {
+  using namespace PhPrimitiveMesh3d;
+  switch (shape) {
+  case PhMaterialPreviewShape::Sphere:
+    return createSphere(kShapeRadius, 48, 24);
+  case PhMaterialPreviewShape::Box:
+    return createBox(0.7f, 0.7f, 0.7f);
+  case PhMaterialPreviewShape::Plane: {
+    // The upright quad, not the ground plane: it faces the camera's home view,
+    // and its V runs down the picture, so a texture reads the right way up.
+    auto mesh = std::make_shared<PhMesh3dResource>();
+    mesh->setMesh(makeQuadGeometry(0.9f, 0.9f));
+    return mesh;
+  }
+  case PhMaterialPreviewShape::Cylinder:
+    return createCylinder(0.4f, 0.8f, 48);
+  case PhMaterialPreviewShape::Torus:
+    return createTorus(0.36f, 0.14f, 48, 24);
+  case PhMaterialPreviewShape::Capsule:
+    return createCapsule(0.25f, 0.5f, 48, 12);
+  }
+  return nullptr;
+}
+
+// A torus lies in the ground plane, which from the home view is almost edge
+// on; tilted towards the camera its hole shows.
+PhQuaternionf shapeRotation(PhMaterialPreviewShape shape) {
+  if (shape == PhMaterialPreviewShape::Torus)
+    return PhQuaternionf(PhVector3f::UnitX(), kPi / 3.0f);
+  return PhQuaternionf::Identity();
+}
+
 } // namespace
 
 struct PhMaterial3dPreview::Impl {
   std::unique_ptr<PhScene3d> scene;
-  std::shared_ptr<PhMesh3dResource> sphere;
+  std::array<std::shared_ptr<PhMesh3dResource>, kShapeCount> meshes;
+  PhMaterialPreviewShape shape = PhMaterialPreviewShape::Sphere;
+  PhNode3d *shapeNode = nullptr;
+  PhNode3d *cameraNode = nullptr;
+  PhMeshComponent3d *meshComponent = nullptr;
   PhMeshRendererComponent3d *meshRenderer = nullptr;
+  PhPreviewOrbit3d orbit;
   PhScene3dRenderer renderer;
+
+  bool applyShape() {
+    auto &mesh = meshes[static_cast<int>(shape)];
+    if (!mesh)
+      mesh = makeShapeMesh(shape);
+    if (!mesh)
+      return false;
+    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    shapeNode->transform().setRotation(shapeRotation(shape));
+    return true;
+  }
 
   bool ensureScene() {
     if (scene)
       return true;
-    auto sphereMesh = PhPrimitiveMesh3d::createSphere(kSphereRadius, 48, 24);
-    if (!sphereMesh)
-      return false;
 
     auto builtScene = std::make_unique<PhScene3d>();
-    auto *sphereNode = new PhNode3d("PreviewSphere");
-    builtScene->getRootNode()->addChild(sphereNode);
+    auto *node = new PhNode3d("PreviewShape");
+    builtScene->getRootNode()->addChild(node);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(sphereMesh));
-    sphereNode->addComponent(std::move(meshComp));
+    node->addComponent(meshComp);
     auto mr = std::make_shared<PhMeshRendererComponent3d>();
-    sphereNode->addComponent(mr);
+    node->addComponent(mr);
 
-    constexpr float fovRadians =
-        kFovDegrees * (std::numbers::pi_v<float> / 180.0f);
-    const float distance = kSphereRadius / std::sin(fovRadians * 0.5f) * 1.15f;
-    auto *cameraNode = new PhNode3d("PreviewCamera");
-    builtScene->getRootNode()->addChild(cameraNode);
+    constexpr float fovRadians = kFovDegrees * (kPi / 180.0f);
+    const float distance = kShapeRadius / std::sin(fovRadians * 0.5f) * 1.15f;
+    auto *builtCameraNode = new PhNode3d("PreviewCamera");
+    builtScene->getRootNode()->addChild(builtCameraNode);
     auto camera = std::make_shared<PhCameraComponent3d>();
-    cameraNode->addComponent(camera);
-    cameraNode->transform().setPosition(
-        PhVector3f(0.25f, 0.2f, 1.0f).normalized() * distance);
-    cameraNode->transform().lookAt(PhVector3f::Zero());
+    builtCameraNode->addComponent(camera);
     // Square, drawn at whatever size the thumbnail is: only the shape matters.
     camera->setResolution({1, 1});
     camera->setPerspective(kFovDegrees, distance * 0.1f,
-                           distance + kSphereRadius * 4.0f);
+                           distance + kShapeRadius * 4.0f);
     builtScene->setRuntimeCamera(camera.get());
+    orbit.frame(PhVector3f::Zero(), distance, kHomeDirection);
+    orbit.apply(*builtCameraNode);
 
-    scene = std::move(builtScene);
-    sphere = std::move(sphereMesh);
+    shapeNode = node;
+    cameraNode = builtCameraNode;
+    meshComponent = meshComp.get();
     meshRenderer = mr.get();
-    return true;
+    scene = std::move(builtScene);
+    return applyShape();
   }
 };
 
 PhMaterial3dPreview::PhMaterial3dPreview() : _impl(std::make_unique<Impl>()) {}
 
 PhMaterial3dPreview::~PhMaterial3dPreview() = default;
+
+void PhMaterial3dPreview::setShape(PhMaterialPreviewShape shape) {
+  if (shape == _impl->shape)
+    return;
+  _impl->shape = shape;
+  if (_impl->scene)
+    _impl->applyShape();
+}
+
+PhMaterialPreviewShape PhMaterial3dPreview::shape() const {
+  return _impl->shape;
+}
+
+void PhMaterial3dPreview::rotate(float yaw, float pitch) {
+  _impl->orbit.rotate(yaw, pitch);
+  if (_impl->cameraNode)
+    _impl->orbit.apply(*_impl->cameraNode);
+}
+
+void PhMaterial3dPreview::resetView() {
+  _impl->orbit.reset();
+  if (_impl->cameraNode)
+    _impl->orbit.apply(*_impl->cameraNode);
+}
 
 std::shared_ptr<PhImage> PhMaterial3dPreview::render(
     const std::shared_ptr<PhMaterial3dResource> &material, int size) {

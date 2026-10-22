@@ -11,6 +11,7 @@
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPbrMaterial3dResource.hpp"
+#include "PhPreviewOrbit3d.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
@@ -27,7 +28,8 @@ namespace {
 
 constexpr float kFovDegrees = 40.0f;
 constexpr float kPi = std::numbers::pi_v<float>;
-constexpr float kMaxPitch = kPi * 0.49f;
+// Where the view starts: a 3/4 view from the front, above and to the right.
+const PhVector3f kHomeDirection(1.0f, 0.75f, 1.0f);
 // Clay: what the preview puts an unknown mesh on. A white albedo under the
 // default headlight lands the whole surface high on the tone curve, where the
 // remaining contrast is too small to model the shape -- the point of the
@@ -65,22 +67,12 @@ struct PhScene3dPreview::Impl {
   std::shared_ptr<PhSceneContainer3dResource> container;
   std::unique_ptr<PhScene3d> scene;
   PhNode3d *cameraNode = nullptr;
-  PhVector3f center = PhVector3f::Zero();
-  float distance = 1.0f;
-  float nearPlane = 0.01f;
-  float farPlane = 10.0f;
-  // Default 3/4 view direction (1, 0.75, 1).
-  float yaw = kPi * 0.25f;
-  float pitch = 0.4877f; // asin(0.75 / |(1, 0.75, 1)|)
+  PhPreviewOrbit3d orbit;
   PhScene3dRenderer renderer;
 
   void applyOrbit() {
-    if (!cameraNode)
-      return;
-    const PhVector3f direction(std::cos(pitch) * std::sin(yaw), std::sin(pitch),
-                               std::cos(pitch) * std::cos(yaw));
-    cameraNode->transform().setPosition(center + direction * distance);
-    cameraNode->transform().lookAt(center);
+    if (cameraNode)
+      orbit.apply(*cameraNode);
   }
 
   bool setupScene(PhNode3d *root);
@@ -102,10 +94,11 @@ bool PhScene3dPreview::Impl::addFramingCamera(PhScene3d &scn,
   const float radius = std::max((bounds.max - bounds.min).norm() * 0.5f, 1e-3f);
   constexpr float fovRadians = kFovDegrees * (kPi / 180.0f);
   // Fit the bounding sphere in the vertical fov, with a little margin.
-  center = (bounds.min + bounds.max) * 0.5f;
-  distance = radius / std::sin(fovRadians * 0.5f) * 1.05f;
-  nearPlane = std::max(distance - radius * 2.0f, distance * 0.01f);
-  farPlane = distance + radius * 4.0f;
+  const PhVector3f center = (bounds.min + bounds.max) * 0.5f;
+  const float distance = radius / std::sin(fovRadians * 0.5f) * 1.05f;
+  const float nearPlane = std::max(distance - radius * 2.0f, distance * 0.01f);
+  const float farPlane = distance + radius * 4.0f;
+  orbit.frame(center, distance, kHomeDirection);
 
   auto *builtCameraNode = new PhNode3d("PreviewCamera");
   scn.getRootNode()->addChild(builtCameraNode);
@@ -209,15 +202,15 @@ void PhScene3dPreview::close() {
   _impl->container.reset();
 }
 
-void PhScene3dPreview::setOrbit(float yaw, float pitch) {
-  _impl->yaw = yaw;
-  _impl->pitch = std::clamp(pitch, -kMaxPitch, kMaxPitch);
+void PhScene3dPreview::rotate(float yaw, float pitch) {
+  _impl->orbit.rotate(yaw, pitch);
   _impl->applyOrbit();
 }
 
-float PhScene3dPreview::yaw() const { return _impl->yaw; }
-
-float PhScene3dPreview::pitch() const { return _impl->pitch; }
+void PhScene3dPreview::resetView() {
+  _impl->orbit.reset();
+  _impl->applyOrbit();
+}
 
 std::shared_ptr<PhImage> PhScene3dPreview::render(int size) {
   if (!isOpen() || size <= 0)

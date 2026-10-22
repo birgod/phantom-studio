@@ -14,6 +14,7 @@
 #include <PhNode3d.hpp>
 #include <PhObjectPreset.hpp>
 #include <PhObjectRegistry.hpp>
+#include <PhPreviewOrbit3d.hpp>
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhProjection3d.hpp>
 #include <PhProjectorComponent3d.hpp>
@@ -2044,4 +2045,36 @@ TEST(PhScene3dContentTest, AMediaPlayerWithASourceReportsLiveContent) {
   auto resource = std::make_shared<CountingMediaResource>();
   media->setSource(std::static_pointer_cast<PhMediaResource>(resource));
   EXPECT_TRUE(scene.hasLiveContent());
+}
+
+// The preview camera is held as a quaternion, so a drag carries it on over the
+// top of the shape and down the far side -- a yaw/pitch pair had to stop short
+// of straight up, where the view locked.
+TEST(PhPreviewOrbit3d, TurnsOverThePoleStillLookingAtTheCentre) {
+  constexpr float kPi = std::numbers::pi_v<float>;
+  const PhVector3f center(1.0f, 2.0f, 3.0f);
+  PhPreviewOrbit3d orbit;
+  orbit.frame(center, 5.0f, PhVector3f(0.0f, 0.0f, 1.0f));
+  PhNode3d camera("Camera");
+
+  PhVector3f offset;
+  float highest = -1.0f;
+  for (int i = 0; i < 100; ++i) {
+    orbit.rotate(0.0f, kPi / 100.0f);
+    orbit.apply(camera);
+    offset = camera.transform().position() - center;
+    highest = std::max(highest, offset.y());
+    ASSERT_NEAR(offset.norm(), 5.0f, 1e-3f) << "step " << i;
+    const PhVector3f forward =
+        camera.transform().rotation() * PhVector3f::UnitZ();
+    ASSERT_NEAR(forward.dot(-offset.normalized()), 1.0f, 1e-4f) << "step " << i;
+  }
+  EXPECT_NEAR(highest, 5.0f, 1e-2f) << "never reached straight up";
+  // Half a turn up: on the far side, the right way round no longer.
+  EXPECT_NEAR(offset.z(), -5.0f, 1e-2f);
+
+  orbit.reset();
+  orbit.apply(camera);
+  const PhVector3f home = camera.transform().position() - center;
+  EXPECT_NEAR((home - PhVector3f(0.0f, 0.0f, 5.0f)).norm(), 0.0f, 1e-4f);
 }

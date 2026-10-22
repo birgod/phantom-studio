@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Phantom 1.0
 import "../common/controls"
+import "../viewport"
 
 // Unity-style preview footer for PropertiesPanel: collapsible, shown only for
 // previewable selections. The viewer component is resolved per previewKind so
@@ -16,15 +17,16 @@ Rectangle {
     clip: true
 
     function viewerFor(kind) {
-        // Anything framed by a 3D camera orbits: a container file and a single
-        // mesh inside one are the same viewer, seen from a different session.
-        if (kind === "scene3d" || kind === "mesh")
+        // Anything framed by a 3D camera orbits: a container file, a single
+        // mesh inside one and a material on its preview shape are the same
+        // viewer, seen from a different session.
+        if (kind === "scene3d" || kind === "mesh" || kind === "material")
             return orbitViewer
         if (kind === "video")
             return videoViewer
         if (kind === "audio")
             return audioViewer
-        if (kind === "material" || kind === "texture" || kind === "media")
+        if (kind === "texture" || kind === "media")
             return liveViewer
         return imageViewer
     }
@@ -148,6 +150,25 @@ Rectangle {
                     propertyModel.orbitPreview(m.x - lastX, m.y - lastY)
                     lastX = m.x
                     lastY = m.y
+                }
+                // Back to the view it started from.
+                onDoubleClicked: propertyModel.resetPreviewView()
+            }
+            // What a material is shown on. After the MouseArea, so a click on
+            // a button does not start an orbit.
+            Column {
+                visible: propertyModel.previewKind === "material"
+                anchors { left: parent.left; top: parent.top }
+                spacing: 2
+                Repeater {
+                    model: propertyModel.previewShapes
+                    ViewportToolButton {
+                        required property var modelData
+                        label: modelData.name
+                        icon: modelData.icon
+                        checked: propertyModel.previewShape === modelData.name
+                        onTapped: propertyModel.previewShape = modelData.name
+                    }
                 }
             }
         }
