@@ -158,7 +158,9 @@ Rectangle {
             // a button does not start an orbit.
             Column {
                 visible: propertyModel.previewKind === "material"
-                anchors { left: parent.left; top: parent.top }
+                // The right edge: the square picture is centred, so a panel
+                // wider than tall keeps the buttons beside it, not over it.
+                anchors { right: parent.right; top: parent.top }
                 spacing: 2
                 Repeater {
                     model: propertyModel.previewShapes
