@@ -1,0 +1,10 @@
+[plugin]
+id = "Realsense"
+name = "Intel RealSense"
+version = "0.1.0"
+module = "Realsense"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Intel RealSense depth cameras (D400 series and others librealsense supports) as sensors: depth, colour, infrared and IMU."
+category = "Hardware"
+default_enabled = false

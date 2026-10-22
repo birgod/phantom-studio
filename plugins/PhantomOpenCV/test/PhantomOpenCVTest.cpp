@@ -1,6 +1,8 @@
 #include "PhCvCannyNode.hpp"
+#include "PhCvDepthMaskNode.hpp"
 #include "PhCvGaussianBlurNode.hpp"
 #include "PhCvImage.hpp"
+#include "PhCvSensor.hpp"
 #include "PhCvThresholdNode.hpp"
 #include <PhGraphPort.hpp>
 #include <PhImage.hpp>
@@ -120,4 +122,78 @@ TEST(PhCvNodeTest, NullInputYieldsNoOutput) {
   PhCvGaussianBlurNode node;
   node.process();
   EXPECT_EQ(node.getOutputs()[0]->value().getAs<PhImage>(), nullptr);
+}
+
+TEST(PhCvSensorTest, DepthRoundTripsInMetres) {
+  PhImage depth(3, 2, PhPixelFormat::R32F);
+  auto *values = reinterpret_cast<float *>(depth.data());
+  for (int i = 0; i < 6; ++i)
+    values[i] = 0.5f * i;
+
+  cv::Mat mat = PhCv::depthToMat(depth);
+  ASSERT_EQ(mat.type(), CV_32FC1);
+  EXPECT_FLOAT_EQ(mat.at<float>(1, 2), 2.5f);
+
+  auto back = PhCv::depthFromMat(mat);
+  ASSERT_TRUE(back);
+  EXPECT_EQ(back->format(), PhPixelFormat::R32F);
+  EXPECT_FLOAT_EQ(reinterpret_cast<const float *>(back->data())[5], 2.5f);
+
+  // Millimetre files come in as 16-bit and leave as metres.
+  cv::Mat millimetres(1, 1, CV_16UC1, cv::Scalar(1234));
+  auto fromFile = PhCv::depthFromMat(millimetres, 0.001);
+  ASSERT_TRUE(fromFile);
+  EXPECT_NEAR(reinterpret_cast<const float *>(fromFile->data())[0], 1.234f,
+              1e-6f);
+
+  // The 8-bit adapter keeps refusing it: its nodes cannot take metres.
+  EXPECT_TRUE(PhCv::toMat(depth).empty());
+}
+
+TEST(PhCvSensorTest, IntrinsicsBecomeTheCameraMatrix) {
+  PhSensorIntrinsics k;
+  k.fx = 600.0f;
+  k.fy = 610.0f;
+  k.cx = 320.0f;
+  k.cy = 240.0f;
+  k.distortion = PhSensorDistortion::BrownConrady;
+  k.coeffs = {0.1f, -0.2f, 0.0f, 0.0f, 0.05f};
+
+  const cv::Matx33d K = PhCv::cameraMatrix(k);
+  EXPECT_DOUBLE_EQ(K(0, 0), 600.0);
+  EXPECT_DOUBLE_EQ(K(1, 1), 610.0);
+  EXPECT_DOUBLE_EQ(K(0, 2), 320.0);
+  EXPECT_DOUBLE_EQ(K(2, 2), 1.0);
+  const cv::Mat d = PhCv::distortionCoeffs(k);
+  ASSERT_EQ(d.total(), 5u);
+  EXPECT_NEAR(d.at<double>(4), 0.05, 1e-6);
+
+  k.distortion = PhSensorDistortion::None;
+  EXPECT_TRUE(PhCv::distortionCoeffs(k).empty());
+}
+
+TEST(PhCvNodeTest, DepthMaskKeepsTheBandAndDropsNoReading) {
+  auto depth = std::make_shared<PhImage>(4, 1, PhPixelFormat::R32F);
+  auto *values = reinterpret_cast<float *>(depth->data());
+  values[0] = 0.0f; // no reading
+  values[1] = 0.2f; // too near
+  values[2] = 0.6f; // in
+  values[3] = 3.0f; // too far
+
+  PhCvDepthMaskNode node;
+  node.setCleanup(false); // one-pixel features would be opened away
+  node.setMinDepth(0.0f);
+  node.setMaxDepth(1.0f);
+  auto out = runNode(node, depth);
+  ASSERT_TRUE(out && out->isValid());
+  EXPECT_EQ(out->format(), PhPixelFormat::R8);
+  EXPECT_EQ(out->data()[0], 0);
+  EXPECT_EQ(out->data()[1], 255);
+  EXPECT_EQ(out->data()[2], 255);
+  EXPECT_EQ(out->data()[3], 0);
+
+  node.setMinDepth(0.5f);
+  out = runNode(node, depth);
+  EXPECT_EQ(out->data()[1], 0);
+  EXPECT_EQ(out->data()[2], 255);
 }

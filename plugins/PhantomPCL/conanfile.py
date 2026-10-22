@@ -7,6 +7,12 @@ class PhantomPCLConan(ConanFile):
 
     def requirements(self):
         self.requires("pcl/1.14.1")
+        # The engine's Eigen, not the 3.4 PCL's recipe asks for. Eigen is
+        # header-only, so two versions in one module are two definitions of
+        # the same inline functions, and the linker keeps one of each: a cloud
+        # allocated by one version's aligned_malloc and freed by the other's
+        # aligned_free corrupts the heap.
+        self.requires("eigen/5.0.1", override=True)
 
     def configure(self):
         boost = self.options["boost"]

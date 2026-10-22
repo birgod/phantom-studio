@@ -64,6 +64,23 @@ std::shared_ptr<PhTensor> imageToTensor(const PhImage &src,
     return nullptr;
 
   const size_t plane = static_cast<size_t>(H) * W;
+  // A single float channel (depth in metres, a mask) is a measurement, not a
+  // colour: its values go through as they are, on every channel asked for.
+  if (src.format() == PhPixelFormat::R32F) {
+    const auto *values = reinterpret_cast<const float *>(src.data());
+    for (int y = 0; y < H; ++y)
+      for (int x = 0; x < W; ++x) {
+        const float v =
+            (values[static_cast<size_t>(y) * W + x] - params.mean) * inv;
+        for (int c = 0; c < C; ++c) {
+          const size_t idx = (params.layout == PhTensorLayout::NHWC)
+                                 ? (static_cast<size_t>(y) * W + x) * C + c
+                                 : c * plane + static_cast<size_t>(y) * W + x;
+          dst[idx] = v;
+        }
+      }
+    return out;
+  }
   for (int y = 0; y < H; ++y) {
     for (int x = 0; x < W; ++x) {
       const PhColor px = src.getPixel(x, y);

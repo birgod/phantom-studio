@@ -1,0 +1,27 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhGraphNode.hpp"
+#include "PhRef.hpp"
+#include <memory>
+
+class PhPointCloudResource;
+
+// Bridges a graph point cloud onto a point cloud resource, the way Image To
+// Texture bridges an image onto a texture: point a Point Cloud renderer at the
+// same resource to see a sensor live in the scene. Marks the resource dynamic,
+// since it will be rewritten every frame.
+class PH_API PhPointCloudToResourceNode : public PhGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhPointCloudToResourceNode();
+  ~PhPointCloudToResourceNode() override;
+
+  PhSharedRef<PhPointCloudResource> pointCloud() const;
+  void setPointCloud(PhSharedRef<PhPointCloudResource> pointCloud);
+
+  void process() override;
+};

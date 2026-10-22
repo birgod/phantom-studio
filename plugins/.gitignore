@@ -58,6 +58,8 @@
 !PhantomLogicalAccess/**
 !PhantomRfidChip/
 !PhantomRfidChip/**
+!PhantomRealsense/
+!PhantomRealsense/**
 !PhantomFtdi/
 !PhantomFtdi/**
 

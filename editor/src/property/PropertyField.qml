@@ -158,6 +158,8 @@ RowLayout {
                 return serialPortEditor
             if (pMeta.widget === "rfidReader")
                 return rfidReaderEditor
+            if (pMeta.widget === "sensorDevice")
+                return sensorDeviceEditor
             if (pMeta.widget === "peripheralDevice")
                 return peripheralDeviceEditor
             if (pMeta.widget === "audioOutputDevice" || pMeta.widget === "audioInputDevice")
@@ -356,6 +358,14 @@ RowLayout {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             value: prop.value ?? ""
             onCommit: r => field.doCommit(r)
+        } }
+
+    // Sensor device opt-in via widget meta (editable id + live device dropdown).
+    Component { id: sensorDeviceEditor
+        PhSensorDeviceField {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            value: prop.value ?? ""
+            onCommit: d => field.doCommit(d)
         } }
 
     // Pin header opt-in via widget meta (editable id + live device dropdown).
