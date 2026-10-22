@@ -3,7 +3,7 @@
 #include <PhObject.hpp>
 #include <PhPlugin.hpp>
 
-// Registers the RealSense provider with PhSensorServer.
+// Intel RealSense cameras as sensor devices (PhRealsenseDeviceResource).
 class PhRealsensePlugin : public PhPlugin, public PhObject {
 public:
   bool initialize() override;

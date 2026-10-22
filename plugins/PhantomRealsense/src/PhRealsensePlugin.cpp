@@ -1,14 +1,13 @@
 #include "PhRealsensePlugin.hpp"
-#include "PhRealsenseProvider.hpp"
-#include <PhEngine.hpp>
+#include "PhRealsenseDeviceResource.hpp"
 #include <PhReflection.hpp>
-#include <PhSensorServer.hpp>
 
 bool PhRealsensePlugin::initialize() {
   if (_initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhSensorServer>())
-    server->registerProvider(std::make_shared<PhRealsenseProvider>());
+  // Nothing to register by hand: the device resource is a reflected type, so
+  // the asset browser offers it and the engine's sensor consumers take it as
+  // soon as this module is loaded.
   _initialized = true;
   return true;
 }
@@ -16,10 +15,9 @@ bool PhRealsensePlugin::initialize() {
 void PhRealsensePlugin::finalize() {
   if (!_initialized)
     return;
-  // Stops every camera this backend opened and joins their threads before the
-  // module is unmapped.
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhSensorServer>())
-    server->unregisterProvider(PhRealsenseProvider::kName);
+  // The drivers' threads run this module's code, and it is unmapped right
+  // after this returns.
+  PhRealsenseDeviceResource::stopAll();
   _initialized = false;
 }
 

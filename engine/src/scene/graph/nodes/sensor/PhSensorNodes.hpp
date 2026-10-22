@@ -1,0 +1,79 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhSensorNode.hpp"
+#include <memory>
+
+// One source node per sensor type. Each puts its sensor's newest sample on the
+// pins once per step, fires "received" on a step that brought a new one, and
+// leaves the pins on the last sample otherwise (a sensor slower than the scene
+// is the normal case). "timestamp" is the sample's host time in seconds, on the
+// clock everything else in the engine is stamped with.
+
+// Camera: "image" is the picture as the sensor produced it (RGB8 colour, R8
+// infrared) -- wire it into image, texture and ML nodes.
+class PH_API PhCameraSensorNode : public PhSensorNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhCameraSensorNode();
+  ~PhCameraSensorNode() override;
+  void process() override;
+};
+
+// Depth: "depth" is R32F metres (0 = no reading), "color" the colour image
+// registered to it when the device provides one, and "frame" the whole sample
+// with its intrinsics, which is what Depth To Point Cloud takes.
+class PH_API PhDepthSensorNode : public PhSensorNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhDepthSensorNode();
+  ~PhDepthSensorNode() override;
+  void process() override;
+};
+
+// IMU: the newest acceleration (m/s^2) and angular velocity (rad/s) in the
+// IMU's frame. "samples" counts what arrived since the last step -- an IMU
+// outpaces any graph, and every sample is kept on the sensor for a consumer
+// that integrates them.
+class PH_API PhImuSensorNode : public PhSensorNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhImuSensorNode();
+  ~PhImuSensorNode() override;
+  void process() override;
+};
+
+// Range: one distance in metres; "valid" is false when the beam returned
+// nothing usable (outside the sensor's working range).
+class PH_API PhRangeSensorNode : public PhSensorNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhRangeSensorNode();
+  ~PhRangeSensorNode() override;
+  void process() override;
+};
+
+// LiDAR: "ranges" is the scan as a 1-D tensor (for a policy or a model),
+// "pointCloud" the returns as points in scene axes, "frame" the whole sample.
+class PH_API PhLidarSensorNode : public PhSensorNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhLidarSensorNode();
+  ~PhLidarSensorNode() override;
+  void process() override;
+};

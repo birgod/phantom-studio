@@ -1,0 +1,394 @@
+#include "PhSensorComponent3d.hpp"
+#include "PhNode3d.hpp"
+#include "PhPointCloudResource.hpp"
+#include "PhPrimitiveBatch.hpp"
+#include "PhReflection.hpp"
+#include "PhResourceRef.hpp"
+#include "PhSensorDeviceResource.hpp"
+#include "PhSensorOps.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+const PhColor SENSOR_COLOR(0.25f, 0.78f, 0.65f, 0.8f);
+const PhColor SENSOR_SELECTED_COLOR(0.45f, 1.0f, 0.85f, 1.0f);
+constexpr float SENSOR_GIZMO_WIDTH_PX = 1.5f;
+// The marker at the device's origin, and what a click has to come near.
+constexpr float DEVICE_MARKER_HALF_SIZE = 0.02f;
+constexpr float DEVICE_PICK_RADIUS = 0.05f;
+
+PhVector3f transformPoint(const PhMatrix4f &m, const PhVector3f &p) {
+  const auto r = m * PhVector4f(p.x(), p.y(), p.z(), 1.0f);
+  return PhVector3f(r(0), r(1), r(2));
+}
+
+// One sensor of the device as this component shows it.
+struct Visual {
+  std::shared_ptr<PhSensor> sensor;
+  uint64_t frameCount = 0;
+  // In the sensor's own frame; null for a sensor shown without points.
+  std::shared_ptr<PhPointCloudResource> cloud;
+  PhSensorIntrinsics intrinsics; // camera / depth: the frustum
+  float range = 0.0f;            // range: the beam
+};
+
+} // namespace
+
+struct PhSensorComponent3d::Impl {
+  PhResourceRef<PhSensorDeviceResource> device;
+  std::string sensor;
+
+  bool showPoints = true;
+  int stride = 2;
+  float maxDepth = 0.0f;
+  bool showFrustums = true;
+  float frustumDepth = 0.3f;
+  PhPointCloudDraw3d::Style style;
+
+  // Rebuilt when the device or its set of sensors changes.
+  std::vector<Visual> visuals;
+  const PhSensorDeviceResource *builtFor = nullptr; // identity only
+  uint64_t builtVersion = 0;
+  bool dirty = true; // a setting changed: redo the points
+
+  PhPointCloudDraw3d draw;
+
+  // Device frame -> node: the optical convention mirrored into the node's
+  // axes, then the sensor's pose on the device.
+  static PhMatrix4f sensorToNode(const Visual &visual) {
+    return phSensorOpticalToScene() * visual.sensor->toDevice();
+  }
+
+  void rebuild(PhSensorDeviceResource *target) {
+    visuals.clear();
+    builtFor = target;
+    builtVersion = target ? target->getSensorsVersion() : 0;
+    if (!target)
+      return;
+    for (auto &each : target->getSensors()) {
+      if (!sensor.empty() && each->name() != sensor)
+        continue;
+      Visual visual;
+      visual.sensor = each;
+      if (each->type() == PhSensorType::Depth ||
+          each->type() == PhSensorType::Lidar ||
+          each->type() == PhSensorType::Range) {
+        visual.cloud = std::make_shared<PhPointCloudResource>();
+        visual.cloud->setDynamic(true);
+      }
+      visuals.push_back(std::move(visual));
+    }
+  }
+
+  // Take the newest sample of each sensor that has one, into its points.
+  void refresh() {
+    for (auto &visual : visuals) {
+      const uint64_t count = visual.sensor->frameCount();
+      if (count == visual.frameCount && !dirty)
+        continue;
+      visual.frameCount = count;
+      switch (visual.sensor->type()) {
+      case PhSensorType::Camera:
+        if (auto frame =
+                phSensorCast<PhCameraSensor>(visual.sensor)->latest())
+          visual.intrinsics = frame->intrinsics;
+        break;
+      case PhSensorType::Depth:
+        if (auto frame = phSensorCast<PhDepthSensor>(visual.sensor)->latest()) {
+          visual.intrinsics = frame->intrinsics;
+          if (showPoints) {
+            PhSensorOps::PointCloudParams params;
+            params.stride = stride;
+            params.maxDepth = maxDepth;
+            params.axes = PhSensorAxes::Optical;
+            visual.cloud->setPointCloud(
+                PhSensorOps::depthToPointCloud(*frame, params));
+          }
+        }
+        break;
+      case PhSensorType::Lidar:
+        if (auto frame = phSensorCast<PhLidarSensor>(visual.sensor)->latest();
+            frame && showPoints)
+          visual.cloud->setPointCloud(PhSensorOps::lidarToPointCloud(
+              *frame, PhSensorAxes::Optical));
+        break;
+      case PhSensorType::Range:
+        if (auto frame = phSensorCast<PhRangeSensor>(visual.sensor)->latest()) {
+          visual.range = frame->range;
+          PhPointCloud::Point hit;
+          hit.position = PhVector3f(0.0f, 0.0f, frame->range);
+          hit.intensity = frame->range;
+          PhPointCloud cloud;
+          if (frame->range > 0.0f)
+            cloud.setPoints({hit});
+          visual.cloud->setPointCloud(std::move(cloud));
+        }
+        break;
+      case PhSensorType::Imu:
+        break;
+      }
+    }
+    dirty = false;
+  }
+};
+
+PhSensorComponent3d::PhSensorComponent3d() : _impl(std::make_unique<Impl>()) {}
+
+PhSensorComponent3d::~PhSensorComponent3d() = default;
+
+PhSharedRef<PhSensorDeviceResource> PhSensorComponent3d::getDevice() const {
+  return _impl->device.shared();
+}
+
+void PhSensorComponent3d::setDevice(
+    PhSharedRef<PhSensorDeviceResource> device) {
+  if (_impl->device.shared() == device.shared())
+    return;
+  _impl->device.set(device.shared());
+  _impl->rebuild(_impl->device.get());
+  notifyPropertyChanged("device");
+}
+
+const std::string &PhSensorComponent3d::getSensor() const {
+  return _impl->sensor;
+}
+
+void PhSensorComponent3d::setSensor(const std::string &name) {
+  if (_impl->sensor == name)
+    return;
+  _impl->sensor = name;
+  _impl->rebuild(_impl->device.get());
+  notifyPropertyChanged("sensor");
+}
+
+std::string PhSensorComponent3d::getSensorListStr() const {
+  std::string list;
+  if (auto *device = _impl->device.get())
+    for (const auto &sensor : device->getSensors()) {
+      if (!list.empty())
+        list += '\n';
+      list += sensor->name();
+    }
+  return list;
+}
+
+bool PhSensorComponent3d::getShowPoints() const { return _impl->showPoints; }
+void PhSensorComponent3d::setShowPoints(bool show) {
+  if (_impl->showPoints == show)
+    return;
+  _impl->showPoints = show;
+  _impl->dirty = true;
+  notifyPropertyChanged("showPoints");
+}
+
+int PhSensorComponent3d::getStride() const { return _impl->stride; }
+void PhSensorComponent3d::setStride(int stride) {
+  stride = std::max(1, stride);
+  if (_impl->stride == stride)
+    return;
+  _impl->stride = stride;
+  _impl->dirty = true;
+  notifyPropertyChanged("stride");
+}
+
+float PhSensorComponent3d::getMaxDepth() const { return _impl->maxDepth; }
+void PhSensorComponent3d::setMaxDepth(float metres) {
+  metres = std::max(0.0f, metres);
+  if (_impl->maxDepth == metres)
+    return;
+  _impl->maxDepth = metres;
+  _impl->dirty = true;
+  notifyPropertyChanged("maxDepth");
+}
+
+float PhSensorComponent3d::getPointSize() const {
+  return _impl->style.pointSize;
+}
+void PhSensorComponent3d::setPointSize(float pixels) {
+  pixels = std::max(1.0f, pixels);
+  if (_impl->style.pointSize == pixels)
+    return;
+  _impl->style.pointSize = pixels;
+  notifyPropertyChanged("pointSize");
+}
+
+PhPointCloudColorMode PhSensorComponent3d::getColorMode() const {
+  return _impl->style.colorMode;
+}
+void PhSensorComponent3d::setColorMode(PhPointCloudColorMode mode) {
+  if (_impl->style.colorMode == mode)
+    return;
+  _impl->style.colorMode = mode;
+  notifyPropertyChanged("colorMode");
+}
+
+PhColor PhSensorComponent3d::getConstantColor() const {
+  return _impl->style.constantColor;
+}
+void PhSensorComponent3d::setConstantColor(const PhColor &color) {
+  if (_impl->style.constantColor == color)
+    return;
+  _impl->style.constantColor = color;
+  notifyPropertyChanged("constantColor");
+}
+
+bool PhSensorComponent3d::getShowFrustums() const {
+  return _impl->showFrustums;
+}
+void PhSensorComponent3d::setShowFrustums(bool show) {
+  if (_impl->showFrustums == show)
+    return;
+  _impl->showFrustums = show;
+  notifyPropertyChanged("showFrustums");
+}
+
+float PhSensorComponent3d::getFrustumDepth() const {
+  return _impl->frustumDepth;
+}
+void PhSensorComponent3d::setFrustumDepth(float metres) {
+  metres = std::max(0.01f, metres);
+  if (_impl->frustumDepth == metres)
+    return;
+  _impl->frustumDepth = metres;
+  notifyPropertyChanged("frustumDepth");
+}
+
+uint32_t PhSensorComponent3d::getPointCount() const {
+  uint32_t count = 0;
+  for (const auto &visual : _impl->visuals)
+    if (visual.cloud)
+      count += visual.cloud->getPointCount();
+  return count;
+}
+
+bool PhSensorComponent3d::hasLiveContent() const {
+  return _impl->device.get() != nullptr;
+}
+
+void PhSensorComponent3d::onLoad() {
+  _impl->device.setActive(true);
+  _impl->rebuild(_impl->device.get());
+}
+
+void PhSensorComponent3d::onUnload() {
+  _impl->visuals.clear();
+  _impl->builtFor = nullptr;
+  _impl->device.setActive(false);
+}
+
+void PhSensorComponent3d::onStop() { _impl->draw.release(); }
+
+void PhSensorComponent3d::onUpdateContent() {
+  auto *device = _impl->device.get();
+  if (device != _impl->builtFor ||
+      (device && device->getSensorsVersion() != _impl->builtVersion))
+    _impl->rebuild(device);
+  _impl->refresh();
+}
+
+void PhSensorComponent3d::render3d(const PhRender3dContext &context) {
+  if (!_impl->showPoints || !getNode())
+    return;
+  const PhMatrix4f world = getNode()->getWorldMatrix();
+  for (const auto &visual : _impl->visuals)
+    if (visual.cloud)
+      _impl->draw.draw(context, *visual.cloud,
+                       world * Impl::sensorToNode(visual), _impl->style);
+}
+
+void PhSensorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
+  if (!getNode())
+    return;
+  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhColor &color =
+      context.selected ? SENSOR_SELECTED_COLOR : SENSOR_COLOR;
+
+  // The device itself, so an empty or idle one is still somewhere to click.
+  const float marker = DEVICE_MARKER_HALF_SIZE;
+  context.batch.addWireBox(transformPoint(world, PhVector3f(0, 0, 0)),
+                           PhVector3f(marker, marker, marker),
+                           SENSOR_GIZMO_WIDTH_PX, color);
+  if (!_impl->showFrustums)
+    return;
+
+  for (const auto &visual : _impl->visuals) {
+    const PhMatrix4f m = world * Impl::sensorToNode(visual);
+    const PhVector3f origin = transformPoint(m, PhVector3f(0, 0, 0));
+    if (visual.intrinsics.isValid()) {
+      const auto &k = visual.intrinsics;
+      const float d = _impl->frustumDepth;
+      const float w = static_cast<float>(k.width);
+      const float h = static_cast<float>(k.height);
+      const PhVector3f corners[4] = {
+          transformPoint(m, k.deproject(0.0f, 0.0f, d)),
+          transformPoint(m, k.deproject(w, 0.0f, d)),
+          transformPoint(m, k.deproject(w, h, d)),
+          transformPoint(m, k.deproject(0.0f, h, d)),
+      };
+      context.batch.addFrustum(origin, corners, SENSOR_GIZMO_WIDTH_PX, color);
+    } else if (visual.sensor->type() == PhSensorType::Range &&
+               visual.range > 0.0f) {
+      context.batch.addLine(origin,
+                            transformPoint(m, PhVector3f(0, 0, visual.range)),
+                            SENSOR_GIZMO_WIDTH_PX, color);
+    }
+  }
+}
+
+float PhSensorComponent3d::pick(const PhPickContext &context) const {
+  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+    return -1.0f;
+  // A ball around the device's origin: points are a view of the world, not
+  // the device, and clicking the wall should not select the camera.
+  const PhVector3f centre =
+      transformPoint(getNode()->getWorldMatrix(), PhVector3f(0, 0, 0));
+  const PhVector3f toCentre = centre - context.rayOrigin;
+  const float t = toCentre.dot(context.rayDirection);
+  if (t < 0.0f)
+    return -1.0f;
+  const float missSq = toCentre.squaredNorm() - t * t;
+  return missSq <= DEVICE_PICK_RADIUS * DEVICE_PICK_RADIUS ? t : -1.0f;
+}
+
+bool PhSensorComponent3d::pickRect(const PhRectPickContext &context) const {
+  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+    return false;
+  return context.withModel(getNode()->getWorldMatrix())
+      .containsPoint(PhVector3f(0, 0, 0));
+}
+
+PH_REGISTRATION {
+  PhType<PhSensorComponent3d>("SensorComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base_class<PhComponent3d>()
+      .type_meta(PhMeta::NodePreset, "Sensor")
+      .type_meta(PhMeta::PresetCategory, "Sensor")
+      .property("device", &PhSensorComponent3d::getDevice,
+                &PhSensorComponent3d::setDevice)
+      .method("getSensorListStr", &PhSensorComponent3d::getSensorListStr)
+      .property(
+          "sensor", [](const PhSensorComponent3d &c) { return c.getSensor(); },
+          [](PhSensorComponent3d &c, const std::string &v) { c.setSensor(v); })
+      .meta("options_method", "getSensorListStr")
+      .meta(PhMeta::Description, "Show only this sensor. Empty shows all.")
+      .property("showPoints", &PhSensorComponent3d::getShowPoints,
+                &PhSensorComponent3d::setShowPoints)
+      .property("stride", &PhSensorComponent3d::getStride,
+                &PhSensorComponent3d::setStride)
+      .property("maxDepth", &PhSensorComponent3d::getMaxDepth,
+                &PhSensorComponent3d::setMaxDepth)
+      .property("pointSize", &PhSensorComponent3d::getPointSize,
+                &PhSensorComponent3d::setPointSize)
+      .property("colorMode", &PhSensorComponent3d::getColorMode,
+                &PhSensorComponent3d::setColorMode)
+      .property("constantColor", &PhSensorComponent3d::getConstantColor,
+                &PhSensorComponent3d::setConstantColor)
+      .property("showFrustums", &PhSensorComponent3d::getShowFrustums,
+                &PhSensorComponent3d::setShowFrustums)
+      .property("frustumDepth", &PhSensorComponent3d::getFrustumDepth,
+                &PhSensorComponent3d::setFrustumDepth)
+      .readonly_property("pointCount", &PhSensorComponent3d::getPointCount)
+      .meta(PhMeta::Transient, true);
+}

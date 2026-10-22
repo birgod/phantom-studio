@@ -484,3 +484,16 @@ set_target_properties(PhColorAdjust2dRenderTest PROPERTIES
 
 # Holds its own GPU device, like the other render tests.
 ph_gtest_discover_tests(PhColorAdjust2dRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhSensorRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSensorRenderTest.cpp)
+
+target_link_libraries(PhSensorRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSensorRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the other render tests.
+ph_gtest_discover_tests(PhSensorRenderTest PROPERTIES RUN_SERIAL TRUE)

@@ -53,7 +53,10 @@ void PhPointCloudResource::setPointCloud(PhPointCloud pointCloud) {
   std::lock_guard lock(_impl->gpuMutex);
   _impl->pointCloud = std::move(pointCloud);
   _impl->gpuPointData.clear();
-  if (_impl->pointBuffer) {
+  // A dynamic cloud is replaced every frame (a live sensor): its buffer is
+  // kept and refilled while it is big enough, rather than a new GPU
+  // allocation per frame.
+  if (_impl->pointBuffer && !_impl->dynamic) {
     _impl->pointBuffer->destroy();
     _impl->pointBuffer.reset();
   }
@@ -159,13 +162,28 @@ void PhPointCloudResource::prepareGpuResources() {
     return;
   }
 
+  const auto needed = static_cast<uint32_t>(_impl->gpuPointData.size());
+  if (_impl->pointBuffer && _impl->pointBuffer->size() >= needed &&
+      _impl->pointBuffer->update(_impl->gpuPointData, 0)) {
+    _impl->gpuReady = true;
+    clearDirty();
+    incrementVersion();
+    return;
+  }
+  if (_impl->pointBuffer) {
+    _impl->pointBuffer->destroy();
+    _impl->pointBuffer.reset();
+  }
+
   auto *device = gs->getDevice();
   _impl->pointBuffer = device->newBuffer();
   _impl->pointBuffer->setType(PhGpuBufferType::Vertex);
   _impl->pointBuffer->setUsage(_impl->dynamic ? PhGpuBufferUsage::Dynamic
                                               : PhGpuBufferUsage::Static);
-  _impl->pointBuffer->setSize(
-      static_cast<uint32_t>(_impl->gpuPointData.size()));
+  // Headroom for a dynamic cloud, whose size wobbles from frame to frame
+  // (more or fewer valid depth readings): without it, every frame a little
+  // bigger than the last is a new allocation.
+  _impl->pointBuffer->setSize(_impl->dynamic ? needed + needed / 4 : needed);
 
   if (!_impl->pointBuffer->create()) {
     _impl->pointBuffer.reset();

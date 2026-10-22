@@ -19,7 +19,6 @@
 #include <PhRfidServer.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
-#include <PhSensorServer.hpp>
 #include <PhSerialServer.hpp>
 #include <PhSettingsServer.hpp>
 #include <QUrl>
@@ -746,20 +745,6 @@ QVariantList PhEditor::listRfidReaders() const {
     readers << entry;
   }
   return readers;
-}
-
-QVariantList PhEditor::listSensorDevices() const {
-  QVariantList devices;
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSensorServer>();
-  if (!ss)
-    return devices;
-  for (const PhSensorDeviceInfo &device : ss->listDevices()) {
-    QVariantMap entry;
-    entry["label"] = QString::fromStdString(device.name);
-    entry["id"] = QString::fromStdString(device.id);
-    devices << entry;
-  }
-  return devices;
 }
 
 QVariantList PhEditor::listAudioDevices(bool capture) const {

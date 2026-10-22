@@ -26,7 +26,6 @@
 #include "PhSceneBoard.hpp"
 #include "PhSceneServer.hpp"
 #include "PhScriptingServer.hpp"
-#include "PhSensorServer.hpp"
 #include "PhSerialServer.hpp"
 #include "PhSettingsServer.hpp"
 #include "PhSubsystem.hpp"
@@ -107,7 +106,6 @@ struct PhEngine::Impl {
     addIfExists(std::type_index(typeid(PhSerialServer)));
     addIfExists(std::type_index(typeid(PhPeripheralServer)));
     addIfExists(std::type_index(typeid(PhRfidServer)));
-    addIfExists(std::type_index(typeid(PhSensorServer)));
     addIfExists(std::type_index(typeid(PhGpuServer)));
     addIfExists(std::type_index(typeid(PhResourceServer)));
     addIfExists(std::type_index(typeid(PhAssetServer)));
@@ -192,7 +190,6 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhSerialServer>());
   registerSubsystem(std::make_unique<PhPeripheralServer>());
   registerSubsystem(std::make_unique<PhRfidServer>());
-  registerSubsystem(std::make_unique<PhSensorServer>());
   registerSubsystem(std::make_unique<PhGpuServer>());
   registerSubsystem(std::make_unique<PhAudioServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());

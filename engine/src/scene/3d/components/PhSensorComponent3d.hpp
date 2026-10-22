@@ -1,0 +1,84 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhComponent3d.hpp"
+#include "PhPointCloudDraw3d.hpp"
+#include "PhRef.hpp"
+#include <memory>
+#include <string>
+
+class PhSensorDeviceResource;
+
+// Places a sensor device in a 3D scene and shows what it measures, live.
+//
+// The node is the device: it looks down the node's +z like a camera node, and
+// each sensor sits at its pose on the device (PhSensor::toDevice), so moving
+// the node moves the measurements with it -- mount it under a robot's link and
+// the points land where the robot sees them.
+//
+// What is shown, per sensor type:
+//   Depth  its points, coloured by the registered colour image when there is
+//          one (or by the colour mode chosen here)
+//   LiDAR  its returns
+//   Range  the point the beam hit
+//   Camera / Depth  the field of view, as a frustum (editor only)
+//   Range  the beam, as a line (editor only)
+//
+// Like every user of the device, this keeps it streaming while it is loaded.
+class PH_API PhSensorComponent3d : public PhComponent3d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhSensorComponent3d();
+  ~PhSensorComponent3d() override;
+
+  PhSensorComponent3d(const PhSensorComponent3d &) = delete;
+  PhSensorComponent3d &operator=(const PhSensorComponent3d &) = delete;
+
+  PhSharedRef<PhSensorDeviceResource> getDevice() const;
+  void setDevice(PhSharedRef<PhSensorDeviceResource> device);
+
+  // Show only this sensor of the device, by name; empty shows them all.
+  const std::string &getSensor() const;
+  void setSensor(const std::string &name);
+  std::string getSensorListStr() const;
+
+  bool getShowPoints() const;
+  void setShowPoints(bool show);
+  // Every stride-th depth pixel in each direction becomes a point.
+  int getStride() const;
+  void setStride(int stride);
+  // Depth readings beyond this are left out; 0 = the sensor's own range.
+  float getMaxDepth() const;
+  void setMaxDepth(float metres);
+  float getPointSize() const;
+  void setPointSize(float pixels);
+  PhPointCloudColorMode getColorMode() const;
+  void setColorMode(PhPointCloudColorMode mode);
+  PhColor getConstantColor() const;
+  void setConstantColor(const PhColor &color);
+
+  bool getShowFrustums() const;
+  void setShowFrustums(bool show);
+  // How far out a frustum is drawn, in metres.
+  float getFrustumDepth() const;
+  void setFrustumDepth(float metres);
+
+  // Points shown now, over every sensor.
+  uint32_t getPointCount() const;
+
+  bool hasLiveContent() const override;
+  void render3d(const PhRender3dContext &context) override;
+  void renderGizmo(const PhEditorDrawContext &context) override;
+  float pick(const PhPickContext &context) const override;
+  bool pickRect(const PhRectPickContext &context) const override;
+
+protected:
+  void onLoad() override;
+  void onUnload() override;
+  void onStop() override;
+  void onUpdateContent() override;
+};

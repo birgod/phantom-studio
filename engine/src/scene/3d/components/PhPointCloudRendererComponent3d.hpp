@@ -3,19 +3,11 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhComponent3d.hpp"
+#include "PhPointCloudDraw3d.hpp"
 #include "PhRef.hpp"
 #include <memory>
 
-class PhGpuPipeline;
-class PhGpuShader;
 class PhPointCloudResource;
-
-enum class PhPointCloudColorMode : uint8_t {
-  Attribute = 0,
-  Constant,
-  Intensity,
-  Height,
-};
 
 class PH_API PhPointCloudRendererComponent3d : public PhComponent3d {
 private:
@@ -61,8 +53,4 @@ protected:
   void onLoad() override;
   void onUnload() override;
   void onStop() override;
-
-private:
-  // The pipeline for a pass of this many samples; null when it cannot be made.
-  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount);
 };

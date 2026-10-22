@@ -5,26 +5,26 @@
 #include "PhSensor.hpp"
 #include <memory>
 
-// Frames -> point cloud: the depth image deprojected through its intrinsics
-// (coloured when a colour image shares its grid), or a planar scan laid out by
-// its angles. The cloud is stamped with the frames' time and device, and
-// records which axes it is in -- see PhSensorAxes.
+// Depth sample -> point cloud: the depth image deprojected through its
+// intrinsics, coloured by the registered colour image when the sample carries
+// one, stamped with its time, and recording which axes it is in (see
+// PhSensorAxes).
 //
 // "pointCloud" carries a PhPointCloud for downstream nodes (a PCL filter, a
 // resource for the renderer, a planner); "count" is how many points survived
 // the range cut.
-class PH_API PhSensorPointCloudNode : public PhGraphNode {
+class PH_API PhDepthToPointCloudNode : public PhGraphNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhSensorPointCloudNode();
-  ~PhSensorPointCloudNode() override;
+  PhDepthToPointCloudNode();
+  ~PhDepthToPointCloudNode() override;
 
   int stride() const;
   void setStride(int stride);
-  // 0 = the frame's own working range.
+  // 0 = the sample's own working range.
   float minDepth() const;
   void setMinDepth(float metres);
   float maxDepth() const;

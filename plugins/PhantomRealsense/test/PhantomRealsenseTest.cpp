@@ -1,7 +1,9 @@
 #include <PhImage.hpp>
-#include <PhRealsenseProvider.hpp>
+#include <PhMediaSource.hpp>
+#include <PhRealsenseDeviceResource.hpp>
+#include <PhSensorComponent3d.hpp>
 #include <PhSensorOps.hpp>
-#include <PhSensorServer.hpp>
+#include <PhSensorVideoResource.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -12,58 +14,41 @@
 #include <vector>
 
 // Runs against the camera on this machine. With none attached every test
-// skips: there is nothing a mock could tell us about librealsense that the
-// engine's own mock does not already cover.
+// skips: what a mock could say about the engine's side is said by the
+// engine's own sensor tests.
 //
 // PH_REALSENSE_SNAPSHOT_DIR, when set, receives what the camera saw (colour,
-// colourised depth, infrared) as PNGs, for a person to look at.
+// colourised depth, the 2D sensor video) as PNGs, for a person to look at.
 
 namespace {
 
 class RealsenseTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    auto provider = std::make_shared<PhRealsenseProvider>();
-    const auto devices = provider->listDevices();
-    if (devices.empty())
+    device = std::make_shared<PhRealsenseDeviceResource>();
+    if (device->getDeviceListStr().empty())
       GTEST_SKIP() << "no RealSense camera attached";
-    ASSERT_TRUE(server.initialize());
-    server.registerProvider(provider);
-    device = devices.front();
-    deviceId = std::string(PhRealsenseProvider::kName) + ":" + device.id;
   }
 
-  void TearDown() override { server.finalize(); }
-
-  bool offers(PhSensorStreamKind kind, int index = 0) const {
-    return std::ranges::any_of(device.streams, [&](const auto &s) {
-      return s.kind == kind && s.index == index;
-    });
+  void TearDown() override {
+    if (device)
+      while (device->isEnabled())
+        device->disable();
   }
 
   // A camera takes a second or two to start, and its first frames are its
   // auto exposure settling: wait for a few.
-  PhSensorServer::FrameSetPtr framesAfter(uint64_t sequence,
-                                          PhSensorStreamKind kind) {
+  template <typename S>
+  typename S::FramePtr frameAfter(const std::shared_ptr<S> &sensor,
+                                  uint64_t count) {
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (std::chrono::steady_clock::now() < deadline) {
-      auto frames = server.latestFrames(deviceId);
-      if (frames && frames->sequence > sequence && frames->find(kind))
-        return frames;
+      if (sensor && sensor->frameCount() > count)
+        return sensor->latest();
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     return nullptr;
-  }
-
-  static PhSensorConfig streams(std::initializer_list<PhSensorStreamKind> kinds) {
-    PhSensorConfig config;
-    for (PhSensorStreamKind kind : kinds) {
-      PhSensorStreamRequest request;
-      request.kind = kind;
-      config.streams.push_back(request);
-    }
-    return config;
   }
 
   static void snapshot(const std::shared_ptr<const PhImage> &image,
@@ -75,48 +60,46 @@ protected:
     EXPECT_TRUE(image->save(path.string().c_str())) << path;
   }
 
-  PhSensorServer server;
-  PhSensorDeviceInfo device;
-  std::string deviceId;
+  std::shared_ptr<PhRealsenseDeviceResource> device;
 };
 
 } // namespace
 
-TEST_F(RealsenseTest, ListsTheCameraAndItsStreams) {
-  EXPECT_FALSE(device.serial.empty());
-  EXPECT_NE(device.name.find("RealSense"), std::string::npos) << device.name;
-  EXPECT_TRUE(offers(PhSensorStreamKind::Depth));
-  EXPECT_TRUE(offers(PhSensorStreamKind::Color));
-
-  bool listed = false;
-  for (const auto &info : server.listDevices())
-    listed = listed || info.id == deviceId;
-  EXPECT_TRUE(listed);
-  std::cout << "camera: " << device.name << " (" << device.serial << "), "
-            << device.streams.size() << " streams\n";
+TEST_F(RealsenseTest, DeclaresItsSensorsFromItsSettings) {
+  // Colour and depth by default, before anything streams.
+  EXPECT_EQ(device->getSensorListStr(PhSensorType::Camera), "Color");
+  EXPECT_EQ(device->getSensorListStr(PhSensorType::Depth), "Depth");
+  device->setInfrared(true);
+  device->setImu(true);
+  EXPECT_EQ(device->getSensorListStr(PhSensorType::Camera),
+            "Color\nInfrared 1\nInfrared 2");
+  EXPECT_TRUE(device->find<PhImuSensor>("IMU"));
+  device->setColor(false);
+  EXPECT_EQ(device->getSensorListStr(PhSensorType::Camera),
+            "Infrared 1\nInfrared 2");
+  std::cout << "cameras: " << device->getDeviceListStr() << "\n";
 }
 
-TEST_F(RealsenseTest, StreamsDepthInMetresWithCalibration) {
-  const auto subscription = server.subscribe(
-      deviceId, streams({PhSensorStreamKind::Depth, PhSensorStreamKind::Color,
-                         PhSensorStreamKind::Infrared}));
-  ASSERT_NE(subscription, 0u);
-  ASSERT_TRUE(framesAfter(0, PhSensorStreamKind::Depth));
-  auto frames = framesAfter(30, PhSensorStreamKind::Depth);
-  ASSERT_TRUE(frames);
+TEST_F(RealsenseTest, StreamsDepthInMetresWithRegisteredColour) {
+  device->enable();
+  auto depthSensor = device->find<PhDepthSensor>();
+  auto colorSensor = device->find<PhCameraSensor>("Color");
+  ASSERT_TRUE(frameAfter(depthSensor, 0));
+  EXPECT_TRUE(device->isStreaming());
+  EXPECT_NE(device->getDeviceName().find("RealSense"), std::string::npos);
+  auto frame = frameAfter(depthSensor, depthSensor->frameCount() + 30);
+  ASSERT_TRUE(frame);
 
-  const PhSensorFrame *depth = frames->find(PhSensorStreamKind::Depth);
-  ASSERT_TRUE(depth->image);
-  EXPECT_EQ(depth->image->format(), PhPixelFormat::R32F);
-  EXPECT_TRUE(depth->intrinsics.isValid());
-  EXPECT_EQ(depth->intrinsics.width, depth->image->width());
-  EXPECT_NE(depth->deviceTimeNs, 0);
+  ASSERT_TRUE(frame->depth);
+  EXPECT_EQ(frame->depth->format(), PhPixelFormat::R32F);
+  EXPECT_TRUE(frame->intrinsics.isValid());
+  EXPECT_NE(frame->stamp.deviceTimeNs, 0);
 
   // Whatever the camera is pointed at, most of what it sees is within its
   // working range, in metres -- not millimetres, not raw units.
-  const auto *values = reinterpret_cast<const float *>(depth->image->data());
+  const auto *values = reinterpret_cast<const float *>(frame->depth->data());
   const size_t count =
-      static_cast<size_t>(depth->image->width()) * depth->image->height();
+      static_cast<size_t>(frame->depth->width()) * frame->depth->height();
   std::vector<float> valid;
   for (size_t i = 0; i < count; ++i)
     if (values[i] > 0.0f)
@@ -127,125 +110,154 @@ TEST_F(RealsenseTest, StreamsDepthInMetresWithCalibration) {
   const float median = valid[valid.size() / 2];
   EXPECT_GT(median, 0.1f);
   EXPECT_LT(median, 10.0f);
-  std::cout << "depth " << depth->image->width() << "x"
-            << depth->image->height() << ", median " << median << " m, "
+  std::cout << "depth " << frame->depth->width() << "x"
+            << frame->depth->height() << ", median " << median << " m, "
             << (100 * valid.size() / count) << "% valid\n";
 
-  const PhSensorFrame *color = frames->find(PhSensorStreamKind::Color);
-  ASSERT_NE(color, nullptr);
-  ASSERT_TRUE(color->image);
+  // Colour registered to depth rides along, on the depth grid.
+  ASSERT_TRUE(frame->color);
+  EXPECT_EQ(frame->color->width(), frame->depth->width());
+  EXPECT_EQ(frame->color->format(), PhPixelFormat::RGB8);
+
+  // The Color sensor keeps the camera's own picture, and sits a few
+  // centimetres along the baseline from depth, the device's frame.
+  auto color = frameAfter(colorSensor, 0);
+  ASSERT_TRUE(color);
   EXPECT_EQ(color->image->format(), PhPixelFormat::RGB8);
-  // Depth is the reference; colour sits a few centimetres along the
-  // baseline.
-  EXPECT_TRUE(depth->toDevice.isIdentity(1e-6f));
-  const float baseline = std::abs(color->toDevice(0, 3));
+  EXPECT_TRUE(depthSensor->toDevice().isIdentity(1e-6f));
+  const float baseline = std::abs(colorSensor->toDevice()(0, 3));
   EXPECT_GT(baseline, 0.005f);
   EXPECT_LT(baseline, 0.1f);
 
-  const PhSensorFrame *infrared = frames->find(PhSensorStreamKind::Infrared);
-  ASSERT_NE(infrared, nullptr);
-  EXPECT_EQ(infrared->image->format(), PhPixelFormat::R8);
-
   snapshot(color->image, "realsense_color.png");
-  snapshot(PhSensorOps::colorizeDepth(*depth->image, 0.2f, 4.0f),
+  snapshot(PhSensorOps::colorizeDepth(*frame->depth, 0.2f, 4.0f),
            "realsense_depth.png");
-  snapshot(infrared->image, "realsense_infrared.png");
+  snapshot(frame->color, "realsense_color_on_depth.png");
 
-  PhPointCloud cloud = PhSensorOps::framesToPointCloud(*frames);
-  EXPECT_GT(cloud.getPointCount(), count / 10);
-
-  server.unsubscribe(subscription);
+  device->disable();
+  EXPECT_FALSE(device->isStreaming());
 }
 
 TEST_F(RealsenseTest, AlignsDepthOntoTheColourGrid) {
-  PhSensorConfig config =
-      streams({PhSensorStreamKind::Depth, PhSensorStreamKind::Color});
-  config.alignDepthToColor = true;
-  const auto subscription = server.subscribe(deviceId, config);
-  ASSERT_NE(subscription, 0u);
-  auto frames = framesAfter(10, PhSensorStreamKind::Depth);
-  ASSERT_TRUE(frames);
-
-  EXPECT_TRUE(frames->depthAlignedToColor);
-  const PhSensorFrame *depth = frames->find(PhSensorStreamKind::Depth);
-  const PhSensorFrame *color = frames->find(PhSensorStreamKind::Color);
-  ASSERT_NE(depth, nullptr);
-  ASSERT_NE(color, nullptr);
-  EXPECT_EQ(depth->image->width(), color->image->width());
-  EXPECT_EQ(depth->image->height(), color->image->height());
-  EXPECT_EQ(depth->intrinsics, color->intrinsics);
-
-  // Coloured, because the two now share a grid.
-  PhPointCloud cloud = PhSensorOps::framesToPointCloud(*frames);
-  ASSERT_GT(cloud.getPointCount(), 0u);
-  snapshot(PhSensorOps::colorizeDepth(*depth->image, 0.2f, 4.0f),
-           "realsense_depth_aligned.png");
-
-  server.unsubscribe(subscription);
+  device->setAlignDepthToColor(true);
+  device->enable();
+  auto frame = frameAfter(device->find<PhDepthSensor>(), 10);
+  auto color = device->find<PhCameraSensor>("Color")->latest();
+  ASSERT_TRUE(frame);
+  ASSERT_TRUE(color);
+  EXPECT_EQ(frame->depth->width(), color->image->width());
+  EXPECT_EQ(frame->depth->height(), color->image->height());
+  EXPECT_EQ(frame->intrinsics, color->intrinsics);
+  // In the colour camera's frame now.
+  EXPECT_FALSE(device->find<PhDepthSensor>()->toDevice().isIdentity(1e-6f));
 }
 
-TEST_F(RealsenseTest, HonoursARequestedProfile) {
-  PhSensorConfig config = streams({PhSensorStreamKind::Depth});
-  config.streams[0].width = 640;
-  config.streams[0].height = 480;
-  config.streams[0].fps = 30;
-  const auto subscription = server.subscribe(deviceId, config);
-  ASSERT_NE(subscription, 0u);
-  auto frames = framesAfter(0, PhSensorStreamKind::Depth);
-  ASSERT_TRUE(frames);
-  const PhSensorFrame *depth = frames->find(PhSensorStreamKind::Depth);
-  EXPECT_EQ(depth->image->width(), 640);
-  EXPECT_EQ(depth->image->height(), 480);
-  server.unsubscribe(subscription);
+TEST_F(RealsenseTest, HonoursARequestedProfileAndRestartsOnChange) {
+  device->setWidth(640);
+  device->setHeight(480);
+  device->setFps(30);
+  device->enable();
+  auto depth = device->find<PhDepthSensor>();
+  auto frame = frameAfter(depth, 0);
+  ASSERT_TRUE(frame);
+  EXPECT_EQ(frame->depth->width(), 640);
+
+  // Changed while streaming: the driver restarts with it.
+  device->setWidth(848);
+  device->setHeight(480);
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(15);
+  while (std::chrono::steady_clock::now() < deadline) {
+    auto latest = depth->latest();
+    if (latest && latest->depth->width() == 848)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  EXPECT_EQ(depth->latest()->depth->width(), 848);
 }
 
 TEST_F(RealsenseTest, ReportsGravityFromTheImu) {
-  if (!offers(PhSensorStreamKind::Accel) || !offers(PhSensorStreamKind::Gyro))
-    GTEST_SKIP() << device.name << " has no IMU";
-  const auto subscription = server.subscribe(
-      deviceId, streams({PhSensorStreamKind::Depth, PhSensorStreamKind::Accel,
-                         PhSensorStreamKind::Gyro}));
-  ASSERT_NE(subscription, 0u);
-  auto frames = framesAfter(10, PhSensorStreamKind::Accel);
-  ASSERT_TRUE(frames);
+  device->setImu(true);
+  device->enable();
+  auto imu = device->find<PhImuSensor>();
+  ASSERT_TRUE(imu);
+  if (!frameAfter(imu, 50))
+    GTEST_SKIP() << device->getDeviceName() << " sends no IMU samples";
 
-  const PhSensorFrame *accel = frames->find(PhSensorStreamKind::Accel);
-  ASSERT_EQ(accel->values.size(), 3u);
-  const float g = std::sqrt(accel->values[0] * accel->values[0] +
-                            accel->values[1] * accel->values[1] +
-                            accel->values[2] * accel->values[2]);
+  // Every sample is kept, and both halves arrive.
+  const auto samples = imu->since(0);
+  EXPECT_GT(samples.size(), 50u);
+  bool sawAccel = false, sawGyro = false;
+  for (const auto &sample : samples) {
+    sawAccel = sawAccel || sample->hasAccel;
+    sawGyro = sawGyro || sample->hasGyro;
+  }
+  EXPECT_TRUE(sawAccel);
+  EXPECT_TRUE(sawGyro);
+
+  const PhVector3f a = imu->latest()->accel;
   // At rest on a desk: gravity, give or take calibration and a nudge.
-  EXPECT_NEAR(g, 9.8f, 1.5f);
-  std::cout << "accel (" << accel->values[0] << ", " << accel->values[1]
-            << ", " << accel->values[2] << ") |g| = " << g << "\n";
-
-  const PhSensorFrame *gyro = frames->find(PhSensorStreamKind::Gyro);
-  ASSERT_NE(gyro, nullptr);
-  EXPECT_EQ(gyro->values.size(), 3u);
-  server.unsubscribe(subscription);
+  EXPECT_NEAR(a.norm(), 9.8f, 1.5f);
+  std::cout << "accel (" << a.x() << ", " << a.y() << ", " << a.z()
+            << ") |g| = " << a.norm() << ", " << samples.size()
+            << " samples kept\n";
 }
 
-TEST_F(RealsenseTest, ExposesAndChangesSettings) {
-  const auto subscription =
-      server.subscribe(deviceId, streams({PhSensorStreamKind::Depth}));
-  ASSERT_NE(subscription, 0u);
-  ASSERT_TRUE(framesAfter(0, PhSensorStreamKind::Depth));
+TEST_F(RealsenseTest, OneCameraIsDrivenByOneAsset) {
+  device->enable();
+  ASSERT_TRUE(frameAfter(device->find<PhDepthSensor>(), 0));
 
-  const auto options = server.getOptions(deviceId);
-  ASSERT_FALSE(options.empty());
-  const auto emitter =
-      std::ranges::find_if(options, [](const PhSensorOption &option) {
-        return option.name == "Stereo Module/Emitter Enabled";
-      });
-  ASSERT_NE(emitter, options.end());
-  const float original = emitter->value;
+  auto second = std::make_shared<PhRealsenseDeviceResource>();
+  second->setSerial(device->getDeviceListStr().substr(
+      0, device->getDeviceListStr().find('\t')));
+  second->enable();
+  std::this_thread::sleep_for(std::chrono::seconds(2));
+  EXPECT_FALSE(second->isStreaming());
+  EXPECT_TRUE(device->isStreaming());
+  second->disable();
+}
 
-  ASSERT_TRUE(server.setOption(deviceId, "Stereo Module/Emitter Enabled", 0.0f));
-  for (const auto &option : server.getOptions(deviceId))
-    if (option.name == "Stereo Module/Emitter Enabled")
-      EXPECT_EQ(option.value, 0.0f);
-  EXPECT_TRUE(
-      server.setOption(deviceId, "Stereo Module/Emitter Enabled", original));
-  EXPECT_FALSE(server.setOption(deviceId, "Stereo Module/No Such", 1.0f));
-  server.unsubscribe(subscription);
+TEST_F(RealsenseTest, ChangesSettingsWhileStreaming) {
+  device->enable();
+  auto depth = device->find<PhDepthSensor>();
+  ASSERT_TRUE(frameAfter(depth, 0));
+  device->setEmitterEnabled(false);
+  device->setLaserPower(100.0f);
+  // Applied between frames: the stream carries on.
+  ASSERT_TRUE(frameAfter(depth, depth->frameCount() + 10));
+  device->setEmitterEnabled(true);
+  ASSERT_TRUE(frameAfter(depth, depth->frameCount() + 10));
+  EXPECT_TRUE(device->isStreaming());
+}
+
+// The engine's consumers, against the real camera.
+TEST_F(RealsenseTest, FeedsSensorVideoAndTheSensorComponent) {
+  PhSensorVideoResource video;
+  video.setDevice(std::shared_ptr<PhSensorDeviceResource>(device));
+  video.enable(); // the video in use is the camera in use
+  auto source = video.openSource();
+  ASSERT_TRUE(source);
+  ASSERT_TRUE(frameAfter(device->find<PhCameraSensor>(), 10));
+  PhVideoFrame picture = source->acquireFrame();
+  ASSERT_TRUE(picture.isValid());
+  EXPECT_EQ(picture.format, PhPixelFormat::RGBA8);
+  snapshot(picture.image, "realsense_video_color.png");
+
+  video.setSensor("Depth");
+  ASSERT_TRUE(frameAfter(device->find<PhDepthSensor>(),
+                         device->find<PhDepthSensor>()->frameCount()));
+  picture = source->acquireFrame();
+  ASSERT_TRUE(picture.isValid());
+  snapshot(picture.image, "realsense_video_depth.png");
+
+  PhSensorComponent3d component;
+  component.setDevice(std::shared_ptr<PhSensorDeviceResource>(device));
+  component.setStride(2);
+  component.load();
+  component.updateContent();
+  EXPECT_GT(component.getPointCount(), 10000u);
+  std::cout << "3D view: " << component.getPointCount() << " points\n";
+  component.unload();
+
+  video.disable();
 }

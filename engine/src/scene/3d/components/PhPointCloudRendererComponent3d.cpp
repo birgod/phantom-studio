@@ -1,15 +1,6 @@
 #include "PhPointCloudRendererComponent3d.hpp"
-#include "PhByteArray.hpp"
-#include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
 #include "PhNode3d.hpp"
 #include "PhPointCloudResource.hpp"
-#include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include <algorithm>
@@ -17,26 +8,9 @@
 #include <cstring>
 #include <limits>
 
-namespace {
-
-struct PointCloudUniform {
-  float mvp[16];
-  float constantColor[4];
-  float heightRange[4];
-  float pointSize = 1.0f;
-  int32_t colorMode = 0;
-  float minIntensity = 0.0f;
-  float maxIntensity = 1.0f;
-};
-static_assert(sizeof(PointCloudUniform) == 112);
-
-} // namespace
-
 struct PhPointCloudRendererComponent3d::Impl {
   PhResourceRef<PhPointCloudResource> pointCloud;
-  std::unique_ptr<PhGpuShader> gpuShader;
-  // One per sample count of the pass drawn in, indexed by PhGpuSampleCount.
-  std::shared_ptr<PhGpuPipeline> pipelines[4];
+  PhPointCloudDraw3d draw;
   bool active = false;
 
   PhPointCloudColorMode colorMode = PhPointCloudColorMode::Attribute;
@@ -142,115 +116,21 @@ float PhPointCloudRendererComponent3d::getPickRadius() const {
   return _impl->pickRadius;
 }
 
-PhGpuPipeline *
-PhPointCloudRendererComponent3d::ensurePipeline(PhGpuSampleCount sampleCount) {
-  auto &slot = _impl->pipelines[static_cast<size_t>(sampleCount)];
-  if (slot) {
-    return slot.get();
-  }
-
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice()) {
-    return nullptr;
-  }
-  auto *device = gs->getDevice();
-
-  if (!_impl->gpuShader) {
-    auto gpuShader = device->newShader();
-    if (!gpuShader->loadVertexBytecodeFromFile(
-            "exe://shader/point_cloud.vert.spv") ||
-        !gpuShader->loadFragmentBytecodeFromFile(
-            "exe://shader/point_cloud.frag.spv")) {
-      return nullptr;
-    }
-    gpuShader->setVertexUniformBufferCount(1);
-    gpuShader->setFragmentUniformBufferCount(0);
-    gpuShader->setFragmentSamplerCount(0);
-    if (!gpuShader->create() || !gpuShader->isValid()) {
-      return nullptr;
-    }
-    _impl->gpuShader = std::move(gpuShader);
-  }
-
-  PhGpuGraphicsPipelineDesc desc;
-  desc.shader = _impl->gpuShader.get();
-  desc.topology = PhGpuPrimitiveTopology::PointList;
-  desc.vertexBindings.push_back({0, sizeof(PhPointCloudResource::GpuPoint),
-                                 PhGpuVertexInputRate::Vertex});
-  desc.vertexAttributes.push_back(
-      {0, 0, PhGpuVertexFormat::Float3,
-       static_cast<uint32_t>(
-           offsetof(PhPointCloudResource::GpuPoint, position))});
-  desc.vertexAttributes.push_back(
-      {1, 0, PhGpuVertexFormat::Float4,
-       static_cast<uint32_t>(offsetof(PhPointCloudResource::GpuPoint, color))});
-  desc.vertexAttributes.push_back(
-      {2, 0, PhGpuVertexFormat::Float,
-       static_cast<uint32_t>(
-           offsetof(PhPointCloudResource::GpuPoint, intensity))});
-
-  desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
-  desc.sampleCount = sampleCount;
-  desc.depthTestEnable = true;
-  desc.depthWriteEnable = true;
-  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
-  desc.blendEnable = true;
-  desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
-  desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
-  desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
-  desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
-
-  auto pipeline = device->newPipeline();
-  pipeline->setDescriptor(desc);
-  if (!pipeline->create()) {
-    return nullptr;
-  }
-
-  slot = std::move(pipeline);
-  return slot.get();
-}
-
 void PhPointCloudRendererComponent3d::render3d(
     const PhRender3dContext &context) {
   auto *resource = _impl->pointCloud.get();
-  if (!resource || resource->getPointCount() == 0) {
+  if (!resource)
     return;
-  }
-  PhGpuPipeline *pipeline = ensurePipeline(context.sampleCount);
-  if (!pipeline) {
-    return;
-  }
-
-  auto *pointBuffer = resource->getPointBuffer();
-  if (!pointBuffer) {
-    return;
-  }
-
-  const PhMatrix4f modelMatrix =
-      getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
-  const PhMatrix4f mvp = context.viewProjection * modelMatrix;
-
-  PointCloudUniform uniform{};
-  std::memcpy(uniform.mvp, mvp.data(), sizeof(uniform.mvp));
-  uniform.constantColor[0] = _impl->constantColor.r;
-  uniform.constantColor[1] = _impl->constantColor.g;
-  uniform.constantColor[2] = _impl->constantColor.b;
-  uniform.constantColor[3] = _impl->constantColor.a;
-  const PhAABB &bounds = resource->getLocalBounds();
-  uniform.heightRange[0] = bounds.isValid() ? bounds.min.y() : 0.0f;
-  uniform.heightRange[1] = bounds.isValid() ? bounds.max.y() : 1.0f;
-  uniform.pointSize = _impl->pointSize;
-  uniform.colorMode = static_cast<int32_t>(_impl->colorMode);
-  uniform.minIntensity = _impl->minIntensity;
-  uniform.maxIntensity = _impl->maxIntensity;
-
-  auto &cb = context.commandBuffer;
-  cb.bindGraphicsPipeline(*pipeline);
-  cb.pushVertexUniformData(
-      0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
-                     sizeof(uniform)));
-  cb.bindVertexBuffer(0, *pointBuffer, 0);
-  cb.draw(resource->getPointCount());
+  PhPointCloudDraw3d::Style style;
+  style.colorMode = _impl->colorMode;
+  style.constantColor = _impl->constantColor;
+  style.pointSize = _impl->pointSize;
+  style.minIntensity = _impl->minIntensity;
+  style.maxIntensity = _impl->maxIntensity;
+  _impl->draw.draw(context, *resource,
+                   getNode() ? getNode()->getWorldMatrix()
+                             : PhMatrix4f::Identity(),
+                   style);
 }
 
 float PhPointCloudRendererComponent3d::pick(
@@ -337,11 +217,7 @@ void PhPointCloudRendererComponent3d::onUnload() {
   _impl->pointCloud.setActive(false);
 }
 
-void PhPointCloudRendererComponent3d::onStop() {
-  for (auto &pipeline : _impl->pipelines)
-    pipeline.reset();
-  _impl->gpuShader.reset();
-}
+void PhPointCloudRendererComponent3d::onStop() { _impl->draw.release(); }
 
 PH_REGISTRATION {
   PhType<PhPointCloudRendererComponent3d>("PointCloudRendererComponent3d")

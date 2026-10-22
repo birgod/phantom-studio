@@ -182,12 +182,6 @@ public:
   // probing, so this is a snapshot either way.
   Q_INVOKABLE QVariantList listRfidReaders() const;
 
-  // Devices every registered sensor provider can currently open (for the
-  // sensorDevice property widget). Each entry is { "label": "Mock Depth
-  // Camera", "id": "mock:depth0" } -- the label is shown, the id is committed.
-  // Enumerating asks the hardware, so this is a snapshot.
-  Q_INVOKABLE QVariantList listSensorDevices() const;
-
   // Sound devices every audio backend can open (for the audioOutputDevice /
   // audioInputDevice property widgets). Each entry is { "label": "Scarlett
   // 18i20", "id": "miniaudio:...", "channels": 20, "isDefault": false,

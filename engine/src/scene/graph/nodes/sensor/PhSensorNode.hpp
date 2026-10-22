@@ -1,0 +1,57 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhGraphNode.hpp"
+#include "PhRef.hpp"
+#include "PhSensors.hpp"
+#include <memory>
+#include <string>
+
+class PhSensorDeviceResource;
+
+// Base of the source nodes that read one sensor of a device: Camera, Depth,
+// IMU, Range, LiDAR. Holds what they share -- the device asset, which of its
+// sensors of the node's type, and the device's activation while the graph is
+// loaded -- so each derived node only turns its type's sample into pins.
+//
+// Every node on one device shares that device: the asset is the device, so
+// three nodes and a 3D view on one camera are one stream.
+class PH_API PhSensorNode : public PhGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  explicit PhSensorNode(PhSensorType type);
+  ~PhSensorNode() override;
+
+  PhSensorType sensorType() const;
+
+  PhSharedRef<PhSensorDeviceResource> device() const;
+  void setDevice(PhSharedRef<PhSensorDeviceResource> device);
+
+  // Which of the device's sensors of this node's type, by name; empty is the
+  // first one.
+  const std::string &sensor() const;
+  void setSensor(const std::string &name);
+  // The device's sensors of this node's type, one per line (options_method).
+  std::string getSensorListStr() const;
+
+protected:
+  void onLoad() override;
+  void onUnload() override;
+
+  // The sensor as things stand: looked up each time, since a device's sensors
+  // change with its settings. Null without a device or a matching sensor.
+  std::shared_ptr<PhSensor> currentSensor() const;
+  template <typename S> std::shared_ptr<S> current() const {
+    return phSensorCast<S>(currentSensor());
+  }
+
+  // Whether `sensor` has published since the last call that answered true
+  // (or a different sensor was asked about). What fires "received" once per
+  // sample however often the graph steps.
+  bool takeNew(const std::shared_ptr<PhSensor> &sensor);
+  // The frame count the last takeNew() moved past, for PhSensorOf::since().
+  uint64_t lastTaken() const;
+};

@@ -1,0 +1,128 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhSensor.hpp"
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+// The interface between whoever measures and whoever uses a measurement.
+//
+// A plugin that drives hardware (or a simulator) creates one of these per
+// sensing element of its device and publishes samples into it from whatever
+// thread its driver runs on. Everything else -- graph nodes, textures, the 3D
+// view, an ML pipeline -- reads the newest sample (latest), or every sample
+// since the last look (since). Neither side knows the other: the engine never
+// learns what the hardware is, and a consumer works the same against a real
+// camera and a simulated one.
+//
+// Safe from any thread. A sample is immutable once published.
+class PH_API PhSensor {
+public:
+  PhSensor(PhSensorType type, std::string name);
+  virtual ~PhSensor();
+
+  PhSensor(const PhSensor &) = delete;
+  PhSensor &operator=(const PhSensor &) = delete;
+
+  PhSensorType type() const { return _type; }
+  // The plugin's name for it, unique within its device ("Color", "Infrared
+  // 1"). What a scene stores to say which sensor of a device it means.
+  const std::string &name() const { return _name; }
+
+  // Where the sensor sits on its device: its own frame in the device's. What
+  // relates one sensor of a device to another (depth -> colour is
+  // color.toDevice().inverse() * depth.toDevice()), and what places it under a
+  // node in the 3D view.
+  //
+  // The device frame follows the optical convention (x right, y down, z
+  // forward), whatever the device: a camera's optical frame drops straight in,
+  // and a scanner (x forward, y left, z up) carries the turn into it in its
+  // pose. That one convention is what lets the 3D view place any device under
+  // a node the way it places a camera -- looking down the node's +z.
+  PhMatrix4f toDevice() const;
+  void setToDevice(const PhMatrix4f &pose);
+
+  // Rises once per published sample: the cheapest "is there anything new".
+  uint64_t frameCount() const;
+
+protected:
+  // For PhSensorOf: stamps the host time when the producer left it out and
+  // counts the sample. Returns the new count. Called with `_mutex` held.
+  uint64_t admit(PhSensorStamp &stamp);
+
+  mutable std::mutex _mutex;
+
+private:
+  PhSensorType _type;
+  std::string _name;
+  PhMatrix4f _toDevice = PhMatrix4f::Identity();
+  uint64_t _frameCount = 0;
+};
+
+// A sensor of one kind, carrying that kind's sample (PhSensor.hpp).
+//
+// Keeps the newest sample, and as many before it as `history` asks: an IMU at
+// 400 Hz read by a graph at 60 Hz would otherwise lose six samples in seven, so
+// its producer keeps a few hundred and a consumer that integrates them reads
+// since(); a camera keeps only its newest frame.
+template <typename Frame> class PhSensorOf : public PhSensor {
+public:
+  using FramePtr = std::shared_ptr<const Frame>;
+  static constexpr PhSensorType kType = Frame::kSensorType;
+
+  explicit PhSensorOf(std::string name, size_t history = 1)
+      : PhSensor(kType, std::move(name)), _history(history ? history : 1) {}
+
+  // Producer side.
+  void publish(Frame frame) {
+    std::lock_guard<std::mutex> lock(_mutex);
+    const uint64_t count = admit(frame.stamp);
+    _recent.emplace_back(count,
+                         std::make_shared<const Frame>(std::move(frame)));
+    while (_recent.size() > _history)
+      _recent.pop_front();
+  }
+
+  // Consumer side. Null before the first sample.
+  FramePtr latest() const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    return _recent.empty() ? nullptr : _recent.back().second;
+  }
+
+  // Every kept sample published after `frameCount` (a value frameCount()
+  // returned earlier), oldest first. Samples that fell out of the history
+  // before they were asked for are gone; compare the count to notice.
+  std::vector<FramePtr> since(uint64_t frameCount) const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    std::vector<FramePtr> frames;
+    for (const auto &[count, frame] : _recent)
+      if (count > frameCount)
+        frames.push_back(frame);
+    return frames;
+  }
+
+private:
+  size_t _history;
+  std::deque<std::pair<uint64_t, FramePtr>> _recent;
+};
+
+using PhCameraSensor = PhSensorOf<PhCameraFrame>;
+using PhDepthSensor = PhSensorOf<PhDepthFrame>;
+using PhImuSensor = PhSensorOf<PhImuFrame>;
+using PhRangeSensor = PhSensorOf<PhRangeFrame>;
+using PhLidarSensor = PhSensorOf<PhLidarFrame>;
+
+// Downcast by kind. The kind is checked rather than the C++ type, so a sensor
+// made in a plugin's module converts the same as one made here.
+template <typename S> std::shared_ptr<S> phSensorCast(
+    const std::shared_ptr<PhSensor> &sensor) {
+  if (!sensor || sensor->type() != S::kType)
+    return nullptr;
+  return std::static_pointer_cast<S>(sensor);
+}
+
+PH_API const char *phSensorTypeName(PhSensorType type);

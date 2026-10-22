@@ -1,0 +1,243 @@
+#include "PhSensorNodes.hpp"
+#include "PhGraphPort.hpp"
+#include "PhImage.hpp"
+#include "PhPointCloud.hpp"
+#include "PhReflection.hpp"
+#include "PhSensorOps.hpp"
+#include "PhTensor.hpp"
+
+namespace {
+
+// PhVariant cannot hold a const shared_ptr (it erases the type through void),
+// so the const stops here -- see PhWebCamImageNode. Samples are immutable by
+// convention past this point, as images on pins already are.
+template <typename T> PhVariant pin(const std::shared_ptr<const T> &value) {
+  return value ? PhVariant(std::const_pointer_cast<T>(value)) : PhVariant();
+}
+
+double seconds(const PhSensorStamp &stamp) {
+  return static_cast<double>(stamp.hostTimeNs) * 1e-9;
+}
+
+} // namespace
+
+// ── Camera ─────────────────────────────────────────────────────────────────
+
+struct PhCameraSensorNode::Impl {
+  PhCameraSensor::FramePtr frame;
+};
+
+PhCameraSensorNode::PhCameraSensorNode()
+    : PhSensorNode(PhSensorType::Camera), _impl(std::make_unique<Impl>()) {
+  setName("Camera Sensor");
+  addOutput("image", "image");
+  addOutput("timestamp", "number");
+  addExecOutput("received");
+}
+
+PhCameraSensorNode::~PhCameraSensorNode() = default;
+
+void PhCameraSensorNode::process() {
+  auto sensor = current<PhCameraSensor>();
+  const bool received = takeNew(sensor);
+  if (received)
+    _impl->frame = sensor->latest();
+
+  auto outs = getOutputs();
+  const auto &frame = _impl->frame;
+  outs[0]->setValue(frame ? pin(frame->image) : PhVariant());
+  outs[1]->setValue(frame ? seconds(frame->stamp) : 0.0);
+  // Fired here rather than from the producer: the pins belong to the graph
+  // thread, and this is the step the values above became visible on.
+  if (received)
+    trigger("received");
+}
+
+// ── Depth ──────────────────────────────────────────────────────────────────
+
+struct PhDepthSensorNode::Impl {
+  PhDepthSensor::FramePtr frame;
+};
+
+PhDepthSensorNode::PhDepthSensorNode()
+    : PhSensorNode(PhSensorType::Depth), _impl(std::make_unique<Impl>()) {
+  setName("Depth Sensor");
+  addOutput("frame", "depthFrame");
+  addOutput("depth", "image");
+  addOutput("color", "image");
+  addOutput("timestamp", "number");
+  addExecOutput("received");
+}
+
+PhDepthSensorNode::~PhDepthSensorNode() = default;
+
+void PhDepthSensorNode::process() {
+  auto sensor = current<PhDepthSensor>();
+  const bool received = takeNew(sensor);
+  if (received)
+    _impl->frame = sensor->latest();
+
+  auto outs = getOutputs();
+  const auto &frame = _impl->frame;
+  outs[0]->setValue(pin(frame));
+  outs[1]->setValue(frame ? pin(frame->depth) : PhVariant());
+  outs[2]->setValue(frame ? pin(frame->color) : PhVariant());
+  outs[3]->setValue(frame ? seconds(frame->stamp) : 0.0);
+  if (received)
+    trigger("received");
+}
+
+// ── IMU ────────────────────────────────────────────────────────────────────
+
+struct PhImuSensorNode::Impl {
+  PhVector3f accel = PhVector3f(0.0f, 0.0f, 0.0f);
+  PhVector3f gyro = PhVector3f(0.0f, 0.0f, 0.0f);
+  double timestamp = 0.0;
+};
+
+PhImuSensorNode::PhImuSensorNode()
+    : PhSensorNode(PhSensorType::Imu), _impl(std::make_unique<Impl>()) {
+  setName("IMU Sensor");
+  addOutput("accel", "vec3");
+  addOutput("gyro", "vec3");
+  addOutput("samples", "number");
+  addOutput("timestamp", "number");
+  addExecOutput("received");
+}
+
+PhImuSensorNode::~PhImuSensorNode() = default;
+
+void PhImuSensorNode::process() {
+  auto sensor = current<PhImuSensor>();
+  const bool received = takeNew(sensor);
+  size_t samples = 0;
+  if (received) {
+    // Every sample since the last step, so neither half is lost when the
+    // device sends accelerometer and gyroscope as separate samples.
+    for (const auto &frame : sensor->since(lastTaken())) {
+      if (frame->hasAccel)
+        _impl->accel = frame->accel;
+      if (frame->hasGyro)
+        _impl->gyro = frame->gyro;
+      _impl->timestamp = seconds(frame->stamp);
+      ++samples;
+    }
+  }
+
+  auto outs = getOutputs();
+  outs[0]->setValue(PhVariant(std::make_shared<PhVector3f>(_impl->accel)));
+  outs[1]->setValue(PhVariant(std::make_shared<PhVector3f>(_impl->gyro)));
+  outs[2]->setValue(static_cast<double>(samples));
+  outs[3]->setValue(_impl->timestamp);
+  if (received)
+    trigger("received");
+}
+
+// ── Range ──────────────────────────────────────────────────────────────────
+
+struct PhRangeSensorNode::Impl {
+  PhRangeSensor::FramePtr frame;
+};
+
+PhRangeSensorNode::PhRangeSensorNode()
+    : PhSensorNode(PhSensorType::Range), _impl(std::make_unique<Impl>()) {
+  setName("Range Sensor");
+  addOutput("range", "number");
+  addOutput("valid", "bool");
+  addOutput("timestamp", "number");
+  addExecOutput("received");
+}
+
+PhRangeSensorNode::~PhRangeSensorNode() = default;
+
+void PhRangeSensorNode::process() {
+  auto sensor = current<PhRangeSensor>();
+  const bool received = takeNew(sensor);
+  if (received)
+    _impl->frame = sensor->latest();
+
+  const auto &frame = _impl->frame;
+  bool valid = false;
+  if (frame)
+    valid = frame->range > 0.0f && frame->range >= frame->minRange &&
+            (frame->maxRange <= 0.0f || frame->range <= frame->maxRange);
+  auto outs = getOutputs();
+  outs[0]->setValue(frame ? static_cast<double>(frame->range) : 0.0);
+  outs[1]->setValue(PhVariant(valid));
+  outs[2]->setValue(frame ? seconds(frame->stamp) : 0.0);
+  if (received)
+    trigger("received");
+}
+
+// ── LiDAR ──────────────────────────────────────────────────────────────────
+
+struct PhLidarSensorNode::Impl {
+  PhLidarSensor::FramePtr frame;
+  std::shared_ptr<PhTensor> ranges;
+  std::shared_ptr<PhPointCloud> cloud;
+};
+
+PhLidarSensorNode::PhLidarSensorNode()
+    : PhSensorNode(PhSensorType::Lidar), _impl(std::make_unique<Impl>()) {
+  setName("LiDAR Sensor");
+  addOutput("frame", "lidarFrame");
+  addOutput("ranges", "tensor");
+  addOutput("pointCloud", "pointCloud");
+  addOutput("timestamp", "number");
+  addExecOutput("received");
+}
+
+PhLidarSensorNode::~PhLidarSensorNode() = default;
+
+void PhLidarSensorNode::process() {
+  auto sensor = current<PhLidarSensor>();
+  const bool received = takeNew(sensor);
+  if (received) {
+    _impl->frame = sensor->latest();
+    const auto &frame = *_impl->frame;
+    _impl->ranges =
+        frame.ranges.empty()
+            ? nullptr
+            : PhTensor::fromFloats({static_cast<int64_t>(frame.ranges.size())},
+                                   frame.ranges.data());
+    _impl->cloud = std::make_shared<PhPointCloud>(
+        PhSensorOps::lidarToPointCloud(frame));
+  }
+
+  auto outs = getOutputs();
+  const auto &frame = _impl->frame;
+  outs[0]->setValue(pin(frame));
+  outs[1]->setValue(_impl->ranges ? PhVariant(_impl->ranges) : PhVariant());
+  outs[2]->setValue(_impl->cloud ? PhVariant(_impl->cloud) : PhVariant());
+  outs[3]->setValue(frame ? seconds(frame->stamp) : 0.0);
+  if (received)
+    trigger("received");
+}
+
+PH_REGISTRATION {
+  PhType<PhCameraSensorNode>("CameraSensorNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhSensorNode>()
+      .type_meta(PhMeta::Category, "Sensor");
+  PhType<PhDepthSensorNode>("DepthSensorNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhSensorNode>()
+      .type_meta(PhMeta::Category, "Sensor");
+  PhType<PhImuSensorNode>("ImuSensorNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhSensorNode>()
+      .type_meta(PhMeta::Category, "Sensor");
+  PhType<PhRangeSensorNode>("RangeSensorNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhSensorNode>()
+      .type_meta(PhMeta::Category, "Sensor");
+  PhType<PhLidarSensorNode>("LidarSensorNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhSensorNode>()
+      .type_meta(PhMeta::Category, "Sensor");
+}
