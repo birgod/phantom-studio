@@ -730,10 +730,10 @@ TEST_F(PhPropertyEditsTest, AGraphNodeShowsTheRowsItsNodeBasesDeclare) {
   PhRfidBlockReadNode node;
   const QVariantList rows = phGraphNodeProperties(&node);
 
-  const QVariantMap reader = rowNamed(rows, "reader");
-  EXPECT_EQ(reader.value("typeName").toString(), "string");
-  EXPECT_EQ(reader.value("meta").toMap().value("widget").toString(),
-            "rfidReader");
+  // The reader is a device asset, picked like any other asset reference.
+  const QVariantMap reader = rowNamed(rows, "device");
+  EXPECT_EQ(reader.value("typeName").toString(), "ref");
+  EXPECT_EQ(reader.value("refTypeName").toString(), "DeviceResource");
   EXPECT_EQ(rowNamed(rows, "keyKind").value("typeName").toString(), "enum");
   EXPECT_TRUE(hasProperty(rows, "triggerPolicy"));
 
@@ -803,14 +803,14 @@ TEST_F(PhPropertyEditsTest,
 }
 
 // A row declared on a base commits like any other: the node body edits the
-// reader of an RFID node as readily as its own rows.
+// key of an RFID node as readily as its own rows.
 TEST_F(PhPropertyEditsTest, AValueEditReachesAPropertyOfABase) {
   PhRfidBlockReadNode node;
   const auto edit =
-      phMakeValueEdit(&node, "reader", QVariant(QStringLiteral("mock:a")));
+      phMakeValueEdit(&node, "keyName", QVariant(QStringLiteral("door")));
   ASSERT_TRUE(edit.has_value());
   node.setProperty(edit->name, edit->value);
-  EXPECT_EQ(node.reader(), "mock:a");
+  EXPECT_EQ(node.keyName(), "door");
 }
 
 // ⚠️ A native map's rows have an editor. Its container keeps the value type

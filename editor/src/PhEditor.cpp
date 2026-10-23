@@ -16,7 +16,6 @@
 #include <PhLog.hpp>
 #include <PhPeripheralServer.hpp>
 #include <PhPreviewServer.hpp>
-#include <PhRfidServer.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSerialServer.hpp>
@@ -731,20 +730,6 @@ QVariantList PhEditor::listGpioPins(const QString &deviceId) const {
     pins << entry;
   }
   return pins;
-}
-
-QVariantList PhEditor::listRfidReaders() const {
-  QVariantList readers;
-  auto *rs = PhEngine::getInstance().getSubsystem<PhRfidServer>();
-  if (!rs)
-    return readers;
-  for (const PhRfidReaderInfo &reader : rs->listReaders()) {
-    QVariantMap entry;
-    entry["label"] = QString::fromStdString(reader.name);
-    entry["id"] = QString::fromStdString(reader.id);
-    readers << entry;
-  }
-  return readers;
 }
 
 QVariantList PhEditor::listAudioDevices(bool capture) const {

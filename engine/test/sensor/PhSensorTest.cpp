@@ -5,7 +5,7 @@
 #include <PhMediaSource.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhSensorComponent3d.hpp>
-#include <PhSensorDeviceResource.hpp>
+#include <PhDeviceResource.hpp>
 #include <PhSensorNodes.hpp>
 #include <PhSensorOps.hpp>
 #include <PhSensorVideoResource.hpp>
@@ -26,7 +26,7 @@ namespace {
 
 // What a plugin writes: a device resource that declares its sensors and
 // publishes into them. Driven by hand here, so every sample is known.
-class TestDevice : public PhSensorDeviceResource {
+class TestDevice : public PhDeviceResource {
 public:
   std::shared_ptr<PhCameraSensor> color =
       std::make_shared<PhCameraSensor>("Color");
@@ -90,7 +90,7 @@ protected:
   }
 };
 
-std::shared_ptr<PhSensorDeviceResource>
+std::shared_ptr<PhDeviceResource>
 asDevice(const std::shared_ptr<TestDevice> &device) {
   return device;
 }
@@ -136,7 +136,7 @@ TEST(PhSensor, CastsByKindNotByModule) {
   EXPECT_FALSE(phSensorCast<PhCameraSensor>(sensor));
 }
 
-TEST(PhSensorDeviceResource, FindsSensorsByTypeAndName) {
+TEST(PhDeviceResource, FindsSensorsByTypeAndName) {
   auto device = std::make_shared<TestDevice>();
   EXPECT_EQ(device->find<PhCameraSensor>(), device->color); // first camera
   EXPECT_EQ(device->find<PhCameraSensor>("Infrared 1"), device->infrared);
@@ -151,7 +151,7 @@ TEST(PhSensorDeviceResource, FindsSensorsByTypeAndName) {
   EXPECT_EQ(device->find<PhLidarSensor>(), nullptr);
 }
 
-TEST(PhSensorDeviceResource, StreamsWhileAnythingUsesIt) {
+TEST(PhDeviceResource, StreamsWhileAnythingUsesIt) {
   auto device = std::make_shared<TestDevice>();
   device->enable();
   device->enable();
@@ -164,8 +164,8 @@ TEST(PhSensorDeviceResource, StreamsWhileAnythingUsesIt) {
   EXPECT_FALSE(device->isStreaming());
 }
 
-TEST(PhSensorDeviceResource, BaseTypeIsNotCreatable) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("SensorDeviceResource");
+TEST(PhDeviceResource, BaseTypeIsNotCreatable) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("DeviceResource");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->getConstructorCount(), 0u);
 }
@@ -318,6 +318,23 @@ TEST(PhSensorNode, OffersTheDevicesSensorsOfItsType) {
             "getSensorListStr");
 }
 
+TEST(PhSensorNode, JoiningARunningDeviceStartsFromItsNewestSample) {
+  auto device = std::make_shared<TestDevice>();
+  for (int i = 0; i < 5; ++i) {
+    PhImuFrame frame;
+    frame.accel = PhVector3f(static_cast<float>(i), 0.0f, 0.0f);
+    frame.hasAccel = true;
+    device->imu->publish(frame);
+  }
+  // Someone else's past is not news to a node that just arrived.
+  PhImuSensorNode node;
+  node.setDevice(asDevice(device));
+  node.process();
+  auto outs = node.getOutputs();
+  EXPECT_DOUBLE_EQ(outs[2]->value().toReal(), 1.0);
+  EXPECT_FLOAT_EQ(outs[0]->value().getAs<PhVector3f>()->x(), 4.0f);
+}
+
 TEST(PhCameraSensorNode, ShowsTheNamedCameraAndFiresOncePerFrame) {
   auto device = std::make_shared<TestDevice>();
   PhCameraSensorNode node;
@@ -375,6 +392,9 @@ TEST(PhImuSensorNode, SeesEverySampleSinceTheLastStep) {
   auto device = std::make_shared<TestDevice>();
   PhImuSensorNode node;
   node.setDevice(asDevice(device));
+  // The node has looked once already, as a running graph has: what arrives
+  // from here on is "since the last step".
+  node.process();
 
   // A device that reports the two halves as separate samples.
   PhImuFrame accel;

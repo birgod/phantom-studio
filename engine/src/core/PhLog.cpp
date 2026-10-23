@@ -90,9 +90,20 @@ std::string categoryOf(std::string_view file) {
   std::string_view rest = after("/engine/src/");
   if (rest.empty())
     return {};
-  const std::string_view group = head(rest);
+  std::string_view group = head(rest);
   if (group.empty())
     return "Engine"; // engine/src itself holds PhEngine, which has no module
+
+  // device/ and io/ are layers, not modules: what is in them is grouped one
+  // folder down (device/rfid is RFID, io/serial is Serial). Their own files
+  // -- the device base -- keep the layer's name.
+  if (group == "device" || group == "io") {
+    const std::string_view inner = head(rest.substr(group.size() + 1));
+    if (!inner.empty()) {
+      rest = rest.substr(group.size() + 1);
+      group = inner;
+    }
+  }
 
   // Acronyms keep their spelling as modules do; the rest capitalise.
   static const std::pair<std::string_view, std::string_view> kAcronyms[] = {

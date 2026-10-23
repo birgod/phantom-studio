@@ -1,7 +1,7 @@
 #include "PhRfidBlockNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
-#include "PhRfidProvider.hpp"
+#include "PhRfidReader.hpp"
 #include <cstdint>
 
 // ── Read ─────────────────────────────────────────────────────────────────

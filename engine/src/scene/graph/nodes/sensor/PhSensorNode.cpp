@@ -1,11 +1,11 @@
 #include "PhSensorNode.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhSensorDeviceResource.hpp"
+#include "PhDeviceResource.hpp"
 
 struct PhSensorNode::Impl {
   PhSensorType type;
-  PhResourceRef<PhSensorDeviceResource> device;
+  PhResourceRef<PhDeviceResource> device;
   std::string sensor;
 
   const PhSensor *takenSensor = nullptr; // identity only
@@ -23,11 +23,11 @@ PhSensorNode::~PhSensorNode() = default;
 
 PhSensorType PhSensorNode::sensorType() const { return _impl->type; }
 
-PhSharedRef<PhSensorDeviceResource> PhSensorNode::device() const {
+PhSharedRef<PhDeviceResource> PhSensorNode::device() const {
   return _impl->device.shared();
 }
 
-void PhSensorNode::setDevice(PhSharedRef<PhSensorDeviceResource> device) {
+void PhSensorNode::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device.set(device.shared());
@@ -66,10 +66,12 @@ bool PhSensorNode::takeNew(const std::shared_ptr<PhSensor> &sensor) {
   const uint64_t count = sensor->frameCount();
   if (sensor.get() == _impl->takenSensor && count == _impl->takenCount)
     return false;
-  // A sensor met for the first time has nothing "since" to offer beyond its
-  // history, which is what since(0) hands back.
-  _impl->previousCount =
-      sensor.get() == _impl->takenSensor ? _impl->takenCount : 0;
+  // A sensor met for the first time while it is already running offers only
+  // its newest sample: its history is the past of whoever looked before, and
+  // replaying it would report a card tapped an hour ago as tapped now.
+  _impl->previousCount = sensor.get() == _impl->takenSensor ? _impl->takenCount
+                         : count > 0                         ? count - 1
+                                                             : 0;
   _impl->takenSensor = sensor.get();
   _impl->takenCount = count;
   return count > 0;

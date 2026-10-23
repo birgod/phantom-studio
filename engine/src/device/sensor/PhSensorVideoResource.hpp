@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 
-class PhSensorDeviceResource;
+class PhDeviceResource;
 
 // One image sensor of a device, as a media input: what puts a sensor's picture
 // wherever a camera's can go -- a Media Player in a 2D scene, a Media Texture
@@ -32,8 +32,8 @@ public:
   PhSensorVideoResource(const PhSensorVideoResource &) = delete;
   PhSensorVideoResource &operator=(const PhSensorVideoResource &) = delete;
 
-  PhSharedRef<PhSensorDeviceResource> getDevice() const;
-  void setDevice(PhSharedRef<PhSensorDeviceResource> device);
+  PhSharedRef<PhDeviceResource> getDevice() const;
+  void setDevice(PhSharedRef<PhDeviceResource> device);
 
   // Which image sensor of the device: a camera or a depth sensor, by name.
   // Empty picks the device's first camera, or its first depth sensor when it

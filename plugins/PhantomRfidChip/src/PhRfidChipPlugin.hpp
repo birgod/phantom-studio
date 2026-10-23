@@ -3,7 +3,8 @@
 #include <PhObject.hpp>
 #include <PhPlugin.hpp>
 
-// Registers the reader chips this plugin drives with PhRfidServer.
+// The reader chips this plugin drives, as RFID reader devices
+// (PhRfidChipDevices.hpp).
 class PhRfidChipPlugin : public PhPlugin, public PhObject {
 public:
   bool initialize() override;

@@ -175,13 +175,6 @@ public:
   // pins that are not on the board the node drives.
   Q_INVOKABLE QVariantList listGpioPins(const QString &deviceId) const;
 
-  // Readers every registered RFID provider can currently open (for the
-  // rfidReader property widget). Each entry is { "label": "Mock Reader", "id":
-  // "mock:virtual0" } -- the label is shown, the id is committed. A finished
-  // USB reader announces itself; a reader IC on SPI is found by its provider
-  // probing, so this is a snapshot either way.
-  Q_INVOKABLE QVariantList listRfidReaders() const;
-
   // Sound devices every audio backend can open (for the audioOutputDevice /
   // audioInputDevice property widgets). Each entry is { "label": "Scarlett
   // 18i20", "id": "miniaudio:...", "channels": 20, "isDefault": false,

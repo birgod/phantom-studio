@@ -156,8 +156,6 @@ RowLayout {
                 return pathEditor
             if (pMeta.widget === "serialPort")
                 return serialPortEditor
-            if (pMeta.widget === "rfidReader")
-                return rfidReaderEditor
             if (pMeta.widget === "peripheralDevice")
                 return peripheralDeviceEditor
             if (pMeta.widget === "audioOutputDevice" || pMeta.widget === "audioInputDevice")
@@ -350,13 +348,6 @@ RowLayout {
             onCommit: p => field.doCommit(p)
         } }
 
-    // RFID reader opt-in via widget meta (editable id + live reader dropdown).
-    Component { id: rfidReaderEditor
-        PhRfidReaderField {
-            syncKey: field.revisionKey; forceSyncKey: field.objectKey
-            value: prop.value ?? ""
-            onCommit: r => field.doCommit(r)
-        } }
 
     // Pin header opt-in via widget meta (editable id + live device dropdown).
     Component { id: peripheralDeviceEditor

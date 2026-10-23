@@ -87,8 +87,8 @@ struct PhPinInfo {
 // stay two lines.
 //
 // `id` is provider-local as a provider publishes it ("board", "ftdi0") and
-// "provider:local" once PhPeripheralServer has qualified it, the same scheme
-// PhRfidReaderInfo uses. `name` is the human name shown in the editor.
+// "provider:local" once PhPeripheralServer has qualified it. `name` is the
+// human name shown in the editor.
 struct PhPeripheralDeviceInfo {
   std::string id;
   std::string name;

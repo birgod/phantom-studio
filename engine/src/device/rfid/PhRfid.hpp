@@ -2,10 +2,10 @@
 
 #include <string>
 
-// Shared RFID value types. Header-only so the raw reader handles (in provider
-// plugins), the mock provider, the engine subsystem (PhRfidServer) and the
-// graph nodes all share one vocabulary -- the same split PhSerial.hpp and
-// PhPeripheral.hpp use.
+// Shared RFID value types. Header-only so the raw reader handles (in plugins),
+// the reader device (PhRfidReaderResource), the Tag sensor and the graph nodes
+// all share one vocabulary -- the same split PhSerial.hpp and PhPeripheral.hpp
+// use.
 
 // The air interface a tag speaks. Not the card product: a Mifare Classic and an
 // NTAG are both Iso14443A, and telling them apart is what `cardType` is for.
@@ -38,8 +38,8 @@ struct PhRfidKey {
   bool operator==(const PhRfidKey &) const = default;
 };
 
-// A key after PhRfidServer has resolved the name against the settings. This is
-// what crosses into a provider; it never reaches a scene file.
+// A key after phRfidResolveKey has resolved the name against the settings.
+// This is what crosses into a reader; it never reaches a scene file.
 struct PhRfidKeyBytes {
   PhRfidKeyKind kind = PhRfidKeyKind::MifareA;
   std::string bytes; // empty = the factory default for `kind`
@@ -73,14 +73,12 @@ struct PhRfidTag {
   bool operator==(const PhRfidTag &) const = default;
 };
 
-// One reader. `id` is provider-local as a provider reports it; PhRfidServer
-// qualifies it with the provider name ("logicalaccess:ACS ACR122U 00 00") and
-// splits it again on the way back, so a provider never composes or parses the
-// prefix.
+// One reader a plugin found, for the "which reader" dropdown of its device
+// asset: `id` is what the asset stores ("ACS ACR122U 00 00", "/dev/spidev0.0"),
+// `name` is what the dropdown shows.
 struct PhRfidReaderInfo {
   std::string id;
-  std::string name;     // human name for the editor dropdown
-  std::string provider; // filled in by PhRfidServer
+  std::string name;
 
   bool operator==(const PhRfidReaderInfo &) const = default;
 };

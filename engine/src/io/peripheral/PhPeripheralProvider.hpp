@@ -56,7 +56,7 @@ public:
 // Providers are not mutually exclusive: a machine can have the board's own
 // header and a USB GPIO adapter plugged in at the same time, and both belong in
 // the dropdown -- so every registered provider stays live and devices are
-// addressed by id, the way PhRfidProvider's readers are. Which pin header a
+// addressed by id. Which pin header a
 // node drives is the node's to say; nothing here is "the" board.
 //
 // The open* factories return nullptr for anything a device does not support, so

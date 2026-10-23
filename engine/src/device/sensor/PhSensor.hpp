@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhMatrix.hpp"
+#include "PhRfid.hpp"
 #include "PhVector.hpp"
 #include <array>
 #include <cmath>
@@ -33,6 +34,7 @@ enum class PhSensorType : uint8_t {
   Imu,    // acceleration and angular velocity
   Range,  // one distance along one beam
   Lidar,  // distances over a fan of beams (or a 3D cloud of returns)
+  Tag,    // an identified object coming and going: an RFID / NFC card
 };
 
 // Which way the axes of a 3D result point.
@@ -190,4 +192,16 @@ struct PhLidarFrame {
   // A 3D scanner's returns instead, in the scanner's frame. Null for a planar
   // one.
   std::shared_ptr<const PhPointCloud> points;
+};
+
+// One edge of a tag reader's field: a tag arrived, or the one there left. A
+// reader keeps a history of these, so a consumer slower than the cards (a
+// graph at a low rate, a quick tap) still sees every arrival and departure.
+struct PhTagFrame {
+  static constexpr PhSensorType kSensorType = PhSensorType::Tag;
+  PhSensorStamp stamp;
+  bool present = false;
+  // The tag that arrived -- or, on a departure, the one that left, so whoever
+  // acts on the departure has the identity in hand.
+  PhRfidTag tag;
 };

@@ -1,19 +1,16 @@
 #include "PhRfidAccessNode.hpp"
-#include "PhEngine.hpp"
+#include "PhDeviceResource.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
-#include "PhRfidServer.hpp"
+#include "PhResourceRef.hpp"
+#include "PhRfidAccess.hpp"
 
 struct PhRfidAccessNode::Impl {
-  std::string readerId;
+  PhResourceRef<PhDeviceResource> device;
   PhRfidKey key;
-  PhRfidServer *injected = nullptr;
-
-  PhRfidServer *server = nullptr;
-  PhRfidServer::Subscription claim = 0;
 
   // Snapshot taken on the graph thread, read by the worker.
-  std::string jobReader;
+  std::shared_ptr<PhRfidAccess> jobAccess;
   PhRfidKeyBytes jobKey;
   PhRfidTag jobTag;
 };
@@ -22,12 +19,15 @@ PhRfidAccessNode::PhRfidAccessNode() : _impl(std::make_unique<Impl>()) {}
 
 PhRfidAccessNode::~PhRfidAccessNode() = default;
 
-const std::string &PhRfidAccessNode::reader() const { return _impl->readerId; }
-void PhRfidAccessNode::setReader(const std::string &readerId) {
-  if (_impl->readerId == readerId)
+PhSharedRef<PhDeviceResource> PhRfidAccessNode::device() const {
+  return _impl->device.shared();
+}
+
+void PhRfidAccessNode::setDevice(PhSharedRef<PhDeviceResource> device) {
+  if (_impl->device.shared() == device.shared())
     return;
-  _impl->readerId = readerId;
-  notifyPropertyChanged("reader");
+  _impl->device.set(device.shared());
+  notifyPropertyChanged("device");
 }
 
 const std::string &PhRfidAccessNode::keyName() const { return _impl->key.name; }
@@ -46,53 +46,33 @@ void PhRfidAccessNode::setKeyKind(PhRfidKeyKind kind) {
   notifyPropertyChanged("keyKind");
 }
 
-void PhRfidAccessNode::setRfidServer(PhRfidServer *server) {
-  _impl->injected = server;
+// The reader runs while a loaded graph uses it, as every device does for the
+// nodes that read it.
+void PhRfidAccessNode::onLoad() {
+  PhAsyncGraphNode::onLoad();
+  _impl->device.setActive(true);
 }
 
-void PhRfidAccessNode::onStart() {
-  PhAsyncGraphNode::onStart();
-  PhRfidServer *server =
-      _impl->injected ? _impl->injected
-                      : PhEngine::getInstance().getSubsystem<PhRfidServer>();
-  if (!server) {
-    PH_LOG_WARN("rfid: '{}' has no RFID server", getName());
-    return;
-  }
-  if (_impl->readerId.empty()) {
-    PH_LOG_WARN("rfid: '{}' has no reader selected", getName());
-    return;
-  }
-  _impl->server = server;
-  // A claim with no callback: this node does not watch for tags, it only needs
-  // the reader to stay open for as long as the graph runs.
-  _impl->claim = server->subscribe(_impl->readerId);
-  if (_impl->claim == 0) {
-    PH_LOG_WARN("rfid: '{}' could not open reader '{}'", getName(),
-                _impl->readerId);
-    _impl->server = nullptr;
-  }
-}
-
-void PhRfidAccessNode::onStop() {
-  PhRfidServer *server = _impl->server;
-  const PhRfidServer::Subscription claim = _impl->claim;
-  _impl->server = nullptr;
-  _impl->claim = 0;
-  if (server && claim)
-    server->unsubscribe(claim);
-  PhAsyncGraphNode::onStop();
+void PhRfidAccessNode::onUnload() {
+  _impl->device.setActive(false);
+  PhAsyncGraphNode::onUnload();
 }
 
 bool PhRfidAccessNode::snapshotAccess() {
-  if (!_impl->server || _impl->readerId.empty())
+  auto *device = _impl->device.get();
+  _impl->jobAccess = device ? device->findService<PhRfidAccess>() : nullptr;
+  // A node that cannot do its job says so. Silence here is what "I tapped the
+  // card and nothing was written" looks like from the outside.
+  if (!_impl->jobAccess) {
+    PH_LOG_WARN("rfid: '{}' has {}", getName(),
+                device ? "a device with no RFID access" : "no reader device");
     return false;
-  _impl->jobReader = _impl->readerId;
+  }
   // Resolved here, on the graph thread: the settings are the graph thread's to
   // read, and the worker must never be handed a name to look up.
-  _impl->jobKey = _impl->server->resolveKey(_impl->key);
+  _impl->jobKey = phRfidResolveKey(_impl->key);
   _impl->jobTag = PhRfidTag{};
-  _impl->server->currentTag(_impl->readerId, _impl->jobTag);
+  _impl->jobAccess->currentTag(_impl->jobTag);
   return true;
 }
 
@@ -103,7 +83,7 @@ const PhRfidKeyBytes &PhRfidAccessNode::snapshotKey() const {
 }
 
 bool PhRfidAccessNode::onReader(const std::function<void(PhRfidReader &)> &fn) {
-  return _impl->server && _impl->server->runOnReader(_impl->jobReader, fn);
+  return _impl->jobAccess && _impl->jobAccess->run(fn);
 }
 
 PH_REGISTRATION {
@@ -111,10 +91,9 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "RFID")
-      .property(
-          "reader", [](const PhRfidAccessNode &n) { return n.reader(); },
-          [](PhRfidAccessNode &n, const std::string &v) { n.setReader(v); })
-      .meta(PhMeta::Widget, "rfidReader")
+      .property("device", &PhRfidAccessNode::device,
+                &PhRfidAccessNode::setDevice)
+      .meta(PhMeta::Description, "The reader: an RFID reader device asset.")
       .property(
           "keyName", [](const PhRfidAccessNode &n) { return n.keyName(); },
           [](PhRfidAccessNode &n, const std::string &v) { n.setKeyName(v); })

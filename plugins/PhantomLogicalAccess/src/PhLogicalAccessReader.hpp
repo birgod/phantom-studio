@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhRfidProvider.hpp>
+#include <PhRfidReader.hpp>
 #include <memory>
 #include <string>
 
@@ -11,7 +11,7 @@ class ReaderUnit;
 
 // One liblogicalaccess reader unit, behind the engine's reader contract.
 //
-// Every method is called from that reader's own thread inside PhRfidServer, so
+// Every method is called from that reader's own thread inside PhRfidReaderResource, so
 // nothing here locks; and every LLA call is wrapped, because LLA reports
 // failure by throwing and the engine's contract is a bool. One escaped
 // exception would take down the editor the moment a card left the field.

@@ -13,6 +13,7 @@ add_executable(PhantomRfidChipTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPort100.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPort100Reader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhRfidChipProvider.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhRfidChipDevices.cpp
 )
 
 target_include_directories(PhantomRfidChipTest PRIVATE

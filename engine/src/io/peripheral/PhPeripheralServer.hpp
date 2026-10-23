@@ -13,7 +13,7 @@ class PhPeripheralProvider;
 // Engine subsystem for the pin header (GPIO / PWM / I2C / SPI). Two roles,
 // borrowed from existing subsystems:
 //
-//   * Provider registry (like PhRfidServer): platform backends are supplied by
+//   * Provider registry: platform backends are supplied by
 //     plugins via registerProvider(), and every registered one stays live. A
 //     built-in mock provider is registered at initialize() so graphs run on a
 //     desktop with no hardware.
@@ -25,7 +25,7 @@ class PhPeripheralProvider;
 // have the board's own header and a USB GPIO adapter attached at once, and both
 // call some line 17 -- so the device is what makes a pin mean something, and it
 // is what the handles below are keyed by. Ids are "provider:local"
-// ("mock:board"), the scheme PhRfidServer uses for readers.
+// ("mock:board").
 class PH_API PhPeripheralServer : public PhSubsystem, public PhObject {
 private:
   struct Impl;

@@ -4,7 +4,7 @@
 #include "PhMediaSource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhSensorDeviceResource.hpp"
+#include "PhDeviceResource.hpp"
 #include "PhSensorOps.hpp"
 #include <algorithm>
 #include <mutex>
@@ -16,7 +16,7 @@ namespace {
 // then simply has nothing to show.
 struct Settings {
   std::mutex mutex;
-  std::shared_ptr<PhSensorDeviceResource> device;
+  std::shared_ptr<PhDeviceResource> device;
   std::string sensor;
   float minDepth = 0.2f;
   float maxDepth = 4.0f;
@@ -38,7 +38,7 @@ public:
   }
 
   PhVideoFrame acquireFrame() override {
-    std::shared_ptr<PhSensorDeviceResource> device;
+    std::shared_ptr<PhDeviceResource> device;
     std::string name;
     float minDepth, maxDepth;
     uint64_t revision;
@@ -102,7 +102,7 @@ private:
 } // namespace
 
 struct PhSensorVideoResource::Impl {
-  PhResourceRef<PhSensorDeviceResource> device;
+  PhResourceRef<PhDeviceResource> device;
   std::string sensor;
   float minDepth = 0.2f;
   float maxDepth = 4.0f;
@@ -125,12 +125,12 @@ PhSensorVideoResource::PhSensorVideoResource()
 
 PhSensorVideoResource::~PhSensorVideoResource() { disable(); }
 
-PhSharedRef<PhSensorDeviceResource> PhSensorVideoResource::getDevice() const {
+PhSharedRef<PhDeviceResource> PhSensorVideoResource::getDevice() const {
   return _impl->device.shared();
 }
 
 void PhSensorVideoResource::setDevice(
-    PhSharedRef<PhSensorDeviceResource> device) {
+    PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device.set(device.shared());
@@ -204,7 +204,7 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhMediaResource>()
-      .type_meta(PhMeta::Category, "Sensor")
+      .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
       .property("device", &PhSensorVideoResource::getDevice,

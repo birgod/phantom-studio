@@ -1,19 +1,13 @@
 #include "PhRfidChipPlugin.hpp"
-#include "PhRfidChipProvider.hpp"
-#include <PhEngine.hpp>
+#include "PhRfidChipDevices.hpp"
 #include <PhReflection.hpp>
-#include <PhRfidServer.hpp>
 
 bool PhRfidChipPlugin::initialize() {
   if (_initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhRfidServer>()) {
-    server->registerProvider(std::make_shared<PhPort100Provider>());
-    server->registerProvider(std::make_shared<PhMfrc522Provider>());
-    server->registerProvider(std::make_shared<PhRdm6300Provider>());
-    server->registerProvider(std::make_shared<PhPn532Provider>());
-    server->registerProvider(std::make_shared<PhWedgeProvider>());
-  }
+  // Nothing to register by hand: the reader devices are reflected types, so
+  // the asset browser offers them and every RFID node takes them as soon as
+  // this module is loaded.
   _initialized = true;
   return true;
 }
@@ -21,15 +15,11 @@ bool PhRfidChipPlugin::initialize() {
 void PhRfidChipPlugin::finalize() {
   if (!_initialized)
     return;
-  // Closes every reader this backend opened and joins their threads before the
-  // module is unmapped.
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhRfidServer>()) {
-    server->unregisterProvider(PhPort100Provider::kName);
-    server->unregisterProvider(PhMfrc522Provider::kName);
-    server->unregisterProvider(PhRdm6300Provider::kName);
-    server->unregisterProvider(PhPn532Provider::kName);
-    server->unregisterProvider(PhWedgeProvider::kName);
-  }
+  // The reader threads run this module's code -- the handles, the finders --
+  // and it is unmapped right after this returns.
+  PhRfidReaderResource::stopAll([](PhRfidReaderResource &reader) {
+    return dynamic_cast<PhRfidChipReaderBase *>(&reader) != nullptr;
+  });
   _initialized = false;
 }
 

@@ -3,7 +3,8 @@
 #include <PhObject.hpp>
 #include <PhPlugin.hpp>
 
-// Registers the liblogicalaccess reader backend with PhRfidServer.
+// Readers reached through liblogicalaccess, as RFID reader devices
+// (PhLogicalAccessReaderResource).
 class PhLogicalAccessPlugin : public PhPlugin, public PhObject {
 public:
   bool initialize() override;

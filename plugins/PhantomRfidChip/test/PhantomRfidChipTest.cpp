@@ -1,9 +1,14 @@
 #include "PhPort100Reader.hpp"
+#include "PhRfidChipDevices.hpp"
 #include "PhRfidChipProvider.hpp"
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
 #include <PhRfidReadNode.hpp>
-#include <PhRfidServer.hpp>
+#include <PhRfidAccess.hpp>
+#include <PhTypeChain.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <gtest/gtest.h>
@@ -86,25 +91,40 @@ TEST(PhantomRfidChip, PollingComesBackWhenItSaidItWould) {
   }
 }
 
-TEST(PhantomRfidChip, TheServerReachesTheChipThroughTheProvider) {
-  PhRfidServer server;
-  ASSERT_TRUE(server.initialize());
-  server.registerProvider(std::make_shared<PhPort100Provider>());
+TEST(PhantomRfidChip, TheDeviceOffersTheChipsItCanOpen) {
+  PhPort100ReaderResource device;
+  // One line per chip, "id\tname": what the reader dropdown lists.
+  const std::string list = device.getReaderListStr();
+  const size_t lines =
+      list.empty() ? 0 : std::count(list.begin(), list.end(), '\n') + 1;
+  EXPECT_EQ(lines, attached().size());
 
-  const size_t chips = attached().size();
-  size_t listed = 0;
-  for (const PhRfidReaderInfo &reader : server.listReaders()) {
-    if (reader.provider != PhPort100Provider::kName)
-      continue;
-    ++listed;
-    EXPECT_EQ(reader.id.rfind("port100:", 0), 0u);
-  }
-  EXPECT_EQ(listed, chips);
-
-  server.unregisterProvider(PhPort100Provider::kName);
-  server.finalize();
+  // An RFID reader device like any other: a Tag sensor and RFID access.
+  EXPECT_TRUE(device.find<PhTagSensor>());
+  EXPECT_TRUE(device.findService<PhRfidAccess>());
 }
 
+TEST(PhantomRfidChip, EveryReaderKindIsANewAsset) {
+  for (const char *name :
+       {"Port100ReaderResource", "Mfrc522ReaderResource",
+        "Rdm6300ReaderResource", "Pn532ReaderResource", "WedgeReaderResource"}) {
+    PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+    ASSERT_NE(type, nullptr) << name;
+    EXPECT_EQ(type->getConstructorCount(), 1u) << name;
+    EXPECT_TRUE(PhTypeChain::derivesFrom(name, "RfidReaderResource")) << name;
+    EXPECT_EQ(PhTypeChain::metadataString(type, PhMeta::Category), "Device");
+  }
+}
+
+TEST(PhantomRfidChip, AReaderThatIsNotThereIsWaitedFor) {
+  PhPort100ReaderResource device;
+  device.setReader("054c:06c3@99.99");
+  device.enable();
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  // Opened, failed, and now retrying -- not streaming, and not crashed.
+  EXPECT_FALSE(device.isStreaming());
+  device.disable();
+}
 // Disabled because it needs a person: run it and hold a card on the reader.
 //
 //   ./bin/PhantomRfidChipTest --gtest_also_run_disabled_tests \
@@ -165,29 +185,22 @@ TEST(PhantomRfidChip, DISABLED_TapACardIntoAGraph) {
   if (devices.empty())
     GTEST_SKIP() << "no Port-100 (RC-S380) attached";
 
-  PhRfidServer server;
-  ASSERT_TRUE(server.initialize());
-  server.registerProvider(std::make_shared<PhPort100Provider>());
-
-  std::string readerId;
-  for (const PhRfidReaderInfo &reader : server.listReaders())
-    if (reader.provider == PhPort100Provider::kName)
-      readerId = reader.id;
-  ASSERT_FALSE(readerId.empty());
-  std::printf("\n  reader    %s\n", readerId.c_str());
+  // The asset a project would hold, on the first chip found.
+  auto device = std::make_shared<PhPort100ReaderResource>();
+  std::printf("\n  readers   %s\n", device->getReaderListStr().c_str());
+  auto access = device->findService<PhRfidAccess>();
 
   PhGraphScene scene;
   auto *node = static_cast<PhRfidReadNode *>(scene.createNode("RfidReadNode"));
   ASSERT_NE(node, nullptr) << "the node type is not registered";
-  node->setRfidServer(&server);
-  node->setReader(readerId);
+  node->setDevice(std::shared_ptr<PhDeviceResource>(device));
 
   scene.start(); // what pressing play does
   std::printf("  hold a card on the reader (15s)...\n");
   std::fflush(stdout);
 
   // Three observations a second, because each answers a different question:
-  // whether the reader thread ever saw a tag, whether the server published it,
+  // whether the reader thread ever saw a tag, whether the device published it,
   // and whether the node's ports carry it. Whichever one first stays empty is
   // the layer at fault.
   const auto deadline =
@@ -198,16 +211,16 @@ TEST(PhantomRfidChip, DISABLED_TapACardIntoAGraph) {
   while (std::chrono::steady_clock::now() < deadline && uid.empty()) {
     scene.update(1.0 / 60.0); // what a frame does
     PhRfidTag current;
-    if (server.currentTag(readerId, current)) {
+    if (access->currentTag(current)) {
       serverSawIt = true;
-      std::printf("  server sees %s (%s)\n", current.uid.c_str(),
+      std::printf("  device sees %s (%s)\n", current.uid.c_str(),
                   current.cardType.c_str());
       std::fflush(stdout);
     }
     uid = node->getOutputs()[0]->value().toString();
     if (++tick % 60 == 0) {
       std::printf(
-          "  ...%ds left, server=%d node.present=%d\n",
+          "  ...%ds left, device=%d node.present=%d\n",
           static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(
                                deadline - std::chrono::steady_clock::now())
                                .count()),
@@ -227,11 +240,10 @@ TEST(PhantomRfidChip, DISABLED_TapACardIntoAGraph) {
   std::printf(
       "  detected  %lld\n",
       static_cast<long long>(node->getOutputs()[3]->value().toInteger()));
-  std::printf("  server ever saw a tag: %d\n", static_cast<int>(serverSawIt));
+  std::printf("  device ever saw a tag: %d\n", static_cast<int>(serverSawIt));
   std::fflush(stdout);
 
   scene.stop();
-  server.finalize();
 
   // If the graph saw nothing, ask the chip directly: a card that answers here
   // but not above means the fault is between them, and one that answers

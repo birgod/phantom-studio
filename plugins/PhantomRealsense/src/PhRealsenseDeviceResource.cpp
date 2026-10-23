@@ -1112,8 +1112,8 @@ PH_REGISTRATION {
   PhType<PhRealsenseDeviceResource>("RealsenseDeviceResource")
       .module("Realsense")
       .constructor<>()
-      .base_class<PhSensorDeviceResource>()
-      .type_meta(PhMeta::Category, "Sensor")
+      .base_class<PhDeviceResource>()
+      .type_meta(PhMeta::Category, "Device")
       .method("getDeviceListStr", &PhRealsenseDeviceResource::getDeviceListStr)
       .property(
           "serial",

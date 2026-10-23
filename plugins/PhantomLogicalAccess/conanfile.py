@@ -27,6 +27,10 @@ class PhantomLogicalAccessConan(ConanFile):
             "timer", "type_erasure", "url", "wave",
         ):
             setattr(o, "without_" + library, True)
+        # On Windows LLA also builds its keyboard-reader hook, a small program
+        # that parses its command line with Boost.ProgramOptions.
+        if self.settings.os == "Windows":
+            o.without_program_options = False
 
     def generate(self):
         CMakeDeps(self).generate()

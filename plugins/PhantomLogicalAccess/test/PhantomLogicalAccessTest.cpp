@@ -1,10 +1,16 @@
 #include "PhLogicalAccessProvider.hpp"
-#include <PhRfidServer.hpp>
+#include "PhLogicalAccessReaderResource.hpp"
+#include <PhRfidAccess.hpp>
+#include <PhTypeChain.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
+#include <thread>
 #include <algorithm>
 #include <chrono>
 #include <gtest/gtest.h>
 #include <logicalaccess/dynlibrary/librarymanager.hpp>
 #include <logicalaccess/plugins/llacommon/settings.hpp>
+#include <sstream>
 #include <string>
 
 // What can be checked without a reader plugged in.
@@ -79,22 +85,31 @@ TEST_F(PhantomLogicalAccessTest, AnOpenedReaderOutlivesTheProviderLookup) {
     reader->waitInsertion(std::chrono::milliseconds(10), tag);
 }
 
-TEST_F(PhantomLogicalAccessTest, TheServerTakesTheProviderAndGivesItBack) {
-  PhRfidServer server;
-  ASSERT_TRUE(server.initialize());
+TEST_F(PhantomLogicalAccessTest, TheDeviceIsAnRfidReaderAsset) {
+  PhLogicalAccessReaderResource device;
+  // An RFID reader device like any other: a Tag sensor and RFID access.
+  EXPECT_TRUE(device.find<PhTagSensor>());
+  EXPECT_TRUE(device.findService<PhRfidAccess>());
 
-  server.registerProvider(std::make_shared<PhLogicalAccessProvider>());
-  EXPECT_TRUE(server.hasProvider(PhLogicalAccessProvider::kName));
-  for (const PhRfidReaderInfo &reader : server.listReaders()) {
-    if (reader.provider != PhLogicalAccessProvider::kName)
-      continue;
-    // The server qualifies the provider's local id, and only the server does.
-    EXPECT_EQ(reader.id.rfind("logicalaccess:", 0), 0u);
-  }
+  // The dropdown lists what the finder lists, as "id\tname".
+  std::string list;
+  ASSERT_NO_THROW(list = device.getReaderListStr());
+  std::istringstream lines(list);
+  for (std::string line; std::getline(lines, line);)
+    EXPECT_NE(line.find('\t'), std::string::npos) << line;
 
-  // What the plugin does before it is unmapped.
-  server.unregisterProvider(PhLogicalAccessProvider::kName);
-  EXPECT_FALSE(server.hasProvider(PhLogicalAccessProvider::kName));
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("LogicalAccessReaderResource");
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(type->getConstructorCount(), 1u);
+  EXPECT_TRUE(
+      PhTypeChain::derivesFrom("LogicalAccessReaderResource", "RfidReaderResource"));
+}
 
-  server.finalize();
+TEST_F(PhantomLogicalAccessTest, AReaderThatIsNotThereIsWaitedFor) {
+  PhLogicalAccessReaderResource device;
+  device.setReader("PCSC/no such reader");
+  device.enable();
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  EXPECT_FALSE(device.isStreaming()); // retrying, not crashed
+  device.disable();
 }

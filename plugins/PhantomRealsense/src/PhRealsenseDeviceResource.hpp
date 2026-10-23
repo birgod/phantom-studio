@@ -1,10 +1,10 @@
 #pragma once
 
-#include <PhSensorDeviceResource.hpp>
+#include <PhDeviceResource.hpp>
 #include <memory>
 #include <string>
 
-// An Intel RealSense camera as a project asset (New Asset > Sensor >
+// An Intel RealSense camera as a project asset (New Asset > Device >
 // Realsense Device). Its settings are this camera's, as properties; what it
 // measures goes out through the engine's sensor interfaces, so everything that
 // reads a sensor -- graph nodes, the 3D Sensor component, Sensor Video in 2D --
@@ -24,7 +24,7 @@
 // ports; empty takes the first one connected. It streams while anything uses
 // the asset, keeps trying while it is unplugged or held by another program,
 // and only one asset can drive a given camera at a time.
-class PhRealsenseDeviceResource : public PhSensorDeviceResource {
+class PhRealsenseDeviceResource : public PhDeviceResource {
 public:
   // The driver and its settings. Public so the module's registry of running
   // drivers (stopAll) can hold it; opaque (defined in the .cpp).

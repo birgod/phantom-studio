@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-class PhSensorDeviceResource;
+class PhDeviceResource;
 
 // Base of the source nodes that read one sensor of a device: Camera, Depth,
 // IMU, Range, LiDAR. Holds what they share -- the device asset, which of its
@@ -27,8 +27,8 @@ public:
 
   PhSensorType sensorType() const;
 
-  PhSharedRef<PhSensorDeviceResource> device() const;
-  void setDevice(PhSharedRef<PhSensorDeviceResource> device);
+  PhSharedRef<PhDeviceResource> device() const;
+  void setDevice(PhSharedRef<PhDeviceResource> device);
 
   // Which of the device's sensors of this node's type, by name; empty is the
   // first one.

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhMfrc522.hpp"
-#include <PhRfidProvider.hpp>
+#include <PhRfidReader.hpp>
 #include <memory>
 
 // An MFRC522 as one of the engine's readers.

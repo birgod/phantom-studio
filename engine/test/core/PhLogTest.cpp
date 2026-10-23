@@ -53,7 +53,17 @@ TEST(PhLogTest, LogAtCarriesTheGivenPlace) {
 TEST(PhLogTest, CategoryFollowsModuleNaming) {
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/math/PhVector.cpp"), "Math");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/ai/PhAiServer.cpp"), "AI");
-  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/rfid/PhRfidServer.cpp"), "RFID");
+  // Layers group one folder down; their own files keep the layer's name.
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/device/rfid/PhRfidAccess.cpp"),
+            "RFID");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/device/sensor/PhSensors.cpp"),
+            "Sensor");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/device/PhDeviceResource.cpp"),
+            "Device");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/io/serial/PhSerialPort.cpp"),
+            "Serial");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/io/peripheral/PhPeripheralServer.cpp"),
+            "Peripheral");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/gpu/PhGpuDevice.cpp"), "Gpu");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/scene/PhScene.cpp"), "Scene");
   EXPECT_EQ(PhLog::categoryOf(

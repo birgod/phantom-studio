@@ -1,11 +1,10 @@
 #include "PhLogicalAccessPlugin.hpp"
-#include "PhLogicalAccessProvider.hpp"
+#include "PhLogicalAccessReaderResource.hpp"
 #include <PhEngine.hpp>
 #include <PhLog.hpp>
 #include <PhPluginManifest.hpp>
 #include <PhPluginServer.hpp>
 #include <PhReflection.hpp>
-#include <PhRfidServer.hpp>
 #include <logicalaccess/plugins/llacommon/settings.hpp>
 
 namespace {
@@ -41,9 +40,7 @@ bool PhLogicalAccessPlugin::initialize() {
   if (_initialized)
     return false;
   pointLibraryManagerAtTheBundle();
-
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhRfidServer>())
-    server->registerProvider(std::make_shared<PhLogicalAccessProvider>());
+  // The reader device is a reflected type: nothing else to register.
   _initialized = true;
   return true;
 }
@@ -51,11 +48,12 @@ bool PhLogicalAccessPlugin::initialize() {
 void PhLogicalAccessPlugin::finalize() {
   if (!_initialized)
     return;
-  // Closes every reader this backend opened, and joins their threads, before
+  // Stops every reader this backend opened, and joins their threads, before
   // this module is unmapped -- the handles and the threads are code that is
   // about to go away.
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhRfidServer>())
-    server->unregisterProvider(PhLogicalAccessProvider::kName);
+  PhRfidReaderResource::stopAll([](PhRfidReaderResource &reader) {
+    return dynamic_cast<PhLogicalAccessReaderResource *>(&reader) != nullptr;
+  });
   _initialized = false;
 }
 

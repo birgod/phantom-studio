@@ -115,6 +115,7 @@ using PhDepthSensor = PhSensorOf<PhDepthFrame>;
 using PhImuSensor = PhSensorOf<PhImuFrame>;
 using PhRangeSensor = PhSensorOf<PhRangeFrame>;
 using PhLidarSensor = PhSensorOf<PhLidarFrame>;
+using PhTagSensor = PhSensorOf<PhTagFrame>;
 
 // Downcast by kind. The kind is checked rather than the C++ type, so a sensor
 // made in a plugin's module converts the same as one made here.

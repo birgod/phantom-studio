@@ -2,6 +2,7 @@ add_executable(PhantomLogicalAccessTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomLogicalAccessTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhLogicalAccessProvider.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhLogicalAccessReader.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhLogicalAccessReaderResource.cpp
 )
 
 target_include_directories(PhantomLogicalAccessTest PRIVATE

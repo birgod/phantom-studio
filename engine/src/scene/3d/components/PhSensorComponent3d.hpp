@@ -8,7 +8,7 @@
 #include <memory>
 #include <string>
 
-class PhSensorDeviceResource;
+class PhDeviceResource;
 
 // Places a sensor device in a 3D scene and shows what it measures, live.
 //
@@ -38,8 +38,8 @@ public:
   PhSensorComponent3d(const PhSensorComponent3d &) = delete;
   PhSensorComponent3d &operator=(const PhSensorComponent3d &) = delete;
 
-  PhSharedRef<PhSensorDeviceResource> getDevice() const;
-  void setDevice(PhSharedRef<PhSensorDeviceResource> device);
+  PhSharedRef<PhDeviceResource> getDevice() const;
+  void setDevice(PhSharedRef<PhDeviceResource> device);
 
   // Show only this sensor of the device, by name; empty shows them all.
   const std::string &getSensor() const;

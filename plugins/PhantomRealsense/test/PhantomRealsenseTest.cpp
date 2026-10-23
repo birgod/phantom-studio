@@ -334,7 +334,7 @@ TEST_F(RealsenseTest, ChangesSettingsWhileStreaming) {
 // The engine's consumers, against the real camera.
 TEST_F(RealsenseTest, FeedsSensorVideoAndTheSensorComponent) {
   PhSensorVideoResource video;
-  video.setDevice(std::shared_ptr<PhSensorDeviceResource>(device));
+  video.setDevice(std::shared_ptr<PhDeviceResource>(device));
   video.enable(); // the video in use is the camera in use
   auto source = video.openSource();
   ASSERT_TRUE(source);
@@ -352,7 +352,7 @@ TEST_F(RealsenseTest, FeedsSensorVideoAndTheSensorComponent) {
   snapshot(picture.image, "realsense_video_depth.png");
 
   PhSensorComponent3d component;
-  component.setDevice(std::shared_ptr<PhSensorDeviceResource>(device));
+  component.setDevice(std::shared_ptr<PhDeviceResource>(device));
   component.setStride(2);
   component.load();
   component.updateContent();

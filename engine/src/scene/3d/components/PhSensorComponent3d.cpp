@@ -4,7 +4,7 @@
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhSensorDeviceResource.hpp"
+#include "PhDeviceResource.hpp"
 #include "PhSensorOps.hpp"
 #include <algorithm>
 #include <cmath>
@@ -36,7 +36,7 @@ struct Visual {
 } // namespace
 
 struct PhSensorComponent3d::Impl {
-  PhResourceRef<PhSensorDeviceResource> device;
+  PhResourceRef<PhDeviceResource> device;
   std::string sensor;
 
   bool showPoints = true;
@@ -48,7 +48,7 @@ struct PhSensorComponent3d::Impl {
 
   // Rebuilt when the device or its set of sensors changes.
   std::vector<Visual> visuals;
-  const PhSensorDeviceResource *builtFor = nullptr; // identity only
+  const PhDeviceResource *builtFor = nullptr; // identity only
   uint64_t builtVersion = 0;
   bool dirty = true; // a setting changed: redo the points
 
@@ -60,7 +60,7 @@ struct PhSensorComponent3d::Impl {
     return phSensorOpticalToScene() * visual.sensor->toDevice();
   }
 
-  void rebuild(PhSensorDeviceResource *target) {
+  void rebuild(PhDeviceResource *target) {
     visuals.clear();
     builtFor = target;
     builtVersion = target ? target->getSensorsVersion() : 0;
@@ -126,7 +126,8 @@ struct PhSensorComponent3d::Impl {
         }
         break;
       case PhSensorType::Imu:
-        break;
+      case PhSensorType::Tag:
+        break; // nothing with a place in space
       }
     }
     dirty = false;
@@ -137,12 +138,12 @@ PhSensorComponent3d::PhSensorComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhSensorComponent3d::~PhSensorComponent3d() = default;
 
-PhSharedRef<PhSensorDeviceResource> PhSensorComponent3d::getDevice() const {
+PhSharedRef<PhDeviceResource> PhSensorComponent3d::getDevice() const {
   return _impl->device.shared();
 }
 
 void PhSensorComponent3d::setDevice(
-    PhSharedRef<PhSensorDeviceResource> device) {
+    PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device.set(device.shared());

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhRfidProvider.hpp>
+#include <PhRfidReader.hpp>
 #include <chrono>
 #include <memory>
 #include <string>

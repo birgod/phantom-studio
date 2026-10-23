@@ -40,6 +40,8 @@ const char *phSensorTypeName(PhSensorType type) {
     return "Range";
   case PhSensorType::Lidar:
     return "Lidar";
+  case PhSensorType::Tag:
+    return "Tag";
   }
   return "Unknown";
 }
@@ -53,7 +55,8 @@ PH_REGISTRATION {
       .value("Depth", PhSensorType::Depth)
       .value("Imu", PhSensorType::Imu)
       .value("Range", PhSensorType::Range)
-      .value("Lidar", PhSensorType::Lidar);
+      .value("Lidar", PhSensorType::Lidar)
+      .value("Tag", PhSensorType::Tag);
   PhEnum<PhSensorAxes>("SensorAxes")
       .module("Sensor")
       .value("Optical", PhSensorAxes::Optical)

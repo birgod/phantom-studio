@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhPort100.hpp"
-#include <PhRfidProvider.hpp>
+#include <PhRfidReader.hpp>
 #include <memory>
 
 // A Port-100 as one of the engine's readers.
