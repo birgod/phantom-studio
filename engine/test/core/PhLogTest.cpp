@@ -65,6 +65,9 @@ TEST(PhLogTest, CategoryFollowsModuleNaming) {
   EXPECT_EQ(
       PhLog::categoryOf("/r/engine/src/device/pin/PhPinHeaderResource.cpp"),
       "Pin");
+  EXPECT_EQ(
+      PhLog::categoryOf("/r/engine/src/device/actuator/PhPinActuators.cpp"),
+      "Actuator");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/gpu/PhGpuDevice.cpp"), "Gpu");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/scene/PhScene.cpp"), "Scene");
   EXPECT_EQ(PhLog::categoryOf(

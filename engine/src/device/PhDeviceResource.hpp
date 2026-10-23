@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhActuator.hpp"
 #include "PhApi.hpp"
 #include "PhDeviceService.hpp"
 #include "PhResource.hpp"
@@ -14,18 +15,22 @@
 // them. It runs while anything that uses it is active (the resource's enable
 // count) and stops with the last.
 //
-// What a device offers comes in two shapes:
-//   sensors   what it measures, published as it happens (PhSensor): a depth
-//             camera's frames, an IMU's samples, an RFID reader's tags
-//   services  what it does when asked (PhDeviceService): an RFID reader's
-//             memory access
-// A depth camera is all sensors; an RFID reader is a sensor and a service.
+// What a device offers comes in three shapes:
+//   sensors    what it measures, published as it happens (PhSensor): a depth
+//              camera's frames, an IMU's samples, an RFID reader's tags
+//   actuators  what it moves or switches, commanded and held (PhActuator): a
+//              servo's angle, a motor's speed, a relay
+//   services   what it does when asked (PhDeviceService): an RFID reader's
+//              memory access, a pin header's lines
+// A depth camera is all sensors; an RFID reader is a sensor and a service; a
+// robot arm is actuators with sensors reporting where they got to.
 //
 // The engine owns this shape and nothing device-specific: a plugin derives a
 // resource type per kind of device it drives, gives it the settings that
 // device has as ordinary reflected properties (which appear in the property
 // panel and are saved with the asset), starts its driver in onEnable, stops it
-// in onDisable, and declares what it offers with setSensors() / setServices().
+// in onDisable, and declares what it offers with setSensors() /
+// setActuators() / setServices().
 // Registering that type is all it takes for "New Asset" to offer it.
 class PH_API PhDeviceResource : public PhResource {
 private:
@@ -61,6 +66,18 @@ public:
   // Every sensor as "Type/Name", for scripts and the MCP tools.
   std::vector<std::string> getSensorNames() const;
 
+  // ── Actuators ──────────────────────────────────────────────────────────
+  // In the order the plugin declared them; may change with the settings, as
+  // sensors do.
+  std::vector<std::shared_ptr<PhActuator>> getActuators() const;
+  // The actuator called `name`; with an empty name, the first one. Null when
+  // there is none.
+  std::shared_ptr<PhActuator> findActuator(const std::string &name = {}) const;
+  // Names of the actuators, one per line (options_method).
+  std::string getActuatorListStr() const;
+  // Every actuator as "Type/Name", for scripts and the MCP tools.
+  std::vector<std::string> getActuatorNames() const;
+
   // ── Services ───────────────────────────────────────────────────────────
   std::vector<std::shared_ptr<PhDeviceService>> getServices() const;
   // The service of `kind` called `name`; with an empty name, the first of
@@ -80,8 +97,9 @@ public:
   // keeps trying in that case and says so in the log.
   bool isStreaming() const;
 
-  // Bumped whenever setSensors() or setServices() changes what is offered, so
-  // a consumer can tell a reconfiguration from a quiet sensor.
+  // Bumped whenever setSensors(), setActuators() or setServices() changes
+  // what is offered, so a consumer can tell a reconfiguration from a quiet
+  // sensor.
   uint64_t getSensorsVersion() const;
 
 protected:
@@ -90,6 +108,7 @@ protected:
   // runs. Notifies, so call it where the resource is edited (its property
   // setters, its constructor), not from a driver thread.
   void setSensors(std::vector<std::shared_ptr<PhSensor>> sensors);
+  void setActuators(std::vector<std::shared_ptr<PhActuator>> actuators);
   void setServices(std::vector<std::shared_ptr<PhDeviceService>> services);
   // From any thread: the driver's own is the usual one.
   void setStreaming(bool streaming);

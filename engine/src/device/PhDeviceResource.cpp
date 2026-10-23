@@ -6,6 +6,7 @@
 struct PhDeviceResource::Impl {
   mutable std::mutex mutex;
   std::vector<std::shared_ptr<PhSensor>> sensors;
+  std::vector<std::shared_ptr<PhActuator>> actuators;
   std::vector<std::shared_ptr<PhDeviceService>> services;
   uint64_t version = 0;
   std::atomic<bool> streaming{false};
@@ -49,6 +50,39 @@ std::vector<std::string> PhDeviceResource::getSensorNames() const {
   return names;
 }
 
+std::vector<std::shared_ptr<PhActuator>>
+PhDeviceResource::getActuators() const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->actuators;
+}
+
+std::shared_ptr<PhActuator>
+PhDeviceResource::findActuator(const std::string &name) const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  for (const auto &actuator : _impl->actuators)
+    if (name.empty() || actuator->name() == name)
+      return actuator;
+  return nullptr;
+}
+
+std::string PhDeviceResource::getActuatorListStr() const {
+  std::string list;
+  for (const auto &actuator : getActuators()) {
+    if (!list.empty())
+      list += '\n';
+    list += actuator->name();
+  }
+  return list;
+}
+
+std::vector<std::string> PhDeviceResource::getActuatorNames() const {
+  std::vector<std::string> names;
+  for (const auto &actuator : getActuators())
+    names.push_back(std::string(phActuatorTypeName(actuator->type())) + "/" +
+                    actuator->name());
+  return names;
+}
+
 std::vector<std::shared_ptr<PhDeviceService>>
 PhDeviceResource::getServices() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
@@ -89,6 +123,16 @@ void PhDeviceResource::setSensors(
   notifyPropertyChanged("sensorNames");
 }
 
+void PhDeviceResource::setActuators(
+    std::vector<std::shared_ptr<PhActuator>> actuators) {
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    _impl->actuators = std::move(actuators);
+    ++_impl->version;
+  }
+  notifyPropertyChanged("actuatorNames");
+}
+
 void PhDeviceResource::setServices(
     std::vector<std::shared_ptr<PhDeviceService>> services) {
   {
@@ -115,6 +159,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
       .readonly_property("isStreaming", &PhDeviceResource::isStreaming)
       .readonly_property("sensorNames", &PhDeviceResource::getSensorNames)
+      .meta(PhMeta::Transient, true)
+      .readonly_property("actuatorNames", &PhDeviceResource::getActuatorNames)
       .meta(PhMeta::Transient, true)
       .readonly_property("serviceNames", &PhDeviceResource::getServiceNames)
       .meta(PhMeta::Transient, true);
