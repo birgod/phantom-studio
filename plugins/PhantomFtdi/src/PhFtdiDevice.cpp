@@ -175,7 +175,7 @@ bool PhFtdiDevice::claimGpio(int bit, const PhGpioConfig &config) {
   if (_claimedGpio & mask)
     return false;
   if (_reserved & mask) {
-    // PhPeripheralServer keeps pins and buses exclusive separately and cannot
+    // The header device keeps pins and buses exclusive separately and cannot
     // see that they are the same silicon, so this is where the overlap is
     // caught.
     PH_LOG_WARN("ftdi: pin {} is clocked by a bus on channel {}", bit,

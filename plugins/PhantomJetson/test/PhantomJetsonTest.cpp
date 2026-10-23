@@ -1,32 +1,35 @@
-#include "PhJetsonProvider.hpp"
-#include <PhPeripheral.hpp>
+#include "PhJetsonHeaderResource.hpp"
+#include <PhPinAccess.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
 #include <gtest/gtest.h>
 
-// Hardware-free: the provider identity and pin map are well-formed on any host.
+// Hardware-free: the asset type and the pin map are well-formed on any host.
 // Real GPIO can only be exercised on a Jetson, and the line offsets are
 // model-specific, so there is no portable hardware test here.
 
-TEST(PhJetsonProvider, NameIsStable) {
-  PhJetsonProvider provider;
-  EXPECT_EQ(provider.name(), "jetson");
+TEST(PhJetsonHeaderResource, IsANewPinHeaderAsset) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("JetsonHeaderResource");
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(type->getConstructorCount(), 1u);
 }
 
-TEST(PhJetsonProvider, BoardExposesHeaderPins) {
-  PhJetsonProvider provider;
-  PhBoardInfo board = provider.board();
-
-  EXPECT_NE(board.model.find("Jetson"), std::string::npos);
-  EXPECT_FALSE(board.pins.empty());
+TEST(PhJetsonHeaderResource, ExposesHeaderPins) {
+  PhJetsonHeaderResource header;
+  auto access = header.findService<PhPinAccess>();
+  ASSERT_TRUE(access);
+  const std::vector<PhPinInfo> pins = access->pins();
+  EXPECT_FALSE(pins.empty());
 
   // Every pin carries a physical header position and a distinct label.
-  for (const PhPinInfo &pin : board.pins) {
+  for (const PhPinInfo &pin : pins) {
     EXPECT_GT(pin.physical, 0);
     EXPECT_FALSE(pin.label.empty());
   }
 
   // At least one hardware-PWM line is advertised.
   bool anyPwm = false;
-  for (const PhPinInfo &pin : board.pins)
+  for (const PhPinInfo &pin : pins)
     anyPwm = anyPwm || pin.supportsPwm;
   EXPECT_TRUE(anyPwm);
 }

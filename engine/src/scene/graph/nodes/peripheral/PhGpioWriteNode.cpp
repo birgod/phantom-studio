@@ -1,20 +1,14 @@
 #include "PhGpioWriteNode.hpp"
-#include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
-#include "PhLog.hpp"
-#include "PhPeripheralServer.hpp"
+#include "PhPinAccess.hpp"
 #include "PhReflection.hpp"
-#include <string>
 
 struct PhGpioWriteNode::Impl {
-  std::string device;   // authored: "" is the only device there is
-  std::string deviceId; // resolved at start, held so release matches
   int pin = -1;
   bool activeLow = false;
-  PhPeripheralServer *injected = nullptr;
 
-  PhPeripheralServer *server = nullptr;
-  bool acquired = false;
+  std::shared_ptr<PhPinAccess> access; // claimed at start, held so release matches
+  int acquiredPin = -1;
   bool lastLevel = false;
 };
 
@@ -26,14 +20,6 @@ PhGpioWriteNode::PhGpioWriteNode() : _impl(std::make_unique<Impl>()) {
 }
 
 PhGpioWriteNode::~PhGpioWriteNode() = default;
-
-const std::string &PhGpioWriteNode::device() const { return _impl->device; }
-void PhGpioWriteNode::setDevice(const std::string &deviceId) {
-  if (_impl->device == deviceId)
-    return;
-  _impl->device = deviceId;
-  notifyPropertyChanged("device");
-}
 
 int PhGpioWriteNode::pin() const { return _impl->pin; }
 void PhGpioWriteNode::setPin(int pin) {
@@ -51,44 +37,32 @@ void PhGpioWriteNode::setActiveLow(bool activeLow) {
   notifyPropertyChanged("activeLow");
 }
 
-void PhGpioWriteNode::setPeripheralServer(PhPeripheralServer *server) {
-  _impl->injected = server;
-}
-
 void PhGpioWriteNode::onStart() {
-  PhPeripheralServer *server =
-      _impl->injected
-          ? _impl->injected
-          : PhEngine::getInstance().getSubsystem<PhPeripheralServer>();
-  if (!server || _impl->pin < 0)
+  if (_impl->pin < 0)
     return;
-  _impl->server = server;
-  _impl->deviceId = server->resolveDevice(_impl->device);
-  if (_impl->deviceId.empty()) {
-    // Which header this drives is not something to guess at: on a machine with
-    // two of them, an unnamed one is neither.
-    PH_LOG_WARN("peripheral: '{}' resolved no pin header from '{}' -- name one "
-                "when more than one is attached",
-                getName(), _impl->device);
+  auto access = findAccess();
+  if (!access)
     return;
-  }
 
   PhGpioConfig config;
   config.direction = PhPinDirection::Output;
   config.initialLevel = _impl->activeLow; // off: high when active-low
-  _impl->acquired = server->acquireGpio(_impl->deviceId, _impl->pin, config);
+  if (!access->acquireGpio(_impl->pin, config))
+    return;
+  _impl->access = std::move(access);
+  _impl->acquiredPin = _impl->pin;
   _impl->lastLevel = false;
 }
 
 void PhGpioWriteNode::onStop() {
-  if (_impl->server && _impl->acquired)
-    _impl->server->releaseGpio(_impl->deviceId, _impl->pin);
-  _impl->server = nullptr;
-  _impl->acquired = false;
+  if (_impl->access)
+    _impl->access->releaseGpio(_impl->acquiredPin);
+  _impl->access.reset();
+  _impl->acquiredPin = -1;
 }
 
 void PhGpioWriteNode::process() {
-  if (!_impl->server || !_impl->acquired)
+  if (!_impl->access)
     return;
 
   bool level = false;
@@ -101,7 +75,7 @@ void PhGpioWriteNode::process() {
   _impl->lastLevel = level;
 
   const bool electrical = _impl->activeLow ? !level : level;
-  _impl->server->writeGpio(_impl->deviceId, _impl->pin, electrical);
+  _impl->access->writeGpio(_impl->acquiredPin, electrical);
 
   auto outs = getOutputs();
   if (!outs.empty())
@@ -112,17 +86,14 @@ PH_REGISTRATION {
   PhType<PhGpioWriteNode>("GpioWriteNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhGraphNode>()
+      .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Peripheral")
-      .property(
-          "device", [](const PhGpioWriteNode &n) { return n.device(); },
-          [](PhGpioWriteNode &n, const std::string &v) { n.setDevice(v); })
-      .meta(PhMeta::Widget, "peripheralDevice")
+      .method("getPinListStr", static_cast<std::string (PhGpioWriteNode::*)()
+                                               const>(&PhGpioWriteNode::getPinListStr))
       .property(
           "pin", [](const PhGpioWriteNode &n) { return n.pin(); },
           [](PhGpioWriteNode &n, int v) { n.setPin(v); })
-      .meta(PhMeta::Widget, "gpioPin")
-      .meta(PhMeta::WidgetSource, "device")
+      .meta("options_method", "getPinListStr")
       .property(
           "activeLow", [](const PhGpioWriteNode &n) { return n.activeLow(); },
           [](PhGpioWriteNode &n, bool v) { n.setActiveLow(v); });

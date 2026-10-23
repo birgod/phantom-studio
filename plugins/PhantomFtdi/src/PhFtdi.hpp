@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhPeripheral.hpp>
+#include <PhPin.hpp>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -89,11 +89,11 @@ struct PhFtdiDeviceInfo {
   std::string id() const;
 };
 
-// One attached part as a pin header: the id a scene stores, the name a person
-// reads off the cable, and the pins its silicon brings out. Every attached part
-// is a device of its own -- three identical cables are three headers, and a pin
-// number means nothing until one of them is named.
-PhPeripheralDeviceInfo phFtdiDeviceInfo(const PhFtdiDeviceInfo &device);
+// The name a person reads off the cable, for the device dropdown. Every
+// attached part is a device of its own -- three identical cables are three
+// headers, and a pin number means nothing until one of them is named -- so the
+// serial is part of it whenever there is one.
+std::string phFtdiDeviceName(const PhFtdiDeviceInfo &device);
 
 // Does `pattern` name this device? Matches the serial, the description or the
 // "0403:6014" form, so a user can write whichever of the three they can read

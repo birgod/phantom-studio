@@ -5,6 +5,7 @@ add_executable(PhantomFtdiTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhFtdiIo.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhFtdiDevice.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhFtdiProvider.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhFtdiHeaderResource.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhFtdiSettings.cpp
 )
 

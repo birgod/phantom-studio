@@ -3,11 +3,12 @@
 #include <string>
 #include <vector>
 
-// Shared peripheral (pin header) value types. Header-only so the raw device
-// handles (in provider plugins), the mock provider, the engine subsystem
-// (PhPeripheralServer) and the graph nodes all share one vocabulary — the same
-// split PhSerial.hpp uses for UART. Covers the Raspberry Pi / Jetson 40-pin
-// header: GPIO, PWM, I2C, SPI. (UART stays with PhSerial.)
+// Pin header value types. Header-only so the raw handles (in the plugins that
+// drive a header), the header device (PhPinHeaderResource), its service
+// (PhPinAccess) and the graph nodes all share one vocabulary -- the same split
+// PhSerial.hpp uses for UART. Covers what a Raspberry Pi / Jetson 40-pin
+// header or a USB adapter offers: GPIO, PWM, I2C, SPI. (UART stays with
+// PhSerial.)
 
 enum class PhPinDirection {
   Input,
@@ -70,30 +71,18 @@ struct PhSpiConfig {
   bool operator==(const PhSpiConfig &) const = default;
 };
 
-// One entry in a board's pin map. `number` is the logical line the provider
+// One entry in a header's pin map. `number` is the logical line the plugin
 // addresses (BCM number on Raspberry Pi); `physical` is the 1-based header pin
 // position (or -1 if unknown). `label` is the human name shown in the editor.
+//
+// A pin number only means something on the header it is counted on: two
+// adapters that both have a line 17 are two lines, which is why a pin is
+// always named together with its device.
 struct PhPinInfo {
   int number = -1;
   int physical = -1;
   std::string label;
   bool supportsPwm = false;
-};
 
-// One addressable pin header: the board's own 40-pin header, a USB GPIO
-// adapter, an I/O expander on a bus. A pin number only means something
-// alongside the device it is counted on, so this is what a node names and what
-// the server keys its open handles by -- two adapters that both call a line 17
-// stay two lines.
-//
-// `id` is provider-local as a provider publishes it ("board", "ftdi0") and
-// "provider:local" once PhPeripheralServer has qualified it. `name` is the
-// human name shown in the editor.
-struct PhPeripheralDeviceInfo {
-  std::string id;
-  std::string name;
-  std::string provider; // filled in by PhPeripheralServer
-  std::vector<PhPinInfo> pins;
-
-  bool operator==(const PhPeripheralDeviceInfo &) const = default;
+  bool operator==(const PhPinInfo &) const = default;
 };

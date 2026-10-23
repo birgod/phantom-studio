@@ -1,4 +1,5 @@
-#include "PhCPeripheryProvider.hpp"
+#include "PhCPeripheryHeaderResource.hpp"
+#include <PhPinHandles.hpp>
 
 extern "C" {
 #include "gpio.h"
@@ -152,18 +153,17 @@ private:
 
 } // namespace
 
-PhCPeripheryProvider::PhCPeripheryProvider(Config config)
+PhCPeripheryHeaderResource::PhCPeripheryHeaderResource(Config config)
     : _config(std::move(config)) {}
 
-std::vector<PhPeripheralDeviceInfo> PhCPeripheryProvider::listDevices() const {
-  return {_config.device};
+PhCPeripheryHeaderResource::~PhCPeripheryHeaderResource() { closePins(); }
+
+std::vector<PhPinInfo> PhCPeripheryHeaderResource::pinMap() const {
+  return _config.pins;
 }
 
 std::unique_ptr<PhGpioLine>
-PhCPeripheryProvider::openGpio(const std::string &device, int pin,
-                               const PhGpioConfig &config) {
-  if (device != _config.device.id)
-    return nullptr;
+PhCPeripheryHeaderResource::openGpio(int pin, const PhGpioConfig &config) {
   gpio_t *gpio = gpio_new();
   if (!gpio)
     return nullptr;
@@ -185,10 +185,7 @@ PhCPeripheryProvider::openGpio(const std::string &device, int pin,
 }
 
 std::unique_ptr<PhPwmChannel>
-PhCPeripheryProvider::openPwm(const std::string &device, int pin,
-                              const PhPwmConfig &config) {
-  if (device != _config.device.id)
-    return nullptr;
+PhCPeripheryHeaderResource::openPwm(int pin, const PhPwmConfig &config) {
   auto it = _config.pwmChannels.find(pin);
   if (it == _config.pwmChannels.end())
     return nullptr; // not a PWM-capable line on this board
@@ -207,10 +204,7 @@ PhCPeripheryProvider::openPwm(const std::string &device, int pin,
 }
 
 std::unique_ptr<PhI2cBus>
-PhCPeripheryProvider::openI2c(const std::string &device,
-                              const PhI2cConfig &config) {
-  if (device != _config.device.id)
-    return nullptr;
+PhCPeripheryHeaderResource::openI2c(const PhI2cConfig &config) {
   const std::string path = "/dev/i2c-" + std::to_string(config.bus);
   i2c_t *i2c = i2c_new();
   if (!i2c)
@@ -223,10 +217,7 @@ PhCPeripheryProvider::openI2c(const std::string &device,
 }
 
 std::unique_ptr<PhSpiBus>
-PhCPeripheryProvider::openSpi(const std::string &device,
-                              const PhSpiConfig &config) {
-  if (device != _config.device.id)
-    return nullptr;
+PhCPeripheryHeaderResource::openSpi(const PhSpiConfig &config) {
   const std::string path = "/dev/spidev" + std::to_string(config.bus) + "." +
                            std::to_string(config.cs);
   spi_t *spi = spi_new();

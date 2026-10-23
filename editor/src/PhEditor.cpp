@@ -14,7 +14,6 @@
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhLog.hpp>
-#include <PhPeripheralServer.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
@@ -699,37 +698,6 @@ QStringList PhEditor::listSerialPorts() const {
   for (const std::string &path : PhSerialServer::listPorts())
     ports << QString::fromStdString(path);
   return ports;
-}
-
-QVariantList PhEditor::listPeripheralDevices() const {
-  QVariantList devices;
-  auto *ps = PhEngine::getInstance().getSubsystem<PhPeripheralServer>();
-  if (!ps)
-    return devices;
-  for (const PhPeripheralDeviceInfo &device : ps->listDevices()) {
-    QVariantMap entry;
-    entry["label"] = QString::fromStdString(device.name);
-    entry["id"] = QString::fromStdString(device.id);
-    devices << entry;
-  }
-  return devices;
-}
-
-QVariantList PhEditor::listGpioPins(const QString &deviceId) const {
-  QVariantList pins;
-  auto *ps = PhEngine::getInstance().getSubsystem<PhPeripheralServer>();
-  if (!ps)
-    return pins;
-  // Resolve first, so an unnamed device offers the pins of the only header
-  // there is -- the same answer the node will act on when it starts.
-  const std::string resolved = ps->resolveDevice(deviceId.toStdString());
-  for (const PhPinInfo &pin : ps->getDevice(resolved).pins) {
-    QVariantMap entry;
-    entry["label"] = QString::fromStdString(pin.label);
-    entry["number"] = pin.number;
-    pins << entry;
-  }
-  return pins;
 }
 
 QVariantList PhEditor::listAudioDevices(bool capture) const {

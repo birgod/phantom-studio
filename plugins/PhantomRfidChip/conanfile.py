@@ -6,8 +6,8 @@ class PhantomRfidChipConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
     # The only dependency: raw USB. The chip protocols themselves are written
-    # here, and the SPI / UART transports come from the engine's own
-    # PhPeripheralServer and PhSerialServer.
+    # here, and the SPI / UART transports come from the engine's own pin
+    # header devices (PhPinAccess) and PhSerialServer.
     def requirements(self):
         self.requires("libusb/1.0.29")
 

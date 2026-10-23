@@ -5,7 +5,7 @@
 #include <memory>
 #include <string>
 
-class PhPeripheralServer;
+class PhPinAccess;
 
 // NXP MFRC522 -- the red breakout board wired to an SPI header.
 //
@@ -25,20 +25,22 @@ public:
   virtual bool transfer(const std::string &tx, std::string &rx) = 0;
 };
 
-// The real thing: an SPI bus claimed from a pin header. `device` names which
-// header -- a machine can have more than one, and bus 0 on each is a different
-// bus, so a chip is only located once both are said.
+// The real thing: an SPI bus claimed from a pin header device. `pins` is that
+// header's access -- a machine can have more than one header, and bus 0 on
+// each is a different bus, so a chip is only located once both are said.
 class PhSpiMfrc522Bus : public PhMfrc522Bus {
 public:
-  PhSpiMfrc522Bus(PhPeripheralServer &server, std::string device, int bus,
-                  int chipSelect);
+  PhSpiMfrc522Bus(std::shared_ptr<PhPinAccess> pins, int bus, int chipSelect);
   ~PhSpiMfrc522Bus() override;
+
+  // Whether the bus was claimed: false when the header has no such bus or
+  // something else holds it.
+  bool isOpen() const { return _acquired; }
 
   bool transfer(const std::string &tx, std::string &rx) override;
 
 private:
-  PhPeripheralServer &_server;
-  std::string _device;
+  std::shared_ptr<PhPinAccess> _pins;
   int _bus;
   int _chipSelect;
   bool _acquired = false;

@@ -74,19 +74,16 @@ std::vector<PhPinInfo> phFtdiPinMap(PhFtdiChip chip) {
   return pins;
 }
 
-PhPeripheralDeviceInfo phFtdiDeviceInfo(const PhFtdiDeviceInfo &device) {
-  PhPeripheralDeviceInfo info;
-  info.id = device.id();
+std::string phFtdiDeviceName(const PhFtdiDeviceInfo &device) {
   // The name is what the user reads off the part, not what we call the
   // silicon: with three identical cables the serial is the only thing that
   // tells the rows apart.
-  info.name = phFtdiChipInfo(device.chip).name;
+  std::string name = phFtdiChipInfo(device.chip).name;
   if (!device.description.empty())
-    info.name = device.description;
+    name = device.description;
   if (!device.serial.empty())
-    info.name += " (" + device.serial + ")";
-  info.pins = phFtdiPinMap(device.chip);
-  return info;
+    name += " (" + device.serial + ")";
+  return name;
 }
 
 std::string PhFtdiDeviceInfo::id() const {

@@ -1,4 +1,5 @@
-#include "PhJetsonProvider.hpp"
+#include "PhJetsonHeaderResource.hpp"
+#include <PhReflection.hpp>
 #include <cstdlib>
 
 namespace {
@@ -30,21 +31,19 @@ std::string envOr(const char *name, const char *fallback) {
   return value ? std::string(value) : std::string(fallback);
 }
 
-PhCPeripheryProvider::Config makeConfig() {
-  PhCPeripheryProvider::Config config;
+PhCPeripheryHeaderResource::Config makeConfig() {
+  PhCPeripheryHeaderResource::Config config;
   config.gpiochip = envOr("PH_GPIOCHIP", "/dev/gpiochip0");
   config.pwmchip = static_cast<unsigned int>(
       std::strtoul(envOr("PH_PWMCHIP", "0").c_str(), nullptr, 10));
 
-  config.device.id = PhCPeripheryProvider::kDeviceId;
-  config.device.name = "NVIDIA Jetson (40-pin header, Orin default)";
   for (const HeaderPin &p : kHeader) {
     PhPinInfo pin;
     pin.number = p.line;
     pin.physical = p.physical;
     pin.label = "Pin" + std::to_string(p.physical);
     pin.supportsPwm = (p.pwmChannel >= 0);
-    config.device.pins.push_back(pin);
+    config.pins.push_back(pin);
     if (p.pwmChannel >= 0)
       config.pwmChannels[p.line] = p.pwmChannel;
   }
@@ -53,6 +52,13 @@ PhCPeripheryProvider::Config makeConfig() {
 
 } // namespace
 
-PhJetsonProvider::PhJetsonProvider() : PhCPeripheryProvider(makeConfig()) {}
+PhJetsonHeaderResource::PhJetsonHeaderResource()
+    : PhCPeripheryHeaderResource(makeConfig()) {}
 
-std::string PhJetsonProvider::name() const { return "jetson"; }
+PH_REGISTRATION {
+  PhType<PhJetsonHeaderResource>("JetsonHeaderResource")
+      .module("Jetson")
+      .constructor<>()
+      .base_class<PhPinHeaderResource>()
+      .type_meta(PhMeta::Category, "Device");
+}

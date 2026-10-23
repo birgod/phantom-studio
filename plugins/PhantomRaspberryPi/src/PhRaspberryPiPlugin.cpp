@@ -1,7 +1,5 @@
 #include "PhRaspberryPiPlugin.hpp"
-#include "PhRaspberryPiProvider.hpp"
-#include <PhEngine.hpp>
-#include <PhPeripheralServer.hpp>
+#include "PhRaspberryPiHeaderResource.hpp"
 #include <PhReflection.hpp>
 
 struct PhRaspberryPiPlugin::Impl {
@@ -15,11 +13,8 @@ PhRaspberryPiPlugin::~PhRaspberryPiPlugin() = default;
 bool PhRaspberryPiPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  // Every registered provider stays live, so this header joins whatever else
-  // is attached (a USB cable, the desktop mock) and a node names the one it
-  // drives -- "raspberrypi:header" here.
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhPeripheralServer>())
-    server->registerProvider(std::make_shared<PhRaspberryPiProvider>());
+  // Nothing to register: the header is a device asset
+  // (RaspberryPiHeaderResource), which reflection already offers.
   _impl->initialized = true;
   return true;
 }
@@ -27,8 +22,10 @@ bool PhRaspberryPiPlugin::initialize() {
 void PhRaspberryPiPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhPeripheralServer>())
-    server->unregisterProvider("raspberrypi");
+  // The open lines are this module's objects, and it is unmapped right after.
+  PhPinHeaderResource::closeAll([](PhPinHeaderResource &header) {
+    return dynamic_cast<PhRaspberryPiHeaderResource *>(&header) != nullptr;
+  });
   _impl->initialized = false;
 }
 

@@ -49,7 +49,7 @@ target_compile_definitions(cperiphery PRIVATE
     PERIPHERY_VERSION_COMMIT="vendored")
 
 # The c-periphery headers stay PRIVATE; ph_add_plugin makes src/ PUBLIC, which
-# is what board plugins need to subclass PhCPeripheryProvider.
+# is what board plugins need to subclass PhCPeripheryHeaderResource.
 ph_add_plugin(CPeriphery
     LINK    cperiphery
     INCLUDE ${CPERIPHERY_DIR}/src)

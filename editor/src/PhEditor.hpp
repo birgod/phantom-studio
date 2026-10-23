@@ -162,19 +162,6 @@ public:
   // best-effort snapshot; the port may still be unplugged when set.
   Q_INVOKABLE QStringList listSerialPorts() const;
 
-  // Pin headers every registered peripheral provider offers (for the
-  // peripheralDevice property widget). Each entry is { "label": "Mock Board",
-  // "id": "mock:board" } — the label is shown, the id is committed.
-  Q_INVOKABLE QVariantList listPeripheralDevices() const;
-
-  // Pins of one pin header (for the gpioPin property widget). Each entry is
-  // { "label": "GPIO17", "number": 17 } — the label is shown, the number is
-  // committed. `deviceId` is the value of the row's PhMeta::WidgetSource
-  // property; empty resolves to the only device there is. Per device because
-  // two boards number their pins independently, so one merged list would offer
-  // pins that are not on the board the node drives.
-  Q_INVOKABLE QVariantList listGpioPins(const QString &deviceId) const;
-
   // Sound devices every audio backend can open (for the audioOutputDevice /
   // audioInputDevice property widgets). Each entry is { "label": "Scarlett
   // 18i20", "id": "miniaudio:...", "channels": 20, "isDefault": false,

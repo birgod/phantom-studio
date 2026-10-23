@@ -1,7 +1,5 @@
 #include "PhJetsonPlugin.hpp"
-#include "PhJetsonProvider.hpp"
-#include <PhEngine.hpp>
-#include <PhPeripheralServer.hpp>
+#include "PhJetsonHeaderResource.hpp"
 #include <PhReflection.hpp>
 
 struct PhJetsonPlugin::Impl {
@@ -15,8 +13,8 @@ PhJetsonPlugin::~PhJetsonPlugin() = default;
 bool PhJetsonPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhPeripheralServer>())
-    server->registerProvider(std::make_shared<PhJetsonProvider>());
+  // Nothing to register: the header is a device asset (JetsonHeaderResource),
+  // which reflection already offers.
   _impl->initialized = true;
   return true;
 }
@@ -24,8 +22,10 @@ bool PhJetsonPlugin::initialize() {
 void PhJetsonPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhPeripheralServer>())
-    server->unregisterProvider("jetson");
+  // The open lines are this module's objects, and it is unmapped right after.
+  PhPinHeaderResource::closeAll([](PhPinHeaderResource &header) {
+    return dynamic_cast<PhJetsonHeaderResource *>(&header) != nullptr;
+  });
   _impl->initialized = false;
 }
 

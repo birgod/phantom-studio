@@ -250,7 +250,7 @@ TEST(PhFtdiDeviceTest, SeveralChipSelectsShareOneBus) {
   EXPECT_FALSE(rig.device->claimGpio(0, gpio)); // still the clock
 }
 
-// PhPeripheralServer keeps pins and buses exclusive separately and cannot know
+// The header device keeps pins and buses exclusive separately and cannot know
 // they are the same three pins of the same byte register. This is the only
 // place that overlap is caught.
 TEST(PhFtdiDeviceTest, ABusAndAGpioLineCannotHoldTheSamePin) {

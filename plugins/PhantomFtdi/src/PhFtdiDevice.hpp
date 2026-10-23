@@ -12,7 +12,7 @@
 // one per pin -- so GPIO, SPI and I2C are not independent devices sharing a
 // bus, they are three uses of the same two registers. That is why they live in
 // one object: the shadow of those registers has to be single, and a pin that
-// SPI is clocking cannot also be a GPIO line. PhPeripheralServer enforces
+// SPI is clocking cannot also be a GPIO line. The header device enforces
 // exclusivity per pin and per bus separately and cannot see that overlap, so
 // the reservation below is where it is actually caught.
 //

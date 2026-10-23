@@ -141,16 +141,23 @@ PhFtdiProvider::PhFtdiProvider() : _impl(std::make_shared<Impl>()) {}
 
 PhFtdiProvider::~PhFtdiProvider() = default;
 
-std::string PhFtdiProvider::name() const { return kName; }
+std::shared_ptr<PhFtdiProvider> PhFtdiProvider::shared() {
+  static std::mutex mutex;
+  static std::weak_ptr<PhFtdiProvider> instance;
+  std::lock_guard<std::mutex> lock(mutex);
+  auto provider = instance.lock();
+  if (!provider) {
+    provider = std::make_shared<PhFtdiProvider>();
+    instance = provider;
+  }
+  return provider;
+}
 
-std::vector<PhPeripheralDeviceInfo> PhFtdiProvider::listDevices() const {
+std::vector<PhPinInfo>
+PhFtdiProvider::pinMap(const std::string &device) const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
-  _impl->ensureScannedLocked();
-  std::vector<PhPeripheralDeviceInfo> out;
-  out.reserve(_impl->devices.size());
-  for (const PhFtdiDeviceInfo &device : _impl->devices)
-    out.push_back(phFtdiDeviceInfo(device));
-  return out;
+  const PhFtdiDeviceInfo *found = _impl->findLocked(device);
+  return found ? phFtdiPinMap(found->chip) : std::vector<PhPinInfo>{};
 }
 
 std::unique_ptr<PhGpioLine>

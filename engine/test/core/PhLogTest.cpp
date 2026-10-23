@@ -62,8 +62,9 @@ TEST(PhLogTest, CategoryFollowsModuleNaming) {
             "Device");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/io/serial/PhSerialPort.cpp"),
             "Serial");
-  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/io/peripheral/PhPeripheralServer.cpp"),
-            "Peripheral");
+  EXPECT_EQ(
+      PhLog::categoryOf("/r/engine/src/device/pin/PhPinHeaderResource.cpp"),
+      "Pin");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/gpu/PhGpuDevice.cpp"), "Gpu");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/scene/PhScene.cpp"), "Scene");
   EXPECT_EQ(PhLog::categoryOf(

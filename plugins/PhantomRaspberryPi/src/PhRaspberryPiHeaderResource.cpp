@@ -1,4 +1,5 @@
-#include "PhRaspberryPiProvider.hpp"
+#include "PhRaspberryPiHeaderResource.hpp"
+#include <PhReflection.hpp>
 #include <cstdlib>
 
 namespace {
@@ -28,21 +29,19 @@ std::string envOr(const char *name, const char *fallback) {
   return value ? std::string(value) : std::string(fallback);
 }
 
-PhCPeripheryProvider::Config makeConfig() {
-  PhCPeripheryProvider::Config config;
+PhCPeripheryHeaderResource::Config makeConfig() {
+  PhCPeripheryHeaderResource::Config config;
   config.gpiochip = envOr("PH_GPIOCHIP", "/dev/gpiochip0");
   config.pwmchip = static_cast<unsigned int>(
       std::strtoul(envOr("PH_PWMCHIP", "0").c_str(), nullptr, 10));
 
-  config.device.id = PhCPeripheryProvider::kDeviceId;
-  config.device.name = "Raspberry Pi (40-pin header)";
   for (const HeaderPin &p : kHeader) {
     PhPinInfo pin;
     pin.number = p.bcm;
     pin.physical = p.physical;
     pin.label = "GPIO" + std::to_string(p.bcm);
     pin.supportsPwm = (p.pwmChannel >= 0);
-    config.device.pins.push_back(pin);
+    config.pins.push_back(pin);
     if (p.pwmChannel >= 0)
       config.pwmChannels[p.bcm] = p.pwmChannel;
   }
@@ -51,7 +50,13 @@ PhCPeripheryProvider::Config makeConfig() {
 
 } // namespace
 
-PhRaspberryPiProvider::PhRaspberryPiProvider()
-    : PhCPeripheryProvider(makeConfig()) {}
+PhRaspberryPiHeaderResource::PhRaspberryPiHeaderResource()
+    : PhCPeripheryHeaderResource(makeConfig()) {}
 
-std::string PhRaspberryPiProvider::name() const { return "raspberrypi"; }
+PH_REGISTRATION {
+  PhType<PhRaspberryPiHeaderResource>("RaspberryPiHeaderResource")
+      .module("RaspberryPi")
+      .constructor<>()
+      .base_class<PhPinHeaderResource>()
+      .type_meta(PhMeta::Category, "Device");
+}

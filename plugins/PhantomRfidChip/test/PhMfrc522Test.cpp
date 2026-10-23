@@ -1,10 +1,16 @@
 #include "PhMfrc522.hpp"
 #include "PhIso14443a.hpp"
 #include "PhMfrc522Reader.hpp"
+#include "PhRfidChipDevices.hpp"
+#include <PhPinAccess.hpp>
+#include <PhPinHandles.hpp>
+#include <PhPinHeaderResource.hpp>
+#include <chrono>
 #include <deque>
 #include <gtest/gtest.h>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 // An MFRC522 needs an SPI header, which most machines do not have -- so the
@@ -236,7 +242,92 @@ std::unique_ptr<PhMfrc522Reader> readerFor(FakeMfrc522 &chip) {
   return reader;
 }
 
+// A pin header device with the chip wired to its SPI 0.0, and nothing else.
+class ChipHeader : public PhPinHeaderResource {
+public:
+  FakeMfrc522 chip;
+
+  ~ChipHeader() override { closePins(); }
+
+protected:
+  std::vector<PhPinInfo> pinMap() const override {
+    PhPinInfo mosi;
+    mosi.number = 10;
+    mosi.label = "GPIO10";
+    return {mosi};
+  }
+  std::unique_ptr<PhGpioLine> openGpio(int, const PhGpioConfig &) override {
+    return nullptr;
+  }
+  std::unique_ptr<PhSpiBus> openSpi(const PhSpiConfig &config) override {
+    if (config.bus != 0 || config.cs != 0)
+      return nullptr;
+    return std::make_unique<Spi>(chip);
+  }
+
+private:
+  class Spi : public PhSpiBus {
+  public:
+    explicit Spi(FakeMfrc522 &chip) : _chip(chip) {}
+    bool transfer(const std::string &tx, std::string &rx) override {
+      return _chip.transfer(tx, rx);
+    }
+
+  private:
+    FakeMfrc522 &_chip;
+  };
+};
+
+template <typename Pred> bool waitFor(Pred pred) {
+  for (int i = 0; i < 400; ++i) {
+    if (pred())
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return pred();
+}
+
 } // namespace
+
+// ── The device asset ─────────────────────────────────────────────────────
+
+// Named by where it is wired: a header device and a bus on it. The header is
+// in use for as long as the reader is, and its bus is the reader's meanwhile.
+TEST(PhMfrc522ReaderResource, ReadsThroughTheHeaderItIsWiredTo) {
+  auto header = std::make_shared<ChipHeader>();
+  auto pins = header->findService<PhPinAccess>();
+  PhMfrc522ReaderResource reader;
+  reader.setHeader(std::static_pointer_cast<PhDeviceResource>(header));
+
+  reader.enable();
+  EXPECT_TRUE(header->isStreaming());
+  ASSERT_TRUE(waitFor([&] { return reader.isStreaming(); }));
+  EXPECT_TRUE(pins->isSpiAcquired(0, 0));
+
+  auto tag = reader.find<PhTagSensor>();
+  ASSERT_TRUE(waitFor([&] { return tag->frameCount() >= 1; }));
+  EXPECT_TRUE(tag->latest()->present);
+  EXPECT_EQ(tag->latest()->tag.uid, "04A1B2C3");
+
+  reader.disable();
+  EXPECT_FALSE(pins->isSpiAcquired(0, 0));
+  EXPECT_FALSE(header->isStreaming());
+}
+
+TEST(PhMfrc522ReaderResource, ABusWithNoChipIsWaitedFor) {
+  auto header = std::make_shared<ChipHeader>();
+  PhMfrc522ReaderResource reader;
+  reader.setHeader(std::static_pointer_cast<PhDeviceResource>(header));
+  reader.setBus(1); // the header has nothing there
+  reader.enable();
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  EXPECT_FALSE(reader.isStreaming());
+
+  // Rewired to where the chip is: found without being re-enabled.
+  reader.setBus(0);
+  EXPECT_TRUE(waitFor([&] { return reader.isStreaming(); }));
+  reader.disable();
+}
 
 TEST(PhMfrc522, BringsTheChipUpAndReadsItsVersion) {
   FakeMfrc522 chip;
@@ -251,8 +342,8 @@ TEST(PhMfrc522, AChipThatDoesNotAnswerIsNotOpened) {
   chip.cardPresent = false;
   BusView bus(chip);
   PhMfrc522 driver(bus);
-  // A bus with nothing on it reads back zeroes, which is how the mock
-  // peripheral backend behaves on a machine with no header.
+  // A bus with nothing on it reads back zeroes; the chip is still opened, and
+  // it is the card poll that finds nothing.
   ASSERT_TRUE(driver.initialize()); // the chip itself is still there
 }
 

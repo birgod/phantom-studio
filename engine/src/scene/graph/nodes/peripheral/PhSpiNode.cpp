@@ -1,24 +1,19 @@
 #include "PhSpiNode.hpp"
-#include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
-#include "PhLog.hpp"
-#include "PhPeripheral.hpp"
-#include "PhPeripheralServer.hpp"
+#include "PhPinAccess.hpp"
 #include "PhReflection.hpp"
 #include <cstdint>
 #include <string>
 
 struct PhSpiNode::Impl {
-  std::string device;   // authored: "" is the only device there is
-  std::string deviceId; // resolved at start, held so release matches
   int bus = 0;
   int cs = 0;
   int mode = 0;
   int speedHz = 1000000;
-  PhPeripheralServer *injected = nullptr;
 
-  PhPeripheralServer *server = nullptr;
-  bool acquired = false;
+  std::shared_ptr<PhPinAccess> access; // claimed at start, held so release matches
+  int acquiredBus = -1;
+  int acquiredCs = -1;
   uint64_t donePulse = 0;
   uint64_t failedPulse = 0;
 };
@@ -35,14 +30,6 @@ PhSpiNode::PhSpiNode() : _impl(std::make_unique<Impl>()) {
 }
 
 PhSpiNode::~PhSpiNode() = default;
-
-const std::string &PhSpiNode::device() const { return _impl->device; }
-void PhSpiNode::setDevice(const std::string &deviceId) {
-  if (_impl->device == deviceId)
-    return;
-  _impl->device = deviceId;
-  notifyPropertyChanged("device");
-}
 
 int PhSpiNode::bus() const { return _impl->bus; }
 void PhSpiNode::setBus(int bus) {
@@ -76,46 +63,34 @@ void PhSpiNode::setSpeed(int speedHz) {
   notifyPropertyChanged("speed");
 }
 
-void PhSpiNode::setPeripheralServer(PhPeripheralServer *server) {
-  _impl->injected = server;
-}
-
 void PhSpiNode::onStart() {
-  PhPeripheralServer *server =
-      _impl->injected
-          ? _impl->injected
-          : PhEngine::getInstance().getSubsystem<PhPeripheralServer>();
-  if (!server)
+  auto access = findAccess();
+  if (!access)
     return;
-  _impl->server = server;
-  _impl->deviceId = server->resolveDevice(_impl->device);
-  if (_impl->deviceId.empty()) {
-    // Which header this drives is not something to guess at: on a machine with
-    // two of them, an unnamed one is neither.
-    PH_LOG_WARN("peripheral: '{}' resolved no pin header from '{}' -- name one "
-                "when more than one is attached",
-                getName(), _impl->device);
-    return;
-  }
   PhSpiConfig config;
   config.bus = _impl->bus;
   config.cs = _impl->cs;
   config.mode = _impl->mode;
   config.speedHz = _impl->speedHz;
-  _impl->acquired = server->acquireSpi(_impl->deviceId, config);
+  if (!access->acquireSpi(config))
+    return;
+  _impl->access = std::move(access);
+  _impl->acquiredBus = _impl->bus;
+  _impl->acquiredCs = _impl->cs;
 }
 
 void PhSpiNode::onStop() {
-  if (_impl->server && _impl->acquired)
-    _impl->server->releaseSpi(_impl->deviceId, _impl->bus, _impl->cs);
-  _impl->server = nullptr;
-  _impl->acquired = false;
+  if (_impl->access)
+    _impl->access->releaseSpi(_impl->acquiredBus, _impl->acquiredCs);
+  _impl->access.reset();
+  _impl->acquiredBus = -1;
+  _impl->acquiredCs = -1;
 }
 
 void PhSpiNode::process() {
   bool success = false;
   std::string rx;
-  if (_impl->server && _impl->acquired) {
+  if (_impl->access) {
     std::string tx;
     auto ins = getInputs();
     if (ins.size() >= 2) {
@@ -123,7 +98,7 @@ void PhSpiNode::process() {
       if (value.isValid())
         tx = value.toString();
     }
-    success = _impl->server->spiTransfer(_impl->deviceId, _impl->bus, _impl->cs,
+    success = _impl->access->spiTransfer(_impl->acquiredBus, _impl->acquiredCs,
                                          tx, rx);
   }
 
@@ -146,12 +121,8 @@ PH_REGISTRATION {
   PhType<PhSpiNode>("SpiNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhGraphNode>()
+      .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Peripheral")
-      .property(
-          "device", [](const PhSpiNode &n) { return n.device(); },
-          [](PhSpiNode &n, const std::string &v) { n.setDevice(v); })
-      .meta(PhMeta::Widget, "peripheralDevice")
       .property(
           "bus", [](const PhSpiNode &n) { return n.bus(); },
           [](PhSpiNode &n, int v) { n.setBus(v); })

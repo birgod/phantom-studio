@@ -1,7 +1,13 @@
 #include "PhFtdi.hpp"
+#include "PhFtdiHeaderResource.hpp"
 #include "PhFtdiIo.hpp"
 #include "PhFtdiProvider.hpp"
 
+#include <PhMeta.hpp>
+#include <PhPinAccess.hpp>
+#include <PhTypeChain.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
 #include <algorithm>
 #include <cstdio>
 #include <gtest/gtest.h>
@@ -66,16 +72,15 @@ TEST(PhantomFtdiTest, ADeviceIsNamedByWhatTheUserCanReadOffThePart) {
   part.serial = "FT9A2B";
   part.description = "C232HM";
 
-  const PhPeripheralDeviceInfo device = phFtdiDeviceInfo(part);
-  EXPECT_EQ(device.id, std::string("FT9A2B")); // what a scene stores
-  EXPECT_EQ(device.name, std::string("C232HM (FT9A2B)"));
-  EXPECT_EQ(device.pins.size(), phFtdiPinMap(PhFtdiChip::FT232H).size());
+  EXPECT_EQ(part.id(), std::string("FT9A2B")); // what a scene stores
+  EXPECT_EQ(phFtdiDeviceName(part), std::string("C232HM (FT9A2B)"));
 
   // Two identical cables are two devices, told apart by the only thing that
   // differs -- which is the whole reason a pin is named alongside a device.
   PhFtdiDeviceInfo other = part;
   other.serial = "FT9A2C";
-  EXPECT_NE(phFtdiDeviceInfo(other).id, device.id);
+  EXPECT_NE(other.id(), part.id());
+  EXPECT_NE(phFtdiDeviceName(other), phFtdiDeviceName(part));
 }
 
 // ── Naming a device ────────────────────────────────────────────────────────
@@ -123,15 +128,18 @@ TEST(PhantomFtdiTest, AUsbIdIsOnlyAUsbIdWhenItIsShapedLikeOne) {
 // ── With whatever is attached ──────────────────────────────────────────────
 
 // A machine with no FTDI device is the normal case for a build machine, and it
-// has to be a quiet answer rather than a failure: the provider is registered
+// has to be a quiet answer rather than a failure: the device asset exists
 // either way, and simply offers no pins.
 TEST(PhantomFtdiTest, AMachineWithNoDeviceOffersNoPins) {
-  PhFtdiProvider provider;
-  EXPECT_EQ(provider.name(), std::string("ftdi"));
+  PhFtdiHeaderResource header;
+  auto pins = header.findService<PhPinAccess>();
+  ASSERT_TRUE(pins); // a pin header like any other
 
-  const std::vector<PhFtdiDeviceInfo> devices = provider.devices();
+  auto provider = PhFtdiProvider::shared();
+  const std::vector<PhFtdiDeviceInfo> devices = provider->devices();
   if (devices.empty()) {
-    EXPECT_TRUE(provider.listDevices().empty());
+    EXPECT_TRUE(pins->pins().empty());
+    EXPECT_EQ(header.getDeviceListStr(), "");
     GTEST_SKIP() << "no FTDI device attached";
   }
 
@@ -142,13 +150,24 @@ TEST(PhantomFtdiTest, AMachineWithNoDeviceOffersNoPins) {
   // Every attached part is offered, each with the map its own silicon calls
   // for -- the maps themselves are checked above, so this ties the two
   // together and says that nothing was collapsed into a single board.
-  const std::vector<PhPeripheralDeviceInfo> offered = provider.listDevices();
-  ASSERT_EQ(offered.size(), devices.size());
-  for (size_t i = 0; i < devices.size(); ++i) {
-    EXPECT_NE(devices[i].chip, PhFtdiChip::Unknown);
-    EXPECT_EQ(offered[i].id, devices[i].id());
-    EXPECT_EQ(offered[i].pins.size(), phFtdiPinMap(devices[i].chip).size());
+  for (const PhFtdiDeviceInfo &device : devices) {
+    EXPECT_NE(device.chip, PhFtdiChip::Unknown);
+    header.setDevice(device.id());
+    EXPECT_EQ(pins->pins().size(), phFtdiPinMap(device.chip).size());
   }
+}
+
+TEST(PhantomFtdiTest, ACableIsANewPinHeaderAsset) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("FtdiHeaderResource");
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(type->getConstructorCount(), 1u);
+  EXPECT_TRUE(PhTypeChain::derivesFrom("FtdiHeaderResource",
+                                       "PinHeaderResource"));
+  EXPECT_EQ(PhTypeChain::metadataString(type, PhMeta::Category), "Device");
+
+  // Every device shares one view of the bus, so two assets on one cable open
+  // its channels once.
+  EXPECT_EQ(PhFtdiProvider::shared(), PhFtdiProvider::shared());
 }
 
 // Enumeration opens each device briefly, so asking twice has to be harmless --
@@ -158,6 +177,7 @@ TEST(PhantomFtdiTest, AskingWhatIsAttachedTwiceGivesTheSameAnswer) {
   const size_t first = provider.devices().size();
   provider.rescan();
   EXPECT_EQ(provider.devices().size(), first);
+  EXPECT_TRUE(provider.pinMap("FT-not-attached").empty());
 }
 
 // Needs a person: plug in an FT232H (or any MPSSE part), tie AD1 to AD2, and

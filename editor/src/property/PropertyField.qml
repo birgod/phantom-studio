@@ -147,8 +147,8 @@ RowLayout {
         case "bool": return boolEditor
         case "enum": return enumEditor
         case "int":
-            if (pMeta.widget === "gpioPin")
-                return gpioPinEditor
+            if ((prop.options ?? []).length > 0)
+                return intOptionsEditor
             return numberEditor
         case "float": case "double": return numberEditor
         case "string":
@@ -156,8 +156,6 @@ RowLayout {
                 return pathEditor
             if (pMeta.widget === "serialPort")
                 return serialPortEditor
-            if (pMeta.widget === "peripheralDevice")
-                return peripheralDeviceEditor
             if (pMeta.widget === "audioOutputDevice" || pMeta.widget === "audioInputDevice")
                 return audioDeviceEditor
             if (pMeta.widget === "audioBus")
@@ -348,15 +346,6 @@ RowLayout {
             onCommit: p => field.doCommit(p)
         } }
 
-
-    // Pin header opt-in via widget meta (editable id + live device dropdown).
-    Component { id: peripheralDeviceEditor
-        PhPeripheralDeviceField {
-            syncKey: field.revisionKey; forceSyncKey: field.objectKey
-            value: prop.value ?? ""
-            onCommit: d => field.doCommit(d)
-        } }
-
     // Sound device opt-in via widget meta (device names, committing the id).
     Component { id: audioDeviceEditor
         PhAudioDeviceField {
@@ -378,14 +367,22 @@ RowLayout {
             onEditEnd: field.doEditEnd()
         } }
 
-    // GPIO pin opt-in via widget meta (dropdown of one header's pins, named by
-    // the row's PhMeta::WidgetSource sibling).
-    Component { id: gpioPinEditor
-        PhGpioPinField {
-            syncKey: field.revisionKey; forceSyncKey: field.objectKey
-            deviceId: prop.widgetSource ?? ""
-            value: Number(prop.value ?? -1)
-            onCommit: p => field.doCommit(p)
+    // A number chosen from a list (options_method on an int property): a pin
+    // of a header, say. The options are the numbers as text; what is committed
+    // is the number again. A value not in the list shows as itself, so a pin
+    // set before its device was there is not silently replaced.
+    Component { id: intOptionsEditor
+        PhComboField {
+            readonly property var values: prop.options ?? []
+            readonly property int index: values.indexOf(String(prop.value ?? ""))
+            readonly property string unlisted: Number(prop.value ?? -1) < 0
+                                               ? qsTr("(none)") : String(prop.value)
+            model: index >= 0 ? (prop.optionLabels ?? values)
+                              : (prop.optionLabels ?? values).concat([unlisted])
+            currentIndex: index >= 0 ? index : values.length
+            onActivated: i => { if (i < values.length) field.doCommit(Number(values[i])) }
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
         } }
 
     Component { id: optionsEditor

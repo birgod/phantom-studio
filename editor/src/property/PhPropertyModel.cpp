@@ -4407,9 +4407,12 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     pm["value"] = phVariantToQVariant(val);
 
     // If the property declares options_method, call it to get a dynamic
-    // string list and upgrade typeName to "stringOptions"
+    // list: a string becomes "stringOptions", an int keeps its type and
+    // carries the choices (its numbers as text) for the editor to offer.
     auto meta = pm["meta"].toMap();
-    if (meta.contains("options_method") && pm["typeName"] == "string") {
+    const bool isInt = pm["typeName"] == "int";
+    if (meta.contains("options_method") &&
+        (pm["typeName"] == "string" || isInt)) {
       auto methodName = meta["options_method"].toString().toStdString();
       auto listResult = typeInfo->invoke(methodName, object);
       if (listResult.isString()) {
@@ -4420,7 +4423,8 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
         for (const auto &s : parts)
           appendOption(s, options, labels);
         if (!options.isEmpty()) {
-          pm["typeName"] = "stringOptions";
+          if (!isInt)
+            pm["typeName"] = "stringOptions";
           pm["options"] = options;
           pm["optionLabels"] = labels;
         }
@@ -4612,7 +4616,8 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
     pm["value"] = phVariantToQVariant(val);
 
     // Dropdown choices the runtime resolved for us (options_method). The live
-    // object is not reachable from here, so the directory carries them.
+    // object is not reachable from here, so the directory carries them. An int
+    // keeps its type and carries them, as on the live path.
     if (pm["typeName"] == "string") {
       auto optionsIt = entry.propertyOptions.find(prop->getName());
       if (optionsIt != entry.propertyOptions.end()) {
@@ -4623,6 +4628,19 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
           appendOption(option, options, labels);
         if (options.size() > 1) {
           pm["typeName"] = QString("stringOptions");
+          pm["options"] = options;
+          pm["optionLabels"] = labels;
+        }
+      }
+    } else if (pm["typeName"] == "int") {
+      auto optionsIt = entry.propertyOptions.find(prop->getName());
+      if (optionsIt != entry.propertyOptions.end()) {
+        QVariantList options;
+        QVariantList labels;
+        for (const auto &option : QString::fromStdString(optionsIt->second)
+                                      .split('\n', Qt::SkipEmptyParts))
+          appendOption(option, options, labels);
+        if (!options.isEmpty()) {
           pm["options"] = options;
           pm["optionLabels"] = labels;
         }

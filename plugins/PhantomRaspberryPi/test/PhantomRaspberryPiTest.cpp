@@ -1,8 +1,9 @@
-#include "PhRaspberryPiProvider.hpp"
+#include "PhRaspberryPiHeaderResource.hpp"
 #include <PhGpioWriteNode.hpp>
 #include <PhGraphPort.hpp>
-#include <PhPeripheral.hpp>
-#include <PhPeripheralServer.hpp>
+#include <PhPinAccess.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <algorithm>
 #include <chrono>
@@ -12,34 +13,35 @@
 #include <thread>
 
 namespace {
-const PhPinInfo *findPin(const PhBoardInfo &board, int bcm) {
-  auto it = std::find_if(board.pins.begin(), board.pins.end(),
+const PhPinInfo *findPin(const std::vector<PhPinInfo> &pins, int bcm) {
+  auto it = std::find_if(pins.begin(), pins.end(),
                          [bcm](const PhPinInfo &p) { return p.number == bcm; });
-  return it != board.pins.end() ? &*it : nullptr;
+  return it != pins.end() ? &*it : nullptr;
 }
 } // namespace
 
-// ── Hardware-free: board map is well-formed regardless of the host ──────────
+// ── Hardware-free: the pin map is well-formed regardless of the host ────────
 
-TEST(PhRaspberryPiProvider, NameIsStable) {
-  PhRaspberryPiProvider provider;
-  EXPECT_EQ(provider.name(), "raspberrypi");
+TEST(PhRaspberryPiHeaderResource, IsANewPinHeaderAsset) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("RaspberryPiHeaderResource");
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(type->getConstructorCount(), 1u);
 }
 
-TEST(PhRaspberryPiProvider, BoardExposesHeaderPins) {
-  PhRaspberryPiProvider provider;
-  PhBoardInfo board = provider.board();
+TEST(PhRaspberryPiHeaderResource, ExposesHeaderPins) {
+  PhRaspberryPiHeaderResource header;
+  auto access = header.findService<PhPinAccess>();
+  ASSERT_TRUE(access);
+  const std::vector<PhPinInfo> pins = access->pins();
+  EXPECT_FALSE(pins.empty());
 
-  EXPECT_NE(board.model.find("Raspberry Pi"), std::string::npos);
-  EXPECT_FALSE(board.pins.empty());
-
-  const PhPinInfo *gpio17 = findPin(board, 17);
+  const PhPinInfo *gpio17 = findPin(pins, 17);
   ASSERT_NE(gpio17, nullptr);
   EXPECT_EQ(gpio17->label, "GPIO17");
   EXPECT_EQ(gpio17->physical, 11); // BCM17 sits on physical pin 11
   EXPECT_FALSE(gpio17->supportsPwm);
 
-  const PhPinInfo *gpio18 = findPin(board, 18);
+  const PhPinInfo *gpio18 = findPin(pins, 18);
   ASSERT_NE(gpio18, nullptr);
   EXPECT_TRUE(gpio18->supportsPwm); // BCM18 is a hardware-PWM line
 }
@@ -50,49 +52,46 @@ TEST(PhRaspberryPiProvider, BoardExposesHeaderPins) {
 //   PH_RPI_HW_TEST=1   enable
 //   PH_RPI_HW_PIN=<n>  BCM line to probe (default 17)
 //   PH_GPIOCHIP=<path> override the gpiochip (default /dev/gpiochip0)
-TEST(PhRaspberryPiProvider, ReadsInputPinOnHardware) {
+TEST(PhRaspberryPiHeaderResource, ReadsInputPinOnHardware) {
   if (!std::getenv("PH_RPI_HW_TEST"))
     GTEST_SKIP() << "set PH_RPI_HW_TEST=1 to run on a real board";
 
   const char *pinEnv = std::getenv("PH_RPI_HW_PIN");
   const int pin = pinEnv ? std::atoi(pinEnv) : 17;
 
-  PhRaspberryPiProvider provider;
+  PhRaspberryPiHeaderResource header;
+  auto access = header.findService<PhPinAccess>();
   PhGpioConfig config;
   config.direction = PhPinDirection::Input;
   config.pull = PhPinPull::Up;
-
-  auto line = provider.openGpio(pin, config);
-  ASSERT_NE(line, nullptr) << "openGpio failed (check gpiochip path/permissions)";
+  ASSERT_TRUE(access->acquireGpio(pin, config))
+      << "openGpio failed (check gpiochip path/permissions)";
 
   bool level = false;
-  EXPECT_TRUE(line->read(level)); // value depends on wiring; the call must work
+  EXPECT_TRUE(access->readGpio(pin, level)); // value depends on wiring
 }
 
 // Real hardware, opt-in and DESTRUCTIVE (it drives a pin), so doubly gated: it
 // only runs when you point it at a pin wired to an LED. This is the full stack
-// the LED goal targets — PhGpioWriteNode -> PhPeripheralServer -> the real
-// provider -> the character device — and it blinks the LED a few times.
+// the LED goal targets -- PhGpioWriteNode -> the header device -> the
+// character device -- and it blinks the LED a few times.
 //   PH_RPI_HW_OUT_TEST=1  enable
 //   PH_RPI_HW_PIN=<n>     BCM line wired to the LED (default 17)
-TEST(PhRaspberryPiProvider, BlinksLedThroughNodeStack) {
+TEST(PhRaspberryPiHeaderResource, BlinksLedThroughNodeStack) {
   if (!std::getenv("PH_RPI_HW_OUT_TEST"))
     GTEST_SKIP() << "set PH_RPI_HW_OUT_TEST=1 (LED wired) to run";
 
   const char *pinEnv = std::getenv("PH_RPI_HW_PIN");
   const int pin = pinEnv ? std::atoi(pinEnv) : 17;
 
-  PhPeripheralServer server;
-  ASSERT_TRUE(server.initialize());
-  // Registering the real provider makes it active in place of the mock.
-  server.registerProvider(std::make_shared<PhRaspberryPiProvider>());
-  ASSERT_EQ(server.getActiveProviderName(), "raspberrypi");
-
+  auto header = std::make_shared<PhRaspberryPiHeaderResource>();
   PhGpioWriteNode node;
-  node.setPeripheralServer(&server);
+  node.setDevice(std::static_pointer_cast<PhDeviceResource>(header));
   node.setPin(pin);
+  node.load();
   node.start();
-  ASSERT_TRUE(server.isGpioAcquired(pin)) << "could not acquire pin " << pin;
+  ASSERT_TRUE(header->findService<PhPinAccess>()->isGpioAcquired(pin))
+      << "could not acquire pin " << pin;
 
   for (int i = 0; i < 6; ++i) {
     node.getInputs()[0]->setValue(PhVariant(i % 2 == 0));
@@ -104,5 +103,5 @@ TEST(PhRaspberryPiProvider, BlinksLedThroughNodeStack) {
   node.process();
 
   node.stop();
-  server.finalize();
+  node.unload();
 }

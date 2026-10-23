@@ -4,8 +4,7 @@
 
 // Shared RFID value types. Header-only so the raw reader handles (in plugins),
 // the reader device (PhRfidReaderResource), the Tag sensor and the graph nodes
-// all share one vocabulary -- the same split PhSerial.hpp and PhPeripheral.hpp
-// use.
+// all share one vocabulary -- the same split PhSerial.hpp and PhPin.hpp use.
 
 // The air interface a tag speaks. Not the card product: a Mifare Classic and an
 // NTAG are both Iso14443A, and telling them apart is what `cardType` is for.
