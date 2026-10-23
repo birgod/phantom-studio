@@ -1,6 +1,7 @@
 #include <PhImage.hpp>
 #include <PhMediaSource.hpp>
 #include <PhRealsenseDeviceResource.hpp>
+#include <PhRealsenseRegistration.hpp>
 #include <PhSensorComponent3d.hpp>
 #include <PhSensorOps.hpp>
 #include <PhSensorVideoResource.hpp>
@@ -64,6 +65,78 @@ protected:
 };
 
 } // namespace
+
+// The driver's own registration against librealsense's, on the same frames:
+// it has to see the same colour at the same depth pixel, and be cheaper.
+TEST_F(RealsenseTest, RegistersColourAsLibrealsenseDoesFaster) {
+  rs2::pipeline pipeline;
+  rs2::config cfg;
+  cfg.enable_stream(RS2_STREAM_DEPTH, RS2_FORMAT_Z16);
+  cfg.enable_stream(RS2_STREAM_COLOR, RS2_FORMAT_RGB8);
+  rs2::pipeline_profile profile = pipeline.start(cfg);
+  auto depthProfile =
+      profile.get_stream(RS2_STREAM_DEPTH).as<rs2::video_stream_profile>();
+  auto colorProfile =
+      profile.get_stream(RS2_STREAM_COLOR).as<rs2::video_stream_profile>();
+  const float scale =
+      profile.get_device().first<rs2::depth_sensor>().get_depth_scale();
+  auto registration =
+      PhRealsenseColorRegistration::make(depthProfile, colorProfile);
+  if (!registration) {
+    pipeline.stop();
+    GTEST_SKIP() << "this camera's lenses need rs2::align";
+  }
+
+  rs2::align align(RS2_STREAM_DEPTH);
+  const int w = depthProfile.width(), h = depthProfile.height();
+  PhImage metres(w, h, PhPixelFormat::R32F);
+  PhImage ours(w, h, PhPixelFormat::RGB8);
+  double alignMs = 0.0, oursMs = 0.0;
+  size_t both = 0, close = 0, agreeOnValid = 0, total = 0;
+  for (int i = 0; i < 60; ++i) {
+    rs2::frameset set = pipeline.wait_for_frames();
+    if (i < 30)
+      continue; // auto exposure settling
+    auto t0 = std::chrono::steady_clock::now();
+    rs2::frameset aligned = align.process(set);
+    auto t1 = std::chrono::steady_clock::now();
+    ASSERT_TRUE(registration->process(set.get_depth_frame(),
+                                      set.get_color_frame(), scale, metres,
+                                      ours));
+    auto t2 = std::chrono::steady_clock::now();
+    alignMs += std::chrono::duration<double, std::milli>(t1 - t0).count();
+    oursMs += std::chrono::duration<double, std::milli>(t2 - t1).count();
+
+    rs2::video_frame theirs = aligned.get_color_frame();
+    ASSERT_EQ(theirs.get_width(), w);
+    const auto *a = static_cast<const uint8_t *>(theirs.get_data());
+    const uint8_t *b = ours.data();
+    for (int p = 0; p < w * h; ++p) {
+      const uint8_t *pa = a + p * 3, *pb = b + p * 3;
+      const bool validA = pa[0] | pa[1] | pa[2];
+      const bool validB = pb[0] | pb[1] | pb[2];
+      ++total;
+      agreeOnValid += validA == validB;
+      if (validA && validB) {
+        ++both;
+        close += std::abs(pa[0] - pb[0]) <= 40 &&
+                 std::abs(pa[1] - pb[1]) <= 40 &&
+                 std::abs(pa[2] - pb[2]) <= 40;
+      }
+    }
+  }
+  pipeline.stop();
+
+  std::cout << "rs2::align " << alignMs / 30 << " ms, ours " << oursMs / 30
+            << " ms (incl. depth to metres); same colour "
+            << 100.0 * close / both << "%, same coverage "
+            << 100.0 * agreeOnValid / total << "%\n";
+  // Edges differ: librealsense fills each depth pixel's footprint, ours its
+  // centre. Everywhere else it is the same pixel.
+  EXPECT_GT(static_cast<double>(close) / both, 0.95);
+  EXPECT_GT(static_cast<double>(agreeOnValid) / total, 0.95);
+  EXPECT_LT(oursMs, alignMs);
+}
 
 TEST_F(RealsenseTest, DeclaresItsSensorsFromItsSettings) {
   // Colour and depth by default, before anything streams.

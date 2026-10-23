@@ -174,7 +174,7 @@ TEST(PhSensorDeviceResource, BaseTypeIsNotCreatable) {
 
 TEST(PhSensorIntrinsics, DeprojectAndProjectAreInverse) {
   const PhSensorIntrinsics k = PhSensorIntrinsics::fromFovY(640, 480, 1.0f);
-  EXPECT_FLOAT_EQ(k.cx, 320.0f);
+  EXPECT_FLOAT_EQ(k.cx, 319.5f); // pixel centres at whole coordinates
   EXPECT_FLOAT_EQ(k.fx, k.fy);
   const PhVector3f p = k.deproject(100.0f, 50.0f, 2.5f);
   EXPECT_FLOAT_EQ(p.z(), 2.5f);
@@ -203,20 +203,20 @@ TEST(PhSensorOps, DepthDeprojectsIntoTheChosenAxes) {
   PhPointCloud optical =
       PhSensorOps::depthToPointCloud(depth, k, nullptr, params);
   ASSERT_EQ(optical.getPointCount(), 14u);
-  // Pixel (1, 0) is the first kept: its centre (1.5, 0.5) at 1 m, up and
-  // left of the axis -- y down in optical.
+  // Pixel (1, 0) is the first kept: its centre is (1, 0), as OpenCV and
+  // librealsense count, at 1 m -- up and left of the axis, y down in optical.
   PhVector3f p;
   ASSERT_TRUE(optical.readPosition(0, p));
-  EXPECT_FLOAT_EQ(p.x(), -0.25f);
-  EXPECT_FLOAT_EQ(p.y(), -0.75f);
+  EXPECT_FLOAT_EQ(p.x(), -0.5f);
+  EXPECT_FLOAT_EQ(p.y(), -1.0f);
   EXPECT_FLOAT_EQ(p.z(), 1.0f);
 
   // Scene axes are a camera node's: still in front (+z), and above is +y.
   params.axes = PhSensorAxes::Scene;
   PhPointCloud scene = PhSensorOps::depthToPointCloud(depth, k, nullptr, params);
   ASSERT_TRUE(scene.readPosition(0, p));
-  EXPECT_FLOAT_EQ(p.x(), -0.25f);
-  EXPECT_FLOAT_EQ(p.y(), 0.75f);
+  EXPECT_FLOAT_EQ(p.x(), -0.5f);
+  EXPECT_FLOAT_EQ(p.y(), 1.0f);
   EXPECT_FLOAT_EQ(p.z(), 1.0f);
   EXPECT_TRUE(scene.getSensorToLocal() == phSensorOpticalToScene());
 

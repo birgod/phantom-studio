@@ -1,6 +1,7 @@
 add_executable(PhantomRealsenseTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomRealsenseTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhRealsenseDeviceResource.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhRealsenseRegistration.cpp
 )
 
 target_include_directories(PhantomRealsenseTest PRIVATE

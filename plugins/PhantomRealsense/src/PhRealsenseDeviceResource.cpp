@@ -1,4 +1,5 @@
 #include "PhRealsenseDeviceResource.hpp"
+#include "PhRealsenseRegistration.hpp"
 #include <PhImage.hpp>
 #include <PhLog.hpp>
 #include <PhReflection.hpp>
@@ -171,24 +172,54 @@ PhSensorStamp stampOf(const rs2::frame &frame) {
   return stamp;
 }
 
-std::shared_ptr<PhImage> copyImage(const rs2::video_frame &frame,
+// Frame buffers, kept for the next frame. A multi-megabyte allocation is fresh
+// pages from the OS every time, and touching them for the first time costs
+// more than the copy into them: on a 1080p colour stream, most of the time a
+// frame took. A buffer is handed out again once nothing but the pool holds
+// it -- every consumer has let the frame go.
+class ImagePool {
+public:
+  std::shared_ptr<PhImage> acquire(int width, int height,
                                    PhPixelFormat format) {
+    for (const auto &image : _images)
+      if (image.use_count() == 1 && image->width() == width &&
+          image->height() == height && image->format() == format)
+        return image;
+    auto image = std::make_shared<PhImage>(width, height, format);
+    // Bounded: a consumer that holds on to many frames gets fresh ones rather
+    // than the pool growing with it. Ones still in use are only forgotten.
+    if (_images.size() >= kCapacity)
+      _images.erase(_images.begin());
+    _images.push_back(image);
+    return image;
+  }
+
+private:
+  static constexpr size_t kCapacity = 6;
+  std::vector<std::shared_ptr<PhImage>> _images;
+};
+
+std::shared_ptr<PhImage> copyImage(const rs2::video_frame &frame,
+                                   PhPixelFormat format, ImagePool &pool) {
   const int w = frame.get_width();
   const int h = frame.get_height();
-  auto image = std::make_shared<PhImage>(w, h, format);
+  auto image = pool.acquire(w, h, format);
   const size_t rowBytes = phImageRowBytes(w, format);
   const auto *src = static_cast<const uint8_t *>(frame.get_data());
   const int stride = frame.get_stride_in_bytes();
-  for (int y = 0; y < h; ++y)
-    std::memcpy(image->data() + y * rowBytes, src + y * stride, rowBytes);
+  if (static_cast<size_t>(stride) == rowBytes)
+    std::memcpy(image->data(), src, rowBytes * h);
+  else
+    for (int y = 0; y < h; ++y)
+      std::memcpy(image->data() + y * rowBytes, src + y * stride, rowBytes);
   return image;
 }
 
-std::shared_ptr<PhImage> depthImage(const rs2::depth_frame &frame,
-                                    float scale) {
+std::shared_ptr<PhImage> depthImage(const rs2::depth_frame &frame, float scale,
+                                    ImagePool &pool) {
   const int w = frame.get_width();
   const int h = frame.get_height();
-  auto image = std::make_shared<PhImage>(w, h, PhPixelFormat::R32F);
+  auto image = pool.acquire(w, h, PhPixelFormat::R32F);
   auto *dst = reinterpret_cast<float *>(image->data());
   const auto *src = static_cast<const uint8_t *>(frame.get_data());
   const int stride = frame.get_stride_in_bytes();
@@ -494,10 +525,22 @@ private:
                                  hasStream(device, RS2_STREAM_DEPTH, -1);
       _alignToColor = colorAndDepth && config.alignDepthToColor;
       _registerColor = colorAndDepth && !_alignToColor && config.registerColor;
-      if (_alignToColor)
+      if (_alignToColor) {
         _align.emplace(RS2_STREAM_COLOR);
-      else if (_registerColor)
-        _align.emplace(RS2_STREAM_DEPTH);
+      } else if (_registerColor) {
+        std::optional<rs2::video_stream_profile> depthProfile, colorProfile;
+        for (auto &&stream : profile.get_streams()) {
+          if (stream.stream_type() == RS2_STREAM_DEPTH)
+            depthProfile = stream.as<rs2::video_stream_profile>();
+          else if (stream.stream_type() == RS2_STREAM_COLOR)
+            colorProfile = stream.as<rs2::video_stream_profile>();
+        }
+        if (depthProfile && colorProfile)
+          _registration = PhRealsenseColorRegistration::make(*depthProfile,
+                                                             *colorProfile);
+        if (!_registration)
+          _align.emplace(RS2_STREAM_DEPTH);
+      }
       return true;
     } catch (const rs2::error &e) {
       why = _serial + " failed to start: " + e.what();
@@ -550,7 +593,7 @@ private:
   void publish(const rs2::frameset &set) {
     std::shared_ptr<const PhImage> colorImage;
     if (auto color = set.get_color_frame()) {
-      colorImage = copyImage(color, PhPixelFormat::RGB8);
+      colorImage = copyImage(color, PhPixelFormat::RGB8, _colorPool);
       if (_sensors.color) {
         PhCameraFrame frame;
         frame.stamp = stampOf(color);
@@ -560,35 +603,57 @@ private:
       }
     }
     auto publishInfrared = [&](int index,
-                               const std::shared_ptr<PhCameraSensor> &sensor) {
+                               const std::shared_ptr<PhCameraSensor> &sensor,
+                               ImagePool &pool) {
       if (!sensor)
         return;
       if (auto infrared = set.get_infrared_frame(index)) {
         PhCameraFrame frame;
         frame.stamp = stampOf(infrared);
-        frame.image = copyImage(infrared, PhPixelFormat::R8);
+        frame.image = copyImage(infrared, PhPixelFormat::R8, pool);
         frame.intrinsics = intrinsicsOf(infrared);
         sensor->publish(std::move(frame));
       }
     };
-    publishInfrared(1, _sensors.infrared1);
-    publishInfrared(2, _sensors.infrared2);
+    publishInfrared(1, _sensors.infrared1, _infraredPools[0]);
+    publishInfrared(2, _sensors.infrared2, _infraredPools[1]);
 
-    if (!_sensors.depth || !set.get_depth_frame())
+    rs2::depth_frame rawDepth = set.get_depth_frame();
+    if (!_sensors.depth || !rawDepth)
       return;
+    PhDepthFrame frame;
+    frame.stamp = stampOf(rawDepth);
+    frame.intrinsics = intrinsicsOf(rawDepth);
+
+    // Registered in the pass that converts depth: no second frame set, and
+    // less than half of what rs2::align takes for the same picture.
+    if (_registration) {
+      if (auto color = set.get_color_frame()) {
+        const int w = rawDepth.get_width(), h = rawDepth.get_height();
+        auto metres = _depthPool.acquire(w, h, PhPixelFormat::R32F);
+        auto registered = _registeredPool.acquire(w, h, PhPixelFormat::RGB8);
+        if (_registration->process(rawDepth, color, _depthScale, *metres,
+                                   *registered)) {
+          frame.depth = std::move(metres);
+          frame.color = std::move(registered);
+          _sensors.depth->publish(std::move(frame));
+          return;
+        }
+      }
+    }
+
     rs2::frameset aligned = _align ? _align->process(set) : set;
     rs2::depth_frame depth = aligned.get_depth_frame();
     if (!depth)
       return;
-    PhDepthFrame frame;
     frame.stamp = stampOf(depth);
-    frame.depth = depthImage(depth, _depthScale);
+    frame.depth = depthImage(depth, _depthScale, _depthPool);
     frame.intrinsics = intrinsicsOf(depth);
     if (_alignToColor)
       frame.color = colorImage; // depth is on the colour grid now
     else if (_registerColor)
       if (auto color = aligned.get_color_frame())
-        frame.color = copyImage(color, PhPixelFormat::RGB8);
+        frame.color = copyImage(color, PhPixelFormat::RGB8, _registeredPool);
     _sensors.depth->publish(std::move(frame));
   }
 
@@ -621,10 +686,18 @@ private:
   std::optional<rs2::pipeline> _pipeline;
   rs2::frame_queue _queue{2, true};
   std::optional<rs2::align> _align;
+  // Colour onto the depth grid without rs2::align, when the lenses allow.
+  std::optional<PhRealsenseColorRegistration> _registration;
   bool _alignToColor = false;
   bool _registerColor = false;
   bool _hasVideo = false;
   float _depthScale = 0.0f;
+
+  // One per kind of picture this driver hands out.
+  ImagePool _colorPool;
+  ImagePool _infraredPools[2];
+  ImagePool _depthPool;
+  ImagePool _registeredPool;
 
   std::mutex _motionMutex;
   PhVector3f _accel = PhVector3f(0.0f, 0.0f, 0.0f);

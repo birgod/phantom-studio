@@ -80,11 +80,13 @@ PhPointCloud depthToPointCloud(const PhImage &depth,
   // on every frame of a live depth camera, for up to a few hundred thousand
   // pixels, so nothing is built twice. A ray's x and y per unit depth depend
   // only on its column and its row, so they are worked out once each.
+  // Pixel centres at whole coordinates (see PhSensorIntrinsics), carried
+  // into the intrinsics' grid when the depth image is another size.
   std::vector<float> rayX, rayY;
   for (int x = 0; x < w; x += stride)
-    rayX.push_back(((x + 0.5f) * sx - intrinsics.cx) / intrinsics.fx);
+    rayX.push_back(((x + 0.5f) * sx - 0.5f - intrinsics.cx) / intrinsics.fx);
   for (int y = 0; y < h; y += stride)
-    rayY.push_back(((y + 0.5f) * sy - intrinsics.cy) / intrinsics.fy *
+    rayY.push_back(((y + 0.5f) * sy - 0.5f - intrinsics.cy) / intrinsics.fy *
                    (scene ? -1.0f : 1.0f));
 
   // Where r, g and b sit in a pixel of the colour image, and its size.

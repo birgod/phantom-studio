@@ -318,13 +318,15 @@ void PhSensorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
     if (visual.intrinsics.isValid()) {
       const auto &k = visual.intrinsics;
       const float d = _impl->frustumDepth;
-      const float w = static_cast<float>(k.width);
-      const float h = static_cast<float>(k.height);
+      // The image's outer edges: half a pixel beyond the corner centres.
+      const float l = -0.5f, t = -0.5f;
+      const float r = static_cast<float>(k.width) - 0.5f;
+      const float b = static_cast<float>(k.height) - 0.5f;
       const PhVector3f corners[4] = {
-          transformPoint(m, k.deproject(0.0f, 0.0f, d)),
-          transformPoint(m, k.deproject(w, 0.0f, d)),
-          transformPoint(m, k.deproject(w, h, d)),
-          transformPoint(m, k.deproject(0.0f, h, d)),
+          transformPoint(m, k.deproject(l, t, d)),
+          transformPoint(m, k.deproject(r, t, d)),
+          transformPoint(m, k.deproject(r, b, d)),
+          transformPoint(m, k.deproject(l, b, d)),
       };
       context.batch.addFrustum(origin, corners, SENSOR_GIZMO_WIDTH_PX, color);
     } else if (visual.sensor->type() == PhSensorType::Range &&

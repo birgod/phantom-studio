@@ -69,6 +69,10 @@ enum class PhSensorDistortion : uint8_t {
 // Pinhole intrinsics of an image, in pixels: the five numbers an OpenCV camera
 // matrix holds, so an adapter builds K from them without reinterpretation; a
 // simulator derives them from a field of view (fromFovY).
+//
+// Pixel centres are at whole coordinates -- pixel (0, 0) covers -0.5..0.5 --
+// as OpenCV and librealsense have them. A half-pixel slip here is millimetres
+// at arm's length, between two things that both look right on their own.
 struct PhSensorIntrinsics {
   int width = 0;
   int height = 0;
@@ -101,8 +105,9 @@ struct PhSensorIntrinsics {
     k.height = height;
     k.fy = 0.5f * static_cast<float>(height) / std::tan(0.5f * fovYRadians);
     k.fx = k.fy;
-    k.cx = 0.5f * static_cast<float>(width);
-    k.cy = 0.5f * static_cast<float>(height);
+    // The middle of the image, in whole-coordinate pixel centres.
+    k.cx = 0.5f * static_cast<float>(width - 1);
+    k.cy = 0.5f * static_cast<float>(height - 1);
     return k;
   }
 
