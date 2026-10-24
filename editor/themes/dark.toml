@@ -221,6 +221,14 @@ trackName = "#e0e0e0"
 trackMeta = "$gray75"
 grid = "$gray40"
 gridStrong = "$gray55"
+trackHeaderSelected = "#2f3a4c"
+clipSelected = "$white"
+# A clip whose player or node is no longer in the scene.
+clipMissing = "#e2564d"
+# Where a dragged clip edge has caught on.
+snap = "#e6c84f"
+# The timeline's end: where it stops, or loops back.
+end = "$gray75"
 # Cycled by track kind index.
 kinds = ["#5a9fd4", "#66bb6a", "#e2564d", "#e6c84f", "#b070d0"]
 # Cycled by animation channel index (x/y/z/w).

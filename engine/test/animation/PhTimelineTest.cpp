@@ -205,6 +205,47 @@ TEST(PhTimelinePlayerTest, EvaluateDrivesBoundNode) {
   EXPECT_NEAR(target->transform().position().x(), 10.0f, 1e-4);
 }
 
+// Each track animates its own object: the same path on two of them, which
+// path bindings (one object per path) could not do.
+TEST(PhTimelinePlayerTest, TargetedTracksDriveTheirOwnObjects) {
+  PhScene3d scene;
+  auto *a = scene.createNode("A");
+  a->setId("a");
+  auto *b = scene.createNode("B");
+  b->setId("b");
+
+  PhTimeline tl;
+  auto &ta = tl.addTrack(PhTimelineTrackKind::Animation, "A");
+  ta.target = "a";
+  addAnimClip(ta, clipX(0.0, 10.0));
+  auto &tb = tl.addTrack(PhTimelineTrackKind::Animation, "B");
+  tb.target = "b";
+  addAnimClip(tb, clipX(0.0, -4.0), 0.5);
+
+  // A targeted track is not part of the merged, path-bound samples.
+  EXPECT_TRUE(tl.sampleAll(0.5).empty());
+  EXPECT_EQ(tl.sampleTrack(0, 0.5).size(), 1u);
+
+  PhTimelinePlayer player;
+  player.setTimeline(tl);
+  EXPECT_TRUE(player.bindings().empty());
+
+  player.setTime(1.0);
+  player.evaluate(&scene);
+  EXPECT_NEAR(a->transform().position().x(), 10.0f, 1e-4);
+  EXPECT_NEAR(b->transform().position().x(), -2.0f, 1e-4);
+
+  // Muted, a track leaves its object where it is.
+  auto tracks = tl.getTracks();
+  tracks[1].muted = true;
+  tl.setTracks(tracks);
+  player.setTimeline(tl);
+  player.setTime(0.5);
+  player.evaluate(&scene);
+  EXPECT_NEAR(a->transform().position().x(), 5.0f, 1e-4);
+  EXPECT_NEAR(b->transform().position().x(), -2.0f, 1e-4);
+}
+
 TEST(PhTimelineTest, RoundTripsThroughReflection) {
   PhTimeline tl;
   addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation, "A"),
@@ -214,6 +255,7 @@ TEST(PhTimelineTest, RoundTripsThroughReflection) {
   mc.start = 1.0;
   mc.reference = "vid-1";
   media.clips.push_back(mc);
+  tl.addTrack(PhTimelineTrackKind::Animation, "B").target = "node-7";
 
   auto *ti = PhTypeRegistry::getType<PhTimeline>();
   ASSERT_NE(ti, nullptr);
@@ -221,8 +263,9 @@ TEST(PhTimelineTest, RoundTripsThroughReflection) {
 
   PhTimeline restored;
   ASSERT_TRUE(PhReflectionArchive::load(&restored, ti, node));
-  ASSERT_EQ(restored.tracks().size(), 2u);
+  ASSERT_EQ(restored.tracks().size(), 3u);
   EXPECT_EQ(restored.tracks()[0].name, "A");
+  EXPECT_EQ(restored.tracks()[2].target, "node-7");
   EXPECT_EQ(restored.tracks()[1].kind, PhTimelineTrackKind::Media);
   ASSERT_EQ(restored.tracks()[1].clips.size(), 1u);
   EXPECT_EQ(restored.tracks()[1].clips[0].reference, "vid-1");

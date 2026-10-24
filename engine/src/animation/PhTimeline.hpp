@@ -39,6 +39,12 @@ struct PH_API PhTimelineTrack {
   PhTimelineTrackKind kind = PhTimelineTrackKind::Animation;
   std::string name;
   bool muted = false;
+  // Animation: the object its clips animate, by id -- a track is one
+  // object's animation, as a layer is in a compositor, so two tracks can
+  // animate the same property of two objects. Empty, its paths are bound by
+  // the player's path bindings instead (and merged with every other such
+  // track's, later tracks winning).
+  std::string target;
   std::vector<PhTimelineClip> clips;
 
   // By-value accessors for reflection (collection properties round-trip through
@@ -76,9 +82,13 @@ public:
   PhFrameRate frameRate() const { return _frameRate; }
   void setFrameRate(PhFrameRate rate) { _frameRate = rate; }
 
-  // Combined property samples at time t from every non-muted Animation track;
-  // later tracks, then later clips within a track, override the same path.
+  // Combined property samples at time t from every non-muted Animation track
+  // without a target; later tracks, then later clips within a track, override
+  // the same path.
   std::vector<Sample> sampleAll(double time) const;
+  // One track's samples at time t, later clips overriding the same path;
+  // empty for a muted track or one that is not Animation.
+  std::vector<Sample> sampleTrack(size_t track, double time) const;
 
 private:
   std::vector<PhTimelineTrack> _tracks;

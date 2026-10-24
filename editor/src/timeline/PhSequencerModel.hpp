@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 #include <functional>
 #include <memory>
 #include <string>
@@ -13,6 +14,7 @@ class PhTimeline;
 class PhScene;
 class PhSceneRuntime;
 class PhCommandServer;
+class QMenu;
 
 // Editor bridge for the multi-track timeline / sequencer. Given the current
 // selection it finds a PhTimelineComponent (2D/3D) on the selected node and
@@ -22,13 +24,32 @@ class PhCommandServer;
 // editor. Every mutation (scrub, transport, clip edit) is marshalled onto the
 // owning scene runtime thread; clip edits route through the command system for
 // undo. Results flow back as a refreshed snapshot on the GUI thread.
+//
+// The snapshot also carries what a clip can point at: the scene's audio
+// players, media players and nodes (`candidates`, keyed "audio" / "media" /
+// "nodes"), each {id, name, duration}, so a clip is placed by dropping or
+// picking one of them rather than by typing an object id; and what an
+// Animation track can animate ("objects": nodes and their components).
+//
+// An Animation track is one object's animation, as a layer is in After
+// Effects: its snapshot lists the properties its clips key ("properties",
+// each with its keys in timeline time and its curves sampled for the graph
+// view) and the ones its target could key ("animatable"). Key edits name the
+// clip and the key's local time, as the clip stores it.
 class PhSequencerModel : public QObject {
   Q_OBJECT
 
   Q_PROPERTY(bool hasTarget READ hasTarget NOTIFY changed)
   Q_PROPERTY(QString targetName READ targetName NOTIFY changed)
   Q_PROPERTY(QVariantList tracks READ tracks NOTIFY changed)
+  Q_PROPERTY(QVariantMap candidates READ candidates NOTIFY changed)
+  // The length the timeline plays and loops at: the set one, or else where
+  // the last clip ends.
   Q_PROPERTY(double duration READ duration NOTIFY changed)
+  // The set length; 0 means it follows the clips.
+  Q_PROPERTY(double timelineDuration READ timelineDuration NOTIFY changed)
+  Q_PROPERTY(double clipsEnd READ clipsEnd NOTIFY changed)
+  Q_PROPERTY(bool loop READ loop NOTIFY changed)
   Q_PROPERTY(double playhead READ playhead WRITE setPlayhead NOTIFY playheadChanged)
   Q_PROPERTY(bool playing READ playing NOTIFY changed)
 
@@ -39,12 +60,16 @@ public:
   void setCommandServer(PhCommandServer *cs) { _cs = cs; }
   void setSelection(const PhSelectionModel::Selection &selection);
 
-  bool hasTarget() const { return _hasTarget; }
-  QString targetName() const { return _targetName; }
-  QVariantList tracks() const { return _tracks; }
-  double duration() const { return _duration; }
+  bool hasTarget() const { return _snapshot.hasTarget; }
+  QString targetName() const { return _snapshot.name; }
+  QVariantList tracks() const { return _snapshot.tracks; }
+  QVariantMap candidates() const { return _snapshot.candidates; }
+  double duration() const { return _snapshot.duration; }
+  double timelineDuration() const { return _snapshot.timelineDuration; }
+  double clipsEnd() const { return _snapshot.clipsEnd; }
+  bool loop() const { return _snapshot.loop; }
   double playhead() const { return _playhead; }
-  bool playing() const { return _playing; }
+  bool playing() const { return _snapshot.playing; }
 
   void setPlayhead(double time);
 
@@ -56,31 +81,98 @@ public:
   // Authoring (undoable). Track/clip indices are into the published snapshot.
   Q_INVOKABLE void addTrack(int kind, const QString &name);
   Q_INVOKABLE void setTrackMuted(int track, bool muted);
+  Q_INVOKABLE void renameTrack(int track, const QString &name);
+  Q_INVOKABLE void deleteTrack(int track);
+  Q_INVOKABLE void moveTrack(int track, int to);
+  // A duration of 0 or less takes the referenced player's length (an
+  // Activation clip a few seconds); a Marker stays a point.
   Q_INVOKABLE void addClip(int track, double start, double duration,
                            const QString &reference);
+  Q_INVOKABLE void setClip(int track, int clip, double start, double duration,
+                           const QString &reference);
   Q_INVOKABLE void moveClip(int track, int clip, double newStart);
+  Q_INVOKABLE void duplicateClip(int track, int clip);
+  Q_INVOKABLE void packClip(int track, int clip);
   Q_INVOKABLE void deleteClip(int track, int clip);
+
+  // 0 lets the length follow the clips.
+  Q_INVOKABLE void setTimelineDuration(double duration);
+  Q_INVOKABLE void fitDurationToClips();
+  Q_INVOKABLE void setLoop(bool loop);
+
+  // ── Animation tracks ──────────────────────────────────────────────────────
+  Q_INVOKABLE void setTrackTarget(int track, const QString &objectId);
+  // Keys the target's current value of `path` at the playhead.
+  Q_INVOKABLE void addKey(int track, const QString &path);
+  // An empty path moves / deletes the keys of every property at that time.
+  Q_INVOKABLE void moveKeys(int track, int clip, const QString &path,
+                            double from, double to);
+  Q_INVOKABLE void deleteKeys(int track, int clip, const QString &path,
+                              double time);
+  Q_INVOKABLE void moveChannelKey(int track, int clip, const QString &path,
+                                  int channel, double from, double to,
+                                  double value);
+  Q_INVOKABLE void removeProperty(int track, const QString &path);
+  // Coalesce a continuous key drag into one undo step: call before the first
+  // move of a gesture and after the last.
+  Q_INVOKABLE void beginKeyEdit();
+  Q_INVOKABLE void endKeyEdit();
+
+  // Context menus, shown at the cursor (native, as the other panels' are).
+  Q_INVOKABLE void showClipMenu(int track, int clip);
+  Q_INVOKABLE void showLaneMenu(int track, double time);
+  Q_INVOKABLE void showTrackMenu(int track);
+  Q_INVOKABLE void showPropertyMenu(int track, const QString &path);
+  Q_INVOKABLE void showKeyMenu(int track, int clip, const QString &path,
+                               double time);
 
 signals:
   void changed();
   void playheadChanged();
+  // A menu action that wants the panel to do something only it can: select
+  // a clip it made (-1, -1 to clear), open a track's name for editing, or
+  // show a track's properties (a property just added to it).
+  void clipSelectionRequested(int track, int clip);
+  void trackRenameRequested(int track);
+  void trackExpandRequested(int track);
 
 private:
+  struct Snapshot {
+    QVariantList tracks;
+    QVariantMap candidates;
+    QString name;
+    double duration = 0.0;
+    double timelineDuration = 0.0;
+    double clipsEnd = 0.0;
+    // Where the timeline is; the playhead follows it while it plays.
+    double time = 0.0;
+    bool playing = false;
+    bool loop = false;
+    bool hasTarget = false;
+  };
+
   std::shared_ptr<PhSceneRuntime> runtime() const;
   void runAndSnapshot(std::function<void(PhScene &, PhObject *)> edit);
-  // Undoable copy-edit of the owner's whole "timeline" property.
-  void postTimelineEdit(std::function<void(PhTimeline &)> edit);
-  void publishSnapshot(QVariantList tracks, QString name, double duration,
-                       double playhead, bool playing, bool hasTarget);
+  // Undoable copy-edit of the owner's whole "timeline" property. The edit
+  // answers whether it changed anything, so a no-op leaves no undo step.
+  // Inside a key drag (beginKeyEdit) it joins the drag's one step.
+  void postTimelineEdit(std::function<bool(PhScene &, PhTimeline &)> edit);
+  void publishSnapshot(Snapshot snapshot);
+
+  QVariantMap trackAt(int track) const;
+  QVariantList candidatesFor(int kind) const;
+  // The "add a clip here" entries of a lane's menu: one per candidate, or a
+  // marker, or a disabled line saying there is nothing to add.
+  void addClipActions(QMenu &menu, int track, double time);
 
   PhCommandServer *_cs = nullptr;
   std::string _sceneId;
   std::string _objectId;
 
-  bool _hasTarget = false;
-  QString _targetName;
-  QVariantList _tracks;
-  double _duration = 0.0;
+  Snapshot _snapshot;
   double _playhead = 0.0;
-  bool _playing = false;
+
+  // Active key-drag gesture (coalesced into one undo command).
+  bool _editSessionActive = false;
+  quint64 _editSessionId = 0;
 };

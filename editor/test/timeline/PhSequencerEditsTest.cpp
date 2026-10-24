@@ -1,0 +1,251 @@
+#include "PhSequencerEdits.hpp"
+
+#include <PhTimeline.hpp>
+#include <PhVariant.hpp>
+#include <gtest/gtest.h>
+
+#include <string>
+
+namespace {
+
+PhTimelineClip clipAt(double start, double duration,
+                      const std::string &reference = {}) {
+  PhTimelineClip clip;
+  clip.start = start;
+  clip.duration = duration;
+  clip.reference = reference;
+  return clip;
+}
+
+// One Audio track holding the given clips, in that stored order.
+PhTimeline audioTimeline(std::initializer_list<PhTimelineClip> clips) {
+  PhTimeline timeline;
+  auto &track = timeline.addTrack(PhTimelineTrackKind::Audio, "Audio");
+  track.clips = clips;
+  return timeline;
+}
+
+const PhTimelineClip &clipOf(const PhTimeline &timeline, int track, int clip) {
+  return timeline.tracks()[static_cast<size_t>(track)]
+      .clips[static_cast<size_t>(clip)];
+}
+
+// An Animation track whose one clip keys position (x, y, z) at 0 and 1, and
+// opacity at 1.
+PhTimeline animatedTimeline() {
+  PhTimeline timeline;
+  auto &track = timeline.addTrack(PhTimelineTrackKind::Animation, "Cube");
+  track.target = "cube";
+  PhTimelineClip clip;
+  auto &position = clip.animation.track("position", "Vector3f");
+  position.ensureChannels(3);
+  for (size_t c = 0; c < 3; ++c) {
+    position.channel(c).insertKey({0.0, 0.0, PhKeyInterp::Linear});
+    position.channel(c).insertKey({1.0, static_cast<double>(c + 1), PhKeyInterp::Linear});
+  }
+  clip.animation.setKeyframe("opacity", "float", 0, PhKeyframe(1.0, 0.5));
+  track.clips.push_back(std::move(clip));
+  return timeline;
+}
+
+const PhAnimationChannel &channelOf(const PhTimeline &timeline,
+                                    const std::string &path, size_t channel) {
+  auto &animation =
+      const_cast<PhAnimationClip &>(clipOf(timeline, 0, 0).animation);
+  return animation.findTrack(path)->channels()[channel];
+}
+
+} // namespace
+
+TEST(PhSequencerEdits, ClipsEndIsWhereTheLastClipOfAnyTrackEnds) {
+  PhTimeline timeline = audioTimeline({clipAt(0.0, 562.56), clipAt(562.56, 562.56)});
+  auto &media = timeline.addTrack(PhTimelineTrackKind::Media);
+  media.clips.push_back(clipAt(10.0, 5.0));
+
+  EXPECT_DOUBLE_EQ(PhSequencerEdits::clipsEnd(timeline), 1125.12);
+  EXPECT_DOUBLE_EQ(PhSequencerEdits::clipEnd(timeline, 1, 0), 15.0);
+  EXPECT_DOUBLE_EQ(PhSequencerEdits::clipEnd(timeline, 3, 0), 0.0);
+  EXPECT_DOUBLE_EQ(PhSequencerEdits::clipsEnd(PhTimeline{}), 0.0);
+}
+
+TEST(PhSequencerEdits, SetClipKeepsTimesOnTheTimelineAndSaysWhenNothingChanged) {
+  PhTimeline timeline = audioTimeline({clipAt(1.0, 2.0, "a")});
+
+  EXPECT_TRUE(PhSequencerEdits::setClip(timeline, 0, 0, -3.0, -1.0, "b"));
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).start, 0.0);
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).duration, 0.0);
+  EXPECT_EQ(clipOf(timeline, 0, 0).reference, "b");
+
+  EXPECT_FALSE(PhSequencerEdits::setClip(timeline, 0, 0, 0.0, 0.0, "b"));
+  EXPECT_FALSE(PhSequencerEdits::setClip(timeline, 0, 1, 0.0, 0.0, "b"));
+  EXPECT_FALSE(PhSequencerEdits::setClip(timeline, 1, 0, 0.0, 0.0, "b"));
+}
+
+TEST(PhSequencerEdits, DuplicateAppendsACopyRightAfterTheClip) {
+  PhTimeline timeline = audioTimeline({clipAt(0.0, 562.56, "file1"), clipAt(900.0, 1.0)});
+
+  ASSERT_TRUE(PhSequencerEdits::duplicateClip(timeline, 0, 0));
+  ASSERT_EQ(timeline.tracks()[0].clips.size(), 3u);
+  const PhTimelineClip &copy = clipOf(timeline, 0, 2);
+  EXPECT_DOUBLE_EQ(copy.start, 562.56);
+  EXPECT_DOUBLE_EQ(copy.duration, 562.56);
+  EXPECT_EQ(copy.reference, "file1");
+
+  EXPECT_FALSE(PhSequencerEdits::duplicateClip(timeline, 0, 3));
+}
+
+TEST(PhSequencerEdits, PackMovesAClipToWhereTheOneBeforeItEnds) {
+  // Stored out of time order: "before" is by start, not by index.
+  PhTimeline timeline =
+      audioTimeline({clipAt(20.0, 1.0), clipAt(3.0, 5.0), clipAt(600.0, 3.0)});
+
+  ASSERT_TRUE(PhSequencerEdits::packClip(timeline, 0, 2));
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 2).start, 21.0);
+
+  // The first clip in time closes up to the start.
+  ASSERT_TRUE(PhSequencerEdits::packClip(timeline, 0, 1));
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 1).start, 0.0);
+  EXPECT_FALSE(PhSequencerEdits::packClip(timeline, 0, 1));
+}
+
+TEST(PhSequencerEdits, PackOfTwoClipsStartingTogetherFollowsTheOneStoredFirst) {
+  PhTimeline timeline = audioTimeline({clipAt(5.0, 2.0), clipAt(5.0, 4.0)});
+
+  ASSERT_TRUE(PhSequencerEdits::packClip(timeline, 0, 1));
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 1).start, 7.0);
+}
+
+TEST(PhSequencerEdits, TracksAreRenamedMovedAndDeleted) {
+  PhTimeline timeline;
+  timeline.addTrack(PhTimelineTrackKind::Audio, "A");
+  timeline.addTrack(PhTimelineTrackKind::Media, "B");
+  timeline.addTrack(PhTimelineTrackKind::Marker, "C");
+
+  EXPECT_TRUE(PhSequencerEdits::renameTrack(timeline, 1, "Video"));
+  EXPECT_FALSE(PhSequencerEdits::renameTrack(timeline, 1, "Video"));
+  EXPECT_EQ(timeline.tracks()[1].name, "Video");
+
+  ASSERT_TRUE(PhSequencerEdits::moveTrack(timeline, 0, 2));
+  EXPECT_EQ(timeline.tracks()[0].name, "Video");
+  EXPECT_EQ(timeline.tracks()[1].name, "C");
+  EXPECT_EQ(timeline.tracks()[2].name, "A");
+  EXPECT_FALSE(PhSequencerEdits::moveTrack(timeline, 2, 3));
+  EXPECT_FALSE(PhSequencerEdits::moveTrack(timeline, 1, 1));
+
+  ASSERT_TRUE(PhSequencerEdits::deleteTrack(timeline, 1));
+  ASSERT_EQ(timeline.tracks().size(), 2u);
+  EXPECT_EQ(timeline.tracks()[1].kind, PhTimelineTrackKind::Audio);
+  EXPECT_FALSE(PhSequencerEdits::deleteTrack(timeline, 2));
+
+  EXPECT_TRUE(PhSequencerEdits::setTrackTarget(timeline, 0, "cube"));
+  EXPECT_FALSE(PhSequencerEdits::setTrackTarget(timeline, 0, "cube"));
+  EXPECT_EQ(timeline.tracks()[0].target, "cube");
+}
+
+TEST(PhSequencerEdits, AKeyOnAnEmptyTrackStartsAClipThatGrowsWithItsKeys) {
+  PhTimeline timeline;
+  timeline.addTrack(PhTimelineTrackKind::Animation, "Cube");
+
+  ASSERT_TRUE(PhSequencerEdits::addKey(timeline, 0, 2.0, "opacity", "float",
+                                       PhVariant(0.25)));
+  ASSERT_EQ(timeline.tracks()[0].clips.size(), 1u);
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).start, 2.0);
+
+  // Its length unset, the clip reaches the later key and takes it.
+  ASSERT_TRUE(PhSequencerEdits::addKey(timeline, 0, 3.5, "opacity", "float",
+                                       PhVariant(1.0)));
+  ASSERT_EQ(timeline.tracks()[0].clips.size(), 1u);
+  const auto &keys = channelOf(timeline, "opacity", 0).keys();
+  ASSERT_EQ(keys.size(), 2u);
+  EXPECT_DOUBLE_EQ(keys[0].time, 0.0);
+  EXPECT_DOUBLE_EQ(keys[1].time, 1.5);
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).footprint(), 1.5);
+
+  // Before every clip: a clip of its own.
+  ASSERT_TRUE(PhSequencerEdits::addKey(timeline, 0, 0.5, "opacity", "float",
+                                       PhVariant(0.0)));
+  EXPECT_EQ(timeline.tracks()[0].clips.size(), 2u);
+  EXPECT_EQ(PhSequencerEdits::clipForKey(timeline, 0, 0.75), 1);
+}
+
+TEST(PhSequencerEdits, AKeyPastASizedClipStretchesItInItsOwnTime) {
+  PhTimeline timeline;
+  auto &track = timeline.addTrack(PhTimelineTrackKind::Animation);
+  PhTimelineClip clip;
+  clip.start = 1.0;
+  clip.duration = 1.0;
+  clip.timeScale = 2.0;
+  track.clips.push_back(clip);
+
+  ASSERT_TRUE(PhSequencerEdits::addKey(timeline, 0, 3.0, "opacity", "float",
+                                       PhVariant(1.0)));
+  ASSERT_EQ(timeline.tracks()[0].clips.size(), 1u);
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).duration, 2.0);
+  // Two seconds in, at twice the speed.
+  EXPECT_DOUBLE_EQ(channelOf(timeline, "opacity", 0).keys()[0].time, 4.0);
+
+  // Only an Animation track takes keys.
+  timeline.addTrack(PhTimelineTrackKind::Audio);
+  EXPECT_FALSE(PhSequencerEdits::addKey(timeline, 1, 0.0, "opacity", "float",
+                                        PhVariant(1.0)));
+}
+
+TEST(PhSequencerEdits, MovingAPropertysKeyMovesEveryChannelOfIt) {
+  PhTimeline timeline = animatedTimeline();
+
+  ASSERT_TRUE(PhSequencerEdits::moveKeys(timeline, 0, 0, "position", 1.0, 2.0));
+  for (size_t c = 0; c < 3; ++c) {
+    EXPECT_DOUBLE_EQ(channelOf(timeline, "position", c).keys()[1].time, 2.0);
+    EXPECT_DOUBLE_EQ(channelOf(timeline, "position", c).keys()[1].value,
+                     static_cast<double>(c + 1));
+  }
+  // The other property's key at that time stays.
+  EXPECT_DOUBLE_EQ(channelOf(timeline, "opacity", 0).keys()[0].time, 1.0);
+  EXPECT_FALSE(PhSequencerEdits::moveKeys(timeline, 0, 0, "position", 1.0, 3.0));
+
+  // No path: the key at that time on every property.
+  ASSERT_TRUE(PhSequencerEdits::moveKeys(timeline, 0, 0, "", 0.0, 0.25));
+  EXPECT_DOUBLE_EQ(channelOf(timeline, "position", 2).keys()[0].time, 0.25);
+}
+
+TEST(PhSequencerEdits, KeysAreDeletedAndTheirInterpolationSet) {
+  PhTimeline timeline = animatedTimeline();
+
+  ASSERT_TRUE(PhSequencerEdits::setKeyInterp(timeline, 0, 0, "position", 1.0,
+                                             PhKeyInterp::Constant));
+  EXPECT_EQ(channelOf(timeline, "position", 1).keys()[1].interp,
+            PhKeyInterp::Constant);
+  EXPECT_FALSE(PhSequencerEdits::setKeyInterp(timeline, 0, 0, "position", 1.0,
+                                              PhKeyInterp::Constant));
+
+  ASSERT_TRUE(PhSequencerEdits::deleteKeys(timeline, 0, 0, "", 1.0));
+  EXPECT_EQ(channelOf(timeline, "position", 0).keys().size(), 1u);
+  EXPECT_TRUE(channelOf(timeline, "opacity", 0).keys().empty());
+  EXPECT_FALSE(PhSequencerEdits::deleteKeys(timeline, 0, 0, "", 1.0));
+}
+
+TEST(PhSequencerEdits, ACurveDragMovesOneChannelsKey) {
+  PhTimeline timeline = animatedTimeline();
+
+  ASSERT_TRUE(PhSequencerEdits::moveChannelKey(timeline, 0, 0, "position", 1,
+                                               1.0, 1.5, 7.0));
+  EXPECT_DOUBLE_EQ(channelOf(timeline, "position", 1).keys()[1].time, 1.5);
+  EXPECT_DOUBLE_EQ(channelOf(timeline, "position", 1).keys()[1].value, 7.0);
+  EXPECT_DOUBLE_EQ(channelOf(timeline, "position", 0).keys()[1].time, 1.0);
+  EXPECT_FALSE(PhSequencerEdits::moveChannelKey(timeline, 0, 0, "position", 3,
+                                                1.0, 1.5, 7.0));
+}
+
+TEST(PhSequencerEdits, RemovingAPropertyTakesItOutOfEveryClip) {
+  PhTimeline timeline = animatedTimeline();
+  auto tracks = timeline.getTracks();
+  tracks[0].clips.push_back(tracks[0].clips[0]);
+  timeline.setTracks(tracks);
+
+  ASSERT_TRUE(PhSequencerEdits::removeProperty(timeline, 0, "position"));
+  for (const auto &clip : timeline.tracks()[0].clips) {
+    ASSERT_EQ(clip.animation.tracks().size(), 1u);
+    EXPECT_EQ(clip.animation.tracks()[0].path(), "opacity");
+  }
+  EXPECT_FALSE(PhSequencerEdits::removeProperty(timeline, 0, "position"));
+}

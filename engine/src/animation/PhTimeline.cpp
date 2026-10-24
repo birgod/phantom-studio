@@ -40,28 +40,43 @@ double PhTimeline::effectiveDuration() const {
   return end;
 }
 
-std::vector<PhTimeline::Sample> PhTimeline::sampleAll(double time) const {
-  std::vector<Sample> out;
-  auto upsert = [&](const std::string &path, PhVariant value) {
-    for (auto &s : out) {
-      if (s.path == path) {
-        s.value = std::move(value);
-        return;
-      }
-    }
-    out.push_back({path, std::move(value)});
-  };
+namespace {
 
-  for (const auto &track : _tracks) {
-    if (track.muted || track.kind != PhTimelineTrackKind::Animation)
+// A track's clips at `time` into `out`, a later sample of a path replacing an
+// earlier one.
+void sampleInto(const PhTimelineTrack &track, double time,
+                std::vector<PhTimeline::Sample> &out) {
+  for (const auto &clip : track.clips) {
+    if (!clip.activeAt(time))
       continue;
-    for (const auto &clip : track.clips) {
-      if (!clip.activeAt(time))
-        continue;
-      for (auto &s : clip.animation.sampleAll(clip.localTime(time)))
-        upsert(s.path, s.value);
+    for (auto &s : clip.animation.sampleAll(clip.localTime(time))) {
+      auto it = std::find_if(out.begin(), out.end(),
+                             [&](const auto &o) { return o.path == s.path; });
+      if (it != out.end())
+        it->value = std::move(s.value);
+      else
+        out.push_back(std::move(s));
     }
   }
+}
+
+} // namespace
+
+std::vector<PhTimeline::Sample> PhTimeline::sampleAll(double time) const {
+  std::vector<Sample> out;
+  for (const auto &track : _tracks)
+    if (!track.muted && track.kind == PhTimelineTrackKind::Animation &&
+        track.target.empty())
+      sampleInto(track, time, out);
+  return out;
+}
+
+std::vector<PhTimeline::Sample> PhTimeline::sampleTrack(size_t track,
+                                                        double time) const {
+  std::vector<Sample> out;
+  if (track < _tracks.size() && !_tracks[track].muted &&
+      _tracks[track].kind == PhTimelineTrackKind::Animation)
+    sampleInto(_tracks[track], time, out);
   return out;
 }
 
@@ -110,6 +125,9 @@ PH_REGISTRATION {
       .property(
           "muted", [](const PhTimelineTrack &t) { return t.muted; },
           [](PhTimelineTrack &t, bool b) { t.muted = b; })
+      .property(
+          "target", [](const PhTimelineTrack &t) { return t.target; },
+          [](PhTimelineTrack &t, const std::string &s) { t.target = s; })
       .property("clips", &PhTimelineTrack::getClips,
                 &PhTimelineTrack::setClips);
 }

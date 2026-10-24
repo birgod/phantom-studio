@@ -762,14 +762,21 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               "qrc:/src/console/ConsolePanel.qml",
               {{"consoleModel", _consoleModel}},
               besidePanel(kAssetsPanel, DockArea::Center));
-  createPanel(QStringLiteral("timeline"), tr("Timeline"),
+  // Keys stay "timeline" / "sequencer" for the layouts saved with them; what
+  // they are called follows what they edit: an Animation component's clip in
+  // the curve editor, a Timeline component's tracks in the timeline.
+  createPanel(QStringLiteral("timeline"), tr("Curve Editor"),
               "qrc:/src/timeline/TimelinePanel.qml",
               {{"timelineModel", _timelineModel}},
               besidePanel(kAssetsPanel, DockArea::Center));
-  createPanel(QStringLiteral("sequencer"), tr("Sequencer"),
-              "qrc:/src/timeline/SequencerPanel.qml",
-              {{"sequencerModel", _sequencerModel}},
-              besidePanel(kAssetsPanel, DockArea::Center));
+  DockPanel *sequencerPanel = createPanel(
+      QStringLiteral("sequencer"), tr("Timeline"),
+      "qrc:/src/timeline/SequencerPanel.qml",
+      {{"sequencerModel", _sequencerModel}},
+      besidePanel(kAssetsPanel, DockArea::Center));
+  // Clips are placed by dropping a player dragged from the outliner.
+  if (auto *qw = qobject_cast<QQuickWidget *>(sequencerPanel->widget()))
+    qw->setAcceptDrops(true);
   createPanel(QStringLiteral("sceneFlow"), tr("Scene Flow"),
               "qrc:/src/sceneflow/SceneFlowPanel.qml",
               {{"sceneFlowModel", _sceneFlowModel}},

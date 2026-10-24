@@ -1,5 +1,14 @@
 #include "PhSequencerModel.hpp"
+#include "PhSequencerEdits.hpp"
+#include <PhAnimationClip.hpp>
+#include <PhAnimationValueAdapter.hpp>
+#include <PhAudioPlayerComponent2d.hpp>
+#include <PhAudioSourceComponent3d.hpp>
+#include <PhComponent2d.hpp>
+#include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
+#include <PhMediaPlayerComponent2d.hpp>
+#include <PhMediaPlayerComponent3d.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
@@ -7,16 +16,35 @@
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhSceneTransport.hpp>
 #include <PhTimeline.hpp>
 #include <PhTimelineComponent2d.hpp>
 #include <PhTimelineComponent3d.hpp>
 #include <PhTimelinePlayer.hpp>
+#include <PhPropertyInfo.hpp>
+#include <PhTransport.hpp>
+#include <PhTypeInfo.hpp>
 #include <PhVariant.hpp>
+#include <QCursor>
+#include <QMenu>
 #include <QPointer>
 #include <QVariantMap>
+#include <algorithm>
+#include <cmath>
+#include <map>
 #include <optional>
+#include <set>
 
 namespace {
+
+// An Activation clip added without a length gets this much, so it shows as a
+// block that can be stretched rather than a sliver that runs on forever. An
+// empty Animation clip made from a lane's menu is as long.
+constexpr double kDefaultActivationLength = 5.0;
+// Points of a curve per clip, for the graph view.
+constexpr int kCurveSamples = 96;
+// Two key times this close are one key.
+constexpr double kKeyEpsilon = 1e-6;
 
 // The timeline component behind a selection: the object itself when it is a
 // timeline component, otherwise the first one on the selected node.
@@ -64,6 +92,22 @@ bool playingOf(PhObject *owner) {
   return false;
 }
 
+double timeOf(PhObject *owner) {
+  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
+    return c3->time();
+  if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
+    return c2->time();
+  return 0.0;
+}
+
+bool loopOf(PhObject *owner) {
+  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
+    return c3->loop();
+  if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
+    return c2->loop();
+  return false;
+}
+
 QString kindName(PhTimelineTrackKind kind) {
   switch (kind) {
   case PhTimelineTrackKind::Animation:
@@ -80,10 +124,254 @@ QString kindName(PhTimelineTrackKind kind) {
   return {};
 }
 
-QVariantList buildTracks(const PhTimeline &tl) {
+// Which candidate list a track kind picks its clips from; empty when its clips
+// point at no object (Animation embeds its keys and names its object on the
+// track, a Marker is a name).
+QString candidateKey(PhTimelineTrackKind kind) {
+  switch (kind) {
+  case PhTimelineTrackKind::Audio:
+    return QStringLiteral("audio");
+  case PhTimelineTrackKind::Media:
+    return QStringLiteral("media");
+  case PhTimelineTrackKind::Activation:
+    return QStringLiteral("nodes");
+  default:
+    return {};
+  }
+}
+
+// Not the user's: editor gizmos, helpers the hierarchy hides.
+bool isEditorObject(PhObject *obj) {
+  if (auto *n3 = dynamic_cast<PhNode3d *>(obj))
+    return n3->hasFlag(PhNodeFlag::EditorOnly) ||
+           n3->hasFlag(PhNodeFlag::HiddenInHierarchy);
+  if (auto *n2 = dynamic_cast<PhNode2d *>(obj))
+    return n2->hasFlag(PhNode2dFlag::EditorOnly) ||
+           n2->hasFlag(PhNode2dFlag::HiddenInHierarchy);
+  if (auto *c3 = dynamic_cast<PhComponent3d *>(obj))
+    return c3->hasFlag(PhComponentFlag::EditorOnly) || !c3->getNode() ||
+           isEditorObject(c3->getNode());
+  if (auto *c2 = dynamic_cast<PhComponent2d *>(obj))
+    return c2->hasFlag(PhComponentFlag::EditorOnly) || !c2->getNode() ||
+           isEditorObject(c2->getNode());
+  return false;
+}
+
+// What a person calls an object: a component by the node it sits on.
+QString displayName(PhObject *obj) {
+  PhObject *named = obj;
+  if (auto *c3 = dynamic_cast<PhComponent3d *>(obj))
+    named = c3->getNode() ? static_cast<PhObject *>(c3->getNode()) : obj;
+  else if (auto *c2 = dynamic_cast<PhComponent2d *>(obj))
+    named = c2->getNode() ? static_cast<PhObject *>(c2->getNode()) : obj;
+  const std::string &name = named->getName();
+  return QString::fromStdString(name.empty() ? named->getId() : name);
+}
+
+// How long a player plays: its transport's word once it has opened its source,
+// else what the component says.
+double playerLength(PhObject *obj) {
+  if (PhTransport *t = phFindTransport(obj))
+    if (const double d = t->duration(); d > 0.0)
+      return d;
+  if (obj->hasProperty("duration")) {
+    const PhVariant v = obj->getProperty("duration");
+    if (v.isValid())
+      return std::max(v.toReal(), 0.0);
+  }
+  return 0.0;
+}
+
+// What an Animation track's target is called: a node by its name, a component
+// by its node's and its type's ("Cube › Renderer").
+QString targetName(PhObject *obj) {
+  if (dynamic_cast<PhComponent3d *>(obj) || dynamic_cast<PhComponent2d *>(obj)) {
+    QString type = QString::fromStdString(obj->getTypeName());
+    for (const char *suffix : {"Component3d", "Component2d"})
+      if (type.endsWith(QLatin1String(suffix)))
+        type.chop(static_cast<int>(qstrlen(suffix)));
+    return displayName(obj) + QStringLiteral(" › ") + type;
+  }
+  return displayName(obj);
+}
+
+QVariantMap candidatesOf(PhScene &scene) {
+  QVariantList audio, media, nodes, objects;
+  for (PhObject *obj : scene.collectObjects()) {
+    if (!obj || isEditorObject(obj))
+      continue;
+    QVariantMap target;
+    target["id"] = QString::fromStdString(obj->getId());
+    target["name"] = targetName(obj);
+    target["duration"] = 0.0;
+    objects.push_back(target);
+
+    QVariantMap entry;
+    entry["id"] = QString::fromStdString(obj->getId());
+    entry["name"] = displayName(obj);
+    if (dynamic_cast<PhAudioPlayerComponent2d *>(obj) ||
+        dynamic_cast<PhAudioSourceComponent3d *>(obj)) {
+      entry["duration"] = playerLength(obj);
+      audio.push_back(entry);
+    } else if (dynamic_cast<PhMediaPlayerComponent2d *>(obj) ||
+               dynamic_cast<PhMediaPlayerComponent3d *>(obj)) {
+      entry["duration"] = playerLength(obj);
+      media.push_back(entry);
+    } else if (dynamic_cast<PhNode3d *>(obj) || dynamic_cast<PhNode2d *>(obj)) {
+      // The scene lists no root, so every node here is one a person made.
+      entry["duration"] = 0.0;
+      nodes.push_back(entry);
+    }
+  }
+  auto byName = [](const QVariant &a, const QVariant &b) {
+    return QString::localeAwareCompare(a.toMap()["name"].toString(),
+                                       b.toMap()["name"].toString()) < 0;
+  };
+  std::sort(audio.begin(), audio.end(), byName);
+  std::sort(media.begin(), media.end(), byName);
+  std::sort(nodes.begin(), nodes.end(), byName);
+  std::sort(objects.begin(), objects.end(), byName);
+  QVariantMap out;
+  out["audio"] = audio;
+  out["media"] = media;
+  out["nodes"] = nodes;
+  out["objects"] = objects;
+  return out;
+}
+
+// The properties of `obj` a key can be set on: writable, and of a type an
+// animation adapter takes (a vector, a colour, a rotation, a flag) or a plain
+// number. Bookkeeping rows a person would never animate are left out.
+QVariantList animatableOf(PhObject *obj) {
+  static const std::set<std::string> numbers = {
+      "float",   "double",   "int",      "int32_t",  "int64_t",
+      "uint32_t", "uint64_t", "unsigned int", "long long"};
+  static const std::set<std::string> skipped = {
+      "id",    "runtimeId", "typeName",  "name",           "locked",
+      "flags", "layer",     "eulerHint", "transformLocked", "loaded",
+      "started"};
+  QVariantList out;
+  if (!obj)
+    return out;
+  PhTypeInfo *type = obj->getTypeInfo();
+  for (const std::string &name : obj->getPropertyNames()) {
+    if (skipped.contains(name))
+      continue;
+    PhPropertyInfo *info = type ? type->getProperty(name) : nullptr;
+    if (!info || info->isReadOnly())
+      continue;
+    const std::string typeName = obj->getPropertyTypeName(name);
+    if (!PhAnimationAdapterRegistry::find(typeName) && !numbers.contains(typeName))
+      continue;
+    QVariantMap m;
+    m["path"] = QString::fromStdString(name);
+    m["typeName"] = QString::fromStdString(typeName);
+    out.push_back(m);
+  }
+  return out;
+}
+
+// What a channel of a property is called: "x", "r", ... or "value".
+QString channelName(const std::string &typeName, int channel) {
+  if (auto *adapter = PhAnimationAdapterRegistry::find(typeName))
+    if (channel < adapter->channelCount())
+      return QString::fromUtf8(adapter->channelName(channel));
+  return QStringLiteral("value");
+}
+
+// An Animation track's properties, as its rows show them: each path its clips
+// key, with its keys in timeline time (one per clip and time, for the row's
+// diamonds) and each channel's keys and sampled curve (for the graph view).
+QVariantList propertiesOf(const PhTimelineTrack &track) {
+  struct Row {
+    std::string typeName;
+    QVariantList keys;
+    std::map<int, QVariantList> channelKeys;
+    std::map<int, QVariantList> channelSegments;
+  };
+  std::vector<std::string> order;
+  std::map<std::string, Row> rows;
+
+  for (size_t ci = 0; ci < track.clips.size(); ++ci) {
+    const PhTimelineClip &clip = track.clips[ci];
+    const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+    // How far the clip's curves are drawn: its footprint, or its keys.
+    double span = clip.footprint();
+    for (const auto &at : clip.animation.tracks())
+      span = std::max(span, at.endTime() / scale);
+
+    for (const auto &at : clip.animation.tracks()) {
+      if (!rows.contains(at.path()))
+        order.push_back(at.path());
+      Row &row = rows[at.path()];
+      row.typeName = at.typeName();
+      std::vector<double> times; // this clip's key times on the row
+      for (size_t chi = 0; chi < at.channels().size(); ++chi) {
+        const auto &ch = at.channels()[chi];
+        for (const auto &k : ch.keys()) {
+          QVariantMap km;
+          km["clip"] = static_cast<int>(ci);
+          km["local"] = k.time;
+          km["time"] = clip.start + k.time / scale;
+          km["value"] = k.value;
+          km["interp"] = static_cast<int>(k.interp);
+          row.channelKeys[static_cast<int>(chi)].push_back(km);
+          if (std::none_of(times.begin(), times.end(), [&](double t) {
+                return std::abs(t - k.time) < kKeyEpsilon;
+              })) {
+            times.push_back(k.time);
+            QVariantMap rk;
+            rk["clip"] = static_cast<int>(ci);
+            rk["local"] = k.time;
+            rk["time"] = clip.start + k.time / scale;
+            rk["interp"] = static_cast<int>(k.interp);
+            row.keys.push_back(rk);
+          }
+        }
+        if (span > 0.0) {
+          QVariantList segment;
+          for (int i = 0; i <= kCurveSamples; ++i) {
+            const double t = span * i / kCurveSamples;
+            QVariantMap sm;
+            sm["time"] = clip.start + t;
+            sm["value"] = ch.evaluate(t * scale);
+            segment.push_back(sm);
+          }
+          row.channelSegments[static_cast<int>(chi)].push_back(segment);
+        }
+      }
+    }
+  }
+
+  QVariantList out;
+  for (const std::string &path : order) {
+    const Row &row = rows[path];
+    QVariantList channels;
+    for (const auto &[index, keys] : row.channelKeys) {
+      QVariantMap cm;
+      cm["index"] = index;
+      cm["name"] = channelName(row.typeName, index);
+      cm["keys"] = keys;
+      auto seg = row.channelSegments.find(index);
+      cm["segments"] = seg != row.channelSegments.end() ? seg->second
+                                                        : QVariantList{};
+      channels.push_back(cm);
+    }
+    QVariantMap pm;
+    pm["path"] = QString::fromStdString(path);
+    pm["typeName"] = QString::fromStdString(row.typeName);
+    pm["keys"] = row.keys;
+    pm["channels"] = channels;
+    out.push_back(pm);
+  }
+  return out;
+}
+
+QVariantList buildTracks(PhScene &scene, const PhTimeline &tl) {
   QVariantList out;
   int trackIndex = 0;
   for (const auto &track : tl.tracks()) {
+    const bool pointsAtObject = !candidateKey(track.kind).isEmpty();
     QVariantList clips;
     int clipIndex = 0;
     for (const auto &clip : track.clips) {
@@ -91,9 +379,23 @@ QVariantList buildTracks(const PhTimeline &tl) {
       cm["index"] = clipIndex++;
       cm["start"] = clip.start;
       cm["duration"] = clip.footprint();
+      cm["timeScale"] = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
       cm["reference"] = QString::fromStdString(clip.reference);
-      cm["label"] = clip.reference.empty() ? QStringLiteral("clip")
-                                           : QString::fromStdString(clip.reference);
+      // A clip that names an object shows that object's name, and says so
+      // when the object is gone; a marker shows its own name.
+      QString label;
+      bool missing = false;
+      if (pointsAtObject && !clip.reference.empty()) {
+        if (PhObject *obj = scene.findObjectById(clip.reference))
+          label = displayName(obj);
+        else
+          missing = true;
+      }
+      if (label.isEmpty())
+        label = clip.reference.empty() ? kindName(track.kind)
+                                       : QString::fromStdString(clip.reference);
+      cm["label"] = label;
+      cm["missing"] = missing;
       clips.push_back(cm);
     }
     QVariantMap tm;
@@ -103,6 +405,16 @@ QVariantList buildTracks(const PhTimeline &tl) {
     tm["name"] = QString::fromStdString(track.name);
     tm["muted"] = track.muted;
     tm["clips"] = clips;
+    tm["target"] = QString::fromStdString(track.target);
+    if (track.kind == PhTimelineTrackKind::Animation) {
+      PhObject *target =
+          track.target.empty() ? nullptr : scene.findObjectById(track.target);
+      tm["targetName"] = target ? targetName(target)
+                                : QString::fromStdString(track.target);
+      tm["targetMissing"] = !track.target.empty() && !target;
+      tm["properties"] = propertiesOf(track);
+      tm["animatable"] = animatableOf(target);
+    }
     out.push_back(tm);
   }
   return out;
@@ -127,15 +439,13 @@ void PhSequencerModel::setSelection(
   refresh();
 }
 
-void PhSequencerModel::publishSnapshot(QVariantList tracks, QString name,
-                                       double duration, double playhead,
-                                       bool playing, bool hasTarget) {
-  _tracks = std::move(tracks);
-  _targetName = std::move(name);
-  _duration = duration;
-  _playhead = playhead;
-  _playing = playing;
-  _hasTarget = hasTarget;
+void PhSequencerModel::publishSnapshot(Snapshot snapshot) {
+  // While it plays, and where it paused: a stopped timeline's time is the last
+  // scrub, and a snapshot of an earlier one would pull a playhead being
+  // dragged back.
+  if (snapshot.playing || _snapshot.playing)
+    _playhead = snapshot.time;
+  _snapshot = std::move(snapshot);
   emit changed();
   emit playheadChanged();
 }
@@ -144,40 +454,39 @@ void PhSequencerModel::runAndSnapshot(
     std::function<void(PhScene &, PhObject *)> edit) {
   auto rt = runtime();
   if (!rt) {
-    publishSnapshot({}, {}, 0.0, _playhead, false, false);
+    publishSnapshot({});
     return;
   }
   QPointer<PhSequencerModel> guard(this);
   const std::string objectId = _objectId;
-  const double playhead = _playhead;
-  rt->postTask([guard, objectId, playhead,
-                edit = std::move(edit)](PhScene &scene) {
+  rt->postTask([guard, objectId, edit = std::move(edit)](PhScene &scene) {
     PhObject *owner = findTimelineComp(scene, objectId);
     if (owner && edit)
       edit(scene, owner);
 
-    QVariantList tracks;
-    QString name;
-    double duration = 0.0;
-    bool playing = false;
-    const bool hasTarget = owner != nullptr;
+    Snapshot snapshot;
+    snapshot.hasTarget = owner != nullptr;
     if (owner) {
-      name = QString::fromStdString(
+      snapshot.name = QString::fromStdString(
           owner->getName().empty() ? owner->getId() : owner->getName());
       if (const auto *tl = activeTimelineOf(owner)) {
-        tracks = buildTracks(*tl);
-        duration = tl->effectiveDuration();
+        snapshot.tracks = buildTracks(scene, *tl);
+        snapshot.duration = tl->effectiveDuration();
+        snapshot.timelineDuration = tl->duration();
+        snapshot.clipsEnd = PhSequencerEdits::clipsEnd(*tl);
       }
-      playing = playingOf(owner);
+      snapshot.candidates = candidatesOf(scene);
+      snapshot.time = timeOf(owner);
+      snapshot.playing = playingOf(owner);
+      snapshot.loop = loopOf(owner);
     }
 
     if (guard)
       QMetaObject::invokeMethod(
           guard,
-          [guard, tracks, name, duration, playhead, playing, hasTarget]() {
+          [guard, snapshot]() {
             if (guard)
-              guard->publishSnapshot(tracks, name, duration, playhead, playing,
-                                     hasTarget);
+              guard->publishSnapshot(snapshot);
           },
           Qt::QueuedConnection);
   });
@@ -192,14 +501,15 @@ void PhSequencerModel::refresh() { runAndSnapshot({}); }
 // runtime turns the old->new change into an undoable command; then re-scrub so
 // the scene reflects the edit and refresh the snapshot.
 void PhSequencerModel::postTimelineEdit(
-    std::function<void(PhTimeline &)> edit) {
+    std::function<bool(PhScene &, PhTimeline &)> edit) {
   auto rt = runtime();
   if (!rt || !_cs)
     return;
   const std::string objectId = _objectId;
+  const uint64_t sessionId = _editSessionActive ? _editSessionId : 0;
 
   rt->postPropertyEdit(
-      0,
+      sessionId,
       [objectId, edit = std::move(edit)](
           PhScene &scene) -> std::optional<PhScenePropertyEdit> {
         PhObject *owner = findTimelineComp(scene, objectId);
@@ -209,7 +519,8 @@ void PhSequencerModel::postTimelineEdit(
         if (!tl)
           return std::nullopt;
         PhTimeline edited = *tl;
-        edit(edited);
+        if (!edit(scene, edited))
+          return std::nullopt;
         return PhScenePropertyEdit{
             PhRef<PhObject>(owner), "timeline",
             PhVariant(std::make_shared<PhTimeline>(edited))};
@@ -225,9 +536,11 @@ void PhSequencerModel::postTimelineEdit(
 }
 
 void PhSequencerModel::setPlayhead(double time) {
-  _playhead = time;
+  _playhead = std::max(time, 0.0);
   emit playheadChanged();
-  runAndSnapshot([time](PhScene &, PhObject *owner) { scrub(owner, time); });
+  runAndSnapshot([time = _playhead](PhScene &, PhObject *owner) {
+    scrub(owner, time);
+  });
 }
 
 void PhSequencerModel::play() {
@@ -262,57 +575,472 @@ void PhSequencerModel::stop() {
 void PhSequencerModel::addTrack(int kind, const QString &name) {
   const auto k = static_cast<PhTimelineTrackKind>(kind);
   const std::string n = name.toStdString();
-  postTimelineEdit([k, n](PhTimeline &tl) { tl.addTrack(k, n); });
+  postTimelineEdit([k, n](PhScene &, PhTimeline &tl) {
+    tl.addTrack(k, n);
+    return true;
+  });
 }
 
 void PhSequencerModel::setTrackMuted(int track, bool muted) {
-  postTimelineEdit([track, muted](PhTimeline &tl) {
+  postTimelineEdit([track, muted](PhScene &, PhTimeline &tl) {
     auto tracks = tl.getTracks();
-    if (track < 0 || track >= static_cast<int>(tracks.size()))
-      return;
+    if (track < 0 || track >= static_cast<int>(tracks.size()) ||
+        tracks[static_cast<size_t>(track)].muted == muted)
+      return false;
     tracks[static_cast<size_t>(track)].muted = muted;
     tl.setTracks(std::move(tracks));
+    return true;
+  });
+}
+
+void PhSequencerModel::renameTrack(int track, const QString &name) {
+  const std::string n = name.trimmed().toStdString();
+  postTimelineEdit([track, n](PhScene &, PhTimeline &tl) {
+    return PhSequencerEdits::renameTrack(tl, track, n);
+  });
+}
+
+void PhSequencerModel::deleteTrack(int track) {
+  postTimelineEdit([track](PhScene &, PhTimeline &tl) {
+    return PhSequencerEdits::deleteTrack(tl, track);
+  });
+}
+
+void PhSequencerModel::moveTrack(int track, int to) {
+  postTimelineEdit([track, to](PhScene &, PhTimeline &tl) {
+    return PhSequencerEdits::moveTrack(tl, track, to);
   });
 }
 
 void PhSequencerModel::addClip(int track, double start, double duration,
                                const QString &reference) {
   const std::string ref = reference.toStdString();
-  postTimelineEdit([track, start, duration, ref](PhTimeline &tl) {
+  postTimelineEdit([track, start, duration, ref](PhScene &scene,
+                                                 PhTimeline &tl) {
     auto tracks = tl.getTracks();
     if (track < 0 || track >= static_cast<int>(tracks.size()))
-      return;
+      return false;
+    auto &target = tracks[static_cast<size_t>(track)];
     PhTimelineClip clip;
-    clip.start = start;
+    clip.start = std::max(start, 0.0);
     clip.duration = duration;
     clip.reference = ref;
-    tracks[static_cast<size_t>(track)].clips.push_back(std::move(clip));
+    if (clip.duration <= 0.0) {
+      // Unsized: as long as the player it starts plays, read on the scene's
+      // own thread where the player lives.
+      clip.duration = 0.0;
+      if (target.kind == PhTimelineTrackKind::Audio ||
+          target.kind == PhTimelineTrackKind::Media) {
+        if (PhObject *obj = scene.findObjectById(ref))
+          clip.duration = playerLength(obj);
+      } else if (target.kind == PhTimelineTrackKind::Activation ||
+                 target.kind == PhTimelineTrackKind::Animation) {
+        clip.duration = kDefaultActivationLength;
+      }
+    }
+    target.clips.push_back(std::move(clip));
     tl.setTracks(std::move(tracks));
+    return true;
   });
 }
 
+void PhSequencerModel::setClip(int track, int clip, double start,
+                               double duration, const QString &reference) {
+  const std::string ref = reference.toStdString();
+  postTimelineEdit(
+      [track, clip, start, duration, ref](PhScene &, PhTimeline &tl) {
+        return PhSequencerEdits::setClip(tl, track, clip, start, duration, ref);
+      });
+}
+
 void PhSequencerModel::moveClip(int track, int clip, double newStart) {
-  postTimelineEdit([track, clip, newStart](PhTimeline &tl) {
+  postTimelineEdit([track, clip, newStart](PhScene &, PhTimeline &tl) {
     auto tracks = tl.getTracks();
     if (track < 0 || track >= static_cast<int>(tracks.size()))
-      return;
+      return false;
     auto &clips = tracks[static_cast<size_t>(track)].clips;
     if (clip < 0 || clip >= static_cast<int>(clips.size()))
-      return;
+      return false;
     clips[static_cast<size_t>(clip)].start = newStart < 0.0 ? 0.0 : newStart;
     tl.setTracks(std::move(tracks));
+    return true;
+  });
+}
+
+void PhSequencerModel::duplicateClip(int track, int clip) {
+  postTimelineEdit([track, clip](PhScene &, PhTimeline &tl) {
+    return PhSequencerEdits::duplicateClip(tl, track, clip);
+  });
+}
+
+void PhSequencerModel::packClip(int track, int clip) {
+  postTimelineEdit([track, clip](PhScene &, PhTimeline &tl) {
+    return PhSequencerEdits::packClip(tl, track, clip);
   });
 }
 
 void PhSequencerModel::deleteClip(int track, int clip) {
-  postTimelineEdit([track, clip](PhTimeline &tl) {
+  postTimelineEdit([track, clip](PhScene &, PhTimeline &tl) {
     auto tracks = tl.getTracks();
     if (track < 0 || track >= static_cast<int>(tracks.size()))
-      return;
+      return false;
     auto &clips = tracks[static_cast<size_t>(track)].clips;
     if (clip < 0 || clip >= static_cast<int>(clips.size()))
-      return;
+      return false;
     clips.erase(clips.begin() + clip);
     tl.setTracks(std::move(tracks));
+    return true;
   });
+}
+
+void PhSequencerModel::setTimelineDuration(double duration) {
+  duration = std::max(duration, 0.0);
+  postTimelineEdit([duration](PhScene &, PhTimeline &tl) {
+    if (tl.duration() == duration)
+      return false;
+    tl.setDuration(duration);
+    return true;
+  });
+}
+
+void PhSequencerModel::fitDurationToClips() {
+  postTimelineEdit([](PhScene &, PhTimeline &tl) {
+    const double end = PhSequencerEdits::clipsEnd(tl);
+    if (end <= 0.0 || tl.duration() == end)
+      return false;
+    tl.setDuration(end);
+    return true;
+  });
+}
+
+// ── Animation tracks ────────────────────────────────────────────────────────
+
+void PhSequencerModel::setTrackTarget(int track, const QString &objectId) {
+  const std::string id = objectId.toStdString();
+  postTimelineEdit([track, id](PhScene &, PhTimeline &tl) {
+    return PhSequencerEdits::setTrackTarget(tl, track, id);
+  });
+}
+
+void PhSequencerModel::addKey(int track, const QString &path) {
+  const std::string p = path.toStdString();
+  const double time = _playhead;
+  postTimelineEdit([track, p, time](PhScene &scene, PhTimeline &tl) {
+    // The value to key is the target's, as it is now -- read here, on the
+    // scene's thread, where the object lives.
+    if (track < 0 || track >= static_cast<int>(tl.tracks().size()))
+      return false;
+    const std::string &target = tl.tracks()[static_cast<size_t>(track)].target;
+    PhObject *obj = target.empty() ? nullptr : scene.findObjectById(target);
+    if (!obj || !obj->hasProperty(p))
+      return false;
+    return PhSequencerEdits::addKey(tl, track, time, p,
+                                    obj->getPropertyTypeName(p),
+                                    obj->getProperty(p));
+  });
+  emit trackExpandRequested(track);
+}
+
+void PhSequencerModel::moveKeys(int track, int clip, const QString &path,
+                                double from, double to) {
+  const std::string p = path.toStdString();
+  postTimelineEdit([track, clip, p, from, to](PhScene &, PhTimeline &tl) {
+    return PhSequencerEdits::moveKeys(tl, track, clip, p, from, to);
+  });
+}
+
+void PhSequencerModel::deleteKeys(int track, int clip, const QString &path,
+                                  double time) {
+  const std::string p = path.toStdString();
+  postTimelineEdit([track, clip, p, time](PhScene &, PhTimeline &tl) {
+    return PhSequencerEdits::deleteKeys(tl, track, clip, p, time);
+  });
+}
+
+void PhSequencerModel::moveChannelKey(int track, int clip, const QString &path,
+                                      int channel, double from, double to,
+                                      double value) {
+  const std::string p = path.toStdString();
+  postTimelineEdit(
+      [track, clip, p, channel, from, to, value](PhScene &, PhTimeline &tl) {
+        return PhSequencerEdits::moveChannelKey(tl, track, clip, p, channel,
+                                                from, to, value);
+      });
+}
+
+void PhSequencerModel::removeProperty(int track, const QString &path) {
+  const std::string p = path.toStdString();
+  postTimelineEdit([track, p](PhScene &, PhTimeline &tl) {
+    return PhSequencerEdits::removeProperty(tl, track, p);
+  });
+}
+
+void PhSequencerModel::beginKeyEdit() {
+  if (_editSessionActive)
+    return;
+  auto rt = runtime();
+  if (!rt)
+    return;
+  _editSessionId = reinterpret_cast<quintptr>(this);
+  _editSessionActive = true;
+  rt->beginPropertyEdit(_editSessionId);
+  if (!rt->isThreaded())
+    rt->flush();
+}
+
+void PhSequencerModel::endKeyEdit() {
+  if (!_editSessionActive)
+    return;
+  _editSessionActive = false;
+  const uint64_t sessionId = _editSessionId;
+  _editSessionId = 0;
+  if (auto rt = runtime()) {
+    rt->endPropertyEdit(sessionId, _cs);
+    if (!rt->isThreaded())
+      rt->flush();
+  }
+  refresh();
+}
+
+void PhSequencerModel::setLoop(bool loop) {
+  auto rt = runtime();
+  if (!rt || !_cs)
+    return;
+  const std::string objectId = _objectId;
+  rt->postPropertyEdit(
+      0,
+      [objectId, loop](PhScene &scene) -> std::optional<PhScenePropertyEdit> {
+        PhObject *owner = findTimelineComp(scene, objectId);
+        if (!owner || !owner->hasProperty("loop") || loopOf(owner) == loop)
+          return std::nullopt;
+        return PhScenePropertyEdit{PhRef<PhObject>(owner), "loop",
+                                   PhVariant(loop)};
+      },
+      _cs);
+  refresh();
+}
+
+// ── Context menus ───────────────────────────────────────────────────────────
+
+QVariantMap PhSequencerModel::trackAt(int track) const {
+  if (track < 0 || track >= _snapshot.tracks.size())
+    return {};
+  return _snapshot.tracks[track].toMap();
+}
+
+QVariantList PhSequencerModel::candidatesFor(int kind) const {
+  const QString key = candidateKey(static_cast<PhTimelineTrackKind>(kind));
+  return key.isEmpty() ? QVariantList{} : _snapshot.candidates[key].toList();
+}
+
+void PhSequencerModel::addClipActions(QMenu &menu, int track, double time) {
+  const QVariantMap t = trackAt(track);
+  if (t.isEmpty())
+    return;
+  const auto kind = static_cast<PhTimelineTrackKind>(t["kind"].toInt());
+  // The clip the action makes is appended, so it lands at the track's count.
+  const int made = t["clips"].toList().size();
+
+  if (kind == PhTimelineTrackKind::Marker) {
+    const QString name = tr("Marker %1").arg(made + 1);
+    menu.addAction(tr("Add Marker Here"), this, [this, track, time, name, made] {
+      addClip(track, time, 0.0, name);
+      emit clipSelectionRequested(track, made);
+    });
+    return;
+  }
+  if (kind == PhTimelineTrackKind::Animation) {
+    // Keys are added on the track's property rows; an empty clip is where
+    // they go when they should start somewhere other than the first key.
+    menu.addAction(tr("Add Empty Clip Here"), this, [this, track, time, made] {
+      addClip(track, time, 0.0, QString());
+      emit clipSelectionRequested(track, made);
+    });
+    return;
+  }
+
+  const QVariantList candidates = candidatesFor(static_cast<int>(kind));
+  if (candidates.isEmpty()) {
+    menu.addAction(kind == PhTimelineTrackKind::Activation
+                       ? tr("No nodes in this scene")
+                       : tr("No %1 players in this scene")
+                             .arg(kindName(kind).toLower()))
+        ->setEnabled(false);
+    return;
+  }
+  QMenu *add = menu.addMenu(tr("Add Clip Here"));
+  for (const QVariant &c : candidates) {
+    const QVariantMap m = c.toMap();
+    const QString id = m["id"].toString();
+    const double length = m["duration"].toDouble();
+    const QString text =
+        length > 0.0 ? tr("%1  (%2 s)").arg(m["name"].toString())
+                           .arg(length, 0, 'f', 2)
+                     : m["name"].toString();
+    add->addAction(text, this, [this, track, time, id, made] {
+      addClip(track, time, 0.0, id);
+      emit clipSelectionRequested(track, made);
+    });
+  }
+}
+
+void PhSequencerModel::showClipMenu(int track, int clip) {
+  const QVariantList clips = trackAt(track)["clips"].toList();
+  if (clip < 0 || clip >= clips.size())
+    return;
+  const QVariantMap c = clips[clip].toMap();
+  const double start = c["start"].toDouble();
+  const int made = clips.size();
+
+  // Non-blocking, as the other panels' menus: an edit refreshes the snapshot
+  // and rebuilds the delegate whose click opened the menu.
+  auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  menu->addAction(tr("Move Playhead to Start"), this,
+                  [this, start] { setPlayhead(start); });
+  menu->addSeparator();
+  menu->addAction(tr("Duplicate"), this, [this, track, clip, made] {
+    duplicateClip(track, clip);
+    emit clipSelectionRequested(track, made);
+  });
+  menu->addAction(tr("Close Gap Before"), this,
+                  [this, track, clip] { packClip(track, clip); });
+  menu->addSeparator();
+  QAction *del = menu->addAction(tr("Delete"), this, [this, track, clip] {
+    deleteClip(track, clip);
+    emit clipSelectionRequested(-1, -1);
+  });
+  del->setShortcut(QKeySequence::Delete);
+  menu->popup(QCursor::pos());
+}
+
+void PhSequencerModel::showLaneMenu(int track, double time) {
+  if (trackAt(track).isEmpty())
+    return;
+  auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  addClipActions(*menu, track, std::max(time, 0.0));
+  menu->addSeparator();
+  menu->addAction(tr("Move Playhead Here"), this,
+                  [this, time] { setPlayhead(time); });
+  menu->popup(QCursor::pos());
+}
+
+void PhSequencerModel::showTrackMenu(int track) {
+  const QVariantMap t = trackAt(track);
+  if (t.isEmpty())
+    return;
+  const bool muted = t["muted"].toBool();
+  const int count = _snapshot.tracks.size();
+
+  auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  if (static_cast<PhTimelineTrackKind>(t["kind"].toInt()) ==
+      PhTimelineTrackKind::Animation) {
+    // What the track animates, and which of its properties.
+    QMenu *targets = menu->addMenu(tr("Target"));
+    const QString current = t["target"].toString();
+    const QVariantList objects = _snapshot.candidates["objects"].toList();
+    if (objects.isEmpty())
+      targets->addAction(tr("No objects in this scene"))->setEnabled(false);
+    for (const QVariant &o : objects) {
+      const QVariantMap m = o.toMap();
+      const QString id = m["id"].toString();
+      QAction *a = targets->addAction(m["name"].toString(), this,
+                                      [this, track, id] {
+                                        setTrackTarget(track, id);
+                                      });
+      a->setCheckable(true);
+      a->setChecked(id == current);
+    }
+
+    QMenu *add = menu->addMenu(tr("Add Property"));
+    const QVariantList animatable = t["animatable"].toList();
+    QStringList keyed;
+    for (const QVariant &p : t["properties"].toList())
+      keyed << p.toMap()["path"].toString();
+    if (current.isEmpty())
+      add->addAction(tr("Set a target first"))->setEnabled(false);
+    else if (animatable.isEmpty())
+      add->addAction(tr("Nothing on the target can be animated"))
+          ->setEnabled(false);
+    for (const QVariant &p : animatable) {
+      const QVariantMap m = p.toMap();
+      const QString path = m["path"].toString();
+      add->addAction(tr("%1  (%2)").arg(path, m["typeName"].toString()), this,
+                     [this, track, path] { addKey(track, path); })
+          ->setEnabled(!keyed.contains(path));
+    }
+    menu->addSeparator();
+  }
+  addClipActions(*menu, track, _playhead);
+  menu->addSeparator();
+  menu->addAction(tr("Rename"), this,
+                  [this, track] { emit trackRenameRequested(track); });
+  menu->addAction(muted ? tr("Unmute") : tr("Mute"), this,
+                  [this, track, muted] { setTrackMuted(track, !muted); });
+  menu->addAction(tr("Move Up"), this, [this, track] {
+        moveTrack(track, track - 1);
+      })->setEnabled(track > 0);
+  menu->addAction(tr("Move Down"), this, [this, track] {
+        moveTrack(track, track + 1);
+      })->setEnabled(track + 1 < count);
+  menu->addSeparator();
+  menu->addAction(tr("Delete Track"), this, [this, track] {
+    deleteTrack(track);
+    emit clipSelectionRequested(-1, -1);
+  });
+  menu->popup(QCursor::pos());
+}
+
+void PhSequencerModel::showPropertyMenu(int track, const QString &path) {
+  const QVariantMap t = trackAt(track);
+  if (t.isEmpty())
+    return;
+  const bool hasTarget = !t["target"].toString().isEmpty();
+  auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  menu->addAction(tr("Add Key at Playhead"), this, [this, track, path] {
+        addKey(track, path);
+      })->setEnabled(hasTarget);
+  menu->addSeparator();
+  menu->addAction(tr("Remove Property"), this,
+                  [this, track, path] { removeProperty(track, path); });
+  menu->popup(QCursor::pos());
+}
+
+void PhSequencerModel::showKeyMenu(int track, int clip, const QString &path,
+                                   double time) {
+  const QVariantList clips = trackAt(track)["clips"].toList();
+  if (clip < 0 || clip >= clips.size())
+    return;
+  const QVariantMap c = clips[clip].toMap();
+  const double at = c["start"].toDouble() + time / c["timeScale"].toDouble();
+  const std::string p = path.toStdString();
+
+  auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  menu->addAction(tr("Move Playhead to Key"), this,
+                  [this, at] { setPlayhead(at); });
+  menu->addSeparator();
+  // Hold, straight, or smooth into the next key.
+  const std::pair<QString, PhKeyInterp> interps[] = {
+      {tr("Smooth"), PhKeyInterp::Auto},
+      {tr("Linear"), PhKeyInterp::Linear},
+      {tr("Hold"), PhKeyInterp::Constant}};
+  for (const auto &entry : interps) {
+    const PhKeyInterp interp = entry.second;
+    menu->addAction(entry.first, this, [this, track, clip, p, time, interp] {
+      postTimelineEdit([=](PhScene &, PhTimeline &tl) {
+        return PhSequencerEdits::setKeyInterp(tl, track, clip, p, time, interp);
+      });
+    });
+  }
+  menu->addSeparator();
+  QAction *del = menu->addAction(tr("Delete Key"), this,
+                                 [this, track, clip, path, time] {
+                                   deleteKeys(track, clip, path, time);
+                                 });
+  del->setShortcut(QKeySequence::Delete);
+  menu->popup(QCursor::pos());
 }

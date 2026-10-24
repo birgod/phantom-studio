@@ -1,0 +1,335 @@
+#include "PhSequencerEdits.hpp"
+#include <PhTimeline.hpp>
+#include <PhVariant.hpp>
+#include <algorithm>
+#include <cmath>
+#include <utility>
+#include <vector>
+
+namespace {
+
+// Two key times this close are the same key.
+constexpr double kKeyEpsilon = 1e-6;
+
+bool validTrack(const std::vector<PhTimelineTrack> &tracks, int track) {
+  return track >= 0 && track < static_cast<int>(tracks.size());
+}
+
+bool validClip(const std::vector<PhTimelineTrack> &tracks, int track,
+               int clip) {
+  return validTrack(tracks, track) && clip >= 0 &&
+         clip < static_cast<int>(tracks[static_cast<size_t>(track)].clips.size());
+}
+
+PhTimelineClip *clipIn(std::vector<PhTimelineTrack> &tracks, int track,
+                       int clip) {
+  if (!validClip(tracks, track, clip))
+    return nullptr;
+  return &tracks[static_cast<size_t>(track)].clips[static_cast<size_t>(clip)];
+}
+
+double scaleOf(const PhTimelineClip &clip) {
+  return clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+}
+
+int clipForKeyIn(const PhTimelineTrack &track, double time) {
+  int before = -1;
+  for (size_t i = 0; i < track.clips.size(); ++i) {
+    const auto &c = track.clips[i];
+    if (time < c.start - kKeyEpsilon)
+      continue;
+    const double fp = c.footprint();
+    if (fp <= 0.0 || time <= c.start + fp + kKeyEpsilon)
+      return static_cast<int>(i);
+    if (before < 0 || c.start > track.clips[static_cast<size_t>(before)].start)
+      before = static_cast<int>(i);
+  }
+  return before;
+}
+
+// Calls `f(channel)` for every channel of `path` in the clip's animation, or
+// of every path when `path` is empty; answers whether `f` changed any.
+template <typename F>
+bool forChannels(PhTimelineClip &clip, const std::string &path, F &&f) {
+  auto tracks = clip.animation.getTracks();
+  bool changed = false;
+  for (auto &t : tracks) {
+    if (!path.empty() && t.path() != path)
+      continue;
+    auto channels = t.getChannels();
+    for (auto &ch : channels)
+      changed |= f(ch);
+    t.setChannels(std::move(channels));
+  }
+  if (changed)
+    clip.animation.setTracks(std::move(tracks));
+  return changed;
+}
+
+// The index of the channel's key at `time`, or -1.
+int keyAt(const PhAnimationChannel &channel, double time) {
+  const auto &keys = channel.keys();
+  for (size_t i = 0; i < keys.size(); ++i)
+    if (std::abs(keys[i].time - time) < kKeyEpsilon)
+      return static_cast<int>(i);
+  return -1;
+}
+
+} // namespace
+
+namespace PhSequencerEdits {
+
+double clipEnd(const PhTimeline &timeline, int track, int clip) {
+  const auto &tracks = timeline.tracks();
+  if (!validClip(tracks, track, clip))
+    return 0.0;
+  const auto &c =
+      tracks[static_cast<size_t>(track)].clips[static_cast<size_t>(clip)];
+  return c.start + c.footprint();
+}
+
+double clipsEnd(const PhTimeline &timeline) {
+  double end = 0.0;
+  for (const auto &track : timeline.tracks())
+    for (const auto &clip : track.clips)
+      end = std::max(end, clip.start + clip.footprint());
+  return end;
+}
+
+bool setClip(PhTimeline &timeline, int track, int clip, double start,
+             double duration, const std::string &reference) {
+  auto tracks = timeline.getTracks();
+  if (!validClip(tracks, track, clip))
+    return false;
+  auto &c = tracks[static_cast<size_t>(track)].clips[static_cast<size_t>(clip)];
+  start = std::max(start, 0.0);
+  duration = std::max(duration, 0.0);
+  if (c.start == start && c.duration == duration && c.reference == reference)
+    return false;
+  c.start = start;
+  c.duration = duration;
+  c.reference = reference;
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
+bool duplicateClip(PhTimeline &timeline, int track, int clip) {
+  auto tracks = timeline.getTracks();
+  if (!validClip(tracks, track, clip))
+    return false;
+  auto &clips = tracks[static_cast<size_t>(track)].clips;
+  PhTimelineClip copy = clips[static_cast<size_t>(clip)];
+  copy.start += copy.footprint();
+  clips.push_back(std::move(copy));
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
+bool packClip(PhTimeline &timeline, int track, int clip) {
+  auto tracks = timeline.getTracks();
+  if (!validClip(tracks, track, clip))
+    return false;
+  auto &clips = tracks[static_cast<size_t>(track)].clips;
+  auto &moved = clips[static_cast<size_t>(clip)];
+
+  // The clip before it is the one starting last before it does; of two that
+  // start together, the one stored first.
+  const PhTimelineClip *before = nullptr;
+  for (size_t i = 0; i < clips.size(); ++i) {
+    if (static_cast<int>(i) == clip)
+      continue;
+    const auto &c = clips[i];
+    const bool earlier =
+        c.start < moved.start ||
+        (c.start == moved.start && static_cast<int>(i) < clip);
+    if (earlier && (!before || c.start > before->start))
+      before = &c;
+  }
+  const double start = before ? before->start + before->footprint() : 0.0;
+  if (moved.start == start)
+    return false;
+  moved.start = start;
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
+bool renameTrack(PhTimeline &timeline, int track, const std::string &name) {
+  auto tracks = timeline.getTracks();
+  if (!validTrack(tracks, track) ||
+      tracks[static_cast<size_t>(track)].name == name)
+    return false;
+  tracks[static_cast<size_t>(track)].name = name;
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
+bool deleteTrack(PhTimeline &timeline, int track) {
+  auto tracks = timeline.getTracks();
+  if (!validTrack(tracks, track))
+    return false;
+  tracks.erase(tracks.begin() + track);
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
+bool moveTrack(PhTimeline &timeline, int track, int to) {
+  auto tracks = timeline.getTracks();
+  if (!validTrack(tracks, track) || !validTrack(tracks, to) || track == to)
+    return false;
+  PhTimelineTrack moved = std::move(tracks[static_cast<size_t>(track)]);
+  tracks.erase(tracks.begin() + track);
+  tracks.insert(tracks.begin() + to, std::move(moved));
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
+bool setTrackTarget(PhTimeline &timeline, int track,
+                    const std::string &target) {
+  auto tracks = timeline.getTracks();
+  if (!validTrack(tracks, track) ||
+      tracks[static_cast<size_t>(track)].target == target)
+    return false;
+  tracks[static_cast<size_t>(track)].target = target;
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
+// ── Keys ────────────────────────────────────────────────────────────────────
+
+int clipForKey(const PhTimeline &timeline, int track, double time) {
+  const auto &tracks = timeline.tracks();
+  if (!validTrack(tracks, track))
+    return -1;
+  return clipForKeyIn(tracks[static_cast<size_t>(track)], time);
+}
+
+bool addKey(PhTimeline &timeline, int track, double time,
+            const std::string &path, const std::string &typeName,
+            const PhVariant &value) {
+  auto tracks = timeline.getTracks();
+  if (!validTrack(tracks, track) || path.empty() || !value.isValid())
+    return false;
+  auto &target = tracks[static_cast<size_t>(track)];
+  if (target.kind != PhTimelineTrackKind::Animation)
+    return false;
+  time = std::max(time, 0.0);
+
+  int index = clipForKeyIn(target, time);
+  if (index < 0) {
+    // Its length unset, so it reaches as far as its keys do.
+    PhTimelineClip made;
+    made.start = time;
+    target.clips.push_back(std::move(made));
+    index = static_cast<int>(target.clips.size()) - 1;
+  }
+  auto &clip = target.clips[static_cast<size_t>(index)];
+  const double local = std::max(0.0, (time - clip.start) * scaleOf(clip));
+  clip.animation.recordValue(path, typeName, local, value);
+  if (clip.duration > 0.0 && time > clip.start + clip.duration)
+    clip.duration = time - clip.start;
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
+bool moveKeys(PhTimeline &timeline, int track, int clip,
+              const std::string &path, double from, double to) {
+  auto tracks = timeline.getTracks();
+  PhTimelineClip *c = clipIn(tracks, track, clip);
+  to = std::max(to, 0.0);
+  if (!c || std::abs(from - to) < kKeyEpsilon)
+    return false;
+  const bool changed = forChannels(*c, path, [&](PhAnimationChannel &ch) {
+    const int i = keyAt(ch, from);
+    if (i < 0)
+      return false;
+    PhKeyframe key = ch.keys()[static_cast<size_t>(i)];
+    ch.removeKey(static_cast<size_t>(i));
+    key.time = to;
+    ch.insertKey(key);
+    return true;
+  });
+  if (changed)
+    timeline.setTracks(std::move(tracks));
+  return changed;
+}
+
+bool deleteKeys(PhTimeline &timeline, int track, int clip,
+                const std::string &path, double time) {
+  auto tracks = timeline.getTracks();
+  PhTimelineClip *c = clipIn(tracks, track, clip);
+  if (!c)
+    return false;
+  const bool changed = forChannels(*c, path, [&](PhAnimationChannel &ch) {
+    const int i = keyAt(ch, time);
+    if (i < 0)
+      return false;
+    ch.removeKey(static_cast<size_t>(i));
+    return true;
+  });
+  if (changed)
+    timeline.setTracks(std::move(tracks));
+  return changed;
+}
+
+bool setKeyInterp(PhTimeline &timeline, int track, int clip,
+                  const std::string &path, double time, PhKeyInterp interp) {
+  auto tracks = timeline.getTracks();
+  PhTimelineClip *c = clipIn(tracks, track, clip);
+  if (!c)
+    return false;
+  const bool changed = forChannels(*c, path, [&](PhAnimationChannel &ch) {
+    const int i = keyAt(ch, time);
+    if (i < 0 || ch.keys()[static_cast<size_t>(i)].interp == interp)
+      return false;
+    PhKeyframe key = ch.keys()[static_cast<size_t>(i)];
+    key.interp = interp;
+    ch.insertKey(key);
+    return true;
+  });
+  if (changed)
+    timeline.setTracks(std::move(tracks));
+  return changed;
+}
+
+bool moveChannelKey(PhTimeline &timeline, int track, int clip,
+                    const std::string &path, int channel, double from,
+                    double to, double value) {
+  auto tracks = timeline.getTracks();
+  PhTimelineClip *c = clipIn(tracks, track, clip);
+  if (!c || path.empty())
+    return false;
+  to = std::max(to, 0.0);
+  int seen = 0;
+  const bool changed = forChannels(*c, path, [&](PhAnimationChannel &ch) {
+    if (seen++ != channel)
+      return false;
+    const int i = keyAt(ch, from);
+    if (i < 0)
+      return false;
+    PhKeyframe key = ch.keys()[static_cast<size_t>(i)];
+    if (std::abs(key.time - to) < kKeyEpsilon && key.value == value)
+      return false;
+    ch.removeKey(static_cast<size_t>(i));
+    key.time = to;
+    key.value = value;
+    ch.insertKey(key);
+    return true;
+  });
+  if (changed)
+    timeline.setTracks(std::move(tracks));
+  return changed;
+}
+
+bool removeProperty(PhTimeline &timeline, int track, const std::string &path) {
+  auto tracks = timeline.getTracks();
+  if (!validTrack(tracks, track))
+    return false;
+  bool changed = false;
+  for (auto &clip : tracks[static_cast<size_t>(track)].clips)
+    changed |= clip.animation.removeTrack(path);
+  if (changed)
+    timeline.setTracks(std::move(tracks));
+  return changed;
+}
+
+} // namespace PhSequencerEdits

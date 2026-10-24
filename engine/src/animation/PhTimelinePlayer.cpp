@@ -26,7 +26,8 @@ std::vector<std::string> PhTimelinePlayer::sourcePaths() const {
       paths.push_back(p);
   };
   for (const auto &track : activeTimeline().tracks()) {
-    if (track.kind != PhTimelineTrackKind::Animation)
+    // A track with a target of its own needs no path binding.
+    if (track.kind != PhTimelineTrackKind::Animation || !track.target.empty())
       continue;
     for (const auto &clip : track.clips)
       for (const auto &tr : clip.animation.tracks())
@@ -448,7 +449,26 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
     if (auto *b = findBinding(sample.path))
       b->apply(sample.value);
   }
+  applyTargetedTracks(scene);
   dispatchActivation();
+}
+
+void PhTimelinePlayer::applyTargetedTracks(PhScene *scene) {
+  const PhTimeline &tl = activeTimeline();
+  for (size_t i = 0; i < tl.tracks().size(); ++i) {
+    const std::string &target = tl.tracks()[i].target;
+    if (target.empty() || tl.tracks()[i].kind != PhTimelineTrackKind::Animation)
+      continue;
+    for (const auto &sample : tl.sampleTrack(i, _time)) {
+      if (!sample.value.isValid())
+        continue;
+      PhAnimationBinding &binding =
+          _trackBindings.try_emplace({target, sample.path}, sample.path, target)
+              .first->second;
+      binding.resolve(scene);
+      binding.apply(sample.value);
+    }
+  }
 }
 
 void PhTimelinePlayer::dispatchActivation() {

@@ -109,6 +109,8 @@ private:
   // tracks.
   void syncActivationBindings();
   void dispatchActivation();
+  // Animation tracks with a target write their samples to it.
+  void applyTargetedTracks(PhScene *scene);
 
   double now() const { return _clock ? _clock() : _ownClock; }
   PhTransport *transport(const std::string &reference) const;
@@ -137,6 +139,10 @@ private:
   const PhTimeline *_timelineOverride = nullptr;       // non-owning
   std::vector<PhAnimationBinding> _bindings;           // keyed by path
   std::vector<PhAnimationBinding> _activationBindings; // keyed by object id
+  // Targeted Animation tracks' bindings, by {target id, path}: made as they
+  // are first sampled, each resolving its object lazily as the others do.
+  std::map<std::pair<std::string, std::string>, PhAnimationBinding>
+      _trackBindings;
   std::string _defaultTarget;
   std::map<std::string, PhTransport *> _pinned;     // setTransport()
   std::map<std::string, PhTransport *> _transports; // resolved by evaluate

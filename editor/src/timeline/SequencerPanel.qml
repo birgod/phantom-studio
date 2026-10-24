@@ -2,40 +2,418 @@ import QtQuick
 import QtQuick.Controls
 import "../common/controls"
 
-// Multi-track sequencer. Reads read-only snapshots from sequencerModel (context
-// property) and routes every edit (scrub, transport, clip move/add/delete) back
-// through it; the model marshals them onto the scene runtime. This is the
-// arrangement view (tracks of clips); the curve editor lives in TimelinePanel.
+// The Timeline panel: a Timeline component's tracks of clips, arranged in
+// time. Reads read-only snapshots from sequencerModel (context property) and
+// routes every edit (scrub, transport, clip, track and key edits) back
+// through it; the model marshals them onto the scene runtime. (The Curve
+// Editor panel is the Animation component's; this one keys a Timeline's own
+// Animation tracks.)
+//
+// Clips are placed by dropping a player (or, on an Activation track, a node)
+// from the outliner onto a lane, or from the lane's right-click menu; a
+// selected clip is edited by dragging it, by dragging its right edge, or in
+// the bar along the bottom. Ctrl+wheel zooms around the cursor, the wheel
+// scrolls, and a dragged edge catches on the other clips' edges, the playhead
+// and the timeline's ends (hold Alt to place it freely).
+//
+// An Animation track is one object's animation, as a layer in After Effects:
+// dropping an object on it makes it the target, its ▶ opens a row per keyed
+// property with its keys as diamonds (◆ keys the target's current value at
+// the playhead, ◀ ▶ step between keys), and Graph shows the curves of the
+// selected track or property in place of the lanes.
 Rectangle {
     id: root
     color: theme.color.sequencer.background
     focus: true
 
-    readonly property int headerW: 148
-    readonly property int rulerH: 20
+    readonly property int headerW: 200
+    readonly property int rulerH: 22
     readonly property int laneH: 30
+    // A property row under an opened Animation track.
+    readonly property int propH: 22
     readonly property int toolbarH: 30
+    readonly property int inspectorH: 32
+    // How close, in pixels, a dragged edge has to come to catch on another.
+    readonly property real snapPx: 8
+    readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
 
     // Clip colour by track kind (Animation/Audio/Media/Activation/Marker).
     readonly property var kindColors: theme.color.sequencer.kinds
+    // Curve colour by channel index (x/r, y/g, z/b, w/a).
+    readonly property var channelColors: theme.color.sequencer.channels
+    readonly property int kindAnimation: 0
+    readonly property int kindMarker: 4
 
     property var trackData: []
-    property real durSafe: 1
+    property var candidates: ({})
+    property string trackJson: ""
+    property string candidateJson: ""
 
-    function rebuild() {
-        trackData = sequencerModel.tracks;
-        durSafe = Math.max(sequencerModel.duration, 0.001);
+    // Pixels per second of timeline. Fitted to the panel when a timeline is
+    // first shown; Ctrl+wheel and the zoom buttons change it after.
+    property real pxPerSec: 50
+    readonly property real minPxPerSec: 0.01
+    readonly property real maxPxPerSec: 4000
+    property string fittedFor: ""
+
+    property int selTrack: -1
+    property int selClip: -1
+    // A clip a menu action or a drop has just made: selected once the
+    // snapshot that has it arrives.
+    property var pendingSelection: null
+    property int renamingTrack: -1
+    // Where a dragged edge has caught on, or -1.
+    property real snapTime: -1
+    // Where a drop would place a clip, or -1.
+    property real dropTime: -1
+
+    // Animation tracks opened to their property rows, by track index.
+    property var expanded: ({})
+    // The property row the graph shows, {track, path}, or null.
+    property var selProp: null
+    // The key selected on a property row, {track, clip, path, local}, or null.
+    property var selKey: null
+    // The lanes show curves instead of clips and keys.
+    property bool graphMode: false
+
+    readonly property real viewWidth: Math.max(lanesView.width, 1)
+    // What the lanes span: the timeline, its clips and the playhead.
+    readonly property real spanDur: Math.max(sequencerModel.duration, sequencerModel.clipsEnd,
+                                             sequencerModel.playhead, 1)
+    readonly property real contentW: Math.max(viewWidth, spanDur * pxPerSec + 80)
+
+    // Ruler ticks: a major step of at least 80px, labelled; minor ones between.
+    readonly property var tickSteps: [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30,
+                                      60, 120, 300, 600, 900, 1800, 3600]
+    readonly property real tickStep: {
+        for (var i = 0; i < tickSteps.length; ++i)
+            if (tickSteps[i] * pxPerSec >= 80)
+                return tickSteps[i];
+        return tickSteps[tickSteps.length - 1];
+    }
+    readonly property real tickPx: tickStep * pxPerSec
+    readonly property int firstTick: Math.floor(lanesView.contentX / tickPx)
+    readonly property int tickCount: Math.ceil(viewWidth / tickPx) + 2
+
+    readonly property var selectedTrackData: selTrack >= 0 && selTrack < trackData.length
+                                             ? trackData[selTrack] : null
+    readonly property var selectedClipData: selectedTrackData && selClip >= 0
+                                            && selClip < selectedTrackData.clips.length
+                                            ? selectedTrackData.clips[selClip] : null
+
+    function xOf(time) { return time * pxPerSec; }
+    function timeOfX(px) { return Math.max(0, px / pxPerSec); }
+
+    // What a clip of a track of `kind` can play.
+    function candidateList(kind) {
+        if (kind === 1) return candidates.audio || [];
+        if (kind === 2) return candidates.media || [];
+        if (kind === 3) return candidates.nodes || [];
+        return [];
+    }
+    // What a lane of `kind` takes from a drop: a clip's player, or for an
+    // Animation track the object it animates.
+    function dropList(kind) {
+        return kind === kindAnimation ? (candidates.objects || []) : candidateList(kind);
+    }
+    function dropIds(kind) {
+        return dropList(kind).map(function (c) { return c.id; });
+    }
+    // The object a drag stands for on a lane of `kind`, or "".
+    function choiceForDrag(event, kind) {
+        var ids = dropIds(kind);
+        if (!ids.length) return "";
+        var raw = event.getDataAsString(outlinerDragKey);
+        if (!raw) raw = event.getDataAsString(editor.dragKey);
+        return raw ? editor.objectChoiceForDrop(raw, ids) : "";
     }
 
-    function laneWidth() { return Math.max(lanes.width, 1); }
-    function xOf(time) { return time / durSafe * laneWidth(); }
-    function timeOfX(px) { return Math.max(0, px / laneWidth() * durSafe); }
+    function isExpanded(track) {
+        return expanded[track] === true;
+    }
+    function toggleExpanded(track) {
+        var e = Object.assign({}, expanded);
+        e[track] = !e[track];
+        expanded = e;
+    }
+    // A property row is shown under an opened Animation track.
+    function shownProperties(t) {
+        return t.kind === kindAnimation && isExpanded(t.index) ? (t.properties || []) : [];
+    }
+    function rowsHeight() {
+        var h = 0;
+        for (var i = 0; i < trackData.length; ++i)
+            h += laneH + shownProperties(trackData[i]).length * propH;
+        return h;
+    }
+    function isSelectedKey(track, clip, path, local) {
+        return selKey !== null && selKey.track === track && selKey.clip === clip
+               && selKey.path === path && Math.abs(selKey.local - local) < 1e-6;
+    }
+    // The key time before / after the playhead on a row, or -1.
+    function stepKey(keys, forward) {
+        var now = sequencerModel.playhead, best = -1;
+        for (var i = 0; i < keys.length; ++i) {
+            var t = keys[i].time;
+            if (forward ? t > now + 1e-6 && (best < 0 || t < best)
+                        : t < now - 1e-6 && (best < 0 || t > best))
+                best = t;
+        }
+        return best;
+    }
+    function hasKeyAt(keys, time) {
+        for (var i = 0; i < keys.length; ++i)
+            if (Math.abs(keys[i].time - time) < 1e-4) return true;
+        return false;
+    }
+
+    function rebuild() {
+        // Rebuilding the delegates mid-drag would drop the drag; a snapshot
+        // that changes nothing (the playhead polled while playing) leaves them.
+        var json = JSON.stringify(sequencerModel.tracks);
+        if (json !== trackJson) {
+            trackJson = json;
+            trackData = sequencerModel.tracks;
+        }
+        var cjson = JSON.stringify(sequencerModel.candidates);
+        if (cjson !== candidateJson) {
+            candidateJson = cjson;
+            candidates = sequencerModel.candidates;
+        }
+
+        if (pendingSelection && pendingSelection.track < trackData.length
+                && pendingSelection.clip < trackData[pendingSelection.track].clips.length) {
+            selTrack = pendingSelection.track;
+            selClip = pendingSelection.clip;
+            pendingSelection = null;
+        }
+        if (!pendingSelection) {
+            if (selTrack >= trackData.length) { selTrack = -1; selClip = -1; }
+            else if (selTrack >= 0 && selClip >= trackData[selTrack].clips.length) selClip = -1;
+        }
+        if (renamingTrack >= trackData.length)
+            renamingTrack = -1;
+        if (selProp && (selProp.track >= trackData.length
+                        || !(trackData[selProp.track].properties || []).some(function (p) {
+                               return p.path === selProp.path; })))
+            selProp = null;
+        if (selKey && !keyStillThere(selKey))
+            selKey = null;
+
+        var target = sequencerModel.hasTarget ? sequencerModel.targetName : "";
+        if (target !== fittedFor) {
+            fittedFor = target;
+            selTrack = -1; selClip = -1; pendingSelection = null; renamingTrack = -1;
+            selProp = null; selKey = null; expanded = ({});
+            needsFit = true;
+            Qt.callLater(fitView);
+        }
+        if (graphMode) graph.requestPaint();
+    }
+    function keyStillThere(k) {
+        if (k.track >= trackData.length) return false;
+        var props = trackData[k.track].properties || [];
+        for (var i = 0; i < props.length; ++i) {
+            if (props[i].path !== k.path) continue;
+            for (var j = 0; j < props[i].keys.length; ++j) {
+                var key = props[i].keys[j];
+                if (key.clip === k.clip && Math.abs(key.local - k.local) < 1e-6) return true;
+            }
+        }
+        return false;
+    }
+    // A timeline shown before the panel has a width is fitted once it has one.
+    property bool needsFit: false
+    onViewWidthChanged: if (needsFit) fitView()
+
+    function select(track, clip) {
+        selTrack = track;
+        selClip = clip;
+        selKey = null;
+        if (selProp && selProp.track !== track) selProp = null;
+        pendingSelection = null;
+    }
+    function selectWhenMade(track, clip) {
+        pendingSelection = { track: track, clip: clip };
+    }
+
+    function clampContentX(x) {
+        return Math.max(0, Math.min(x, contentW - viewWidth));
+    }
+    function fitView() {
+        if (viewWidth < 50) return;
+        needsFit = false;
+        pxPerSec = Math.max(minPxPerSec, Math.min(maxPxPerSec, (viewWidth - 40) / spanDur));
+        lanesView.contentX = 0;
+    }
+    // Zoom by `factor`, keeping the time under `viewX` (a lane-view x) where it is.
+    function zoomAt(factor, viewX) {
+        var t = (lanesView.contentX + viewX) / pxPerSec;
+        pxPerSec = Math.max(minPxPerSec, Math.min(maxPxPerSec, pxPerSec * factor));
+        lanesView.contentX = clampContentX(t * pxPerSec - viewX);
+    }
+    function scrollBy(dx, dy) {
+        lanesView.contentX = clampContentX(lanesView.contentX + dx);
+        lanesView.contentY = Math.max(0, Math.min(lanesView.contentY + dy,
+                                                  lanesView.contentHeight - lanesView.height));
+    }
+
+    // Times a dragged edge catches on: both ends of every other clip, the
+    // playhead and the timeline's ends.
+    function snapEdges(exceptTrack, exceptClip) {
+        var edges = [0, sequencerModel.playhead];
+        if (sequencerModel.duration > 0) edges.push(sequencerModel.duration);
+        for (var t = 0; t < trackData.length; ++t) {
+            var clips = trackData[t].clips;
+            for (var c = 0; c < clips.length; ++c) {
+                if (t === exceptTrack && c === exceptClip) continue;
+                edges.push(clips[c].start);
+                edges.push(clips[c].start + clips[c].duration);
+            }
+        }
+        return edges;
+    }
+    // The edge `time` catches on, or null; Alt places freely.
+    function nearestEdge(time, edges, modifiers) {
+        if (modifiers & Qt.AltModifier) return null;
+        var best = null, bestDist = snapPx / pxPerSec;
+        for (var i = 0; i < edges.length; ++i) {
+            var d = Math.abs(edges[i] - time);
+            if (d <= bestDist) { best = edges[i]; bestDist = d; }
+        }
+        return best;
+    }
+    function snapped(time, edges, modifiers) {
+        var e = nearestEdge(time, edges, modifiers);
+        snapTime = e === null ? -1 : e;
+        return e === null ? time : e;
+    }
+
+    function indexOfId(list, id) {
+        for (var i = 0; i < list.length; ++i)
+            if (list[i].id === id) return i;
+        return -1;
+    }
+    function pad2(n) { return (n < 10 ? "0" : "") + n; }
+    function tickLabel(t) {
+        var decimals = tickStep < 0.1 ? 2 : tickStep < 1 ? 1 : 0;
+        if (spanDur < 60) return t.toFixed(decimals) + "s";
+        var m = Math.floor(t / 60), s = t - m * 60;
+        var sec = s.toFixed(decimals);
+        if (s < 10) sec = "0" + sec;
+        if (m < 60) return m + ":" + sec;
+        return Math.floor(m / 60) + ":" + pad2(m % 60) + ":" + sec;
+    }
+
+    // Delete: the selected key when there is one, else the selected clip.
+    function deleteSelected() {
+        if (selKey) {
+            sequencerModel.deleteKeys(selKey.track, selKey.clip, selKey.path, selKey.local);
+            selKey = null;
+            return;
+        }
+        if (!selectedClipData) return;
+        sequencerModel.deleteClip(selTrack, selClip);
+        select(-1, -1);
+    }
 
     Connections {
         target: sequencerModel
         function onChanged() { root.rebuild(); }
+        function onClipSelectionRequested(track, clip) {
+            if (track < 0) root.select(-1, -1);
+            else root.selectWhenMade(track, clip);
+        }
+        function onTrackRenameRequested(track) { root.renamingTrack = track; }
+        function onTrackExpandRequested(track) {
+            if (!root.isExpanded(track)) root.toggleExpanded(track);
+        }
+        function onPlayheadChanged() {
+            if (root.graphMode) graph.requestPaint();
+            // Keep a playing playhead in view.
+            if (!sequencerModel.playing) return;
+            var x = root.xOf(sequencerModel.playhead);
+            if (x > lanesView.contentX + root.viewWidth - 20 || x < lanesView.contentX)
+                lanesView.contentX = root.clampContentX(x - 40);
+        }
     }
     Component.onCompleted: rebuild()
+
+    // While it plays, the playhead is read back from the timeline.
+    Timer {
+        interval: 66
+        repeat: true
+        running: sequencerModel.playing && root.visible
+        onTriggered: sequencerModel.refresh()
+    }
+
+    Keys.onPressed: function (event) {
+        if (!sequencerModel.hasTarget) return;
+        if (event.key === Qt.Key_Delete) {
+            root.deleteSelected();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Space) {
+            sequencerModel.playing ? sequencerModel.pause() : sequencerModel.play();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Home) {
+            sequencerModel.playhead = 0;
+            event.accepted = true;
+        } else if (event.key === Qt.Key_End) {
+            sequencerModel.playhead = sequencerModel.duration;
+            event.accepted = true;
+        } else if (event.key === Qt.Key_D && (event.modifiers & Qt.ControlModifier)
+                   && root.selectedClipData) {
+            sequencerModel.duplicateClip(root.selTrack, root.selClip);
+            root.selectWhenMade(root.selTrack, root.selectedTrackData.clips.length);
+            event.accepted = true;
+        } else if (event.key === Qt.Key_F && event.modifiers === Qt.NoModifier) {
+            root.fitView();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_G && event.modifiers === Qt.NoModifier) {
+            root.graphMode = !root.graphMode;
+            event.accepted = true;
+        }
+    }
+
+    // A time typed as seconds or m:ss, committed on Enter or leaving the field.
+    // (An inline component sees none of the file's ids: `finished` hands the
+    // focus question back to whoever placed it.)
+    component TimeField: PhTextField {
+        id: timeField
+        property real value: 0
+        // Shown empty, and committed as 0 when emptied: "not set".
+        property bool zeroIsEmpty: false
+        signal commit(real v)
+        signal finished()
+        width: 84
+        height: 24
+        font.pixelSize: theme.font.size.small
+        function shown() { return zeroIsEmpty && value === 0 ? "" : value.toFixed(3); }
+        function sync() { if (!activeFocus) text = shown(); }
+        // Seconds, or m:ss / h:mm:ss; NaN when it is neither.
+        function parsed() {
+            var s = String(text).trim();
+            if (s.length === 0) return zeroIsEmpty ? 0 : NaN;
+            if (s.indexOf(":") < 0) return Number(s);
+            var parts = s.split(":"), total = 0;
+            for (var i = 0; i < parts.length; ++i) {
+                var n = Number(parts[i]);
+                if (parts[i].trim().length === 0 || !isFinite(n)) return NaN;
+                total = total * 60 + n;
+            }
+            return total;
+        }
+        onValueChanged: sync()
+        onActiveFocusChanged: sync()
+        Component.onCompleted: sync()
+        onEditingFinished: {
+            var v = parsed();
+            if (isFinite(v) && v >= 0 && Math.abs(v - value) > 1e-9) timeField.commit(v);
+            else text = shown();
+            timeField.finished();
+        }
+        Keys.onEscapePressed: { text = shown(); timeField.finished(); }
+    }
 
     // ── Toolbar ──────────────────────────────────────────────────────────────
     Row {
@@ -49,16 +427,23 @@ Rectangle {
         anchors.top: parent.top
 
         PhButton {
+            anchors.verticalCenter: parent.verticalCenter
             text: sequencerModel.playing ? "❚❚" : "▶"
             width: 34
+            enabled: sequencerModel.hasTarget
+            toolTip: "Play / Pause (Space)"
             onClicked: sequencerModel.playing ? sequencerModel.pause() : sequencerModel.play()
         }
         PhButton {
+            anchors.verticalCenter: parent.verticalCenter
             text: "■"
             width: 34
+            enabled: sequencerModel.hasTarget
+            toolTip: "Stop"
             onClicked: sequencerModel.stop()
         }
         PhButton {
+            anchors.verticalCenter: parent.verticalCenter
             text: "+ Track"
             enabled: sequencerModel.hasTarget
             onClicked: addMenu.open()
@@ -71,178 +456,790 @@ Rectangle {
                 PhMenuItem { text: "Marker";     onTriggered: sequencerModel.addTrack(4, "Marker") }
             }
         }
+        PhButton {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "+ Clip"
+            enabled: root.selectedTrackData !== null
+            toolTip: "Add a clip to the selected track at the playhead"
+            onClicked: sequencerModel.showLaneMenu(root.selTrack, sequencerModel.playhead)
+        }
+
+        Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
+                    color: theme.color.sequencer.laneBorder }
+
+        PhLabel {
+            anchors.verticalCenter: parent.verticalCenter
+            color: theme.color.sequencer.label
+            text: "Length"
+        }
+        TimeField {
+            anchors.verticalCenter: parent.verticalCenter
+            enabled: sequencerModel.hasTarget
+            value: sequencerModel.timelineDuration
+            zeroIsEmpty: true
+            placeholderText: "auto"
+            onCommit: function (v) { sequencerModel.setTimelineDuration(v); }
+            onFinished: root.forceActiveFocus()
+            PhToolTip {
+                text: "Seconds or m:ss. 0 follows the clips."
+                hovered: parent.hovered
+            }
+        }
+        PhButton {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Fit"
+            enabled: sequencerModel.hasTarget && sequencerModel.clipsEnd > 0
+            toolTip: "Set the length to where the last clip ends"
+            onClicked: sequencerModel.fitDurationToClips()
+        }
+        PhCheckBox {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Loop"
+            enabled: sequencerModel.hasTarget
+            checked: sequencerModel.loop
+            onToggled: {
+                sequencerModel.setLoop(checked);
+                // Follow the model again (an undo, another panel).
+                checked = Qt.binding(function () { return sequencerModel.loop; });
+            }
+        }
+
+        Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
+                    color: theme.color.sequencer.laneBorder }
+
+        PhToolButton {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "−"
+            toolTip: "Zoom out (Ctrl+Wheel)"
+            onClicked: root.zoomAt(1 / 1.5, root.viewWidth / 2)
+        }
+        PhToolButton {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "+"
+            toolTip: "Zoom in (Ctrl+Wheel)"
+            onClicked: root.zoomAt(1.5, root.viewWidth / 2)
+        }
+        PhToolButton {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "⤢"
+            toolTip: "Fit the whole timeline (F)"
+            onClicked: root.fitView()
+        }
+        PhToolButton {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Graph"
+            checkable: true
+            checked: root.graphMode
+            toolTip: "Curves of the selected Animation track or property (G)"
+            onToggled: {
+                root.graphMode = checked;
+                checked = Qt.binding(function () { return root.graphMode; });
+            }
+        }
+
         PhLabel {
             anchors.verticalCenter: parent.verticalCenter
             color: theme.color.sequencer.label
             text: sequencerModel.hasTarget
-                  ? (sequencerModel.targetName + "   t=" + sequencerModel.playhead.toFixed(3)
+                  ? (sequencerModel.targetName + "   " + sequencerModel.playhead.toFixed(3)
                      + " / " + sequencerModel.duration.toFixed(3) + "s")
                   : "No timeline selected"
         }
     }
 
-    // ── Track headers + lanes ────────────────────────────────────────────────
+    // ── Ruler, track headers, lanes ──────────────────────────────────────────
     Item {
+        id: body
         anchors.top: toolbar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        anchors.bottom: inspector.visible ? inspector.top : parent.bottom
+        visible: sequencerModel.hasTarget
 
-        // Track header column.
-        Column {
-            id: headers
+        // Wheel: Ctrl zooms around the cursor, Shift (or a sideways swipe)
+        // scrolls in time, the plain wheel scrolls the tracks when they
+        // overflow and through time when they do not.
+        WheelHandler {
+            target: null
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: function (wheel) {
+                var dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y;
+                var dx = wheel.angleDelta.x !== 0 ? wheel.angleDelta.x : wheel.pixelDelta.x;
+                if (wheel.modifiers & Qt.ControlModifier) {
+                    if (dy !== 0)
+                        root.zoomAt(Math.pow(1.0015, dy), wheel.x - root.headerW);
+                } else if ((wheel.modifiers & Qt.ShiftModifier) || dx !== 0) {
+                    root.scrollBy(-(dx !== 0 ? dx : dy), 0);
+                } else if (lanesView.contentHeight > lanesView.height) {
+                    root.scrollBy(0, -dy);
+                } else {
+                    root.scrollBy(-dy, 0);
+                }
+                wheel.accepted = true;
+            }
+        }
+
+        // Corner above the track headers.
+        Rectangle {
             width: root.headerW
-            anchors.top: parent.top
-            anchors.topMargin: root.rulerH
-            anchors.left: parent.left
+            height: root.rulerH
+            color: theme.color.sequencer.rulerBackground
+            border.color: theme.color.sequencer.trackHeaderBorder
+        }
 
-            Repeater {
-                model: root.trackData
+        // Ruler: ticks, time labels; press or drag to scrub.
+        Rectangle {
+            id: ruler
+            x: root.headerW
+            width: body.width - root.headerW
+            height: root.rulerH
+            color: theme.color.sequencer.rulerBackground
+            clip: true
+
+            Item {
+                x: -lanesView.contentX
+                width: root.contentW
+                height: parent.height
+
+                // Minor ticks, five to a step when they are far enough apart.
+                Repeater {
+                    model: root.tickPx >= 40 ? root.tickCount * 5 : 0
+                    Rectangle {
+                        x: Math.round(((root.firstTick * 5 + index) * root.tickStep / 5) * root.pxPerSec)
+                        y: parent.height - 4
+                        width: 1; height: 4
+                        color: theme.color.sequencer.grid
+                    }
+                }
+                Repeater {
+                    model: root.tickCount
+                    Item {
+                        readonly property real t: (root.firstTick + index) * root.tickStep
+                        x: Math.round(t * root.pxPerSec)
+                        height: parent.height
+                        Rectangle {
+                            y: parent.height - 8
+                            width: 1; height: 8
+                            color: theme.color.sequencer.gridStrong
+                        }
+                        PhLabel {
+                            x: 3; y: 2
+                            color: theme.color.sequencer.trackMeta
+                            font.pixelSize: theme.font.size.tiny
+                            text: root.tickLabel(parent.t)
+                        }
+                    }
+                }
+                // The playhead's handle.
                 Rectangle {
-                    width: root.headerW
-                    height: root.laneH
-                    color: index % 2 ? theme.color.sequencer.trackHeaderAlt
-                                          : theme.color.sequencer.trackHeader
-                    border.color: theme.color.sequencer.trackHeaderBorder
+                    visible: sequencerModel.hasTarget
+                    x: root.xOf(sequencerModel.playhead) - 5
+                    y: parent.height - 10
+                    width: 11; height: 10; radius: 2
+                    color: theme.color.sequencer.playhead
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                onPressed: function (mouse) {
+                    root.forceActiveFocus();
+                    sequencerModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                }
+                onPositionChanged: function (mouse) {
+                    if (pressed)
+                        sequencerModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                }
+            }
+        }
 
-                    Row {
-                        anchors.fill: parent
-                        anchors.leftMargin: 6
-                        anchors.rightMargin: 6
-                        spacing: 6
+        // Track headers, scrolled with the lanes.
+        Item {
+            id: headerView
+            y: root.rulerH
+            width: root.headerW
+            height: lanesView.height
+            clip: true
+
+            Column {
+                y: -lanesView.contentY
+                Repeater {
+                    model: root.trackData
+                    Column {
+                        id: headerGroup
+                        readonly property var trackModel: modelData
+                        readonly property int trackIndex: index
+                        readonly property bool animation: modelData.kind === root.kindAnimation
 
                         Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 8; height: 8; radius: 2
-                            color: root.kindColors[modelData.kind % root.kindColors.length]
-                        }
-                        Column {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 60
-                            PhLabel {
-                                width: parent.width; elide: Text.ElideRight
-                                color: theme.color.sequencer.trackName; font.pixelSize: theme.font.size.medium
-                                text: modelData.name.length ? modelData.name : modelData.kindName
+                            id: header
+                            readonly property bool selected: root.selTrack === index
+                            width: root.headerW
+                            height: root.laneH
+                            color: selected ? theme.color.sequencer.trackHeaderSelected
+                                 : index % 2 ? theme.color.sequencer.trackHeaderAlt
+                                             : theme.color.sequencer.trackHeader
+                            border.color: theme.color.sequencer.trackHeaderBorder
+
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onPressed: function (mouse) {
+                                    root.forceActiveFocus();
+                                    root.select(index, -1);
+                                    if (mouse.button === Qt.RightButton)
+                                        sequencerModel.showTrackMenu(index);
+                                }
+                                onDoubleClicked: root.renamingTrack = index
                             }
-                            PhLabel {
-                                color: theme.color.sequencer.trackMeta; font.pixelSize: theme.font.size.tiny
-                                text: modelData.kindName
+
+                            Row {
+                                anchors.fill: parent
+                                anchors.leftMargin: 4
+                                anchors.rightMargin: 6
+                                spacing: 4
+
+                                // Opens an Animation track to its properties.
+                                // (Kept, unseen, on other tracks, so every
+                                // header lines up.)
+                                PhToolButton {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 16; height: 20
+                                    padding: 0
+                                    opacity: headerGroup.animation ? 1 : 0
+                                    enabled: headerGroup.animation
+                                    text: root.isExpanded(index) ? "▼" : "▶"
+                                    font.pixelSize: theme.font.size.tiny
+                                    toolTip: headerGroup.animation ? "Show the properties this track keys" : ""
+                                    onClicked: root.toggleExpanded(index)
+                                }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 8; height: 8; radius: 2
+                                    color: root.kindColors[modelData.kind % root.kindColors.length]
+                                }
+                                Item {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 64
+                                    height: root.laneH - 4
+
+                                    Column {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width
+                                        visible: root.renamingTrack !== index
+                                        PhLabel {
+                                            width: parent.width; elide: Text.ElideRight
+                                            color: theme.color.sequencer.trackName; font.pixelSize: theme.font.size.medium
+                                            text: modelData.name.length ? modelData.name : modelData.kindName
+                                        }
+                                        // An Animation track says what it animates.
+                                        PhLabel {
+                                            width: parent.width; elide: Text.ElideRight
+                                            font.pixelSize: theme.font.size.tiny
+                                            color: headerGroup.animation && (modelData.targetMissing
+                                                                             || !modelData.target)
+                                                   ? theme.color.sequencer.clipMissing
+                                                   : theme.color.sequencer.trackMeta
+                                            text: !headerGroup.animation ? modelData.kindName
+                                                : modelData.targetMissing ? "⚠ missing: " + modelData.targetName
+                                                : modelData.target ? "→ " + modelData.targetName
+                                                : "No target: drop an object here"
+                                        }
+                                    }
+                                    PhTextField {
+                                        id: renameField
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width
+                                        height: 22
+                                        font.pixelSize: theme.font.size.small
+                                        visible: root.renamingTrack === index
+                                        onVisibleChanged: {
+                                            if (!visible) return;
+                                            text = modelData.name.length ? modelData.name : modelData.kindName;
+                                            beginEditing();
+                                        }
+                                        onAccepted: {
+                                            sequencerModel.renameTrack(index, text);
+                                            root.renamingTrack = -1;
+                                            root.forceActiveFocus();
+                                        }
+                                        onActiveFocusChanged: if (!activeFocus && visible) root.renamingTrack = -1
+                                        Keys.onEscapePressed: { root.renamingTrack = -1; root.forceActiveFocus(); }
+                                    }
+                                }
+                                PhButton {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 24; height: 20
+                                    text: modelData.muted ? "M" : "•"
+                                    toolTip: modelData.muted ? "Muted" : "Audible"
+                                    onClicked: sequencerModel.setTrackMuted(modelData.index, !modelData.muted)
+                                }
                             }
                         }
-                        PhButton {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 24; height: 20
-                            text: modelData.muted ? "M" : "•"
-                            toolTip: modelData.muted ? "Muted" : "Audible"
-                            onClicked: sequencerModel.setTrackMuted(modelData.index, !modelData.muted)
+
+                        // One row per keyed property: its name, and the key
+                        // navigator (◀ previous key, ◆ key the current value
+                        // at the playhead, ▶ next key).
+                        Repeater {
+                            model: root.shownProperties(headerGroup.trackModel)
+                            Rectangle {
+                                id: propHeader
+                                readonly property var prop: modelData
+                                readonly property bool selected: root.selProp !== null
+                                                                 && root.selProp.track === headerGroup.trackIndex
+                                                                 && root.selProp.path === prop.path
+                                readonly property bool keyedHere: root.hasKeyAt(prop.keys, sequencerModel.playhead)
+                                width: root.headerW
+                                height: root.propH
+                                color: selected ? theme.color.sequencer.trackHeaderSelected
+                                                : theme.color.sequencer.lane
+                                border.color: theme.color.sequencer.trackHeaderBorder
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    onPressed: function (mouse) {
+                                        root.forceActiveFocus();
+                                        root.select(headerGroup.trackIndex, -1);
+                                        root.selProp = { track: headerGroup.trackIndex, path: propHeader.prop.path };
+                                        if (mouse.button === Qt.RightButton)
+                                            sequencerModel.showPropertyMenu(headerGroup.trackIndex,
+                                                                            propHeader.prop.path);
+                                    }
+                                }
+                                PhLabel {
+                                    x: 30
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - x - 64
+                                    elide: Text.ElideRight
+                                    color: theme.color.sequencer.trackName
+                                    font.pixelSize: theme.font.size.small
+                                    text: propHeader.prop.path
+                                }
+                                Row {
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 4
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    PhToolButton {
+                                        width: 18; height: 18; padding: 0
+                                        text: "◀"
+                                        font.pixelSize: theme.font.size.tiny
+                                        toolTip: "Previous key"
+                                        onClicked: {
+                                            var t = root.stepKey(propHeader.prop.keys, false);
+                                            if (t >= 0) sequencerModel.playhead = t;
+                                        }
+                                    }
+                                    PhToolButton {
+                                        width: 22; height: 18; padding: 0
+                                        text: propHeader.keyedHere ? "◆" : "◇"
+                                        enabled: !!headerGroup.trackModel.target
+                                                 && !headerGroup.trackModel.targetMissing
+                                        toolTip: "Key the target's current value at the playhead"
+                                        onClicked: sequencerModel.addKey(headerGroup.trackIndex,
+                                                                         propHeader.prop.path)
+                                    }
+                                    PhToolButton {
+                                        width: 18; height: 18; padding: 0
+                                        text: "▶"
+                                        font.pixelSize: theme.font.size.tiny
+                                        toolTip: "Next key"
+                                        onClicked: {
+                                            var t = root.stepKey(propHeader.prop.keys, true);
+                                            if (t >= 0) sequencerModel.playhead = t;
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Lanes area (ruler + clip lanes + playhead).
-        Item {
-            id: lanes
-            anchors.top: parent.top
-            anchors.left: headers.right
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
+        Flickable {
+            id: lanesView
+            x: root.headerW
+            y: root.rulerH
+            width: body.width - root.headerW
+            height: body.height - root.rulerH
+            contentWidth: root.contentW
+            contentHeight: Math.max(height, root.rowsHeight())
+            interactive: false
+            boundsBehavior: Flickable.StopAtBounds
             clip: true
+            // Zoomed out or shortened, the view comes back over what is left.
+            onContentWidthChanged: contentX = root.clampContentX(contentX)
+            ScrollBar.horizontal: PhScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: PhScrollBar { policy: ScrollBar.AsNeeded }
 
-            // Ruler.
-            Rectangle {
-                id: ruler
-                height: root.rulerH
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                color: theme.color.sequencer.rulerBackground
-                PhLabel {
-                    anchors.right: parent.right; anchors.rightMargin: 4
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: theme.color.sequencer.trackMeta; font.pixelSize: theme.font.size.tiny
-                    text: sequencerModel.duration.toFixed(2) + "s"
+            // Grid: a line at each labelled tick.
+            Repeater {
+                model: root.tickCount
+                Rectangle {
+                    x: Math.round((root.firstTick + index) * root.tickStep * root.pxPerSec)
+                    width: 1
+                    height: lanesView.contentHeight
+                    color: theme.color.sequencer.grid
+                    opacity: 0.35
                 }
             }
 
-            // Scrub anywhere in the lanes background.
+            // Below the tracks: scrub, and a click clears the selection.
             MouseArea {
-                anchors.fill: parent
-                anchors.topMargin: root.rulerH
-                onPressed: function (mouse) { sequencerModel.playhead = root.timeOfX(mouse.x); }
+                width: root.contentW
+                height: lanesView.contentHeight
+                onPressed: function (mouse) {
+                    root.forceActiveFocus();
+                    root.select(-1, -1);
+                    sequencerModel.playhead = root.timeOfX(mouse.x);
+                }
                 onPositionChanged: function (mouse) {
                     if (pressed) sequencerModel.playhead = root.timeOfX(mouse.x);
                 }
             }
 
-            // Clip lanes.
             Column {
-                anchors.top: parent.top
-                anchors.topMargin: root.rulerH
-                anchors.left: parent.left
-                anchors.right: parent.right
-
                 Repeater {
                     model: root.trackData
                     Rectangle {
                         id: lane
-                        property var trackModel: modelData
-                        width: lanes.width
-                        height: root.laneH
+                        readonly property var trackModel: modelData
+                        readonly property int trackIndex: index
+                        readonly property bool takesDrops: root.dropList(modelData.kind).length > 0
+                        // An opened Animation track's property rows sit
+                        // under its clips, inside the lane.
+                        readonly property var props: root.shownProperties(modelData)
+                        width: root.contentW
+                        height: root.laneH + props.length * root.propH
                         color: index % 2 ? theme.color.sequencer.laneAlt
-                                              : theme.color.sequencer.lane
+                                         : theme.color.sequencer.lane
                         border.color: theme.color.sequencer.laneBorder
+
+                        // The lane itself: select the track and scrub; the
+                        // right button offers what can be added here.
+                        MouseArea {
+                            width: parent.width
+                            height: root.laneH
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onPressed: function (mouse) {
+                                root.forceActiveFocus();
+                                root.select(lane.trackIndex, -1);
+                                if (mouse.button === Qt.RightButton) {
+                                    sequencerModel.showLaneMenu(lane.trackIndex, root.timeOfX(mouse.x));
+                                    return;
+                                }
+                                sequencerModel.playhead = root.timeOfX(mouse.x);
+                            }
+                            onPositionChanged: function (mouse) {
+                                if (pressed && (pressedButtons & Qt.LeftButton))
+                                    sequencerModel.playhead = root.timeOfX(mouse.x);
+                            }
+                        }
+
+                        // A player (or a node, on an Activation track)
+                        // dragged in from the outliner becomes a clip where
+                        // it is let go; an object let go on an Animation
+                        // track becomes what it animates.
+                        PhDropZone {
+                            readonly property bool setsTarget: lane.trackModel.kind === root.kindAnimation
+                            width: parent.width
+                            height: root.laneH
+                            enabled: lane.takesDrops
+                            keys: [editor.dragKey, root.outlinerDragKey]
+                            showAvailable: false
+                            accepts: function (descriptor, event) {
+                                if (event)
+                                    return root.choiceForDrag(event, lane.trackModel.kind) !== "";
+                                var ids = root.dropIds(lane.trackModel.kind);
+                                return !!descriptor && ids.length > 0
+                                       && editor.objectChoiceForDrop(descriptor, ids) !== "";
+                            }
+                            onHoverStarted: function (descriptor, x, y) {
+                                if (!setsTarget)
+                                    root.dropTime = root.snapped(root.timeOfX(x), root.snapEdges(-1, -1), 0);
+                            }
+                            onHoverMoved: function (x, y) {
+                                if (!setsTarget)
+                                    root.dropTime = root.snapped(root.timeOfX(x), root.snapEdges(-1, -1), 0);
+                            }
+                            onHoverEnded: { root.dropTime = -1; root.snapTime = -1; }
+                            onItemDropped: function (descriptor, drop) {
+                                var id = root.choiceForDrag(drop, lane.trackModel.kind);
+                                var t = root.snapped(root.timeOfX(drop.x), root.snapEdges(-1, -1), 0);
+                                root.dropTime = -1;
+                                root.snapTime = -1;
+                                root.forceActiveFocus();
+                                if (!id) return;
+                                if (setsTarget) {
+                                    sequencerModel.setTrackTarget(lane.trackIndex, id);
+                                    root.select(lane.trackIndex, -1);
+                                    return;
+                                }
+                                sequencerModel.addClip(lane.trackIndex, t, 0, id);
+                                root.selectWhenMade(lane.trackIndex, lane.trackModel.clips.length);
+                            }
+                        }
 
                         Repeater {
                             model: lane.trackModel.clips
                             Rectangle {
                                 id: clip
-                                property var clipModel: modelData
+                                readonly property var clipModel: modelData
+                                readonly property bool selected: root.selTrack === lane.trackIndex
+                                                                 && root.selClip === clipModel.index
+                                // A clip with no length is a point (a marker).
+                                readonly property bool point: clipModel.duration <= 0
                                 property bool dragging: false
+                                // Where the drag has it, shown until the edit lands.
+                                property real liveStart: clipModel.start
+                                property real liveDuration: clipModel.duration
                                 height: root.laneH - 6
                                 y: 3
-                                x: root.xOf(clipModel.start)
-                                width: Math.max(3, root.xOf(clipModel.duration))
-                                radius: 3
+                                z: selected ? 2 : 1
+                                x: root.xOf(dragging ? liveStart : clipModel.start)
+                                width: point ? 2 : Math.max(3, root.xOf(dragging ? liveDuration
+                                                                                  : clipModel.duration))
+                                radius: point ? 0 : 3
                                 opacity: lane.trackModel.muted ? 0.4 : 1.0
                                 color: root.kindColors[lane.trackModel.kind % root.kindColors.length]
-                                border.color: clip.dragging ? theme.color.sequencer.clipDragBorder
-                                                              : Qt.darker(color, 1.4)
+                                border.width: selected || clipModel.missing ? 2 : 1
+                                border.color: clipModel.missing ? theme.color.sequencer.clipMissing
+                                            : selected ? theme.color.sequencer.clipSelected
+                                            : dragging ? theme.color.sequencer.clipDragBorder
+                                            : Qt.darker(color, 1.4)
 
                                 PhLabel {
-                                    anchors.left: parent.left; anchors.leftMargin: 5
+                                    // A point's name sits beside it.
+                                    x: 5
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width - 10; elide: Text.ElideRight
-                                    color: theme.color.sequencer.clipLabel; font.pixelSize: theme.font.size.small
-                                    text: clip.clipModel.label
+                                    width: clip.point ? implicitWidth : Math.max(0, parent.width - 10)
+                                    elide: Text.ElideRight
+                                    color: clip.point ? theme.color.sequencer.trackName
+                                                      : theme.color.sequencer.clipLabel
+                                    font.pixelSize: theme.font.size.small
+                                    text: (clip.clipModel.missing ? "⚠ " : "") + clip.clipModel.label
                                 }
 
+                                // Move: drag the body. Either end catches on.
                                 MouseArea {
                                     anchors.fill: parent
+                                    anchors.leftMargin: clip.point ? -3 : 0
+                                    anchors.rightMargin: clip.point ? -3 : Math.min(6, clip.width / 3)
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    cursorShape: clip.dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                                     property real pressX: 0
-                                    property real origX: 0
+                                    property real origStart: 0
+                                    property var edges: []
                                     onPressed: function (mouse) {
+                                        root.forceActiveFocus();
+                                        root.select(lane.trackIndex, clip.clipModel.index);
                                         if (mouse.button === Qt.RightButton) {
-                                            sequencerModel.deleteClip(lane.trackModel.index,
-                                                                      clip.clipModel.index);
+                                            sequencerModel.showClipMenu(lane.trackIndex, clip.clipModel.index);
                                             return;
                                         }
-                                        clip.dragging = true;
-                                        pressX = mouse.x;
-                                        origX = clip.x;
+                                        pressX = mapToItem(lane, mouse.x, 0).x;
+                                        origStart = clip.clipModel.start;
+                                        edges = root.snapEdges(lane.trackIndex, clip.clipModel.index);
                                     }
                                     onPositionChanged: function (mouse) {
-                                        if (clip.dragging)
-                                            clip.x = Math.max(0, origX + (mouse.x - pressX));
+                                        if (!(pressedButtons & Qt.LeftButton)) return;
+                                        var dx = mapToItem(lane, mouse.x, 0).x - pressX;
+                                        if (!clip.dragging) {
+                                            if (Math.abs(dx) < 3) return;
+                                            clip.liveDuration = clip.clipModel.duration;
+                                            clip.dragging = true;
+                                        }
+                                        var start = origStart + dx / root.pxPerSec;
+                                        var len = clip.clipModel.duration;
+                                        var atStart = root.nearestEdge(start, edges, mouse.modifiers);
+                                        var atEnd = clip.point ? null
+                                                  : root.nearestEdge(start + len, edges, mouse.modifiers);
+                                        if (atStart !== null && (atEnd === null
+                                                || Math.abs(atStart - start) <= Math.abs(atEnd - start - len))) {
+                                            start = atStart; root.snapTime = atStart;
+                                        } else if (atEnd !== null) {
+                                            start = atEnd - len; root.snapTime = atEnd;
+                                        } else {
+                                            root.snapTime = -1;
+                                        }
+                                        clip.liveStart = Math.max(0, start);
                                     }
-                                    onReleased: function (mouse) {
+                                    onReleased: {
+                                        root.snapTime = -1;
                                         if (!clip.dragging) return;
                                         clip.dragging = false;
-                                        sequencerModel.moveClip(lane.trackModel.index,
-                                                                clip.clipModel.index,
-                                                                root.timeOfX(clip.x));
+                                        sequencerModel.moveClip(lane.trackIndex, clip.clipModel.index,
+                                                                clip.liveStart);
+                                    }
+                                    onCanceled: { clip.dragging = false; root.snapTime = -1; }
+                                    onDoubleClicked: sequencerModel.playhead = clip.clipModel.start
+                                }
+
+                                // Trim: drag the right edge to set the length.
+                                MouseArea {
+                                    visible: !clip.point
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: -2
+                                    width: Math.min(8, clip.width / 3 + 2)
+                                    cursorShape: Qt.SizeHorCursor
+                                    property real pressX: 0
+                                    property real origDuration: 0
+                                    property var edges: []
+                                    onPressed: function (mouse) {
+                                        root.forceActiveFocus();
+                                        root.select(lane.trackIndex, clip.clipModel.index);
+                                        pressX = mapToItem(lane, mouse.x, 0).x;
+                                        origDuration = clip.clipModel.duration;
+                                        edges = root.snapEdges(lane.trackIndex, clip.clipModel.index);
+                                        clip.liveStart = clip.clipModel.start;
+                                        clip.liveDuration = origDuration;
+                                        clip.dragging = true;
+                                    }
+                                    onPositionChanged: function (mouse) {
+                                        if (!pressed) return;
+                                        var dx = mapToItem(lane, mouse.x, 0).x - pressX;
+                                        var end = root.snapped(clip.clipModel.start + origDuration
+                                                               + dx / root.pxPerSec, edges, mouse.modifiers);
+                                        clip.liveDuration = Math.max(0.01, end - clip.clipModel.start);
+                                    }
+                                    onReleased: {
+                                        root.snapTime = -1;
+                                        clip.dragging = false;
+                                        if (Math.abs(clip.liveDuration - origDuration) < 1e-9) return;
+                                        sequencerModel.setClip(lane.trackIndex, clip.clipModel.index,
+                                                               clip.clipModel.start, clip.liveDuration,
+                                                               clip.clipModel.reference);
+                                    }
+                                    onCanceled: { clip.dragging = false; root.snapTime = -1; }
+                                }
+                            }
+                        }
+
+                        // Property rows: each key of the property a diamond
+                        // at its time (a square holds, a circle eases), moved
+                        // by dragging; the clips' extents behind them.
+                        Column {
+                            y: root.laneH
+                            Repeater {
+                                model: lane.props
+                                Rectangle {
+                                    id: propLane
+                                    readonly property var prop: modelData
+                                    width: root.contentW
+                                    height: root.propH
+                                    color: theme.color.sequencer.laneAlt
+                                    border.color: theme.color.sequencer.laneBorder
+
+                                    Repeater {
+                                        model: lane.trackModel.clips
+                                        Rectangle {
+                                            x: root.xOf(modelData.start)
+                                            y: 2
+                                            width: Math.max(1, root.xOf(modelData.duration))
+                                            height: parent.height - 4
+                                            radius: 2
+                                            color: root.kindColors[root.kindAnimation]
+                                            opacity: 0.12
+                                        }
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onPressed: function (mouse) {
+                                            root.forceActiveFocus();
+                                            root.select(lane.trackIndex, -1);
+                                            root.selProp = { track: lane.trackIndex, path: propLane.prop.path };
+                                            if (mouse.button === Qt.RightButton) {
+                                                sequencerModel.showPropertyMenu(lane.trackIndex, propLane.prop.path);
+                                                return;
+                                            }
+                                            sequencerModel.playhead = root.timeOfX(mouse.x);
+                                        }
+                                        onPositionChanged: function (mouse) {
+                                            if (pressed && (pressedButtons & Qt.LeftButton))
+                                                sequencerModel.playhead = root.timeOfX(mouse.x);
+                                        }
+                                    }
+
+                                    Repeater {
+                                        model: propLane.prop.keys
+                                        Item {
+                                            id: keyItem
+                                            readonly property var keyModel: modelData
+                                            readonly property var clipModel: lane.trackModel.clips[keyModel.clip]
+                                            readonly property bool selected: root.isSelectedKey(
+                                                lane.trackIndex, keyModel.clip, propLane.prop.path, keyModel.local)
+                                            property bool dragging: false
+                                            property real liveTime: keyModel.time
+                                            width: 14; height: 14
+                                            x: root.xOf(dragging ? liveTime : keyModel.time) - width / 2
+                                            y: (root.propH - height) / 2
+                                            z: selected ? 2 : 1
+
+                                            Rectangle {
+                                                anchors.centerIn: parent
+                                                // Hold: a square; Linear: a diamond; eased: a circle.
+                                                readonly property int interp: keyItem.keyModel.interp
+                                                width: interp === 0 ? 8 : 9
+                                                height: width
+                                                rotation: interp === 1 ? 45 : 0
+                                                radius: interp >= 2 ? width / 2 : 0
+                                                color: keyItem.selected ? theme.color.sequencer.clipSelected
+                                                                        : root.kindColors[root.kindAnimation]
+                                                border.color: Qt.darker(root.kindColors[root.kindAnimation], 1.6)
+                                            }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                cursorShape: keyItem.dragging ? Qt.ClosedHandCursor : Qt.SizeHorCursor
+                                                property real pressX: 0
+                                                property var edges: []
+                                                function keyRef(local) {
+                                                    return { track: lane.trackIndex, clip: keyItem.keyModel.clip,
+                                                             path: propLane.prop.path, local: local };
+                                                }
+                                                onPressed: function (mouse) {
+                                                    root.forceActiveFocus();
+                                                    root.select(lane.trackIndex, -1);
+                                                    root.selProp = { track: lane.trackIndex, path: propLane.prop.path };
+                                                    root.selKey = keyRef(keyItem.keyModel.local);
+                                                    if (mouse.button === Qt.RightButton) {
+                                                        sequencerModel.showKeyMenu(lane.trackIndex, keyItem.keyModel.clip,
+                                                                                   propLane.prop.path, keyItem.keyModel.local);
+                                                        return;
+                                                    }
+                                                    pressX = mapToItem(propLane, mouse.x, 0).x;
+                                                    edges = root.snapEdges(-1, -1);
+                                                    keyItem.liveTime = keyItem.keyModel.time;
+                                                }
+                                                onPositionChanged: function (mouse) {
+                                                    if (!(pressedButtons & Qt.LeftButton)) return;
+                                                    var dx = mapToItem(propLane, mouse.x, 0).x - pressX;
+                                                    if (!keyItem.dragging) {
+                                                        if (Math.abs(dx) < 3) return;
+                                                        keyItem.dragging = true;
+                                                    }
+                                                    var t = root.snapped(keyItem.keyModel.time + dx / root.pxPerSec,
+                                                                         edges, mouse.modifiers);
+                                                    // A key stays inside its clip's start.
+                                                    keyItem.liveTime = Math.max(keyItem.clipModel.start, t);
+                                                }
+                                                onReleased: {
+                                                    root.snapTime = -1;
+                                                    if (!keyItem.dragging) return;
+                                                    keyItem.dragging = false;
+                                                    var local = (keyItem.liveTime - keyItem.clipModel.start)
+                                                                * keyItem.clipModel.timeScale;
+                                                    sequencerModel.moveKeys(lane.trackIndex, keyItem.keyModel.clip,
+                                                                            propLane.prop.path, keyItem.keyModel.local, local);
+                                                    root.selKey = keyRef(local);
+                                                }
+                                                onCanceled: { keyItem.dragging = false; root.snapTime = -1; }
+                                                onDoubleClicked: sequencerModel.playhead = keyItem.keyModel.time
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -251,14 +1248,408 @@ Rectangle {
                 }
             }
 
+            // Past the end: what the timeline never reaches (or loops before).
+            Rectangle {
+                visible: sequencerModel.duration > 0
+                x: root.xOf(sequencerModel.duration)
+                width: Math.max(0, root.contentW - x)
+                height: lanesView.contentHeight
+                color: "black"
+                opacity: 0.25
+            }
+            Rectangle {
+                visible: sequencerModel.duration > 0
+                x: root.xOf(sequencerModel.duration)
+                width: 1
+                height: lanesView.contentHeight
+                color: theme.color.sequencer.end
+            }
+            // Where a drop would land.
+            Rectangle {
+                visible: root.dropTime >= 0
+                x: root.xOf(root.dropTime) - 1
+                width: 3
+                height: lanesView.contentHeight
+                color: theme.color.drop.accept
+            }
+            // Where a dragged edge has caught on.
+            Rectangle {
+                visible: root.snapTime >= 0
+                x: root.xOf(root.snapTime)
+                width: 1
+                height: lanesView.contentHeight
+                color: theme.color.sequencer.snap
+            }
             // Playhead.
             Rectangle {
                 width: 1
                 color: theme.color.sequencer.playhead
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
+                height: lanesView.contentHeight
                 x: root.xOf(sequencerModel.playhead)
-                visible: sequencerModel.hasTarget
+            }
+        }
+
+        // ── Graph: the curves of the selected property, or of every property
+        // of the selected Animation track, over the lanes. Time runs as in
+        // the lanes (same zoom, same scroll); values fit the view. A key is
+        // dragged in time and value; empty space scrubs.
+        Rectangle {
+            id: graphView
+            x: lanesView.x
+            y: lanesView.y
+            width: lanesView.width
+            height: lanesView.height
+            visible: root.graphMode
+            color: theme.color.sequencer.background
+            clip: true
+
+            readonly property int graphTrack: root.selProp ? root.selProp.track : root.selTrack
+            readonly property var trackModel: graphTrack >= 0 && graphTrack < root.trackData.length
+                                              ? root.trackData[graphTrack] : null
+            readonly property var curves: {
+                var out = [];
+                if (!trackModel || trackModel.kind !== root.kindAnimation) return out;
+                var props = trackModel.properties || [];
+                for (var p = 0; p < props.length; ++p) {
+                    if (root.selProp && props[p].path !== root.selProp.path) continue;
+                    for (var c = 0; c < props[p].channels.length; ++c) {
+                        var ch = props[p].channels[c];
+                        out.push({ path: props[p].path, channel: ch.index,
+                                   label: props[p].path + (props[p].channels.length > 1 ? "." + ch.name : ""),
+                                   color: root.channelColors[ch.index % root.channelColors.length],
+                                   keys: ch.keys, segments: ch.segments });
+                    }
+                }
+                return out;
+            }
+            // The value range shown; held still while a key is dragged, so
+            // the curve does not slide out from under the cursor.
+            property real valueMin: -1
+            property real valueMax: 1
+            property var drag: null
+            readonly property int pad: 14
+
+            onCurvesChanged: { if (!drag) fitValues(); graph.requestPaint(); }
+            onWidthChanged: graph.requestPaint()
+            onHeightChanged: graph.requestPaint()
+
+            function fitValues() {
+                var lo = Infinity, hi = -Infinity;
+                for (var i = 0; i < curves.length; ++i) {
+                    var segs = curves[i].segments;
+                    for (var s = 0; s < segs.length; ++s)
+                        for (var k = 0; k < segs[s].length; ++k) {
+                            lo = Math.min(lo, segs[s][k].value);
+                            hi = Math.max(hi, segs[s][k].value);
+                        }
+                    for (var j = 0; j < curves[i].keys.length; ++j) {
+                        lo = Math.min(lo, curves[i].keys[j].value);
+                        hi = Math.max(hi, curves[i].keys[j].value);
+                    }
+                }
+                if (!isFinite(lo)) { lo = -1; hi = 1; }
+                if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
+                var m = (hi - lo) * 0.1;
+                valueMin = lo - m;
+                valueMax = hi + m;
+            }
+            function xAt(time) { return root.xOf(time) - lanesView.contentX; }
+            function yAt(value) {
+                return pad + (1 - (value - valueMin) / (valueMax - valueMin)) * (height - 2 * pad);
+            }
+            function valueAt(y) {
+                return valueMin + (1 - (y - pad) / (height - 2 * pad)) * (valueMax - valueMin);
+            }
+            // A value step giving lines about 40px apart.
+            function valueStep() {
+                var raw = (valueMax - valueMin) * 40 / Math.max(height, 1);
+                var p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+                var n = raw / p;
+                return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * p;
+            }
+            function keyAt(px, py) {
+                for (var i = curves.length - 1; i >= 0; --i)
+                    for (var j = 0; j < curves[i].keys.length; ++j) {
+                        var k = curves[i].keys[j];
+                        var dx = xAt(k.time) - px, dy = yAt(k.value) - py;
+                        if (dx * dx + dy * dy <= 49)
+                            return { curve: curves[i], key: k };
+                    }
+                return null;
+            }
+
+            Connections {
+                target: lanesView
+                function onContentXChanged() { if (root.graphMode) graph.requestPaint(); }
+            }
+            Connections {
+                target: root
+                function onPxPerSecChanged() { if (root.graphMode) graph.requestPaint(); }
+                function onGraphModeChanged() { if (root.graphMode) { graphView.fitValues(); graph.requestPaint(); } }
+                function onSelKeyChanged() { if (root.graphMode) graph.requestPaint(); }
+            }
+
+            Canvas {
+                id: graph
+                anchors.fill: parent
+                onPaint: {
+                    var ctx = getContext("2d");
+                    ctx.reset();
+                    var w = width, h = height;
+                    var gv = graphView;
+
+                    // Time grid, as the ruler's.
+                    ctx.strokeStyle = theme.color.sequencer.grid;
+                    ctx.globalAlpha = 0.35;
+                    ctx.lineWidth = 1;
+                    for (var i = 0; i < root.tickCount; ++i) {
+                        var gx = Math.round(gv.xAt((root.firstTick + i) * root.tickStep)) + 0.5;
+                        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+                    }
+                    // Value grid, labelled at the left.
+                    var step = gv.valueStep();
+                    ctx.font = "10px sans-serif";
+                    for (var v = Math.ceil(gv.valueMin / step) * step; v <= gv.valueMax; v += step) {
+                        var gy = Math.round(gv.yAt(v)) + 0.5;
+                        ctx.globalAlpha = Math.abs(v) < step * 1e-6 ? 0.8 : 0.35;
+                        ctx.strokeStyle = theme.color.sequencer.gridStrong;
+                        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+                        ctx.globalAlpha = 1;
+                        ctx.fillStyle = theme.color.sequencer.trackMeta;
+                        ctx.fillText(Number(v.toPrecision(6)).toString(), 4, gy - 2);
+                    }
+                    ctx.globalAlpha = 1;
+
+                    // Curves, then their keys.
+                    var curves = gv.curves;
+                    for (var c = 0; c < curves.length; ++c) {
+                        ctx.strokeStyle = curves[c].color;
+                        ctx.lineWidth = 1.5;
+                        var segs = curves[c].segments;
+                        for (var s = 0; s < segs.length; ++s) {
+                            ctx.beginPath();
+                            for (var k = 0; k < segs[s].length; ++k) {
+                                var px = gv.xAt(segs[s][k].time), py = gv.yAt(segs[s][k].value);
+                                if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                            }
+                            ctx.stroke();
+                        }
+                        var keys = curves[c].keys;
+                        for (var j = 0; j < keys.length; ++j) {
+                            var selected = root.isSelectedKey(gv.graphTrack, keys[j].clip,
+                                                              curves[c].path, keys[j].local);
+                            ctx.fillStyle = selected ? theme.color.sequencer.clipSelected : curves[c].color;
+                            ctx.beginPath();
+                            ctx.arc(gv.xAt(keys[j].time), gv.yAt(keys[j].value), selected ? 5 : 4, 0, 2 * Math.PI);
+                            ctx.fill();
+                        }
+                    }
+
+                    // Which curve is which.
+                    for (var l = 0; l < curves.length; ++l) {
+                        ctx.fillStyle = curves[l].color;
+                        ctx.fillText(curves[l].label, w - 140, 14 + l * 13);
+                    }
+
+                    // Playhead.
+                    var phx = Math.round(gv.xAt(sequencerModel.playhead)) + 0.5;
+                    ctx.strokeStyle = theme.color.sequencer.playhead;
+                    ctx.lineWidth = 1;
+                    ctx.beginPath(); ctx.moveTo(phx, 0); ctx.lineTo(phx, h); ctx.stroke();
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                property var edges: []
+                onPressed: function (mouse) {
+                    root.forceActiveFocus();
+                    var hit = graphView.keyAt(mouse.x, mouse.y);
+                    if (!hit) {
+                        if (mouse.button === Qt.LeftButton)
+                            sequencerModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                        return;
+                    }
+                    var track = graphView.graphTrack;
+                    var clip = graphView.trackModel.clips[hit.key.clip];
+                    root.selKey = { track: track, clip: hit.key.clip, path: hit.curve.path,
+                                    local: hit.key.local };
+                    if (mouse.button === Qt.RightButton) {
+                        sequencerModel.showKeyMenu(track, hit.key.clip, hit.curve.path, hit.key.local);
+                        return;
+                    }
+                    edges = root.snapEdges(-1, -1);
+                    graphView.drag = { track: track, clip: hit.key.clip, path: hit.curve.path,
+                                       channel: hit.curve.channel, local: hit.key.local,
+                                       start: clip.start, scale: clip.timeScale };
+                    sequencerModel.beginKeyEdit();
+                }
+                onPositionChanged: function (mouse) {
+                    var d = graphView.drag;
+                    if (!d) {
+                        if (pressed && (pressedButtons & Qt.LeftButton))
+                            sequencerModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                        return;
+                    }
+                    var t = root.snapped(root.timeOfX(mouse.x + lanesView.contentX), edges, mouse.modifiers);
+                    var local = Math.max(0, (t - d.start) * d.scale);
+                    var value = graphView.valueAt(mouse.y);
+                    sequencerModel.moveChannelKey(d.track, d.clip, d.path, d.channel, d.local, local, value);
+                    d.local = local;
+                    root.selKey = { track: d.track, clip: d.clip, path: d.path, local: local };
+                }
+                onReleased: {
+                    root.snapTime = -1;
+                    if (!graphView.drag) return;
+                    graphView.drag = null;
+                    sequencerModel.endKeyEdit();
+                }
+                onCanceled: {
+                    root.snapTime = -1;
+                    if (graphView.drag) { graphView.drag = null; sequencerModel.endKeyEdit(); }
+                }
+            }
+
+            PhLabel {
+                anchors.centerIn: parent
+                visible: graphView.curves.length === 0
+                color: theme.color.sequencer.trackMeta
+                text: graphView.trackModel && graphView.trackModel.kind === root.kindAnimation
+                      ? "No keys yet: open the track (▶) and key a property (◆)"
+                      : "Select an Animation track, or one of its properties"
+            }
+        }
+    }
+
+    // ── Selected clip ────────────────────────────────────────────────────────
+    Rectangle {
+        id: inspector
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: root.inspectorH
+        visible: sequencerModel.hasTarget && root.selectedClipData !== null
+        color: theme.color.sequencer.rulerBackground
+        border.color: theme.color.sequencer.trackHeaderBorder
+
+        readonly property var clipData: root.selectedClipData || ({ start: 0, duration: 0,
+                                                                     reference: "", label: "" })
+        readonly property int kind: root.selectedTrackData ? root.selectedTrackData.kind : 0
+        readonly property var choices: root.candidateList(kind)
+
+        function commit(start, duration, reference) {
+            sequencerModel.setClip(root.selTrack, root.selClip, start, duration, reference);
+        }
+
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            leftPadding: 8
+            spacing: 6
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 8; height: 8; radius: 2
+                color: root.kindColors[inspector.kind % root.kindColors.length]
+            }
+            PhLabel { anchors.verticalCenter: parent.verticalCenter
+                      color: theme.color.sequencer.label; text: "Start" }
+            TimeField {
+                anchors.verticalCenter: parent.verticalCenter
+                value: inspector.clipData.start
+                onCommit: function (v) {
+                    inspector.commit(v, inspector.clipData.duration, inspector.clipData.reference);
+                }
+                onFinished: root.forceActiveFocus()
+            }
+            PhLabel { anchors.verticalCenter: parent.verticalCenter
+                      color: theme.color.sequencer.label; text: "Length" }
+            TimeField {
+                anchors.verticalCenter: parent.verticalCenter
+                value: inspector.clipData.duration
+                onCommit: function (v) {
+                    inspector.commit(inspector.clipData.start, v, inspector.clipData.reference);
+                }
+                onFinished: root.forceActiveFocus()
+            }
+            PhLabel { anchors.verticalCenter: parent.verticalCenter
+                      color: theme.color.sequencer.label; text: "End" }
+            TimeField {
+                anchors.verticalCenter: parent.verticalCenter
+                value: inspector.clipData.start + inspector.clipData.duration
+                onCommit: function (v) {
+                    inspector.commit(inspector.clipData.start,
+                                     Math.max(0, v - inspector.clipData.start),
+                                     inspector.clipData.reference);
+                }
+                onFinished: root.forceActiveFocus()
+            }
+
+            // What the clip plays: one of the scene's players (or nodes).
+            PhComboBox {
+                id: referenceBox
+                anchors.verticalCenter: parent.verticalCenter
+                visible: inspector.choices.length > 0 || inspector.clipData.missing === true
+                width: 200
+                height: 24
+                model: inspector.choices
+                textRole: "name"
+                valueRole: "id"
+                readonly property int selectedIndex: root.indexOfId(inspector.choices,
+                                                                    inspector.clipData.reference)
+                currentIndex: selectedIndex
+                displayText: selectedIndex >= 0 ? inspector.choices[selectedIndex].name
+                           : inspector.clipData.missing ? "⚠ missing: " + inspector.clipData.label
+                           : inspector.clipData.label
+                onActivated: function (i) {
+                    var id = inspector.choices[i].id;
+                    if (id !== inspector.clipData.reference)
+                        inspector.commit(inspector.clipData.start, inspector.clipData.duration, id);
+                    // Picking set the index itself; follow the clip again.
+                    currentIndex = Qt.binding(function () { return referenceBox.selectedIndex; });
+                    root.forceActiveFocus();
+                }
+            }
+            // A marker's name.
+            PhTextField {
+                id: markerName
+                anchors.verticalCenter: parent.verticalCenter
+                visible: inspector.kind === root.kindMarker
+                width: 160
+                height: 24
+                font.pixelSize: theme.font.size.small
+                readonly property string value: inspector.clipData.reference
+                onValueChanged: if (!activeFocus) text = value
+                onActiveFocusChanged: if (!activeFocus) text = value
+                Component.onCompleted: text = value
+                onEditingFinished: {
+                    if (text !== value)
+                        inspector.commit(inspector.clipData.start, inspector.clipData.duration, text);
+                    root.forceActiveFocus();
+                }
+            }
+
+            PhButton {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Duplicate"
+                toolTip: "A copy right after this clip (Ctrl+D)"
+                onClicked: {
+                    var made = root.selectedTrackData.clips.length;
+                    sequencerModel.duplicateClip(root.selTrack, root.selClip);
+                    root.selectWhenMade(root.selTrack, made);
+                }
+            }
+            PhButton {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Close Gap"
+                toolTip: "Move it to where the clip before it ends"
+                onClicked: sequencerModel.packClip(root.selTrack, root.selClip)
+            }
+            PhButton {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Delete"
+                toolTip: "Delete the clip (Del)"
+                onClicked: root.deleteSelected()
             }
         }
     }
