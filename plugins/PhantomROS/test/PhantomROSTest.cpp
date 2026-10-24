@@ -1,0 +1,295 @@
+#include <PhImage.hpp>
+#include <PhRosBackend.hpp>
+#include <PhRosConvert.hpp>
+#include <PhRosDeviceResource.hpp>
+#include <PhRosRuntime.hpp>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <gtest/gtest.h>
+#include <limits>
+#include <thread>
+
+// The conversions run on messages built here. What runs ROS -- the bridge, a
+// node loaded into this process, a device reading its topic -- runs against
+// the installation the plugin was built with, and skips without one.
+
+namespace {
+
+sensor_msgs::msg::Image imageOf(const std::string &encoding, uint32_t width,
+                                uint32_t height, uint32_t step) {
+  sensor_msgs::msg::Image msg;
+  msg.encoding = encoding;
+  msg.width = width;
+  msg.height = height;
+  msg.step = step;
+  msg.data.assign(static_cast<size_t>(step) * height, 0);
+  return msg;
+}
+
+} // namespace
+
+TEST(RosConvert, Bgr8BecomesRgb8AcrossAPaddedStep) {
+  // Two pixels a row, two bytes of padding after each row.
+  auto msg = imageOf("bgr8", 2, 2, 8);
+  const uint8_t row0[] = {1, 2, 3, 4, 5, 6, 0xEE, 0xEE};
+  const uint8_t row1[] = {7, 8, 9, 10, 11, 12, 0xEE, 0xEE};
+  std::memcpy(msg.data.data(), row0, 8);
+  std::memcpy(msg.data.data() + 8, row1, 8);
+  PhRosImagePool pool;
+  std::string error;
+  auto image = phRosCameraImage(msg, pool, error);
+  ASSERT_TRUE(image) << error;
+  EXPECT_EQ(image->format(), PhPixelFormat::RGB8);
+  const uint8_t expected[] = {3, 2, 1, 6, 5, 4, 9, 8, 7, 12, 11, 10};
+  EXPECT_EQ(std::memcmp(image->data(), expected, sizeof expected), 0);
+}
+
+TEST(RosConvert, Mono16KeepsTheHighByte) {
+  auto msg = imageOf("mono16", 2, 1, 4);
+  const uint8_t le[] = {0x34, 0x12, 0xFF, 0xAB}; // 0x1234, 0xABFF
+  std::memcpy(msg.data.data(), le, 4);
+  PhRosImagePool pool;
+  std::string error;
+  auto image = phRosCameraImage(msg, pool, error);
+  ASSERT_TRUE(image) << error;
+  EXPECT_EQ(image->format(), PhPixelFormat::R8);
+  EXPECT_EQ(image->data()[0], 0x12);
+  EXPECT_EQ(image->data()[1], 0xAB);
+}
+
+TEST(RosConvert, RefusesWhatItCannotRead) {
+  PhRosImagePool pool;
+  std::string error;
+  EXPECT_FALSE(phRosCameraImage(imageOf("yuv422", 2, 2, 4), pool, error));
+  EXPECT_NE(error.find("yuv422"), std::string::npos);
+
+  auto shortMsg = imageOf("rgb8", 4, 4, 12);
+  shortMsg.data.resize(20);
+  error.clear();
+  EXPECT_FALSE(phRosCameraImage(shortMsg, pool, error));
+  EXPECT_FALSE(error.empty());
+}
+
+TEST(RosConvert, DepthIsMetresWithZeroForNoReading) {
+  PhRosImagePool pool;
+  std::string error;
+
+  auto mm = imageOf("16UC1", 2, 1, 4);
+  const uint16_t millimetres[] = {1500, 0};
+  std::memcpy(mm.data.data(), millimetres, 4);
+  auto metres = phRosDepthImage(mm, pool, error);
+  ASSERT_TRUE(metres) << error;
+  EXPECT_EQ(metres->format(), PhPixelFormat::R32F);
+  const auto *m = reinterpret_cast<const float *>(metres->data());
+  EXPECT_FLOAT_EQ(m[0], 1.5f);
+  EXPECT_FLOAT_EQ(m[1], 0.0f);
+
+  auto f = imageOf("32FC1", 3, 1, 12);
+  const float values[] = {2.25f, std::numeric_limits<float>::quiet_NaN(),
+                          std::numeric_limits<float>::infinity()};
+  std::memcpy(f.data.data(), values, 12);
+  auto floats = phRosDepthImage(f, pool, error);
+  ASSERT_TRUE(floats) << error;
+  const auto *v = reinterpret_cast<const float *>(floats->data());
+  EXPECT_FLOAT_EQ(v[0], 2.25f);
+  EXPECT_FLOAT_EQ(v[1], 0.0f);
+  EXPECT_FLOAT_EQ(v[2], 0.0f);
+
+  EXPECT_FALSE(phRosDepthImage(imageOf("rgb8", 1, 1, 3), pool, error));
+}
+
+TEST(RosConvert, IntrinsicsFromCameraInfo) {
+  sensor_msgs::msg::CameraInfo info;
+  info.width = 640;
+  info.height = 480;
+  info.k = {600.0, 0.0, 319.5, 0.0, 601.0, 239.5, 0.0, 0.0, 1.0};
+  info.distortion_model = "plumb_bob";
+  info.d = {0.1, -0.2, 0.001, 0.002, 0.05};
+  const PhSensorIntrinsics k = phRosIntrinsics(info);
+  ASSERT_TRUE(k.isValid());
+  EXPECT_EQ(k.width, 640);
+  EXPECT_FLOAT_EQ(k.fx, 600.0f);
+  EXPECT_FLOAT_EQ(k.fy, 601.0f);
+  EXPECT_FLOAT_EQ(k.cx, 319.5f);
+  EXPECT_FLOAT_EQ(k.cy, 239.5f);
+  EXPECT_EQ(k.distortion, PhSensorDistortion::BrownConrady);
+  EXPECT_FLOAT_EQ(k.coeffs[4], 0.05f);
+
+  info.distortion_model = "equidistant";
+  info.d = {0.1, 0.2, 0.3, 0.4};
+  EXPECT_EQ(phRosIntrinsics(info).distortion,
+            PhSensorDistortion::KannalaBrandt4);
+
+  // A camera_info nobody calibrated says nothing.
+  EXPECT_FALSE(phRosIntrinsics(sensor_msgs::msg::CameraInfo{}).isValid());
+}
+
+TEST(RosConvert, ImuLeavesOutWhatWasNotMeasured) {
+  sensor_msgs::msg::Imu msg;
+  msg.header.stamp.sec = 2;
+  msg.header.stamp.nanosec = 5;
+  msg.linear_acceleration.z = 9.81;
+  msg.angular_velocity_covariance[0] = -1.0;
+  const PhImuFrame frame = phRosImu(msg);
+  EXPECT_TRUE(frame.hasAccel);
+  EXPECT_FALSE(frame.hasGyro);
+  EXPECT_FLOAT_EQ(frame.accel.z(), 9.81f);
+  EXPECT_EQ(frame.stamp.deviceTimeNs, 2000000005LL);
+}
+
+TEST(RosConvert, ScanHasZeroForNoReturn) {
+  sensor_msgs::msg::LaserScan msg;
+  msg.angle_min = -1.0f;
+  msg.angle_increment = 0.5f;
+  msg.range_max = 10.0f;
+  msg.ranges = {1.0f, std::numeric_limits<float>::infinity(), 2.0f};
+  const PhLidarFrame frame = phRosScan(msg);
+  ASSERT_EQ(frame.ranges.size(), 3u);
+  EXPECT_FLOAT_EQ(frame.ranges[1], 0.0f);
+  EXPECT_FLOAT_EQ(frame.angleMin, -1.0f);
+  EXPECT_FLOAT_EQ(frame.maxRange, 10.0f);
+}
+
+TEST(RosConvert, PointCloudKeepsFinitePointsAndTheirColour) {
+  using Field = sensor_msgs::msg::PointField;
+  sensor_msgs::msg::PointCloud2 msg;
+  auto field = [](const char *name, uint32_t offset, uint8_t type) {
+    Field f;
+    f.name = name;
+    f.offset = offset;
+    f.datatype = type;
+    f.count = 1;
+    return f;
+  };
+  msg.fields = {field("x", 0, Field::FLOAT32), field("y", 4, Field::FLOAT32),
+                field("z", 8, Field::FLOAT32), field("rgb", 12, Field::FLOAT32)};
+  msg.point_step = 16;
+  msg.width = 2;
+  msg.height = 1;
+  msg.row_step = 32;
+  msg.data.resize(32);
+  const float p0[] = {1.0f, 2.0f, 3.0f};
+  const uint32_t red = 0x00FF0000u;
+  const float p1[] = {std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f};
+  std::memcpy(msg.data.data(), p0, 12);
+  std::memcpy(msg.data.data() + 12, &red, 4);
+  std::memcpy(msg.data.data() + 16, p1, 12);
+  std::string error;
+  auto cloud = phRosPointCloud(msg, error);
+  ASSERT_TRUE(cloud) << error;
+  ASSERT_EQ(cloud->getPointCount(), 1u);
+  PhVector3f position;
+  ASSERT_TRUE(cloud->readPosition(0, position));
+  EXPECT_FLOAT_EQ(position.y(), 2.0f);
+  PhColor color;
+  ASSERT_TRUE(cloud->readColor(0, color));
+  EXPECT_NEAR(color.r, 1.0f, 1e-3f);
+  EXPECT_NEAR(color.g, 0.0f, 1e-3f);
+
+  msg.fields.pop_back();
+  msg.fields.pop_back(); // no z
+  EXPECT_FALSE(phRosPointCloud(msg, error));
+}
+
+TEST(RosDevice, SplitsArgumentsAsAShellWould) {
+  const auto words = PhRosDeviceResource::splitArguments(
+      "  -r image:=/cam  -p \"name:=a b\"\t-p x:=1 ");
+  ASSERT_EQ(words.size(), 6u);
+  EXPECT_EQ(words[1], "image:=/cam");
+  EXPECT_EQ(words[3], "name:=a b");
+  EXPECT_EQ(words[5], "x:=1");
+  EXPECT_TRUE(PhRosDeviceResource::splitArguments("   ").empty());
+}
+
+TEST(RosDevice, ImpliedCameraInfoIsTheImagesSibling) {
+  EXPECT_EQ(PhRosDeviceResource::siblingCameraInfo("/camera/image_raw"),
+            "/camera/camera_info");
+  EXPECT_EQ(PhRosDeviceResource::siblingCameraInfo("image"), "camera_info");
+}
+
+TEST(RosDevice, DeclaresASensorPerTopic) {
+  PhRosDeviceResource device;
+  EXPECT_TRUE(device.getSensors().empty());
+  device.setCameraTopic("/cam/image");
+  device.setScanTopic("/scan");
+  ASSERT_EQ(device.getSensors().size(), 2u);
+  EXPECT_TRUE(device.find<PhCameraSensor>("Camera"));
+  EXPECT_TRUE(device.find<PhLidarSensor>("Scan"));
+  device.setScanTopic("");
+  EXPECT_EQ(device.getSensors().size(), 1u);
+}
+
+// ── Against the installation ─────────────────────────────────────────────
+
+class RosRuntimeTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    // A domain of its own, on this machine only, so a robot on the network
+    // neither sees the test nor feeds it.
+#if defined(_WIN32)
+    _putenv_s("ROS_DOMAIN_ID", "87");
+    _putenv_s("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST");
+#else
+    setenv("ROS_DOMAIN_ID", "87", 1);
+    setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST", 1);
+#endif
+    PhRosRuntime::setBridgeDirectory(PH_ROS_TEST_BRIDGE_DIR);
+  }
+
+  static void TearDownTestSuite() { PhRosRuntime::shutdown(); }
+
+  void SetUp() override {
+    backend = PhRosRuntime::acquire();
+    if (!backend)
+      GTEST_SKIP() << "ROS 2 is not available: " << PhRosRuntime::status();
+  }
+
+  PhRosBackend *backend = nullptr;
+};
+
+TEST_F(RosRuntimeTest, ListsTheInstalledComponents) {
+  const auto types = backend->componentTypes();
+  const bool talker = std::ranges::any_of(types, [](const auto &type) {
+    return type.className == "demo_nodes_cpp::Talker" &&
+           type.package == "demo_nodes_cpp";
+  });
+  EXPECT_TRUE(talker) << types.size() << " component types";
+}
+
+TEST_F(RosRuntimeTest, RefusesAnUnknownComponent) {
+  std::string error;
+  EXPECT_FALSE(backend->loadComponent("no_such_pkg::Node", {}, error));
+  EXPECT_NE(error.find("no_such_pkg::Node"), std::string::npos);
+}
+
+// The whole way: a ROS camera driver loaded into this process, its picture
+// arriving as the device's Camera sensor. image_tools' burger mode draws its
+// own frames, so no camera is needed.
+TEST_F(RosRuntimeTest, RunsACameraNodeAsADevice) {
+  auto device = std::make_shared<PhRosDeviceResource>();
+  device->setNode("image_tools::Cam2Image");
+  device->setNodeArguments(
+      "-p burger_mode:=true -p frequency:=30.0 -r image:=/ph_ros_test/image");
+  device->setCameraTopic("/ph_ros_test/image");
+  auto camera = device->find<PhCameraSensor>("Camera");
+  ASSERT_TRUE(camera);
+  device->enable();
+
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  PhCameraSensor::FramePtr frame;
+  while (std::chrono::steady_clock::now() < deadline && !frame) {
+    frame = camera->latest();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  const std::string status = device->getStatus();
+  device->disable();
+  ASSERT_TRUE(frame) << "no frame; device status: " << status;
+  ASSERT_TRUE(frame->image);
+  EXPECT_EQ(frame->image->format(), PhPixelFormat::RGB8);
+  EXPECT_GT(frame->image->width(), 0);
+  EXPECT_GT(frame->stamp.deviceTimeNs, 0);
+  EXPECT_TRUE(device->isStreaming() == false);
+}

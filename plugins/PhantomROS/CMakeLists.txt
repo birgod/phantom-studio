@@ -1,0 +1,129 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(PhantomROS)
+
+ph_plugin_begin(ROS)
+
+# ROS 2 is not a conan package: it is an installation on this machine (a
+# binary archive with its pixi environment on Windows, /opt/ros/<distro> on
+# Linux), found the way the plugin finds it at run time.
+set(_ph_ros_default "$ENV{PH_ROS_ROOT}")
+if(NOT _ph_ros_default)
+    string(REPLACE ";" "|" _ph_ament_paths "$ENV{AMENT_PREFIX_PATH}")
+    string(REPLACE ":" "|" _ph_ament_paths "${_ph_ament_paths}")
+    if(WIN32)
+        # "C|/..." is a drive, not two entries.
+        string(REGEX REPLACE "(^|\\|)([A-Za-z])\\|" "\\1\\2:" _ph_ament_paths
+               "${_ph_ament_paths}")
+    endif()
+    string(REPLACE "|" ";" _ph_ament_paths "${_ph_ament_paths}")
+    foreach(_ph_prefix ${_ph_ament_paths})
+        if(EXISTS "${_ph_prefix}/share/rclcpp")
+            set(_ph_ros_default "${_ph_prefix}")
+            break()
+        endif()
+    endforeach()
+endif()
+set(PH_ROS_ROOT "${_ph_ros_default}" CACHE PATH
+    "ROS 2 installation the ROS plugin is built against (its prefix)")
+
+if(NOT PH_ROS_ROOT OR NOT EXISTS "${PH_ROS_ROOT}/share/rclcpp")
+    message(WARNING
+        "PhantomROS: no ROS 2 installation found -- set PH_ROS_ROOT to its "
+        "prefix (the folder holding local_setup.bat / setup.bash). Skipping.")
+    return()
+endif()
+file(TO_CMAKE_PATH "${PH_ROS_ROOT}" PH_ROS_ROOT_CMAKE)
+
+# What ROS's CMake packages expect of a sourced environment: the ament index on
+# AMENT_PREFIX_PATH and ament's Python modules importable. Set for the find and
+# put back after, so nothing configured later (conan above all) runs with a
+# Python path pointing into ROS.
+set(_ph_saved_ament "$ENV{AMENT_PREFIX_PATH}")
+set(_ph_saved_pythonpath "$ENV{PYTHONPATH}")
+set(ENV{AMENT_PREFIX_PATH} "${PH_ROS_ROOT_CMAKE}")
+if(WIN32)
+    set(_ph_ros_site "${PH_ROS_ROOT_CMAKE}/Lib/site-packages")
+else()
+    file(GLOB _ph_ros_site "${PH_ROS_ROOT_CMAKE}/lib/python3*/site-packages")
+endif()
+set(ENV{PYTHONPATH} "${_ph_ros_site}")
+
+# The ROS prefix, and on Windows the pixi environment beside it for the few
+# third-party packages ROS's own configs ask for (console_bridge). Scoped to
+# this directory.
+set(_ph_ros_prefixes "${PH_ROS_ROOT_CMAKE}")
+if(WIN32)
+    if(EXISTS "${PH_ROS_ROOT_CMAKE}/.pixi/envs/default/Library")
+        list(APPEND _ph_ros_prefixes
+             "${PH_ROS_ROOT_CMAKE}/.pixi/envs/default/Library")
+    elseif(DEFINED ENV{CONDA_PREFIX})
+        list(APPEND _ph_ros_prefixes "$ENV{CONDA_PREFIX}/Library")
+    endif()
+endif()
+list(APPEND CMAKE_PREFIX_PATH ${_ph_ros_prefixes})
+
+get_cmake_property(_ph_cache_before CACHE_VARIABLES)
+find_package(rclcpp REQUIRED)
+find_package(rclcpp_components REQUIRED)
+find_package(class_loader REQUIRED)
+find_package(ament_index_cpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
+get_cmake_property(_ph_cache_after CACHE_VARIABLES)
+
+set(ENV{AMENT_PREFIX_PATH} "${_ph_saved_ament}")
+set(ENV{PYTHONPATH} "${_ph_saved_pythonpath}")
+
+# Every package ROS's configs found is now a cached <Package>_DIR, and some
+# have plain names (fastcdr, console_bridge) another plugin may look for later
+# and would then be handed ROS's copy of. They are found again on the next
+# configure; the imported targets stay with this directory.
+foreach(_ph_var ${_ph_cache_after})
+    if(_ph_var MATCHES "_DIR$" AND NOT _ph_var IN_LIST _ph_cache_before)
+        unset(${_ph_var} CACHE)
+    endif()
+endforeach()
+
+ph_platform_tag(_ph_platform_tag)
+set(_ph_ros_bundle_bin "${PH_PLUGIN_DIR}/ROS/bin/${_ph_platform_tag}")
+
+# The one module that links ROS, mapped by the plugin at run time once it has
+# found an installation (src/PhRosRuntime.cpp). Kept out of the plugin module so
+# that loads anywhere -- and so a project's ROS assets survive a machine
+# without ROS.
+add_library(PhantomROSBridge SHARED
+    bridge/PhRosBridge.cpp
+    bridge/PhRosConvert.cpp
+    bridge/PhRosConvert.hpp
+    src/PhRosBackend.hpp)
+target_include_directories(PhantomROSBridge PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/bridge)
+# The engine first, so its include directories come before ROS's: the ROS
+# side carries other copies of libraries the engine's headers use.
+target_link_libraries(PhantomROSBridge PRIVATE
+    PhEngine
+    rclcpp::rclcpp
+    rclcpp_components::component
+    class_loader::class_loader
+    ament_index_cpp::ament_index_cpp
+    ${sensor_msgs_TARGETS})
+set_target_properties(PhantomROSBridge PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}"
+    RUNTIME_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}"
+    PDB_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}")
+if(NOT WIN32)
+    # ROS's libraries where they are installed; the engine four levels up, as
+    # for the plugin module.
+    set(_ph_bridge_rpath "${PH_ROS_ROOT_CMAKE}/lib" "$ORIGIN/../../../..")
+    set_property(TARGET PhantomROSBridge APPEND
+                 PROPERTY BUILD_RPATH ${_ph_bridge_rpath})
+    set_property(TARGET PhantomROSBridge APPEND
+                 PROPERTY INSTALL_RPATH ${_ph_bridge_rpath})
+endif()
+
+# ROS's libraries are the installation's, never copied into the bundle.
+ph_add_plugin(ROS NO_VENDOR_DEPS)
+add_dependencies(PhantomROS PhantomROSBridge)
+target_compile_definitions(PhantomROS PRIVATE
+    PH_ROS_BUILD_ROOT="${PH_ROS_ROOT_CMAKE}")

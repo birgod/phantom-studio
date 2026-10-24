@@ -1,0 +1,556 @@
+#include "PhRosDeviceResource.hpp"
+#include "PhRosBackend.hpp"
+#include "PhRosRuntime.hpp"
+#include <PhLog.hpp>
+#include <PhReflection.hpp>
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <set>
+#include <sstream>
+#include <thread>
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// How often the worker looks at its settings while running: the bound on how
+// long an edit waits to apply.
+constexpr auto kPollInterval = std::chrono::milliseconds(200);
+// How long a device whose ROS would not start waits before trying again.
+constexpr auto kRetryInterval = std::chrono::seconds(1);
+// IMU samples kept on the sensor: a second at 500 Hz, so a graph that
+// integrates them loses none between steps.
+constexpr size_t kImuHistory = 512;
+
+constexpr const char *kImageType = "sensor_msgs/msg/Image";
+constexpr const char *kCameraInfoType = "sensor_msgs/msg/CameraInfo";
+constexpr const char *kImuType = "sensor_msgs/msg/Imu";
+constexpr const char *kRangeType = "sensor_msgs/msg/Range";
+constexpr const char *kScanType = "sensor_msgs/msg/LaserScan";
+constexpr const char *kPointsType = "sensor_msgs/msg/PointCloud2";
+
+// What the device runs. A change rebuilds it.
+struct Config {
+  std::string node;
+  std::string nodeArguments;
+  std::string moreNodes;
+  std::string cameraTopic;
+  std::string cameraInfoTopic;
+  std::string depthTopic;
+  std::string depthInfoTopic;
+  std::string imuTopic;
+  std::string rangeTopic;
+  std::string scanTopic;
+  std::string pointsTopic;
+
+  bool operator==(const Config &) const = default;
+};
+
+// The sensors a config declares, created on the resource's thread and
+// published into from ROS's.
+struct Sensors {
+  std::shared_ptr<PhCameraSensor> camera;
+  std::shared_ptr<PhDepthSensor> depth;
+  std::shared_ptr<PhImuSensor> imu;
+  std::shared_ptr<PhRangeSensor> range;
+  std::shared_ptr<PhLidarSensor> scan;
+  std::shared_ptr<PhLidarSensor> points;
+};
+
+// One composable node to load: its class and its arguments.
+struct NodeSpec {
+  std::string className;
+  std::vector<std::string> arguments;
+};
+
+std::vector<NodeSpec> nodesOf(const Config &config) {
+  std::vector<NodeSpec> nodes;
+  if (!config.node.empty())
+    nodes.push_back(
+        {config.node,
+         PhRosDeviceResource::splitArguments(config.nodeArguments)});
+  std::istringstream lines(config.moreNodes);
+  for (std::string line; std::getline(lines, line);) {
+    auto words = PhRosDeviceResource::splitArguments(line);
+    if (words.empty() || words.front().starts_with("#"))
+      continue;
+    NodeSpec spec{words.front(), {words.begin() + 1, words.end()}};
+    nodes.push_back(std::move(spec));
+  }
+  return nodes;
+}
+
+template <typename Frame>
+std::function<void(Frame)> sinkFor(std::shared_ptr<PhSensorOf<Frame>> sensor) {
+  return [sensor](Frame frame) { sensor->publish(std::move(frame)); };
+}
+
+// A topic dropdown (options_method): none first, then every topic of `type`
+// the graph carries; the chosen one stays listed when it is not seen, so the
+// panel still shows what is set.
+std::string topicListStr(const char *type, const std::string &chosen) {
+  std::string list = "\t(none)";
+  bool listed = chosen.empty();
+  if (PhRosBackend *backend = PhRosRuntime::acquire())
+    for (const PhRosTopic &topic : backend->topics())
+      if (std::ranges::find(topic.types, type) != topic.types.end()) {
+        list += "\n" + topic.name + "\t" + topic.name;
+        listed = listed || topic.name == chosen;
+      }
+  if (!listed)
+    list += "\n" + chosen + "\t" + chosen + " (not seen)";
+  return list;
+}
+
+} // namespace
+
+struct PhRosDeviceResource::Impl {
+  PhRosDeviceResource *owner = nullptr;
+
+  mutable std::mutex mutex;
+  Config config;
+  uint64_t revision = 1;
+  Sensors sensors;
+  std::string status = "not in use";
+
+  std::condition_variable_any wake;
+  std::jthread worker;
+
+  template <typename T> T get(T Config::*field) const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return config.*field;
+  }
+
+  // False when nothing changed, so a setter only rebuilds on a real edit.
+  bool assign(std::string Config::*field, const std::string &value) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (config.*field == value)
+      return false;
+    config.*field = value;
+    ++revision;
+    return true;
+  }
+
+  void setStatus(std::string text) {
+    std::lock_guard<std::mutex> lock(mutex);
+    status = std::move(text);
+  }
+
+  void startWorker() {
+    if (worker.joinable())
+      return;
+    worker = std::jthread([this](std::stop_token stop) { run(stop); });
+  }
+
+  void stopWorker() {
+    if (!worker.joinable())
+      return;
+    worker.request_stop();
+    wake.notify_all();
+    worker.join();
+    worker = {};
+  }
+
+  // Loads the nodes, then subscribes the topics -- the other way round a
+  // subscription would come up before the publisher it reads. What could not
+  // be done is returned, each part already logged; the rest runs regardless.
+  static std::vector<std::string>
+  build(PhRosBackend &backend, const Config &config, const Sensors &sensors,
+        std::vector<std::unique_ptr<PhRosHandle>> &nodes,
+        std::vector<std::unique_ptr<PhRosHandle>> &subscriptions) {
+    std::vector<std::string> problems;
+    auto keep = [&](std::unique_ptr<PhRosHandle> handle,
+                    std::vector<std::unique_ptr<PhRosHandle>> &into,
+                    const std::string &error) {
+      if (handle) {
+        into.push_back(std::move(handle));
+      } else {
+        PH_LOG_WARN("ROS device: {}", error);
+        problems.push_back(error);
+      }
+    };
+
+    for (const NodeSpec &spec : nodesOf(config)) {
+      std::string error;
+      keep(backend.loadComponent(spec.className, spec.arguments, error), nodes,
+           error);
+    }
+
+    // A camera's info topic, set or implied. An implied one that cannot be
+    // read (another type, a bad name) is dropped rather than taking the
+    // picture with it.
+    auto imageWithInfo = [&](const std::string &image, const std::string &info,
+                             auto subscribe) {
+      std::string error;
+      const bool implied = info.empty();
+      auto handle =
+          subscribe(image, implied ? PhRosDeviceResource::siblingCameraInfo(image)
+                                   : info,
+                    error);
+      if (!handle && implied) {
+        error.clear();
+        handle = subscribe(image, std::string(), error);
+      }
+      keep(std::move(handle), subscriptions, error);
+    };
+
+    if (sensors.camera && !config.cameraTopic.empty())
+      imageWithInfo(config.cameraTopic, config.cameraInfoTopic,
+                    [&](const std::string &image, const std::string &info,
+                        std::string &error) {
+                      return backend.subscribeCamera(
+                          image, info, sinkFor(sensors.camera), error);
+                    });
+    if (sensors.depth && !config.depthTopic.empty())
+      imageWithInfo(config.depthTopic, config.depthInfoTopic,
+                    [&](const std::string &image, const std::string &info,
+                        std::string &error) {
+                      return backend.subscribeDepth(
+                          image, info, sinkFor(sensors.depth), error);
+                    });
+    if (sensors.imu && !config.imuTopic.empty()) {
+      std::string error;
+      keep(backend.subscribeImu(config.imuTopic, sinkFor(sensors.imu), error),
+           subscriptions, error);
+    }
+    if (sensors.range && !config.rangeTopic.empty()) {
+      std::string error;
+      keep(backend.subscribeRange(config.rangeTopic, sinkFor(sensors.range),
+                                  error),
+           subscriptions, error);
+    }
+    if (sensors.scan && !config.scanTopic.empty()) {
+      std::string error;
+      keep(backend.subscribeScan(config.scanTopic, sinkFor(sensors.scan),
+                                 error),
+           subscriptions, error);
+    }
+    if (sensors.points && !config.pointsTopic.empty()) {
+      std::string error;
+      keep(backend.subscribePoints(config.pointsTopic, sinkFor(sensors.points),
+                                   error),
+           subscriptions, error);
+    }
+    return problems;
+  }
+
+  // The worker: bring the device up when it is used, rebuild it when its
+  // settings change, and keep trying while ROS will not start.
+  void run(std::stop_token stop) {
+    std::vector<std::unique_ptr<PhRosHandle>> nodes;
+    std::vector<std::unique_ptr<PhRosHandle>> subscriptions;
+    bool built = false;
+    uint64_t builtRevision = 0;
+    auto nextAttempt = Clock::time_point{};
+
+    auto wait = [&](auto duration) {
+      std::unique_lock<std::mutex> lock(mutex);
+      wake.wait_for(lock, stop, duration, [] { return false; });
+    };
+    // Subscriptions before the nodes they read from.
+    auto teardown = [&] {
+      subscriptions.clear();
+      nodes.clear();
+      built = false;
+      owner->setStreaming(false);
+    };
+
+    while (!stop.stop_requested()) {
+      Config current;
+      Sensors currentSensors;
+      uint64_t currentRevision;
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        current = config;
+        currentSensors = sensors;
+        currentRevision = revision;
+      }
+
+      if (built && currentRevision != builtRevision)
+        teardown();
+
+      if (!built) {
+        if (Clock::now() < nextAttempt) {
+          wait(kPollInterval);
+          continue;
+        }
+        PhRosBackend *backend = PhRosRuntime::acquire();
+        if (!backend) {
+          setStatus(PhRosRuntime::status());
+          nextAttempt = Clock::now() + kRetryInterval;
+          continue;
+        }
+        const auto problems =
+            build(*backend, current, currentSensors, nodes, subscriptions);
+        built = true;
+        builtRevision = currentRevision;
+        std::string text = "running";
+        for (const auto &problem : problems)
+          text += "; " + problem;
+        setStatus(std::move(text));
+        owner->setStreaming(true);
+      }
+      wait(kPollInterval);
+    }
+    teardown();
+    setStatus("not in use");
+  }
+};
+
+namespace {
+
+// Every device whose worker may be running, for stopAll().
+std::mutex g_liveMutex;
+std::vector<std::weak_ptr<PhRosDeviceResource::Impl>> g_live;
+
+} // namespace
+
+PhRosDeviceResource::PhRosDeviceResource() : _impl(std::make_shared<Impl>()) {
+  _impl->owner = this;
+  declareSensors();
+  std::lock_guard<std::mutex> lock(g_liveMutex);
+  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
+  g_live.push_back(_impl);
+}
+
+PhRosDeviceResource::~PhRosDeviceResource() { _impl->stopWorker(); }
+
+void PhRosDeviceResource::stopAll() {
+  std::vector<std::shared_ptr<Impl>> live;
+  {
+    std::lock_guard<std::mutex> lock(g_liveMutex);
+    for (const auto &weak : g_live)
+      if (auto impl = weak.lock())
+        live.push_back(std::move(impl));
+  }
+  for (auto &impl : live)
+    impl->stopWorker();
+}
+
+void PhRosDeviceResource::onEnable() { _impl->startWorker(); }
+
+void PhRosDeviceResource::onDisable() { _impl->stopWorker(); }
+
+void PhRosDeviceResource::declareSensors() {
+  Sensors sensors;
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    const Config &config = _impl->config;
+    // Kept across a redeclaration when still wanted, so a consumer holding one
+    // keeps receiving from it.
+    const Sensors &old = _impl->sensors;
+    if (!config.cameraTopic.empty())
+      sensors.camera =
+          old.camera ? old.camera : std::make_shared<PhCameraSensor>("Camera");
+    if (!config.depthTopic.empty())
+      sensors.depth =
+          old.depth ? old.depth : std::make_shared<PhDepthSensor>("Depth");
+    if (!config.imuTopic.empty())
+      sensors.imu = old.imu ? old.imu
+                            : std::make_shared<PhImuSensor>("IMU", kImuHistory);
+    if (!config.rangeTopic.empty())
+      sensors.range =
+          old.range ? old.range : std::make_shared<PhRangeSensor>("Range");
+    if (!config.scanTopic.empty())
+      sensors.scan =
+          old.scan ? old.scan : std::make_shared<PhLidarSensor>("Scan");
+    if (!config.pointsTopic.empty())
+      sensors.points =
+          old.points ? old.points : std::make_shared<PhLidarSensor>("Points");
+    _impl->sensors = sensors;
+  }
+  std::vector<std::shared_ptr<PhSensor>> declared;
+  for (const std::shared_ptr<PhSensor> &sensor :
+       {std::static_pointer_cast<PhSensor>(sensors.camera),
+        std::static_pointer_cast<PhSensor>(sensors.depth),
+        std::static_pointer_cast<PhSensor>(sensors.imu),
+        std::static_pointer_cast<PhSensor>(sensors.range),
+        std::static_pointer_cast<PhSensor>(sensors.scan),
+        std::static_pointer_cast<PhSensor>(sensors.points)})
+    if (sensor)
+      declared.push_back(sensor);
+  setSensors(std::move(declared));
+}
+
+// A setting that changes what runs: the worker rebuilds, and the sensors are
+// redeclared when it adds or removes one.
+void PhRosDeviceResource::configured(const char *property, bool redeclare) {
+  if (redeclare)
+    declareSensors();
+  _impl->wake.notify_all();
+  notifyPropertyChanged(property);
+}
+
+std::vector<std::string>
+PhRosDeviceResource::splitArguments(const std::string &line) {
+  std::vector<std::string> words;
+  std::string word;
+  bool quoted = false, inWord = false;
+  for (char c : line) {
+    if (c == '"') {
+      quoted = !quoted;
+      inWord = true;
+    } else if (!quoted && (c == ' ' || c == '\t' || c == '\r' || c == '\n')) {
+      if (inWord)
+        words.push_back(std::move(word));
+      word.clear();
+      inWord = false;
+    } else {
+      word += c;
+      inWord = true;
+    }
+  }
+  if (inWord)
+    words.push_back(std::move(word));
+  return words;
+}
+
+std::string PhRosDeviceResource::siblingCameraInfo(const std::string &imageTopic) {
+  const size_t slash = imageTopic.find_last_of('/');
+  if (slash == std::string::npos)
+    return "camera_info";
+  return imageTopic.substr(0, slash + 1) + "camera_info";
+}
+
+std::string PhRosDeviceResource::getStatus() const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->status;
+}
+
+std::string PhRosDeviceResource::getNodeListStr() const {
+  std::string list = "\t(none)";
+  const std::string chosen = getNode();
+  bool listed = chosen.empty();
+  if (PhRosBackend *backend = PhRosRuntime::acquire()) {
+    auto types = backend->componentTypes();
+    std::ranges::sort(types, {}, &PhRosComponentType::className);
+    for (const PhRosComponentType &type : types) {
+      list += "\n" + type.className + "\t" + type.className + "  (" +
+              type.package + ")";
+      listed = listed || type.className == chosen;
+    }
+  }
+  if (!listed)
+    list += "\n" + chosen + "\t" + chosen + " (not installed)";
+  return list;
+}
+
+std::string PhRosDeviceResource::getImageTopicListStr() const {
+  // One list serves both pictures: which is colour and which is depth is the
+  // encoding's to say, not the type's.
+  return topicListStr(kImageType, getCameraTopic());
+}
+std::string PhRosDeviceResource::getCameraInfoTopicListStr() const {
+  return topicListStr(kCameraInfoType, getCameraInfoTopic());
+}
+std::string PhRosDeviceResource::getImuTopicListStr() const {
+  return topicListStr(kImuType, getImuTopic());
+}
+std::string PhRosDeviceResource::getRangeTopicListStr() const {
+  return topicListStr(kRangeType, getRangeTopic());
+}
+std::string PhRosDeviceResource::getScanTopicListStr() const {
+  return topicListStr(kScanType, getScanTopic());
+}
+std::string PhRosDeviceResource::getPointsTopicListStr() const {
+  return topicListStr(kPointsType, getPointsTopic());
+}
+
+#define PH_ROS_DEVICE_FIELD(Name, field, redeclare)                            \
+  std::string PhRosDeviceResource::get##Name() const {                         \
+    return _impl->get(&Config::field);                                         \
+  }                                                                            \
+  void PhRosDeviceResource::set##Name(const std::string &value) {              \
+    if (_impl->assign(&Config::field, value))                                  \
+      configured(#field, redeclare);                                           \
+  }
+
+PH_ROS_DEVICE_FIELD(Node, node, false)
+PH_ROS_DEVICE_FIELD(NodeArguments, nodeArguments, false)
+PH_ROS_DEVICE_FIELD(MoreNodes, moreNodes, false)
+PH_ROS_DEVICE_FIELD(CameraTopic, cameraTopic, true)
+PH_ROS_DEVICE_FIELD(CameraInfoTopic, cameraInfoTopic, false)
+PH_ROS_DEVICE_FIELD(DepthTopic, depthTopic, true)
+PH_ROS_DEVICE_FIELD(DepthInfoTopic, depthInfoTopic, false)
+PH_ROS_DEVICE_FIELD(ImuTopic, imuTopic, true)
+PH_ROS_DEVICE_FIELD(RangeTopic, rangeTopic, true)
+PH_ROS_DEVICE_FIELD(ScanTopic, scanTopic, true)
+PH_ROS_DEVICE_FIELD(PointsTopic, pointsTopic, true)
+
+#undef PH_ROS_DEVICE_FIELD
+
+PH_REGISTRATION {
+  using R = PhRosDeviceResource;
+  PhType<R>("RosDeviceResource")
+      .module("ROS")
+      .constructor<>()
+      .base_class<PhDeviceResource>()
+      .type_meta(PhMeta::Category, "Device")
+      .readonly_property("status", &R::getStatus)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "Whether the device is running, or what keeps it from it.")
+      .method("getNodeListStr", &R::getNodeListStr)
+      .property("node", &R::getNode, &R::setNode)
+      .meta("options_method", "getNodeListStr")
+      .meta(PhMeta::Description,
+            "A composable node to run inside Phantom Studio while the device "
+            "is in use, as `ros2 component load` would: a driver, a filter, a "
+            "player.")
+      .property("nodeArguments", &R::getNodeArguments, &R::setNodeArguments)
+      .meta(PhMeta::Description,
+            "The node's ROS arguments: remappings and parameters, \"-r "
+            "image:=/camera/image -p frequency:=30.0 -r __node:=camera\".")
+      .property("moreNodes", &R::getMoreNodes, &R::setMoreNodes)
+      .meta(PhMeta::Widget, "multiline")
+      .meta(PhMeta::Description,
+            "More nodes to run, one per line: the component's class, then its "
+            "arguments (\"tf2_ros::StaticTransformBroadcasterNode -p "
+            "frame_id:=map\"). Lines starting with # are skipped.")
+      .method("getImageTopicListStr", &R::getImageTopicListStr)
+      .method("getCameraInfoTopicListStr", &R::getCameraInfoTopicListStr)
+      .method("getImuTopicListStr", &R::getImuTopicListStr)
+      .method("getRangeTopicListStr", &R::getRangeTopicListStr)
+      .method("getScanTopicListStr", &R::getScanTopicListStr)
+      .method("getPointsTopicListStr", &R::getPointsTopicListStr)
+      .property("cameraTopic", &R::getCameraTopic, &R::setCameraTopic)
+      .meta("options_method", "getImageTopicListStr")
+      .meta(PhMeta::Description,
+            "sensor_msgs/Image to offer as the Camera sensor (rgb8, bgr8, "
+            "rgba8, bgra8, mono8, mono16).")
+      .property("cameraInfoTopic", &R::getCameraInfoTopic,
+                &R::setCameraInfoTopic)
+      .meta("options_method", "getCameraInfoTopicListStr")
+      .meta(PhMeta::Description,
+            "sensor_msgs/CameraInfo with the camera's intrinsics. Empty takes "
+            "the camera_info beside the image topic.")
+      .property("depthTopic", &R::getDepthTopic, &R::setDepthTopic)
+      .meta("options_method", "getImageTopicListStr")
+      .meta(PhMeta::Description,
+            "sensor_msgs/Image to offer as the Depth sensor: 16UC1 "
+            "millimetres or 32FC1 metres.")
+      .property("depthInfoTopic", &R::getDepthInfoTopic, &R::setDepthInfoTopic)
+      .meta("options_method", "getCameraInfoTopicListStr")
+      .meta(PhMeta::Description,
+            "sensor_msgs/CameraInfo for the depth image. Empty takes the "
+            "camera_info beside the depth topic.")
+      .property("imuTopic", &R::getImuTopic, &R::setImuTopic)
+      .meta("options_method", "getImuTopicListStr")
+      .meta(PhMeta::Description, "sensor_msgs/Imu to offer as the IMU sensor.")
+      .property("rangeTopic", &R::getRangeTopic, &R::setRangeTopic)
+      .meta("options_method", "getRangeTopicListStr")
+      .meta(PhMeta::Description,
+            "sensor_msgs/Range to offer as the Range sensor.")
+      .property("scanTopic", &R::getScanTopic, &R::setScanTopic)
+      .meta("options_method", "getScanTopicListStr")
+      .meta(PhMeta::Description,
+            "sensor_msgs/LaserScan to offer as the Scan sensor (a planar "
+            "LiDAR).")
+      .property("pointsTopic", &R::getPointsTopic, &R::setPointsTopic)
+      .meta("options_method", "getPointsTopicListStr")
+      .meta(PhMeta::Description,
+            "sensor_msgs/PointCloud2 to offer as the Points sensor (a 3D "
+            "LiDAR, or any cloud).");
+}

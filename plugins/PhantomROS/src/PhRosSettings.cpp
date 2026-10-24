@@ -1,0 +1,28 @@
+#include "PhRosSettings.hpp"
+#include <PhReflection.hpp>
+
+PH_REGISTRATION {
+  PhType<PhRosSettings>("RosSettings")
+      .module("ROS")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "User")
+      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .type_meta(PhMeta::Category, "Hardware")
+      .property("rosRoot", &PhRosSettings::rosRoot)
+      .meta(PhMeta::Description,
+            "The ROS 2 installation to use: the folder holding local_setup.bat "
+            "(C:\\dev\\ros2_lyrical, /opt/ros/lyrical). Empty looks at the "
+            "PH_ROS_ROOT and AMENT_PREFIX_PATH environment variables, then at "
+            "the installation the plugin was built against. Read when ROS "
+            "first starts; restart to change it.")
+      .property("domainId", &PhRosSettings::domainId)
+      .meta(PhMeta::Min, -1)
+      .meta(PhMeta::Max, 232)
+      .meta(PhMeta::Description,
+            "ROS_DOMAIN_ID to join. -1 takes it from the environment (0 when "
+            "unset).")
+      .property("nodeName", &PhRosSettings::nodeName)
+      .meta(PhMeta::Description,
+            "The name Phantom Studio's own node has in the ROS graph.");
+}
