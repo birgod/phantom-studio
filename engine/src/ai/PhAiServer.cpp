@@ -155,8 +155,19 @@ void PhAiServer::setDefaultProvider(const std::string &name) {
     _impl->defaultProvider = name;
 }
 
-PhAiProvider *PhAiServer::getDefaultProvider() const {
-  return getProvider(_impl->defaultProvider);
+PhAiProvider *PhAiServer::getDefaultProvider(PhAiNeed need) const {
+  if (auto *chosen = getProvider(_impl->defaultProvider);
+      chosen && chosen->can(need))
+    return chosen;
+  for (const auto &name : _impl->providerOrder)
+    if (auto *provider = getProvider(name); provider && provider->can(need))
+      return provider;
+  return nullptr;
+}
+
+PhAiProvider *PhAiServer::resolveProvider(const std::string &name,
+                                          PhAiNeed need) const {
+  return name.empty() ? getDefaultProvider(need) : getProvider(name);
 }
 
 PH_REGISTRATION {

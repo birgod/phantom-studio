@@ -14,7 +14,7 @@ struct Form {
   std::string body;
   std::string contentType;
 };
-// Nullopt when the recording is not Base64.
+// Nullopt when there is no recording.
 std::optional<Form> buildTranscription(const PhAiTranscriptionRequest &request,
                                        const std::string &defaultModel,
                                        const std::string &boundary);

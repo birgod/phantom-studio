@@ -3,37 +3,16 @@
 #include "PhAiServer.hpp"
 #include "PhEngine.hpp"
 
-namespace {
-bool meets(const PhAiProvider &provider, PhAiNeed need) {
-  switch (need) {
-  case PhAiNeed::Chat:
-    return true;
-  case PhAiNeed::Tools:
-    return provider.supportsTools();
-  case PhAiNeed::Vision:
-    return provider.supportsVision();
-  case PhAiNeed::Embedding:
-    return provider.supportsEmbedding();
-  case PhAiNeed::Transcription:
-    return provider.supportsTranscription();
-  }
-  return false;
-}
-} // namespace
-
 std::string phAiProviderChoices(PhAiNeed need) {
   auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
   std::string choices = "\tDefault";
   if (!server)
     return choices;
-  // Named only when it is the one that will answer: a node that needs
-  // embeddings looks further than the default when the default cannot.
-  if (auto *fallback = server->getDefaultProvider();
-      fallback && meets(*fallback, need))
+  if (auto *fallback = server->getDefaultProvider(need))
     choices += " (" + fallback->displayName() + ")";
   for (const auto &name : server->getProviderNames())
     if (auto *provider = server->getProvider(name);
-        provider && meets(*provider, need))
+        provider && provider->can(need))
       choices += "\n" + name + "\t" + provider->displayName();
   return choices;
 }
@@ -70,7 +49,7 @@ std::string phAiModelChoices(const std::string &provider,
   if (name.empty())
     if (auto *fallback = server->getDefaultProvider())
       name = fallback->name();
-  if (auto *resolved = server->getProvider(name)) {
+  if (auto *resolved = server->getProvider(name); resolved) {
     const std::string fallbackModel = resolved->defaultModel();
     if (!fallbackModel.empty())
       choices += " (" + fallbackModel + ")";

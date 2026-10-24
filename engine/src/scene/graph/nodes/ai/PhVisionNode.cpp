@@ -125,9 +125,8 @@ void PhVisionNode::runJob() {
     _impl->resultError = "AI server unavailable";
     return;
   }
-  PhAiProvider *provider = _impl->jobProvider.empty()
-                               ? server->getDefaultProvider()
-                               : server->getProvider(_impl->jobProvider);
+  PhAiProvider *provider =
+      server->resolveProvider(_impl->jobProvider, PhAiNeed::Vision);
   if (!provider) {
     _impl->resultError = "AI provider not found: " +
                          (_impl->jobProvider.empty() ? std::string("<default>")

@@ -1,4 +1,7 @@
 #include "PhGeminiProtocol.hpp"
+#include <PhBase64.hpp>
+#include <PhWav.hpp>
+#include <algorithm>
 #include <unordered_map>
 #include <utility>
 
@@ -173,16 +176,18 @@ PhGeminiProtocol::buildTranscription(const PhAiTranscriptionRequest &request,
     instruction += " Words you may hear: " + request.prompt + ".";
   const std::string model =
       request.model.empty() ? defaultModel : request.model;
+  const std::string bytes =
+      phEncodeWav(request.samples.data(), request.samples.size(), 1,
+                  std::max(1, request.sampleRate));
+  const std::string wav = phBase64Encode(
+      reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size());
   nlohmann::json body = {
       {"contents",
        nlohmann::json::array(
-           {{{"parts", nlohmann::json::array(
-                           {{{"text", instruction}},
-                            {{"inline_data",
-                              {{"mime_type", request.audio.mimeType.empty()
-                                                 ? std::string("audio/wav")
-                                                 : request.audio.mimeType},
-                               {"data", request.audio.base64}}}}})}}})}};
+           {{{"parts", nlohmann::json::array({{{"text", instruction}},
+                                              {{"inline_data",
+                                                {{"mime_type", "audio/wav"},
+                                                 {"data", wav}}}}})}}})}};
   return {"/v1beta/models/" + model + ":generateContent", std::move(body)};
 }
 

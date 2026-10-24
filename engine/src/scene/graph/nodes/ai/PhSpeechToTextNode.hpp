@@ -9,10 +9,12 @@
 enum class PhSpeechToTextMode {
   Hold,  // while `listen` is true (push to talk)
   Voice, // when the level rises above `threshold`, until `silence` of quiet
+  Clip,  // each recording that arrives whole (an Audio Clip node's file)
 };
 
-// What was said: records the `audio` it is given (a Microphone node's) a
-// phrase at a time and has a provider that transcribes speech write it out.
+// What was said: records the `audio` it is given -- a Microphone node's a
+// phrase at a time, or an Audio Clip node's file whole -- and has a provider
+// that transcribes speech write it out (a local Whisper, an API).
 // `text` comes out and `heard` fires per phrase -- wire it to an Agent's
 // prompt, or an Observation, and the robot listens.
 //

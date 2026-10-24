@@ -2,6 +2,22 @@
 #include "PhApiAgent.hpp"
 #include "PhMcpServer.hpp"
 
+bool PhAiProvider::can(PhAiNeed need) const {
+  switch (need) {
+  case PhAiNeed::Chat:
+    return supportsChat();
+  case PhAiNeed::Tools:
+    return supportsChat() && supportsTools();
+  case PhAiNeed::Vision:
+    return supportsChat() && supportsVision();
+  case PhAiNeed::Embedding:
+    return supportsEmbedding();
+  case PhAiNeed::Transcription:
+    return supportsTranscription();
+  }
+  return false;
+}
+
 PhAiResponse PhAiProvider::transcribe(const PhAiTranscriptionRequest &) {
   PhAiResponse response;
   response.errorMessage = displayName() + " cannot transcribe speech";

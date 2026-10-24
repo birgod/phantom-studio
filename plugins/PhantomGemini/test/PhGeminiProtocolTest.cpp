@@ -156,7 +156,8 @@ TEST(PhGeminiProtocol, ParsesModelIdsAndIgnoresCliDiagnostics) {
 // instruction, and the transcript is the reply's text.
 TEST(PhGeminiProtocol, TranscribesThroughGenerateContent) {
   PhAiTranscriptionRequest request;
-  request.audio = {"audio/wav", "UklGRg=="};
+  request.samples = {0.0f, 0.5f};
+  request.sampleRate = 16000;
   request.language = "ja";
   const auto [path, body] =
       PhGeminiProtocol::buildTranscription(request, "gemini-x");
@@ -166,7 +167,9 @@ TEST(PhGeminiProtocol, TranscribesThroughGenerateContent) {
   EXPECT_NE(parts[0]["text"].get<std::string>().find("It is in ja."),
             std::string::npos);
   EXPECT_EQ(parts[1]["inline_data"]["mime_type"], "audio/wav");
-  EXPECT_EQ(parts[1]["inline_data"]["data"], "UklGRg==");
+  // A WAV: "RIFF" is "UklGR" in Base64.
+  EXPECT_EQ(
+      parts[1]["inline_data"]["data"].get<std::string>().rfind("UklGR", 0), 0u);
 
   const Json reply = {
       {"candidates",

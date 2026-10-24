@@ -490,7 +490,9 @@ QStringList PhAgentModel::backendNames() const {
   QStringList names;
   if (auto *server = aiServer())
     for (const auto &name : server->getProviderNames())
-      names.push_back(QString::fromStdString(name));
+      if (auto *provider = server->getProvider(name);
+          provider && provider->can(PhAiNeed::Chat))
+        names.push_back(QString::fromStdString(name));
   return names;
 }
 

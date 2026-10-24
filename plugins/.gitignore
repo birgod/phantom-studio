@@ -36,6 +36,8 @@
 !PhantomLightGBM/**
 !PhantomLlama/
 !PhantomLlama/**
+!PhantomWhisper/
+!PhantomWhisper/**
 !PhantomCPeriphery/
 !PhantomCPeriphery/**
 !PhantomRaspberryPi/

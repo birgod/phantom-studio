@@ -3,6 +3,7 @@
 #include <PhAiServer.hpp>
 #include <PhApiAgent.hpp>
 #include <PhToolCatalog.hpp>
+#include <PhWav.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -264,7 +265,8 @@ TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
 // The recording goes up as a file in a form, its bytes as they are.
 TEST(PhOpenAIProtocol, SendsSpeechAsAFormWithTheRecordingInIt) {
   PhAiTranscriptionRequest request;
-  request.audio = {"audio/wav", "UklGRgABAgM="}; // "RIFF\0\1\2\3"
+  request.samples = {0.0f, 0.5f};
+  request.sampleRate = 16000;
   request.language = "ja";
   request.prompt = "Phantom Studio";
   const auto form = PhOpenAIProtocol::buildTranscription(
@@ -277,10 +279,12 @@ TEST(PhOpenAIProtocol, SendsSpeechAsAFormWithTheRecordingInIt) {
   EXPECT_TRUE(has("name=\"model\"\r\n\r\ngpt-4o-mini-transcribe\r\n"));
   EXPECT_TRUE(has("name=\"language\"\r\n\r\nja\r\n"));
   EXPECT_TRUE(has("name=\"prompt\"\r\n\r\nPhantom Studio\r\n"));
+  // The recording goes up as a WAV file, its bytes as they are.
+  const std::string wav = phEncodeWav(request.samples.data(), 2, 1, 16000);
   EXPECT_TRUE(has("filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n" +
-                  std::string("RIFF\0\1\2\3", 8) + "\r\n--XYZ--\r\n"));
+                  wav + "\r\n--XYZ--\r\n"));
 
-  request.audio.base64 = "not base64!";
+  request.samples.clear();
   EXPECT_FALSE(PhOpenAIProtocol::buildTranscription(request, "m", "XYZ"));
 
   const PhAiResponse heard =

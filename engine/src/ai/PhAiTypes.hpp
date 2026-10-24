@@ -21,17 +21,15 @@ struct PhAiImage {
   std::string base64;
 };
 
-// A recording, encoded (audio/wav, ...).
-struct PhAiAudio {
-  std::string mimeType;
-  std::string base64;
-};
-
-// Speech to text: what was said in `audio`. `language` (ISO-639-1, empty =
-// let the model tell) and `prompt` (words to expect: names, jargon) are hints.
+// Speech to text: what was said in a recording. The recording is mono PCM at
+// its own rate -- what a microphone or a clip has -- and each provider puts
+// it in the form it takes (a WAV upload, 16 kHz for a local model).
+// `language` (ISO-639-1, empty = let the model tell) and `prompt` (words to
+// expect: names, jargon) are hints.
 struct PhAiTranscriptionRequest {
   std::string model;
-  PhAiAudio audio;
+  std::vector<float> samples;
+  int sampleRate = 0;
   std::string language;
   std::string prompt;
 };

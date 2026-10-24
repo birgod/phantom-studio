@@ -6,7 +6,6 @@
 #include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
 #include "PhAudioBuffer.hpp"
-#include "PhBase64.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
@@ -385,6 +384,7 @@ public:
   std::mutex mutex;
   std::vector<PhAiTranscriptionRequest> heard;
   std::string name() const override { return "listener"; }
+  bool supportsChat() const override { return false; }
   bool supportsTranscription() const override { return true; }
   std::vector<std::string> transcriptionModelNames() const override {
     return {"ears-1", "ears-2"};
@@ -434,12 +434,9 @@ TEST_F(AgentGraph, SpeechToTextHearsAPhraseByVoice) {
   std::lock_guard lock(listener->mutex);
   ASSERT_EQ(listener->heard.size(), 1u);
   EXPECT_EQ(listener->heard[0].language, "ja");
-  EXPECT_EQ(listener->heard[0].audio.mimeType, "audio/wav");
-  const auto wav = phBase64Decode(listener->heard[0].audio.base64);
-  ASSERT_TRUE(wav);
-  EXPECT_EQ(wav->substr(0, 4), "RIFF");
+  EXPECT_EQ(listener->heard[0].sampleRate, 48000);
   // The voice and the quiet that ended it, not the quiet before it.
-  EXPECT_NEAR((wav->size() - 44) / 2.0 / 48000, 0.45, 0.06);
+  EXPECT_NEAR(listener->heard[0].samples.size() / 48000.0, 0.45, 0.06);
   EXPECT_NE(ears->modelChoices().find("\tDefault (ears-1)"), std::string::npos);
   PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
       "listener");
@@ -467,6 +464,31 @@ TEST_F(AgentGraph, SpeechToTextRecordsWhileListenIsHeld) {
   ASSERT_TRUE(runUntil([&] { return pulses(ears, "heard") == 1; }));
   std::lock_guard lock(listener->mutex);
   ASSERT_EQ(listener->heard.size(), 1u);
+  PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
+      "listener");
+}
+
+// A file arrives whole (the Audio Clip node puts the clip out at once): it is
+// one recording, sent as it is, at its own rate and mixed to mono.
+TEST_F(AgentGraph, SpeechToTextTakesAClipWhole) {
+  auto listener = std::make_shared<Listener>();
+  PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
+      listener);
+  auto *ears = add<PhSpeechToTextNode>();
+  ears->setMode(PhSpeechToTextMode::Clip); // no provider named: who can
+  scene.start();
+  std::vector<float> stereo(2 * 22050, 0.25f); // 1 s at 22.05 kHz
+  ears->findInput("audio")->setValue(
+      PhVariant(std::make_shared<PhAudioBuffer>(std::move(stereo), 2, 22050)));
+  ASSERT_TRUE(runUntil([&] { return pulses(ears, "heard") == 1; }));
+  // The same clip again is not a new recording.
+  for (int i = 0; i < 10; ++i)
+    scene.process();
+  std::lock_guard lock(listener->mutex);
+  ASSERT_EQ(listener->heard.size(), 1u);
+  EXPECT_EQ(listener->heard[0].sampleRate, 22050);
+  EXPECT_EQ(listener->heard[0].samples.size(), 22050u);
+  EXPECT_FLOAT_EQ(listener->heard[0].samples[100], 0.25f);
   PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
       "listener");
 }

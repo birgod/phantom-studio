@@ -11,16 +11,7 @@ PhAiProvider *resolveEmbeddingProvider(PhAiServer &server,
     return (provider && provider->supportsEmbedding()) ? provider : nullptr;
   }
 
-  if (PhAiProvider *def = server.getDefaultProvider();
-      def && def->supportsEmbedding())
-    return def;
-
-  for (const auto &providerName : server.getProviderNames()) {
-    PhAiProvider *provider = server.getProvider(providerName);
-    if (provider && provider->supportsEmbedding())
-      return provider;
-  }
-  return nullptr;
+  return server.getDefaultProvider(PhAiNeed::Embedding);
 }
 
 } // namespace PhAiEmbedding

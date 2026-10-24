@@ -205,7 +205,7 @@ PhOpenAIProvider::transcribe(const PhAiTranscriptionRequest &request) {
       request, transcriptionModelNames().front(),
       "PhantomStudio" + PhRandom::randId());
   if (!form) {
-    out.errorMessage = "the recording is not Base64";
+    out.errorMessage = "nothing was recorded";
     return out;
   }
   PhHttpClient client("https://api.openai.com");

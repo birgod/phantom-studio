@@ -12,6 +12,10 @@ class PhAiServer;
 class PhAiSignIn;
 class PhMcpServer;
 
+// What a node or panel needs from a provider, to find or offer only those that
+// can.
+enum class PhAiNeed { Chat, Tools, Vision, Embedding, Transcription };
+
 // What an agent a provider creates is wired to.
 struct PhAgentEnvironment {
   PhAiServer *ai = nullptr;
@@ -31,7 +35,10 @@ public:
   virtual std::string name() const = 0;
   virtual std::string displayName() const { return name(); }
 
-  // Capability hints for model/feature selection.
+  // Capability hints for model/feature selection. A provider that only
+  // transcribes or embeds says it does not chat, and is then never anyone's
+  // default for conversation.
+  virtual bool supportsChat() const { return true; }
   virtual bool supportsTools() const { return false; }
   virtual bool supportsVision() const { return false; }
   // Reads attached files (a PDF) as documents, not as pictures of pages.
@@ -39,6 +46,7 @@ public:
   virtual bool supportsStreaming() const { return false; }
   virtual bool supportsEmbedding() const { return false; }
   virtual bool supportsTranscription() const { return false; }
+  bool can(PhAiNeed need) const;
 
   virtual std::string defaultModel() const { return {}; }
   virtual std::vector<std::string> modelNames() const {

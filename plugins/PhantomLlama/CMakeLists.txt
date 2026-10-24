@@ -15,3 +15,9 @@ find_package(llama CONFIG REQUIRED)
 
 ph_add_plugin(Llama
     LINK llama llama-common)
+
+# llama.cpp carries its own ggml, as whisper.cpp does; keep each plugin's copy
+# to itself rather than exporting both under the same names.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(PhantomLlama PRIVATE "LINKER:--exclude-libs,ALL")
+endif()

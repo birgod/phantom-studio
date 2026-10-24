@@ -1,5 +1,5 @@
 #include "PhOpenAIProtocol.hpp"
-#include <PhBase64.hpp>
+#include <PhWav.hpp>
 #include <utility>
 
 namespace {
@@ -177,9 +177,10 @@ std::optional<PhOpenAIProtocol::Form>
 PhOpenAIProtocol::buildTranscription(const PhAiTranscriptionRequest &request,
                                      const std::string &defaultModel,
                                      const std::string &boundary) {
-  const auto audio = phBase64Decode(request.audio.base64);
-  if (!audio)
+  if (request.samples.empty() || request.sampleRate <= 0)
     return std::nullopt;
+  const std::string audio = phEncodeWav(
+      request.samples.data(), request.samples.size(), 1, request.sampleRate);
   std::string body;
   auto field = [&](const std::string &name, const std::string &value) {
     body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" +
@@ -191,17 +192,10 @@ PhOpenAIProtocol::buildTranscription(const PhAiTranscriptionRequest &request,
     field("language", request.language);
   if (!request.prompt.empty())
     field("prompt", request.prompt);
-  const std::string mime =
-      request.audio.mimeType.empty() ? "audio/wav" : request.audio.mimeType;
-  const std::string extension = mime == "audio/wav" ? "wav"
-                                : mime.find('/') != std::string::npos
-                                    ? mime.substr(mime.find('/') + 1)
-                                    : "wav";
   body += "--" + boundary +
           "\r\nContent-Disposition: form-data; name=\"file\"; "
-          "filename=\"speech." +
-          extension + "\"\r\nContent-Type: " + mime + "\r\n\r\n" + *audio +
-          "\r\n--" + boundary + "--\r\n";
+          "filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n" +
+          audio + "\r\n--" + boundary + "--\r\n";
   return Form{std::move(body), "multipart/form-data; boundary=" + boundary};
 }
 

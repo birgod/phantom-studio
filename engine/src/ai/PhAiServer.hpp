@@ -46,6 +46,12 @@ public:
   void forgetModelNames(const std::string &provider);
 
   // The first registered provider is the default; override explicitly here.
+  // A need narrows it: the default when it can, else the first that can.
   void setDefaultProvider(const std::string &name);
-  PhAiProvider *getDefaultProvider() const;
+  PhAiProvider *getDefaultProvider(PhAiNeed need = PhAiNeed::Chat) const;
+  // The provider a node or session names, or -- when it names none -- the
+  // default for what it needs. Null when there is none; a named provider is
+  // returned whether or not it can, so the caller can say why not.
+  PhAiProvider *resolveProvider(const std::string &name,
+                                PhAiNeed need = PhAiNeed::Chat) const;
 };

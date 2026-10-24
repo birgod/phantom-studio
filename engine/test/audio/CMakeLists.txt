@@ -81,3 +81,12 @@ set_target_properties(PhPlaybackSyncTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhPlaybackSyncTest)
+
+add_executable(PhResampleTest ${CMAKE_CURRENT_SOURCE_DIR}/PhResampleTest.cpp)
+target_link_libraries(PhResampleTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhResampleTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhResampleTest)

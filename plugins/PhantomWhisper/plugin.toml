@@ -1,0 +1,10 @@
+[plugin]
+id = "Whisper"
+name = "Whisper"
+version = "0.1.0"
+module = "Whisper"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Local speech-to-text provider built on whisper.cpp."
+category = "AI"
+default_enabled = false

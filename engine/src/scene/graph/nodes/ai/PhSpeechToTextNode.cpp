@@ -2,12 +2,10 @@
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
 #include "PhAudioBuffer.hpp"
-#include "PhBase64.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphAiChoices.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
-#include "PhWav.hpp"
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -178,7 +176,23 @@ void PhSpeechToTextNode::onProcessTick() {
     block = audio->value().getAs<PhAudioBuffer>();
   }
 
-  if (impl.mode == PhSpeechToTextMode::Hold) {
+  if (impl.mode == PhSpeechToTextMode::Clip) {
+    if (block && block->isValid()) {
+      impl.current = {};
+      impl.current.sampleRate = block->sampleRate();
+      const int channels = block->channels();
+      const auto &samples = block->samples();
+      impl.current.samples.resize(samples.size() / channels);
+      for (size_t f = 0; f < impl.current.samples.size(); ++f) {
+        float mixed = 0;
+        for (int c = 0; c < channels; ++c)
+          mixed += samples[f * channels + c];
+        impl.current.samples[f] = mixed / channels;
+      }
+      impl.finish();
+    }
+    block.reset(); // the whole of it is already one recording
+  } else if (impl.mode == PhSpeechToTextMode::Hold) {
     if (held && !impl.recording)
       impl.recording = true;
     else if (!held && impl.recording)
@@ -242,15 +256,12 @@ bool PhSpeechToTextNode::prepareJob() {
     return false;
   Phrase phrase = std::move(_impl->finished.front());
   _impl->finished.pop_front();
-  const std::string wav = phEncodeWav(
-      phrase.samples.data(), phrase.samples.size(), 1, phrase.sampleRate);
   _impl->job = {};
   _impl->job.model = _impl->model;
+  _impl->job.samples = std::move(phrase.samples);
+  _impl->job.sampleRate = phrase.sampleRate;
   _impl->job.language = _impl->language;
   _impl->job.prompt = _impl->hints;
-  _impl->job.audio.mimeType = "audio/wav";
-  _impl->job.audio.base64 =
-      phBase64Encode(reinterpret_cast<const uint8_t *>(wav.data()), wav.size());
   _impl->jobProvider = _impl->provider;
   return true;
 }
@@ -259,14 +270,18 @@ void PhSpeechToTextNode::runJob() {
   _impl->resultText.clear();
   _impl->resultError.clear();
   auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  PhAiProvider *provider = !server ? nullptr
-                           : _impl->jobProvider.empty()
-                               ? server->getDefaultProvider()
-                               : server->getProvider(_impl->jobProvider);
+  PhAiProvider *provider =
+      server
+          ? server->resolveProvider(_impl->jobProvider, PhAiNeed::Transcription)
+          : nullptr;
   if (!provider) {
-    _impl->resultError = "AI provider not found: " +
-                         (_impl->jobProvider.empty() ? std::string("<default>")
-                                                     : _impl->jobProvider);
+    _impl->resultError = _impl->jobProvider.empty()
+                             ? "no provider that transcribes speech"
+                             : "AI provider not found: " + _impl->jobProvider;
+    return;
+  }
+  if (!provider->can(PhAiNeed::Transcription)) {
+    _impl->resultError = provider->displayName() + " cannot transcribe speech";
     return;
   }
   const PhAiResponse response = provider->transcribe(_impl->job);
@@ -301,6 +316,7 @@ PH_REGISTRATION {
       .begin_enum<PhSpeechToTextMode>("SpeechToTextMode")
       .value("Hold", PhSpeechToTextMode::Hold)
       .value("Voice", PhSpeechToTextMode::Voice)
+      .value("Clip", PhSpeechToTextMode::Clip)
       .end_enum()
       .method("providerChoices", &PhSpeechToTextNode::providerChoices)
       .meta(PhMeta::ReadOnly, true)
@@ -336,7 +352,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Enum, "SpeechToTextMode")
       .meta(PhMeta::Description,
             "Hold: records while `listen` is true. Voice: starts when the "
-            "level passes `threshold`, ends after `silence` of quiet.")
+            "level passes `threshold`, ends after `silence` of quiet. Clip: "
+            "each recording that arrives whole (an Audio Clip node) is one.")
       .property(
           "threshold",
           [](const PhSpeechToTextNode &n) { return n.threshold(); },

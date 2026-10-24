@@ -1,11 +1,9 @@
 #pragma once
 
+#include "PhAiProvider.hpp"
 #include "PhApi.hpp"
 #include <functional>
 #include <string>
-
-// What a node or panel needs from a provider, to offer only those that can.
-enum class PhAiNeed { Chat, Tools, Vision, Embedding, Transcription };
 
 // The choices an AI property offers its dropdown (options_method):
 // "value\tlabel" per line, the empty value first for "the default".
