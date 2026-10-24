@@ -8,7 +8,8 @@
 
 // When it cuts.
 enum class PhVoiceActivityMode {
-  Voice, // when someone speaks: a detector decides (PhSpeechSegmenter)
+  Voice, // when someone speaks: a detector decides (PhSpeechSegmenter),
+         // unless `listen` says false (its own voice is playing)
   Hold,  // while `listen` is true (push to talk)
 };
 

@@ -53,6 +53,7 @@ struct PhVoiceActivityNode::Impl {
   // Finished, one put out per step so a listener sees each.
   std::deque<PhSpeechSegmenter::Utterance> finished;
   bool wasSpeaking = false;
+  bool deaf = false; // told not to listen
 };
 
 PhVoiceActivityNode::PhVoiceActivityNode() : _impl(std::make_unique<Impl>()) {
@@ -159,6 +160,7 @@ void PhVoiceActivityNode::onStart() {
   _impl->held = {};
   _impl->finished.clear();
   _impl->wasSpeaking = false;
+  _impl->deaf = false;
 }
 
 void PhVoiceActivityNode::process() {
@@ -214,7 +216,15 @@ void PhVoiceActivityNode::process() {
       impl.held.samples.insert(impl.held.samples.end(), mono.begin(),
                                mono.end());
     }
+  } else if (const PhGraphPort *listen = findInput("listen");
+             listen && listen->value().isValid() && !isTrue(listen->value())) {
+    // Told not to listen -- its own voice is playing -- it hears nothing,
+    // and what it was hearing is dropped rather than cut short.
+    if (!impl.deaf)
+      impl.segmenter->reset();
+    impl.deaf = true;
   } else if (block) {
+    impl.deaf = false;
     const auto mono = monoOf(*block);
     for (auto &utterance :
          impl.segmenter->push(mono.data(), mono.size(), block->sampleRate()))
@@ -285,8 +295,10 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::Enum, "VoiceActivityMode")
       .meta(PhMeta::Description,
-            "Voice: the detector decides. Hold: an utterance is what is heard "
-            "while `listen` is true (push to talk).")
+            "Voice: the detector decides, while `listen` is not false (wire "
+            "an Audio Out's `playing` through a Not so it does not hear its "
+            "own voice). Hold: an utterance is what is heard while `listen` is "
+            "true (push to talk).")
       .property(
           "threshold",
           [](const PhVoiceActivityNode &n) { return n.threshold(); },

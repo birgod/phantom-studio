@@ -1,6 +1,8 @@
 #include "PhAiServer.hpp"
 #include "PhAiProvider.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
+#include <chrono>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -11,40 +13,83 @@ struct PhAiServer::Impl {
   std::string defaultProvider;
   bool initialized = false;
 
-  struct Models {
+  // What a provider was asked off the calling thread -- its models, a model's
+  // voices -- and what it answered.
+  struct Question {
+    std::string provider;
     bool known = false;
+    bool asking = false; // a thread is out; it clears this as its last act
+    std::chrono::steady_clock::time_point answeredAt;
     std::vector<std::string> names;
+    std::vector<PhAiVoice> voices;
     std::vector<std::function<void()>> waiting;
-    std::thread asking;
+    std::thread thread;
   };
-  mutable std::mutex modelsMutex;
-  mutable std::unordered_map<std::string, Models> models;
+  mutable std::mutex questionsMutex;
+  mutable std::unordered_map<std::string, Question> questions;
+
+  // Asks `key` with `asker` on a thread of its own, unless one is out.
+  // Called under questionsMutex.
+  void ask(const std::string &key, const std::string &provider,
+           std::function<void(Question &)> asker,
+           std::function<void()> whenKnown) const {
+    auto &question = questions[key];
+    question.provider = provider;
+    if (whenKnown)
+      question.waiting.push_back(std::move(whenKnown));
+    if (question.asking)
+      return;
+    // A thread that cleared `asking` locks nothing any more, so it can be
+    // joined here.
+    if (question.thread.joinable())
+      question.thread.join();
+    question.asking = true;
+    question.thread = std::thread([this, key, asker = std::move(asker)] {
+      Question answer;
+      asker(answer);
+      std::vector<std::function<void()>> waiting;
+      {
+        std::lock_guard lock(questionsMutex);
+        auto &question = questions[key];
+        question.known = true;
+        question.answeredAt = std::chrono::steady_clock::now();
+        question.names = std::move(answer.names);
+        question.voices = std::move(answer.voices);
+        waiting = std::move(question.waiting);
+      }
+      for (const auto &callback : waiting)
+        callback();
+      std::lock_guard lock(questionsMutex);
+      questions[key].asking = false;
+    });
+  }
 
   // The provider's code runs on these threads, so a provider is not let go
   // while one is still asking it.
-  // Waits for the question to be answered, then forgets the answer.
+  // Waits for its questions to be answered, then forgets the answers.
   void stopAsking(const std::string &name) {
-    std::thread asking;
+    std::vector<std::pair<std::string, std::thread>> threads;
     {
-      std::lock_guard lock(modelsMutex);
-      auto it = models.find(name);
-      if (it == models.end())
-        return;
-      asking = std::move(it->second.asking);
+      std::lock_guard lock(questionsMutex);
+      for (auto &[key, question] : questions)
+        if (question.provider == name)
+          threads.emplace_back(key, std::move(question.thread));
     }
-    if (asking.joinable())
-      asking.join();
-    std::lock_guard lock(modelsMutex);
+    for (auto &[key, thread] : threads)
+      if (thread.joinable())
+        thread.join();
+    std::lock_guard lock(questionsMutex);
     // Someone may have asked again meanwhile; that question stays.
-    if (auto it = models.find(name);
-        it != models.end() && !it->second.asking.joinable())
-      models.erase(it);
+    for (const auto &[key, thread] : threads)
+      if (auto it = questions.find(key);
+          it != questions.end() && !it->second.thread.joinable())
+        questions.erase(it);
   }
 
   ~Impl() {
-    for (auto &[name, entry] : models)
-      if (entry.asking.joinable())
-        entry.asking.join();
+    for (auto &[key, question] : questions)
+      if (question.thread.joinable())
+        question.thread.join();
   }
 };
 
@@ -64,9 +109,11 @@ void PhAiServer::finalize() {
     return;
   std::vector<std::string> asked;
   {
-    std::lock_guard lock(_impl->modelsMutex);
-    for (const auto &[name, models] : _impl->models)
-      asked.push_back(name);
+    std::lock_guard lock(_impl->questionsMutex);
+    for (const auto &[key, question] : _impl->questions)
+      if (std::find(asked.begin(), asked.end(), question.provider) ==
+          asked.end())
+        asked.push_back(question.provider);
   }
   for (const auto &name : asked)
     _impl->stopAsking(name);
@@ -124,28 +171,51 @@ PhAiServer::knownModelNames(const std::string &name,
     return {};
   if (it->second->modelsAreLocal())
     return it->second->modelNames();
-  std::lock_guard lock(_impl->modelsMutex);
-  auto &models = _impl->models[name];
-  if (models.known)
-    return models.names;
-  if (whenKnown)
-    models.waiting.push_back(std::move(whenKnown));
-  if (!models.asking.joinable())
-    models.asking =
-        std::thread([impl = _impl.get(), name, provider = it->second] {
-          std::vector<std::string> names = provider->modelNames();
-          std::vector<std::function<void()>> waiting;
-          {
-            std::lock_guard lock(impl->modelsMutex);
-            auto &models = impl->models[name];
-            models.known = true;
-            models.names = std::move(names);
-            waiting = std::move(models.waiting);
-          }
-          for (const auto &callback : waiting)
-            callback();
-        });
+  std::lock_guard lock(_impl->questionsMutex);
+  const std::string key = "models\n" + name;
+  if (auto known = _impl->questions.find(key);
+      known != _impl->questions.end() && known->second.known)
+    return known->second.names;
+  _impl->ask(
+      key, name,
+      [provider = it->second](Impl::Question &answer) {
+        answer.names = provider->modelNames();
+      },
+      std::move(whenKnown));
   return {};
+}
+
+std::vector<PhAiVoice>
+PhAiServer::knownVoices(const std::string &name, const std::string &model,
+                        std::function<void()> whenKnown) const {
+  auto it = _impl->providers.find(name);
+  if (it == _impl->providers.end())
+    return {};
+  if (it->second->modelsAreLocal())
+    return it->second->speechVoices(model);
+  // A server's voices change as it is started, stopped and given models:
+  // what it said is kept a while, and asked again after that (sooner when it
+  // said nothing -- it may not have been running yet).
+  constexpr auto kKeepVoices = std::chrono::seconds(15);
+  constexpr auto kKeepNoVoices = std::chrono::seconds(2);
+  std::lock_guard lock(_impl->questionsMutex);
+  const std::string key = "voices\n" + name + "\n" + model;
+  std::vector<PhAiVoice> voices;
+  bool fresh = false;
+  if (auto known = _impl->questions.find(key);
+      known != _impl->questions.end() && known->second.known) {
+    voices = known->second.voices;
+    fresh = std::chrono::steady_clock::now() - known->second.answeredAt <
+            (voices.empty() ? kKeepNoVoices : kKeepVoices);
+  }
+  if (!fresh)
+    _impl->ask(
+        key, name,
+        [provider = it->second, model](Impl::Question &answer) {
+          answer.voices = provider->speechVoices(model);
+        },
+        std::move(whenKnown));
+  return voices;
 }
 
 void PhAiServer::forgetModelNames(const std::string &name) {

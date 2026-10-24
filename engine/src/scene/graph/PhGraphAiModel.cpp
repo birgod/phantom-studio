@@ -24,6 +24,9 @@ std::string PhGraphAiModel::field(const std::string &provider) const {
   PhAiProvider *resolved = resolve(provider, _need, _list);
   if (!resolved)
     return _list == List::VoiceDetector ? std::string() : std::string("name");
+  // A voice that says it all (VOICEVOX's) leaves no model to choose.
+  if (_list == List::Speech && resolved->speechModelNames().empty())
+    return {};
   if (resolved->modelsAreLocal())
     return "asset";
   return _list == List::VoiceDetector ? std::string() : std::string("name");
@@ -43,6 +46,8 @@ std::string PhGraphAiModel::nameChoices(const PhGraphNode &node,
     return phAiTranscriptionModelChoices(provider, name);
   case List::VoiceDetector:
     return phAiVoiceModelChoices(provider, name);
+  case List::Speech:
+    return phAiSpeechModelChoices(provider, name);
   case List::Conversation:
     break;
   }
@@ -56,6 +61,7 @@ std::string PhGraphAiModel::assetChoices(const std::string &provider) const {
   if (resolved) {
     models = _list == List::Transcription ? resolved->transcriptionModelNames()
              : _list == List::VoiceDetector ? resolved->voiceModelNames()
+             : _list == List::Speech        ? resolved->speechModelNames()
                                             : resolved->modelNames();
     fallback = _list == List::Conversation
                    ? resolved->defaultModel()
@@ -71,15 +77,17 @@ std::string PhGraphAiModel::assetChoices(const std::string &provider) const {
   return choices;
 }
 
+std::function<void()> phGraphRepublisher(const PhGraphNode &node) {
+  const PhGraphScene *graph = node.getGraph();
+  return [sceneId = graph ? graph->getId() : std::string()] {
+    if (auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+      if (auto runtime = scenes->getRuntimeForSceneId(sceneId))
+        runtime->postTask([](PhScene &) {});
+  };
+}
+
 std::string phGraphModelChoices(const PhGraphNode &node,
                                 const std::string &provider,
                                 const std::string &current) {
-  const PhGraphScene *graph = node.getGraph();
-  return phAiModelChoices(
-      provider, current, [sceneId = graph ? graph->getId() : std::string()] {
-        if (auto *scenes =
-                PhEngine::getInstance().getSubsystem<PhSceneServer>())
-          if (auto runtime = scenes->getRuntimeForSceneId(sceneId))
-            runtime->postTask([](PhScene &) {});
-      });
+  return phAiModelChoices(provider, current, phGraphRepublisher(node));
 }

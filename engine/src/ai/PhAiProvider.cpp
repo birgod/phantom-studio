@@ -17,6 +17,8 @@ bool PhAiProvider::can(PhAiNeed need) const {
     return supportsTranscription();
   case PhAiNeed::VoiceActivity:
     return supportsVoiceActivity();
+  case PhAiNeed::Speech:
+    return supportsSpeech();
   }
   return false;
 }
@@ -24,6 +26,13 @@ bool PhAiProvider::can(PhAiNeed need) const {
 PhAiResponse PhAiProvider::transcribe(const PhAiTranscriptionRequest &) {
   PhAiResponse response;
   response.errorMessage = displayName() + " cannot transcribe speech";
+  return response;
+}
+
+PhAiResponse PhAiProvider::synthesize(const PhAiSpeechRequest &,
+                                      const SpeechCallback &) {
+  PhAiResponse response;
+  response.errorMessage = displayName() + " cannot speak";
   return response;
 }
 

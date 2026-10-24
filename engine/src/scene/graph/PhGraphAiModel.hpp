@@ -5,6 +5,7 @@
 #include "PhApi.hpp"
 #include "PhRef.hpp"
 #include "PhReflection.hpp"
+#include <functional>
 #include <string>
 
 class PhGraphNode;
@@ -17,7 +18,7 @@ class PhGraphNode;
 class PH_API PhGraphAiModel {
 public:
   // Which of the provider's model lists it draws on.
-  enum class List { Conversation, Transcription, VoiceDetector };
+  enum class List { Conversation, Transcription, VoiceDetector, Speech };
 
   // `need` resolves an unnamed provider (the default for it); a voice
   // detector's empty provider is the built-in one, which has no model.
@@ -43,6 +44,11 @@ private:
   List _list;
   PhAiNeed _need;
 };
+
+// Has the graph `node` is in publish its directory again, from any thread:
+// for a dropdown whose choices were asked for off the graph thread and have
+// now come in.
+PH_API std::function<void()> phGraphRepublisher(const PhGraphNode &node);
 
 // A graph node's model dropdown for a provider's conversation models.
 PH_API std::string phGraphModelChoices(const PhGraphNode &node,
