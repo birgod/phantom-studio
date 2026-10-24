@@ -7,7 +7,8 @@ target_include_directories(PhantomLlamaTest PRIVATE
 target_link_libraries(PhantomLlamaTest PRIVATE
     PhantomLlama
     PhEngine
-    llama-cpp::llama-cpp
+    llama
+    llama-common
     GTest::gtest
     GTest::gtest_main
 )

@@ -320,9 +320,12 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
   response.completionTokens = generated;
   response.message.role = PhAiRole::Assistant;
   try {
-    common_chat_syntax syntax;
-    syntax.format = params.format;
+    // The format comes over by conversion; the template's parser, when it has
+    // one, does not.
+    common_chat_parser_params syntax(params);
     syntax.parse_tool_calls = true;
+    if (!params.parser.empty())
+      syntax.parser.load(params.parser);
     common_chat_msg parsed =
         common_chat_parse(text, /*is_partial=*/false, syntax);
 

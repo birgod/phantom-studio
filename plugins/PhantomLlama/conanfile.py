@@ -12,12 +12,11 @@ class PhantomLlamaConan(ConanFile):
         "llama-cpp/*:fPIC": True,
         "llama-cpp/*:with_examples": False,
         "llama-cpp/*:with_cuda": False,
-        "llama-cpp/*:with_curl": False,
         "llama-cpp/*:with_vulkan": False,
     }
 
     def requirements(self):
-        self.requires("llama-cpp/b6565")
+        self.requires("llama-cpp/0.6.0")
 
     def generate(self):
         CMakeDeps(self).generate()

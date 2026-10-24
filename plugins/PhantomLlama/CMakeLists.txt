@@ -8,8 +8,10 @@ if(PH_USE_CONAN)
     ph_conan_install()
 endif()
 
-# Target/name confirmed against the conan-center llama-cpp recipe.
-find_package(llama-cpp CONFIG REQUIRED)
+# The conan-center recipe names the package and its libraries as upstream
+# does: find_package(llama), llama (which brings ggml) and llama-common (the
+# chat templates in chat.h).
+find_package(llama CONFIG REQUIRED)
 
 ph_add_plugin(Llama
-    LINK llama-cpp::llama-cpp)
+    LINK llama llama-common)
