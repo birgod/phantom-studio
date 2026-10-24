@@ -7,9 +7,9 @@ Rectangle {
     id: root
     color: theme.color.surface
 
-    Component.onCompleted: if (agentModel.backendNeedsAuthUi) agentModel.checkAuth()
+    Component.onCompleted: if (agentModel.needsSignIn) agentModel.checkSignIn()
 
-    readonly property bool signedOut: agentModel.backendNeedsAuthUi && !agentModel.authenticated
+    readonly property bool signedOut: agentModel.needsSignIn && !agentModel.signedIn
 
     function relativeTime(ms) {
         const minutes = Math.floor((Date.now() - ms) / 60000)
@@ -156,11 +156,11 @@ Rectangle {
             }
         }
 
-        // Claude Code sign-in
+        // The provider's own sign-in
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: authContent.implicitHeight + 16
-            visible: root.signedOut || agentModel.awaitingLoginCode
+            visible: root.signedOut || agentModel.awaitingSignInCode
             color: theme.color.banner.warningBackground
             border.color: theme.color.banner.warningBorder
 
@@ -173,12 +173,12 @@ Rectangle {
                 spacing: 6
 
                 RowLayout {
-                    visible: !agentModel.awaitingLoginCode
+                    visible: !agentModel.awaitingSignInCode
                     Layout.fillWidth: true
                     PhLabel {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: "Claude Code is not signed in."
+                        text: agentModel.backendDisplayName + " is not signed in."
                         color: theme.color.banner.warningText
                     }
                     PhButton {
@@ -188,7 +188,7 @@ Rectangle {
                 }
 
                 PhLabel {
-                    visible: agentModel.awaitingLoginCode
+                    visible: agentModel.awaitingSignInCode
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     text: "Authorize in your browser, then paste the code here:"
@@ -196,7 +196,7 @@ Rectangle {
                 }
 
                 RowLayout {
-                    visible: agentModel.awaitingLoginCode
+                    visible: agentModel.awaitingSignInCode
                     Layout.fillWidth: true
                     spacing: 6
 
@@ -205,14 +205,14 @@ Rectangle {
                         Layout.fillWidth: true
                         placeholderText: "Authorization code"
                         onAccepted: {
-                            agentModel.submitLoginCode(text)
+                            agentModel.submitSignInCode(text)
                             text = ""
                         }
                     }
                     PhButton {
                         text: "Submit"
                         onClicked: {
-                            agentModel.submitLoginCode(codeField.text)
+                            agentModel.submitSignInCode(codeField.text)
                             codeField.text = ""
                         }
                     }

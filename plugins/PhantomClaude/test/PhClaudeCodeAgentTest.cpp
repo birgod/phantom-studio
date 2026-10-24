@@ -1,4 +1,7 @@
-#include "PhCliAgent.hpp"
+#include "PhClaudeCodeAgent.hpp"
+#include "PhHttpClient.hpp"
+#include "PhMcpServer.hpp"
+#include "PhToolCatalog.hpp"
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -34,53 +37,6 @@ std::string writeFakeClaude() {
   return path;
 }
 
-std::string writeFakeCodex() {
-  namespace fs = std::filesystem;
-  const std::string path =
-      (fs::temp_directory_path() / "ph-fake-codex.sh").string();
-  std::ofstream out(path);
-  out << "#!/bin/sh\n"
-         "printf '%s\\n' "
-         "'{\"type\":\"thread.started\",\"thread_id\":\"fake\"}' "
-         "'{\"type\":\"turn.started\"}' "
-         "'{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\","
-         "\"type\":\"agent_message\",\"text\":\"codex reply\"}}' "
-         "'{\"type\":\"turn.completed\"}'\n";
-  out.close();
-  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
-                            fs::perms::others_read);
-  return path;
-}
-
-std::string writeFailingCodex() {
-  namespace fs = std::filesystem;
-  const std::string path =
-      (fs::temp_directory_path() / "ph-failing-codex.sh").string();
-  std::ofstream out(path);
-  out << "#!/bin/sh\n"
-         "echo \"unexpected argument\" >&2\n"
-         "exit 2\n";
-  out.close();
-  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
-                            fs::perms::others_read);
-  return path;
-}
-
-std::string writeFakeAntigravity() {
-  namespace fs = std::filesystem;
-  const std::string path =
-      (fs::temp_directory_path() / "ph-fake-antigravity.sh").string();
-  std::ofstream out(path);
-  out << "#!/bin/sh\n"
-         "read -r line\n"
-         "printf '%s\\n' "
-         "'{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
-         "\"response\":\"antigravity reply\"}}'\n";
-  out.close();
-  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
-                            fs::perms::others_read);
-  return path;
-}
 // Streams its reply as partial messages, uses a tool, and records the command
 // line it was started with (one argument per line) next to itself.
 std::string writeStreamingClaude() {
@@ -154,8 +110,8 @@ std::vector<std::string> readLines(const std::string &path) {
 }
 } // namespace
 
-TEST(PhCliAgent, StreamsTextOnceAndPairsToolsById) {
-  PhCliAgent agent;
+TEST(PhClaudeCodeAgent, StreamsTextOnceAndPairsToolsById) {
+  PhClaudeCodeAgent agent;
   agent.setProgram(writeStreamingClaude());
 
   std::string deltas;
@@ -196,9 +152,9 @@ TEST(PhCliAgent, StreamsTextOnceAndPairsToolsById) {
   EXPECT_EQ(agent.saveState().value("sessionId", std::string()), "s-42");
 }
 
-TEST(PhCliAgent, ResumesTheSavedConversation) {
+TEST(PhClaudeCodeAgent, ResumesTheSavedConversation) {
   const std::string program = writeStreamingClaude();
-  PhCliAgent agent;
+  PhClaudeCodeAgent agent;
   agent.setProgram(program);
   agent.restoreState({{"sessionId", "s-7"}});
   agent.setModel("opus");
@@ -215,8 +171,8 @@ TEST(PhCliAgent, ResumesTheSavedConversation) {
             args.end());
 }
 
-TEST(PhCliAgent, CancelEndsTheTurnWithoutAnError) {
-  PhCliAgent agent;
+TEST(PhClaudeCodeAgent, CancelEndsTheTurnWithoutAnError) {
+  PhClaudeCodeAgent agent;
   agent.setProgram(writeSilentClaude());
 
   bool error = false;
@@ -235,8 +191,8 @@ TEST(PhCliAgent, CancelEndsTheTurnWithoutAnError) {
             std::chrono::seconds(5));
 }
 
-TEST(PhCliAgent, ParsesStreamJsonTurn) {
-  PhCliAgent agent;
+TEST(PhClaudeCodeAgent, ParsesStreamJsonTurn) {
+  PhClaudeCodeAgent agent;
   agent.setProgram(writeFakeClaude());
 
   std::string text;
@@ -252,71 +208,11 @@ TEST(PhCliAgent, ParsesStreamJsonTurn) {
   EXPECT_TRUE(done);
 }
 
-TEST(PhCliAgent, ParsesCodexJsonTurn) {
-  PhCliAgent agent;
-  PhCliAgentConfig config;
-  config.protocol = PhCliAgentConfig::Protocol::CodexExecJson;
-  config.program = "codex";
-  agent.setConfig(config);
-  agent.setProgram(writeFakeCodex());
-
-  std::string text;
-  bool done = false;
-  agent.runTurn("hi", [&](const PhAgentEvent &e) {
-    if (e.type == PhAgentEvent::Type::AssistantText)
-      text = e.text;
-    else if (e.type == PhAgentEvent::Type::Done)
-      done = true;
-  });
-
-  EXPECT_EQ(text, "codex reply");
-  EXPECT_TRUE(done);
-}
-
-TEST(PhCliAgent, ReportsCodexNonJsonErrorOutput) {
-  PhCliAgent agent;
-  PhCliAgentConfig config;
-  config.protocol = PhCliAgentConfig::Protocol::CodexExecJson;
-  config.program = "codex";
-  agent.setConfig(config);
-  agent.setProgram(writeFailingCodex());
-
-  std::string error;
-  agent.runTurn("hi", [&](const PhAgentEvent &e) {
-    if (e.type == PhAgentEvent::Type::Error)
-      error = e.text;
-  });
-
-  EXPECT_NE(error.find("Codex exited with code 2"), std::string::npos);
-  EXPECT_NE(error.find("unexpected argument"), std::string::npos);
-}
-
-TEST(PhCliAgent, ParsesAntigravityStreamJsonTurn) {
-  PhCliAgent agent;
-  PhCliAgentConfig config;
-  config.protocol = PhCliAgentConfig::Protocol::AntigravityStreamJson;
-  config.program = "agy";
-  agent.setConfig(config);
-  agent.setProgram(writeFakeAntigravity());
-
-  std::string text;
-  bool done = false;
-  agent.runTurn("hi", [&](const PhAgentEvent &e) {
-    if (e.type == PhAgentEvent::Type::AssistantText)
-      text += e.text;
-    else if (e.type == PhAgentEvent::Type::Done)
-      done = true;
-  });
-
-  EXPECT_EQ(text, "antigravity reply");
-  EXPECT_TRUE(done);
-}
-
 // An attached picture is sent as a picture; a file is sent as text in the
 // message, which is all a CLI without image input could take anyway.
-TEST(PhCliAgent, SendsAttachmentsWithTheMessage) {
+TEST(PhClaudeCodeAgent, SendsAttachmentsWithTheMessage) {
   const std::string program = writeRecordingClaude();
-  PhCliAgent agent;
+  PhClaudeCodeAgent agent;
   agent.setProgram(program);
 
   PhAgentAttachment image;
@@ -355,6 +251,81 @@ TEST(PhCliAgent, SendsAttachmentsWithTheMessage) {
   EXPECT_EQ(content[2]["type"], "document");
   EXPECT_EQ(content[2]["title"], "plan.pdf");
   EXPECT_EQ(content[2]["source"]["media_type"], "application/pdf");
+}
+
+// Claude Code asks its --permission-prompt-tool before a tool runs. That tool
+// is the agent's own: listed only for its requests, it reads straight through
+// and asks the panel about edits, and answers in Claude Code's decision shape.
+TEST(PhClaudeCodeAgent, ServesItsPermissionPromptToItsOwnRequests) {
+  const std::string program = writeStreamingClaude();
+  PhMcpServer server;
+  using Json = nlohmann::json;
+  server.catalog().add({"read_probe", "", Json{{"type", "object"}},
+                        [](const Json &) { return Json::object(); }, true});
+  server.catalog().add({"write_probe", "", Json{{"type", "object"}},
+                        [](const Json &) { return Json::object(); }});
+
+  PhClaudeCodeAgent agent;
+  agent.setProgram(program);
+  agent.setMcpServer(&server);
+  std::vector<std::string> asked;
+  agent.setApprovalCallback([&](const PhAgentToolUse &use) {
+    asked.push_back(use.name);
+    return false;
+  });
+  agent.runTurn("hi", nullptr);
+
+  const auto args = readLines(program + ".args");
+  auto after = [&](const std::string &flag) {
+    auto it = std::find(args.begin(), args.end(), flag);
+    return it != args.end() && it + 1 != args.end() ? *(it + 1) : std::string();
+  };
+  EXPECT_EQ(after("--permission-prompt-tool"),
+            "mcp__phantom__approve_tool_use");
+  EXPECT_EQ(after("--allowedTools"), "mcp__phantom__read_probe");
+  std::ifstream configFile(after("--mcp-config"));
+  const Json config = Json::parse(configFile, nullptr, false);
+  ASSERT_FALSE(config.is_discarded());
+  const Json phantom = config["mcpServers"]["phantom"];
+
+  PhHttpClient client("http://127.0.0.1:" + std::to_string(server.httpPort()));
+  PhHttpClient::Headers headers;
+  for (const auto &[name, value] : phantom["headers"].items())
+    headers.emplace_back(name, value.get<std::string>());
+  auto post = [&](const Json &message, const PhHttpClient::Headers &with) {
+    auto res = client.post("/mcp", message.dump(), "application/json", with);
+    EXPECT_EQ(res.status, 200) << res.body;
+    return Json::parse(res.body, nullptr, false);
+  };
+  auto listsPrompt = [](const Json &res) {
+    for (const auto &tool : res["result"]["tools"])
+      if (tool["name"] == "approve_tool_use")
+        return true;
+    return false;
+  };
+  const Json list = {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}};
+  EXPECT_FALSE(listsPrompt(post(list, {})));
+  EXPECT_TRUE(listsPrompt(post(list, headers)));
+
+  auto decide = [&](const std::string &tool) {
+    const Json call = post({{"jsonrpc", "2.0"},
+                            {"id", 2},
+                            {"method", "tools/call"},
+                            {"params",
+                             {{"name", "approve_tool_use"},
+                              {"arguments",
+                               {{"tool_name", tool},
+                                {"input", Json::object()},
+                                {"tool_use_id", "tu"}}}}}},
+                           headers);
+    return Json::parse(
+        call["result"]["content"][0]["text"].get<std::string>())["behavior"];
+  };
+  EXPECT_EQ(decide("mcp__phantom__read_probe"), "allow");
+  EXPECT_EQ(decide("mcp__phantom__write_probe"), "deny");
+  EXPECT_EQ(decide("Bash"), "deny");
+  EXPECT_EQ(asked, (std::vector<std::string>{"write_probe", "Bash"}));
+  server.stop();
 }
 
 #endif

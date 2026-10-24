@@ -17,7 +17,6 @@ namespace {
 class MockAgentProvider : public PhAiProvider {
 public:
   std::string name() const override { return "mock"; }
-  Kind kind() const override { return Kind::Api; }
   bool supportsTools() const override { return true; }
   PhAiResponse complete(const PhAiRequest &) override {
     PhAiResponse r;
@@ -31,7 +30,6 @@ public:
 class FailingAgentProvider : public PhAiProvider {
 public:
   std::string name() const override { return "failing"; }
-  Kind kind() const override { return Kind::Api; }
   PhAiResponse complete(const PhAiRequest &) override {
     PhAiResponse r;
     r.ok = false;

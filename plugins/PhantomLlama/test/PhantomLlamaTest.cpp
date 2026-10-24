@@ -9,7 +9,6 @@
 TEST(PhLlamaProviderTest, Metadata) {
   PhLlamaProvider provider;
   EXPECT_EQ(provider.name(), "llama");
-  EXPECT_EQ(provider.kind(), PhAiProvider::Kind::Api);
   EXPECT_TRUE(provider.supportsTools());
   EXPECT_TRUE(provider.supportsStreaming());
 }

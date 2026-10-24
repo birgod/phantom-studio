@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhAiProvider.hpp>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -11,7 +12,6 @@ class PhClaudeProvider : public PhAiProvider {
 public:
   std::string name() const override { return "claude"; }
   std::string displayName() const override { return "Claude API"; }
-  Kind kind() const override { return Kind::Api; }
   bool supportsTools() const override { return true; }
   bool supportsVision() const override { return true; }
   bool supportsDocuments() const override { return true; } // PDF
@@ -22,16 +22,29 @@ public:
   PhAiResponse complete(const PhAiRequest &request) override;
 };
 
+class PhClaudeCodeSignIn;
+
+// Claude Code, the CLI. An agent of its own (PhClaudeCodeAgent) with its own
+// login; complete() is one turn of it.
 class PhClaudeCodeProvider : public PhAiProvider {
 public:
+  PhClaudeCodeProvider();
+  ~PhClaudeCodeProvider() override; // ends a sign-in the editor is waiting on
+
   std::string name() const override { return "claude-code"; }
   std::string displayName() const override { return "Claude Code"; }
-  Kind kind() const override { return Kind::CliAgent; }
   bool supportsTools() const override { return true; }
   bool supportsStreaming() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;
 
-  PhCliAgentConfig cliConfig() const override;
   PhAiResponse complete(const PhAiRequest &request) override;
+  PhAiResponse complete(const PhAiRequest &request,
+                        const TokenCallback &onToken) override;
+  std::unique_ptr<PhAgentBackend>
+  createAgent(const PhAgentEnvironment &environment) override;
+  std::shared_ptr<PhAiSignIn> signIn() const override;
+
+private:
+  std::shared_ptr<PhClaudeCodeSignIn> _signIn;
 };

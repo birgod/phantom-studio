@@ -19,7 +19,6 @@ namespace {
 class MockEmbedProvider : public PhAiProvider {
 public:
   std::string name() const override { return "mockembed"; }
-  Kind kind() const override { return Kind::Api; }
   bool supportsEmbedding() const override { return true; }
   PhAiResponse complete(const PhAiRequest &) override { return {}; }
   std::vector<float> embed(const std::string &text) override {

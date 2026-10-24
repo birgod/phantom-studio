@@ -1,0 +1,304 @@
+#include "PhClaudeCodeAgent.hpp"
+#include <PhAgentAttachment.hpp>
+#include <PhProcess.hpp>
+#include <PhRandom.hpp>
+#include <PhToolCatalog.hpp>
+#include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
+
+namespace {
+using Json = nlohmann::json;
+
+constexpr const char *kApprovalToolName = "approve_tool_use";
+
+// Claude Code names a tool of an MCP server mcp__<server>__<tool>.
+std::string toolPrefix() {
+  return std::string("mcp__") + PhCliAgent::kMcpServerName + "__";
+}
+
+// Tools reached through our own MCP server are named as the catalog names
+// them, so every agent reports the same tool the same way.
+std::string toolName(const std::string &cliName) {
+  const std::string prefix = toolPrefix();
+  return cliName.starts_with(prefix) ? cliName.substr(prefix.size()) : cliName;
+}
+
+// What --permission-prompt-tool calls before any tool that is not allowed
+// outright: Phantom's own and Claude Code's (Bash, Edit) alike. The answer is
+// Claude Code's decision object, as text.
+PhMcpServer::AgentTool approvalTool(PhAgentBackend::ApprovalCallback approval,
+                                    const PhToolCatalog &catalog) {
+  PhMcpServer::AgentTool tool;
+  tool.spec = {
+      {"name", kApprovalToolName},
+      {"description", "Ask the Phantom Studio user whether a tool may run."},
+      {"inputSchema",
+       {{"type", "object"},
+        {"properties",
+         {{"tool_name", {{"type", "string"}}},
+          {"input", {{"type", "object"}}},
+          {"tool_use_id", {{"type", "string"}}}}},
+        {"required", Json::array({"tool_name", "input"})}}}};
+  // A call that only reads is let through here: the CLI's allow list goes by
+  // tool name, and object_call both reads and edits.
+  tool.call = [approval = std::move(approval), &catalog](const Json &args) {
+    const std::string name = toolName(args.value("tool_name", std::string()));
+    const Json input = args.value("input", Json::object());
+    const bool allowed =
+        catalog.isReadOnly(name, input) ||
+        approval({args.value("tool_use_id", std::string()), name, input});
+    const Json decision =
+        allowed ? Json{{"behavior", "allow"}, {"updatedInput", input}}
+                : Json{{"behavior", "deny"},
+                       {"message", "The user rejected this tool."}};
+    return Json{{"content", {{{"type", "text"}, {"text", decision.dump()}}}},
+                {"isError", false}};
+  };
+  return tool;
+}
+} // namespace
+
+PhClaudeCodeAgent::PhClaudeCodeAgent() : PhCliAgent(kProgram) {}
+
+PhClaudeCodeAgent::~PhClaudeCodeAgent() {
+  stopProcess();
+  if (!_mcpConfigPath.empty()) {
+    std::error_code ec;
+    std::filesystem::remove(_mcpConfigPath, ec);
+  }
+}
+
+void PhClaudeCodeAgent::setApprovalCallback(ApprovalCallback callback) {
+  const bool had = static_cast<bool>(approval());
+  PhCliAgent::setApprovalCallback(std::move(callback));
+  if (had != static_cast<bool>(approval()))
+    stopProcess(); // whether prompts are routed is fixed at launch
+  else if (approval() && !mcpAgent().empty())
+    registerApproval();
+}
+
+void PhClaudeCodeAgent::registerApproval() {
+  if (auto *server = mcpServer())
+    registerMcpAgent({{approvalTool(approval(), server->catalog())}, {}});
+}
+
+void PhClaudeCodeAgent::reset() {
+  stopProcess();
+  _toolNames.clear();
+  _sessionId.clear();
+}
+
+Json PhClaudeCodeAgent::saveState() const {
+  if (_sessionId.empty())
+    return nullptr;
+  return {{"sessionId", _sessionId}};
+}
+
+void PhClaudeCodeAgent::restoreState(const Json &state) {
+  stopProcess();
+  _sessionId = state.is_object() ? state.value("sessionId", std::string())
+                                 : std::string();
+}
+
+bool PhClaudeCodeAgent::ensureProcess() {
+  if (processRunning() && _launchedModel == model() &&
+      _launchedSystemPrompt == systemPrompt())
+    return true;
+  // Model and prompt are fixed at launch; --resume carries the conversation
+  // into a process that has the new ones.
+  stopProcess();
+  _launchedModel = model();
+  _launchedSystemPrompt = systemPrompt();
+
+  std::vector<std::string> args{"-p",          "--input-format",
+                                "stream-json", "--output-format",
+                                "stream-json", "--include-partial-messages",
+                                "--verbose"};
+
+  if (PhMcpServer *server = mcpServer()) {
+    if (!prepareMcp())
+      return false;
+    std::string allowedTools = "mcp__" + std::string(kMcpServerName);
+    if (approval()) {
+      registerApproval();
+      // Reads go straight through; everything else asks.
+      allowedTools.clear();
+      for (const auto &name : server->catalog().names()) {
+        if (!server->catalog().isReadOnly(name))
+          continue;
+        if (!allowedTools.empty())
+          allowedTools.push_back(',');
+        allowedTools += toolPrefix() + name;
+      }
+      args.push_back("--permission-prompt-tool");
+      args.push_back(toolPrefix() + kApprovalToolName);
+    }
+
+    namespace fs = std::filesystem;
+    _mcpConfigPath =
+        (fs::temp_directory_path() /
+         ("phantom-mcp-" + std::to_string(reinterpret_cast<uintptr_t>(this)) +
+          ".json"))
+            .string();
+    const Json config = {
+        {"mcpServers",
+         {{kMcpServerName,
+           {{"type", "http"}, {"url", mcpUrl()}, {"headers", mcpHeaders()}}}}}};
+    std::ofstream(_mcpConfigPath) << config.dump();
+
+    args.insert(args.end(), {"--strict-mcp-config", "--mcp-config",
+                             _mcpConfigPath, "--allowedTools", allowedTools});
+  }
+
+  if (!model().empty())
+    args.insert(args.end(), {"--model", model()});
+  if (!systemPrompt().empty())
+    args.insert(args.end(), {"--append-system-prompt", systemPrompt()});
+  if (!_sessionId.empty())
+    args.insert(args.end(), {"--resume", _sessionId});
+
+  // Without the key Claude Code uses its own login.
+  return startProcess(args, {}, {"ANTHROPIC_API_KEY"});
+}
+
+void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
+                                const EventCallback &callback) {
+  beginTurn();
+  auto emit = [&](const PhAgentEvent &e) {
+    if (callback)
+      callback(e);
+  };
+
+  if (!ensureProcess()) {
+    emit(PhAgentEvent::error("failed to start Claude Code (is `" + program() +
+                             "` installed?)"));
+    return;
+  }
+  const auto proc = process();
+  if (!proc)
+    return; // cancelled while starting
+
+  Json content = Json::array(
+      {{{"type", "text"},
+        {"text", turn.message + phAgentAttachmentsAsText(turn.attachments)}}});
+  for (const auto &attachment : turn.attachments) {
+    if (attachment.kind == PhAgentAttachment::Kind::Image)
+      content.push_back({{"type", "image"},
+                         {"source",
+                          {{"type", "base64"},
+                           {"media_type", attachment.mimeType},
+                           {"data", attachment.base64}}}});
+    else if (attachment.kind == PhAgentAttachment::Kind::Document)
+      content.push_back({{"type", "document"},
+                         {"title", attachment.name},
+                         {"source",
+                          {{"type", "base64"},
+                           {"media_type", attachment.mimeType},
+                           {"data", attachment.base64}}}});
+  }
+  const Json envelope = {
+      {"type", "user"},
+      {"message", {{"role", "user"}, {"content", std::move(content)}}}};
+  if (!proc->writeLine(envelope.dump())) {
+    if (!cancelled())
+      emit(PhAgentEvent::error("failed to send message to Claude Code"));
+    return;
+  }
+
+  // With partial messages the text arrives twice: as deltas, then inside the
+  // finished message. Deltas win; the message only contributes tool uses.
+  bool streamedText = false;
+  int contextTokens = 0;
+  std::string line;
+  while (proc->readLine(line)) {
+    if (line.empty())
+      continue;
+    const Json j = Json::parse(line, nullptr, false);
+    if (j.is_discarded())
+      continue;
+    const std::string type = j.value("type", std::string());
+
+    if (type == "system") {
+      const std::string sessionId = j.value("session_id", std::string());
+      if (!sessionId.empty())
+        _sessionId = sessionId;
+    } else if (type == "stream_event") {
+      const Json event = j.value("event", Json::object());
+      const std::string eventType = event.value("type", std::string());
+      if (eventType == "message_start") {
+        streamedText = false;
+      } else if (eventType == "content_block_delta") {
+        const Json delta = event.value("delta", Json::object());
+        if (delta.value("type", std::string()) != "text_delta")
+          continue;
+        PhAgentEvent e;
+        e.type = PhAgentEvent::Type::AssistantDelta;
+        e.text = delta.value("text", std::string());
+        if (!e.text.empty()) {
+          streamedText = true;
+          emit(e);
+        }
+      }
+    } else if (type == "assistant") {
+      const Json msg = j.value("message", Json::object());
+      const Json usage = msg.value("usage", Json::object());
+      if (!usage.empty())
+        contextTokens = usage.value("input_tokens", 0) +
+                        usage.value("cache_read_input_tokens", 0) +
+                        usage.value("cache_creation_input_tokens", 0);
+      for (const auto &b : msg.value("content", Json::array())) {
+        const std::string bt = b.value("type", std::string());
+        if (bt == "text" && !streamedText) {
+          PhAgentEvent e;
+          e.type = PhAgentEvent::Type::AssistantText;
+          e.text = b.value("text", std::string());
+          if (!e.text.empty())
+            emit(e);
+        } else if (bt == "tool_use") {
+          PhAgentEvent e;
+          e.type = PhAgentEvent::Type::ToolCall;
+          e.toolId = b.value("id", std::string());
+          e.toolName = toolName(b.value("name", std::string()));
+          e.toolArgs = b.value("input", Json::object());
+          _toolNames[e.toolId] = e.toolName;
+          emit(e);
+        }
+      }
+    } else if (type == "user") {
+      const Json msg = j.value("message", Json::object());
+      for (const auto &b : msg.value("content", Json::array())) {
+        if (b.value("type", std::string()) != "tool_result")
+          continue;
+        PhAgentEvent e;
+        e.type = PhAgentEvent::Type::ToolResult;
+        e.toolId = b.value("tool_use_id", std::string());
+        auto it = _toolNames.find(e.toolId);
+        e.toolName = it != _toolNames.end() ? it->second : "tool";
+        e.toolResult = b.value("content", Json());
+        e.toolError = b.value("is_error", false);
+        emit(e);
+      }
+    } else if (type == "result") {
+      const bool isError = j.value("is_error", false) ||
+                           j.value("subtype", std::string()) != "success";
+      if (isError)
+        emit(PhAgentEvent::error(
+            j.value("result", std::string("Claude Code error"))));
+      PhAgentEvent usage;
+      usage.type = PhAgentEvent::Type::Usage;
+      usage.contextTokens = contextTokens;
+      usage.outputTokens =
+          j.value("usage", Json::object()).value("output_tokens", 0);
+      emit(usage);
+      PhAgentEvent done;
+      done.type = PhAgentEvent::Type::Done;
+      emit(done);
+      return;
+    }
+  }
+
+  stopProcess();
+  if (!cancelled())
+    emit(PhAgentEvent::error("Claude Code session ended unexpectedly"));
+}

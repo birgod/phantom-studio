@@ -69,17 +69,6 @@ std::vector<std::string> PhAiServer::getProviderNames() const {
   return names;
 }
 
-std::vector<std::string>
-PhAiServer::getProviderNames(PhAiProvider::Kind kind) const {
-  std::vector<std::string> names;
-  for (const auto &name : _impl->providerOrder) {
-    auto it = _impl->providers.find(name);
-    if (it != _impl->providers.end() && it->second->kind() == kind)
-      names.push_back(name);
-  }
-  return names;
-}
-
 void PhAiServer::setDefaultProvider(const std::string &name) {
   if (_impl->providers.contains(name))
     _impl->defaultProvider = name;
@@ -96,9 +85,7 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .method("hasProvider", &PhAiServer::hasProvider)
       .params({"name"})
-      .method("getProviderNames",
-              static_cast<std::vector<std::string> (PhAiServer::*)() const>(
-                  &PhAiServer::getProviderNames))
+      .method("getProviderNames", &PhAiServer::getProviderNames)
       .method("unregisterProvider", &PhAiServer::unregisterProvider)
       .params({"name"})
       .meta(PhMeta::Internal, true)

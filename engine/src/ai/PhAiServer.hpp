@@ -33,7 +33,6 @@ public:
   bool hasProvider(const std::string &name) const;
   PhAiProvider *getProvider(const std::string &name) const;
   std::vector<std::string> getProviderNames() const;
-  std::vector<std::string> getProviderNames(PhAiProvider::Kind kind) const;
 
   // The first registered provider is the default; override explicitly here.
   void setDefaultProvider(const std::string &name);

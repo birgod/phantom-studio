@@ -5,6 +5,6 @@ version = "0.1.0"
 module = "Claude"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
-description = "Claude API provider for the AI server."
+description = "Claude API and Claude Code providers for the AI server."
 category = "AI"
 default_enabled = false

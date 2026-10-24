@@ -1,5 +1,7 @@
 add_executable(PhantomOpenAITest
     PhOpenAIProtocolTest.cpp
+    PhCodexAgentTest.cpp
+    ../src/PhCodexAgent.cpp
     ../src/PhOpenAIProtocol.cpp
     ../src/PhOpenAIProvider.cpp
     ../src/PhOpenAISettings.cpp
@@ -14,3 +16,5 @@ set_target_properties(PhantomOpenAITest PROPERTIES
 )
 add_dependencies(PhantomOpenAITest PhantomOpenAI)
 ph_gtest_discover_tests(PhantomOpenAITest)
+# Its stand-in for Codex is a Python script.
+ph_test_use_python(PhantomOpenAITest)

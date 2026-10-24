@@ -1,8 +1,6 @@
 #include "PhAgentSession.hpp"
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
-#include "PhApiAgent.hpp"
-#include "PhCliAgent.hpp"
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhMcpServer.hpp"
@@ -104,21 +102,15 @@ struct PhAgentSession::Impl {
     const std::string name = resolved->name();
 
     if (!backend || backendProvider != name) {
-      if (resolved->kind() == PhAiProvider::Kind::CliAgent) {
-        auto cli = std::make_unique<PhCliAgent>();
-        cli->setConfig(resolved->cliConfig());
-        cli->setMcpServer(mcp);
-        cli->setWorkingDirectory(workingDirectory);
-        backend = std::move(cli);
-      } else {
-        PhMcpServer *tools = mcpServer();
-        if (!tools)
-          return "MCP subsystem unavailable";
-        auto api = std::make_unique<PhApiAgent>(*server, tools->catalog());
-        api->setProvider(name);
-        api->setMaxIterations(maxIterations);
-        backend = std::move(api);
-      }
+      PhAgentEnvironment environment;
+      environment.ai = server;
+      environment.mcp = mcpServer();
+      environment.workingDirectory = workingDirectory;
+      environment.maxIterations = maxIterations;
+      auto created = resolved->createAgent(environment);
+      if (!created)
+        return resolved->displayName() + " cannot run as an agent here";
+      backend = std::move(created);
       const bool switched = !backendProvider.empty() ||
                             (!savedProvider.empty() && savedProvider != name);
       backendProvider = name;

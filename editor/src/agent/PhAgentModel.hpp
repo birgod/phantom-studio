@@ -18,7 +18,7 @@
 #include <unordered_map>
 
 class PhAgentSession;
-class PhClaudeCodeAuth;
+class PhAgentSignIn;
 class PhSelectionModel;
 struct PhDragItem;
 
@@ -51,10 +51,12 @@ class PhAgentModel : public QObject {
       int approval READ approval WRITE setApproval NOTIFY approvalChanged)
 
   Q_PROPERTY(
-      bool backendNeedsAuthUi READ backendNeedsAuthUi NOTIFY backendChanged)
-  Q_PROPERTY(bool authenticated READ authenticated NOTIFY authenticatedChanged)
-  Q_PROPERTY(bool awaitingLoginCode READ awaitingLoginCode NOTIFY
-                 awaitingLoginCodeChanged)
+      QString backendDisplayName READ backendDisplayName NOTIFY backendChanged)
+  // The provider has a sign-in of its own (a CLI's login).
+  Q_PROPERTY(bool needsSignIn READ needsSignIn NOTIFY backendChanged)
+  Q_PROPERTY(bool signedIn READ signedIn NOTIFY signedInChanged)
+  Q_PROPERTY(bool awaitingSignInCode READ awaitingSignInCode NOTIFY
+                 awaitingSignInCodeChanged)
 
   // What the next message tells the agent is selected: { id, name, type,
   // scene }, or empty when nothing is (or it was dismissed).
@@ -94,9 +96,10 @@ public:
   int approval() const { return _approval.load(); }
   void setApproval(int approval);
 
-  bool backendNeedsAuthUi() const;
-  bool authenticated() const { return _authenticated; }
-  bool awaitingLoginCode() const { return _awaitingLoginCode; }
+  QString backendDisplayName() const;
+  bool needsSignIn() const;
+  bool signedIn() const { return _signedIn; }
+  bool awaitingSignInCode() const { return _awaitingSignInCode; }
 
   QVariantMap selectionChip() const { return _selectionChip; }
 
@@ -133,9 +136,9 @@ public:
   Q_INVOKABLE void copyText(const QString &text);
   Q_INVOKABLE void refreshModels();
 
-  Q_INVOKABLE void checkAuth();
+  Q_INVOKABLE void checkSignIn();
   Q_INVOKABLE void signIn();
-  Q_INVOKABLE void submitLoginCode(const QString &code);
+  Q_INVOKABLE void submitSignInCode(const QString &code);
 
   // The store lives in the project, so a new project starts a new session.
   void projectChanged();
@@ -150,8 +153,8 @@ signals:
   void modelNamesChanged();
   void modelLoadingChanged();
   void approvalChanged();
-  void authenticatedChanged();
-  void awaitingLoginCodeChanged();
+  void signedInChanged();
+  void awaitingSignInCodeChanged();
   void selectionChipChanged();
   void canUndoTurnChanged();
   void attachmentsChanged();
@@ -173,12 +176,12 @@ private:
   void resolve(const QString &toolId, bool decision, bool always);
   void releaseApprovals();
   void joinWorker();
-  PhClaudeCodeAuth *auth();
+  PhAgentSignIn *signInFlow();
   QString nameOfObject(const QString &id) const;
 
   PhSelectionModel *_selection = nullptr;
   PhAgentTranscriptModel *_transcript = nullptr;
-  PhClaudeCodeAuth *_auth = nullptr;
+  PhAgentSignIn *_signIn = nullptr;
   size_t _settingsCallback = 0;
 
   std::unique_ptr<PhAgentSession> _session;
@@ -193,8 +196,8 @@ private:
   std::atomic<bool> _modelLoading{false};
   std::atomic<bool> _modelRefreshPending{false};
   std::atomic<int> _approval{0};
-  bool _authenticated = true;
-  bool _awaitingLoginCode = false;
+  bool _signedIn = true;
+  bool _awaitingSignInCode = false;
 
   // Where the history stood before this turn, and where the turn left it. The
   // turn is undoable only while nothing has happened since.

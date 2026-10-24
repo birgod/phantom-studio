@@ -18,7 +18,6 @@ namespace {
 class MockVisionProvider : public PhAiProvider {
 public:
   std::string name() const override { return "mockvision"; }
-  Kind kind() const override { return Kind::Api; }
   bool supportsVision() const override { return true; }
 
   PhAiResponse complete(const PhAiRequest &request) override {
@@ -40,7 +39,6 @@ public:
 class MockTextProvider : public PhAiProvider {
 public:
   std::string name() const override { return "mocktext"; }
-  Kind kind() const override { return Kind::Api; }
   PhAiResponse complete(const PhAiRequest &) override {
     PhAiResponse r;
     r.ok = true;

@@ -3,36 +3,33 @@
 #include "PhAiTypes.hpp"
 #include "PhApi.hpp"
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
-struct PhCliAgentConfig {
-  enum class Protocol {
-    ClaudeStreamJson,
-    CodexExecJson,
-    AntigravityStreamJson
-  };
-  enum class AuthMode { None, ClaudeCode };
+class PhAgentBackend;
+class PhAiServer;
+class PhAiSignIn;
+class PhMcpServer;
 
-  std::string program;
-  Protocol protocol = Protocol::ClaudeStreamJson;
-  AuthMode authMode = AuthMode::None;
-  bool useApiKey = false;
+// What an agent a provider creates is wired to.
+struct PhAgentEnvironment {
+  PhAiServer *ai = nullptr;
+  PhMcpServer *mcp = nullptr; // where the engine's tools are; may be null
+  std::string workingDirectory;
+  int maxIterations = 8; // tool rounds per turn, for loops the engine runs
 };
 
-// Abstract AI backend. Implemented by plugins: API providers (Claude / OpenAI /
-// Gemini / llama) and CLI agent providers (Claude Code / Codex /
-// Antigravity). Registered with PhAiServer. complete() is blocking; graph and
-// editor callers run it off-thread (PhAsyncGraphNode / agent sessions).
+// Abstract AI backend, implemented by plugins and registered with PhAiServer.
+// complete() is blocking; graph and editor callers run it off-thread
+// (PhAsyncGraphNode / agent sessions). A provider that is itself an agent (a
+// CLI with its own tool loop) says so by creating its own backend.
 class PH_API PhAiProvider {
 public:
-  enum class Kind { Api, CliAgent };
-
   virtual ~PhAiProvider() = default;
 
   virtual std::string name() const = 0;
   virtual std::string displayName() const { return name(); }
-  virtual Kind kind() const = 0;
 
   // Capability hints for model/feature selection.
   virtual bool supportsTools() const { return false; }
@@ -42,7 +39,6 @@ public:
   virtual bool supportsStreaming() const { return false; }
   virtual bool supportsEmbedding() const { return false; }
 
-  virtual PhCliAgentConfig cliConfig() const { return {}; }
   virtual std::string defaultModel() const { return {}; }
   virtual std::vector<std::string> modelNames() const {
     const std::string model = defaultModel();
@@ -74,4 +70,14 @@ public:
     (void)text;
     return {};
   }
+
+  // The agent a session talks to through this provider. The default runs the
+  // engine's tool loop (PhApiAgent) over complete(), and needs the
+  // environment's MCP server for the tools; null when it cannot run.
+  virtual std::unique_ptr<PhAgentBackend>
+  createAgent(const PhAgentEnvironment &environment);
+
+  // What has to happen before this provider can run (a CLI's own login).
+  // Null when nothing does.
+  virtual std::shared_ptr<PhAiSignIn> signIn() const { return nullptr; }
 };

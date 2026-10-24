@@ -22,7 +22,6 @@ public:
 
   std::string name() const override { return "llama"; }
   std::string displayName() const override { return "Llama (local)"; }
-  Kind kind() const override { return Kind::Api; }
   bool supportsTools() const override { return true; }
   bool supportsStreaming() const override { return true; }
   bool supportsEmbedding() const override { return true; }

@@ -1,5 +1,5 @@
+#include "PhCodexAgent.hpp"
 #include "PhAgentTranscript.hpp"
-#include "PhCliAgent.hpp"
 #include "PhHttpServer.hpp"
 #include "PhMcpServer.hpp"
 #include "PhRandom.hpp"
@@ -69,7 +69,7 @@ print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=100, output
 class PhCodexMcp : public ::testing::Test {
 protected:
   PhMcpServer server;
-  PhCliAgent agent;
+  PhCodexAgent agent;
   fs::path directory =
       fs::temp_directory_path() / ("ph-codex-" + PhRandom::randId());
   PhAgentTranscript transcript;
@@ -97,9 +97,6 @@ protected:
            EXPECT_EQ(args["value"], 2);
            return Json{{"value", 2}};
          }});
-    PhCliAgentConfig config;
-    config.protocol = PhCliAgentConfig::Protocol::CodexExecJson;
-    agent.setConfig(config);
     agent.setMcpServer(&server);
     agent.setWorkingDirectory(directory.string());
     agent.setSystemPrompt("Use Phantom tools.\nAsk before editing.");
@@ -302,6 +299,69 @@ TEST_F(PhCodexMcp, DISABLED_InstalledCodexUsesAuthenticatedPhantomTools) {
   checkCalls();
   EXPECT_EQ(requests.load(), 5);
   model.stop();
+}
+
+std::string writeFakeCodex() {
+  namespace fs = std::filesystem;
+  const std::string path =
+      (fs::temp_directory_path() / "ph-fake-codex.sh").string();
+  std::ofstream out(path);
+  out << "#!/bin/sh\n"
+         "printf '%s\\n' "
+         "'{\"type\":\"thread.started\",\"thread_id\":\"fake\"}' "
+         "'{\"type\":\"turn.started\"}' "
+         "'{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\","
+         "\"type\":\"agent_message\",\"text\":\"codex reply\"}}' "
+         "'{\"type\":\"turn.completed\"}'\n";
+  out.close();
+  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
+                            fs::perms::others_read);
+  return path;
+}
+
+std::string writeFailingCodex() {
+  namespace fs = std::filesystem;
+  const std::string path =
+      (fs::temp_directory_path() / "ph-failing-codex.sh").string();
+  std::ofstream out(path);
+  out << "#!/bin/sh\n"
+         "echo \"unexpected argument\" >&2\n"
+         "exit 2\n";
+  out.close();
+  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
+                            fs::perms::others_read);
+  return path;
+}
+
+TEST(PhCodexAgent, ParsesCodexJsonTurn) {
+  PhCodexAgent agent;
+  agent.setProgram(writeFakeCodex());
+
+  std::string text;
+  bool done = false;
+  agent.runTurn("hi", [&](const PhAgentEvent &e) {
+    if (e.type == PhAgentEvent::Type::AssistantText)
+      text = e.text;
+    else if (e.type == PhAgentEvent::Type::Done)
+      done = true;
+  });
+
+  EXPECT_EQ(text, "codex reply");
+  EXPECT_TRUE(done);
+}
+
+TEST(PhCodexAgent, ReportsCodexNonJsonErrorOutput) {
+  PhCodexAgent agent;
+  agent.setProgram(writeFailingCodex());
+
+  std::string error;
+  agent.runTurn("hi", [&](const PhAgentEvent &e) {
+    if (e.type == PhAgentEvent::Type::Error)
+      error = e.text;
+  });
+
+  EXPECT_NE(error.find("Codex exited with code 2"), std::string::npos);
+  EXPECT_NE(error.find("unexpected argument"), std::string::npos);
 }
 #endif
 } // namespace

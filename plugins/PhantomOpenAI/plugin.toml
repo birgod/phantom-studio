@@ -5,6 +5,6 @@ version = "0.1.0"
 module = "OpenAI"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
-description = "OpenAI API provider for the AI server."
+description = "OpenAI API and Codex providers for the AI server."
 category = "AI"
 default_enabled = false

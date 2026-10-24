@@ -1,4 +1,4 @@
-#include "PhCliAgent.hpp"
+#include "PhAntigravityAgent.hpp"
 #include "PhHttpServer.hpp"
 #include "PhMcpServer.hpp"
 #include "PhRandom.hpp"
@@ -22,13 +22,10 @@ protected:
       fs::temp_directory_path() / ("ph-agy-" + PhRandom::randId());
   std::unique_ptr<PhMcpServer> server;
   int reads = 0, writes = 0, approvals = 0;
-  PhCliAgent agent;
+  PhAntigravityAgent agent;
   std::vector<PhAgentEvent> events;
   void SetUp() override {
     fs::create_directories(directory);
-    PhCliAgentConfig config;
-    config.protocol = PhCliAgentConfig::Protocol::AntigravityStreamJson;
-    agent.setConfig(config);
     agent.setWorkingDirectory(directory.string());
   }
   void TearDown() override {
@@ -86,6 +83,22 @@ protected:
                          [&](auto &e) { return e.type == type; });
   }
 };
+
+std::string writeFakeAntigravity() {
+  namespace fs = std::filesystem;
+  const std::string path =
+      (fs::temp_directory_path() / "ph-fake-antigravity.sh").string();
+  std::ofstream out(path);
+  out << "#!/bin/sh\n"
+         "read -r line\n"
+         "printf '%s\\n' "
+         "'{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\","
+         "\"response\":\"antigravity reply\"}}'\n";
+  out.close();
+  fs::permissions(path, fs::perms::owner_all | fs::perms::group_read |
+                            fs::perms::others_read);
+  return path;
+}
 } // namespace
 
 TEST_F(PhAntigravity, StreamsOnceAndResumesWithSystemContextAndUsage) {
@@ -334,4 +347,21 @@ TEST_F(PhAntigravity, DISABLED_InstalledCliRejectsUnknownModel) {
   EXPECT_NE(events[0].text.find("invalid model selection"), std::string::npos);
   EXPECT_EQ(count(PhAgentEvent::Type::Done), 0);
 }
+TEST(PhAntigravityAgent, ParsesAntigravityStreamJsonTurn) {
+  PhAntigravityAgent agent;
+  agent.setProgram(writeFakeAntigravity());
+
+  std::string text;
+  bool done = false;
+  agent.runTurn("hi", [&](const PhAgentEvent &e) {
+    if (e.type == PhAgentEvent::Type::AssistantText)
+      text += e.text;
+    else if (e.type == PhAgentEvent::Type::Done)
+      done = true;
+  });
+
+  EXPECT_EQ(text, "antigravity reply");
+  EXPECT_TRUE(done);
+}
+
 #endif

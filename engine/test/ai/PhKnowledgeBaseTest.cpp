@@ -11,7 +11,6 @@ namespace {
 class KeywordEmbedder : public PhAiProvider {
 public:
   std::string name() const override { return "keyword"; }
-  Kind kind() const override { return Kind::Api; }
   bool supportsEmbedding() const override { return true; }
 
   PhAiResponse complete(const PhAiRequest &) override { return {}; }

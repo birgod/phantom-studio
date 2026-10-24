@@ -173,15 +173,26 @@ TEST_F(McpHttpFixture, NotificationGetsNoResultBody) {
   EXPECT_TRUE(res.body.empty());
 }
 
-// Claude Code reaches the approval tool with a lowercased agent header; other
-// clients never see the tool at all.
-TEST_F(McpHttpFixture, ApprovalToolAnswersOnlyTheAgentThatRegistered) {
-  std::string askedTool;
-  server.setApprovalHandler("agent-1", [&](const std::string &name,
-                                           const Json &, const std::string &) {
-    askedTool = name;
-    return false;
+// An agent's own tool is listed and answered only for requests naming that
+// agent, even with the header lowercased; other clients never see it, and it
+// does not run through the dispatcher.
+TEST_F(McpHttpFixture, AgentToolsAnswerOnlyTheAgentThatRegistered) {
+  int dispatched = 0;
+  server.setDispatcher([&](const std::function<void()> &execute) {
+    ++dispatched;
+    execute();
   });
+  Json received;
+  PhMcpServer::AgentTool tool;
+  tool.spec = {{"name", "agent_probe"},
+               {"description", ""},
+               {"inputSchema", {{"type", "object"}}}};
+  tool.call = [&](const Json &args) {
+    received = args;
+    return Json{{"content", {{{"type", "text"}, {"text", "answered"}}}},
+                {"isError", false}};
+  };
+  server.registerAgent("agent-1", {{tool}, {}});
 
   PhHttpClient client(loopbackUrl(server.httpPort()));
   auto post = [&](const Json &message, PhHttpClient::Headers headers) {
@@ -189,30 +200,30 @@ TEST_F(McpHttpFixture, ApprovalToolAnswersOnlyTheAgentThatRegistered) {
     EXPECT_EQ(res.status, 200) << res.body;
     return Json::parse(res.body);
   };
-  auto listsApproval = [](const Json &res) {
+  auto listsProbe = [](const Json &res) {
     for (const auto &tool : res["result"]["tools"])
-      if (tool["name"] == PhMcpServer::kApprovalToolName)
+      if (tool["name"] == "agent_probe")
         return true;
     return false;
   };
   const Json list = {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}};
+  const Json call = {
+      {"jsonrpc", "2.0"},
+      {"id", 2},
+      {"method", "tools/call"},
+      {"params", {{"name", "agent_probe"}, {"arguments", {{"x", 1}}}}}};
 
-  EXPECT_FALSE(listsApproval(post(list, {})));
-  EXPECT_TRUE(listsApproval(post(list, {{"x-phantom-agent", "agent-1"}})));
+  EXPECT_FALSE(listsProbe(post(list, {})));
+  EXPECT_TRUE(listsProbe(post(list, {{"x-phantom-agent", "agent-1"}})));
+  EXPECT_TRUE(post(call, {}).contains("error"));
 
-  const Json call = post({{"jsonrpc", "2.0"},
-                          {"id", 2},
-                          {"method", "tools/call"},
-                          {"params",
-                           {{"name", PhMcpServer::kApprovalToolName},
-                            {"arguments",
-                             {{"tool_name", "mcp__phantom__object_set"},
-                              {"input", Json::object()}}}}}},
-                         {{"x-phantom-agent", "agent-1"}});
-  EXPECT_EQ(askedTool, "mcp__phantom__object_set");
-  const Json decision =
-      Json::parse(call["result"]["content"][0]["text"].get<std::string>());
-  EXPECT_EQ(decision["behavior"], "deny");
+  const Json answer = post(call, {{"x-phantom-agent", "agent-1"}});
+  EXPECT_EQ(answer["result"]["content"][0]["text"], "answered");
+  EXPECT_EQ(received["x"], 1);
+  EXPECT_EQ(dispatched, 0);
+
+  server.unregisterAgent("agent-1");
+  EXPECT_TRUE(post(list, {{"x-phantom-agent", "agent-1"}}).contains("error"));
 }
 
 TEST_F(McpHttpFixture, ToolCallGateRunsBeforeDispatcherAndExpiresWithAgent) {
@@ -222,16 +233,18 @@ TEST_F(McpHttpFixture, ToolCallGateRunsBeforeDispatcherAndExpiresWithAgent) {
     ++dispatched;
     execute();
   });
-  server.setToolCallHandler(
-      "codex-agent", [&](const std::string &name, const Json &args,
-                         const std::function<Json()> &execute) {
-        EXPECT_EQ(name, "object_set");
-        EXPECT_EQ(args["value"], 99);
-        if (allow)
-          return execute();
-        return Json{{"content", {{{"type", "text"}, {"text", "rejected"}}}},
-                    {"isError", true}};
-      });
+  server.registerAgent(
+      "cli-agent",
+      {{},
+       [&](const std::string &name, const Json &args,
+           const std::function<Json()> &execute) {
+         EXPECT_EQ(name, "object_set");
+         EXPECT_EQ(args["value"], 99);
+         if (allow)
+           return execute();
+         return Json{{"content", {{{"type", "text"}, {"text", "rejected"}}}},
+                     {"isError", true}};
+       }});
   PhHttpClient client(loopbackUrl(server.httpPort()));
   const Json request = {{"jsonrpc", "2.0"},
                         {"id", 1},
@@ -245,7 +258,7 @@ TEST_F(McpHttpFixture, ToolCallGateRunsBeforeDispatcherAndExpiresWithAgent) {
   const auto call = [&] {
     const auto response =
         client.post("/mcp", request.dump(), "application/json",
-                    {{PhMcpServer::kAgentHeader, "codex-agent"}});
+                    {{PhMcpServer::kAgentHeader, "cli-agent"}});
     EXPECT_EQ(response.status, 200);
     return Json::parse(response.body);
   };
@@ -256,7 +269,7 @@ TEST_F(McpHttpFixture, ToolCallGateRunsBeforeDispatcherAndExpiresWithAgent) {
   EXPECT_FALSE(call()["result"]["isError"]);
   EXPECT_EQ(dispatched, 1);
   EXPECT_EQ(widget->value, 99);
-  server.setToolCallHandler("codex-agent", {});
+  server.unregisterAgent("cli-agent");
   EXPECT_TRUE(call().contains("error"));
   EXPECT_EQ(dispatched, 1);
 }

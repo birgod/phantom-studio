@@ -1,5 +1,7 @@
 add_executable(PhantomGeminiTest
     PhGeminiProtocolTest.cpp
+    PhAntigravityAgentTest.cpp
+    ../src/PhAntigravityAgent.cpp
     ../src/PhGeminiProtocol.cpp
     ../src/PhGeminiProvider.cpp
     ../src/PhGeminiSettings.cpp

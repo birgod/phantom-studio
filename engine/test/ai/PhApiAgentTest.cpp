@@ -21,7 +21,6 @@ public:
   bool sawToolSpec = false;
 
   std::string name() const override { return "mocktool"; }
-  Kind kind() const override { return Kind::Api; }
   bool supportsTools() const override { return true; }
 
   PhAiResponse complete(const PhAiRequest &request) override {
@@ -57,7 +56,6 @@ public:
   std::string lastSystem;
 
   std::string name() const override { return "recording"; }
-  Kind kind() const override { return Kind::Api; }
   bool supportsEmbedding() const override { return true; }
 
   std::vector<float> embed(const std::string &text) override {
@@ -327,26 +325,22 @@ TEST(PhApiAgent, ErrorsWithoutProvider) {
   EXPECT_EQ(last, PhAgentEvent::Type::Error);
 }
 
-TEST(PhAiServer, PreservesProviderOrderAndFiltersKind) {
-  class MockApiProvider : public MockToolProvider {
+TEST(PhAiServer, PreservesProviderOrder) {
+  class First : public MockToolProvider {
   public:
-    std::string name() const override { return "api"; }
-    Kind kind() const override { return Kind::Api; }
+    std::string name() const override { return "first"; }
   };
-  class MockCliProvider : public MockToolProvider {
+  class Second : public MockToolProvider {
   public:
-    std::string name() const override { return "cli"; }
-    Kind kind() const override { return Kind::CliAgent; }
+    std::string name() const override { return "second"; }
   };
 
   PhAiServer server;
-  server.registerProvider(std::make_shared<MockApiProvider>());
-  server.registerProvider(std::make_shared<MockCliProvider>());
+  server.registerProvider(std::make_shared<First>());
+  server.registerProvider(std::make_shared<Second>());
 
   EXPECT_EQ(server.getProviderNames(),
-            (std::vector<std::string>{"api", "cli"}));
-  EXPECT_EQ(server.getProviderNames(PhAiProvider::Kind::CliAgent),
-            (std::vector<std::string>{"cli"}));
+            (std::vector<std::string>{"first", "second"}));
 }
 
 // A tool that draws answers with an image; the provider receives it as an

@@ -45,7 +45,6 @@ public:
   size_t lastHistorySize = 0;
 
   std::string name() const override { return providerName; }
-  Kind kind() const override { return Kind::Api; }
   bool supportsTools() const override { return true; }
 
   PhAiResponse complete(const PhAiRequest &request) override {
@@ -249,6 +248,84 @@ TEST(PhAgentSession, SwitchingProviderSaysTheContextIsGone) {
   ASSERT_EQ(entries.size(), 5u);
   EXPECT_EQ(entries[3].kind, PhAgentEntry::Kind::Notice);
   EXPECT_EQ(other->lastHistorySize, 2u); // system + "again" only
+}
+
+// A provider that is an agent of its own brings its backend; the session runs
+// it as it would the engine's loop, and hands it its environment.
+TEST(PhAgentSession, RunsTheAgentTheProviderCreates) {
+  class OwnAgent : public PhAgentBackend {
+  public:
+    std::string *model;
+    explicit OwnAgent(std::string *model) : model(model) {}
+    void setModel(const std::string &m) override { *model = m; }
+    void setSystemPrompt(const std::string &) override {}
+    void setApprovalCallback(ApprovalCallback) override {}
+    void runTurn(const PhAgentTurn &turn,
+                 const EventCallback &callback) override {
+      callback(
+          event(PhAgentEvent::Type::AssistantText, "own: " + turn.message));
+      callback(event(PhAgentEvent::Type::Done));
+    }
+    void cancel() override {}
+    void reset() override {}
+    nlohmann::json saveState() const override { return {{"turns", 1}}; }
+    void restoreState(const nlohmann::json &) override {}
+  };
+  class AgentProvider : public PhAiProvider {
+  public:
+    PhAgentEnvironment seen;
+    std::string model;
+    std::string name() const override { return "own"; }
+    PhAiResponse complete(const PhAiRequest &) override { return {}; }
+    std::unique_ptr<PhAgentBackend>
+    createAgent(const PhAgentEnvironment &environment) override {
+      seen = environment;
+      return std::make_unique<OwnAgent>(&model);
+    }
+  };
+
+  Fixture f;
+  auto provider = std::make_shared<AgentProvider>();
+  f.ai.registerProvider(provider);
+  auto session = f.session();
+  session->setProvider("own");
+  session->setModel("big");
+  session->setWorkingDirectory("/project");
+  session->send("hi", nullptr, nullptr);
+
+  const auto entries = session->transcript().entries();
+  ASSERT_EQ(entries.size(), 2u);
+  EXPECT_EQ(entries[1].text, "own: hi");
+  EXPECT_EQ(f.provider->calls, 0); // the engine's loop never ran
+  EXPECT_EQ(provider->model, "big");
+  EXPECT_EQ(provider->seen.ai, &f.ai);
+  EXPECT_EQ(provider->seen.mcp, &f.mcp);
+  EXPECT_EQ(provider->seen.workingDirectory, "/project");
+  EXPECT_TRUE(session->remembersHistory());
+}
+
+// Without the tools the engine's loop has nothing to run with, and says so.
+TEST(PhAgentSession, SaysWhenTheProviderCannotRunAnAgent) {
+  class NoAgent : public PhAiProvider {
+  public:
+    std::string name() const override { return "none"; }
+    std::string displayName() const override { return "None"; }
+    PhAiResponse complete(const PhAiRequest &) override { return {}; }
+    std::unique_ptr<PhAgentBackend>
+    createAgent(const PhAgentEnvironment &) override {
+      return nullptr;
+    }
+  };
+  Fixture f;
+  f.ai.registerProvider(std::make_shared<NoAgent>());
+  auto session = f.session();
+  session->setProvider("none");
+  session->send("hi", nullptr, nullptr);
+
+  const auto entries = session->transcript().entries();
+  ASSERT_EQ(entries.size(), 2u);
+  EXPECT_EQ(entries[1].kind, PhAgentEntry::Kind::Error);
+  EXPECT_NE(entries[1].text.find("None"), std::string::npos);
 }
 
 TEST(PhAgentSession, CancelFromAnotherThreadEndsTheTurnAsInterrupted) {

@@ -31,6 +31,13 @@ struct PhAgentEvent {
   bool toolError = false;    // ToolResult
   int contextTokens = 0;     // Usage: what the model read for its last reply
   int outputTokens = 0;      // Usage: what it wrote this turn
+
+  static PhAgentEvent error(std::string message) {
+    PhAgentEvent e;
+    e.type = Type::Error;
+    e.text = std::move(message);
+    return e;
+  }
 };
 
 // One turn's input: what was typed, and what was put in with it.
@@ -46,8 +53,9 @@ struct PhAgentToolUse {
   nlohmann::json args;
 };
 
-// What PhAgentSession drives: an API tool loop (PhApiAgent) or a CLI agent
-// (PhCliAgent). runTurn() blocks and belongs on a worker thread.
+// What PhAgentSession drives, made by PhAiProvider::createAgent(): the
+// engine's tool loop (PhApiAgent) or a plugin's own agent (a PhCliAgent).
+// runTurn() blocks and belongs on a worker thread.
 class PH_API PhAgentBackend {
 public:
   using EventCallback = std::function<void(const PhAgentEvent &)>;

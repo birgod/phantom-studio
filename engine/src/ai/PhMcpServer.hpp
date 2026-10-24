@@ -13,7 +13,7 @@ class PhToolCatalog;
 class PhRpcTransport;
 
 // Model Context Protocol server. Exposes the engine's PhToolCatalog to external
-// AI tools (Claude Code / Codex / Gemini-cli) over a JSON-RPC transport. Built
+// AI tools over a JSON-RPC transport. Built
 // on PhJsonRpcPeer; stdio today, HTTP/SSE later. initialize() only prepares the
 // catalog; serving is explicit so normal editor runs don't claim stdin.
 class PH_API PhMcpServer : public PhSubsystem {
@@ -48,28 +48,31 @@ public:
   // dispatcher must run the task synchronously before returning.
   void setDispatcher(std::function<void(std::function<void()>)> dispatcher);
 
-  // Where a CLI agent sends its permission prompts (Claude Code's
-  // --permission-prompt-tool). Listed and callable only on HTTP requests whose
-  // kAgentHeader names a registered handler, so other clients never see it.
-  static constexpr const char *kApprovalToolName = "approve_tool_use";
+  // Names the agent a request comes from (a CLI agent the engine launched).
+  // Requests that name a registered agent also see its AgentHooks.
   static constexpr const char *kAgentHeader = "X-Phantom-Agent";
 
-  // True allows the tool. Runs on the HTTP thread rather than through the
-  // dispatcher: it waits for a person, and the dispatcher's thread is the one
-  // that person is clicking on.
-  using ApprovalHandler = std::function<bool(const std::string &toolName,
-                                             const nlohmann::json &input,
-                                             const std::string &toolUseId)>;
-  // A null handler removes the agent's registration.
-  void setApprovalHandler(const std::string &agent, ApprovalHandler handler);
-
-  // Intercept this agent's tools/call before dispatch (e.g. approval and
-  // transcript events for a CLI without a permission-prompt protocol).
-  // execute returns MCP content and must only be called synchronously.
+  // A tool only one agent sees -- the permission prompt a CLI asks through,
+  // say. Answered on the HTTP thread rather than through the dispatcher: it
+  // may wait for a person, and the dispatcher's thread is the one that person
+  // is clicking on. `call` returns the MCP result ({ content, isError }).
+  struct AgentTool {
+    nlohmann::json spec; // { name, description, inputSchema }
+    std::function<nlohmann::json(const nlohmann::json &arguments)> call;
+  };
+  // Runs in place of a catalog tool call (approval, transcript events).
+  // execute returns the MCP result and must only be called synchronously.
   using ToolCallHandler = std::function<nlohmann::json(
-      const std::string &, const nlohmann::json &,
+      const std::string &name, const nlohmann::json &arguments,
       const std::function<nlohmann::json()> &execute)>;
-  void setToolCallHandler(const std::string &agent, ToolCallHandler handler);
+  struct AgentHooks {
+    std::vector<AgentTool> tools;
+    ToolCallHandler toolCall; // null = catalog calls run as they come
+  };
+  // Replaces the agent's hooks. A request naming an agent that is not (or no
+  // longer) registered is refused rather than served as an anonymous one.
+  void registerAgent(const std::string &agent, AgentHooks hooks);
+  void unregisterAgent(const std::string &agent);
 
   // Begin serving MCP over a transport (takes ownership); starts the reader
   // loop on a background thread. Replaces any current stream session.

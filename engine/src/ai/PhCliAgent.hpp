@@ -3,38 +3,38 @@
 #include "PhAgentBackend.hpp"
 #include "PhAiProvider.hpp"
 #include "PhApi.hpp"
+#include "PhMcpServer.hpp"
 #include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 class PhProcess;
-class PhMcpServer;
 
-// Engine-side, Qt-free CLI agent driver. Supports Claude Code stream-json,
-// Codex exec JSONL, and Antigravity stream-json, reporting all through
-// PhAgentEvent. Meant to be called on a worker thread.
+// The base of agents that run as a child process: a CLI with its own agent
+// loop, provided by a plugin. Holds what every such CLI needs and none of
+// what tells them apart -- the process and its cancellation, and the way back
+// to the engine's tools through PhMcpServer. A subclass speaks its CLI's
+// protocol in runTurn(). Qt-free; meant to be called on a worker thread.
 class PH_API PhCliAgent : public PhAgentBackend {
 public:
-  PhCliAgent();
+  // How the CLI names the engine's MCP server in its config.
+  static constexpr const char *kMcpServerName = "phantom";
+
+  explicit PhCliAgent(std::string program);
   ~PhCliAgent() override;
 
   PhCliAgent(const PhCliAgent &) = delete;
   PhCliAgent &operator=(const PhCliAgent &) = delete;
 
-  void setConfig(const PhCliAgentConfig &config);
-  // Override the CLI program; used by tests with a stub.
-  void setProgram(const std::string &program) { _config.program = program; }
-  // false (default): drop ANTHROPIC_API_KEY so Claude Code uses its own login.
-  void setUseApiKey(bool useApiKey) { _config.useApiKey = useApiKey; }
-  // The server the CLI reaches the engine's tools through. Null (default)
-  // uses the engine's own PhMcpServer, serving HTTP on demand.
+  // The CLI to run; tests point it at a stand-in.
+  void setProgram(const std::string &program) { _program = program; }
+  const std::string &program() const { return _program; }
+  // Where the CLI reaches the engine's tools. Null (default) uses the
+  // engine's own PhMcpServer, serving HTTP on demand.
   void setMcpServer(PhMcpServer *server) { _mcpServer = server; }
-  // Claude Code files its sessions under the directory it runs in, so a
-  // conversation can only be resumed from the same one.
   void setWorkingDirectory(const std::string &directory) {
     _workingDirectory = directory;
   }
@@ -43,56 +43,85 @@ public:
   void setSystemPrompt(const std::string &prompt) override {
     _systemPrompt = prompt;
   }
-  // CLI backends share the same callback for Phantom tool approval.
-  void setApprovalCallback(ApprovalCallback callback) override;
-
-  bool acceptsDocuments() const override {
-    return _config.protocol == PhCliAgentConfig::Protocol::ClaudeStreamJson;
+  void setApprovalCallback(ApprovalCallback callback) override {
+    _approval = std::move(callback);
   }
 
-  using PhAgentBackend::runTurn;
-  void runTurn(const PhAgentTurn &turn, const EventCallback &callback) override;
+  // Ends the running turn by terminating the process; runTurn() then returns
+  // without an Error.
   void cancel() override;
-  void reset() override;
 
-  nlohmann::json saveState() const override;
-  void restoreState(const nlohmann::json &state) override;
+  // One turn as a completion, for a provider's complete(): the reply text
+  // (streamed to onToken as it comes) and its token counts.
+  PhAiResponse completeTurn(const PhAgentTurn &turn,
+                            const PhAiProvider::TokenCallback &onToken = {});
 
-private:
+protected:
+  // A turn's events come from the reader and from MCP tool calls on the HTTP
+  // thread. A tool call can outlive the turn, so the turn disconnects them on
+  // the way out.
+  class PH_API TurnEvents {
+  public:
+    explicit TurnEvents(EventCallback callback);
+    ~TurnEvents();
+    TurnEvents(const TurnEvents &) = delete;
+    TurnEvents &operator=(const TurnEvents &) = delete;
+    // Thread-safe; does nothing once the turn is over.
+    EventCallback emitter() const;
+
+  private:
+    struct State;
+    std::shared_ptr<State> _state;
+  };
+
+  const std::string &workingDirectory() const { return _workingDirectory; }
+  const std::string &model() const { return _model; }
+  const std::string &systemPrompt() const { return _systemPrompt; }
+  const ApprovalCallback &approval() const { return _approval; }
+  bool cancelled() const { return _cancelled.load(); }
+
+  // --- the engine's tools ---
   PhMcpServer *mcpServer() const;
-  void registerApproval(PhMcpServer &server);
-  void registerToolCalls(const EventCallback &emit);
-  void clearAntigravityContext();
-  bool prepareMcpServer();
-  bool ensureClaudeProcess();
+  // Serves HTTP on demand. False only when there is a server that could not
+  // be started; true with no server at all (the CLI runs without tools).
+  bool prepareMcp();
+  // Empty when the tools are not served over HTTP.
+  std::string mcpUrl() const;
+  // Registers this agent's hooks and returns the name they are under, which
+  // the CLI sends in PhMcpServer::kAgentHeader. The name is made on first use
+  // and kept until stopProcess(); calling again replaces the hooks.
+  const std::string &registerMcpAgent(PhMcpServer::AgentHooks hooks);
+  const std::string &mcpAgent() const { return _mcpAgent; }
+  // The headers the CLI's requests carry: the server's token and this agent.
+  nlohmann::json mcpHeaders() const;
+  // For a CLI without a permission protocol of its own: every catalog call is
+  // approved here (reads go straight through) and reported to `emit` as a
+  // ToolCall / ToolResult pair. Stops letting calls through when the turn is
+  // cancelled.
+  PhMcpServer::ToolCallHandler approvingToolCalls(EventCallback emit);
+
+  // --- the process ---
   bool startProcess(
       const std::vector<std::string> &args,
-      const std::vector<std::string> &envUnset = {},
-      const std::vector<std::pair<std::string, std::string>> &envSet = {});
+      const std::vector<std::pair<std::string, std::string>> &envSet = {},
+      const std::vector<std::string> &envUnset = {});
+  std::shared_ptr<PhProcess> process() const;
+  bool processRunning() const;
+  // Terminates the process and unregisters the MCP agent.
   void stopProcess();
-  void runClaudeTurn(const PhAgentTurn &turn, const EventCallback &callback);
-  void runCodexTurn(const std::string &userMessage,
-                    const EventCallback &callback);
-  void runAntigravityTurn(const std::string &userMessage,
-                          const EventCallback &callback);
+  // A turn starts uncancelled.
+  void beginTurn() { _cancelled.store(false); }
 
-  mutable std::mutex _procMutex; // guards _proc against cancel()
+private:
+  mutable std::mutex _procMutex; // guards _proc and _toolCallsOpen
   std::shared_ptr<PhProcess> _proc;
-  std::shared_ptr<std::atomic<bool>> _toolCallsActive;
+  std::shared_ptr<std::atomic<bool>> _toolCallsOpen;
   std::atomic<bool> _cancelled{false};
-  PhCliAgentConfig _config;
+  std::string _program;
   PhMcpServer *_mcpServer = nullptr;
   std::string _workingDirectory;
   std::string _model;
   std::string _systemPrompt;
-  std::string _launchedModel;
-  std::string _launchedSystemPrompt;
   ApprovalCallback _approval;
-  std::string _agentToken; // names this agent to PhMcpServer
-  std::string _mcpConfigPath;
-  std::string _sessionId; // Claude --resume / AGY --conversation
-  std::string _antigravityContextId;
-  int _antigravityOutputTokens = 0;
-  int _antigravityContextTokens = 0;
-  std::unordered_map<std::string, std::string> _toolNames;
+  std::string _mcpAgent;
 };

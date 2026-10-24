@@ -70,18 +70,6 @@ set_target_properties(PhAgentNodeTest PROPERTIES
 
 ph_gtest_discover_tests(PhAgentNodeTest)
 
-add_executable(PhCliAgentTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCliAgentTest.cpp)
-
-target_link_libraries(PhCliAgentTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-
-set_target_properties(PhCliAgentTest PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-)
-
-ph_gtest_discover_tests(PhCliAgentTest)
-
 add_executable(PhMemoryVectorIndexTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMemoryVectorIndexTest.cpp)
 target_link_libraries(PhMemoryVectorIndexTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhMemoryVectorIndexTest PROPERTIES
@@ -162,21 +150,3 @@ set_target_properties(PhSubsystemToolTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhSubsystemToolTest)
-
-add_executable(PhCodexMcpTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCodexMcpTest.cpp)
-target_link_libraries(PhCodexMcpTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-set_target_properties(PhCodexMcpTest PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-)
-ph_gtest_discover_tests(PhCodexMcpTest)
-# Its stand-in for Codex is a Python script.
-ph_test_use_python(PhCodexMcpTest)
-
-add_executable(PhAntigravityTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAntigravityTest.cpp)
-target_link_libraries(PhAntigravityTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-set_target_properties(PhAntigravityTest PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-)
-ph_gtest_discover_tests(PhAntigravityTest)

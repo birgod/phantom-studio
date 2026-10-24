@@ -1,6 +1,7 @@
 #include "PhClaudeProvider.hpp"
+#include "PhClaudeCodeAgent.hpp"
+#include "PhClaudeCodeSignIn.hpp"
 #include "PhClaudeSettings.hpp"
-#include <PhCliAgent.hpp>
 #include <PhHttpClient.hpp>
 #include <PhSettingsServer.hpp>
 #include <cstdlib>
@@ -269,37 +270,31 @@ std::vector<std::string> PhClaudeCodeProvider::modelNames() const {
   return {"fable", "opus", "sonnet", "haiku"};
 }
 
-PhCliAgentConfig PhClaudeCodeProvider::cliConfig() const {
-  PhCliAgentConfig config;
-  config.program = "claude";
-  config.protocol = PhCliAgentConfig::Protocol::ClaudeStreamJson;
-  config.authMode = PhCliAgentConfig::AuthMode::ClaudeCode;
-  config.useApiKey = false;
-  return config;
+PhClaudeCodeProvider::PhClaudeCodeProvider()
+    : _signIn(
+          std::make_shared<PhClaudeCodeSignIn>(PhClaudeCodeAgent::kProgram)) {}
+
+PhClaudeCodeProvider::~PhClaudeCodeProvider() { _signIn->cancel(); }
+
+std::unique_ptr<PhAgentBackend>
+PhClaudeCodeProvider::createAgent(const PhAgentEnvironment &environment) {
+  auto agent = std::make_unique<PhClaudeCodeAgent>();
+  agent->setMcpServer(environment.mcp);
+  agent->setWorkingDirectory(environment.workingDirectory);
+  return agent;
+}
+
+std::shared_ptr<PhAiSignIn> PhClaudeCodeProvider::signIn() const {
+  return _signIn;
 }
 
 PhAiResponse PhClaudeCodeProvider::complete(const PhAiRequest &request) {
-  PhAiResponse out;
-  PhCliAgent agent;
-  agent.setConfig(cliConfig());
+  return complete(request, {});
+}
+
+PhAiResponse PhClaudeCodeProvider::complete(const PhAiRequest &request,
+                                            const TokenCallback &onToken) {
+  PhClaudeCodeAgent agent;
   agent.setModel(request.model);
-
-  std::string responseText;
-  std::string errorText;
-  agent.runTurn(lastUserText(request), [&](const PhAgentEvent &event) {
-    if (event.type == PhAgentEvent::Type::AssistantText)
-      responseText += event.text;
-    else if (event.type == PhAgentEvent::Type::Error)
-      errorText = event.text;
-  });
-
-  if (!errorText.empty()) {
-    out.errorMessage = errorText;
-    return out;
-  }
-
-  out.ok = true;
-  out.message.role = PhAiRole::Assistant;
-  out.message.content = responseText;
-  return out;
+  return agent.completeTurn({lastUserText(request), {}}, onToken);
 }

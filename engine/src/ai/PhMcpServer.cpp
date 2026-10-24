@@ -39,30 +39,20 @@ struct PhMcpServer::Impl {
 
   bool initialized = false;
 
-  std::mutex approvalMutex;
-  std::unordered_map<std::string, ApprovalHandler> approvalHandlers;
-  std::unordered_map<std::string, ToolCallHandler> toolCallHandlers;
+  std::mutex agentMutex;
+  std::unordered_map<std::string, std::shared_ptr<const AgentHooks>> agents;
 
-  ApprovalHandler approvalHandlerForRequest() {
+  // The hooks of the agent this request names; null for anonymous requests.
+  // Throws when it names one that is gone.
+  std::shared_ptr<const AgentHooks> agentForRequest() {
     if (currentAgent.empty())
-      return {};
-    std::lock_guard lock(approvalMutex);
-    auto it = approvalHandlers.find(currentAgent);
-    return it == approvalHandlers.end() ? ApprovalHandler{} : it->second;
-  }
-
-  static PhJsonRpcPeer::Json approvalToolSpec() {
-    using Json = PhJsonRpcPeer::Json;
-    return Json{
-        {"name", kApprovalToolName},
-        {"description", "Ask the Phantom Studio user whether a tool may run."},
-        {"inputSchema",
-         {{"type", "object"},
-          {"properties",
-           {{"tool_name", {{"type", "string"}}},
-            {"input", {{"type", "object"}}},
-            {"tool_use_id", {{"type", "string"}}}}},
-          {"required", Json::array({"tool_name", "input"})}}}};
+      return nullptr;
+    std::lock_guard lock(agentMutex);
+    const auto it = agents.find(currentAgent);
+    if (it == agents.end())
+      throw PhJsonRpcPeer::Error{
+          PhJsonRpcPeer::kInvalidRequest, "agent is no longer registered", {}};
+    return it->second;
   }
 
   bool toolAllowed(const std::string &name) const {
@@ -96,49 +86,28 @@ struct PhMcpServer::Impl {
       for (auto &tool : catalog.listJson())
         if (toolAllowed(tool.value("name", std::string())))
           tools.push_back(tool);
-      if (approvalHandlerForRequest())
-        tools.push_back(approvalToolSpec());
+      if (const auto agent = agentForRequest())
+        for (const auto &tool : agent->tools)
+          tools.push_back(tool.spec);
       return Json{{"tools", tools}};
     });
 
     p.setMethod("tools/call", [this](const Json &params) -> Json {
       const std::string name = params.value("name", std::string());
-      if (name == kApprovalToolName) {
-        if (const auto handler = approvalHandlerForRequest()) {
-          const Json args = params.value("arguments", Json::object());
-          const Json input = args.value("input", Json::object());
-          const bool allowed =
-              handler(args.value("tool_name", std::string()), input,
-                      args.value("tool_use_id", std::string()));
-          const Json decision =
-              allowed ? Json{{"behavior", "allow"}, {"updatedInput", input}}
-                      : Json{{"behavior", "deny"},
-                             {"message", "The user rejected this tool."}};
-          return Json{
-              {"content", {{{"type", "text"}, {"text", decision.dump()}}}},
-              {"isError", false}};
-        }
-      }
+      const Json args =
+          params.contains("arguments") ? params["arguments"] : Json::object();
+      const auto agent = agentForRequest();
+      if (agent)
+        for (const auto &tool : agent->tools)
+          if (tool.spec.value("name", std::string()) == name)
+            return tool.call(args);
       if (!catalog.has(name) || !toolAllowed(name)) {
         throw Error{
             PhJsonRpcPeer::kMethodNotFound, "unknown tool: " + name, {}};
       }
-      const Json args =
-          params.contains("arguments") ? params["arguments"] : Json::object();
-
-      ToolCallHandler handler;
-      if (!currentAgent.empty()) {
-        std::lock_guard lock(approvalMutex);
-        if (const auto it = toolCallHandlers.find(currentAgent);
-            it != toolCallHandlers.end())
-          handler = it->second;
-        else if (!approvalHandlers.contains(currentAgent))
-          throw Error{PhJsonRpcPeer::kInvalidRequest,
-                      "agent is no longer registered",
-                      {}};
-      }
       const auto execute = [&] { return callTool(name, args); };
-      return handler ? handler(name, args, execute) : execute();
+      return agent && agent->toolCall ? agent->toolCall(name, args, execute)
+                                      : execute();
     });
   }
 
@@ -227,22 +196,14 @@ void PhMcpServer::setAuthToken(const std::string &token) {
 
 const std::string &PhMcpServer::authToken() const { return _impl->authToken; }
 
-void PhMcpServer::setApprovalHandler(const std::string &agent,
-                                     ApprovalHandler handler) {
-  std::lock_guard lock(_impl->approvalMutex);
-  if (handler)
-    _impl->approvalHandlers[agent] = std::move(handler);
-  else
-    _impl->approvalHandlers.erase(agent);
+void PhMcpServer::registerAgent(const std::string &agent, AgentHooks hooks) {
+  std::lock_guard lock(_impl->agentMutex);
+  _impl->agents[agent] = std::make_shared<const AgentHooks>(std::move(hooks));
 }
 
-void PhMcpServer::setToolCallHandler(const std::string &agent,
-                                     ToolCallHandler handler) {
-  std::lock_guard lock(_impl->approvalMutex);
-  if (handler)
-    _impl->toolCallHandlers[agent] = std::move(handler);
-  else
-    _impl->toolCallHandlers.erase(agent);
+void PhMcpServer::unregisterAgent(const std::string &agent) {
+  std::lock_guard lock(_impl->agentMutex);
+  _impl->agents.erase(agent);
 }
 
 void PhMcpServer::setToolAllowlist(const std::vector<std::string> &tools) {

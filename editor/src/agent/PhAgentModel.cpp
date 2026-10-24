@@ -1,7 +1,7 @@
 #include "PhAgentModel.hpp"
 #include "PhAgentSettings.hpp"
+#include "PhAgentSignIn.hpp"
 #include "PhAgentTranscriptModel.hpp"
-#include "PhClaudeCodeAuth.hpp"
 #include "PhDragItem.hpp"
 #include "PhEditor.hpp"
 #include "PhSelectionModel.hpp"
@@ -10,6 +10,7 @@
 #include <PhAgentSessionStore.hpp>
 #include <PhAiProvider.hpp>
 #include <PhAiServer.hpp>
+#include <PhAiSignIn.hpp>
 #include <PhAssetServer.hpp>
 #include <PhBase64.hpp>
 #include <PhCommandServer.hpp>
@@ -439,8 +440,8 @@ void PhAgentModel::loadSettings() {
     emit backendChanged();
     emit sessionChanged(); // whether the agent remembers depends on it
     refreshModels();
-    if (backendNeedsAuthUi())
-      checkAuth();
+    if (needsSignIn())
+      checkSignIn();
   }
 
   QString model = QString::fromStdString(settings->model);
@@ -481,8 +482,8 @@ void PhAgentModel::setBackend(const QString &backend) {
   emit modelChanged();
   emit sessionChanged();
   refreshModels();
-  if (backendNeedsAuthUi())
-    checkAuth();
+  if (needsSignIn())
+    checkSignIn();
 }
 
 QStringList PhAgentModel::backendNames() const {
@@ -794,51 +795,54 @@ void PhAgentModel::copyText(const QString &text) {
     clipboard->setText(text);
 }
 
-// --- Claude Code sign-in -----------------------------------------------------
+// --- Sign-in ---------------------------------------------------------------
 
-bool PhAgentModel::backendNeedsAuthUi() const {
+QString PhAgentModel::backendDisplayName() const {
   auto *provider = providerNamed(_backend);
-  return provider && provider->kind() == PhAiProvider::Kind::CliAgent &&
-         provider->cliConfig().authMode ==
-             PhCliAgentConfig::AuthMode::ClaudeCode;
+  return provider ? QString::fromStdString(provider->displayName()) : _backend;
 }
 
-PhClaudeCodeAuth *PhAgentModel::auth() {
-  if (!_auth) {
-    _auth = new PhClaudeCodeAuth(this);
-    connect(_auth, &PhClaudeCodeAuth::authChanged, this,
-            [this](bool loggedIn, const QString &) {
-              if (_authenticated != loggedIn) {
-                _authenticated = loggedIn;
-                emit authenticatedChanged();
+bool PhAgentModel::needsSignIn() const {
+  auto *provider = providerNamed(_backend);
+  return provider && provider->signIn();
+}
+
+PhAgentSignIn *PhAgentModel::signInFlow() {
+  if (!_signIn) {
+    _signIn = new PhAgentSignIn(this);
+    connect(_signIn, &PhAgentSignIn::statusChanged, this,
+            [this](bool signedIn, const QString &) {
+              if (_signedIn != signedIn) {
+                _signedIn = signedIn;
+                emit signedInChanged();
               }
-              if (loggedIn && _awaitingLoginCode) {
-                _awaitingLoginCode = false;
-                emit awaitingLoginCodeChanged();
+              if (signedIn && _awaitingSignInCode) {
+                _awaitingSignInCode = false;
+                emit awaitingSignInCodeChanged();
               }
             });
-    connect(_auth, &PhClaudeCodeAuth::loginCodeRequested, this, [this] {
-      if (!_awaitingLoginCode) {
-        _awaitingLoginCode = true;
-        emit awaitingLoginCodeChanged();
+    connect(_signIn, &PhAgentSignIn::codeRequested, this, [this] {
+      if (!_awaitingSignInCode) {
+        _awaitingSignInCode = true;
+        emit awaitingSignInCodeChanged();
       }
     });
-    connect(_auth, &PhClaudeCodeAuth::loginFinished, this, [this] {
-      if (_awaitingLoginCode) {
-        _awaitingLoginCode = false;
-        emit awaitingLoginCodeChanged();
+    connect(_signIn, &PhAgentSignIn::finished, this, [this] {
+      if (_awaitingSignInCode) {
+        _awaitingSignInCode = false;
+        emit awaitingSignInCodeChanged();
       }
     });
   }
-  if (auto *provider = providerNamed(_backend))
-    _auth->setConfig(provider->cliConfig());
-  return _auth;
+  auto *provider = providerNamed(_backend);
+  _signIn->setSignIn(provider ? provider->signIn() : nullptr);
+  return _signIn;
 }
 
-void PhAgentModel::checkAuth() { auth()->checkAuth(); }
+void PhAgentModel::checkSignIn() { signInFlow()->checkStatus(); }
 
-void PhAgentModel::signIn() { auth()->signIn(); }
+void PhAgentModel::signIn() { signInFlow()->signIn(); }
 
-void PhAgentModel::submitLoginCode(const QString &code) {
-  auth()->submitLoginCode(code);
+void PhAgentModel::submitSignInCode(const QString &code) {
+  signInFlow()->submitCode(code);
 }

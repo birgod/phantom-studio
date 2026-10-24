@@ -16,7 +16,6 @@ namespace {
 class MockProvider : public PhAiProvider {
 public:
   std::string name() const override { return "mock"; }
-  Kind kind() const override { return Kind::Api; }
   PhAiResponse complete(const PhAiRequest &request) override {
     std::string prompt;
     for (const auto &m : request.messages)

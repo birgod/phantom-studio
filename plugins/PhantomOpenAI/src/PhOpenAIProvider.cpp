@@ -1,7 +1,7 @@
 #include "PhOpenAIProvider.hpp"
+#include "PhCodexAgent.hpp"
 #include "PhOpenAIProtocol.hpp"
 #include "PhOpenAISettings.hpp"
-#include <PhCliAgent.hpp>
 #include <PhHttpClient.hpp>
 #include <PhProcess.hpp>
 #include <PhSettingsServer.hpp>
@@ -49,9 +49,9 @@ std::vector<std::string> uniqueSortedModels(std::vector<std::string> models,
   return models;
 }
 
-std::vector<std::string> readCodexAppServerModels(const std::string &program) {
+std::vector<std::string> readCodexAppServerModels() {
   PhProcess proc;
-  if (!proc.start(program.empty() ? "codex" : program, {"app-server"}))
+  if (!proc.start(PhCodexAgent::kProgram, {"app-server"}))
     return {};
 
   const Json initialize = {
@@ -190,42 +190,21 @@ std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
 std::string PhCodexProvider::defaultModel() const { return {}; }
 
 std::vector<std::string> PhCodexProvider::modelNames() const {
-  std::vector<std::string> models =
-      readCodexAppServerModels(cliConfig().program);
+  std::vector<std::string> models = readCodexAppServerModels();
   return models.empty() ? std::vector<std::string>{"gpt-5.5"}
                         : std::move(models);
 }
 
 PhAiResponse PhCodexProvider::complete(const PhAiRequest &request) {
-  PhAiResponse out;
-  PhCliAgent agent;
-  agent.setConfig(cliConfig());
+  PhCodexAgent agent;
   agent.setModel(request.model);
-
-  std::string responseText;
-  std::string errorText;
-  agent.runTurn(lastUserText(request), [&](const PhAgentEvent &event) {
-    if (event.type == PhAgentEvent::Type::AssistantText)
-      responseText += event.text;
-    else if (event.type == PhAgentEvent::Type::Error)
-      errorText = event.text;
-  });
-
-  if (!errorText.empty()) {
-    out.errorMessage = errorText;
-    return out;
-  }
-
-  out.ok = true;
-  out.message.role = PhAiRole::Assistant;
-  out.message.content = responseText;
-  return out;
+  return agent.completeTurn({lastUserText(request), {}});
 }
 
-PhCliAgentConfig PhCodexProvider::cliConfig() const {
-  PhCliAgentConfig config;
-  config.program = "codex";
-  config.protocol = PhCliAgentConfig::Protocol::CodexExecJson;
-  config.authMode = PhCliAgentConfig::AuthMode::None;
-  return config;
+std::unique_ptr<PhAgentBackend>
+PhCodexProvider::createAgent(const PhAgentEnvironment &environment) {
+  auto agent = std::make_unique<PhCodexAgent>();
+  agent->setMcpServer(environment.mcp);
+  agent->setWorkingDirectory(environment.workingDirectory);
+  return agent;
 }

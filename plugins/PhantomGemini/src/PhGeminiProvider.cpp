@@ -1,7 +1,7 @@
 #include "PhGeminiProvider.hpp"
+#include "PhAntigravityAgent.hpp"
 #include "PhGeminiProtocol.hpp"
 #include "PhGeminiSettings.hpp"
-#include <PhCliAgent.hpp>
 #include <PhHttpClient.hpp>
 #include <PhProcess.hpp>
 #include <PhSettingsServer.hpp>
@@ -36,9 +36,9 @@ std::string geminiModel(const char *whenUnset) {
   return whenUnset;
 }
 
-std::vector<std::string> readAntigravityModels(const std::string &program) {
+std::vector<std::string> readAntigravityModels() {
   PhProcess proc;
-  if (!proc.start(program.empty() ? "agy" : program, {"models"}))
+  if (!proc.start(PhAntigravityAgent::kProgram, {"models"}))
     return {};
   proc.closeStdin();
 
@@ -147,17 +147,9 @@ std::vector<float> PhGeminiProvider::embed(const std::string &text) {
 std::string PhAntigravityProvider::defaultModel() const { return {}; }
 
 std::vector<std::string> PhAntigravityProvider::modelNames() const {
-  std::vector<std::string> models = readAntigravityModels(cliConfig().program);
+  std::vector<std::string> models = readAntigravityModels();
   return models.empty() ? std::vector<std::string>{"gemini-3.8-flash-medium"}
                         : std::move(models);
-}
-
-PhCliAgentConfig PhAntigravityProvider::cliConfig() const {
-  PhCliAgentConfig config;
-  config.program = "agy";
-  config.protocol = PhCliAgentConfig::Protocol::AntigravityStreamJson;
-  config.authMode = PhCliAgentConfig::AuthMode::None;
-  return config;
 }
 
 PhAiResponse PhAntigravityProvider::complete(const PhAiRequest &request) {
@@ -173,8 +165,7 @@ PhAiResponse PhAntigravityProvider::complete(const PhAiRequest &request,
                          "API for images and PDFs";
       return out;
     }
-  PhCliAgent agent;
-  agent.setConfig(cliConfig());
+  PhAntigravityAgent agent;
   agent.setModel(request.model);
   std::string instructions;
   for (const auto &message : request.messages)
@@ -182,8 +173,6 @@ PhAiResponse PhAntigravityProvider::complete(const PhAiRequest &request,
       instructions += message.content + "\n";
   agent.setSystemPrompt(instructions);
 
-  std::string responseText;
-  std::string errorText;
   std::string prompt;
   for (const auto &message : request.messages) {
     if (message.role == PhAiRole::System)
@@ -192,27 +181,13 @@ PhAiResponse PhAntigravityProvider::complete(const PhAiRequest &request,
       prompt += "\n\n";
     prompt += std::string(phAiRoleName(message.role)) + ": " + message.content;
   }
-  agent.runTurn(prompt, [&](const PhAgentEvent &event) {
-    if (event.type == PhAgentEvent::Type::AssistantText ||
-        event.type == PhAgentEvent::Type::AssistantDelta) {
-      responseText += event.text;
-      if (onToken)
-        onToken(event.text);
-    } else if (event.type == PhAgentEvent::Type::Error)
-      errorText = event.text;
-    else if (event.type == PhAgentEvent::Type::Usage) {
-      out.promptTokens = event.contextTokens;
-      out.completionTokens = event.outputTokens;
-    }
-  });
+  return agent.completeTurn({prompt, {}}, onToken);
+}
 
-  if (!errorText.empty()) {
-    out.errorMessage = errorText;
-    return out;
-  }
-
-  out.ok = true;
-  out.message.role = PhAiRole::Assistant;
-  out.message.content = responseText;
-  return out;
+std::unique_ptr<PhAgentBackend>
+PhAntigravityProvider::createAgent(const PhAgentEnvironment &environment) {
+  auto agent = std::make_unique<PhAntigravityAgent>();
+  agent->setMcpServer(environment.mcp);
+  agent->setWorkingDirectory(environment.workingDirectory);
+  return agent;
 }
