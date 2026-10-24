@@ -1,6 +1,10 @@
 #include "PhSequencerModel.hpp"
 #include "PhSequencerEdits.hpp"
 #include <PhAnimationClip.hpp>
+#include <PhAnimationClipResource.hpp>
+#include <PhAnimationComponent2d.hpp>
+#include <PhAnimationComponent3d.hpp>
+#include <PhAnimationNode.hpp>
 #include <PhAnimationValueAdapter.hpp>
 #include <PhAudioPlayerComponent2d.hpp>
 #include <PhAudioSourceComponent3d.hpp>
@@ -22,6 +26,7 @@
 #include <PhTimelineComponent2d.hpp>
 #include <PhTimelineComponent3d.hpp>
 #include <PhTimelinePlayer.hpp>
+#include <PhTimelineResource.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhTransport.hpp>
 #include <PhTypeInfo.hpp>
@@ -47,32 +52,91 @@ constexpr int kCurveSamples = 96;
 // Two key times this close are one key.
 constexpr double kKeyEpsilon = 1e-6;
 
-// The timeline component behind a selection: the object itself when it is a
-// timeline component, otherwise the first one on the selected node.
-PhObject *findTimelineComp(PhScene &scene, const std::string &objectId) {
+QString displayName(PhObject *obj);
+
+// What the panel edits is one of two things: a Timeline component's
+// timeline, or a clip's owner -- an Animation component, a graph's Animation
+// node: anything with a reflected animation "clip" -- shown as a timeline of
+// one Animation track holding the clip, so the same rows, keys and curves
+// edit both.
+bool isTimeline(PhObject *obj) {
+  return dynamic_cast<PhTimelineComponent3d *>(obj) ||
+         dynamic_cast<PhTimelineComponent2d *>(obj);
+}
+
+std::shared_ptr<PhAnimationClip> clipOf(PhObject *obj) {
+  if (!obj || !obj->hasProperty("clip"))
+    return nullptr;
+  return obj->getProperty("clip").getAs<PhAnimationClip>();
+}
+
+// The owner behind a selection: the object itself when it is one, otherwise
+// the selected node's first Timeline component, or else its first clip owner.
+PhObject *findOwner(PhScene &scene, const std::string &objectId) {
   PhObject *obj = scene.findObjectById(objectId);
   if (!obj)
     return nullptr;
-  if (dynamic_cast<PhTimelineComponent3d *>(obj) ||
-      dynamic_cast<PhTimelineComponent2d *>(obj))
+  if (isTimeline(obj) || clipOf(obj))
     return obj;
+  std::vector<PhObject *> components;
   if (auto *n3 = dynamic_cast<PhNode3d *>(obj))
     for (auto *c : n3->getAllComponents())
-      if (dynamic_cast<PhTimelineComponent3d *>(c))
-        return c;
+      components.push_back(c);
   if (auto *n2 = dynamic_cast<PhNode2d *>(obj))
     for (auto *c : n2->getAllComponents())
-      if (dynamic_cast<PhTimelineComponent2d *>(c))
-        return c;
+      components.push_back(c);
+  for (PhObject *c : components)
+    if (isTimeline(c))
+      return c;
+  for (PhObject *c : components)
+    if (clipOf(c))
+      return c;
   return nullptr;
 }
 
-const PhTimeline *activeTimelineOf(PhObject *owner) {
+// Played from an asset, the owner's own timeline or clip is not what plays:
+// an edit to it would not show. (Editing the asset itself is still to come.)
+bool playsAnAsset(PhObject *owner) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-    return &c3->player().activeTimeline();
+    return c3->timelineResource().shared() != nullptr;
   if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
-    return &c2->player().activeTimeline();
-  return nullptr;
+    return c2->timelineResource().shared() != nullptr;
+  if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner))
+    return a3->clipResource().shared() != nullptr;
+  if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner))
+    return a2->clipResource().shared() != nullptr;
+  return false;
+}
+
+// The object a clip owner's clip animates; a graph node outputs its values
+// and animates none.
+std::string clipTargetOf(PhObject *owner) {
+  if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner))
+    return a3->targetId();
+  if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner))
+    return a2->targetId();
+  return {};
+}
+
+// The timeline as the panel shows it: a Timeline component's (the one that
+// plays), or a clip owner's one-track one.
+PhTimeline timelineOf(PhObject *owner) {
+  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
+    return c3->player().activeTimeline();
+  if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
+    return c2->player().activeTimeline();
+  PhTimeline tl;
+  auto clip = clipOf(owner);
+  if (!clip)
+    return tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation,
+                            displayName(owner).toStdString());
+  track.target = clipTargetOf(owner);
+  PhTimelineClip c;
+  c.animation = *clip;
+  track.clips.push_back(std::move(c));
+  tl.setDuration(clip->duration());
+  return tl;
 }
 
 void scrub(PhObject *owner, double time) {
@@ -82,6 +146,12 @@ void scrub(PhObject *owner, double time) {
   } else if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner)) {
     c2->setTime(time);
     c2->evaluateNow();
+  } else if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner)) {
+    a3->setTime(time);
+    a3->evaluateNow();
+  } else if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner)) {
+    a2->setTime(time);
+    a2->evaluateNow();
   }
 }
 
@@ -90,6 +160,12 @@ bool playingOf(PhObject *owner) {
     return c3->playing();
   if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
     return c2->playing();
+  if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner))
+    return a3->playing();
+  if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner))
+    return a2->playing();
+  if (auto *node = dynamic_cast<PhAnimationNode *>(owner))
+    return node->running();
   return false;
 }
 
@@ -98,15 +174,37 @@ double timeOf(PhObject *owner) {
     return c3->time();
   if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
     return c2->time();
+  if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner))
+    return a3->time();
+  if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner))
+    return a2->time();
+  if (auto *node = dynamic_cast<PhAnimationNode *>(owner))
+    return node->time();
   return 0.0;
 }
 
+// A Timeline component loops itself, as a graph's Animation node does; an
+// Animation component plays its clip as the clip says.
 bool loopOf(PhObject *owner) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
     return c3->loop();
   if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
     return c2->loop();
-  return false;
+  if (owner && owner->hasProperty("loop"))
+    return owner->getProperty("loop").toBool();
+  auto clip = clipOf(owner);
+  return clip && clip->loop();
+}
+
+template <typename F> void transportOf(PhObject *owner, F &&f) {
+  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
+    f(*c3);
+  else if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
+    f(*c2);
+  else if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner))
+    f(*a3);
+  else if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner))
+    f(*a2);
 }
 
 QString kindName(PhTimelineTrackKind kind) {
@@ -487,21 +585,22 @@ void PhSequencerModel::runAndSnapshot(
   QPointer<PhSequencerModel> guard(this);
   const std::string objectId = _objectId;
   rt->postTask([guard, objectId, edit = std::move(edit)](PhScene &scene) {
-    PhObject *owner = findTimelineComp(scene, objectId);
+    PhObject *owner = findOwner(scene, objectId);
     if (owner && edit)
       edit(scene, owner);
 
     Snapshot snapshot;
     snapshot.hasTarget = owner != nullptr;
     if (owner) {
-      snapshot.name = QString::fromStdString(
-          owner->getName().empty() ? owner->getId() : owner->getName());
-      if (const auto *tl = activeTimelineOf(owner)) {
-        snapshot.tracks = buildTracks(scene, *tl);
-        snapshot.duration = tl->effectiveDuration();
-        snapshot.timelineDuration = tl->duration();
-        snapshot.clipsEnd = PhSequencerEdits::clipsEnd(*tl);
-      }
+      snapshot.name = displayName(owner);
+      snapshot.single = !isTimeline(owner);
+      snapshot.readOnly = playsAnAsset(owner);
+      snapshot.targetable = isTimeline(owner) || owner->hasProperty("targetId");
+      const PhTimeline tl = timelineOf(owner);
+      snapshot.tracks = buildTracks(scene, tl);
+      snapshot.duration = tl.effectiveDuration();
+      snapshot.timelineDuration = tl.duration();
+      snapshot.clipsEnd = PhSequencerEdits::clipsEnd(tl);
       snapshot.candidates = candidatesOf(scene);
       snapshot.time = timeOf(owner);
       snapshot.playing = playingOf(owner);
@@ -523,10 +622,12 @@ void PhSequencerModel::runAndSnapshot(
 
 void PhSequencerModel::refresh() { runAndSnapshot({}); }
 
-// Route a copy-edit of the owner's whole "timeline" property through the command
-// system: the builder computes the new timeline on the runtime thread, and the
-// runtime turns the old->new change into an undoable command; then re-scrub so
-// the scene reflects the edit and refresh the snapshot.
+// Route a copy-edit of the owner's timeline through the command system: the
+// builder computes the new timeline on the runtime thread, and the runtime
+// turns the old->new change into an undoable command; then re-scrub so the
+// scene reflects the edit and refresh the snapshot. A Timeline component takes
+// the whole "timeline"; a clip owner takes back what its one track can say --
+// the clip, or (when that is what changed) the object it animates.
 void PhSequencerModel::postTimelineEdit(
     std::function<bool(PhScene &, PhTimeline &)> edit) {
   auto rt = runtime();
@@ -538,24 +639,48 @@ void PhSequencerModel::postTimelineEdit(
       0,
       [objectId, edit = std::move(edit)](
           PhScene &scene) -> std::optional<PhScenePropertyEdit> {
-        PhObject *owner = findTimelineComp(scene, objectId);
-        if (!owner || !owner->hasProperty("timeline"))
+        PhObject *owner = findOwner(scene, objectId);
+        if (!owner || playsAnAsset(owner))
           return std::nullopt;
-        auto tl = owner->getProperty("timeline").getAs<PhTimeline>();
-        if (!tl)
+        if (isTimeline(owner)) {
+          auto tl = owner->getProperty("timeline").getAs<PhTimeline>();
+          if (!tl)
+            return std::nullopt;
+          PhTimeline edited = *tl;
+          if (!edit(scene, edited))
+            return std::nullopt;
+          return PhScenePropertyEdit{
+              PhRef<PhObject>(owner), "timeline",
+              PhVariant(std::make_shared<PhTimeline>(edited))};
+        }
+
+        const PhTimeline before = timelineOf(owner);
+        if (before.tracks().size() != 1)
           return std::nullopt;
-        PhTimeline edited = *tl;
+        PhTimeline edited = before;
         if (!edit(scene, edited))
           return std::nullopt;
+        // One track of one clip is all a clip owner holds.
+        if (edited.tracks().size() != 1 || edited.tracks()[0].clips.size() != 1)
+          return std::nullopt;
+        const PhTimelineTrack &track = edited.tracks()[0];
+        if (track.target != before.tracks()[0].target)
+          return owner->hasProperty("targetId")
+                     ? std::optional<PhScenePropertyEdit>(PhScenePropertyEdit{
+                           PhRef<PhObject>(owner), "targetId",
+                           PhVariant(track.target)})
+                     : std::nullopt;
+        PhAnimationClip clip = track.clips[0].animation;
+        clip.setDuration(edited.duration());
         return PhScenePropertyEdit{
-            PhRef<PhObject>(owner), "timeline",
-            PhVariant(std::make_shared<PhTimeline>(edited))};
+            PhRef<PhObject>(owner), "clip",
+            PhVariant(std::make_shared<PhAnimationClip>(clip))};
       },
       _cs);
 
   const double playhead = _playhead;
   rt->postTask([objectId, playhead](PhScene &scene) {
-    if (auto *owner = findTimelineComp(scene, objectId))
+    if (auto *owner = findOwner(scene, objectId))
       scrub(owner, playhead);
   });
   refresh();
@@ -571,29 +696,20 @@ void PhSequencerModel::setPlayhead(double time) {
 
 void PhSequencerModel::play() {
   runAndSnapshot([](PhScene &, PhObject *owner) {
-    if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-      c3->play();
-    else if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
-      c2->play();
+    transportOf(owner, [](auto &t) { t.play(); });
   });
 }
 
 void PhSequencerModel::pause() {
   runAndSnapshot([](PhScene &, PhObject *owner) {
-    if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-      c3->pause();
-    else if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
-      c2->pause();
+    transportOf(owner, [](auto &t) { t.pause(); });
   });
 }
 
 void PhSequencerModel::stop() {
   _playhead = 0.0;
   runAndSnapshot([](PhScene &, PhObject *owner) {
-    if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
-      c3->stop();
-    else if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
-      c2->stop();
+    transportOf(owner, [](auto &t) { t.stop(); });
     scrub(owner, 0.0);
   });
 }
@@ -809,11 +925,21 @@ void PhSequencerModel::setLoop(bool loop) {
   rt->postPropertyEdit(
       0,
       [objectId, loop](PhScene &scene) -> std::optional<PhScenePropertyEdit> {
-        PhObject *owner = findTimelineComp(scene, objectId);
-        if (!owner || !owner->hasProperty("loop") || loopOf(owner) == loop)
+        PhObject *owner = findOwner(scene, objectId);
+        if (!owner || loopOf(owner) == loop)
           return std::nullopt;
-        return PhScenePropertyEdit{PhRef<PhObject>(owner), "loop",
-                                   PhVariant(loop)};
+        if (owner->hasProperty("loop"))
+          return PhScenePropertyEdit{PhRef<PhObject>(owner), "loop",
+                                     PhVariant(loop)};
+        // An Animation component loops as its clip says.
+        auto clip = clipOf(owner);
+        if (!clip || playsAnAsset(owner))
+          return std::nullopt;
+        PhAnimationClip edited = *clip;
+        edited.setLoop(loop);
+        return PhScenePropertyEdit{
+            PhRef<PhObject>(owner), "clip",
+            PhVariant(std::make_shared<PhAnimationClip>(edited))};
       },
       _cs);
   refresh();
@@ -897,6 +1023,11 @@ void PhSequencerModel::showClipMenu(int track, int clip) {
   menu->setAttribute(Qt::WA_DeleteOnClose);
   menu->addAction(tr("Move Playhead to Start"), this,
                   [this, start] { setPlayhead(start); });
+  // A clip owner's one clip is not arranged: there is nothing more to do.
+  if (_snapshot.single) {
+    menu->popup(QCursor::pos());
+    return;
+  }
   menu->addSeparator();
   menu->addAction(tr("Duplicate"), this, [this, track, clip, made] {
     duplicateClip(track, clip);
@@ -918,8 +1049,10 @@ void PhSequencerModel::showLaneMenu(int track, double time) {
     return;
   auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
   menu->setAttribute(Qt::WA_DeleteOnClose);
-  addClipActions(*menu, track, std::max(time, 0.0));
-  menu->addSeparator();
+  if (!_snapshot.single) {
+    addClipActions(*menu, track, std::max(time, 0.0));
+    menu->addSeparator();
+  }
   menu->addAction(tr("Move Playhead Here"), this,
                   [this, time] { setPlayhead(time); });
   menu->popup(QCursor::pos());
@@ -937,20 +1070,22 @@ void PhSequencerModel::showTrackMenu(int track) {
   if (static_cast<PhTimelineTrackKind>(t["kind"].toInt()) ==
       PhTimelineTrackKind::Animation) {
     // What the track animates, and which of its properties.
-    QMenu *targets = menu->addMenu(tr("Target"));
     const QString current = t["target"].toString();
-    const QVariantList objects = _snapshot.candidates["objects"].toList();
-    if (objects.isEmpty())
-      targets->addAction(tr("No objects in this scene"))->setEnabled(false);
-    for (const QVariant &o : objects) {
-      const QVariantMap m = o.toMap();
-      const QString id = m["id"].toString();
-      QAction *a = targets->addAction(m["name"].toString(), this,
-                                      [this, track, id] {
-                                        setTrackTarget(track, id);
-                                      });
-      a->setCheckable(true);
-      a->setChecked(id == current);
+    if (_snapshot.targetable) {
+      QMenu *targets = menu->addMenu(tr("Target"));
+      const QVariantList objects = _snapshot.candidates["objects"].toList();
+      if (objects.isEmpty())
+        targets->addAction(tr("No objects in this scene"))->setEnabled(false);
+      for (const QVariant &o : objects) {
+        const QVariantMap m = o.toMap();
+        const QString id = m["id"].toString();
+        QAction *a = targets->addAction(m["name"].toString(), this,
+                                        [this, track, id] {
+                                          setTrackTarget(track, id);
+                                        });
+        a->setCheckable(true);
+        a->setChecked(id == current);
+      }
     }
 
     QMenu *add = menu->addMenu(tr("Add Property"));
@@ -959,7 +1094,11 @@ void PhSequencerModel::showTrackMenu(int track) {
     for (const QVariant &p : t["properties"].toList())
       keyed << p.toMap()["path"].toString();
     if (current.isEmpty())
-      add->addAction(tr("Set a target first"))->setEnabled(false);
+      add->addAction(_snapshot.targetable
+                         ? tr("Set a target first")
+                         : tr("This clip animates no object: its keys are "
+                              "edited here, its values read in the graph"))
+          ->setEnabled(false);
     else if (animatable.isEmpty())
       add->addAction(tr("Nothing on the target can be animated"))
           ->setEnabled(false);
@@ -971,6 +1110,11 @@ void PhSequencerModel::showTrackMenu(int track) {
           ->setEnabled(!keyed.contains(path));
     }
     menu->addSeparator();
+  }
+  // A clip owner's one track is the owner: not renamed, moved or deleted here.
+  if (_snapshot.single) {
+    menu->popup(QCursor::pos());
+    return;
   }
   addClipActions(*menu, track, _playhead);
   menu->addSeparator();

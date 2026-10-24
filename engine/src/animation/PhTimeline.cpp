@@ -62,15 +62,6 @@ void sampleInto(const PhTimelineTrack &track, double time,
 
 } // namespace
 
-std::vector<PhTimeline::Sample> PhTimeline::sampleAll(double time) const {
-  std::vector<Sample> out;
-  for (const auto &track : _tracks)
-    if (!track.muted && track.kind == PhTimelineTrackKind::Animation &&
-        track.target.empty())
-      sampleInto(track, time, out);
-  return out;
-}
-
 std::vector<PhTimeline::Sample> PhTimeline::sampleTrack(size_t track,
                                                         double time) const {
   std::vector<Sample> out;

@@ -19,64 +19,12 @@ constexpr double kCueTimeout = 1.0;
 constexpr double kStartLead = 0.05;
 } // namespace
 
-std::vector<std::string> PhTimelinePlayer::sourcePaths() const {
-  std::vector<std::string> paths;
-  auto add = [&](const std::string &p) {
-    if (std::find(paths.begin(), paths.end(), p) == paths.end())
-      paths.push_back(p);
-  };
-  for (const auto &track : activeTimeline().tracks()) {
-    // A track with a target of its own needs no path binding.
-    if (track.kind != PhTimelineTrackKind::Animation || !track.target.empty())
-      continue;
-    for (const auto &clip : track.clips)
-      for (const auto &tr : clip.animation.tracks())
-        add(tr.path());
-  }
-  return paths;
-}
-
-PhAnimationBinding *PhTimelinePlayer::findBinding(const std::string &path) {
-  for (auto &b : _bindings)
-    if (b.path() == path)
-      return &b;
-  return nullptr;
-}
-
-void PhTimelinePlayer::syncBindings() {
-  for (const auto &p : sourcePaths())
-    if (!findBinding(p))
-      _bindings.emplace_back(p, _defaultTarget);
-}
-
 void PhTimelinePlayer::setTimeline(PhTimeline timeline) {
   _timeline = std::move(timeline);
-  syncBindings();
 }
 
 void PhTimelinePlayer::setTimelineOverride(const PhTimeline *timeline) {
   _timelineOverride = timeline;
-  syncBindings();
-}
-
-void PhTimelinePlayer::setBindings(std::vector<PhAnimationBinding> bindings) {
-  _bindings = std::move(bindings);
-  syncBindings();
-}
-
-void PhTimelinePlayer::setTarget(const std::string &path,
-                                 const std::string &objectId) {
-  if (auto *b = findBinding(path))
-    b->setObjectId(objectId);
-  else
-    _bindings.emplace_back(path, objectId);
-}
-
-void PhTimelinePlayer::setTargetAll(const std::string &objectId) {
-  _defaultTarget = objectId;
-  syncBindings();
-  for (auto &b : _bindings)
-    b.setObjectId(objectId);
 }
 
 void PhTimelinePlayer::syncActivationBindings() {
@@ -237,10 +185,7 @@ void PhTimelinePlayer::setRate(double rate) {
 // ── Conducting ──────────────────────────────────────────────────────────────
 
 void PhTimelinePlayer::resolve(PhScene *scene) {
-  syncBindings();
   syncActivationBindings();
-  for (auto &b : _bindings)
-    b.resolve(scene);
   for (auto &b : _activationBindings)
     b.resolve(scene);
 
@@ -443,17 +388,11 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
   if (_state == PhPlaybackState::Playing && !_starting)
     follow(clock);
 
-  for (const auto &sample : activeTimeline().sampleAll(_time)) {
-    if (!sample.value.isValid())
-      continue;
-    if (auto *b = findBinding(sample.path))
-      b->apply(sample.value);
-  }
-  applyTargetedTracks(scene);
+  applyAnimationTracks(scene);
   dispatchActivation();
 }
 
-void PhTimelinePlayer::applyTargetedTracks(PhScene *scene) {
+void PhTimelinePlayer::applyAnimationTracks(PhScene *scene) {
   const PhTimeline &tl = activeTimeline();
   for (size_t i = 0; i < tl.tracks().size(); ++i) {
     const std::string &target = tl.tracks()[i].target;

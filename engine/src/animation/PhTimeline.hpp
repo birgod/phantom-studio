@@ -41,9 +41,7 @@ struct PH_API PhTimelineTrack {
   bool muted = false;
   // Animation: the object its clips animate, by id -- a track is one
   // object's animation, as a layer is in a compositor, so two tracks can
-  // animate the same property of two objects. Empty, its paths are bound by
-  // the player's path bindings instead (and merged with every other such
-  // track's, later tracks winning).
+  // animate the same property of two objects. Empty, it animates nothing.
   std::string target;
   std::vector<PhTimelineClip> clips;
 
@@ -56,10 +54,10 @@ struct PH_API PhTimelineTrack {
 /**
  * @brief A multi-track timeline (Unity Timeline / UE Sequencer style)
  *
- * Reuses the animation primitives: Animation tracks produce {path,value} samples
- * via each clip's sampleAll, merged with later tracks — then later clips —
- * overriding the same path. Non-animation track kinds are dispatched by
- * PhTimelinePlayer. Pure data, deterministic sampleAll(t), unit-testable.
+ * Reuses the animation primitives: each Animation track produces {path,value}
+ * samples for its target via its clips' sampleAll, later clips overriding the
+ * same path. Non-animation track kinds are dispatched by PhTimelinePlayer.
+ * Pure data, deterministic sampleTrack(i, t), unit-testable.
  */
 class PH_API PhTimeline {
 public:
@@ -81,10 +79,6 @@ public:
   PhFrameRate frameRate() const { return _frameRate; }
   void setFrameRate(PhFrameRate rate) { _frameRate = rate; }
 
-  // Combined property samples at time t from every non-muted Animation track
-  // without a target; later tracks, then later clips within a track, override
-  // the same path.
-  std::vector<Sample> sampleAll(double time) const;
   // One track's samples at time t, later clips overriding the same path;
   // empty for a muted track or one that is not Animation.
   std::vector<Sample> sampleTrack(size_t track, double time) const;

@@ -134,6 +134,8 @@ std::vector<PhVariant> rawPositionalArgs(const Json &params) {
 
 const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter);
 PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo);
+PhVariant enumValueFor(const PhVariant &value, const PhEnumInfo &enumInfo,
+                       const PhTypeInfo *held);
 
 PhVariant coerce(const PhVariant &v, const std::type_info *target);
 
@@ -253,6 +255,10 @@ applyValueObjectFields(PhTypeInfo *type, PhVariant base,
           nested && isValueObjectType(fieldType))
         converted =
             applyValueObjectFields(fieldType, prop->getValue(owner), *nested);
+      else if (const PhEnumInfo *enumInfo = enumInfoForProperty(*prop))
+        // A field that reads as an enum's name takes the name back.
+        converted = coerce(enumValueFor(value, *enumInfo, fieldType),
+                           &fieldType->getTypeInfo());
       else
         converted = coerce(value, &fieldType->getTypeInfo());
     }
@@ -582,6 +588,20 @@ PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo) {
   return enumInfo->toVariant(enumInfo->fromString(value.toString()));
 }
 
+// A property with an enum's metadata reads as the value's name (toJson) and
+// takes the name back: as the enum when it holds one, and as the number when
+// it holds an int that only says which enum it means (a timeline track's
+// kind). A number passes as it is.
+PhVariant enumValueFor(const PhVariant &value, const PhEnumInfo &enumInfo,
+                       const PhTypeInfo *held) {
+  if (!value.isString())
+    return value;
+  const int64_t number = enumInfo.fromString(value.toString());
+  if (held && held->isEnum())
+    return enumInfo.toVariant(number);
+  return PhVariant(number);
+}
+
 Json parametersJson(const std::vector<PhParameterInfo> &parameters) {
   Json result = Json::array();
   for (const auto &parameter : parameters) {
@@ -886,9 +906,11 @@ Json PhReflectionRpc::toJson(const PhVariant &value) {
       return Json{{"$ref", reinterpret_cast<PhObject *>(ptr)->getId()}};
     }
     // Deep enough for any real value; a guard against a type that contains
-    // itself, not a limit anyone should meet.
+    // itself, not a limit anyone should meet. (A timeline's keys are twelve
+    // levels down: tracks, a track, clips, a clip, its animation, its tracks,
+    // a track, channels, a channel, keys, a key.)
     static thread_local int depth = 0;
-    if (ptr && type && depth < 8) {
+    if (ptr && type && depth < 16) {
       ++depth;
       struct Leave {
         ~Leave() { --depth; }
@@ -1127,9 +1149,11 @@ PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
   }
 
   PhVariant converted = fromJson(value);
-  if (const PhEnumInfo *enumInfo = enumInfoForProperty(property))
-    return coerceEnum(converted, enumInfo);
   PhTypeInfo *type = property.getType();
+  if (const PhEnumInfo *enumInfo = enumInfoForProperty(property)) {
+    converted = enumValueFor(converted, *enumInfo, type);
+    return type ? coerce(converted, &type->getTypeInfo()) : converted;
+  }
   if (!type)
     return converted;
   if (auto fields = converted.getAs<std::map<std::string, PhVariant>>();

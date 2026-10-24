@@ -36,20 +36,10 @@ public:
   void setTimeline(PhTimeline timeline) {
     _player.setTimeline(std::move(timeline));
   }
-  std::vector<PhAnimationBinding> getBindings() const {
-    return _player.bindings();
-  }
-  void setBindings(std::vector<PhAnimationBinding> bindings) {
-    _player.setBindings(std::move(bindings));
-  }
 
   // Optional shared timeline asset; overrides the embedded timeline when set.
   PhSharedRef<PhTimelineResource> timelineResource() const;
   void setTimelineResource(PhSharedRef<PhTimelineResource> resource);
-
-  // Convenience: bind every track to one target object id.
-  std::string targetId() const;
-  void setTargetId(const std::string &objectId);
 
   bool autoPlay() const { return _autoPlay; }
   void setAutoPlay(bool autoPlay) { _autoPlay = autoPlay; }

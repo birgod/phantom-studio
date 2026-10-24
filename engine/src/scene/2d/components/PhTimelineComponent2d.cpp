@@ -39,17 +39,6 @@ void PhTimelineComponent2d::syncTimelineOverride() {
   }
 }
 
-std::string PhTimelineComponent2d::targetId() const {
-  for (const auto &b : _player.bindings())
-    if (!b.objectId().empty())
-      return b.objectId();
-  return {};
-}
-
-void PhTimelineComponent2d::setTargetId(const std::string &objectId) {
-  _player.setTargetAll(objectId);
-}
-
 void PhTimelineComponent2d::evaluateNow() {
   if (auto *s = scene())
     _player.evaluate(s);
@@ -89,10 +78,6 @@ PH_REGISTRATION {
                 &PhTimelineComponent2d::setTimelineResource)
       .property("timeline", &PhTimelineComponent2d::getTimeline,
                 &PhTimelineComponent2d::setTimeline)
-      .property("bindings", &PhTimelineComponent2d::getBindings,
-                &PhTimelineComponent2d::setBindings)
-      .property("targetId", &PhTimelineComponent2d::targetId,
-                &PhTimelineComponent2d::setTargetId)
       .property("autoPlay", &PhTimelineComponent2d::autoPlay,
                 &PhTimelineComponent2d::setAutoPlay)
       .property("loop", &PhTimelineComponent2d::loop,

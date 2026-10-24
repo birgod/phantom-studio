@@ -16,14 +16,14 @@ class PhSceneRuntime;
 class PhCommandServer;
 class QMenu;
 
-// Editor bridge for the multi-track timeline / sequencer. Given the current
-// selection it finds a PhTimelineComponent (2D/3D) on the selected node and
-// publishes a read-only snapshot of its tracks/clips for the QML sequencer
-// panel. This is the arrangement level (tracks of clips of several kinds) — a
-// different view from PhTimelineModel, which is the per-clip keyframe curve
-// editor. Every mutation (scrub, transport, clip edit) is marshalled onto the
-// owning scene runtime thread; clip edits route through the command system for
-// undo. Results flow back as a refreshed snapshot on the GUI thread.
+// Editor bridge for the Timeline panel. Given the current selection it finds a
+// PhTimelineComponent (2D/3D) on the selected node -- or else a clip's owner,
+// an Animation component or a graph's Animation node, shown as a timeline of
+// one Animation track (`single`) -- and publishes a read-only snapshot of its
+// tracks, clips and keys for the QML panel. Every mutation (scrub, transport,
+// clip and key edits) is marshalled onto the owning scene runtime thread;
+// edits route through the command system for undo. Results flow back as a
+// refreshed snapshot on the GUI thread.
 //
 // The snapshot also carries what a clip can point at: the scene's audio
 // players, media players and nodes (`candidates`, keyed "audio" / "media" /
@@ -52,6 +52,15 @@ class PhSequencerModel : public QObject {
   Q_PROPERTY(bool loop READ loop NOTIFY changed)
   Q_PROPERTY(double playhead READ playhead WRITE setPlayhead NOTIFY playheadChanged)
   Q_PROPERTY(bool playing READ playing NOTIFY changed)
+  // The selection is a clip's owner (an Animation component, a graph's
+  // Animation node), shown as one Animation track holding its clip: its
+  // keys edit as a timeline's do, its arrangement does not.
+  Q_PROPERTY(bool single READ single NOTIFY changed)
+  // It plays a timeline or clip asset, which this panel does not edit yet.
+  Q_PROPERTY(bool readOnly READ readOnly NOTIFY changed)
+  // Its Animation tracks can be pointed at an object (a graph node's clip
+  // animates none: it outputs its values).
+  Q_PROPERTY(bool targetable READ targetable NOTIFY changed)
 
 public:
   explicit PhSequencerModel(QObject *parent = nullptr);
@@ -72,6 +81,9 @@ public:
   bool loop() const { return _snapshot.loop; }
   double playhead() const { return _playhead; }
   bool playing() const { return _snapshot.playing; }
+  bool single() const { return _snapshot.single; }
+  bool readOnly() const { return _snapshot.readOnly; }
+  bool targetable() const { return _snapshot.targetable; }
 
   void setPlayhead(double time);
 
@@ -147,6 +159,9 @@ private:
     bool playing = false;
     bool loop = false;
     bool hasTarget = false;
+    bool single = false;
+    bool readOnly = false;
+    bool targetable = false;
   };
 
   std::shared_ptr<PhSceneRuntime> runtime() const;

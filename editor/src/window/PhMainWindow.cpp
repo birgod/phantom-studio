@@ -28,7 +28,6 @@
 #include "PhSettingsDialog.hpp"
 #include "PhTextEditorModel.hpp"
 #include "PhTheme.hpp"
-#include "PhTimelineModel.hpp"
 #include "sceneflow/PhSceneFlowModel.hpp"
 #include "window/PhEditorOnTop.hpp"
 #include "window/PhTrayMode.hpp"
@@ -301,10 +300,8 @@ QString panelIconName(const QString &key) {
     return "terminal-2";
   if (key == "Mapping")
     return "layout-board-split";
-  if (key == "timeline")
-    return "keyframe-align-horizontal";
   if (key == "sequencer")
-    return "stack";
+    return "keyframe-align-horizontal";
   if (key == "agent")
     return "message";
   if (key == "sceneFlow")
@@ -592,8 +589,6 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // scene tab. Every panel/viewport reports its picks to _selection and
   // reflects the result itself, so this is the only place that fans selection
   // out to the Inspector — adding a new scene type needs no change here.
-  _timelineModel = new PhTimelineModel(this);
-  _timelineModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
   _sequencerModel = new PhSequencerModel(this);
   _sequencerModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
 
@@ -602,7 +597,6 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(_selection, &PhSelectionModel::changed, this,
           [this](const PhSelectionModel::Selection &sel) {
             activateSceneForId(sel.sceneId);
-            _timelineModel->setSelection(sel);
             _sequencerModel->setSelection(sel);
           });
   // A Properties view may be replaced through a route that is not represented
@@ -762,13 +756,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               "qrc:/src/console/ConsolePanel.qml",
               {{"consoleModel", _consoleModel}},
               besidePanel(kAssetsPanel, DockArea::Center));
-  // Keys stay "timeline" / "sequencer" for the layouts saved with them; what
-  // they are called follows what they edit: an Animation component's clip in
-  // the curve editor, a Timeline component's tracks in the timeline.
-  createPanel(QStringLiteral("timeline"), tr("Curve Editor"),
-              "qrc:/src/timeline/TimelinePanel.qml",
-              {{"timelineModel", _timelineModel}},
-              besidePanel(kAssetsPanel, DockArea::Center));
+  // Keyed "sequencer" for the layouts saved with it: the Timeline panel edits
+  // a Timeline component's tracks, and an Animation component's (or node's)
+  // clip as one of them. (A saved layout still naming the old "timeline"
+  // curve editor keeps its place in memory; nothing is shown for it.)
   DockPanel *sequencerPanel = createPanel(
       QStringLiteral("sequencer"), tr("Timeline"),
       "qrc:/src/timeline/SequencerPanel.qml",

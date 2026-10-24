@@ -13,6 +13,8 @@
 #include "PhPbrMaterial3dResource.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
+#include "PhTimeline.hpp"
+#include "PhTimelineComponent3d.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
@@ -527,6 +529,47 @@ TEST(PhReflectionRpcValueTypes, ReadAndWriteVectorAndQuaternionFields) {
       PhReflectionRpc::setProperty(
           {{"object", id}, {"property", "position"}, {"value", {{"q", 1.0}}}}),
       PhJsonRpcPeer::Error);
+}
+
+// A timeline goes out whole, down to each key, and comes back as it went out:
+// a track's kind and the frame rate (ints that read as their enums' names)
+// take the names. Before, the keys were cut off as "$object" eight levels
+// down, and a name written back failed with "bad variant access".
+TEST(PhReflectionRpcValues, ATimelineTravelsWholeAndTakesEnumNamesBack) {
+  auto component = std::make_shared<PhTimelineComponent3d>();
+  const std::string id = component->getId();
+  const Json key0 = {{"time", 0.0}, {"value", 1.0}};
+  const Json key1 = {{"time", 2.0}, {"value", 3.0}};
+  const Json animation = {
+      {"tracks", Json::array({{{"path", "position"},
+                               {"typeName", "Vector3f"},
+                               {"channels", Json::array({{{"keys", Json::array({key0, key1})}}})}}})}};
+  PhReflectionRpc::setProperty(
+      {{"object", id},
+       {"property", "timeline"},
+       {"value",
+        {{"frameRate", "Fps_30"},
+         {"tracks", Json::array({{{"kind", "Media"}, {"name", "video"}},
+                                 {{"kind", "Animation"},
+                                  {"name", "cube"},
+                                  {"clips", Json::array({{{"start", 1.0},
+                                                          {"animation", animation}}})}}})}}}});
+
+  const PhTimeline timeline = component->getTimeline();
+  EXPECT_EQ(timeline.frameRate(), PhFrameRate::Fps_30);
+  ASSERT_EQ(timeline.tracks().size(), 2u);
+  EXPECT_EQ(timeline.tracks()[0].kind, PhTimelineTrackKind::Media);
+  EXPECT_EQ(timeline.tracks()[1].kind, PhTimelineTrackKind::Animation);
+
+  const Json read =
+      PhReflectionRpc::getProperty({{"object", id}, {"property", "timeline"}});
+  EXPECT_EQ(read["frameRate"], "Fps_30");
+  EXPECT_EQ(read["tracks"][0]["kind"], "Media");
+  const Json &keys = read["tracks"][1]["clips"][0]["animation"]["tracks"][0]
+                         ["channels"][0]["keys"];
+  ASSERT_TRUE(keys.is_array()) << read.dump();
+  ASSERT_EQ(keys.size(), 2u);
+  EXPECT_DOUBLE_EQ(keys[1]["value"].get<double>(), 3.0);
 }
 
 // A reference is assigned by id and arrives as the object. Before, an id stored

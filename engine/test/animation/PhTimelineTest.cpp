@@ -55,8 +55,10 @@ void addAnimClip(PhTimelineTrack &track, PhAnimationClip clip,
   track.clips.push_back(std::move(c));
 }
 
-double sampleP(const PhTimeline &tl, double t, const std::string &path) {
-  for (const auto &s : tl.sampleAll(t))
+// `path` as track `track` samples it at `t`, or NaN.
+double sampleP(const PhTimeline &tl, double t, const std::string &path,
+               size_t track = 0) {
+  for (const auto &s : tl.sampleTrack(track, t))
     if (s.path == path)
       return s.value.toReal();
   return std::numeric_limits<double>::quiet_NaN();
@@ -114,15 +116,6 @@ PhTimelineClip conducted(const std::string &reference, double start,
 
 } // namespace
 
-TEST(PhTimelineTest, LaterTrackOverridesByPath) {
-  PhTimeline tl;
-  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation, "A"),
-              constClip("x", 1.0));
-  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation, "B"),
-              constClip("x", 2.0)); // later track wins
-  EXPECT_NEAR(sampleP(tl, 0.0, "x"), 2.0, 1e-6);
-}
-
 TEST(PhTimelineTest, SequentialClipsWithinTrack) {
   PhTimeline tl;
   auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
@@ -141,21 +134,28 @@ TEST(PhTimelineTest, TimeScaleShortensFootprint) {
   EXPECT_NEAR(sampleP(tl, 0.25, "x"), 5.0, 1e-6); // local 0.5 -> 5
 }
 
-TEST(PhTimelineTest, MutedTrackIgnored) {
+TEST(PhTimelineTest, MutedTrackSamplesNothing) {
   PhTimeline tl;
-  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation, "A"),
-              constClip("x", 1.0));
-  auto &muted = tl.addTrack(PhTimelineTrackKind::Animation, "B");
+  auto &muted = tl.addTrack(PhTimelineTrackKind::Animation, "A");
   addAnimClip(muted, constClip("x", 2.0));
   muted.muted = true;
-  EXPECT_NEAR(sampleP(tl, 0.0, "x"), 1.0, 1e-6); // muted override ignored
+  EXPECT_TRUE(tl.sampleTrack(0, 0.0).empty());
 }
 
-TEST(PhTimelineTest, DistinctPathsCoexistAcrossTracks) {
+// Each track keeps its own paths: the same one on two tracks is two values.
+TEST(PhTimelineTest, TracksSampleTheirOwnPaths) {
   PhTimeline tl;
-  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation), constClip("x", 1.0));
-  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation), constClip("y", 9.0));
-  EXPECT_EQ(tl.sampleAll(0.0).size(), 2u);
+  auto &a = tl.addTrack(PhTimelineTrackKind::Animation);
+  addAnimClip(a, constClip("x", 1.0));
+  addAnimClip(a, constClip("y", 9.0));
+  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation), constClip("x", 2.0));
+  EXPECT_EQ(tl.sampleTrack(0, 0.0).size(), 2u);
+  EXPECT_NEAR(sampleP(tl, 0.0, "x", 0), 1.0, 1e-6);
+  EXPECT_NEAR(sampleP(tl, 0.0, "x", 1), 2.0, 1e-6);
+  // Not an Animation track, or not a track at all: nothing.
+  tl.addTrack(PhTimelineTrackKind::Audio);
+  EXPECT_TRUE(tl.sampleTrack(2, 0.0).empty());
+  EXPECT_TRUE(tl.sampleTrack(3, 0.0).empty());
 }
 
 // Without a clock of its own, a timeline counts what it is advanced by.
@@ -185,16 +185,17 @@ TEST(PhTimelinePlayerTest, AdvanceClampsThenLoops) {
   EXPECT_TRUE(p.isPlaying());
 }
 
-TEST(PhTimelinePlayerTest, EvaluateDrivesBoundNode) {
+TEST(PhTimelinePlayerTest, EvaluateDrivesTheTracksTarget) {
   PhScene3d scene;
   auto *target = scene.createNode("Cube");
   target->setId("cube");
 
   PhTimeline tl;
-  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation), clipX(0.0, 10.0));
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+  track.target = "cube";
+  addAnimClip(track, clipX(0.0, 10.0));
   PhTimelinePlayer player;
   player.setTimeline(tl);
-  player.setTargetAll("cube");
 
   player.setTime(0.5);
   player.evaluate(&scene);
@@ -205,9 +206,9 @@ TEST(PhTimelinePlayerTest, EvaluateDrivesBoundNode) {
   EXPECT_NEAR(target->transform().position().x(), 10.0f, 1e-4);
 }
 
-// Each track animates its own object: the same path on two of them, which
-// path bindings (one object per path) could not do.
-TEST(PhTimelinePlayerTest, TargetedTracksDriveTheirOwnObjects) {
+// Each track animates its own object: the same path on two of them; one
+// without a target animates nothing.
+TEST(PhTimelinePlayerTest, TracksDriveTheirOwnObjects) {
   PhScene3d scene;
   auto *a = scene.createNode("A");
   a->setId("a");
@@ -221,14 +222,12 @@ TEST(PhTimelinePlayerTest, TargetedTracksDriveTheirOwnObjects) {
   auto &tb = tl.addTrack(PhTimelineTrackKind::Animation, "B");
   tb.target = "b";
   addAnimClip(tb, clipX(0.0, -4.0), 0.5);
-
-  // A targeted track is not part of the merged, path-bound samples.
-  EXPECT_TRUE(tl.sampleAll(0.5).empty());
-  EXPECT_EQ(tl.sampleTrack(0, 0.5).size(), 1u);
+  // No target: its keys go nowhere (and do not reach A or B).
+  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation, "None"),
+              clipX(100.0, 100.0));
 
   PhTimelinePlayer player;
   player.setTimeline(tl);
-  EXPECT_TRUE(player.bindings().empty());
 
   player.setTime(1.0);
   player.evaluate(&scene);
@@ -285,7 +284,7 @@ TEST(PhTimelineResourceTest, RegisteredAndHoldsTimeline) {
   EXPECT_NEAR(sampleP(res.timeline(), 0.5, "x"), 5.0, 1e-6);
 }
 
-TEST(PhTimelineComponent3dTest, PlaysAndDrivesBoundNode) {
+TEST(PhTimelineComponent3dTest, PlaysAndDrivesTheTracksTarget) {
   EXPECT_NE(PhTypeRegistry::getType<PhTimelineComponent3d>(), nullptr);
 
   PhScene3d scene;
@@ -297,9 +296,10 @@ TEST(PhTimelineComponent3dTest, PlaysAndDrivesBoundNode) {
   ASSERT_NE(comp, nullptr);
 
   PhTimeline tl;
-  addAnimClip(tl.addTrack(PhTimelineTrackKind::Animation), clipX(0.0, 10.0));
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+  track.target = "cube";
+  addAnimClip(track, clipX(0.0, 10.0));
   comp->setTimeline(tl);
-  comp->setTargetId("cube");
 
   comp->setTime(0.5);
   comp->evaluateNow();

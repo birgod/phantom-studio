@@ -5,9 +5,9 @@ import "../common/controls"
 // The Timeline panel: a Timeline component's tracks of clips, arranged in
 // time. Reads read-only snapshots from sequencerModel (context property) and
 // routes every edit (scrub, transport, clip, track and key edits) back
-// through it; the model marshals them onto the scene runtime. (The Curve
-// Editor panel is the Animation component's; this one keys a Timeline's own
-// Animation tracks.)
+// through it; the model marshals them onto the scene runtime. An Animation
+// component's clip (or a graph Animation node's) shows as one Animation track:
+// its keys and curves edit as a timeline's do, its arrangement stays as it is.
 //
 // Clips are placed by dropping a player (or, on an Activation track, a node)
 // from the outliner onto a lane, or from the lane's right-click menu; a
@@ -75,6 +75,10 @@ Rectangle {
     property var selKey: null
     // The lanes show curves instead of clips and keys.
     property bool graphMode: false
+    // Keys and clips can be changed: not while an asset plays in its place.
+    readonly property bool editable: sequencerModel.hasTarget && !sequencerModel.readOnly
+    // Clips and tracks can be arranged: a clip owner's one clip cannot.
+    readonly property bool arrangeable: editable && !sequencerModel.single
 
     readonly property real viewWidth: Math.max(lanesView.width, 1)
     // What the lanes span: the timeline, its clips and the playhead.
@@ -204,7 +208,10 @@ Rectangle {
         if (target !== fittedFor) {
             fittedFor = target;
             selTrack = -1; selClip = -1; pendingSelection = null; renamingTrack = -1;
-            selProp = null; selKey = null; expanded = ({});
+            selProp = null; selKey = null;
+            // A clip owner's one track opens to its properties: they are all
+            // there is to it.
+            expanded = sequencerModel.single ? ({ 0: true }) : ({});
             needsFit = true;
             Qt.callLater(fitView);
         }
@@ -307,12 +314,13 @@ Rectangle {
 
     // Delete: the selected key when there is one, else the selected clip.
     function deleteSelected() {
+        if (!editable) return;
         if (selKey) {
             sequencerModel.deleteKeys(selKey.track, selKey.clip, selKey.path, selKey.local);
             selKey = null;
             return;
         }
-        if (!selectedClipData) return;
+        if (!selectedClipData || !arrangeable) return;
         sequencerModel.deleteClip(selTrack, selClip);
         select(-1, -1);
     }
@@ -362,7 +370,7 @@ Rectangle {
             sequencerModel.playhead = sequencerModel.duration;
             event.accepted = true;
         } else if (event.key === Qt.Key_D && (event.modifiers & Qt.ControlModifier)
-                   && root.selectedClipData) {
+                   && root.selectedClipData && root.arrangeable) {
             sequencerModel.duplicateClip(root.selTrack, root.selClip);
             root.selectWhenMade(root.selTrack, root.selectedTrackData.clips.length);
             event.accepted = true;
@@ -445,7 +453,7 @@ Rectangle {
         PhButton {
             anchors.verticalCenter: parent.verticalCenter
             text: "+ Track"
-            enabled: sequencerModel.hasTarget
+            enabled: root.arrangeable
             onClicked: addMenu.open()
             PhMenu {
                 id: addMenu
@@ -459,7 +467,7 @@ Rectangle {
         PhButton {
             anchors.verticalCenter: parent.verticalCenter
             text: "+ Clip"
-            enabled: root.selectedTrackData !== null
+            enabled: root.arrangeable && root.selectedTrackData !== null
             toolTip: "Add a clip to the selected track at the playhead"
             onClicked: sequencerModel.showLaneMenu(root.selTrack, sequencerModel.playhead)
         }
@@ -474,7 +482,7 @@ Rectangle {
         }
         TimeField {
             anchors.verticalCenter: parent.verticalCenter
-            enabled: sequencerModel.hasTarget
+            enabled: root.editable
             value: sequencerModel.timelineDuration
             zeroIsEmpty: true
             placeholderText: "auto"
@@ -488,14 +496,14 @@ Rectangle {
         PhButton {
             anchors.verticalCenter: parent.verticalCenter
             text: "Fit"
-            enabled: sequencerModel.hasTarget && sequencerModel.clipsEnd > 0
+            enabled: root.editable && sequencerModel.clipsEnd > 0
             toolTip: "Set the length to where the last clip ends"
             onClicked: sequencerModel.fitDurationToClips()
         }
         PhCheckBox {
             anchors.verticalCenter: parent.verticalCenter
             text: "Loop"
-            enabled: sequencerModel.hasTarget
+            enabled: root.editable
             checked: sequencerModel.loop
             onToggled: {
                 sequencerModel.setLoop(checked);
@@ -542,7 +550,8 @@ Rectangle {
             color: theme.color.sequencer.label
             text: sequencerModel.hasTarget
                   ? (sequencerModel.targetName + "   " + sequencerModel.playhead.toFixed(3)
-                     + " / " + sequencerModel.duration.toFixed(3) + "s")
+                     + " / " + sequencerModel.duration.toFixed(3) + "s"
+                     + (sequencerModel.readOnly ? "   (plays an asset: read-only here)" : ""))
                   : "No timeline selected"
         }
     }
@@ -689,7 +698,7 @@ Rectangle {
                                     if (mouse.button === Qt.RightButton)
                                         sequencerModel.showTrackMenu(index);
                                 }
-                                onDoubleClicked: root.renamingTrack = index
+                                onDoubleClicked: if (root.arrangeable) root.renamingTrack = index
                             }
 
                             Row {
@@ -742,6 +751,7 @@ Rectangle {
                                             text: !headerGroup.animation ? modelData.kindName
                                                 : modelData.targetMissing ? "⚠ missing: " + modelData.targetName
                                                 : modelData.target ? "→ " + modelData.targetName
+                                                : !sequencerModel.targetable ? "Outputs its values to the graph"
                                                 : "No target: drop an object here"
                                         }
                                     }
@@ -769,6 +779,9 @@ Rectangle {
                                 PhButton {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 24; height: 20
+                                    // A clip owner's one track is not muted here.
+                                    opacity: root.arrangeable ? 1 : 0
+                                    enabled: root.arrangeable
                                     text: modelData.muted ? "M" : "•"
                                     toolTip: modelData.muted ? "Muted" : "Audible"
                                     onClicked: sequencerModel.setTrackMuted(modelData.index, !modelData.muted)
@@ -832,7 +845,7 @@ Rectangle {
                                     PhToolButton {
                                         width: 22; height: 18; padding: 0
                                         text: propHeader.keyedHere ? "◆" : "◇"
-                                        enabled: !!headerGroup.trackModel.target
+                                        enabled: root.editable && !!headerGroup.trackModel.target
                                                  && !headerGroup.trackModel.targetMissing
                                         toolTip: "Key the target's current value at the playhead"
                                         onClicked: sequencerModel.addKey(headerGroup.trackIndex,
@@ -905,7 +918,12 @@ Rectangle {
                         id: lane
                         readonly property var trackModel: modelData
                         readonly property int trackIndex: index
+                        // An object onto an Animation track (that can take a
+                        // target), a player onto an arrangeable one.
                         readonly property bool takesDrops: root.dropList(modelData.kind).length > 0
+                            && (modelData.kind === root.kindAnimation
+                                ? root.editable && sequencerModel.targetable
+                                : root.arrangeable)
                         // An opened Animation track's property rows sit
                         // under its clips, inside the lane.
                         readonly property var props: root.shownProperties(modelData)
@@ -1051,7 +1069,7 @@ Rectangle {
                                         edges = root.snapEdges(lane.trackIndex, clip.clipModel.index);
                                     }
                                     onPositionChanged: function (mouse) {
-                                        if (!(pressedButtons & Qt.LeftButton)) return;
+                                        if (!(pressedButtons & Qt.LeftButton) || !root.arrangeable) return;
                                         var dx = mapToItem(lane, mouse.x, 0).x - pressX;
                                         if (!clip.dragging) {
                                             if (Math.abs(dx) < 3) return;
@@ -1087,7 +1105,7 @@ Rectangle {
 
                                 // Trim: drag the right edge to set the length.
                                 MouseArea {
-                                    visible: !clip.point
+                                    visible: !clip.point && root.arrangeable
                                     anchors.top: parent.top
                                     anchors.bottom: parent.bottom
                                     anchors.right: parent.right
@@ -1230,7 +1248,7 @@ Rectangle {
                                                     keyItem.liveTime = keyItem.keyModel.time;
                                                 }
                                                 onPositionChanged: function (mouse) {
-                                                    if (!(pressedButtons & Qt.LeftButton)) return;
+                                                    if (!(pressedButtons & Qt.LeftButton) || !root.editable) return;
                                                     var dx = mapToItem(propLane, mouse.x, 0).x - pressX;
                                                     if (!keyItem.dragging) {
                                                         if (Math.abs(dx) < 3) return;
@@ -1534,6 +1552,7 @@ Rectangle {
                         sequencerModel.showKeyMenu(track, hit.key.clip, hit.curve.path, hit.key.local);
                         return;
                     }
+                    if (!root.editable) return;
                     edges = root.snapEdges(-1, -1);
                     // Nothing reaches the scene until the drag ends: each
                     // edit would rebuild the panel and the inspector under
@@ -1596,7 +1615,8 @@ Rectangle {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: root.inspectorH
-        visible: sequencerModel.hasTarget && root.selectedClipData !== null
+        // A clip owner's one clip has nothing here to set.
+        visible: root.arrangeable && root.selectedClipData !== null
         color: theme.color.sequencer.rulerBackground
         border.color: theme.color.sequencer.trackHeaderBorder
 
@@ -1725,6 +1745,6 @@ Rectangle {
         anchors.centerIn: parent
         visible: !sequencerModel.hasTarget
         color: "#666"
-        text: "Select an object with a Timeline component"
+        text: "Select an object with a Timeline or Animation component"
     }
 }

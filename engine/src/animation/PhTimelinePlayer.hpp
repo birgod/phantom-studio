@@ -14,11 +14,10 @@ class PhScene;
 /**
  * @brief Scene-side timeline playback core: the conductor
  *
- * Owns a PhTimeline, a playhead and a path-keyed binding table. evaluate()
- * samples the animation tracks into {path,value} pairs and writes each onto the
- * bound object via reflection, toggles Activation targets, and conducts the
- * players that Audio / Media clips name. Scene- and component-agnostic so
- * 2D/3D/graph hosts share it.
+ * Owns a PhTimeline and a playhead. evaluate() samples each Animation track
+ * and writes its {path,value} pairs onto the track's target via reflection,
+ * toggles Activation targets, and conducts the players that Audio / Media
+ * clips name. Scene- and component-agnostic so 2D/3D/graph hosts share it.
  *
  * **Players are started on the clock, not told to play.** A playing timeline
  * reads its time off a clock (setClock; the hosts give it the mix clock) and
@@ -51,13 +50,6 @@ public:
   const PhTimeline &activeTimeline() const {
     return _timelineOverride ? *_timelineOverride : _timeline;
   }
-
-  std::vector<PhAnimationBinding> &bindings() { return _bindings; }
-  const std::vector<PhAnimationBinding> &bindings() const { return _bindings; }
-  void setBindings(std::vector<PhAnimationBinding> bindings);
-  // Bind one path, or every animated path, to a target object id.
-  void setTarget(const std::string &path, const std::string &objectId);
-  void setTargetAll(const std::string &objectId);
 
   // What a playing timeline counts on. Unset, it counts what advance() is
   // given -- enough for animation, but players started on it are started on a
@@ -101,16 +93,13 @@ public:
   void playAt(double mixTime, double position) override;
 
 private:
-  std::vector<std::string> sourcePaths() const;
-  PhAnimationBinding *findBinding(const std::string &path);
-  // Ensure a binding exists for every animated path (default target applied).
-  void syncBindings();
   // Ensure a "active" binding exists per object referenced by Activation
   // tracks.
   void syncActivationBindings();
   void dispatchActivation();
-  // Animation tracks with a target write their samples to it.
-  void applyTargetedTracks(PhScene *scene);
+  // Each Animation track writes its samples to its target (one without a
+  // target animates nothing).
+  void applyAnimationTracks(PhScene *scene);
 
   double now() const { return _clock ? _clock() : _ownClock; }
   PhTransport *transport(const std::string &reference) const;
@@ -137,13 +126,11 @@ private:
 
   PhTimeline _timeline;
   const PhTimeline *_timelineOverride = nullptr;       // non-owning
-  std::vector<PhAnimationBinding> _bindings;           // keyed by path
   std::vector<PhAnimationBinding> _activationBindings; // keyed by object id
-  // Targeted Animation tracks' bindings, by {target id, path}: made as they
-  // are first sampled, each resolving its object lazily as the others do.
+  // Animation tracks' bindings, by {target id, path}: made as they are first
+  // sampled, each resolving its object lazily as the others do.
   std::map<std::pair<std::string, std::string>, PhAnimationBinding>
       _trackBindings;
-  std::string _defaultTarget;
   std::map<std::string, PhTransport *> _pinned;     // setTransport()
   std::map<std::string, PhTransport *> _transports; // resolved by evaluate
 
