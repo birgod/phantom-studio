@@ -6,26 +6,33 @@ ph_plugin_begin(ROS)
 
 # ROS 2 is not a conan package: it is an installation on this machine (a
 # binary archive with its pixi environment on Windows, /opt/ros/<distro> on
-# Linux), found the way the plugin finds it at run time.
-set(_ph_ros_default "$ENV{PH_ROS_ROOT}")
-if(NOT _ph_ros_default)
-    string(REPLACE ";" "|" _ph_ament_paths "$ENV{AMENT_PREFIX_PATH}")
-    string(REPLACE ":" "|" _ph_ament_paths "${_ph_ament_paths}")
+# Linux), found the way the plugin finds it at run time: PH_ROS_ROOT, then a
+# sourced environment's AMENT_PREFIX_PATH, then /opt/ros.
+#
+# Looked for again whenever the cache holds no installation, rather than only
+# on the first configure: one that ran before ROS was installed (or before
+# PH_ROS_ROOT was set) would otherwise pin the empty answer for good.
+set(PH_ROS_ROOT "" CACHE PATH
+    "ROS 2 installation the ROS plugin is built against (its prefix)")
+if(NOT PH_ROS_ROOT OR NOT EXISTS "${PH_ROS_ROOT}/share/rclcpp")
+    set(_ph_ros_candidates "$ENV{PH_ROS_ROOT}")
     if(WIN32)
-        # "C|/..." is a drive, not two entries.
-        string(REGEX REPLACE "(^|\\|)([A-Za-z])\\|" "\\1\\2:" _ph_ament_paths
-               "${_ph_ament_paths}")
+        list(APPEND _ph_ros_candidates $ENV{AMENT_PREFIX_PATH})
+    else()
+        string(REPLACE ":" ";" _ph_ament_paths "$ENV{AMENT_PREFIX_PATH}")
+        file(GLOB _ph_opt_ros LIST_DIRECTORIES true "/opt/ros/*")
+        list(APPEND _ph_ros_candidates ${_ph_ament_paths} ${_ph_opt_ros})
     endif()
-    string(REPLACE "|" ";" _ph_ament_paths "${_ph_ament_paths}")
-    foreach(_ph_prefix ${_ph_ament_paths})
-        if(EXISTS "${_ph_prefix}/share/rclcpp")
-            set(_ph_ros_default "${_ph_prefix}")
+    foreach(_ph_prefix ${_ph_ros_candidates})
+        if(_ph_prefix AND EXISTS "${_ph_prefix}/share/rclcpp")
+            file(TO_CMAKE_PATH "${_ph_prefix}" _ph_prefix)
+            set(PH_ROS_ROOT "${_ph_prefix}" CACHE PATH
+                "ROS 2 installation the ROS plugin is built against (its prefix)"
+                FORCE)
             break()
         endif()
     endforeach()
 endif()
-set(PH_ROS_ROOT "${_ph_ros_default}" CACHE PATH
-    "ROS 2 installation the ROS plugin is built against (its prefix)")
 
 if(NOT PH_ROS_ROOT OR NOT EXISTS "${PH_ROS_ROOT}/share/rclcpp")
     message(WARNING
