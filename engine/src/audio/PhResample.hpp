@@ -7,6 +7,30 @@
 // Mono PCM at another rate. A windowed-sinc low-pass at the lower of the two
 // Nyquist frequencies, so going down (48 kHz to the 16 kHz a speech model
 // takes) does not fold the top of the spectrum back into the band it hears.
-// For whole recordings, not a live stream: it keeps no state between calls.
+
+// A whole recording.
 PH_API std::vector<float> phResampleMono(const float *samples, size_t frames,
                                          int fromRate, int toRate);
+
+// A stream, a block at a time: the same filter, carried across the blocks.
+// Output sample n is input position n * fromRate / toRate, so the two can be
+// lined up by counting; it arrives half a kernel (about a millisecond) late.
+class PH_API PhStreamResampler {
+public:
+  PhStreamResampler(int fromRate, int toRate);
+
+  int fromRate() const { return _from; }
+  int toRate() const { return _to; }
+  // Appends to `out` what these samples make at the new rate.
+  void push(const float *samples, size_t frames, std::vector<float> &out);
+  void reset();
+
+private:
+  int _from;
+  int _to;
+  double _step;
+  double _cutoff;
+  double _half;
+  std::vector<float> _input; // what the kernel still needs
+  double _position = 0;      // of the next output, in _input
+};

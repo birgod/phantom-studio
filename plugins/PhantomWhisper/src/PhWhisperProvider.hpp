@@ -21,6 +21,9 @@ public:
   std::string displayName() const override { return "Whisper (local)"; }
   bool supportsChat() const override { return false; }
   bool supportsTranscription() const override { return true; }
+  // Silero, when a model for it is found.
+  bool supportsVoiceActivity() const override;
+  std::unique_ptr<PhVoiceDetector> createVoiceDetector() const override;
   // The model files: the one the settings name and the others beside it.
   std::vector<std::string> transcriptionModelNames() const override;
 

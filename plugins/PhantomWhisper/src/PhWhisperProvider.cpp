@@ -2,6 +2,7 @@
 #include "PhWhisperSettings.hpp"
 #include <PhResample.hpp>
 #include <PhSettingsServer.hpp>
+#include <PhVoiceDetector.hpp>
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -34,6 +35,30 @@ std::string resolveModel(const std::string &requested) {
       return beside.string();
   }
   return requested;
+}
+
+bool isSilero(const fs::path &file) {
+  const std::string name = file.filename().string();
+  return file.extension() == ".bin" && name.find("silero") != std::string::npos;
+}
+
+std::string configuredVadModel() {
+  if (const auto *settings = PhSettingsServer::section<PhWhisperSettings>();
+      settings && !settings->vadModelPath.empty())
+    return settings->vadModelPath;
+  // Kept beside the Whisper models, as whisper.cpp's download script puts it.
+  if (const std::string model = configuredModel(); !model.empty()) {
+    std::error_code ec;
+    std::vector<fs::path> found;
+    for (const auto &entry :
+         fs::directory_iterator(fs::path(model).parent_path(), ec))
+      if (entry.is_regular_file(ec) && isSilero(entry.path()))
+        found.push_back(entry.path());
+    if (!found.empty())
+      return std::max_element(found.begin(), found.end())->string(); // newest
+  }
+  const char *env = std::getenv("PHANTOM_WHISPER_VAD_MODEL");
+  return env ? env : std::string();
 }
 
 int threadCount() {
@@ -85,6 +110,36 @@ struct PhWhisperProvider::Impl {
   }
 };
 
+namespace {
+// Silero on a stream: 512 samples at 16 kHz a decision, the network's state
+// carried from one call to the next.
+class PhSileroVoiceDetector : public PhVoiceDetector {
+private:
+  whisper_vad_context *_context;
+
+public:
+  explicit PhSileroVoiceDetector(whisper_vad_context *context)
+      : _context(context) {}
+  ~PhSileroVoiceDetector() override { whisper_vad_free(_context); }
+
+  int sampleRate() const override { return WHISPER_SAMPLE_RATE; }
+  size_t frameSize() const override { return 512; }
+
+  void process(const float *samples, size_t frames,
+               std::vector<float> &probabilities) override {
+    probabilities.assign(frames, 0.0f);
+    if (frames == 0 ||
+        !whisper_vad_detect_speech_no_reset(
+            _context, samples, static_cast<int>(frames * frameSize())))
+      return;
+    const int n = std::min<int>(whisper_vad_n_probs(_context), int(frames));
+    std::copy_n(whisper_vad_probs(_context), n, probabilities.begin());
+  }
+
+  void reset() override { whisper_vad_reset_state(_context); }
+};
+} // namespace
+
 PhWhisperProvider::PhWhisperProvider() : _impl(std::make_unique<Impl>()) {}
 
 PhWhisperProvider::~PhWhisperProvider() = default;
@@ -100,13 +155,32 @@ std::vector<std::string> PhWhisperProvider::transcriptionModelNames() const {
     const fs::path file = entry.path();
     // The VAD models sit beside them but do not transcribe.
     if (entry.is_regular_file(ec) && file.extension() == ".bin" &&
-        file.filename().string().starts_with("ggml-") &&
-        file.filename().string().find("silero") == std::string::npos &&
+        file.filename().string().starts_with("ggml-") && !isSilero(file) &&
         file != fs::path(configured))
       models.push_back(file.string());
   }
   std::sort(models.begin() + 1, models.end());
   return models;
+}
+
+bool PhWhisperProvider::supportsVoiceActivity() const {
+  std::error_code ec;
+  const std::string path = configuredVadModel();
+  return !path.empty() && fs::is_regular_file(path, ec);
+}
+
+std::unique_ptr<PhVoiceDetector>
+PhWhisperProvider::createVoiceDetector() const {
+  if (!supportsVoiceActivity())
+    return nullptr;
+  whisper_vad_context_params params = whisper_vad_default_context_params();
+  params.use_gpu = false;
+  params.n_threads = 1; // a few frames a step; more threads only wait
+  whisper_vad_context *context = whisper_vad_init_from_file_with_params(
+      configuredVadModel().c_str(), params);
+  if (!context)
+    return nullptr;
+  return std::make_unique<PhSileroVoiceDetector>(context);
 }
 
 PhAiResponse PhWhisperProvider::complete(const PhAiRequest &) {

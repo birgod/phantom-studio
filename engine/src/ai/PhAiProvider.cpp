@@ -1,6 +1,7 @@
 #include "PhAiProvider.hpp"
 #include "PhApiAgent.hpp"
 #include "PhMcpServer.hpp"
+#include "PhVoiceDetector.hpp"
 
 bool PhAiProvider::can(PhAiNeed need) const {
   switch (need) {
@@ -14,6 +15,8 @@ bool PhAiProvider::can(PhAiNeed need) const {
     return supportsEmbedding();
   case PhAiNeed::Transcription:
     return supportsTranscription();
+  case PhAiNeed::VoiceActivity:
+    return supportsVoiceActivity();
   }
   return false;
 }
@@ -22,6 +25,10 @@ PhAiResponse PhAiProvider::transcribe(const PhAiTranscriptionRequest &) {
   PhAiResponse response;
   response.errorMessage = displayName() + " cannot transcribe speech";
   return response;
+}
+
+std::unique_ptr<PhVoiceDetector> PhAiProvider::createVoiceDetector() const {
+  return nullptr;
 }
 
 std::unique_ptr<PhAgentBackend>

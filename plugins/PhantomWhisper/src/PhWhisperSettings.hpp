@@ -9,5 +9,8 @@
 class PhWhisperSettings : public PhSettings {
 public:
   std::string modelPath;
+  // Silero, for telling speech from the rest (Voice Activity nodes). Empty
+  // finds a ggml-silero-*.bin beside the model.
+  std::string vadModelPath;
   int threads = 0; // 0 = as many as help
 };

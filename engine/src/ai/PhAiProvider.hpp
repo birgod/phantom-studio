@@ -11,10 +11,18 @@ class PhAgentBackend;
 class PhAiServer;
 class PhAiSignIn;
 class PhMcpServer;
+class PhVoiceDetector;
 
 // What a node or panel needs from a provider, to find or offer only those that
 // can.
-enum class PhAiNeed { Chat, Tools, Vision, Embedding, Transcription };
+enum class PhAiNeed {
+  Chat,
+  Tools,
+  Vision,
+  Embedding,
+  Transcription,
+  VoiceActivity
+};
 
 // What an agent a provider creates is wired to.
 struct PhAgentEnvironment {
@@ -46,6 +54,7 @@ public:
   virtual bool supportsStreaming() const { return false; }
   virtual bool supportsEmbedding() const { return false; }
   virtual bool supportsTranscription() const { return false; }
+  virtual bool supportsVoiceActivity() const { return false; }
   bool can(PhAiNeed need) const;
 
   virtual std::string defaultModel() const { return {}; }
@@ -88,6 +97,11 @@ public:
   virtual std::vector<std::string> transcriptionModelNames() const {
     return {};
   }
+
+  // A detector that tells speech from the rest, for splitting a stream into
+  // utterances (PhSpeechSegmenter); one per stream. Null when this provider
+  // has none, or none it can make here (a model file not set).
+  virtual std::unique_ptr<PhVoiceDetector> createVoiceDetector() const;
 
   // The agent a session talks to through this provider. The default runs the
   // engine's tool loop (PhApiAgent) over complete(), and needs the

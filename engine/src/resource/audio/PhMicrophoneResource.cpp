@@ -3,6 +3,7 @@
 #include "PhAudioBus.hpp"
 #include "PhAudioOutputLink.hpp"
 #include "PhAudioServer.hpp"
+#include "PhAudioSettings.hpp"
 #include "PhEngine.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
@@ -76,6 +77,18 @@ void PhMicrophoneResource::setChannels(int channels) {
 }
 int PhMicrophoneResource::getChannels() const { return _impl->channels; }
 
+std::string PhMicrophoneResource::getDevice() const {
+  return PhAudioSettings::inputDevice(getId());
+}
+
+void PhMicrophoneResource::setDevice(const std::string &device) {
+  if (getDevice() == device)
+    return;
+  // The server moves the listener to the new device by itself.
+  PhAudioSettings::setInputDevice(getId(), device);
+  notifyPropertyChanged("device");
+}
+
 void PhMicrophoneResource::onEnable() {
   if (_impl->server)
     return;
@@ -135,12 +148,20 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhResource>()
+      .property("device", &PhMicrophoneResource::getDevice,
+                &PhMicrophoneResource::setDevice)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Widget, "audioInputDevice")
+      .meta(PhMeta::Description,
+            "Which recording device this input is on this computer. Kept with "
+            "this computer's settings rather than the project, so the same "
+            "project picks its own interface on each machine. Empty is the "
+            "default recording device.")
       .property("channel", &PhMicrophoneResource::getChannel,
                 &PhMicrophoneResource::setChannel)
       .meta(PhMeta::Description,
             "The first of the device's channels this input is, counted from "
-            "0. Which device that is on this machine is chosen in Settings ▸ "
-            "Audio ▸ Mix.")
+            "0.")
       .property("channels", &PhMicrophoneResource::getChannels,
                 &PhMicrophoneResource::setChannels)
       .meta(PhMeta::Description,

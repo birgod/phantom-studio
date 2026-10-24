@@ -13,11 +13,14 @@
 #include "PhSpeechToTextNode.hpp"
 #include "PhToolCatalog.hpp"
 #include "PhVariant.hpp"
+#include "PhVoiceActivityNode.hpp"
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
+#include <numbers>
 #include <string>
 #include <thread>
 #include <vector>
@@ -397,73 +400,126 @@ public:
   }
 };
 
-std::shared_ptr<PhAudioBuffer> tone(float level, int frames = 480) {
-  std::vector<float> samples(frames);
-  for (int i = 0; i < frames; ++i)
-    samples[i] = (i % 2 ? level : -level);
-  return std::make_shared<PhAudioBuffer>(std::move(samples), 1, 48000);
-}
+// 10 ms of a microphone: a voice (a 300 Hz tone) at `level`, or quiet.
+class Voice {
+public:
+  std::shared_ptr<PhAudioBuffer> block(float level) {
+    std::vector<float> samples(480);
+    for (auto &s : samples)
+      s = level * float(std::sin(2 * std::numbers::pi * 300 * _t++ / 48000.0));
+    return std::make_shared<PhAudioBuffer>(std::move(samples), 1, 48000);
+  }
+
+private:
+  size_t _t = 0;
+};
 } // namespace
 
-// A phrase is what lies between the voice rising and enough quiet after it;
-// it is sent as one recording and what was said comes out once.
-TEST_F(AgentGraph, SpeechToTextHearsAPhraseByVoice) {
+// The Voice Activity node cuts the microphone's stream where speech starts
+// and ends; Speech to Text hears each utterance once, whole.
+TEST_F(AgentGraph, VoiceActivityCutsWhatSpeechToTextHears) {
   auto listener = std::make_shared<Listener>();
   PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
       listener);
+  auto *vad = add<PhVoiceActivityNode>();
+  vad->setSilence(0.3);
+  vad->setPreRoll(0.2);
   auto *ears = add<PhSpeechToTextNode>();
   ears->setProvider("listener");
-  ears->setMode(PhSpeechToTextMode::Voice);
-  ears->setThreshold(0.1f);
-  ears->setSilence(0.05);
   ears->setLanguage("ja");
+  wire(vad, "utterance", ears, "audio");
   scene.start();
 
+  Voice voice;
+  int64_t started = 0;
+  bool spoke = false;
   auto feed = [&](float level, int blocks) {
     for (int i = 0; i < blocks; ++i) {
-      ears->findInput("audio")->setValue(PhVariant(tone(level)));
+      vad->findInput("audio")->setValue(PhVariant(voice.block(level)));
       scene.process();
+      started = std::max(started, pulses(vad, "started"));
+      spoke = spoke || output(vad, "speaking").toBool();
     }
   };
-  feed(0.0f, 5);  // quiet: nothing
+  feed(0.0f, 50); // quiet: nothing
+  EXPECT_EQ(started, 0);
   feed(0.5f, 40); // 0.4 s of voice
-  feed(0.0f, 10); // 0.1 s of quiet ends it
-  ASSERT_TRUE(runUntil([&] { return pulses(ears, "heard") == 1; }));
+  EXPECT_GT(started, 0);
+  EXPECT_TRUE(spoke);
+  feed(0.0f, 50); // 0.5 s of quiet ends it
+  EXPECT_FALSE(output(vad, "speaking").toBool());
+  ASSERT_TRUE(runUntil([&] { return pulses(ears, "heard") > 0; }));
   EXPECT_EQ(output(ears, "text").toString(), "hello robot");
 
   std::lock_guard lock(listener->mutex);
   ASSERT_EQ(listener->heard.size(), 1u);
   EXPECT_EQ(listener->heard[0].language, "ja");
   EXPECT_EQ(listener->heard[0].sampleRate, 48000);
-  // The voice and the quiet that ended it, not the quiet before it.
-  EXPECT_NEAR(listener->heard[0].samples.size() / 48000.0, 0.45, 0.06);
+  // The pre-roll, the voice and a short tail -- not the quiet that ended it.
+  EXPECT_NEAR(listener->heard[0].samples.size() / 48000.0, 0.2 + 0.4 + 0.2,
+              0.05);
   EXPECT_NE(ears->modelChoices().find("\tDefault (ears-1)"), std::string::npos);
   PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
       "listener");
 }
 
-TEST_F(AgentGraph, SpeechToTextRecordsWhileListenIsHeld) {
+// Push to talk: what is heard while `listen` is held is the utterance, quiet
+// or not.
+TEST_F(AgentGraph, VoiceActivityHoldsWhileListenIsTrue) {
+  auto *vad = add<PhVoiceActivityNode>();
+  vad->setMode(PhVoiceActivityMode::Hold);
+  scene.start();
+  Voice voice;
+  auto feed = [&](bool listen, int blocks) {
+    vad->findInput("listen")->setValue(PhVariant(listen));
+    for (int i = 0; i < blocks; ++i) {
+      vad->findInput("audio")->setValue(PhVariant(voice.block(0.01f)));
+      scene.process();
+    }
+  };
+  feed(false, 5);
+  EXPECT_FALSE(output(vad, "utterance").isValid());
+  feed(true, 30);
+  EXPECT_TRUE(output(vad, "speaking").toBool());
+  feed(false, 1);
+  auto utterance = output(vad, "utterance").getAs<PhAudioBuffer>();
+  ASSERT_TRUE(utterance);
+  EXPECT_EQ(utterance->frameCount(), 30 * 480);
+  EXPECT_EQ(utterance->channels(), 1);
+}
+
+// A detector that cannot be had here (no such provider) still hears, with the
+// built-in one, and says so.
+TEST_F(AgentGraph, VoiceActivityFallsBackToTheBuiltInDetector) {
+  auto *vad = add<PhVoiceActivityNode>();
+  vad->setDetector("nobody");
+  EXPECT_NE(vad->detectorChoices().find("\nnobody"), std::string::npos);
+  scene.start();
+  Voice voice;
+  vad->findInput("audio")->setValue(PhVariant(voice.block(0.5f)));
+  scene.process();
+  EXPECT_NE(output(vad, "error").toString().find("built-in"),
+            std::string::npos);
+}
+
+// Wired straight to a microphone it would send 10 ms clicks; it says what is
+// missing instead.
+TEST_F(AgentGraph, SpeechToTextSaysAMicrophoneNeedsVoiceActivity) {
   auto listener = std::make_shared<Listener>();
   PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
       listener);
   auto *ears = add<PhSpeechToTextNode>();
   ears->setProvider("listener");
-  ears->setMode(PhSpeechToTextMode::Hold);
   scene.start();
-  auto feed = [&](bool listen, int blocks) {
-    ears->findInput("listen")->setValue(PhVariant(listen));
-    for (int i = 0; i < blocks; ++i) {
-      ears->findInput("audio")->setValue(PhVariant(tone(0.01f)));
-      scene.process();
-    }
-  };
-  feed(false, 5);
-  feed(true, 50); // quiet speech still counts while the button is held
-  EXPECT_TRUE(output(ears, "listening").toBool());
-  feed(false, 1);
-  ASSERT_TRUE(runUntil([&] { return pulses(ears, "heard") == 1; }));
+  Voice voice;
+  for (int i = 0; i < 20; ++i) {
+    ears->findInput("audio")->setValue(PhVariant(voice.block(0.5f)));
+    scene.process();
+  }
+  EXPECT_NE(output(ears, "error").toString().find("Voice Activity"),
+            std::string::npos);
   std::lock_guard lock(listener->mutex);
-  ASSERT_EQ(listener->heard.size(), 1u);
+  EXPECT_TRUE(listener->heard.empty());
   PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
       "listener");
 }
@@ -475,7 +531,7 @@ TEST_F(AgentGraph, SpeechToTextTakesAClipWhole) {
   PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
       listener);
   auto *ears = add<PhSpeechToTextNode>();
-  ears->setMode(PhSpeechToTextMode::Clip); // no provider named: who can
+  // No provider named: the one that can.
   // The default that converses (scripted) cannot transcribe, so the models
   // offered are those of the one that can.
   EXPECT_NE(ears->modelChoices().find("\tDefault (ears-1)"), std::string::npos)

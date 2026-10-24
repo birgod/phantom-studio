@@ -2,6 +2,8 @@
 #include "PhAudioServer.hpp"
 #include "PhEngine.hpp"
 #include "PhReflection.hpp"
+#include "PhSettingsServer.hpp"
+#include <algorithm>
 
 void PhAudioSettings::applied() {
   auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
@@ -14,6 +16,42 @@ void PhAudioSettings::applied() {
   server->setFormat({sampleRate, channels, blockSize});
   server->setOutputDevices(outputs);
   server->setInputDevices(inputs);
+}
+
+std::string PhAudioSettings::inputDevice(const std::string &input) {
+  auto *machine = PhSettingsServer::section<PhAudioSettings>();
+  if (!machine)
+    return {};
+  for (const auto &binding : machine->inputs)
+    if (binding.input == input)
+      return binding.device;
+  return {};
+}
+
+void PhAudioSettings::setInputDevice(const std::string &input,
+                                     const std::string &device) {
+  auto *machine = PhSettingsServer::section<PhAudioSettings>();
+  if (!machine || input.empty() || inputDevice(input) == device)
+    return;
+  auto found = std::find_if(machine->inputs.begin(), machine->inputs.end(),
+                            [&](const PhAudioInputBinding &binding) {
+                              return binding.input == input;
+                            });
+  // Nothing said is the default device, so saying "the default" is taking
+  // back what was said.
+  if (device.empty())
+    machine->inputs.erase(found);
+  else if (found == machine->inputs.end())
+    machine->inputs.push_back({input, device});
+  else
+    found->device = device;
+  auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  if (!settings) {
+    machine->applied();
+    return;
+  }
+  settings->notifyChanged(PhTypeRegistry::getType<PhAudioSettings>(), "inputs");
+  settings->saveScope(PhSettingsScope::User);
 }
 
 PH_REGISTRATION {

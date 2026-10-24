@@ -47,6 +47,13 @@ public:
   void setChannels(int channels);
   int getChannels() const;
 
+  // Which device this input is on this machine (an id from
+  // AudioServer.getInputDevices; empty = the default recording device). Kept
+  // with the machine's settings, not in the asset: the show says which
+  // channels, the computer says which interface.
+  std::string getDevice() const;
+  void setDevice(const std::string &device);
+
   // Whether the device this input is on is open and being listened to, and
   // which device that turned out to be.
   bool isCapturing() const;

@@ -248,25 +248,8 @@ QVariantList PhAudioMixModel::inputs() const {
 
 void PhAudioMixModel::setInputDevice(const QString &inputId,
                                      const QString &deviceId) {
-  auto *machine = PhSettingsServer::section<PhAudioSettings>();
-  const std::string input = inputId.toStdString();
-  if (!machine || input.empty())
-    return;
-  auto found = std::find_if(machine->inputs.begin(), machine->inputs.end(),
-                            [&](const PhAudioInputBinding &binding) {
-                              return binding.input == input;
-                            });
-  // Nothing said is the default device, so saying "the default" is taking
-  // back what was said.
-  if (deviceId.isEmpty()) {
-    if (found != machine->inputs.end())
-      machine->inputs.erase(found);
-  } else if (found == machine->inputs.end()) {
-    machine->inputs.push_back({input, deviceId.toStdString()});
-  } else {
-    found->device = deviceId.toStdString();
-  }
-  commitMachine();
+  PhAudioSettings::setInputDevice(inputId.toStdString(),
+                                  deviceId.toStdString());
   emit inputsChanged();
 }
 

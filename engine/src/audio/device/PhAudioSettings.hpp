@@ -44,4 +44,12 @@ public:
   int blockSize = 0;
 
   void applied() override;
+
+  // The device this machine has input `input` (a microphone asset's id) on;
+  // empty is the default recording device.
+  static std::string inputDevice(const std::string &input);
+  // Says so, applies it and keeps it with this machine's settings -- never
+  // the project's. Empty takes back what was said.
+  static void setInputDevice(const std::string &input,
+                             const std::string &device);
 };

@@ -68,3 +68,19 @@ TEST(PhWav, WritesA16BitPcmFile) {
   std::memcpy(&rate, wav.data() + 24, sizeof(rate));
   EXPECT_EQ(rate, 8000u);
 }
+
+// Block by block it is the same filter as all at once: the samples agree
+// wherever the whole-recording one had its full kernel too.
+TEST(PhStreamResampler, AgreesWithTheWholeRecording) {
+  const auto speech = tone(700, 48000, 0.5);
+  const auto whole = phResampleMono(speech.data(), speech.size(), 48000, 16000);
+  PhStreamResampler stream(48000, 16000);
+  std::vector<float> streamed;
+  for (size_t at = 0; at < speech.size(); at += 441) // 10 ms blocks, uneven
+    stream.push(speech.data() + at, std::min<size_t>(441, speech.size() - at),
+                streamed);
+  // Only the last half kernel is still waiting.
+  ASSERT_GT(streamed.size(), whole.size() - 20);
+  for (size_t i = 100; i < streamed.size(); ++i)
+    ASSERT_NEAR(streamed[i], whole[i], 1e-4) << i;
+}

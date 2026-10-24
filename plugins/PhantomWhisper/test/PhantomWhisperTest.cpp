@@ -1,5 +1,7 @@
 #include "PhWhisperProvider.hpp"
 #include <PhAiTypes.hpp>
+#include <PhSpeechSegmenter.hpp>
+#include <PhVoiceDetector.hpp>
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -109,4 +111,44 @@ TEST(PhWhisperProvider, TranscribesSpeech) {
   EXPECT_NE(heard.find("ask not what your country can do for you"),
             std::string::npos)
       << response.message.content;
+}
+
+// Silero cuts the speech out of a recording padded with silence. Set
+// PHANTOM_WHISPER_VAD_MODEL to ggml-silero-v5.1.2.bin and
+// PHANTOM_WHISPER_SAMPLE as above.
+TEST(PhWhisperProvider, SileroFindsTheSpeech) {
+  const char *vad = std::getenv("PHANTOM_WHISPER_VAD_MODEL");
+  const char *sample = std::getenv("PHANTOM_WHISPER_SAMPLE");
+  if (!vad || !*vad || !sample || !*sample)
+    GTEST_SKIP()
+        << "PHANTOM_WHISPER_VAD_MODEL / PHANTOM_WHISPER_SAMPLE not set";
+
+  PhWhisperProvider provider;
+  ASSERT_TRUE(provider.can(PhAiNeed::VoiceActivity));
+  auto detector = provider.createVoiceDetector();
+  ASSERT_TRUE(detector);
+  EXPECT_EQ(detector->sampleRate(), 16000);
+
+  std::vector<float> speech;
+  int rate = 0;
+  ASSERT_TRUE(readWav(sample, speech, rate)) << sample;
+  std::vector<float> audio(rate, 0.0f); // a second before
+  audio.insert(audio.end(), speech.begin(), speech.end());
+  audio.insert(audio.end(), size_t(rate * 1.5), 0.0f); // and after
+
+  PhSpeechSegmenter segmenter(std::move(detector));
+  std::vector<PhSpeechSegmenter::Utterance> heard;
+  const size_t block = rate / 100;
+  for (size_t at = 0; at < audio.size(); at += block)
+    for (auto &u : segmenter.push(audio.data() + at,
+                                  std::min(block, audio.size() - at), rate))
+      heard.push_back(std::move(u));
+  ASSERT_FALSE(heard.empty());
+  EXPECT_FALSE(segmenter.speaking());
+  double total = 0;
+  for (const auto &u : heard)
+    total += double(u.samples.size()) / u.sampleRate;
+  // The speech, and none of the silence around it.
+  EXPECT_GT(total, 0.6 * speech.size() / rate);
+  EXPECT_LT(total, double(speech.size()) / rate + 1.0);
 }
