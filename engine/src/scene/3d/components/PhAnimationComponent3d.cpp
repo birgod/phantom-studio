@@ -81,10 +81,6 @@ PH_REGISTRATION {
                 &PhAnimationComponent3d::setClipResource)
       .property("clip", &PhAnimationComponent3d::getClip,
                 &PhAnimationComponent3d::setClip)
-      .property("sequence", &PhAnimationComponent3d::getSequence,
-                &PhAnimationComponent3d::setSequence)
-      .property("useSequence", &PhAnimationComponent3d::useSequence,
-                &PhAnimationComponent3d::setUseSequence)
       .property("bindings", &PhAnimationComponent3d::getBindings,
                 &PhAnimationComponent3d::setBindings)
       .property("targetId", &PhAnimationComponent3d::targetId,

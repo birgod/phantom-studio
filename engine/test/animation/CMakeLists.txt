@@ -1,4 +1,4 @@
-foreach(test PhAnimationChannelTest PhAnimationClipTest PhAnimationAdapterTest PhAnimationPlayerTest PhAnimationPlayer2dTest PhAnimationResourceTest PhAnimationAuthoringTest PhAnimationNodeTest PhSequenceTest PhTimelineTest)
+foreach(test PhAnimationChannelTest PhAnimationClipTest PhAnimationAdapterTest PhAnimationPlayerTest PhAnimationPlayer2dTest PhAnimationResourceTest PhAnimationAuthoringTest PhAnimationNodeTest PhTimelineTest)
     add_executable(${test} ${CMAKE_CURRENT_SOURCE_DIR}/${test}.cpp)
     target_link_libraries(${test} PRIVATE PhEngine GTest::gtest GTest::gtest_main)
     set_target_properties(${test} PROPERTIES

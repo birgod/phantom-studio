@@ -7,7 +7,6 @@
 #include "PhComponent2d.hpp"
 #include "PhRef.hpp"
 #include "PhResourceRef.hpp"
-#include "PhSequence.hpp"
 #include <string>
 #include <vector>
 
@@ -36,13 +35,6 @@ public:
 
   PhSharedRef<PhAnimationClipResource> clipResource() const;
   void setClipResource(PhSharedRef<PhAnimationClipResource> resource);
-
-  PhSequence getSequence() const { return _player.sequence(); }
-  void setSequence(PhSequence sequence) {
-    _player.setSequence(std::move(sequence));
-  }
-  bool useSequence() const { return _player.useSequence(); }
-  void setUseSequence(bool useSequence) { _player.setUseSequence(useSequence); }
 
   bool autoPlay() const { return _autoPlay; }
   void setAutoPlay(bool autoPlay) { _autoPlay = autoPlay; }

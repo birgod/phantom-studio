@@ -7,7 +7,6 @@
 #include "PhComponent3d.hpp"
 #include "PhRef.hpp"
 #include "PhResourceRef.hpp"
-#include "PhSequence.hpp"
 #include <string>
 #include <vector>
 
@@ -42,14 +41,6 @@ public:
   // clip override); otherwise the embedded clip is used.
   PhSharedRef<PhAnimationClipResource> clipResource() const;
   void setClipResource(PhSharedRef<PhAnimationClipResource> resource);
-
-  // Embedded sequence; played instead of the clip when useSequence is true.
-  PhSequence getSequence() const { return _player.sequence(); }
-  void setSequence(PhSequence sequence) {
-    _player.setSequence(std::move(sequence));
-  }
-  bool useSequence() const { return _player.useSequence(); }
-  void setUseSequence(bool useSequence) { _player.setUseSequence(useSequence); }
 
   bool autoPlay() const { return _autoPlay; }
   void setAutoPlay(bool autoPlay) { _autoPlay = autoPlay; }

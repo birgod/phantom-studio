@@ -48,7 +48,7 @@ struct PH_API PhTimelineTrack {
   std::vector<PhTimelineClip> clips;
 
   // By-value accessors for reflection (collection properties round-trip through
-  // getter/setter methods, like PhSequence).
+  // getter/setter methods).
   std::vector<PhTimelineClip> getClips() const { return clips; }
   void setClips(std::vector<PhTimelineClip> c) { clips = std::move(c); }
 };
@@ -60,7 +60,6 @@ struct PH_API PhTimelineTrack {
  * via each clip's sampleAll, merged with later tracks — then later clips —
  * overriding the same path. Non-animation track kinds are dispatched by
  * PhTimelinePlayer. Pure data, deterministic sampleAll(t), unit-testable.
- * Supersedes the single-lane PhSequence.
  */
 class PH_API PhTimeline {
 public:
