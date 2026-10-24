@@ -142,30 +142,60 @@ TEST(PhSequencerEdits, TracksAreRenamedMovedAndDeleted) {
   EXPECT_EQ(timeline.tracks()[0].target, "cube");
 }
 
-TEST(PhSequencerEdits, AKeyOnAnEmptyTrackStartsAClipThatGrowsWithItsKeys) {
+TEST(PhSequencerEdits, AnEmptyTracksKeysAllGoInOneClipFromTheStart) {
   PhTimeline timeline;
   timeline.addTrack(PhTimelineTrackKind::Animation, "Cube");
 
   ASSERT_TRUE(PhSequencerEdits::addKey(timeline, 0, 2.0, "opacity", "float",
                                        PhVariant(0.25)));
   ASSERT_EQ(timeline.tracks()[0].clips.size(), 1u);
-  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).start, 2.0);
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).start, 0.0);
 
-  // Its length unset, the clip reaches the later key and takes it.
+  // Its length unset, the clip reaches the later key and takes it, and the
+  // earlier one too.
   ASSERT_TRUE(PhSequencerEdits::addKey(timeline, 0, 3.5, "opacity", "float",
                                        PhVariant(1.0)));
-  ASSERT_EQ(timeline.tracks()[0].clips.size(), 1u);
-  const auto &keys = channelOf(timeline, "opacity", 0).keys();
-  ASSERT_EQ(keys.size(), 2u);
-  EXPECT_DOUBLE_EQ(keys[0].time, 0.0);
-  EXPECT_DOUBLE_EQ(keys[1].time, 1.5);
-  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).footprint(), 1.5);
-
-  // Before every clip: a clip of its own.
   ASSERT_TRUE(PhSequencerEdits::addKey(timeline, 0, 0.5, "opacity", "float",
                                        PhVariant(0.0)));
-  EXPECT_EQ(timeline.tracks()[0].clips.size(), 2u);
-  EXPECT_EQ(PhSequencerEdits::clipForKey(timeline, 0, 0.75), 1);
+  ASSERT_EQ(timeline.tracks()[0].clips.size(), 1u);
+  const auto &keys = channelOf(timeline, "opacity", 0).keys();
+  ASSERT_EQ(keys.size(), 3u);
+  EXPECT_DOUBLE_EQ(keys[0].time, 0.5);
+  EXPECT_DOUBLE_EQ(keys[1].time, 2.0);
+  EXPECT_DOUBLE_EQ(keys[2].time, 3.5);
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).footprint(), 3.5);
+  EXPECT_EQ(PhSequencerEdits::clipForKey(timeline, 0, 0.75), 0);
+}
+
+TEST(PhSequencerEdits, AKeyBeforeEveryClipDrawsTheFirstOneBackToIt) {
+  PhTimeline timeline;
+  auto &track = timeline.addTrack(PhTimelineTrackKind::Animation);
+  PhTimelineClip later;
+  later.start = 8.0;
+  track.clips.push_back(later);
+  PhTimelineClip first;
+  first.start = 2.0;
+  first.duration = 1.0;
+  first.timeScale = 2.0;
+  first.animation.setKeyframe("opacity", "float", 0, PhKeyframe(0.0, 0.5));
+  track.clips.push_back(first);
+
+  ASSERT_EQ(PhSequencerEdits::clipForKey(timeline, 0, 1.0), -1);
+  ASSERT_TRUE(PhSequencerEdits::addKey(timeline, 0, 1.0, "opacity", "float",
+                                       PhVariant(1.0)));
+  ASSERT_EQ(timeline.tracks()[0].clips.size(), 2u);
+  const PhTimelineClip &drawn = clipOf(timeline, 0, 1);
+  EXPECT_DOUBLE_EQ(drawn.start, 1.0);
+  EXPECT_DOUBLE_EQ(drawn.duration, 2.0);
+  // The key that was there is still at 2s on the timeline: 2s into the clip,
+  // at twice the speed; the new one is at its start.
+  auto &animation = const_cast<PhAnimationClip &>(drawn.animation);
+  const auto &keys = animation.findTrack("opacity")->channels()[0].keys();
+  ASSERT_EQ(keys.size(), 2u);
+  EXPECT_DOUBLE_EQ(keys[0].time, 0.0);
+  EXPECT_DOUBLE_EQ(keys[0].value, 1.0);
+  EXPECT_DOUBLE_EQ(keys[1].time, 2.0);
+  EXPECT_DOUBLE_EQ(clipOf(timeline, 0, 0).start, 8.0);
 }
 
 TEST(PhSequencerEdits, AKeyPastASizedClipStretchesItInItsOwnTime) {

@@ -990,15 +990,24 @@ Rectangle {
                                 // A clip with no length is a point (a marker).
                                 readonly property bool point: clipModel.duration <= 0
                                 property bool dragging: false
+                                // Let go, and waiting for the snapshot with
+                                // the edit: shown where it was let go, not
+                                // back where it was for a frame.
+                                property bool settling: false
+                                readonly property bool showLive: dragging || settling
                                 // Where the drag has it, shown until the edit lands.
                                 property real liveStart: clipModel.start
                                 property real liveDuration: clipModel.duration
                                 height: root.laneH - 6
                                 y: 3
                                 z: selected ? 2 : 1
-                                x: root.xOf(dragging ? liveStart : clipModel.start)
-                                width: point ? 2 : Math.max(3, root.xOf(dragging ? liveDuration
+                                x: root.xOf(showLive ? liveStart : clipModel.start)
+                                width: point ? 2 : Math.max(3, root.xOf(showLive ? liveDuration
                                                                                   : clipModel.duration))
+                                // An edit that changed nothing brings no new
+                                // snapshot (and no new delegate) to end it.
+                                Timer { interval: 1500; running: clip.settling
+                                        onTriggered: clip.settling = false }
                                 radius: point ? 0 : 3
                                 opacity: lane.trackModel.muted ? 0.4 : 1.0
                                 color: root.kindColors[lane.trackModel.kind % root.kindColors.length]
@@ -1067,6 +1076,7 @@ Rectangle {
                                     onReleased: {
                                         root.snapTime = -1;
                                         if (!clip.dragging) return;
+                                        clip.settling = true;
                                         clip.dragging = false;
                                         sequencerModel.moveClip(lane.trackIndex, clip.clipModel.index,
                                                                 clip.liveStart);
@@ -1106,8 +1116,9 @@ Rectangle {
                                     }
                                     onReleased: {
                                         root.snapTime = -1;
+                                        clip.settling = Math.abs(clip.liveDuration - origDuration) >= 1e-9;
                                         clip.dragging = false;
-                                        if (Math.abs(clip.liveDuration - origDuration) < 1e-9) return;
+                                        if (!clip.settling) return;
                                         sequencerModel.setClip(lane.trackIndex, clip.clipModel.index,
                                                                clip.clipModel.start, clip.liveDuration,
                                                                clip.clipModel.reference);
@@ -1172,11 +1183,15 @@ Rectangle {
                                             readonly property bool selected: root.isSelectedKey(
                                                 lane.trackIndex, keyModel.clip, propLane.prop.path, keyModel.local)
                                             property bool dragging: false
+                                            // Let go, until the snapshot with the edit (as a clip's).
+                                            property bool settling: false
                                             property real liveTime: keyModel.time
                                             width: 14; height: 14
-                                            x: root.xOf(dragging ? liveTime : keyModel.time) - width / 2
+                                            x: root.xOf(dragging || settling ? liveTime : keyModel.time) - width / 2
                                             y: (root.propH - height) / 2
                                             z: selected ? 2 : 1
+                                            Timer { interval: 1500; running: keyItem.settling
+                                                    onTriggered: keyItem.settling = false }
 
                                             Rectangle {
                                                 anchors.centerIn: parent
@@ -1229,6 +1244,7 @@ Rectangle {
                                                 onReleased: {
                                                     root.snapTime = -1;
                                                     if (!keyItem.dragging) return;
+                                                    keyItem.settling = true;
                                                     keyItem.dragging = false;
                                                     var local = (keyItem.liveTime - keyItem.clipModel.start)
                                                                 * keyItem.clipModel.timeScale;
@@ -1329,7 +1345,18 @@ Rectangle {
             property var drag: null
             readonly property int pad: 14
 
-            onCurvesChanged: { if (!drag) fitValues(); graph.requestPaint(); }
+            // A drag let go is shown until the curves that have its edit
+            // arrive (or, for an edit that changed nothing, a moment).
+            onCurvesChanged: {
+                if (drag && drag.settling) drag = null;
+                if (!drag) fitValues();
+                graph.requestPaint();
+            }
+            Timer {
+                interval: 1500
+                running: graphView.drag !== null && graphView.drag.settling === true
+                onTriggered: { graphView.drag = null; graph.requestPaint(); }
+            }
             onWidthChanged: graph.requestPaint()
             onHeightChanged: graph.requestPaint()
 
@@ -1420,11 +1447,18 @@ Rectangle {
                     }
                     ctx.globalAlpha = 1;
 
-                    // Curves, then their keys.
+                    // Curves, then their keys. The curve whose key is being
+                    // dragged is faded, and its keys in that clip are joined
+                    // straight through where the dragged one is now: a
+                    // preview, until the drag lands as one edit.
                     var curves = gv.curves;
+                    var d = gv.drag;
                     for (var c = 0; c < curves.length; ++c) {
+                        var dragged = d && d.moved && curves[c].path === d.path
+                                      && curves[c].channel === d.channel;
                         ctx.strokeStyle = curves[c].color;
                         ctx.lineWidth = 1.5;
+                        ctx.globalAlpha = dragged ? 0.25 : 1;
                         var segs = curves[c].segments;
                         for (var s = 0; s < segs.length; ++s) {
                             ctx.beginPath();
@@ -1434,13 +1468,34 @@ Rectangle {
                             }
                             ctx.stroke();
                         }
+                        ctx.globalAlpha = 1;
                         var keys = curves[c].keys;
+                        if (dragged) {
+                            var path = [];
+                            for (var q = 0; q < keys.length; ++q) {
+                                if (keys[q].clip !== d.clip) continue;
+                                var isIt = Math.abs(keys[q].local - d.local) < 1e-6;
+                                path.push(isIt ? { time: d.liveTime, value: d.liveValue }
+                                               : { time: keys[q].time, value: keys[q].value });
+                            }
+                            path.sort(function (a, b) { return a.time - b.time; });
+                            ctx.beginPath();
+                            for (var r = 0; r < path.length; ++r) {
+                                if (r === 0) ctx.moveTo(gv.xAt(path[r].time), gv.yAt(path[r].value));
+                                else ctx.lineTo(gv.xAt(path[r].time), gv.yAt(path[r].value));
+                            }
+                            ctx.stroke();
+                        }
                         for (var j = 0; j < keys.length; ++j) {
-                            var selected = root.isSelectedKey(gv.graphTrack, keys[j].clip,
-                                                              curves[c].path, keys[j].local);
+                            var held = dragged && keys[j].clip === d.clip
+                                       && Math.abs(keys[j].local - d.local) < 1e-6;
+                            var selected = held || root.isSelectedKey(gv.graphTrack, keys[j].clip,
+                                                                      curves[c].path, keys[j].local);
                             ctx.fillStyle = selected ? theme.color.sequencer.clipSelected : curves[c].color;
                             ctx.beginPath();
-                            ctx.arc(gv.xAt(keys[j].time), gv.yAt(keys[j].value), selected ? 5 : 4, 0, 2 * Math.PI);
+                            ctx.arc(gv.xAt(held ? d.liveTime : keys[j].time),
+                                    gv.yAt(held ? d.liveValue : keys[j].value),
+                                    selected ? 5 : 4, 0, 2 * Math.PI);
                             ctx.fill();
                         }
                     }
@@ -1480,34 +1535,46 @@ Rectangle {
                         return;
                     }
                     edges = root.snapEdges(-1, -1);
+                    // Nothing reaches the scene until the drag ends: each
+                    // edit would rebuild the panel and the inspector under
+                    // the cursor. The drag is shown here, and lands as one.
                     graphView.drag = { track: track, clip: hit.key.clip, path: hit.curve.path,
                                        channel: hit.curve.channel, local: hit.key.local,
-                                       start: clip.start, scale: clip.timeScale };
-                    sequencerModel.beginKeyEdit();
+                                       start: clip.start, scale: clip.timeScale,
+                                       pressX: mouse.x, pressY: mouse.y, moved: false,
+                                       liveTime: hit.key.time, liveValue: hit.key.value };
                 }
                 onPositionChanged: function (mouse) {
                     var d = graphView.drag;
-                    if (!d) {
+                    if (!d || d.settling) {
                         if (pressed && (pressedButtons & Qt.LeftButton))
                             sequencerModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
                         return;
                     }
+                    if (!d.moved && Math.abs(mouse.x - d.pressX) < 3 && Math.abs(mouse.y - d.pressY) < 3)
+                        return;
+                    d.moved = true;
                     var t = root.snapped(root.timeOfX(mouse.x + lanesView.contentX), edges, mouse.modifiers);
-                    var local = Math.max(0, (t - d.start) * d.scale);
-                    var value = graphView.valueAt(mouse.y);
-                    sequencerModel.moveChannelKey(d.track, d.clip, d.path, d.channel, d.local, local, value);
-                    d.local = local;
-                    root.selKey = { track: d.track, clip: d.clip, path: d.path, local: local };
+                    d.liveTime = Math.max(d.start, t);
+                    d.liveValue = graphView.valueAt(mouse.y);
+                    graph.requestPaint();
                 }
                 onReleased: {
                     root.snapTime = -1;
-                    if (!graphView.drag) return;
-                    graphView.drag = null;
-                    sequencerModel.endKeyEdit();
+                    var d = graphView.drag;
+                    if (d && d.settling) return;
+                    if (!d || !d.moved) { graphView.drag = null; graph.requestPaint(); return; }
+                    var local = Math.max(0, (d.liveTime - d.start) * d.scale);
+                    sequencerModel.moveChannelKey(d.track, d.clip, d.path, d.channel, d.local, local,
+                                                  d.liveValue);
+                    // Reassigned, so the settle timer sees the change.
+                    graphView.drag = Object.assign({}, d, { settling: true });
+                    root.selKey = { track: d.track, clip: d.clip, path: d.path, local: local };
                 }
                 onCanceled: {
                     root.snapTime = -1;
-                    if (graphView.drag) { graphView.drag = null; sequencerModel.endKeyEdit(); }
+                    if (graphView.drag && !graphView.drag.settling) graphView.drag = null;
+                    graph.requestPaint();
                 }
             }
 

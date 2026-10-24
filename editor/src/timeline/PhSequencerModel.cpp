@@ -4,6 +4,7 @@
 #include <PhAnimationValueAdapter.hpp>
 #include <PhAudioPlayerComponent2d.hpp>
 #include <PhAudioSourceComponent3d.hpp>
+#include <PhCommandServer.hpp>
 #include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
@@ -423,7 +424,33 @@ QVariantList buildTracks(PhScene &scene, const PhTimeline &tl) {
 } // namespace
 
 PhSequencerModel::PhSequencerModel(QObject *parent) : QObject(parent) {}
-PhSequencerModel::~PhSequencerModel() = default;
+
+PhSequencerModel::~PhSequencerModel() {
+  if (_cs && _historyCallbackId)
+    _cs->removeHistoryChangedCallback(_historyCallbackId);
+}
+
+void PhSequencerModel::setCommandServer(PhCommandServer *cs) {
+  if (_cs && _historyCallbackId)
+    _cs->removeHistoryChangedCallback(_historyCallbackId);
+  _cs = cs;
+  _historyCallbackId = 0;
+  if (!_cs)
+    return;
+  // The callback comes from whichever thread ran the command; the snapshot is
+  // read by a task on the scene's own thread, queued after the change.
+  QPointer<PhSequencerModel> guard(this);
+  _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
+    if (guard)
+      QMetaObject::invokeMethod(
+          guard,
+          [guard]() {
+            if (guard)
+              guard->refresh();
+          },
+          Qt::QueuedConnection);
+  });
+}
 
 std::shared_ptr<PhSceneRuntime> PhSequencerModel::runtime() const {
   if (_sceneId.empty())
@@ -506,10 +533,9 @@ void PhSequencerModel::postTimelineEdit(
   if (!rt || !_cs)
     return;
   const std::string objectId = _objectId;
-  const uint64_t sessionId = _editSessionActive ? _editSessionId : 0;
 
   rt->postPropertyEdit(
-      sessionId,
+      0,
       [objectId, edit = std::move(edit)](
           PhScene &scene) -> std::optional<PhScenePropertyEdit> {
         PhObject *owner = findTimelineComp(scene, objectId);
@@ -773,33 +799,6 @@ void PhSequencerModel::removeProperty(int track, const QString &path) {
   postTimelineEdit([track, p](PhScene &, PhTimeline &tl) {
     return PhSequencerEdits::removeProperty(tl, track, p);
   });
-}
-
-void PhSequencerModel::beginKeyEdit() {
-  if (_editSessionActive)
-    return;
-  auto rt = runtime();
-  if (!rt)
-    return;
-  _editSessionId = reinterpret_cast<quintptr>(this);
-  _editSessionActive = true;
-  rt->beginPropertyEdit(_editSessionId);
-  if (!rt->isThreaded())
-    rt->flush();
-}
-
-void PhSequencerModel::endKeyEdit() {
-  if (!_editSessionActive)
-    return;
-  _editSessionActive = false;
-  const uint64_t sessionId = _editSessionId;
-  _editSessionId = 0;
-  if (auto rt = runtime()) {
-    rt->endPropertyEdit(sessionId, _cs);
-    if (!rt->isThreaded())
-      rt->flush();
-  }
-  refresh();
 }
 
 void PhSequencerModel::setLoop(bool loop) {

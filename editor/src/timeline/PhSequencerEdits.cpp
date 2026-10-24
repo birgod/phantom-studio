@@ -215,12 +215,30 @@ bool addKey(PhTimeline &timeline, int track, double time,
   time = std::max(time, 0.0);
 
   int index = clipForKeyIn(target, time);
-  if (index < 0) {
-    // Its length unset, so it reaches as far as its keys do.
-    PhTimelineClip made;
-    made.start = time;
-    target.clips.push_back(std::move(made));
-    index = static_cast<int>(target.clips.size()) - 1;
+  if (index < 0 && target.clips.empty()) {
+    // From the start, its length unset, so it reaches as far as its keys do.
+    target.clips.emplace_back();
+    index = 0;
+  } else if (index < 0) {
+    // Before every clip: the first starts here instead, its keys moved on in
+    // its own time by as much, so none moves on the timeline.
+    index = 0;
+    for (size_t i = 1; i < target.clips.size(); ++i)
+      if (target.clips[i].start < target.clips[static_cast<size_t>(index)].start)
+        index = static_cast<int>(i);
+    auto &first = target.clips[static_cast<size_t>(index)];
+    const double earlier = first.start - time;
+    const double shift = earlier * scaleOf(first);
+    forChannels(first, "", [&](PhAnimationChannel &ch) {
+      auto keys = ch.keys();
+      for (auto &k : keys)
+        k.time += shift;
+      ch.setKeys(std::move(keys));
+      return true;
+    });
+    if (first.duration > 0.0)
+      first.duration += earlier;
+    first.start = time;
   }
   auto &clip = target.clips[static_cast<size_t>(index)];
   const double local = std::max(0.0, (time - clip.start) * scaleOf(clip));

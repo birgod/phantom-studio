@@ -57,7 +57,9 @@ public:
   explicit PhSequencerModel(QObject *parent = nullptr);
   ~PhSequencerModel() override;
 
-  void setCommandServer(PhCommandServer *cs) { _cs = cs; }
+  // Its history too: an undo or redo of a timeline edit (or any other) is
+  // shown by reading the snapshot again.
+  void setCommandServer(PhCommandServer *cs);
   void setSelection(const PhSelectionModel::Selection &selection);
 
   bool hasTarget() const { return _snapshot.hasTarget; }
@@ -113,10 +115,6 @@ public:
                                   int channel, double from, double to,
                                   double value);
   Q_INVOKABLE void removeProperty(int track, const QString &path);
-  // Coalesce a continuous key drag into one undo step: call before the first
-  // move of a gesture and after the last.
-  Q_INVOKABLE void beginKeyEdit();
-  Q_INVOKABLE void endKeyEdit();
 
   // Context menus, shown at the cursor (native, as the other panels' are).
   Q_INVOKABLE void showClipMenu(int track, int clip);
@@ -154,8 +152,8 @@ private:
   std::shared_ptr<PhSceneRuntime> runtime() const;
   void runAndSnapshot(std::function<void(PhScene &, PhObject *)> edit);
   // Undoable copy-edit of the owner's whole "timeline" property. The edit
-  // answers whether it changed anything, so a no-op leaves no undo step.
-  // Inside a key drag (beginKeyEdit) it joins the drag's one step.
+  // answers whether it changed anything, so a no-op leaves no undo step. (A
+  // drag in the panel is shown there and posted once, when it ends.)
   void postTimelineEdit(std::function<bool(PhScene &, PhTimeline &)> edit);
   void publishSnapshot(Snapshot snapshot);
 
@@ -166,13 +164,10 @@ private:
   void addClipActions(QMenu &menu, int track, double time);
 
   PhCommandServer *_cs = nullptr;
+  size_t _historyCallbackId = 0;
   std::string _sceneId;
   std::string _objectId;
 
   Snapshot _snapshot;
   double _playhead = 0.0;
-
-  // Active key-drag gesture (coalesced into one undo command).
-  bool _editSessionActive = false;
-  quint64 _editSessionId = 0;
 };

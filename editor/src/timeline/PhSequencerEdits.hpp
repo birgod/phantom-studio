@@ -44,8 +44,10 @@ bool setTrackTarget(PhTimeline &timeline, int track, const std::string &target);
 int clipForKey(const PhTimeline &timeline, int track, double time);
 // Keys `value` (the property's current value) on every channel of `path` at
 // timeline `time`, in the clip clipForKey picks -- stretching that clip when
-// its length is set and the key falls past it, or starting a new clip at
-// `time`, as long as its keys, when there is none to take it.
+// its length is set and the key falls past it. A track's keys stay in one
+// clip, as a layer's do: an empty track gets a clip from 0 as long as its
+// keys, and a key before every clip draws the first one back to it (its keys
+// staying where they are on the timeline).
 bool addKey(PhTimeline &timeline, int track, double time,
             const std::string &path, const std::string &typeName,
             const PhVariant &value);
