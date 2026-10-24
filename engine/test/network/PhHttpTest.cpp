@@ -95,4 +95,51 @@ TEST_F(HttpServerFixture, SseStreamsEvents) {
   EXPECT_EQ(count, 3);
 }
 
+TEST_F(HttpServerFixture, PostStreamHandsOverTheBody) {
+  PhHttpClient client(loopbackUrl(server.port()));
+  client.setReadTimeout(5);
+  const std::string sent(1 << 20, 'x'); // more than one piece
+  std::string received;
+  int pieces = 0;
+  const int status =
+      client.postStream("/echo", sent, "application/octet-stream",
+                        [&](const char *data, size_t length) {
+                          received.append(data, length);
+                          ++pieces;
+                          return true;
+                        });
+  EXPECT_EQ(status, 200);
+  EXPECT_EQ(received, sent);
+  EXPECT_GT(pieces, 1);
+}
+
+// An error's body is not the data: it is kept apart, for the message.
+TEST_F(HttpServerFixture, PostStreamKeepsAnErrorBodyApart) {
+  PhHttpClient client(loopbackUrl(server.port()));
+  client.setReadTimeout(5);
+  bool handed = false;
+  std::string error;
+  const int status = client.postStream(
+      "/missing", "x", "text/plain",
+      [&](const char *, size_t) {
+        handed = true;
+        return true;
+      },
+      {}, &error);
+  EXPECT_EQ(status, 404);
+  EXPECT_FALSE(handed);
+}
+
+// Stopping partway is the caller's choice, not a failed request.
+TEST_F(HttpServerFixture, PostStreamStopsWhenTold) {
+  PhHttpClient client(loopbackUrl(server.port()));
+  client.setReadTimeout(5);
+  int pieces = 0;
+  const int status = client.postStream(
+      "/echo", std::string(1 << 20, 'x'), "application/octet-stream",
+      [&](const char *, size_t) { return ++pieces < 1; });
+  EXPECT_EQ(status, 200);
+  EXPECT_EQ(pieces, 1);
+}
+
 } // namespace

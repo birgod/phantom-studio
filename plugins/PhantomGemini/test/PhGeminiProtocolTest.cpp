@@ -1,5 +1,8 @@
 #include "PhGeminiProtocol.hpp"
 #include "PhGeminiProvider.hpp"
+#include <PhBase64.hpp>
+#include <PhWav.hpp>
+#include <cstdint>
 #include <gtest/gtest.h>
 
 namespace {
@@ -180,4 +183,69 @@ TEST(PhGeminiProtocol, TranscribesThroughGenerateContent) {
   ASSERT_TRUE(heard.ok);
   EXPECT_EQ(heard.message.content, "konnichiwa");
   EXPECT_FALSE(PhGeminiProtocol::readTranscription(Json::object()).ok);
+}
+
+// Text to speech through the Interactions API: the voice in the speech
+// config, how to say it as a style rather than in what is read.
+TEST(PhGeminiProtocolTest, AsksForSpeechInAVoice) {
+  PhAiSpeechRequest request;
+  request.text = "Have a wonderful day!";
+  Json body = PhGeminiProtocol::buildSpeech(request);
+  EXPECT_EQ(body["model"], "gemini-3.8-flash-tts");
+  EXPECT_EQ(body["response_format"]["type"], "audio");
+  EXPECT_EQ(body["generation_config"]["speech_config"][0]["voice"], "Kore");
+  const auto &text = body["input"][0]["content"][0];
+  EXPECT_EQ(text["text"], "Have a wonderful day!");
+  EXPECT_FALSE(text.contains("annotations"));
+
+  request.voice = "Puck";
+  request.instructions = "cheerful and friendly";
+  body = PhGeminiProtocol::buildSpeech(request);
+  EXPECT_EQ(body["generation_config"]["speech_config"][0]["voice"], "Puck");
+  const auto &style = body["input"][0]["content"][0]["annotations"][0];
+  EXPECT_EQ(style["type"], "speech_metadata");
+  EXPECT_EQ(style["style"], "cheerful and friendly");
+  EXPECT_EQ(PhGeminiProtocol::speechVoices().size(), 30u);
+}
+
+namespace {
+Json speechReply(const std::string &bytes, const std::string &mime = {}) {
+  Json audio = {
+      {"type", "audio"},
+      {"data", phBase64Encode(reinterpret_cast<const uint8_t *>(bytes.data()),
+                              bytes.size())}};
+  if (!mime.empty())
+    audio["mime_type"] = mime;
+  return {{"steps", Json::array({{{"type", "user_input"}},
+                                 {{"type", "model_output"},
+                                  {"content", Json::array({audio})}}})}};
+}
+} // namespace
+
+// A unary answer is a WAV; raw 16-bit PCM is read at the rate its type says.
+TEST(PhGeminiProtocolTest, ReadsTheAudioOfTheAnswer) {
+  const std::vector<float> stereo = {0.5f, 0.25f, 0.5f, 0.25f};
+  std::vector<float> samples;
+  int rate = 0;
+  std::string error;
+  ASSERT_TRUE(PhGeminiProtocol::readSpeech(
+      speechReply(phEncodeWav(stereo.data(), 2, 2, 24000)), samples, rate,
+      error))
+      << error;
+  EXPECT_EQ(rate, 24000);
+  ASSERT_EQ(samples.size(), 2u);
+  EXPECT_NEAR(samples[0], 0.375f, 1e-3f);
+
+  const int16_t raw[] = {16384, -16384};
+  ASSERT_TRUE(PhGeminiProtocol::readSpeech(
+      speechReply(std::string(reinterpret_cast<const char *>(raw), 4),
+                  "audio/l16;rate=16000"),
+      samples, rate, error));
+  EXPECT_EQ(rate, 16000);
+  ASSERT_EQ(samples.size(), 2u);
+  EXPECT_FLOAT_EQ(samples[1], -0.5f);
+
+  EXPECT_FALSE(
+      PhGeminiProtocol::readSpeech(Json::object(), samples, rate, error));
+  EXPECT_EQ(error, "the response carries no audio");
 }

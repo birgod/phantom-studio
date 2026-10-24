@@ -55,6 +55,15 @@ public:
   int getStream(const std::string &path,
                 const std::function<bool(const char *, size_t)> &onData,
                 const Headers &headers = {});
+  // Streaming POST: the body of a successful response is handed to onData as
+  // it arrives (onData returns false to stop -- not a failure); an
+  // unsuccessful one is collected into `errorBody` instead, so an error's
+  // JSON is never read as the data. Returns the status, or 0 on transport
+  // failure.
+  int postStream(const std::string &path, const std::string &body,
+                 const std::string &contentType,
+                 const std::function<bool(const char *, size_t)> &onData,
+                 const Headers &headers = {}, std::string *errorBody = nullptr);
 
 private:
   struct Impl;

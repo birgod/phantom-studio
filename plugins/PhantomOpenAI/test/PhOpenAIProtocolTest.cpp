@@ -1,7 +1,12 @@
 #include "PhOpenAIProtocol.hpp"
 #include "PhOpenAIProvider.hpp"
+#include "PhOpenAISettings.hpp"
 #include <PhAiServer.hpp>
 #include <PhApiAgent.hpp>
+#include <PhEndpoint.hpp>
+#include <PhHttpServer.hpp>
+#include <PhIpAddress.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhToolCatalog.hpp>
 #include <PhWav.hpp>
 #include <gtest/gtest.h>
@@ -292,4 +297,103 @@ TEST(PhOpenAIProtocol, SendsSpeechAsAFormWithTheRecordingInIt) {
   ASSERT_TRUE(heard.ok);
   EXPECT_EQ(heard.message.content, "konnichiwa");
   EXPECT_FALSE(PhOpenAIProtocol::readTranscription({{"error", "x"}}).ok);
+}
+
+// Text to speech: raw PCM, the default model and its best voice, and
+// instructions only to a model that takes them.
+TEST(PhOpenAIProtocolTest, AsksForSpeechAsRawPcm) {
+  PhAiSpeechRequest request;
+  request.text = "Hello there.";
+  Json body = PhOpenAIProtocol::buildSpeech(request);
+  EXPECT_EQ(body["model"], "gpt-4o-mini-tts");
+  EXPECT_EQ(body["voice"], "marin");
+  EXPECT_EQ(body["input"], "Hello there.");
+  EXPECT_EQ(body["response_format"], "pcm");
+  EXPECT_FALSE(body.contains("speed")); // the voice's own
+  EXPECT_FALSE(body.contains("instructions"));
+
+  request.instructions = "cheerfully";
+  request.speed = 9.0f;
+  body = PhOpenAIProtocol::buildSpeech(request);
+  EXPECT_EQ(body["instructions"], "cheerfully");
+  EXPECT_FLOAT_EQ(body["speed"].get<float>(), 4.0f); // as far as it goes
+
+  request.model = "tts-1";
+  body = PhOpenAIProtocol::buildSpeech(request);
+  EXPECT_FALSE(body.contains("instructions")); // tts-1 does not take them
+  EXPECT_EQ(body["voice"], "alloy");           // nor has marin
+}
+
+TEST(PhOpenAIProtocolTest, EachSpeechModelHasItsVoices) {
+  const auto all = PhOpenAIProtocol::speechVoices("gpt-4o-mini-tts");
+  const auto fewer = PhOpenAIProtocol::speechVoices("tts-1-hd");
+  EXPECT_EQ(all.size(), 13u);
+  EXPECT_EQ(fewer.size(), 9u);
+  EXPECT_EQ(all.front().name, "Marin");
+  for (const auto &voice : fewer)
+    EXPECT_NE(voice.id, "ballad");
+  EXPECT_EQ(
+      PhOpenAIProtocol::readError(R"({"error": {"message": "Invalid voice"}})"),
+      "Invalid voice");
+  EXPECT_EQ(PhOpenAIProtocol::readError("gateway timeout"), "gateway timeout");
+}
+
+// The whole way, against a server with the same API: what it streams back is
+// handed on as it arrives, as samples at 24 kHz; no key is needed there.
+TEST(PhOpenAISpeech, StreamsWhatTheServerSays) {
+  PhHttpServer server;
+  Json asked;
+  server.post("/v1/audio/speech", [&](const PhHttpServer::Request &request,
+                                      PhHttpServer::Reply &reply) {
+    asked = Json::parse(request.body, nullptr, false);
+    if (asked.value("voice", std::string()) == "nobody") {
+      reply.set(400, R"({"error": {"message": "Invalid voice"}})",
+                "application/json");
+      return;
+    }
+    // One second of a value that says where it is: sample i is i % 100.
+    std::string pcm;
+    for (int i = 0; i < 24000; ++i) {
+      const auto value = static_cast<int16_t>((i % 100) * 100);
+      pcm.push_back(static_cast<char>(value & 0xFF));
+      pcm.push_back(static_cast<char>((value >> 8) & 0xFF));
+    }
+    reply.set(200, pcm, "audio/pcm");
+  });
+  ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+
+  PhSettingsServer settings;
+  settings.initialize();
+  settings.discoverSections();
+  auto *openai = PhSettingsServer::section<PhOpenAISettings>();
+  ASSERT_NE(openai, nullptr);
+  openai->apiKey.clear();
+  openai->baseUrl = "http://127.0.0.1:" + std::to_string(server.port());
+
+  PhOpenAIProvider provider;
+  PhAiSpeechRequest request;
+  request.text = "Hello.";
+  request.voice = "coral";
+  std::vector<float> heard;
+  int pieces = 0;
+  const auto response = provider.synthesize(
+      request, [&](std::span<const float> samples, int sampleRate) {
+        EXPECT_EQ(sampleRate, 24000);
+        heard.insert(heard.end(), samples.begin(), samples.end());
+        ++pieces;
+        return true;
+      });
+  ASSERT_TRUE(response.ok) << response.errorMessage;
+  EXPECT_EQ(asked["voice"], "coral");
+  ASSERT_EQ(heard.size(), 24000u);
+  EXPECT_GE(pieces, 1);
+  for (size_t i = 0; i < heard.size(); i += 997)
+    ASSERT_NEAR(heard[i], (i % 100) * 100 / 32768.0f, 1e-6f) << i;
+
+  request.voice = "nobody";
+  const auto refused = provider.synthesize(request, {});
+  EXPECT_FALSE(refused.ok);
+  EXPECT_EQ(refused.errorMessage, "HTTP 400: Invalid voice");
+  settings.finalize();
+  server.stop();
 }

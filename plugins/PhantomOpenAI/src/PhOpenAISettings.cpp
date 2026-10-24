@@ -15,5 +15,9 @@ PH_REGISTRATION {
             "OpenAI API key. Falls back to the OPENAI_API_KEY environment "
             "variable when empty.")
       .property("model", &PhOpenAISettings::model)
-      .meta(PhMeta::Description, "Model to use when a request names none.");
+      .meta(PhMeta::Description, "Model to use when a request names none.")
+      .property("baseUrl", &PhOpenAISettings::baseUrl)
+      .meta(PhMeta::Description,
+            "Where the API is: OpenAI's, or a server with the same API (a "
+            "local one needs no key).");
 }

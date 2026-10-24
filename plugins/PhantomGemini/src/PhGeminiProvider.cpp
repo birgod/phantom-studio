@@ -169,6 +169,52 @@ PhGeminiProvider::transcribe(const PhAiTranscriptionRequest &request) {
       Json::parse(resp.body, nullptr, false));
 }
 
+std::vector<std::string> PhGeminiProvider::speechModelNames() const {
+  return PhGeminiProtocol::speechModels();
+}
+
+std::vector<PhAiVoice>
+PhGeminiProvider::speechVoices(const std::string &) const {
+  return PhGeminiProtocol::speechVoices();
+}
+
+PhAiSpeechControls PhGeminiProvider::speechControls() const {
+  PhAiSpeechControls controls;
+  controls.instructions = true;
+  return controls;
+}
+
+PhAiResponse PhGeminiProvider::synthesize(const PhAiSpeechRequest &request,
+                                          const SpeechCallback &onAudio) {
+  PhAiResponse out;
+  const std::string key = geminiKey();
+  if (key.empty()) {
+    out.errorMessage = "No Google AI API key: set it in settings, or in the "
+                       "GEMINI_API_KEY / GOOGLE_API_KEY environment variables";
+    return out;
+  }
+  PhHttpClient client("https://generativelanguage.googleapis.com");
+  client.setConnectionTimeout(10);
+  client.setReadTimeout(120);
+  const PhHttpClient::Response resp = client.post(
+      "/v1beta/interactions", PhGeminiProtocol::buildSpeech(request).dump(),
+      "application/json", {{"x-goog-api-key", key}});
+  if (!resp.ok()) {
+    out.errorMessage = "HTTP " + std::to_string(resp.status) +
+                       (resp.body.empty() ? "" : ": " + resp.body);
+    return out;
+  }
+  std::vector<float> samples;
+  int sampleRate = 0;
+  if (!PhGeminiProtocol::readSpeech(Json::parse(resp.body, nullptr, false),
+                                    samples, sampleRate, out.errorMessage))
+    return out;
+  out.ok = true;
+  if (onAudio && !samples.empty())
+    onAudio(samples, sampleRate);
+  return out;
+}
+
 std::string PhAntigravityProvider::defaultModel() const { return {}; }
 
 std::vector<std::string> PhAntigravityProvider::modelNames() const {

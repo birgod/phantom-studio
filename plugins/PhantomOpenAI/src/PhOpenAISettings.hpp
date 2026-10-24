@@ -12,4 +12,7 @@ class PhOpenAISettings : public PhSettings {
 public:
   std::string apiKey;
   std::string model;
+  // Where the API is: OpenAI's, or a server with the same API (a local text
+  // to speech server answers /v1/audio/speech).
+  std::string baseUrl = "https://api.openai.com";
 };

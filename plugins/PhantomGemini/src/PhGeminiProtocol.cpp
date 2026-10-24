@@ -2,6 +2,7 @@
 #include <PhBase64.hpp>
 #include <PhWav.hpp>
 #include <algorithm>
+#include <cstdlib>
 #include <unordered_map>
 #include <utility>
 
@@ -210,4 +211,87 @@ PhGeminiProtocol::readTranscription(const nlohmann::json &response) {
   out.message.role = PhAiRole::Assistant;
   out.message.content = std::move(text);
   return out;
+}
+
+std::vector<std::string> PhGeminiProtocol::speechModels() {
+  return {"gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts",
+          "gemini-3.1-flash-tts-preview", "gemini-2.5-pro-preview-tts"};
+}
+
+std::vector<PhAiVoice> PhGeminiProtocol::speechVoices() {
+  static const char *const kVoices[] = {
+      "Kore",          "Puck",         "Zephyr",     "Charon",      "Fenrir",
+      "Leda",          "Orus",         "Aoede",      "Callirrhoe",  "Autonoe",
+      "Enceladus",     "Iapetus",      "Umbriel",    "Algieba",     "Despina",
+      "Erinome",       "Algenib",      "Rasalgethi", "Laomedeia",   "Achernar",
+      "Alnilam",       "Schedar",      "Gacrux",     "Pulcherrima", "Achird",
+      "Zubenelgenubi", "Vindemiatrix", "Sadachbia",  "Sadaltager",  "Sulafat"};
+  std::vector<PhAiVoice> voices;
+  for (const char *name : kVoices)
+    voices.push_back({name, name, ""});
+  return voices;
+}
+
+Json PhGeminiProtocol::buildSpeech(const PhAiSpeechRequest &request) {
+  Json text = {{"type", "text"}, {"text", request.text}};
+  // How to say it is not part of what is said: the text is read verbatim.
+  if (!request.instructions.empty())
+    text["annotations"] = Json::array(
+        {{{"type", "speech_metadata"}, {"style", request.instructions}}});
+  return {
+      {"model", request.model.empty() ? speechModels().front() : request.model},
+      {"input", Json::array({{{"type", "user_input"},
+                              {"content", Json::array({text})}}})},
+      {"response_format", {{"type", "audio"}}},
+      {"generation_config",
+       {{"speech_config",
+         Json::array(
+             {{{"voice", request.voice.empty() ? speechVoices().front().id
+                                               : request.voice}}})}}}};
+}
+
+bool PhGeminiProtocol::readSpeech(const Json &response,
+                                  std::vector<float> &samples, int &sampleRate,
+                                  std::string &error) {
+  const Json *audio = nullptr;
+  if (response.is_object() && response.contains("steps") &&
+      response["steps"].is_array())
+    for (const auto &step : response["steps"]) {
+      if (step.value("type", std::string()) != "model_output" ||
+          !step.contains("content") || !step["content"].is_array())
+        continue;
+      for (const auto &content : step["content"])
+        if (content.value("type", std::string()) == "audio" &&
+            content.contains("data") && content["data"].is_string())
+          audio = &content;
+    }
+  if (!audio) {
+    error = "the response carries no audio";
+    return false;
+  }
+  const auto bytes = phBase64Decode((*audio)["data"].get<std::string>());
+  if (!bytes) {
+    error = "the audio is not base64";
+    return false;
+  }
+  PhWavAudio wav;
+  if (bytes->compare(0, 4, "RIFF") == 0) {
+    if (!phDecodeWav(*bytes, wav, &error))
+      return false;
+  } else {
+    // Raw 16-bit PCM, at the rate its type names ("audio/l16;rate=24000").
+    PhPcm16Decoder decoder;
+    decoder.push(bytes->data(), bytes->size(), wav.samples);
+    wav.channels = 1;
+    wav.sampleRate = 24000;
+    const std::string type = audio->value("mime_type", std::string());
+    if (const auto at = type.find("rate="); at != std::string::npos)
+      wav.sampleRate = std::max(1, std::atoi(type.c_str() + at + 5));
+  }
+  samples.assign(wav.samples.size() / wav.channels, 0.0f);
+  for (size_t f = 0; f < samples.size(); ++f)
+    for (int c = 0; c < wav.channels; ++c)
+      samples[f] += wav.samples[f * wav.channels + c] / wav.channels;
+  sampleRate = wav.sampleRate;
+  return true;
 }

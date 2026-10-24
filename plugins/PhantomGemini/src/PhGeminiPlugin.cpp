@@ -34,7 +34,8 @@ void PhGeminiPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhGeminiPlugin>("GeminiPlugin").module("Gemini")
+  PhType<PhGeminiPlugin>("GeminiPlugin")
+      .module("Gemini")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

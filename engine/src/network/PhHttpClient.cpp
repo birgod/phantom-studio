@@ -83,22 +83,54 @@ PhHttpClient::Response PhHttpClient::post(const std::string &path,
                                           const std::string &body,
                                           const std::string &contentType,
                                           const Headers &headers) {
-  return fromResult(_impl->client.Post(
-      path, merged(_impl->defaults, headers), body, contentType));
+  return fromResult(_impl->client.Post(path, merged(_impl->defaults, headers),
+                                       body, contentType));
 }
 
 PhHttpClient::Response PhHttpClient::put(const std::string &path,
                                          const std::string &body,
                                          const std::string &contentType,
                                          const Headers &headers) {
-  return fromResult(_impl->client.Put(
-      path, merged(_impl->defaults, headers), body, contentType));
+  return fromResult(_impl->client.Put(path, merged(_impl->defaults, headers),
+                                      body, contentType));
 }
 
 PhHttpClient::Response PhHttpClient::del(const std::string &path,
                                          const Headers &headers) {
   return fromResult(
       _impl->client.Delete(path, merged(_impl->defaults, headers)));
+}
+
+int PhHttpClient::postStream(
+    const std::string &path, const std::string &body,
+    const std::string &contentType,
+    const std::function<bool(const char *, size_t)> &onData,
+    const Headers &headers, std::string *errorBody) {
+  httplib::Request request;
+  request.method = "POST";
+  request.path = path;
+  request.headers = merged(_impl->defaults, headers);
+  request.set_header("Content-Type", contentType);
+  request.body = body;
+  int status = 0;
+  // The status arrives before the body: it decides where the body goes.
+  request.response_handler = [&](const httplib::Response &response) {
+    status = response.status;
+    return true;
+  };
+  request.content_receiver = [&](const char *data, size_t length, size_t,
+                                 size_t) {
+    if (status >= 200 && status < 300)
+      return onData(data, length);
+    if (errorBody)
+      errorBody->append(data, length);
+    return true;
+  };
+  auto res = _impl->client.send(request);
+  // Stopped by onData is what the caller asked for, not a failure.
+  if (!res && res.error() != httplib::Error::Canceled)
+    return 0;
+  return status != 0 ? status : (res ? res->status : 0);
 }
 
 int PhHttpClient::getStream(

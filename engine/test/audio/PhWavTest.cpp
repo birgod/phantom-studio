@@ -78,3 +78,19 @@ TEST(PhWav, SaysWhatItCannotRead) {
   EXPECT_FALSE(phDecodeWav(wav(2, 4, 1, 8000, "ab"), audio, &why)); // ADPCM
   EXPECT_EQ(why, "WAV sample format is not PCM or float");
 }
+
+// A stream cut mid-sample: the odd byte waits for its other half.
+TEST(PhWav, Pcm16PiecesNeedNotEndOnASample) {
+  const int16_t values[] = {16384, -16384, 32767};
+  const char *bytes = reinterpret_cast<const char *>(values);
+  PhPcm16Decoder decoder;
+  std::vector<float> out;
+  decoder.push(bytes, 1, out); // half a sample
+  EXPECT_TRUE(out.empty());
+  decoder.push(bytes + 1, 4, out);
+  decoder.push(bytes + 5, 1, out);
+  ASSERT_EQ(out.size(), 3u);
+  EXPECT_FLOAT_EQ(out[0], 0.5f);
+  EXPECT_FLOAT_EQ(out[1], -0.5f);
+  EXPECT_NEAR(out[2], 1.0f, 1e-4f);
+}

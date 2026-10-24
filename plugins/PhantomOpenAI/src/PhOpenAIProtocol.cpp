@@ -1,5 +1,7 @@
 #include "PhOpenAIProtocol.hpp"
 #include <PhWav.hpp>
+#include <algorithm>
+#include <cctype>
 #include <utility>
 
 namespace {
@@ -210,4 +212,60 @@ PhAiResponse PhOpenAIProtocol::readTranscription(const Json &response) {
   out.message.role = PhAiRole::Assistant;
   out.message.content = response["text"].get<std::string>();
   return out;
+}
+
+namespace {
+bool isTts1(const std::string &model) { return model.rfind("tts-1", 0) == 0; }
+} // namespace
+
+std::vector<std::string> PhOpenAIProtocol::speechModels() {
+  return {"gpt-4o-mini-tts", "gpt-4o-mini-tts-2025-12-15", "tts-1", "tts-1-hd"};
+}
+
+std::vector<PhAiVoice>
+PhOpenAIProtocol::speechVoices(const std::string &model) {
+  // Marin and Cedar first: OpenAI's best, on the model that has them.
+  static const char *const kAll[] = {
+      "marin", "cedar", "alloy", "ash",  "ballad",  "coral", "echo",
+      "fable", "nova",  "onyx",  "sage", "shimmer", "verse"};
+  static const char *const kTts1[] = {"alloy", "ash",   "coral",
+                                      "echo",  "fable", "nova",
+                                      "onyx",  "sage",  "shimmer"};
+  std::vector<PhAiVoice> voices;
+  const auto add = [&](const char *id) {
+    std::string name = id;
+    name[0] = static_cast<char>(std::toupper(name[0]));
+    voices.push_back({id, name, ""});
+  };
+  if (isTts1(model))
+    for (const char *id : kTts1)
+      add(id);
+  else
+    for (const char *id : kAll)
+      add(id);
+  return voices;
+}
+
+Json PhOpenAIProtocol::buildSpeech(const PhAiSpeechRequest &request) {
+  const std::string model =
+      request.model.empty() ? speechModels().front() : request.model;
+  Json body = {{"model", model},
+               {"input", request.text},
+               {"voice", request.voice.empty() ? speechVoices(model).front().id
+                                               : request.voice},
+               {"response_format", "pcm"}};
+  if (!request.instructions.empty() && !isTts1(model))
+    body["instructions"] = request.instructions;
+  if (request.speed != 1.0f)
+    body["speed"] = std::clamp(request.speed, 0.25f, 4.0f);
+  return body;
+}
+
+std::string PhOpenAIProtocol::readError(const std::string &body) {
+  const Json error = Json::parse(body, nullptr, false);
+  if (error.is_object() && error.contains("error") &&
+      error["error"].is_object() && error["error"].contains("message") &&
+      error["error"]["message"].is_string())
+    return error["error"]["message"].get<std::string>();
+  return body;
 }

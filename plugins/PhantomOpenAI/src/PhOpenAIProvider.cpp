@@ -6,6 +6,7 @@
 #include <PhProcess.hpp>
 #include <PhRandom.hpp>
 #include <PhSettingsServer.hpp>
+#include <PhWav.hpp>
 #include <algorithm>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
@@ -22,6 +23,31 @@ std::string openAiKey() {
     return settings->apiKey;
   const char *env = std::getenv("OPENAI_API_KEY");
   return env ? env : std::string{};
+}
+
+constexpr const char *kOpenAiUrl = "https://api.openai.com";
+
+std::string apiBase() {
+  if (const auto *settings = PhSettingsServer::section<PhOpenAISettings>();
+      settings && !settings->baseUrl.empty())
+    return settings->baseUrl;
+  return kOpenAiUrl;
+}
+
+// OpenAI wants a key; a server of the same API on this machine may not.
+bool missingKey(const std::string &key) {
+  return key.empty() && apiBase() == kOpenAiUrl;
+}
+
+// A client for the API, with the key when there is one.
+PhHttpClient apiClient(const std::string &key, int connectSeconds,
+                       int readSeconds) {
+  PhHttpClient client(apiBase());
+  client.setConnectionTimeout(connectSeconds);
+  client.setReadTimeout(readSeconds);
+  if (!key.empty())
+    client.setBearerToken(key);
+  return client;
 }
 
 std::string configuredModel() {
@@ -100,13 +126,10 @@ std::string PhOpenAIProvider::defaultModel() const { return configuredModel(); }
 
 std::vector<std::string> PhOpenAIProvider::modelNames() const {
   const std::string key = openAiKey();
-  if (key.empty())
+  if (missingKey(key))
     return {configuredModel()};
 
-  PhHttpClient client("https://api.openai.com");
-  client.setConnectionTimeout(5);
-  client.setReadTimeout(20);
-  client.setBearerToken(key);
+  PhHttpClient client = apiClient(key, 5, 20);
   const PhHttpClient::Response resp = client.get("/v1/models");
   if (!resp.ok())
     return {configuredModel()};
@@ -128,7 +151,7 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
   PhAiResponse out;
 
   const std::string key = openAiKey();
-  if (key.empty()) {
+  if (missingKey(key)) {
     out.errorMessage = "No OpenAI API key: set it in settings, or in the "
                        "OPENAI_API_KEY environment variable";
     return out;
@@ -136,10 +159,7 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
 
   const Json body = PhOpenAIProtocol::buildRequest(request, configuredModel());
 
-  PhHttpClient client("https://api.openai.com");
-  client.setConnectionTimeout(10);
-  client.setReadTimeout(600);
-  client.setBearerToken(key);
+  PhHttpClient client = apiClient(key, 10, 600);
   const PhHttpClient::Response resp =
       client.post("/v1/responses", body.dump(), "application/json");
 
@@ -154,17 +174,14 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
 
 std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
   const std::string key = openAiKey();
-  if (key.empty())
+  if (missingKey(key))
     return {};
 
   Json body;
   body["model"] = kEmbeddingModel;
   body["input"] = text;
 
-  PhHttpClient client("https://api.openai.com");
-  client.setConnectionTimeout(10);
-  client.setReadTimeout(120);
-  client.setBearerToken(key);
+  PhHttpClient client = apiClient(key, 10, 120);
   const PhHttpClient::Response resp =
       client.post("/v1/embeddings", body.dump(), "application/json");
   if (!resp.ok())
@@ -196,7 +213,7 @@ PhAiResponse
 PhOpenAIProvider::transcribe(const PhAiTranscriptionRequest &request) {
   PhAiResponse out;
   const std::string key = openAiKey();
-  if (key.empty()) {
+  if (missingKey(key)) {
     out.errorMessage = "No OpenAI API key: set it in settings, or in the "
                        "OPENAI_API_KEY environment variable";
     return out;
@@ -208,10 +225,7 @@ PhOpenAIProvider::transcribe(const PhAiTranscriptionRequest &request) {
     out.errorMessage = "nothing was recorded";
     return out;
   }
-  PhHttpClient client("https://api.openai.com");
-  client.setConnectionTimeout(10);
-  client.setReadTimeout(120);
-  client.setBearerToken(key);
+  PhHttpClient client = apiClient(key, 10, 120);
   const PhHttpClient::Response resp =
       client.post("/v1/audio/transcriptions", form->body, form->contentType);
   if (!resp.ok()) {
@@ -221,6 +235,59 @@ PhOpenAIProvider::transcribe(const PhAiTranscriptionRequest &request) {
   }
   return PhOpenAIProtocol::readTranscription(
       Json::parse(resp.body, nullptr, false));
+}
+
+std::vector<std::string> PhOpenAIProvider::speechModelNames() const {
+  return PhOpenAIProtocol::speechModels();
+}
+
+std::vector<PhAiVoice>
+PhOpenAIProvider::speechVoices(const std::string &model) const {
+  return PhOpenAIProtocol::speechVoices(model);
+}
+
+PhAiSpeechControls PhOpenAIProvider::speechControls() const {
+  PhAiSpeechControls controls;
+  controls.speed = true;
+  controls.instructions = true; // not on the tts-1 models
+  return controls;
+}
+
+PhAiResponse PhOpenAIProvider::synthesize(const PhAiSpeechRequest &request,
+                                          const SpeechCallback &onAudio) {
+  PhAiResponse out;
+  const std::string key = openAiKey();
+  if (missingKey(key)) {
+    out.errorMessage = "No OpenAI API key: set it in settings, or in the "
+                       "OPENAI_API_KEY environment variable";
+    return out;
+  }
+  // The audio streams as it is made: each piece is handed on as it arrives.
+  PhHttpClient client = apiClient(key, 10, 120);
+  PhPcm16Decoder decoder;
+  std::vector<float> samples;
+  std::string error;
+  const int status = client.postStream(
+      "/v1/audio/speech", PhOpenAIProtocol::buildSpeech(request).dump(),
+      "application/json",
+      [&](const char *data, size_t size) {
+        samples.clear();
+        decoder.push(data, size, samples);
+        return samples.empty() || !onAudio ||
+               onAudio(samples, PhOpenAIProtocol::kSpeechSampleRate);
+      },
+      {}, &error);
+  if (status < 200 || status >= 300) {
+    out.errorMessage =
+        status == 0
+            ? "cannot reach " + apiBase()
+            : "HTTP " + std::to_string(status) +
+                  (error.empty() ? std::string()
+                                 : ": " + PhOpenAIProtocol::readError(error));
+    return out;
+  }
+  out.ok = true;
+  return out;
 }
 
 std::string PhCodexProvider::defaultModel() const { return {}; }
