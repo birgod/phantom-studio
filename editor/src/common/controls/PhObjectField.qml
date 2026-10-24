@@ -14,6 +14,8 @@ RowLayout {
     property PhLabelColumn labelColumn: null
     property real labelWidth: labelColumn ? labelColumn.width : 60
     property string valueName: "None"
+    // What an empty reference means when it is not nothing ("Default (...)").
+    property string emptyName: ""
     property string currentId: ""
     property string refTypeName: ""
     // function() -> [{id, name}]; the search button shows only when provided.
@@ -131,7 +133,7 @@ RowLayout {
             anchors { left: thumbChip.visible ? thumbChip.right : parent.left
                       right: searchButton.visible ? searchButton.left : parent.right
                       verticalCenter: parent.verticalCenter; leftMargin: 4; rightMargin: 2 }
-            text: root.valueName
+            text: !root.hasValue && root.emptyName.length > 0 ? root.emptyName : root.valueName
             color: root.hasValue ? theme.color.control.text
                                  : theme.color.control.textDisabled
             font.pixelSize: theme.font.size.small; elide: Text.ElideMiddle

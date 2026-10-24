@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhAsyncGraphNode.hpp"
+#include "PhGraphAiModel.hpp"
 #include <memory>
 #include <string>
 
@@ -55,8 +56,7 @@ public:
 
   const std::string &provider() const; // empty = default provider
   void setProvider(const std::string &provider);
-  const std::string &model() const; // empty = the provider's default
-  void setModel(const std::string &model);
+  PH_GRAPH_AI_MODEL_MEMBERS
   // Added to what the node tells the model itself (what it is, how to act).
   const std::string &instructions() const;
   void setInstructions(const std::string &instructions);
@@ -77,7 +77,6 @@ public:
 
   // The dropdowns (options_method).
   std::string providerChoices() const;
-  std::string modelChoices() const;
 
   bool needsGraphTick() const override;
 

@@ -4,7 +4,6 @@
 #include "PhBase64.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
-#include "PhGraphAiChoices.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
@@ -22,7 +21,7 @@ const char *mimeFor(PhVisionNode::Format f) {
 struct PhVisionNode::Impl {
   // Authoring properties (graph thread).
   std::string provider; // empty = default
-  std::string model;
+  PhGraphAiModel model{PhGraphAiModel::List::Conversation, PhAiNeed::Vision};
   Format format = Format::Png;
   int maxTokens = 0;
 
@@ -67,14 +66,6 @@ void PhVisionNode::setProvider(const std::string &provider) {
   notifyPropertyChanged("provider");
 }
 
-const std::string &PhVisionNode::model() const { return _impl->model; }
-void PhVisionNode::setModel(const std::string &model) {
-  if (_impl->model == model)
-    return;
-  _impl->model = model;
-  notifyPropertyChanged("model");
-}
-
 PhVisionNode::Format PhVisionNode::format() const { return _impl->format; }
 void PhVisionNode::setFormat(Format format) {
   if (_impl->format == format)
@@ -109,7 +100,7 @@ bool PhVisionNode::prepareJob() {
 
   _impl->jobPrompt = ins.size() > 1 ? ins[1]->value().toString() : "";
   _impl->jobProvider = _impl->provider;
-  _impl->jobModel = _impl->model;
+  _impl->jobModel = _impl->model.request(_impl->provider);
   _impl->jobFormat = _impl->format;
   _impl->jobMaxTokens = _impl->maxTokens;
   _impl->jobImage = std::move(image);
@@ -192,19 +183,15 @@ std::string PhVisionNode::providerChoices() const {
   return phAiProviderChoices(PhAiNeed::Vision);
 }
 
-std::string PhVisionNode::modelChoices() const {
-  return phGraphModelChoices(*this, _impl->provider, _impl->model);
-}
+PH_GRAPH_AI_MODEL_DEFINE(PhVisionNode, _impl->model, _impl->provider)
 
 PH_REGISTRATION {
-  PhType<PhVisionNode>("VisionNode")
-      .module("SceneGraph")
+  PhType<PhVisionNode> type("VisionNode");
+  type.module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
       .method("providerChoices", &PhVisionNode::providerChoices)
-      .meta(PhMeta::ReadOnly, true)
-      .method("modelChoices", &PhVisionNode::modelChoices)
       .meta(PhMeta::ReadOnly, true)
       .begin_enum<PhVisionNode::Format>("VisionFormat")
       .value("PNG", PhVisionNode::Format::Png)
@@ -213,12 +200,10 @@ PH_REGISTRATION {
       .property(
           "provider", [](const PhVisionNode &n) { return n.provider(); },
           [](PhVisionNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices")
-      .property(
-          "model", [](const PhVisionNode &n) { return n.model(); },
-          [](PhVisionNode &n, const std::string &v) { n.setModel(v); })
-      .meta("options_method", "modelChoices")
-      .property(
+      .meta("options_method", "providerChoices");
+  phRegisterGraphAiModel(type,
+                         "The model that looks; Default is the provider's.");
+  type.property(
           "format",
           [](const PhVisionNode &n) { return static_cast<int>(n.format()); },
           [](PhVisionNode &n, int v) {

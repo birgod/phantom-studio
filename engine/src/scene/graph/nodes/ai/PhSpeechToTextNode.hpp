@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhAsyncGraphNode.hpp"
+#include "PhGraphAiModel.hpp"
 #include <memory>
 #include <string>
 
@@ -25,15 +26,13 @@ public:
 
   const std::string &provider() const; // empty = default provider
   void setProvider(const std::string &provider);
-  const std::string &model() const;
-  void setModel(const std::string &model);
+  PH_GRAPH_AI_MODEL_MEMBERS
   const std::string &language() const; // ISO-639-1; empty = let it tell
   void setLanguage(const std::string &language);
   const std::string &hints() const; // words to expect: names, jargon
   void setHints(const std::string &hints);
 
   std::string providerChoices() const;
-  std::string modelChoices() const;
 
   bool needsGraphTick() const override;
 

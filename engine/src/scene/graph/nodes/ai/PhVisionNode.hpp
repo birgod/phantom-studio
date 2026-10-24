@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhAsyncGraphNode.hpp"
+#include "PhGraphAiModel.hpp"
 #include <memory>
 #include <string>
 
@@ -26,11 +27,9 @@ public:
 
   const std::string &provider() const; // empty = default provider
   void setProvider(const std::string &provider);
-  const std::string &model() const;
-  void setModel(const std::string &model);
+  PH_GRAPH_AI_MODEL_MEMBERS
   // The dropdowns (options_method).
   std::string providerChoices() const;
-  std::string modelChoices() const;
   Format format() const;
   void setFormat(Format format);
   int maxTokens() const;

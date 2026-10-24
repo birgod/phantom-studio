@@ -53,7 +53,7 @@ RowLayout {
 
     readonly property string pName: prop.name ?? ""
     // Friendly display name (PhNaming: "frameRate" -> "Frame Rate").
-    readonly property string pLabel: naming.humanize(prop.label ?? pName)
+    readonly property string pLabel: naming.humanize(prop.label ?? pMeta.label ?? pName)
     readonly property PhNaming naming: PhNaming {}
 
     readonly property string pType: prop.typeName ?? ""
@@ -706,6 +706,7 @@ RowLayout {
     Component { id: refEditor
         PhObjectField {
             valueName: prop.valueName ?? "None"
+            emptyName: prop.emptyName ?? ""
             currentId: prop.value ?? ""
             refTypeName: prop.refTypeName ?? ""
             // Still a reference field when it cannot be changed: the value has

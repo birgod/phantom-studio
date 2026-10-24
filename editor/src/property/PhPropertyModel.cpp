@@ -3535,7 +3535,8 @@ void PhPropertyModel::applyEulerChange(int axis,
       [ids = std::move(ids), activeAngles, axis, change](PhScene &scene) {
         std::vector<PhScenePropertyEdit> edits;
         for (size_t i = 0; i < ids.size(); ++i) {
-          auto *node = dynamic_cast<PhNode3d *>(findSceneObjectById(scene, ids[i]));
+          auto *node =
+              dynamic_cast<PhNode3d *>(findSceneObjectById(scene, ids[i]));
           if (!node)
             continue;
           std::array<float, 3> angles = activeAngles;
@@ -3546,8 +3547,9 @@ void PhPropertyModel::applyEulerChange(int axis,
           }
           edits.push_back({PhRef<PhObject>(node), "rotation",
                            phWrap(rotationFromDegrees(angles))});
-          edits.push_back({PhRef<PhObject>(node), "eulerHint",
-                           phWrap(PhVector3f(angles[0], angles[1], angles[2]))});
+          edits.push_back(
+              {PhRef<PhObject>(node), "eulerHint",
+               phWrap(PhVector3f(angles[0], angles[1], angles[2]))});
         }
         return edits;
       },
@@ -3638,6 +3640,29 @@ void appendOption(const QString &line, QVariantList &options,
   }
   options.append(line.left(tab));
   labels.append(line.mid(tab + 1));
+}
+
+// The choices a resource reference offers when its object says which fit
+// (options_method): the candidates the picker lists and drops are checked
+// against, and what the empty reference means -- the line with no id
+// ("\tDefault (...)") -- shown in place of "None".
+void applyRefOptions(QVariantMap &pm, const std::string &listed) {
+  QVariantList candidates;
+  QVariantList ids;
+  for (const auto &line :
+       QString::fromStdString(listed).split('\n', Qt::SkipEmptyParts)) {
+    QVariantList id;
+    QVariantList label;
+    appendOption(line, id, label);
+    if (id[0].toString().isEmpty()) {
+      pm["emptyName"] = label[0];
+      continue;
+    }
+    candidates.append(QVariantMap{{"id", id[0]}, {"name", label[0]}});
+    ids.append(id[0]);
+  }
+  pm["candidates"] = candidates;
+  pm["candidateIds"] = ids;
 }
 
 // Map a container's element std::type_info to the editor "kind" string used by
@@ -4312,6 +4337,11 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
         pm["value"] = QString();
         pm["valueName"] = QString("None");
       }
+      if (prop->hasMetadata("options_method"))
+        if (auto listed = typeInfo->invoke(
+                prop->getMetadata("options_method").toString(), object);
+            listed.isString())
+          applyRefOptions(pm, listed.toString());
       props.append(pm);
       continue;
     }
@@ -4530,6 +4560,9 @@ phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
         pm["value"] = QString();
         pm["valueName"] = QString("None");
       }
+      if (auto options = entry.propertyOptions.find(prop->getName());
+          options != entry.propertyOptions.end())
+        applyRefOptions(pm, options->second);
       props.append(pm);
       continue;
     }

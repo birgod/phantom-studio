@@ -3,7 +3,6 @@
 #include "PhAiServer.hpp"
 #include "PhAudioBuffer.hpp"
 #include "PhEngine.hpp"
-#include "PhGraphAiChoices.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include <deque>
@@ -20,7 +19,8 @@ struct Recording {
 
 struct PhSpeechToTextNode::Impl {
   std::string provider;
-  std::string model;
+  PhGraphAiModel model{PhGraphAiModel::List::Transcription,
+                       PhAiNeed::Transcription};
   std::string language;
   std::string hints;
 
@@ -64,14 +64,6 @@ void PhSpeechToTextNode::setProvider(const std::string &value) {
   notifyPropertyChanged("provider");
 }
 
-const std::string &PhSpeechToTextNode::model() const { return _impl->model; }
-void PhSpeechToTextNode::setModel(const std::string &value) {
-  if (_impl->model == value)
-    return;
-  _impl->model = value;
-  notifyPropertyChanged("model");
-}
-
 const std::string &PhSpeechToTextNode::language() const {
   return _impl->language;
 }
@@ -92,10 +84,6 @@ void PhSpeechToTextNode::setHints(const std::string &value) {
 
 std::string PhSpeechToTextNode::providerChoices() const {
   return phAiProviderChoices(PhAiNeed::Transcription);
-}
-
-std::string PhSpeechToTextNode::modelChoices() const {
-  return phAiTranscriptionModelChoices(_impl->provider, _impl->model);
 }
 
 bool PhSpeechToTextNode::needsGraphTick() const {
@@ -156,7 +144,7 @@ bool PhSpeechToTextNode::prepareJob() {
   Recording recording = std::move(_impl->waiting.front());
   _impl->waiting.pop_front();
   _impl->job = {};
-  _impl->job.model = _impl->model;
+  _impl->job.model = _impl->model.request(_impl->provider);
   _impl->job.samples = std::move(recording.samples);
   _impl->job.sampleRate = recording.sampleRate;
   _impl->job.language = _impl->language;
@@ -204,9 +192,11 @@ void PhSpeechToTextNode::publishResult() {
   ++_impl->heardPulse;
 }
 
+PH_GRAPH_AI_MODEL_DEFINE(PhSpeechToTextNode, _impl->model, _impl->provider)
+
 PH_REGISTRATION {
-  PhType<PhSpeechToTextNode>("SpeechToTextNode")
-      .module("SceneGraph")
+  PhType<PhSpeechToTextNode> type("SpeechToTextNode");
+  type.module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
@@ -216,17 +206,13 @@ PH_REGISTRATION {
           "Activity node's utterance, an Audio Clip).")
       .method("providerChoices", &PhSpeechToTextNode::providerChoices)
       .meta(PhMeta::ReadOnly, true)
-      .method("modelChoices", &PhSpeechToTextNode::modelChoices)
-      .meta(PhMeta::ReadOnly, true)
       .property(
           "provider", [](const PhSpeechToTextNode &n) { return n.provider(); },
           [](PhSpeechToTextNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices")
-      .property(
-          "model", [](const PhSpeechToTextNode &n) { return n.model(); },
-          [](PhSpeechToTextNode &n, const std::string &v) { n.setModel(v); })
-      .meta("options_method", "modelChoices")
-      .property(
+      .meta("options_method", "providerChoices");
+  phRegisterGraphAiModel(
+      type, "The model that transcribes; Default is the provider's.");
+  type.property(
           "language", [](const PhSpeechToTextNode &n) { return n.language(); },
           [](PhSpeechToTextNode &n, const std::string &v) { n.setLanguage(v); })
       .meta(PhMeta::Description,

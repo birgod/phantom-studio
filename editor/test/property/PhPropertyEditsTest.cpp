@@ -14,6 +14,9 @@
 #include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
 #include <PhGuideComponent2d.hpp>
+#include <PhAiProvider.hpp>
+#include <PhAiServer.hpp>
+#include <PhLlmNode.hpp>
 #include <PhLookupNode.hpp>
 #include <PhMediaPlayerComponent2d.hpp>
 #include <PhMediaPlayerComponent3d.hpp>
@@ -1096,4 +1099,57 @@ int main(int argc, char **argv) {
   QCoreApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
+}
+
+namespace {
+class ModelRowsProvider : public PhAiProvider {
+public:
+  std::string providerName;
+  bool local = false;
+  std::string name() const override { return providerName; }
+  bool modelsAreLocal() const override { return local; }
+  PhAiResponse complete(const PhAiRequest &) override { return {}; }
+};
+} // namespace
+
+// A node's model is an asset field for a provider that runs files here and a
+// name for an API -- one row, called "model" either way. The asset field says
+// what its empty value runs instead of "None", and lists only what fits.
+TEST(PhPropertyEdits, AnAiNodesModelIsTheFieldItsProviderTakes) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhAiServer>())
+    engine.registerSubsystem(std::make_unique<PhAiServer>());
+  auto *server = engine.getSubsystem<PhAiServer>();
+  auto local = std::make_shared<ModelRowsProvider>();
+  local->providerName = "rows-local";
+  local->local = true;
+  auto api = std::make_shared<ModelRowsProvider>();
+  api->providerName = "rows-api";
+  server->registerProvider(local);
+  server->registerProvider(api);
+
+  PhLlmNode node;
+  node.setProvider("rows-local");
+  for (const QVariantList &rows :
+       {phGraphNodeProperties(&node),
+        phReflectedPropertiesFor(describeSceneObject(node))}) {
+    EXPECT_FALSE(hasProperty(rows, "model"));
+    EXPECT_FALSE(hasProperty(rows, "modelField"));
+    const QVariantMap row = rowNamed(rows, "modelAsset");
+    EXPECT_EQ(row.value("typeName").toString(), "ref");
+    EXPECT_EQ(row.value("meta").toMap().value("label").toString(), "model");
+    EXPECT_TRUE(row.value("emptyName").toString().startsWith("Default"))
+        << row.value("emptyName").toString().toStdString();
+    EXPECT_TRUE(row.contains("candidateIds"));
+  }
+
+  node.setProvider("rows-api");
+  for (const QVariantList &rows :
+       {phGraphNodeProperties(&node),
+        phReflectedPropertiesFor(describeSceneObject(node))}) {
+    EXPECT_TRUE(hasProperty(rows, "model"));
+    EXPECT_FALSE(hasProperty(rows, "modelAsset"));
+  }
+  server->unregisterProvider("rows-local");
+  server->unregisterProvider("rows-api");
 }

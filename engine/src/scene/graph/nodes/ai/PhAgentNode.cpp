@@ -5,7 +5,6 @@
 #include "PhAgentObservationNode.hpp"
 #include "PhAgentSession.hpp"
 #include "PhAgentToolNode.hpp"
-#include "PhGraphAiChoices.hpp"
 #include "PhGraphConnection.hpp"
 #include "PhGraphContainer.hpp"
 #include "PhGraphPort.hpp"
@@ -69,7 +68,7 @@ Json observedValue(const PhVariant &value) {
 struct PhAgentNode::Impl {
   // Authoring properties (graph thread).
   std::string provider;
-  std::string model;
+  PhGraphAiModel model{PhGraphAiModel::List::Conversation, PhAiNeed::Tools};
   std::string instructions;
   PhAgentRunMode mode = PhAgentRunMode::Trigger;
   double interval = 5;
@@ -171,14 +170,6 @@ void PhAgentNode::setProvider(const std::string &provider) {
   notifyPropertyChanged("provider");
 }
 
-const std::string &PhAgentNode::model() const { return _impl->model; }
-void PhAgentNode::setModel(const std::string &model) {
-  if (_impl->model == model)
-    return;
-  _impl->model = model;
-  notifyPropertyChanged("model");
-}
-
 const std::string &PhAgentNode::instructions() const {
   return _impl->instructions;
 }
@@ -250,10 +241,6 @@ void PhAgentNode::setOnFailure(PhAgentFailureAction action) {
 
 std::string PhAgentNode::providerChoices() const {
   return phAiProviderChoices(PhAiNeed::Tools);
-}
-
-std::string PhAgentNode::modelChoices() const {
-  return phGraphModelChoices(*this, _impl->provider, _impl->model);
 }
 
 bool PhAgentNode::needsGraphTick() const {
@@ -459,7 +446,7 @@ bool PhAgentNode::prepareJob() {
   _impl->jobAttachments = std::move(attachments);
   _impl->jobTools = std::move(tools);
   _impl->jobProvider = _impl->provider;
-  _impl->jobModel = _impl->model;
+  _impl->jobModel = _impl->model.request(_impl->provider);
   _impl->jobSystem =
       systemPromptFor(!links.observations.empty(), !links.actions.empty(),
                       !links.tools.empty(), _impl->toolAccess);
@@ -553,9 +540,11 @@ void PhAgentNode::onProcessTick() {
     failed->setValue(_impl->failedPulse);
 }
 
+PH_GRAPH_AI_MODEL_DEFINE(PhAgentNode, _impl->model, _impl->provider)
+
 PH_REGISTRATION {
-  PhType<PhAgentNode>("AgentNode")
-      .module("SceneGraph")
+  PhType<PhAgentNode> type("AgentNode");
+  type.module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
@@ -583,17 +572,13 @@ PH_REGISTRATION {
       .end_enum()
       .method("providerChoices", &PhAgentNode::providerChoices)
       .meta(PhMeta::ReadOnly, true)
-      .method("modelChoices", &PhAgentNode::modelChoices)
-      .meta(PhMeta::ReadOnly, true)
       .property(
           "provider", [](const PhAgentNode &n) { return n.provider(); },
           [](PhAgentNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices")
-      .property(
-          "model", [](const PhAgentNode &n) { return n.model(); },
-          [](PhAgentNode &n, const std::string &v) { n.setModel(v); })
-      .meta("options_method", "modelChoices")
-      .property(
+      .meta("options_method", "providerChoices");
+  phRegisterGraphAiModel(
+      type, "The model the agent thinks with; Default is the provider's.");
+  type.property(
           "instructions", [](const PhAgentNode &n) { return n.instructions(); },
           [](PhAgentNode &n, const std::string &v) { n.setInstructions(v); })
       .meta(PhMeta::Widget, "multiline")

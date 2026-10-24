@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhAsyncGraphNode.hpp"
+#include "PhGraphAiModel.hpp"
 #include <memory>
 #include <string>
 
@@ -21,11 +22,9 @@ public:
   // Provider name to use; empty selects PhAiServer's default provider.
   const std::string &provider() const;
   void setProvider(const std::string &provider);
-  const std::string &model() const;
-  void setModel(const std::string &model);
+  PH_GRAPH_AI_MODEL_MEMBERS
   // The dropdowns (options_method).
   std::string providerChoices() const;
-  std::string modelChoices() const;
   float temperature() const;
   void setTemperature(float temperature);
   int maxTokens() const;

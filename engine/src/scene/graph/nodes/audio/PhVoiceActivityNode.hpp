@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhGraphAiModel.hpp"
 #include "PhGraphNode.hpp"
 #include <memory>
 #include <string>
@@ -30,8 +31,7 @@ public:
 
   const std::string &detector() const; // empty = the built-in one
   void setDetector(const std::string &provider);
-  const std::string &model() const; // the detector's; empty = its default
-  void setModel(const std::string &model);
+  PH_GRAPH_AI_MODEL_MEMBERS
   PhVoiceActivityMode mode() const;
   void setMode(PhVoiceActivityMode mode);
   float threshold() const;
@@ -46,7 +46,6 @@ public:
   void setMaxSeconds(double seconds);
 
   std::string detectorChoices() const;
-  std::string modelChoices() const;
 
   void process() override;
 

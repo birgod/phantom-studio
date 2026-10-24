@@ -35,12 +35,14 @@ bool isTrue(const PhVariant &value) {
 
 struct PhVoiceActivityNode::Impl {
   std::string detector;
-  std::string model;
+  PhGraphAiModel model{PhGraphAiModel::List::VoiceDetector,
+                       PhAiNeed::VoiceActivity};
   PhVoiceActivityMode mode = PhVoiceActivityMode::Voice;
   PhSpeechSegmenterParams params;
 
   std::unique_ptr<PhSpeechSegmenter> segmenter;
-  bool rebuild = true; // the detector or the mode changed
+  bool rebuild = true;    // the detector or the mode changed
+  std::string builtModel; // what the detector was made of
   std::string error;
   uint64_t seenRevision = 0;
 
@@ -77,19 +79,6 @@ void PhVoiceActivityNode::setDetector(const std::string &provider) {
   _impl->detector = provider;
   _impl->rebuild = true;
   notifyPropertyChanged("detector");
-}
-
-const std::string &PhVoiceActivityNode::model() const { return _impl->model; }
-void PhVoiceActivityNode::setModel(const std::string &model) {
-  if (_impl->model == model)
-    return;
-  _impl->model = model;
-  _impl->rebuild = true;
-  notifyPropertyChanged("model");
-}
-
-std::string PhVoiceActivityNode::modelChoices() const {
-  return phAiVoiceModelChoices(_impl->detector, _impl->model);
 }
 
 PhVoiceActivityMode PhVoiceActivityNode::mode() const { return _impl->mode; }
@@ -174,8 +163,10 @@ void PhVoiceActivityNode::onStart() {
 
 void PhVoiceActivityNode::process() {
   auto &impl = *_impl;
-  if (impl.rebuild) {
+  const std::string wanted = impl.model.request(impl.detector);
+  if (impl.rebuild || wanted != impl.builtModel) {
     impl.rebuild = false;
+    impl.builtModel = wanted;
     impl.error.clear();
     std::unique_ptr<PhVoiceDetector> detector;
     if (!impl.detector.empty()) {
@@ -183,7 +174,7 @@ void PhVoiceActivityNode::process() {
       PhAiProvider *provider =
           server ? server->getProvider(impl.detector) : nullptr;
       if (provider && provider->can(PhAiNeed::VoiceActivity))
-        detector = provider->createVoiceDetector(impl.model);
+        detector = provider->createVoiceDetector(wanted);
       // Still hears, with the one that needs nothing, and says why.
       if (!detector)
         impl.error = (provider ? provider->displayName() : impl.detector) +
@@ -255,9 +246,11 @@ void PhVoiceActivityNode::process() {
   }
 }
 
+PH_GRAPH_AI_MODEL_DEFINE(PhVoiceActivityNode, _impl->model, _impl->detector)
+
 PH_REGISTRATION {
-  PhType<PhVoiceActivityNode>("VoiceActivityNode")
-      .module("SceneGraph")
+  PhType<PhVoiceActivityNode> type("VoiceActivityNode");
+  type.module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")
@@ -270,8 +263,6 @@ PH_REGISTRATION {
       .end_enum()
       .method("detectorChoices", &PhVoiceActivityNode::detectorChoices)
       .meta(PhMeta::ReadOnly, true)
-      .method("modelChoices", &PhVoiceActivityNode::modelChoices)
-      .meta(PhMeta::ReadOnly, true)
       .property(
           "detector", [](const PhVoiceActivityNode &n) { return n.detector(); },
           [](PhVoiceActivityNode &n, const std::string &v) {
@@ -281,16 +272,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What tells speech from the rest. Built-in: loudness above the "
             "room, no model. A provider's (Whisper's Silero) is not fooled by "
-            "noise, given its model.")
-      .property(
-          "model", [](const PhVoiceActivityNode &n) { return n.model(); },
-          [](PhVoiceActivityNode &n, const std::string &v) { n.setModel(v); })
-      .meta("options_method", "modelChoices")
-      .meta(PhMeta::Description,
-            "The detector's model: a model asset of the project (a Silero "
-            "file imported as a Whisper model), or Default for the one the "
-            "provider's settings name.")
-      .property(
+            "noise, given its model.");
+  phRegisterGraphAiModel(type,
+                         "The detector's model; Default is the provider's.");
+  type.property(
           "mode",
           [](const PhVoiceActivityNode &n) {
             return static_cast<int>(n.mode());

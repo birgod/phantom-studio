@@ -3,7 +3,6 @@
 #include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
 #include "PhEngine.hpp"
-#include "PhGraphAiChoices.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include <cstdint>
@@ -11,7 +10,7 @@
 struct PhLlmNode::Impl {
   // Authoring properties (graph thread).
   std::string provider; // empty = default provider
-  std::string model;
+  PhGraphAiModel model{PhGraphAiModel::List::Conversation, PhAiNeed::Chat};
   float temperature = 1.0f;
   int maxTokens = 0;
 
@@ -56,14 +55,6 @@ void PhLlmNode::setProvider(const std::string &provider) {
   notifyPropertyChanged("provider");
 }
 
-const std::string &PhLlmNode::model() const { return _impl->model; }
-void PhLlmNode::setModel(const std::string &model) {
-  if (_impl->model == model)
-    return;
-  _impl->model = model;
-  notifyPropertyChanged("model");
-}
-
 float PhLlmNode::temperature() const { return _impl->temperature; }
 void PhLlmNode::setTemperature(float temperature) {
   if (_impl->temperature == temperature)
@@ -94,7 +85,7 @@ bool PhLlmNode::prepareJob() {
   _impl->jobPrompt = ins.size() > 1 ? ins[1]->value().toString() : "";
   _impl->jobSystem = ins.size() > 2 ? ins[2]->value().toString() : "";
   _impl->jobProvider = _impl->provider;
-  _impl->jobModel = _impl->model;
+  _impl->jobModel = _impl->model.request(_impl->provider);
   _impl->jobTemperature = _impl->temperature;
   _impl->jobMaxTokens = _impl->maxTokens;
   return true;
@@ -158,29 +149,22 @@ std::string PhLlmNode::providerChoices() const {
   return phAiProviderChoices(PhAiNeed::Chat);
 }
 
-std::string PhLlmNode::modelChoices() const {
-  return phGraphModelChoices(*this, _impl->provider, _impl->model);
-}
+PH_GRAPH_AI_MODEL_DEFINE(PhLlmNode, _impl->model, _impl->provider)
 
 PH_REGISTRATION {
-  PhType<PhLlmNode>("LlmNode")
-      .module("SceneGraph")
+  PhType<PhLlmNode> type("LlmNode");
+  type.module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
       .method("providerChoices", &PhLlmNode::providerChoices)
       .meta(PhMeta::ReadOnly, true)
-      .method("modelChoices", &PhLlmNode::modelChoices)
-      .meta(PhMeta::ReadOnly, true)
       .property(
           "provider", [](const PhLlmNode &n) { return n.provider(); },
           [](PhLlmNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices")
-      .property(
-          "model", [](const PhLlmNode &n) { return n.model(); },
-          [](PhLlmNode &n, const std::string &v) { n.setModel(v); })
-      .meta("options_method", "modelChoices")
-      .property(
+      .meta("options_method", "providerChoices");
+  phRegisterGraphAiModel(type, "The model to run; Default is the provider's.");
+  type.property(
           "temperature", [](const PhLlmNode &n) { return n.temperature(); },
           [](PhLlmNode &n, float v) { n.setTemperature(v); })
       .property(
