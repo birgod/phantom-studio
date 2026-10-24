@@ -4,7 +4,7 @@
 #include "PhDeviceResource.hpp"
 
 struct PhSensorNode::Impl {
-  PhSensorType type;
+  std::string kind;
   PhResourceRef<PhDeviceResource> device;
   std::string sensor;
 
@@ -13,15 +13,15 @@ struct PhSensorNode::Impl {
   uint64_t previousCount = 0;
 };
 
-PhSensorNode::PhSensorNode(PhSensorType type)
+PhSensorNode::PhSensorNode(std::string kind)
     : _impl(std::make_unique<Impl>()) {
-  _impl->type = type;
+  _impl->kind = std::move(kind);
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
 }
 
 PhSensorNode::~PhSensorNode() = default;
 
-PhSensorType PhSensorNode::sensorType() const { return _impl->type; }
+const std::string &PhSensorNode::sensorKind() const { return _impl->kind; }
 
 PhSharedRef<PhDeviceResource> PhSensorNode::device() const {
   return _impl->device.shared();
@@ -47,7 +47,7 @@ void PhSensorNode::setSensor(const std::string &name) {
 
 std::string PhSensorNode::getSensorListStr() const {
   auto *device = _impl->device.get();
-  return device ? device->getSensorListStr(_impl->type) : std::string();
+  return device ? device->getSensorListStr(_impl->kind) : std::string();
 }
 
 // The device streams while a loaded graph uses it, as a webcam does for the
@@ -57,7 +57,7 @@ void PhSensorNode::onUnload() { _impl->device.setActive(false); }
 
 std::shared_ptr<PhSensor> PhSensorNode::currentSensor() const {
   auto *device = _impl->device.get();
-  return device ? device->findSensor(_impl->type, _impl->sensor) : nullptr;
+  return device ? device->findSensor(_impl->kind, _impl->sensor) : nullptr;
 }
 
 bool PhSensorNode::takeNew(const std::shared_ptr<PhSensor> &sensor) {

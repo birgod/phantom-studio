@@ -28,6 +28,11 @@
 // A camera's info topic left empty is its image topic's sibling camera_info
 // (/camera/image_raw -> /camera/camera_info), the image_transport convention.
 //
+// With a device frame set ("base_link"), each sensor sits where TF puts the
+// frame its messages are stamped in, kept up to date while the device runs: a
+// robot's sensors appear in the 3D view as they are mounted. The device's
+// origin is that frame; where the robot is in the world is for its node.
+//
 // The device runs while anything uses the asset: its nodes load, its topics
 // are subscribed; with the last user they unload.
 class PhRosDeviceResource : public PhDeviceResource {
@@ -86,6 +91,22 @@ public:
   std::string getRangeTopicListStr() const;
   std::string getScanTopicListStr() const;
   std::string getPointsTopicListStr() const;
+
+  // ── Placement ──────────────────────────────────────────────────────────
+  // The TF frame the device sits at ("base_link"); empty places nothing.
+  std::string getDeviceFrame() const;
+  void setDeviceFrame(const std::string &frame);
+  // The frames TF has named, "frame\tframe" per line, none first
+  // (options_method).
+  std::string getTfFrameListStr() const;
+
+  // A sensor's pose as the engine holds it (PhSensor::toDevice), from where
+  // TF puts the frame it is stamped in relative to the device's frame. The
+  // device frame is the optical one (x right, y down, z forward); ROS's base
+  // frame is x forward, y left, z up; the sensor's own frame, whatever its
+  // convention (an optical frame for a camera, x forward for a scanner),
+  // stays as TF names it.
+  static PhMatrix4f rosToDevice(const PhMatrix4f &sensorToBase);
 
   // What the device is doing: running, or what keeps it from it.
   std::string getStatus() const;

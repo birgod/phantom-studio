@@ -9,10 +9,11 @@
 
 class PhDeviceResource;
 
-// Base of the source nodes that read one sensor of a device: Camera, Depth,
-// IMU, Range, LiDAR. Holds what they share -- the device asset, which of its
-// sensors of the node's type, and the device's activation while the graph is
-// loaded -- so each derived node only turns its type's sample into pins.
+// Base of the source nodes that read one sensor of a device, one node class
+// per kind: Camera, Depth, IMU, Range, Laser Scan, Point Cloud, and a plugin's
+// own. Holds what they share -- the device asset, which of its sensors of the
+// node's kind, and the device's activation while the graph is loaded -- so
+// each derived node only turns its kind's sample into pins.
 //
 // Every node on one device shares that device: the asset is the device, so
 // three nodes and a 3D view on one camera are one stream.
@@ -22,19 +23,20 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  explicit PhSensorNode(PhSensorType type);
+  // `kind` is the sample type's kKind.
+  explicit PhSensorNode(std::string kind);
   ~PhSensorNode() override;
 
-  PhSensorType sensorType() const;
+  const std::string &sensorKind() const;
 
   PhSharedRef<PhDeviceResource> device() const;
   void setDevice(PhSharedRef<PhDeviceResource> device);
 
-  // Which of the device's sensors of this node's type, by name; empty is the
+  // Which of the device's sensors of this node's kind, by name; empty is the
   // first one.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  // The device's sensors of this node's type, one per line (options_method).
+  // The device's sensors of this node's kind, one per line (options_method).
   std::string getSensorListStr() const;
 
 protected:

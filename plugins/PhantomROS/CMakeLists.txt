@@ -76,6 +76,7 @@ find_package(rclcpp_components REQUIRED)
 find_package(class_loader REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(tf2_ros REQUIRED)
 get_cmake_property(_ph_cache_after CACHE_VARIABLES)
 
 set(ENV{AMENT_PREFIX_PATH} "${_ph_saved_ament}")
@@ -114,6 +115,7 @@ target_link_libraries(PhantomROSBridge PRIVATE
     rclcpp_components::component
     class_loader::class_loader
     ament_index_cpp::ament_index_cpp
+    tf2_ros::tf2_ros
     ${sensor_msgs_TARGETS})
 set_target_properties(PhantomROSBridge PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}"

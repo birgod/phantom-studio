@@ -22,18 +22,19 @@ std::vector<std::shared_ptr<PhSensor>> PhDeviceResource::getSensors() const {
 }
 
 std::shared_ptr<PhSensor>
-PhDeviceResource::findSensor(PhSensorType type, const std::string &name) const {
+PhDeviceResource::findSensor(const std::string &kind,
+                             const std::string &name) const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   for (const auto &sensor : _impl->sensors)
-    if (sensor->type() == type && (name.empty() || sensor->name() == name))
+    if (sensor->kind() == kind && (name.empty() || sensor->name() == name))
       return sensor;
   return nullptr;
 }
 
-std::string PhDeviceResource::getSensorListStr(PhSensorType type) const {
+std::string PhDeviceResource::getSensorListStr(const std::string &kind) const {
   std::string list;
   for (const auto &sensor : getSensors()) {
-    if (sensor->type() != type)
+    if (sensor->kind() != kind)
       continue;
     if (!list.empty())
       list += '\n';
@@ -45,8 +46,7 @@ std::string PhDeviceResource::getSensorListStr(PhSensorType type) const {
 std::vector<std::string> PhDeviceResource::getSensorNames() const {
   std::vector<std::string> names;
   for (const auto &sensor : getSensors())
-    names.push_back(std::string(phSensorTypeName(sensor->type())) + "/" +
-                    sensor->name());
+    names.push_back(sensor->kind() + "/" + sensor->name());
   return names;
 }
 

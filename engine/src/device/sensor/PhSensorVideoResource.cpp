@@ -1,15 +1,24 @@
 #include "PhSensorVideoResource.hpp"
 #include "PhImage.hpp"
-#include "PhImageOps.hpp"
 #include "PhMediaSource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhDeviceResource.hpp"
-#include "PhSensorOps.hpp"
 #include <algorithm>
 #include <mutex>
 
 namespace {
+
+// The sensor the picture comes from: any with one to show (a camera, depth
+// as colour, or a plugin's kind that has a picture), by name; with no name,
+// the first the device declares.
+std::shared_ptr<PhSensor> pictureSensor(const PhDeviceResource &device,
+                                        const std::string &name) {
+  for (const auto &sensor : device.getSensors())
+    if (sensor->hasPicture() && (name.empty() || sensor->name() == name))
+      return sensor;
+  return nullptr;
+}
 
 // The resource's settings as the source reads them. Shared rather than owned
 // by either: the source can outlive the resource in a consumer's hands, and
@@ -55,12 +64,7 @@ public:
     if (!device)
       return _frame;
 
-    // A camera by that name, else a depth sensor by it; with no name, the
-    // first camera, else the first depth sensor.
-    std::shared_ptr<PhSensor> sensor =
-        device->findSensor(PhSensorType::Camera, name);
-    if (!sensor)
-      sensor = device->findSensor(PhSensorType::Depth, name);
+    std::shared_ptr<PhSensor> sensor = pictureSensor(*device, name);
     if (!sensor)
       return _frame;
 
@@ -68,16 +72,10 @@ public:
     if (sensor == _sensor && count == _sensorCount && revision == _revision)
       return _frame;
 
-    std::shared_ptr<const PhImage> picture;
-    if (auto camera = phSensorCast<PhCameraSensor>(sensor)) {
-      if (auto frame = camera->latest(); frame && frame->image)
-        picture = frame->image->format() == PhPixelFormat::RGBA8
-                      ? frame->image
-                      : PhImageOps::convert(*frame->image, PhPixelFormat::RGBA8);
-    } else if (auto depth = phSensorCast<PhDepthSensor>(sensor)) {
-      if (auto frame = depth->latest(); frame && frame->depth)
-        picture = PhSensorOps::colorizeDepth(*frame->depth, minDepth, maxDepth);
-    }
+    PhSensorViewParams params;
+    params.minDepth = minDepth;
+    params.maxDepth = maxDepth;
+    std::shared_ptr<const PhImage> picture = sensor->latestPicture(params);
     _sensor = sensor;
     _sensorCount = count;
     _revision = revision;
@@ -154,11 +152,15 @@ std::string PhSensorVideoResource::getSensorListStr() const {
   auto *device = _impl->device.get();
   if (!device)
     return {};
-  std::string list = device->getSensorListStr(PhSensorType::Camera);
-  const std::string depth = device->getSensorListStr(PhSensorType::Depth);
-  if (!list.empty() && !depth.empty())
-    list += '\n';
-  return list + depth;
+  std::string list;
+  for (const auto &sensor : device->getSensors()) {
+    if (!sensor->hasPicture())
+      continue;
+    if (!list.empty())
+      list += '\n';
+    list += sensor->name();
+  }
+  return list;
 }
 
 float PhSensorVideoResource::getMinDepth() const { return _impl->minDepth; }

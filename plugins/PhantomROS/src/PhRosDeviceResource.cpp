@@ -44,6 +44,7 @@ struct Config {
   std::string rangeTopic;
   std::string scanTopic;
   std::string pointsTopic;
+  std::string deviceFrame;
 
   bool operator==(const Config &) const = default;
 };
@@ -55,8 +56,15 @@ struct Sensors {
   std::shared_ptr<PhDepthSensor> depth;
   std::shared_ptr<PhImuSensor> imu;
   std::shared_ptr<PhRangeSensor> range;
-  std::shared_ptr<PhLidarSensor> scan;
-  std::shared_ptr<PhLidarSensor> points;
+  std::shared_ptr<PhLaserScanSensor> scan;
+  std::shared_ptr<PhPointCloudSensor> points;
+};
+
+// A sensor and the subscription feeding it: where the subscription's messages
+// are stamped is where the sensor is placed.
+struct Placement {
+  const PhRosHandle *subscription = nullptr;
+  std::shared_ptr<PhSensor> sensor;
 };
 
 // One composable node to load: its class and its arguments.
@@ -200,30 +208,48 @@ struct PhRosDeviceResource::Impl {
   static std::vector<std::string>
   build(PhRosBackend &backend, const Config &config, const Sensors &sensors,
         std::vector<std::unique_ptr<PhRosHandle>> &nodes,
-        std::vector<std::unique_ptr<PhRosHandle>> &subscriptions) {
+        std::vector<std::unique_ptr<PhRosHandle>> &subscriptions,
+        std::vector<Placement> &placements) {
     std::vector<std::string> problems;
-    auto keep = [&](std::unique_ptr<PhRosHandle> handle,
-                    std::vector<std::unique_ptr<PhRosHandle>> &into,
-                    const std::string &error) {
-      if (handle) {
-        into.push_back(std::move(handle));
-      } else {
-        PH_LOG_WARN("ROS device: {}", error);
-        problems.push_back(error);
-      }
+    auto failed = [&](const std::string &error) {
+      PH_LOG_WARN("ROS device: {}", error);
+      problems.push_back(error);
     };
+    // A subscription, and the sensor it feeds to place by its frame.
+    auto keep = [&](std::unique_ptr<PhRosHandle> handle,
+                    std::shared_ptr<PhSensor> sensor,
+                    const std::string &error) {
+      if (!handle)
+        return failed(error);
+      placements.push_back({handle.get(), std::move(sensor)});
+      subscriptions.push_back(std::move(handle));
+    };
+
+    // Back at the origin until TF says otherwise: a frame given up on leaves
+    // no stale pose behind.
+    for (const std::shared_ptr<PhSensor> &sensor :
+         {std::static_pointer_cast<PhSensor>(sensors.camera),
+          std::static_pointer_cast<PhSensor>(sensors.depth),
+          std::static_pointer_cast<PhSensor>(sensors.imu),
+          std::static_pointer_cast<PhSensor>(sensors.range),
+          std::static_pointer_cast<PhSensor>(sensors.scan),
+          std::static_pointer_cast<PhSensor>(sensors.points)})
+      if (sensor)
+        sensor->setToDevice(PhMatrix4f::Identity());
 
     for (const NodeSpec &spec : nodesOf(config)) {
       std::string error;
-      keep(backend.loadComponent(spec.className, spec.arguments, error), nodes,
-           error);
+      if (auto node = backend.loadComponent(spec.className, spec.arguments, error))
+        nodes.push_back(std::move(node));
+      else
+        failed(error);
     }
 
     // A camera's info topic, set or implied. An implied one that cannot be
     // read (another type, a bad name) is dropped rather than taking the
     // picture with it.
     auto imageWithInfo = [&](const std::string &image, const std::string &info,
-                             auto subscribe) {
+                             std::shared_ptr<PhSensor> sensor, auto subscribe) {
       std::string error;
       const bool implied = info.empty();
       auto handle =
@@ -234,18 +260,18 @@ struct PhRosDeviceResource::Impl {
         error.clear();
         handle = subscribe(image, std::string(), error);
       }
-      keep(std::move(handle), subscriptions, error);
+      keep(std::move(handle), std::move(sensor), error);
     };
 
     if (sensors.camera && !config.cameraTopic.empty())
-      imageWithInfo(config.cameraTopic, config.cameraInfoTopic,
+      imageWithInfo(config.cameraTopic, config.cameraInfoTopic, sensors.camera,
                     [&](const std::string &image, const std::string &info,
                         std::string &error) {
                       return backend.subscribeCamera(
                           image, info, sinkFor(sensors.camera), error);
                     });
     if (sensors.depth && !config.depthTopic.empty())
-      imageWithInfo(config.depthTopic, config.depthInfoTopic,
+      imageWithInfo(config.depthTopic, config.depthInfoTopic, sensors.depth,
                     [&](const std::string &image, const std::string &info,
                         std::string &error) {
                       return backend.subscribeDepth(
@@ -254,36 +280,55 @@ struct PhRosDeviceResource::Impl {
     if (sensors.imu && !config.imuTopic.empty()) {
       std::string error;
       keep(backend.subscribeImu(config.imuTopic, sinkFor(sensors.imu), error),
-           subscriptions, error);
+           sensors.imu, error);
     }
     if (sensors.range && !config.rangeTopic.empty()) {
       std::string error;
       keep(backend.subscribeRange(config.rangeTopic, sinkFor(sensors.range),
                                   error),
-           subscriptions, error);
+           sensors.range, error);
     }
     if (sensors.scan && !config.scanTopic.empty()) {
       std::string error;
       keep(backend.subscribeScan(config.scanTopic, sinkFor(sensors.scan),
                                  error),
-           subscriptions, error);
+           sensors.scan, error);
     }
     if (sensors.points && !config.pointsTopic.empty()) {
       std::string error;
       keep(backend.subscribePoints(config.pointsTopic, sinkFor(sensors.points),
                                    error),
-           subscriptions, error);
+           sensors.points, error);
     }
     return problems;
   }
 
+  // Each sensor at the transform from the device's frame to the frame its
+  // messages are stamped in, as TF has it now. Asked every poll: a static
+  // transform arrives once and late, a mount on a moving joint keeps moving.
+  static void place(const PhRosBackend &backend, const std::string &deviceFrame,
+                    const std::vector<Placement> &placements) {
+    for (const Placement &placement : placements) {
+      const std::string frame = placement.subscription->frameId();
+      if (frame.empty())
+        continue;
+      if (auto transform = backend.lookupTransform(deviceFrame, frame))
+        placement.sensor->setToDevice(
+            PhRosDeviceResource::rosToDevice(*transform));
+    }
+  }
+
   // The worker: bring the device up when it is used, rebuild it when its
-  // settings change, and keep trying while ROS will not start.
+  // settings change, keep its sensors where TF says they are, and keep trying
+  // while ROS will not start.
   void run(std::stop_token stop) {
     std::vector<std::unique_ptr<PhRosHandle>> nodes;
     std::vector<std::unique_ptr<PhRosHandle>> subscriptions;
+    std::vector<Placement> placements;
+    PhRosBackend *backend = nullptr;
     bool built = false;
     uint64_t builtRevision = 0;
+    std::string deviceFrame;
     auto nextAttempt = Clock::time_point{};
 
     auto wait = [&](auto duration) {
@@ -292,6 +337,7 @@ struct PhRosDeviceResource::Impl {
     };
     // Subscriptions before the nodes they read from.
     auto teardown = [&] {
+      placements.clear();
       subscriptions.clear();
       nodes.clear();
       built = false;
@@ -317,22 +363,25 @@ struct PhRosDeviceResource::Impl {
           wait(kPollInterval);
           continue;
         }
-        PhRosBackend *backend = PhRosRuntime::acquire();
+        backend = PhRosRuntime::acquire();
         if (!backend) {
           setStatus(PhRosRuntime::status());
           nextAttempt = Clock::now() + kRetryInterval;
           continue;
         }
-        const auto problems =
-            build(*backend, current, currentSensors, nodes, subscriptions);
+        const auto problems = build(*backend, current, currentSensors, nodes,
+                                    subscriptions, placements);
         built = true;
         builtRevision = currentRevision;
+        deviceFrame = current.deviceFrame;
         std::string text = "running";
         for (const auto &problem : problems)
           text += "; " + problem;
         setStatus(std::move(text));
         owner->setStreaming(true);
       }
+      if (!deviceFrame.empty())
+        place(*backend, deviceFrame, placements);
       wait(kPollInterval);
     }
     teardown();
@@ -396,10 +445,10 @@ void PhRosDeviceResource::declareSensors() {
           old.range ? old.range : std::make_shared<PhRangeSensor>("Range");
     if (!config.scanTopic.empty())
       sensors.scan =
-          old.scan ? old.scan : std::make_shared<PhLidarSensor>("Scan");
+          old.scan ? old.scan : std::make_shared<PhLaserScanSensor>("Scan");
     if (!config.pointsTopic.empty())
       sensors.points =
-          old.points ? old.points : std::make_shared<PhLidarSensor>("Points");
+          old.points ? old.points : std::make_shared<PhPointCloudSensor>("Points");
     _impl->sensors = sensors;
   }
   std::vector<std::shared_ptr<PhSensor>> declared;
@@ -478,6 +527,35 @@ std::string PhRosDeviceResource::getNodeListStr() const {
   return list;
 }
 
+PhMatrix4f PhRosDeviceResource::rosToDevice(const PhMatrix4f &sensorToBase) {
+  // The base frame's axes re-expressed optically: device x (right) is the
+  // base's -y (left), device y (down) its -z (up), device z (forward) its x.
+  // A rotation (no mirror): both conventions are right handed.
+  PhMatrix4f baseToDevice = PhMatrix4f::Zero();
+  baseToDevice(0, 1) = -1.0f;
+  baseToDevice(1, 2) = -1.0f;
+  baseToDevice(2, 0) = 1.0f;
+  baseToDevice(3, 3) = 1.0f;
+  return baseToDevice * sensorToBase;
+}
+
+std::string PhRosDeviceResource::getTfFrameListStr() const {
+  std::string list = "\t(none)";
+  const std::string chosen = getDeviceFrame();
+  bool listed = chosen.empty();
+  if (PhRosBackend *backend = PhRosRuntime::acquire()) {
+    auto frames = backend->tfFrames();
+    std::ranges::sort(frames);
+    for (const std::string &frame : frames) {
+      list += "\n" + frame + "\t" + frame;
+      listed = listed || frame == chosen;
+    }
+  }
+  if (!listed)
+    list += "\n" + chosen + "\t" + chosen + "  (not seen)";
+  return list;
+}
+
 std::vector<std::string> PhRosDeviceResource::getRemappedTopics() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return remappedTopics(_impl->config);
@@ -525,6 +603,7 @@ PH_ROS_DEVICE_FIELD(ImuTopic, imuTopic, true)
 PH_ROS_DEVICE_FIELD(RangeTopic, rangeTopic, true)
 PH_ROS_DEVICE_FIELD(ScanTopic, scanTopic, true)
 PH_ROS_DEVICE_FIELD(PointsTopic, pointsTopic, true)
+PH_ROS_DEVICE_FIELD(DeviceFrame, deviceFrame, false)
 
 #undef PH_ROS_DEVICE_FIELD
 
@@ -539,6 +618,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Whether the device is running, or what keeps it from it.")
+      .method("getTfFrameListStr", &R::getTfFrameListStr)
+      .property("deviceFrame", &R::getDeviceFrame, &R::setDeviceFrame)
+      .meta("options_method", "getTfFrameListStr")
+      .meta(PhMeta::Widget, "editableOptions")
+      .meta(PhMeta::Description,
+            "The TF frame the device sits at (base_link). Each sensor is then "
+            "placed at the transform from it to the frame its messages are "
+            "stamped in, as /tf and /tf_static say -- a robot's camera and "
+            "LiDAR shown where they are mounted. Empty leaves every sensor "
+            "at the device's origin.")
       .method("getNodeListStr", &R::getNodeListStr)
       .property("node", &R::getNode, &R::setNode)
       .meta("options_method", "getNodeListStr")

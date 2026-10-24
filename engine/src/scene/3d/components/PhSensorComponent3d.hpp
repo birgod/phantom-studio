@@ -19,15 +19,15 @@ class PhDeviceResource;
 // the points land where the robot sees them. Actuators sit at theirs
 // (PhActuator::toDevice) the same way.
 //
-// What is shown, per sensor type:
-//   Depth  its points, coloured by the registered colour image when there is
-//          one (or by the colour mode chosen here)
-//   LiDAR  its returns
-//   Range  the point the beam hit
-//   Camera / Depth  the field of view, as a frustum (editor only)
-//   Range  the beam, as a line (editor only)
-//   Actuators  each one's travel, its command and what it measured
-//              (PhActuatorGlyph; editor only)
+// What is shown is whatever views a sensor's kind offers (PhSensor.hpp), so a
+// kind a plugin adds is shown here too:
+//   points        Depth (coloured by the registered colour image when there
+//                 is one, or by the colour mode chosen here), LaserScan and
+//                 PointCloud returns, the point a Range beam hit
+//   camera model  the field of view, as a frustum (Camera, Depth; editor only)
+//   beam          a line along it (Range; editor only)
+//   Actuators     each one's travel, its command and what it measured
+//                 (PhActuatorGlyph; editor only)
 //
 // Like every user of the device, this keeps it streaming while it is loaded.
 class PH_API PhSensorComponent3d : public PhComponent3d {

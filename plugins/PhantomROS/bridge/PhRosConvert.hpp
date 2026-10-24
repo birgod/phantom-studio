@@ -65,7 +65,7 @@ PhRangeFrame phRosRange(const sensor_msgs::msg::Range &msg);
 
 // A planar scan. Readings that are not finite -- ROS's "no return" -- become 0,
 // the engine's.
-PhLidarFrame phRosScan(const sensor_msgs::msg::LaserScan &msg);
+PhLaserScanFrame phRosScan(const sensor_msgs::msg::LaserScan &msg);
 
 // A cloud's x, y, z (FLOAT32), with its rgb / rgba and intensity when it has
 // them, packed as the GPU takes it. Points with a non-finite coordinate are

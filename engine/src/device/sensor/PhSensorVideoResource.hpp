@@ -13,10 +13,12 @@ class PhDeviceResource;
 // on a sprite or a 3D material, the webcam-style graph nodes. Everything that
 // takes a PhMediaResource takes this, with no sensor knowledge of its own.
 //
-// A camera sensor shows as it is (expanded to RGBA8, which media sources
-// promise). A depth sensor is shown as colour, near warm and far cool, over
-// [minDepth, maxDepth]; the measurement itself stays on the device for the
-// consumers that want metres (the Depth Sensor node, the 3D view).
+// Any sensor with a picture to show (PhSensor::latestPicture) will do. A
+// camera shows as it is (expanded to RGBA8, which media sources promise). A
+// depth sensor is shown as colour, near warm and far cool, over [minDepth,
+// maxDepth]; the measurement itself stays on the device for the consumers
+// that want metres (the Depth Sensor node, the 3D view). A plugin's kind with
+// a picture shows the picture it gives.
 //
 // Live: there is only "now", so every consumer shares one source, and the
 // device streams while any of them is in use.
@@ -35,12 +37,11 @@ public:
   PhSharedRef<PhDeviceResource> getDevice() const;
   void setDevice(PhSharedRef<PhDeviceResource> device);
 
-  // Which image sensor of the device: a camera or a depth sensor, by name.
-  // Empty picks the device's first camera, or its first depth sensor when it
-  // has no camera.
+  // Which sensor of the device, by name: any with a picture. Empty picks the
+  // first such the device declares.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
-  // The device's image sensors, one name per line (options_method).
+  // The device's sensors with a picture, one name per line (options_method).
   std::string getSensorListStr() const;
 
   float getMinDepth() const;

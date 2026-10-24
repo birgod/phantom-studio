@@ -409,7 +409,7 @@ TEST(PhRfidReadNode, IsATagSensorNode) {
   auto device = std::make_shared<MockReaderDevice>();
   PhRfidReadNode node;
   node.setDevice(asDevice(device));
-  EXPECT_EQ(node.sensorType(), PhSensorType::Tag);
+  EXPECT_EQ(node.sensorKind(), PhTagSensor::kKind);
   EXPECT_EQ(node.getSensorListStr(), "Tag");
   EXPECT_TRUE(PhTypeChain::derivesFrom("RfidReadNode", "SensorNode"));
 }

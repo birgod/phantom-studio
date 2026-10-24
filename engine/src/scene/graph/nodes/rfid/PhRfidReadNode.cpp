@@ -8,7 +8,7 @@ struct PhRfidReadNode::Impl {
 };
 
 PhRfidReadNode::PhRfidReadNode()
-    : PhSensorNode(PhSensorType::Tag), _impl(std::make_unique<Impl>()) {
+    : PhSensorNode(PhTagSensor::kKind), _impl(std::make_unique<Impl>()) {
   setName("RFID Read");
   addOutput("uid", "string");
   addOutput("cardType", "string");

@@ -6,7 +6,6 @@
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhDeviceResource.hpp"
-#include "PhSensorOps.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -47,10 +46,10 @@ PhVector3f transformPoint(const PhMatrix4f &m, const PhVector3f &p) {
 struct Visual {
   std::shared_ptr<PhSensor> sensor;
   uint64_t frameCount = 0;
-  // In the sensor's own frame; null for a sensor shown without points.
+  // In the sensor's own frame; null for a kind without points.
   std::shared_ptr<PhPointCloudResource> cloud;
-  PhSensorIntrinsics intrinsics; // camera / depth: the frustum
-  float range = 0.0f;            // range: the beam
+  PhSensorIntrinsics intrinsics; // a kind with a camera model: the frustum
+  float range = 0.0f;            // a kind with a beam: its length
 };
 
 } // namespace
@@ -93,9 +92,8 @@ struct PhSensorComponent3d::Impl {
         continue;
       Visual visual;
       visual.sensor = each;
-      if (each->type() == PhSensorType::Depth ||
-          each->type() == PhSensorType::Lidar ||
-          each->type() == PhSensorType::Range) {
+      // Whatever kind it is: one with points gets a cloud to draw them in.
+      if (each->hasPoints()) {
         visual.cloud = std::make_shared<PhPointCloudResource>();
         visual.cloud->setDynamic(true);
       }
@@ -103,54 +101,25 @@ struct PhSensorComponent3d::Impl {
     }
   }
 
-  // Take the newest sample of each sensor that has one, into its points.
+  // Take the newest sample of each sensor that has one, into what is drawn of
+  // it: its points, its frustum, its beam -- whichever views its kind offers
+  // (PhSensor.hpp). A kind with none has nothing with a place in space.
   void refresh() {
+    PhSensorViewParams params;
+    params.stride = stride;
+    params.maxDepth = maxDepth;
     for (auto &visual : visuals) {
       const uint64_t count = visual.sensor->frameCount();
       if (count == visual.frameCount && !dirty)
         continue;
       visual.frameCount = count;
-      switch (visual.sensor->type()) {
-      case PhSensorType::Camera:
-        if (auto frame =
-                phSensorCast<PhCameraSensor>(visual.sensor)->latest())
-          visual.intrinsics = frame->intrinsics;
-        break;
-      case PhSensorType::Depth:
-        if (auto frame = phSensorCast<PhDepthSensor>(visual.sensor)->latest()) {
-          visual.intrinsics = frame->intrinsics;
-          if (showPoints) {
-            PhSensorOps::PointCloudParams params;
-            params.stride = stride;
-            params.maxDepth = maxDepth;
-            params.axes = PhSensorAxes::Optical;
-            visual.cloud->setPointCloud(
-                PhSensorOps::depthToPointCloud(*frame, params));
-          }
-        }
-        break;
-      case PhSensorType::Lidar:
-        if (auto frame = phSensorCast<PhLidarSensor>(visual.sensor)->latest();
-            frame && showPoints)
-          visual.cloud->setPointCloud(PhSensorOps::lidarToPointCloud(
-              *frame, PhSensorAxes::Optical));
-        break;
-      case PhSensorType::Range:
-        if (auto frame = phSensorCast<PhRangeSensor>(visual.sensor)->latest()) {
-          visual.range = frame->range;
-          PhPointCloud::Point hit;
-          hit.position = PhVector3f(0.0f, 0.0f, frame->range);
-          hit.intensity = frame->range;
-          PhPointCloud cloud;
-          if (frame->range > 0.0f)
-            cloud.setPoints({hit});
-          visual.cloud->setPointCloud(std::move(cloud));
-        }
-        break;
-      case PhSensorType::Imu:
-      case PhSensorType::Tag:
-        break; // nothing with a place in space
-      }
+      if (auto intrinsics = visual.sensor->latestIntrinsics())
+        visual.intrinsics = *intrinsics;
+      if (auto beam = visual.sensor->latestBeam())
+        visual.range = *beam;
+      if (visual.cloud && showPoints)
+        if (auto points = visual.sensor->latestPoints(params))
+          visual.cloud->setPointCloud(std::move(*points));
     }
     dirty = false;
   }
@@ -375,8 +344,7 @@ void PhSensorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
           transformPoint(m, k.deproject(l, b, d)),
       };
       context.batch.addFrustum(origin, corners, SENSOR_GIZMO_WIDTH_PX, color);
-    } else if (visual.sensor->type() == PhSensorType::Range &&
-               visual.range > 0.0f) {
+    } else if (visual.range > 0.0f) {
       context.batch.addLine(origin,
                             transformPoint(m, PhVector3f(0, 0, visual.range)),
                             SENSOR_GIZMO_WIDTH_PX, color);

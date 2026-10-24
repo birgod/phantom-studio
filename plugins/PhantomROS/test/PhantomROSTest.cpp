@@ -145,7 +145,7 @@ TEST(RosConvert, ScanHasZeroForNoReturn) {
   msg.angle_increment = 0.5f;
   msg.range_max = 10.0f;
   msg.ranges = {1.0f, std::numeric_limits<float>::infinity(), 2.0f};
-  const PhLidarFrame frame = phRosScan(msg);
+  const PhLaserScanFrame frame = phRosScan(msg);
   ASSERT_EQ(frame.ranges.size(), 3u);
   EXPECT_FLOAT_EQ(frame.ranges[1], 0.0f);
   EXPECT_FLOAT_EQ(frame.angleMin, -1.0f);
@@ -227,6 +227,36 @@ TEST(RosDevice, OffersTheTopicsItsNodesAreRemappedOnto) {
   EXPECT_EQ(topics[2], "/laser");
 }
 
+// ROS's base frame is x forward, y left, z up; the device frame the engine
+// places sensors in is optical, x right, y down, z forward.
+TEST(RosDevice, TurnsTfIntoTheDevicesOpticalFrame) {
+  auto apply = [](const PhMatrix4f &m, const PhVector3f &p) {
+    const auto q = m * PhVector4f(p.x(), p.y(), p.z(), 1.0f);
+    return PhVector3f(q(0), q(1), q(2));
+  };
+
+  // A camera's optical frame at the base, looking forward: the device's own
+  // axes, so no turn at all.
+  PhMatrix4f opticalAtBase = PhMatrix4f::Zero();
+  opticalAtBase(0, 2) = 1.0f;  // optical z (forward) is base x
+  opticalAtBase(1, 0) = -1.0f; // optical x (right) is base -y
+  opticalAtBase(2, 1) = -1.0f; // optical y (down) is base -z
+  opticalAtBase(3, 3) = 1.0f;
+  opticalAtBase(0, 3) = 0.1f; // mounted 10 cm forward
+  const PhMatrix4f camera = PhRosDeviceResource::rosToDevice(opticalAtBase);
+  const PhMatrix3f turn = camera.block<3, 3>(0, 0);
+  EXPECT_TRUE(turn.isApprox(PhMatrix3f::Identity(), 1e-6f));
+  EXPECT_NEAR(camera(2, 3), 0.1f, 1e-6f); // forward is the device's +z
+
+  // A scanner at the base: its forward is the device's forward, its left the
+  // device's -x, its up the device's -y.
+  const PhMatrix4f scanner = PhRosDeviceResource::rosToDevice(
+      PhMatrix4f::Identity());
+  EXPECT_TRUE(apply(scanner, PhVector3f(1, 0, 0)).isApprox(PhVector3f(0, 0, 1)));
+  EXPECT_TRUE(apply(scanner, PhVector3f(0, 1, 0)).isApprox(PhVector3f(-1, 0, 0)));
+  EXPECT_TRUE(apply(scanner, PhVector3f(0, 0, 1)).isApprox(PhVector3f(0, -1, 0)));
+}
+
 TEST(RosDevice, DeclaresASensorPerTopic) {
   PhRosDeviceResource device;
   EXPECT_TRUE(device.getSensors().empty());
@@ -234,7 +264,7 @@ TEST(RosDevice, DeclaresASensorPerTopic) {
   device.setScanTopic("/scan");
   ASSERT_EQ(device.getSensors().size(), 2u);
   EXPECT_TRUE(device.find<PhCameraSensor>("Camera"));
-  EXPECT_TRUE(device.find<PhLidarSensor>("Scan"));
+  EXPECT_TRUE(device.find<PhLaserScanSensor>("Scan"));
   device.setScanTopic("");
   EXPECT_EQ(device.getSensors().size(), 1u);
 }
@@ -310,4 +340,39 @@ TEST_F(RosRuntimeTest, RunsACameraNodeAsADevice) {
   EXPECT_GT(frame->image->width(), 0);
   EXPECT_GT(frame->stamp.deviceTimeNs, 0);
   EXPECT_TRUE(device->isStreaming() == false);
+}
+
+// A robot's camera where TF says it is mounted: a static transform from
+// base_link to the camera's frame, broadcast by a node in this process, puts
+// the Camera sensor half a metre ahead of the device's origin.
+TEST_F(RosRuntimeTest, PlacesSensorsWhereTfSaysTheyAre) {
+  auto device = std::make_shared<PhRosDeviceResource>();
+  device->setNode("image_tools::Cam2Image");
+  device->setNodeArguments("-p burger_mode:=true -p frequency:=30.0 "
+                           "-p frame_id:=ph_test_cam "
+                           "-r image:=/ph_ros_tf_test/image");
+  device->setMoreNodes(
+      "tf2_ros::StaticTransformBroadcasterNode -p frame_id:=ph_test_base "
+      "-p child_frame_id:=ph_test_cam -p translation.x:=0.5 "
+      "-r __node:=ph_test_tf");
+  device->setCameraTopic("/ph_ros_tf_test/image");
+  device->setDeviceFrame("ph_test_base");
+  auto camera = device->find<PhCameraSensor>("Camera");
+  ASSERT_TRUE(camera);
+  device->enable();
+
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  PhMatrix4f pose = PhMatrix4f::Identity();
+  while (std::chrono::steady_clock::now() < deadline) {
+    pose = camera->toDevice();
+    if (std::abs(pose(2, 3)) > 1e-3f)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  const std::string status = device->getStatus();
+  device->disable();
+  EXPECT_NEAR(pose(2, 3), 0.5f, 1e-4f) << "device status: " << status;
+  EXPECT_NEAR(pose(0, 3), 0.0f, 1e-4f);
+  EXPECT_NEAR(pose(1, 3), 0.0f, 1e-4f);
 }

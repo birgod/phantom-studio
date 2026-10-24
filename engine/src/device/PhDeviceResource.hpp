@@ -51,19 +51,19 @@ public:
   // receiving samples.
   std::vector<std::shared_ptr<PhSensor>> getSensors() const;
 
-  // The sensor of `type` called `name`; with an empty name, the first of that
-  // type. Null when there is none.
-  std::shared_ptr<PhSensor> findSensor(PhSensorType type,
+  // The sensor of `kind` (a sample type's kKind) called `name`; with an empty
+  // name, the first of that kind. Null when there is none.
+  std::shared_ptr<PhSensor> findSensor(const std::string &kind,
                                        const std::string &name = {}) const;
   template <typename S>
   std::shared_ptr<S> find(const std::string &name = {}) const {
-    return phSensorCast<S>(findSensor(S::kType, name));
+    return phSensorCast<S>(findSensor(S::kKind, name));
   }
 
-  // Names of the sensors of `type`, one per line: the choices a "which sensor"
-  // property offers (options_method).
-  std::string getSensorListStr(PhSensorType type) const;
-  // Every sensor as "Type/Name", for scripts and the MCP tools.
+  // Names of the sensors of `kind`, one per line: the choices a "which
+  // sensor" property offers (options_method).
+  std::string getSensorListStr(const std::string &kind) const;
+  // Every sensor as "Kind/Name", for scripts and the MCP tools.
   std::vector<std::string> getSensorNames() const;
 
   // ── Actuators ──────────────────────────────────────────────────────────

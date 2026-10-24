@@ -224,8 +224,8 @@ PhRangeFrame phRosRange(const sensor_msgs::msg::Range &msg) {
   return frame;
 }
 
-PhLidarFrame phRosScan(const sensor_msgs::msg::LaserScan &msg) {
-  PhLidarFrame frame;
+PhLaserScanFrame phRosScan(const sensor_msgs::msg::LaserScan &msg) {
+  PhLaserScanFrame frame;
   frame.stamp.deviceTimeNs = phRosStampNs(msg.header.stamp);
   frame.ranges.reserve(msg.ranges.size());
   for (float r : msg.ranges)

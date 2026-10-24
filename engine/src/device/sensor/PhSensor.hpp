@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhApi.hpp"
 #include "PhMatrix.hpp"
 #include "PhRfid.hpp"
 #include "PhVector.hpp"
@@ -13,29 +14,33 @@
 class PhImage;
 class PhPointCloud;
 
-// What the engine knows about sensors: the kinds there are and what one sample
-// of each kind holds. Nothing here names a product, a vendor or a setting --
-// those belong to the plugin that drives the hardware (or simulates it), which
-// fills these in and publishes them through PhSensors.hpp.
+// What the engine knows about sensors: the kinds it ships and what one sample
+// of each holds. Nothing here names a product, a vendor or a setting -- those
+// belong to the plugin that drives the hardware (or simulates it), which fills
+// these in and publishes them through PhSensors.hpp.
 //
 // The units are fixed here rather than per device, so nothing downstream has to
 // know which sensor produced a sample: distances in metres, angles in radians,
 // acceleration in m/s^2, angular velocity in rad/s, times in nanoseconds.
-
-// The kinds of sensor, each with one sample type below and one interface in
-// PhSensors.hpp. A device carries any number of them (a depth camera has a
-// colour camera, a depth sensor, two infrared cameras and an IMU).
 //
-// Stored in scenes by name (reflected in PhSensors.cpp), so new kinds are
-// appended, never inserted.
-enum class PhSensorType : uint8_t {
-  Camera, // images: colour, infrared, anything with a pixel grid
-  Depth,  // a depth image in metres
-  Imu,    // acceleration and angular velocity
-  Range,  // one distance along one beam
-  Lidar,  // distances over a fan of beams (or a 3D cloud of returns)
-  Tag,    // an identified object coming and going: an RFID / NFC card
-};
+// A kind is its sample type: a struct with a kKind name, published through
+// PhSensorOf<Frame>. The set is open -- a plugin defines a kind the same way
+// (a thermal camera, joint states, a GNSS fix) without the engine knowing of
+// it. What lets everything that does not know a kind still use it are the
+// views at the end of this file: a picture to look at, points in space, a
+// camera model, a beam. A kind answers those that suit it, and the 3D Sensor
+// component and Sensor Video show whatever answers, so a new kind needs no
+// change to either.
+//
+// The kinds here:
+//   Camera      images: colour, infrared, anything with a pixel grid
+//   Depth       a depth image in metres, with the colour registered to it when
+//               the device has one
+//   Imu         acceleration and angular velocity
+//   Range       one distance along one beam
+//   LaserScan   distances over a planar fan of beams
+//   PointCloud  a 3D cloud of returns
+//   Tag         an identified object coming and going: an RFID / NFC card
 
 // Which way the axes of a 3D result point.
 //
@@ -129,13 +134,17 @@ struct PhSensorStamp {
   int64_t hostTimeNs = 0;
 };
 
-// ── Samples, one per sensor type ──────────────────────────────────────────
+// ── Samples, one per kind ─────────────────────────────────────────────────
 // Published as shared_ptr<const T> and never changed after, so every consumer
 // (a graph pin, a texture, a renderer on another thread) can hold the same one
 // without copying pixels.
+//
+// kKind names the kind wherever a sensor is looked up by it (a node's "which
+// sensor" list, PhDeviceResource::findSensor). Compared as a string, so a
+// sensor made in a plugin's module matches one made here.
 
 struct PhCameraFrame {
-  static constexpr PhSensorType kSensorType = PhSensorType::Camera;
+  static constexpr const char *kKind = "Camera";
   PhSensorStamp stamp;
   // RGB8 for colour, R8 for monochrome / infrared; other 8-bit formats are
   // allowed and converted by whoever displays them.
@@ -144,7 +153,7 @@ struct PhCameraFrame {
 };
 
 struct PhDepthFrame {
-  static constexpr PhSensorType kSensorType = PhSensorType::Depth;
+  static constexpr const char *kKind = "Depth";
   PhSensorStamp stamp;
   // R32F, metres along the optical axis; 0 = no reading.
   std::shared_ptr<const PhImage> depth;
@@ -159,7 +168,7 @@ struct PhDepthFrame {
 };
 
 struct PhImuFrame {
-  static constexpr PhSensorType kSensorType = PhSensorType::Imu;
+  static constexpr const char *kKind = "Imu";
   PhSensorStamp stamp;
   // In the IMU's own frame. A sample carries whichever the device measured at
   // that instant; the other stays as it last was.
@@ -170,38 +179,96 @@ struct PhImuFrame {
 };
 
 struct PhRangeFrame {
-  static constexpr PhSensorType kSensorType = PhSensorType::Range;
+  static constexpr const char *kKind = "Range";
   PhSensorStamp stamp;
   float range = 0.0f; // metres along the beam (+z of the sensor's optical frame)
   float minRange = 0.0f;
   float maxRange = 0.0f;
 };
 
-struct PhLidarFrame {
-  static constexpr PhSensorType kSensorType = PhSensorType::Lidar;
+// A planar scan: ray i is at angleMin + i * angleIncrement, counter-clockwise
+// about +z of the scanner's frame from +x (x forward, y left -- the ROS
+// LaserScan convention most 2D LiDAR drivers already speak).
+struct PhLaserScanFrame {
+  static constexpr const char *kKind = "LaserScan";
   PhSensorStamp stamp;
-  // A planar scan: ray i is at angleMin + i * angleIncrement, counter-clockwise
-  // about +z of the scanner's frame from +x (x forward, y left -- the ROS
-  // LaserScan convention most 2D LiDAR drivers already speak). 0 = no return.
-  std::vector<float> ranges;
+  std::vector<float> ranges;      // 0 = no return
   std::vector<float> intensities; // empty when the device reports none
   float angleMin = 0.0f;
   float angleIncrement = 0.0f;
   float minRange = 0.0f;
   float maxRange = 0.0f;
-  // A 3D scanner's returns instead, in the scanner's frame. Null for a planar
-  // one.
+};
+
+// A 3D scanner's returns (or any cloud a device measures), in the sensor's own
+// frame -- for a scanner x forward, y left, z up; its pose on the device
+// carries the turn into the device frame.
+struct PhPointCloudFrame {
+  static constexpr const char *kKind = "PointCloud";
+  PhSensorStamp stamp;
   std::shared_ptr<const PhPointCloud> points;
+  // The working range; a return outside it is noise. 0 = unknown.
+  float minRange = 0.0f;
+  float maxRange = 0.0f;
 };
 
 // One edge of a tag reader's field: a tag arrived, or the one there left. A
 // reader keeps a history of these, so a consumer slower than the cards (a
 // graph at a low rate, a quick tap) still sees every arrival and departure.
 struct PhTagFrame {
-  static constexpr PhSensorType kSensorType = PhSensorType::Tag;
+  static constexpr const char *kKind = "Tag";
   PhSensorStamp stamp;
   bool present = false;
   // The tag that arrived -- or, on a departure, the one that left, so whoever
   // acts on the departure has the identity in hand.
   PhRfidTag tag;
 };
+
+// ── Views ──────────────────────────────────────────────────────────────────
+// What a consumer that does not know a kind can take from one of its samples.
+// A kind offers a view by overloading the function for its sample type, here
+// or beside its own definition in a plugin; PhSensorOf<Frame> finds the
+// overload and answers through PhSensor's matching virtual, and a kind with no
+// overload simply has no such view.
+//
+//   phSensorPicture     something to look at, RGBA8 (Sensor Video, previews)
+//   phSensorPoints      points in the sensor's own frame (the 3D view)
+//   phSensorIntrinsics  the pinhole the sample was taken through (frustums)
+//   phSensorBeam        the length of a single beam along +z (range gizmos)
+
+// How a view is drawn, where the kind leaves a choice. Ignored by views it
+// does not concern.
+struct PhSensorViewParams {
+  // Every stride-th pixel in each direction, for views built from an image.
+  int stride = 1;
+  // What depth spans: the colour ramp of a depth picture, the cut of depth
+  // points. Zero falls back to the sample's own range (points) or the image's
+  // own min / max (pictures).
+  float minDepth = 0.0f;
+  float maxDepth = 0.0f;
+};
+
+PH_API std::shared_ptr<const PhImage>
+phSensorPicture(const PhCameraFrame &frame, const PhSensorViewParams &params);
+// Depth as colour, warm near and cool far.
+PH_API std::shared_ptr<const PhImage>
+phSensorPicture(const PhDepthFrame &frame, const PhSensorViewParams &params);
+
+PH_API std::shared_ptr<PhPointCloud>
+phSensorPoints(const PhDepthFrame &frame, const PhSensorViewParams &params);
+PH_API std::shared_ptr<PhPointCloud>
+phSensorPoints(const PhRangeFrame &frame, const PhSensorViewParams &params);
+PH_API std::shared_ptr<PhPointCloud>
+phSensorPoints(const PhLaserScanFrame &frame, const PhSensorViewParams &params);
+PH_API std::shared_ptr<PhPointCloud>
+phSensorPoints(const PhPointCloudFrame &frame,
+               const PhSensorViewParams &params);
+
+inline PhSensorIntrinsics phSensorIntrinsics(const PhCameraFrame &frame) {
+  return frame.intrinsics;
+}
+inline PhSensorIntrinsics phSensorIntrinsics(const PhDepthFrame &frame) {
+  return frame.intrinsics;
+}
+
+inline float phSensorBeam(const PhRangeFrame &frame) { return frame.range; }

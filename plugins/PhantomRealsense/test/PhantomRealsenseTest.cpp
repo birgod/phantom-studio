@@ -140,15 +140,15 @@ TEST_F(RealsenseTest, RegistersColourAsLibrealsenseDoesFaster) {
 
 TEST_F(RealsenseTest, DeclaresItsSensorsFromItsSettings) {
   // Colour and depth by default, before anything streams.
-  EXPECT_EQ(device->getSensorListStr(PhSensorType::Camera), "Color");
-  EXPECT_EQ(device->getSensorListStr(PhSensorType::Depth), "Depth");
+  EXPECT_EQ(device->getSensorListStr(PhCameraSensor::kKind), "Color");
+  EXPECT_EQ(device->getSensorListStr(PhDepthSensor::kKind), "Depth");
   device->setInfrared(true);
   device->setImu(true);
-  EXPECT_EQ(device->getSensorListStr(PhSensorType::Camera),
+  EXPECT_EQ(device->getSensorListStr(PhCameraSensor::kKind),
             "Color\nInfrared 1\nInfrared 2");
   EXPECT_TRUE(device->find<PhImuSensor>("IMU"));
   device->setColor(false);
-  EXPECT_EQ(device->getSensorListStr(PhSensorType::Camera),
+  EXPECT_EQ(device->getSensorListStr(PhCameraSensor::kKind),
             "Infrared 1\nInfrared 2");
   std::cout << "cameras: " << device->getDeviceListStr() << "\n";
 }

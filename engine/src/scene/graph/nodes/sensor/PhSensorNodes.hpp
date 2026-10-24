@@ -4,7 +4,7 @@
 #include "PhSensorNode.hpp"
 #include <memory>
 
-// One source node per sensor type. Each puts its sensor's newest sample on the
+// One source node per sensor kind. Each puts its sensor's newest sample on the
 // pins once per step, fires "received" on a step that brought a new one, and
 // leaves the pins on the last sample otherwise (a sensor slower than the scene
 // is the normal case). "timestamp" is the sample's host time in seconds, on the
@@ -65,15 +65,29 @@ public:
   void process() override;
 };
 
-// LiDAR: "ranges" is the scan as a 1-D tensor (for a policy or a model),
-// "pointCloud" the returns as points in scene axes, "frame" the whole sample.
-class PH_API PhLidarSensorNode : public PhSensorNode {
+// Laser scan (a planar LiDAR): "ranges" is the scan as a 1-D tensor (for a
+// policy or a model), "pointCloud" the returns as points in scene axes,
+// "frame" the whole sample.
+class PH_API PhLaserScanSensorNode : public PhSensorNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhLidarSensorNode();
-  ~PhLidarSensorNode() override;
+  PhLaserScanSensorNode();
+  ~PhLaserScanSensorNode() override;
+  void process() override;
+};
+
+// Point cloud (a 3D LiDAR, or any cloud a device measures): "pointCloud" is
+// the returns in scene axes, "frame" the whole sample.
+class PH_API PhPointCloudSensorNode : public PhSensorNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhPointCloudSensorNode();
+  ~PhPointCloudSensorNode() override;
   void process() override;
 };

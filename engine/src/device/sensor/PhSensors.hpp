@@ -1,11 +1,13 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhPointCloud.hpp"
 #include "PhSensor.hpp"
 #include <cstdint>
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,13 +24,15 @@
 // Safe from any thread. A sample is immutable once published.
 class PH_API PhSensor {
 public:
-  PhSensor(PhSensorType type, std::string name);
+  PhSensor(std::string kind, std::string name);
   virtual ~PhSensor();
 
   PhSensor(const PhSensor &) = delete;
   PhSensor &operator=(const PhSensor &) = delete;
 
-  PhSensorType type() const { return _type; }
+  // Which kind it is: its sample type's kKind ("Camera", "LaserScan", or a
+  // plugin's own).
+  const std::string &kind() const { return _kind; }
   // The plugin's name for it, unique within its device ("Color", "Infrared
   // 1"). What a scene stores to say which sensor of a device it means.
   const std::string &name() const { return _name; }
@@ -49,6 +53,28 @@ public:
   // Rises once per published sample: the cheapest "is there anything new".
   uint64_t frameCount() const;
 
+  // ── Views of the newest sample (PhSensor.hpp) ──────────────────────────
+  // For a consumer that does not know the kind: it asks, and shows what is
+  // answered. Null / empty before the first sample, and always for a kind
+  // without that view; hasPicture() / hasPoints() say which it is before any
+  // sample arrives, so a consumer can set itself up.
+  virtual bool hasPicture() const { return false; }
+  virtual std::shared_ptr<const PhImage>
+  latestPicture(const PhSensorViewParams &params = {}) const {
+    (void)params;
+    return nullptr;
+  }
+  virtual bool hasPoints() const { return false; }
+  virtual std::shared_ptr<PhPointCloud>
+  latestPoints(const PhSensorViewParams &params = {}) const {
+    (void)params;
+    return nullptr;
+  }
+  virtual std::optional<PhSensorIntrinsics> latestIntrinsics() const {
+    return std::nullopt;
+  }
+  virtual std::optional<float> latestBeam() const { return std::nullopt; }
+
 protected:
   // For PhSensorOf: stamps the host time when the producer left it out and
   // counts the sample. Returns the new count. Called with `_mutex` held.
@@ -57,7 +83,7 @@ protected:
   mutable std::mutex _mutex;
 
 private:
-  PhSensorType _type;
+  std::string _kind;
   std::string _name;
   PhMatrix4f _toDevice = PhMatrix4f::Identity();
   uint64_t _frameCount = 0;
@@ -69,13 +95,17 @@ private:
 // 400 Hz read by a graph at 60 Hz would otherwise lose six samples in seven, so
 // its producer keeps a few hundred and a consumer that integrates them reads
 // since(); a camera keeps only its newest frame.
+//
+// Answers the views its sample type has overloads for (phSensorPicture and the
+// rest), found where it is instantiated -- so a plugin's kind declares its
+// overloads before it uses PhSensorOf with it.
 template <typename Frame> class PhSensorOf : public PhSensor {
 public:
   using FramePtr = std::shared_ptr<const Frame>;
-  static constexpr PhSensorType kType = Frame::kSensorType;
+  static constexpr const char *kKind = Frame::kKind;
 
   explicit PhSensorOf(std::string name, size_t history = 1)
-      : PhSensor(kType, std::move(name)), _history(history ? history : 1) {}
+      : PhSensor(kKind, std::move(name)), _history(history ? history : 1) {}
 
   // Producer side.
   void publish(Frame frame) {
@@ -105,6 +135,57 @@ public:
     return frames;
   }
 
+  // ── Views ──────────────────────────────────────────────────────────────
+  static constexpr bool kHasPicture =
+      requires(const Frame &f, const PhSensorViewParams &p) {
+        phSensorPicture(f, p);
+      };
+  static constexpr bool kHasPoints =
+      requires(const Frame &f, const PhSensorViewParams &p) {
+        phSensorPoints(f, p);
+      };
+  static constexpr bool kHasIntrinsics =
+      requires(const Frame &f) { phSensorIntrinsics(f); };
+  static constexpr bool kHasBeam = requires(const Frame &f) { phSensorBeam(f); };
+
+  bool hasPicture() const override { return kHasPicture; }
+  std::shared_ptr<const PhImage>
+  latestPicture(const PhSensorViewParams &params = {}) const override {
+    if constexpr (kHasPicture) {
+      if (FramePtr frame = latest())
+        return phSensorPicture(*frame, params);
+    }
+    (void)params;
+    return nullptr;
+  }
+
+  bool hasPoints() const override { return kHasPoints; }
+  std::shared_ptr<PhPointCloud>
+  latestPoints(const PhSensorViewParams &params = {}) const override {
+    if constexpr (kHasPoints) {
+      if (FramePtr frame = latest())
+        return phSensorPoints(*frame, params);
+    }
+    (void)params;
+    return nullptr;
+  }
+
+  std::optional<PhSensorIntrinsics> latestIntrinsics() const override {
+    if constexpr (kHasIntrinsics) {
+      if (FramePtr frame = latest())
+        return phSensorIntrinsics(*frame);
+    }
+    return std::nullopt;
+  }
+
+  std::optional<float> latestBeam() const override {
+    if constexpr (kHasBeam) {
+      if (FramePtr frame = latest())
+        return phSensorBeam(*frame);
+    }
+    return std::nullopt;
+  }
+
 private:
   size_t _history;
   std::deque<std::pair<uint64_t, FramePtr>> _recent;
@@ -114,16 +195,15 @@ using PhCameraSensor = PhSensorOf<PhCameraFrame>;
 using PhDepthSensor = PhSensorOf<PhDepthFrame>;
 using PhImuSensor = PhSensorOf<PhImuFrame>;
 using PhRangeSensor = PhSensorOf<PhRangeFrame>;
-using PhLidarSensor = PhSensorOf<PhLidarFrame>;
+using PhLaserScanSensor = PhSensorOf<PhLaserScanFrame>;
+using PhPointCloudSensor = PhSensorOf<PhPointCloudFrame>;
 using PhTagSensor = PhSensorOf<PhTagFrame>;
 
 // Downcast by kind. The kind is checked rather than the C++ type, so a sensor
 // made in a plugin's module converts the same as one made here.
 template <typename S> std::shared_ptr<S> phSensorCast(
     const std::shared_ptr<PhSensor> &sensor) {
-  if (!sensor || sensor->type() != S::kType)
+  if (!sensor || sensor->kind() != S::kKind)
     return nullptr;
   return std::static_pointer_cast<S>(sensor);
 }
-
-PH_API const char *phSensorTypeName(PhSensorType type);

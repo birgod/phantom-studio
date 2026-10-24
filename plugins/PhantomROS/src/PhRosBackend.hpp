@@ -3,6 +3,7 @@
 #include <PhSensor.hpp>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,11 @@ struct PhRosComponentType {
 class PhRosHandle {
 public:
   virtual ~PhRosHandle() = default;
+
+  // For a subscription: the TF frame its messages are stamped in (the newest
+  // one's header.frame_id), which is where its sensor sits. Empty before the
+  // first message, and for anything else. Any thread.
+  virtual std::string frameId() const { return {}; }
 };
 
 class PhRosBackend {
@@ -67,6 +73,18 @@ public:
   virtual std::vector<PhRosTopic> topics() const = 0;
   // Every composable node the installation offers.
   virtual std::vector<PhRosComponentType> componentTypes() const = 0;
+
+  // ── TF ─────────────────────────────────────────────────────────────────
+  // What /tf and /tf_static have said so far, as this process has heard it.
+
+  // Every frame named in it.
+  virtual std::vector<std::string> tfFrames() const = 0;
+  // Where `source` is in `target`, as the newest transforms put it: the
+  // matrix that takes a point in `source` to `target` (ROS's frames, right
+  // handed, metres). None when the two are not connected yet.
+  virtual std::optional<PhMatrix4f> lookupTransform(const std::string &target,
+                                                    const std::string &source)
+      const = 0;
 
   // Loads a composable node into this process, the way `ros2 component load`
   // does into a container. `arguments` are what would follow the executable on
@@ -102,14 +120,15 @@ public:
   subscribeRange(const std::string &topic,
                  std::function<void(PhRangeFrame)> sink,
                  std::string &error) = 0;
-  // sensor_msgs/LaserScan, as a planar scan.
+  // sensor_msgs/LaserScan.
   virtual std::unique_ptr<PhRosHandle>
   subscribeScan(const std::string &topic,
-                std::function<void(PhLidarFrame)> sink, std::string &error) = 0;
-  // sensor_msgs/PointCloud2, as a 3D scan in the cloud's own frame.
+                std::function<void(PhLaserScanFrame)> sink,
+                std::string &error) = 0;
+  // sensor_msgs/PointCloud2, in the cloud's own frame.
   virtual std::unique_ptr<PhRosHandle>
   subscribePoints(const std::string &topic,
-                  std::function<void(PhLidarFrame)> sink,
+                  std::function<void(PhPointCloudFrame)> sink,
                   std::string &error) = 0;
 };
 

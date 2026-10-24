@@ -42,8 +42,8 @@ public:
       std::make_shared<PhImuSensor>("IMU", /*history=*/64);
   std::shared_ptr<PhRangeSensor> range =
       std::make_shared<PhRangeSensor>("Beam");
-  std::shared_ptr<PhLidarSensor> lidar =
-      std::make_shared<PhLidarSensor>("Scanner");
+  std::shared_ptr<PhLaserScanSensor> lidar =
+      std::make_shared<PhLaserScanSensor>("Scanner");
   int enables = 0;
   int disables = 0;
 
@@ -151,6 +151,46 @@ protected:
   void onDisable() override { active = false; }
 };
 
+// A kind the engine does not ship, defined the way a plugin defines one: a
+// sample type with its name, and the views that suit it.
+struct TestThermalFrame {
+  static constexpr const char *kKind = "Thermal";
+  PhSensorStamp stamp;
+  std::shared_ptr<const PhImage> image; // RGBA8 false colour
+};
+
+std::shared_ptr<const PhImage> phSensorPicture(const TestThermalFrame &frame,
+                                               const PhSensorViewParams &) {
+  return frame.image;
+}
+
+struct TestSonarFrame {
+  static constexpr const char *kKind = "Sonar";
+  PhSensorStamp stamp;
+  std::vector<float> echoes; // metres, straight ahead
+};
+
+std::shared_ptr<PhPointCloud> phSensorPoints(const TestSonarFrame &frame,
+                                             const PhSensorViewParams &) {
+  std::vector<PhPointCloud::Point> points;
+  for (float echo : frame.echoes) {
+    PhPointCloud::Point point;
+    point.position = PhVector3f(0.0f, 0.0f, echo);
+    points.push_back(point);
+  }
+  auto cloud = std::make_shared<PhPointCloud>();
+  cloud->setPoints(points);
+  return cloud;
+}
+
+// A device with whatever sensors a test hands it.
+class AnyDevice : public PhDeviceResource {
+public:
+  void declare(std::vector<std::shared_ptr<PhSensor>> sensors) {
+    setSensors(std::move(sensors));
+  }
+};
+
 template <typename Pred> bool waitFor(Pred pred) {
   for (int i = 0; i < 400; ++i) {
     if (pred())
@@ -166,7 +206,7 @@ template <typename Pred> bool waitFor(Pred pred) {
 
 TEST(PhSensor, PublishesStampsAndCounts) {
   PhRangeSensor sensor("Beam");
-  EXPECT_EQ(sensor.type(), PhSensorType::Range);
+  EXPECT_EQ(sensor.kind(), "Range");
   EXPECT_EQ(sensor.frameCount(), 0u);
   EXPECT_EQ(sensor.latest(), nullptr);
 
@@ -206,14 +246,15 @@ TEST(PhDeviceResource, FindsSensorsByTypeAndName) {
   EXPECT_EQ(device->find<PhCameraSensor>(), device->color); // first camera
   EXPECT_EQ(device->find<PhCameraSensor>("Infrared 1"), device->infrared);
   EXPECT_EQ(device->find<PhCameraSensor>("Depth"), nullptr); // wrong type
-  EXPECT_EQ(device->getSensorListStr(PhSensorType::Camera),
+  EXPECT_EQ(device->getSensorListStr(PhCameraSensor::kKind),
             "Color\nInfrared 1");
+  EXPECT_EQ(device->getSensorNames()[5], "LaserScan/Scanner");
   EXPECT_EQ(device->getSensorNames().size(), 6u);
 
   const uint64_t version = device->getSensorsVersion();
   device->dropLidar();
   EXPECT_GT(device->getSensorsVersion(), version);
-  EXPECT_EQ(device->find<PhLidarSensor>(), nullptr);
+  EXPECT_EQ(device->find<PhLaserScanSensor>(), nullptr);
 }
 
 TEST(PhDeviceResource, StreamsWhileAnythingUsesIt) {
@@ -304,13 +345,13 @@ TEST(PhSensorOps, RegisteredColourColoursTheCloud) {
 }
 
 TEST(PhSensorOps, ScanLiesOnTheFloorInSceneAxes) {
-  PhLidarFrame scan;
+  PhLaserScanFrame scan;
   scan.angleMin = 0.0f;
   scan.angleIncrement = 3.14159265f / 2.0f;
   scan.ranges = {2.0f, 1.0f, 0.0f}; // forward, left, no return
   scan.maxRange = 10.0f;
 
-  PhPointCloud cloud = PhSensorOps::lidarToPointCloud(scan);
+  PhPointCloud cloud = PhSensorOps::scanToPointCloud(scan);
   ASSERT_EQ(cloud.getPointCount(), 2u);
   PhVector3f p;
   ASSERT_TRUE(cloud.readPosition(0, p));
@@ -321,7 +362,7 @@ TEST(PhSensorOps, ScanLiesOnTheFloorInSceneAxes) {
   EXPECT_NEAR(p.x(), -1.0f, 1e-5f); // left is -x
   EXPECT_NEAR(p.z(), 0.0f, 1e-5f);
 
-  PhPointCloud own = PhSensorOps::lidarToPointCloud(scan, PhSensorAxes::Optical);
+  PhPointCloud own = PhSensorOps::scanToPointCloud(scan, PhSensorAxes::Optical);
   ASSERT_TRUE(own.readPosition(1, p));
   EXPECT_NEAR(p.y(), 1.0f, 1e-5f); // the scanner's own y is left
 }
@@ -508,12 +549,12 @@ TEST(PhRangeSensorNode, SaysWhenTheBeamFoundNothing) {
   EXPECT_FALSE(outs[1]->value().toBool());
 }
 
-TEST(PhLidarSensorNode, PutsTheScanOutAsTensorAndPoints) {
+TEST(PhLaserScanSensorNode, PutsTheScanOutAsTensorAndPoints) {
   auto device = std::make_shared<TestDevice>();
-  PhLidarSensorNode node;
+  PhLaserScanSensorNode node;
   node.setDevice(asDevice(device));
 
-  PhLidarFrame scan;
+  PhLaserScanFrame scan;
   scan.angleIncrement = 0.1f;
   scan.ranges = {1.0f, 2.0f, 3.0f};
   device->lidar->publish(scan);
@@ -707,7 +748,7 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
   PhRangeFrame hit;
   hit.range = 0.5f;
   device->range->publish(hit);
-  PhLidarFrame scan;
+  PhLaserScanFrame scan;
   scan.angleIncrement = 0.1f;
   scan.ranges = {1.0f, 2.0f};
   device->lidar->publish(scan);
@@ -730,4 +771,94 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
 
   component.unload();
   EXPECT_FALSE(device->isStreaming());
+}
+
+// ── Kinds ────────────────────────────────────────────────────────────────
+
+TEST(PhSensorKinds, EachKindAnswersTheViewsThatSuitIt) {
+  EXPECT_TRUE(PhCameraSensor("c").hasPicture());
+  EXPECT_FALSE(PhCameraSensor("c").hasPoints());
+  EXPECT_TRUE(PhDepthSensor("d").hasPicture());
+  EXPECT_TRUE(PhDepthSensor("d").hasPoints());
+  EXPECT_FALSE(PhImuSensor("i").hasPicture());
+  EXPECT_FALSE(PhImuSensor("i").hasPoints());
+  EXPECT_TRUE(PhRangeSensor("r").hasPoints());
+  EXPECT_TRUE(PhLaserScanSensor("s").hasPoints());
+  EXPECT_TRUE(PhPointCloudSensor("p").hasPoints());
+  EXPECT_FALSE(PhTagSensor("t").hasPoints());
+
+  PhRangeSensor range("Beam");
+  EXPECT_FALSE(range.latestBeam()); // nothing yet
+  PhRangeFrame hit;
+  hit.range = 0.7f;
+  range.publish(hit);
+  ASSERT_TRUE(range.latestBeam());
+  EXPECT_FLOAT_EQ(*range.latestBeam(), 0.7f);
+  EXPECT_FALSE(range.latestIntrinsics()); // a beam has no camera model
+}
+
+TEST(PhPointCloudSensorNode, PutsTheCloudOutInSceneAxes) {
+  auto device = std::make_shared<AnyDevice>();
+  auto points = std::make_shared<PhPointCloudSensor>("Points");
+  device->declare({points});
+  PhPointCloudSensorNode node;
+  node.setDevice(std::static_pointer_cast<PhDeviceResource>(device));
+  EXPECT_EQ(node.getSensorListStr(), "Points");
+
+  auto cloud = std::make_shared<PhPointCloud>();
+  PhPointCloud::Point ahead, beyond;
+  ahead.position = PhVector3f(2.0f, 0.0f, 0.0f);  // 2 m forward
+  beyond.position = PhVector3f(50.0f, 0.0f, 0.0f); // past the working range
+  cloud->setPoints({ahead, beyond});
+  PhPointCloudFrame frame;
+  frame.points = cloud;
+  frame.maxRange = 10.0f;
+  points->publish(frame);
+  node.process();
+
+  auto out = node.getOutputs()[1]->value().getAs<PhPointCloud>();
+  ASSERT_TRUE(out);
+  ASSERT_EQ(out->getPointCount(), 1u);
+  PhVector3f p;
+  ASSERT_TRUE(out->readPosition(0, p));
+  EXPECT_NEAR(p.z(), 2.0f, 1e-5f); // the scanner's forward is the scene's +z
+  EXPECT_NEAR(p.x(), 0.0f, 1e-5f);
+}
+
+// The point of kinds being open: one the engine has never heard of is shown
+// by Sensor Video and the 3D view all the same.
+TEST(PhSensorKinds, APluginKindIsShownWithoutTheEngineKnowingIt) {
+  auto device = std::make_shared<AnyDevice>();
+  auto thermal = std::make_shared<PhSensorOf<TestThermalFrame>>("Thermal");
+  auto sonar = std::make_shared<PhSensorOf<TestSonarFrame>>("Sonar");
+  device->declare({thermal, sonar});
+  EXPECT_EQ(device->getSensorNames()[0], "Thermal/Thermal");
+  EXPECT_EQ(device->find<PhSensorOf<TestSonarFrame>>(), sonar);
+  EXPECT_EQ(device->find<PhCameraSensor>(), nullptr);
+
+  PhSensorVideoResource video;
+  video.setDevice(std::static_pointer_cast<PhDeviceResource>(device));
+  EXPECT_EQ(video.getSensorListStr(), "Thermal"); // the sonar has no picture
+  video.enable();
+  auto source = video.openSource();
+  ASSERT_TRUE(source);
+  TestThermalFrame heat;
+  auto image = std::make_shared<PhImage>(3, 2, PhPixelFormat::RGBA8);
+  image->fill(200, 40, 0, 255);
+  heat.image = image;
+  thermal->publish(heat);
+  PhVideoFrame frame = source->acquireFrame();
+  ASSERT_TRUE(frame.isValid());
+  EXPECT_EQ(frame.width, 3);
+  video.disable();
+
+  PhSensorComponent3d component;
+  component.setDevice(std::static_pointer_cast<PhDeviceResource>(device));
+  component.load();
+  TestSonarFrame ping;
+  ping.echoes = {1.0f, 2.5f};
+  sonar->publish(ping);
+  component.updateContent();
+  EXPECT_EQ(component.getPointCount(), 2u);
+  component.unload();
 }

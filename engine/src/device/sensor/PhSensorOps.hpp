@@ -39,10 +39,17 @@ PH_API PhPointCloud depthToPointCloud(const PhImage &depth,
 PH_API PhPointCloud depthToPointCloud(const PhDepthFrame &frame,
                                       const PointCloudParams &params = {});
 
-// LiDAR returns -> points. A planar scan lies in the scanner's plane (z = 0 of
-// its frame: x forward, y left), which in scene axes is the floor (x, z); a 3D
-// scanner's cloud is passed through, axes applied. Intensity carries the range.
-PH_API PhPointCloud lidarToPointCloud(const PhLidarFrame &frame,
+// A planar scan -> points. They lie in the scanner's plane (z = 0 of its frame:
+// x forward, y left), which in scene axes is the floor (x, z). Intensity
+// carries the device's intensity, or the range when it reports none.
+PH_API PhPointCloud scanToPointCloud(const PhLaserScanFrame &frame,
+                                     PhSensorAxes axes = PhSensorAxes::Scene);
+
+// A 3D scanner's cloud -> points in the chosen axes: its own frame (x forward,
+// y left, z up) passed through, or turned into scene axes. Colour and
+// intensity kept; a point without intensity takes its distance. Returns
+// outside the sample's working range are dropped.
+PH_API PhPointCloud cloudToPointCloud(const PhPointCloudFrame &frame,
                                       PhSensorAxes axes = PhSensorAxes::Scene);
 
 // Depth (R32F metres) -> RGBA8 for looking at: near is warm, far is cool,

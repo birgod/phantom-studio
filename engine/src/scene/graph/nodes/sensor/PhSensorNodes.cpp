@@ -28,7 +28,7 @@ struct PhCameraSensorNode::Impl {
 };
 
 PhCameraSensorNode::PhCameraSensorNode()
-    : PhSensorNode(PhSensorType::Camera), _impl(std::make_unique<Impl>()) {
+    : PhSensorNode(PhCameraSensor::kKind), _impl(std::make_unique<Impl>()) {
   setName("Camera Sensor");
   addOutput("image", "image");
   addOutput("timestamp", "number");
@@ -60,7 +60,7 @@ struct PhDepthSensorNode::Impl {
 };
 
 PhDepthSensorNode::PhDepthSensorNode()
-    : PhSensorNode(PhSensorType::Depth), _impl(std::make_unique<Impl>()) {
+    : PhSensorNode(PhDepthSensor::kKind), _impl(std::make_unique<Impl>()) {
   setName("Depth Sensor");
   addOutput("frame", "depthFrame");
   addOutput("depth", "image");
@@ -96,7 +96,7 @@ struct PhImuSensorNode::Impl {
 };
 
 PhImuSensorNode::PhImuSensorNode()
-    : PhSensorNode(PhSensorType::Imu), _impl(std::make_unique<Impl>()) {
+    : PhSensorNode(PhImuSensor::kKind), _impl(std::make_unique<Impl>()) {
   setName("IMU Sensor");
   addOutput("accel", "vec3");
   addOutput("gyro", "vec3");
@@ -140,7 +140,7 @@ struct PhRangeSensorNode::Impl {
 };
 
 PhRangeSensorNode::PhRangeSensorNode()
-    : PhSensorNode(PhSensorType::Range), _impl(std::make_unique<Impl>()) {
+    : PhSensorNode(PhRangeSensor::kKind), _impl(std::make_unique<Impl>()) {
   setName("Range Sensor");
   addOutput("range", "number");
   addOutput("valid", "bool");
@@ -169,28 +169,28 @@ void PhRangeSensorNode::process() {
     trigger("received");
 }
 
-// ── LiDAR ──────────────────────────────────────────────────────────────────
+// ── Laser scan ─────────────────────────────────────────────────────────────
 
-struct PhLidarSensorNode::Impl {
-  PhLidarSensor::FramePtr frame;
+struct PhLaserScanSensorNode::Impl {
+  PhLaserScanSensor::FramePtr frame;
   std::shared_ptr<PhTensor> ranges;
   std::shared_ptr<PhPointCloud> cloud;
 };
 
-PhLidarSensorNode::PhLidarSensorNode()
-    : PhSensorNode(PhSensorType::Lidar), _impl(std::make_unique<Impl>()) {
-  setName("LiDAR Sensor");
-  addOutput("frame", "lidarFrame");
+PhLaserScanSensorNode::PhLaserScanSensorNode()
+    : PhSensorNode(PhLaserScanSensor::kKind), _impl(std::make_unique<Impl>()) {
+  setName("Laser Scan Sensor");
+  addOutput("frame", "laserScanFrame");
   addOutput("ranges", "tensor");
   addOutput("pointCloud", "pointCloud");
   addOutput("timestamp", "number");
   addExecOutput("received");
 }
 
-PhLidarSensorNode::~PhLidarSensorNode() = default;
+PhLaserScanSensorNode::~PhLaserScanSensorNode() = default;
 
-void PhLidarSensorNode::process() {
-  auto sensor = current<PhLidarSensor>();
+void PhLaserScanSensorNode::process() {
+  auto sensor = current<PhLaserScanSensor>();
   const bool received = takeNew(sensor);
   if (received) {
     _impl->frame = sensor->latest();
@@ -201,7 +201,7 @@ void PhLidarSensorNode::process() {
             : PhTensor::fromFloats({static_cast<int64_t>(frame.ranges.size())},
                                    frame.ranges.data());
     _impl->cloud = std::make_shared<PhPointCloud>(
-        PhSensorOps::lidarToPointCloud(frame));
+        PhSensorOps::scanToPointCloud(frame));
   }
 
   auto outs = getOutputs();
@@ -214,6 +214,42 @@ void PhLidarSensorNode::process() {
     trigger("received");
 }
 
+// ── Point cloud ────────────────────────────────────────────────────────────
+
+struct PhPointCloudSensorNode::Impl {
+  PhPointCloudSensor::FramePtr frame;
+  std::shared_ptr<PhPointCloud> cloud;
+};
+
+PhPointCloudSensorNode::PhPointCloudSensorNode()
+    : PhSensorNode(PhPointCloudSensor::kKind),
+      _impl(std::make_unique<Impl>()) {
+  setName("Point Cloud Sensor");
+  addOutput("frame", "pointCloudFrame");
+  addOutput("pointCloud", "pointCloud");
+  addOutput("timestamp", "number");
+  addExecOutput("received");
+}
+
+PhPointCloudSensorNode::~PhPointCloudSensorNode() = default;
+
+void PhPointCloudSensorNode::process() {
+  auto sensor = current<PhPointCloudSensor>();
+  const bool received = takeNew(sensor);
+  if (received) {
+    _impl->frame = sensor->latest();
+    _impl->cloud = std::make_shared<PhPointCloud>(
+        PhSensorOps::cloudToPointCloud(*_impl->frame));
+  }
+
+  auto outs = getOutputs();
+  const auto &frame = _impl->frame;
+  outs[0]->setValue(pin(frame));
+  outs[1]->setValue(_impl->cloud ? PhVariant(_impl->cloud) : PhVariant());
+  outs[2]->setValue(frame ? seconds(frame->stamp) : 0.0);
+  if (received)
+    trigger("received");
+}
 PH_REGISTRATION {
   PhType<PhCameraSensorNode>("CameraSensorNode")
       .module("SceneGraph")
@@ -235,7 +271,12 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Sensor");
-  PhType<PhLidarSensorNode>("LidarSensorNode")
+  PhType<PhLaserScanSensorNode>("LaserScanSensorNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhSensorNode>()
+      .type_meta(PhMeta::Category, "Sensor");
+  PhType<PhPointCloudSensorNode>("PointCloudSensorNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()

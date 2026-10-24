@@ -15,6 +15,9 @@
 #include <rcutils/logging.h>
 #include <rmw/validate_node_name.h>
 #include <sstream>
+#include <tf2/exceptions.hpp>
+#include <tf2_ros/buffer.hpp>
+#include <tf2_ros/transform_listener.hpp>
 #include <thread>
 
 // The ROS include path carries the ROS distribution's own third-party headers;
@@ -71,6 +74,10 @@ struct Ros {
   std::shared_ptr<rclcpp::Node> node;
   std::shared_ptr<rclcpp::executors::MultiThreadedExecutor> executor;
   std::thread spinner;
+  // /tf and /tf_static as heard by the studio's node, spun by the executor
+  // above rather than a thread of the listener's own.
+  std::shared_ptr<tf2_ros::Buffer> tf;
+  std::shared_ptr<tf2_ros::TransformListener> tfListener;
   // Loaded component libraries, one loader each. Shared with the handles of
   // the nodes made from them, so a library outlives every object it made.
   std::mutex loadersMutex;
@@ -101,6 +108,10 @@ struct Binding {
   uint64_t sequence = 0;
   std::string topic;
   std::string lastError;
+  // The newest message's header.frame_id: read by the plugin's thread, so
+  // the one field here behind a lock.
+  mutable std::mutex frameMutex;
+  std::string frameId;
 
   // A conversion that fails says so once, not once per message.
   void failed(const std::string &error) {
@@ -109,7 +120,55 @@ struct Binding {
     lastError = error;
     log(PhRosLogLevel::Warn, topic + ": " + error);
   }
+
+  void stampedIn(const std::string &frame) {
+    std::lock_guard<std::mutex> lock(frameMutex);
+    if (frameId != frame)
+      frameId = frame;
+  }
 };
+
+// A subscription's handle: ends it when dropped, and says where its messages
+// are stamped.
+class BindingHandle : public PhRosHandle {
+public:
+  explicit BindingHandle(std::shared_ptr<Binding> binding)
+      : _binding(std::move(binding)) {}
+  ~BindingHandle() override {
+    // The subscriptions' callbacks hold the binding; dropping them ends the
+    // cycle (see subscribeSimple).
+    _binding->subscriptions.clear();
+  }
+
+  std::string frameId() const override {
+    std::lock_guard<std::mutex> lock(_binding->frameMutex);
+    return _binding->frameId;
+  }
+
+private:
+  std::shared_ptr<Binding> _binding;
+};
+
+// A ROS transform as a matrix: rotation from the quaternion, then the
+// translation.
+PhMatrix4f toMatrix(const geometry_msgs::msg::Transform &t) {
+  const double x = t.rotation.x, y = t.rotation.y, z = t.rotation.z,
+               w = t.rotation.w;
+  PhMatrix4f m = PhMatrix4f::Identity();
+  m(0, 0) = static_cast<float>(1 - 2 * (y * y + z * z));
+  m(0, 1) = static_cast<float>(2 * (x * y - z * w));
+  m(0, 2) = static_cast<float>(2 * (x * z + y * w));
+  m(1, 0) = static_cast<float>(2 * (x * y + z * w));
+  m(1, 1) = static_cast<float>(1 - 2 * (x * x + z * z));
+  m(1, 2) = static_cast<float>(2 * (y * z - x * w));
+  m(2, 0) = static_cast<float>(2 * (x * z - y * w));
+  m(2, 1) = static_cast<float>(2 * (y * z + x * w));
+  m(2, 2) = static_cast<float>(1 - 2 * (x * x + y * y));
+  m(0, 3) = static_cast<float>(t.translation.x);
+  m(1, 3) = static_cast<float>(t.translation.y);
+  m(2, 3) = static_cast<float>(t.translation.z);
+  return m;
+}
 
 std::vector<std::string> split(const std::string &text, char separator) {
   std::vector<std::string> parts;
@@ -165,6 +224,15 @@ public:
       ros->executor = std::make_shared<rclcpp::executors::MultiThreadedExecutor>(
           executorOptions, 4);
       ros->executor->add_node(ros->node);
+      ros->tf = std::make_shared<tf2_ros::Buffer>(ros->node->get_clock());
+      ros->tfListener = std::make_shared<tf2_ros::TransformListener>(
+          *ros->tf,
+          tf2_ros::TransformListener::RequiredInterfaces(
+              ros->node->get_node_base_interface(),
+              ros->node->get_node_logging_interface(),
+              ros->node->get_node_parameters_interface(),
+              ros->node->get_node_topics_interface()),
+          /*spin_thread=*/false);
       ros->spinner = std::thread([executor = ros->executor] {
         try {
           executor->spin();
@@ -192,6 +260,7 @@ public:
     if (ros->spinner.joinable())
       ros->spinner.join();
     ros->executor->remove_node(ros->node);
+    ros->tfListener.reset();
     ros->node.reset();
     ros->context->shutdown("Phantom Studio stopped ROS");
     // Loaders still referenced by a node handle stay with that handle.
@@ -229,6 +298,30 @@ public:
     for (const auto &entry : componentIndex())
       types.push_back({entry.package, entry.className});
     return types;
+  }
+
+  std::vector<std::string> tfFrames() const override {
+    auto ros = current();
+    return ros ? ros->tf->getAllFrameNames() : std::vector<std::string>{};
+  }
+
+  std::optional<PhMatrix4f>
+  lookupTransform(const std::string &target,
+                  const std::string &source) const override {
+    auto ros = current();
+    if (!ros || target.empty() || source.empty())
+      return std::nullopt;
+    // Asked first: lookupTransform reports "not yet" by throwing, and a
+    // device asks several times a second while TF fills in.
+    if (!ros->tf->canTransform(target, source, tf2::TimePointZero))
+      return std::nullopt;
+    try {
+      return toMatrix(
+          ros->tf->lookupTransform(target, source, tf2::TimePointZero)
+              .transform);
+    } catch (const tf2::TransformException &) {
+      return std::nullopt;
+    }
   }
 
   std::unique_ptr<PhRosHandle>
@@ -355,12 +448,12 @@ public:
 
   std::unique_ptr<PhRosHandle>
   subscribeScan(const std::string &topic,
-                std::function<void(PhLidarFrame)> sink,
+                std::function<void(PhLaserScanFrame)> sink,
                 std::string &error) override {
-    return subscribeSimple<sensor_msgs::msg::LaserScan, PhLidarFrame>(
+    return subscribeSimple<sensor_msgs::msg::LaserScan, PhLaserScanFrame>(
         topic, "sensor_msgs/msg/LaserScan", std::move(sink), error,
         [](const sensor_msgs::msg::LaserScan &msg, Binding &,
-           PhLidarFrame &frame, std::string &) {
+           PhLaserScanFrame &frame, std::string &) {
           frame = phRosScan(msg);
           return true;
         });
@@ -368,12 +461,12 @@ public:
 
   std::unique_ptr<PhRosHandle>
   subscribePoints(const std::string &topic,
-                  std::function<void(PhLidarFrame)> sink,
+                  std::function<void(PhPointCloudFrame)> sink,
                   std::string &error) override {
-    return subscribeSimple<sensor_msgs::msg::PointCloud2, PhLidarFrame>(
+    return subscribeSimple<sensor_msgs::msg::PointCloud2, PhPointCloudFrame>(
         topic, "sensor_msgs/msg/PointCloud2", std::move(sink), error,
         [](const sensor_msgs::msg::PointCloud2 &msg, Binding &,
-           PhLidarFrame &frame, std::string &why) {
+           PhPointCloudFrame &frame, std::string &why) {
           auto cloud = phRosPointCloud(msg, why);
           if (!cloud)
             return false;
@@ -462,16 +555,6 @@ private:
     return true;
   }
 
-  // A subscription that ends with its handle. The binding's group is kept by
-  // the node until the subscriptions in it are gone.
-  static std::unique_ptr<PhRosHandle>
-  bindingHandle(std::shared_ptr<Binding> binding) {
-    return std::make_unique<Handle>([binding]() mutable {
-      binding->subscriptions.clear();
-      binding.reset();
-    });
-  }
-
   template <typename Msg, typename Frame, typename Convert>
   std::unique_ptr<PhRosHandle>
   subscribeSimple(const std::string &topic, const char *type,
@@ -506,6 +589,7 @@ private:
               return;
             }
             frame.stamp.sequence = ++b->sequence;
+            b->stampedIn(msg->header.frame_id);
             sink(std::move(frame));
           },
           options));
@@ -513,7 +597,7 @@ private:
       error = resolved + ": " + e.what();
       return nullptr;
     }
-    return bindingHandle(std::move(binding));
+    return std::make_unique<BindingHandle>(std::move(binding));
   }
 
   template <typename Frame, typename Convert>
@@ -563,6 +647,7 @@ private:
                 }
                 frame.stamp.sequence = ++b->sequence;
                 frame.stamp.deviceTimeNs = phRosStampNs(msg->header.stamp);
+                b->stampedIn(msg->header.frame_id);
                 sink(std::move(frame));
               },
               options));
@@ -570,7 +655,7 @@ private:
       error = image + ": " + e.what();
       return nullptr;
     }
-    return bindingHandle(std::move(binding));
+    return std::make_unique<BindingHandle>(std::move(binding));
   }
 
   mutable std::mutex _mutex;
