@@ -15,8 +15,11 @@
 // component types` lists), loaded the way `ros2 component load` loads them:
 // "node" with "nodeArguments", plus any more in "moreNodes", one per line as
 // "<class> <arguments>". Arguments are ROS's own: "-r image:=/cam/image -p
-// frequency:=30.0". A device may also run no nodes at all and only read
-// topics something else on the network publishes.
+// frequency:=30.0". What cannot be loaded that way -- a Python node, a launch
+// file -- runs as a child process from "processes", one command per line as a
+// ROS shell takes it ("ros2 run demo_nodes_py talker"). A device may also run
+// nothing at all and only read topics something else on the network
+// publishes.
 //
 // Sensors, as their topic is set:
 //   "Camera"  sensor_msgs/Image (+ CameraInfo), RGB8 / RGBA8 / R8
@@ -33,8 +36,9 @@
 // robot's sensors appear in the 3D view as they are mounted. The device's
 // origin is that frame; where the robot is in the world is for its node.
 //
-// The device runs while anything uses the asset: its nodes load, its topics
-// are subscribed; with the last user they unload.
+// The device runs while anything uses the asset: its nodes load, its
+// processes start, its topics are subscribed; with the last user they all
+// stop.
 class PhRosDeviceResource : public PhDeviceResource {
 public:
   // The running part and its settings. Public so the module's registry of
@@ -55,6 +59,10 @@ public:
   void setNodeArguments(const std::string &arguments);
   std::string getMoreNodes() const;
   void setMoreNodes(const std::string &lines);
+  // Commands run as child processes (PhRosProcess), one per line: what is
+  // not a composable node -- Python nodes, launch files, plain executables.
+  std::string getProcesses() const;
+  void setProcesses(const std::string &lines);
   // Installed composable nodes, "class\tclass (package)" per line, none first
   // (options_method). Starts ROS to ask.
   std::string getNodeListStr() const;

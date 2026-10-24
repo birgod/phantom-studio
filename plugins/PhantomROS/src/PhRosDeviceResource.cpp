@@ -1,5 +1,6 @@
 #include "PhRosDeviceResource.hpp"
 #include "PhRosBackend.hpp"
+#include "PhRosProcess.hpp"
 #include "PhRosRuntime.hpp"
 #include <PhLog.hpp>
 #include <PhReflection.hpp>
@@ -36,6 +37,7 @@ struct Config {
   std::string node;
   std::string nodeArguments;
   std::string moreNodes;
+  std::string processes;
   std::string cameraTopic;
   std::string cameraInfoTopic;
   std::string depthTopic;
@@ -90,24 +92,43 @@ std::vector<NodeSpec> nodesOf(const Config &config) {
   return nodes;
 }
 
+// The commands to run as child processes, one per line; # starts a comment.
+std::vector<std::string> processesOf(const Config &config) {
+  std::vector<std::string> commands;
+  std::istringstream lines(config.processes);
+  for (std::string line; std::getline(lines, line);) {
+    const size_t first = line.find_first_not_of(" \t\r");
+    if (first == std::string::npos || line[first] == '#')
+      continue;
+    const size_t last = line.find_last_not_of(" \t\r");
+    commands.push_back(line.substr(first, last - first + 1));
+  }
+  return commands;
+}
 template <typename Frame>
 std::function<void(Frame)> sinkFor(std::shared_ptr<PhSensorOf<Frame>> sensor) {
   return [sensor](Frame frame) { sensor->publish(std::move(frame)); };
 }
 
-// The topics a device's own nodes are remapped onto ("-r image:=/cam/image"
-// -> /cam/image). They exist only once the device is in use, so the graph
-// cannot offer them before; this can. A relative name is placed in the node's
-// namespace (__ns), as ROS would place it.
+// The topics a device's own nodes and processes are remapped onto ("-r
+// image:=/cam/image" -> /cam/image). They exist only once the device is in
+// use, so the graph cannot offer them before; this can. A relative name is
+// placed in the node's namespace (__ns), as ROS would place it.
 std::vector<std::string> remappedTopics(const Config &config) {
+  std::vector<std::vector<std::string>> argumentLists;
+  for (const NodeSpec &node : nodesOf(config))
+    argumentLists.push_back(node.arguments);
+  for (const std::string &command : processesOf(config))
+    argumentLists.push_back(PhRosDeviceResource::splitArguments(command));
+
   std::vector<std::string> topics;
-  for (const NodeSpec &node : nodesOf(config)) {
+  for (const auto &arguments : argumentLists) {
     std::string ns = "/";
     std::vector<std::pair<std::string, std::string>> remaps;
-    for (size_t i = 0; i + 1 < node.arguments.size(); ++i) {
-      if (node.arguments[i] != "-r" && node.arguments[i] != "--remap")
+    for (size_t i = 0; i + 1 < arguments.size(); ++i) {
+      if (arguments[i] != "-r" && arguments[i] != "--remap")
         continue;
-      const std::string &rule = node.arguments[++i];
+      const std::string &rule = arguments[++i];
       const size_t sep = rule.find(":=");
       if (sep == std::string::npos || sep == 0 || sep + 2 >= rule.size())
         continue;
@@ -202,14 +223,16 @@ struct PhRosDeviceResource::Impl {
     worker = {};
   }
 
-  // Loads the nodes, then subscribes the topics -- the other way round a
-  // subscription would come up before the publisher it reads. What could not
+  // Loads the nodes and starts the processes, then subscribes the topics --
+  // the other way round a subscription would come up before the publisher it
+  // reads. What could not
   // be done is returned, each part already logged; the rest runs regardless.
   static std::vector<std::string>
   build(PhRosBackend &backend, const Config &config, const Sensors &sensors,
         std::vector<std::unique_ptr<PhRosHandle>> &nodes,
         std::vector<std::unique_ptr<PhRosHandle>> &subscriptions,
-        std::vector<Placement> &placements) {
+        std::vector<Placement> &placements,
+        std::vector<std::unique_ptr<PhRosProcess>> &processes) {
     std::vector<std::string> problems;
     auto failed = [&](const std::string &error) {
       PH_LOG_WARN("ROS device: {}", error);
@@ -241,6 +264,22 @@ struct PhRosDeviceResource::Impl {
       std::string error;
       if (auto node = backend.loadComponent(spec.className, spec.arguments, error))
         nodes.push_back(std::move(node));
+      else
+        failed(error);
+    }
+    // Said where it will be looked for: a Python process that cannot start
+    // only says "failed to create process".
+    if (!processesOf(config).empty())
+      if (std::string problem =
+              PhRosRuntime::pythonLauncherProblem(PhRosRuntime::rosRoot());
+          !problem.empty())
+        failed(problem);
+    for (const std::string &command : processesOf(config)) {
+      std::string error;
+      auto process = std::make_unique<PhRosProcess>();
+      if (process->start(command, PhRosRuntime::rosRoot(),
+                         PhRosRuntime::domainId(), error))
+        processes.push_back(std::move(process));
       else
         failed(error);
     }
@@ -325,7 +364,9 @@ struct PhRosDeviceResource::Impl {
     std::vector<std::unique_ptr<PhRosHandle>> nodes;
     std::vector<std::unique_ptr<PhRosHandle>> subscriptions;
     std::vector<Placement> placements;
+    std::vector<std::unique_ptr<PhRosProcess>> processes;
     PhRosBackend *backend = nullptr;
+    std::string builtStatus;
     bool built = false;
     uint64_t builtRevision = 0;
     std::string deviceFrame;
@@ -335,11 +376,12 @@ struct PhRosDeviceResource::Impl {
       std::unique_lock<std::mutex> lock(mutex);
       wake.wait_for(lock, stop, duration, [] { return false; });
     };
-    // Subscriptions before the nodes they read from.
+    // Subscriptions before the nodes and processes they read from.
     auto teardown = [&] {
       placements.clear();
       subscriptions.clear();
       nodes.clear();
+      processes.clear();
       built = false;
       owner->setStreaming(false);
     };
@@ -370,18 +412,25 @@ struct PhRosDeviceResource::Impl {
           continue;
         }
         const auto problems = build(*backend, current, currentSensors, nodes,
-                                    subscriptions, placements);
+                                    subscriptions, placements, processes);
         built = true;
         builtRevision = currentRevision;
         deviceFrame = current.deviceFrame;
-        std::string text = "running";
+        builtStatus = "running";
         for (const auto &problem : problems)
-          text += "; " + problem;
-        setStatus(std::move(text));
+          builtStatus += "; " + problem;
         owner->setStreaming(true);
       }
       if (!deviceFrame.empty())
         place(*backend, deviceFrame, placements);
+      // A process that ended by itself stays ended -- a crash loop would only
+      // fill the log -- and says so until the settings change.
+      std::string text = builtStatus;
+      for (const auto &process : processes)
+        if (auto code = process->exitCode())
+          text += "; '" + process->command() + "' exited with code " +
+                  std::to_string(*code);
+      setStatus(std::move(text));
       wait(kPollInterval);
     }
     teardown();
@@ -595,6 +644,7 @@ std::string PhRosDeviceResource::getPointsTopicListStr() const {
 PH_ROS_DEVICE_FIELD(Node, node, false)
 PH_ROS_DEVICE_FIELD(NodeArguments, nodeArguments, false)
 PH_ROS_DEVICE_FIELD(MoreNodes, moreNodes, false)
+PH_ROS_DEVICE_FIELD(Processes, processes, false)
 PH_ROS_DEVICE_FIELD(CameraTopic, cameraTopic, true)
 PH_ROS_DEVICE_FIELD(CameraInfoTopic, cameraInfoTopic, false)
 PH_ROS_DEVICE_FIELD(DepthTopic, depthTopic, true)
@@ -645,6 +695,15 @@ PH_REGISTRATION {
             "More nodes to run, one per line: the component's class, then its "
             "arguments (\"tf2_ros::StaticTransformBroadcasterNode -p "
             "frame_id:=map\"). Lines starting with # are skipped.")
+      .property("processes", &R::getProcesses, &R::setProcesses)
+      .meta(PhMeta::Widget, "multiline")
+      .meta(PhMeta::Description,
+            "Commands to run as child processes while the device is in use, "
+            "one per line, as in a ROS shell: \"ros2 run demo_nodes_py "
+            "talker\", \"ros2 launch pkg file.launch.py\". For Python nodes, "
+            "launch files and anything that is not a composable node. Each "
+            "ends -- with everything it started -- when the device stops. "
+            "Lines starting with # are skipped.")
       .method("getImageTopicListStr", &R::getImageTopicListStr)
       .method("getCameraInfoTopicListStr", &R::getCameraInfoTopicListStr)
       .method("getImuTopicListStr", &R::getImuTopicListStr)

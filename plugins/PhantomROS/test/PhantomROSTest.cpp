@@ -2,6 +2,7 @@
 #include <PhRosBackend.hpp>
 #include <PhRosConvert.hpp>
 #include <PhRosDeviceResource.hpp>
+#include <PhRosProcess.hpp>
 #include <PhRosRuntime.hpp>
 #include <chrono>
 #include <cmath>
@@ -10,6 +11,14 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <thread>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <tlhelp32.h>
+#endif
+#include <filesystem>
+#include <fstream>
 
 // The conversions run on messages built here. What runs ROS -- the bridge, a
 // node loaded into this process, a device reading its topic -- runs against
@@ -257,6 +266,69 @@ TEST(RosDevice, TurnsTfIntoTheDevicesOpticalFrame) {
   EXPECT_TRUE(apply(scanner, PhVector3f(0, 0, 1)).isApprox(PhVector3f(0, -1, 0)));
 }
 
+// A child process runs from a script that sets up what a sourced ROS shell
+// has, then the command as written.
+TEST(RosProcess, RunsTheCommandInAnEnvironmentLikeAROSShells) {
+  const std::string script = PhRosProcess::script(
+      "ros2 run demo_nodes_py talker --ros-args -p name:=100%", "/ros",
+      "/shim");
+#if defined(_WIN32)
+  EXPECT_NE(script.find("local_setup.bat"), std::string::npos);
+  EXPECT_NE(script.find("set \"PATH=/shim;%PATH%\""), std::string::npos)
+      << "ros2 resolves through the shim first";
+  EXPECT_NE(script.find("name:=100%%"), std::string::npos)
+      << "a literal % survives the batch file";
+#else
+  EXPECT_NE(script.find(". \"/ros/setup.sh\""), std::string::npos);
+  EXPECT_NE(script.find("exec ros2 run demo_nodes_py talker"),
+            std::string::npos);
+#endif
+}
+
+#if defined(_WIN32)
+// An installation laid out somewhere other than where its Python launchers
+// were written for: its environment is still found, and what is wrong is
+// said with the link that fixes it.
+TEST(RosRuntime, FindsAMovedEnvironmentAndSaysHowToLinkIt) {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "PhantomROSTest-moved";
+  fs::remove_all(root);
+  fs::create_directories(root / "Scripts");
+  fs::create_directories(root / ".pixi" / "envs" / "default");
+  std::ofstream(root / ".pixi" / "envs" / "default" / "python.exe") << "";
+  std::ofstream(root / "Scripts" / "ros2-script.py")
+      << "#!Z:\\nowhere_ws\\.pixi\\envs\\default\\python.exe\n";
+
+  EXPECT_EQ(fs::path(PhRosRuntime::pixiEnvironment(root.string())),
+            (root / ".pixi" / "envs" / "default").lexically_normal());
+  const std::string problem =
+      PhRosRuntime::pythonLauncherProblem(root.string());
+  EXPECT_NE(problem.find("Z:\\nowhere_ws\\.pixi\\envs\\default\\python.exe"),
+            std::string::npos);
+  EXPECT_NE(problem.find("mklink /J \"Z:\\nowhere_ws\\.pixi\" \"" +
+                         (root / ".pixi").string() + "\""),
+            std::string::npos)
+      << problem;
+
+  // Where it points at something real, there is nothing to say.
+  std::ofstream(root / "Scripts" / "ros2-script.py")
+      << "#!" << (root / ".pixi" / "envs" / "default" / "python.exe").string()
+      << "\n";
+  EXPECT_EQ(PhRosRuntime::pythonLauncherProblem(root.string()), "");
+  fs::remove_all(root);
+}
+#endif
+
+TEST(RosDevice, OffersTheTopicsItsProcessesAreRemappedOnto) {
+  PhRosDeviceResource device;
+  device.setProcesses(
+      "# off for now\n"
+      "ros2 run image_tools cam2image --ros-args -r image:=/proc/image\n");
+  const auto topics = device.getRemappedTopics();
+  ASSERT_EQ(topics.size(), 1u);
+  EXPECT_EQ(topics[0], "/proc/image");
+}
+
 TEST(RosDevice, DeclaresASensorPerTopic) {
   PhRosDeviceResource device;
   EXPECT_TRUE(device.getSensors().empty());
@@ -375,4 +447,64 @@ TEST_F(RosRuntimeTest, PlacesSensorsWhereTfSaysTheyAre) {
   EXPECT_NEAR(pose(2, 3), 0.5f, 1e-4f) << "device status: " << status;
   EXPECT_NEAR(pose(0, 3), 0.0f, 1e-4f);
   EXPECT_NEAR(pose(1, 3), 0.0f, 1e-4f);
+}
+
+// How many processes of this program are running on the machine.
+int runningCount(const std::string &program) {
+  int count = 0;
+#if defined(_WIN32)
+  const std::wstring exe =
+      std::filesystem::path(program + ".exe").wstring();
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(entry);
+  for (BOOL more = Process32FirstW(snapshot, &entry); more;
+       more = Process32NextW(snapshot, &entry))
+    if (_wcsicmp(entry.szExeFile, exe.c_str()) == 0)
+      ++count;
+  CloseHandle(snapshot);
+#else
+  for (const auto &dir : std::filesystem::directory_iterator("/proc")) {
+    std::ifstream comm(dir.path() / "comm");
+    std::string name;
+    if (comm >> name && name == program)
+      ++count;
+  }
+#endif
+  return count;
+}
+
+// A node that is not loaded into this process: `ros2 run` starts the camera
+// driver as a child (through the installation's CLI, which starts it as a
+// grandchild), its picture arrives all the same, and stopping the device ends
+// the whole tree.
+TEST_F(RosRuntimeTest, RunsACommandAsAChildProcessAndEndsItWithTheDevice) {
+  const int before = runningCount("cam2image");
+  auto device = std::make_shared<PhRosDeviceResource>();
+  device->setProcesses(
+      "ros2 run image_tools cam2image --ros-args -p burger_mode:=true "
+      "-p frequency:=30.0 -r image:=/ph_ros_proc_test/image "
+      "-r __node:=ph_proc_cam");
+  device->setCameraTopic("/ph_ros_proc_test/image");
+  auto camera = device->find<PhCameraSensor>("Camera");
+  ASSERT_TRUE(camera);
+  device->enable();
+
+  // The CLI is Python and starts the driver itself: give it time.
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(40);
+  while (std::chrono::steady_clock::now() < deadline &&
+         camera->frameCount() < 3)
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  const std::string status = device->getStatus();
+  EXPECT_GE(camera->frameCount(), 3u) << "device status: " << status;
+  EXPECT_EQ(runningCount("cam2image"), before + 1);
+
+  device->disable();
+  const auto gone = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (std::chrono::steady_clock::now() < gone &&
+         runningCount("cam2image") > before)
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_EQ(runningCount("cam2image"), before)
+      << "the driver outlived the device";
 }

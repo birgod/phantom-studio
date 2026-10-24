@@ -1,4 +1,6 @@
 #include "PhProcess.hpp"
+#include <chrono>
+#include <future>
 #include <gtest/gtest.h>
 #include <string>
 
@@ -47,3 +49,29 @@ TEST(PhProcess, ReadLineFalseAfterExit) {
 }
 
 #endif
+
+// A group ends with its grandchildren. The grandchild holds the output pipe
+// open, so reading only reaches its end once the grandchild is gone too.
+TEST(PhProcess, TerminatingAGroupEndsItsGrandchildren) {
+  PhProcess proc;
+  proc.setProcessGroup(true);
+#if defined(_WIN32)
+  // cmd runs ping as its child: ping is the grandchild here.
+  ASSERT_TRUE(proc.start("cmd", {"/d", "/c", "ping -n 30 127.0.0.1"}));
+#else
+  ASSERT_TRUE(proc.start(
+      "sh", {"-c", "(while :; do echo tick; sleep 0.1; done) & wait"}));
+#endif
+  std::string line;
+  ASSERT_TRUE(proc.readLine(line)); // the grandchild is running
+  proc.terminate();
+
+  auto drained = std::async(std::launch::async, [&proc] {
+    std::string rest;
+    while (proc.readLine(rest)) {
+    }
+  });
+  EXPECT_EQ(drained.wait_for(std::chrono::seconds(10)),
+            std::future_status::ready);
+  proc.wait();
+}

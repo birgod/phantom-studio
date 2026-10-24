@@ -21,6 +21,14 @@ public:
   PhProcess(const PhProcess &) = delete;
   PhProcess &operator=(const PhProcess &) = delete;
 
+  // Make the child and everything it starts one group, before start():
+  // terminate() and the destructor then end them all, not only the child. For
+  // a launcher whose real work is a grandchild -- a shell running a script, a
+  // CLI that spawns what it runs -- which would otherwise outlive it. On
+  // Windows the group is a job object that also dies with this process, crash
+  // included; elsewhere it is a process group.
+  void setProcessGroup(bool enabled);
+
   // Start `program args...`. envSet adds/overrides variables; envUnset removes
   // them from the child's inherited environment. Returns false on spawn error.
   bool start(const std::string &program, const std::vector<std::string> &args,
@@ -38,7 +46,7 @@ public:
   // line-based and whose body is length-prefixed -- LSP -- can use both.
   bool readExactly(std::string &out, size_t size);
   void closeStdin();
-  void terminate(); // request graceful exit (SIGTERM)
+  void terminate(); // request graceful exit (SIGTERM); the group, when one
   int wait();       // wait for exit; returns exit code (-1 on error)
   bool waitForFinished(std::chrono::milliseconds timeout, int &exitCode);
 

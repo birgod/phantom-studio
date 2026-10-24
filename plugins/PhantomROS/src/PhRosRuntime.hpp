@@ -29,6 +29,25 @@ public:
   // ...)", or why it is not.
   static std::string status();
 
+  // The installation in use, once acquire() has found one; empty before.
+  static std::string rosRoot();
+  // The ROS_DOMAIN_ID this process joins (PhRosSettings), -1 when it is left
+  // to the environment: what a child process is started with to join it too.
+  static int domainId();
+
+  // The pixi (conda) environment a Windows installation's third-party
+  // libraries and Python come from; empty where there is none. The one its
+  // Python launchers name when it exists, else one in the installation's
+  // folder or beside it (C:\pixi_ws\.pixi with C:\pixi_ws\ros2-windows, the
+  // layout ROS documents), else the activated one.
+  static std::string pixiEnvironment(const std::string &rosRoot);
+
+  // Why the installation's Python programs (Python nodes, launch files, the
+  // ros2 CLI's own launcher) cannot start, and how to fix it; empty when they
+  // can. Windows' launchers name the Python they run with by absolute path,
+  // that of the machine the archive was laid out on.
+  static std::string pythonLauncherProblem(const std::string &rosRoot);
+
   // Stops ROS. Called by the plugin before it is unloaded, after every device
   // has let go of its handles.
   static void shutdown();

@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -124,9 +125,22 @@ void prependEnv(const char *name, const std::vector<std::string> &values) {
 #endif
 }
 
+// The Python an installation's console launchers run with: the first line of
+// the ros2 CLI's script, "#!C:\pixi_ws\.pixi\envs\default\python.exe".
+fs::path launcherPython(const fs::path &root) {
+  std::ifstream script(root / "Scripts" / "ros2-script.py");
+  std::string line;
+  if (!std::getline(script, line) || !line.starts_with("#!"))
+    return {};
+  line = line.substr(2);
+  while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+    line.pop_back();
+  return line;
+}
+
 // The directories an installation's libraries live in. On Windows that is its
 // bin, its vendored packages under opt, and the pixi / conda environment its
-// third-party libraries come from (beside it, or the one activated).
+// third-party libraries come from.
 std::vector<std::string> libraryDirs(const fs::path &root) {
   std::vector<fs::path> dirs;
   std::error_code ec;
@@ -135,9 +149,8 @@ std::vector<std::string> libraryDirs(const fs::path &root) {
   if (fs::is_directory(root / "opt", ec))
     for (const auto &entry : fs::directory_iterator(root / "opt", ec))
       dirs.push_back(entry.path() / "bin");
-  dirs.push_back(root / ".pixi" / "envs" / "default" / "Library" / "bin");
-  if (auto conda = envOf("CONDA_PREFIX"); !conda.empty())
-    dirs.push_back(fs::path(conda) / "Library" / "bin");
+  if (auto pixi = PhRosRuntime::pixiEnvironment(root.string()); !pixi.empty())
+    dirs.push_back(fs::path(pixi) / "Library" / "bin");
 #else
   dirs.push_back(root / "lib");
 #endif
@@ -266,6 +279,9 @@ PhRosBackend *PhRosRuntime::acquire() {
       return nullptr;
     }
     g_root = root;
+    if (const std::string problem = pythonLauncherProblem(root);
+        !problem.empty())
+      PH_LOG_WARN("ROS: {}", problem);
   }
 
   PhRosConfig config;
@@ -294,6 +310,16 @@ std::string PhRosRuntime::status() {
   return g_status;
 }
 
+std::string PhRosRuntime::rosRoot() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return g_root;
+}
+
+int PhRosRuntime::domainId() {
+  const auto *settings = PhSettingsServer::section<PhRosSettings>();
+  return settings ? settings->domainId : -1;
+}
+
 void PhRosRuntime::shutdown() {
   std::unique_ptr<PhRosBackend> backend;
   {
@@ -309,4 +335,49 @@ void PhRosRuntime::shutdown() {
 void PhRosRuntime::setBridgeDirectory(const std::string &directory) {
   std::lock_guard<std::mutex> lock(g_mutex);
   g_bridgeDirectory = directory;
+}
+
+std::string PhRosRuntime::pixiEnvironment(const std::string &rosRoot) {
+#if defined(_WIN32)
+  const fs::path root(rosRoot);
+  std::error_code ec;
+  std::vector<fs::path> candidates;
+  if (const fs::path python = launcherPython(root); !python.empty())
+    candidates.push_back(python.parent_path());
+  candidates.push_back(root / ".pixi" / "envs" / "default");
+  candidates.push_back(root.parent_path() / ".pixi" / "envs" / "default");
+  for (const fs::path &env : candidates)
+    if (fs::exists(env / "python.exe", ec))
+      return env.lexically_normal().string();
+  if (auto conda = envOf("CONDA_PREFIX"); !conda.empty())
+    return conda;
+#else
+  (void)rosRoot;
+#endif
+  return {};
+}
+
+std::string PhRosRuntime::pythonLauncherProblem(const std::string &rosRoot) {
+#if defined(_WIN32)
+  const fs::path python = launcherPython(rosRoot);
+  std::error_code ec;
+  if (python.empty() || fs::exists(python, ec))
+    return {};
+  const std::string pixi = pixiEnvironment(rosRoot);
+  std::string problem = "ROS's Python programs (Python nodes, launch files) "
+                        "cannot start: they run " +
+                        python.string() + ", which is not there";
+  // The environment's root is three levels above its python.exe:
+  // <root>\.pixi\envs\default\python.exe.
+  const fs::path expected = python.parent_path().parent_path().parent_path();
+  if (!pixi.empty())
+    problem += ". Link it to the one in use: mkdir \"" +
+               expected.parent_path().string() + "\" & mklink /J \"" +
+               expected.string() + "\" \"" +
+               fs::path(pixi).parent_path().parent_path().string() + "\"";
+  return problem;
+#else
+  (void)rosRoot;
+  return {};
+#endif
 }

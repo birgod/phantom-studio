@@ -40,6 +40,8 @@ struct PhProcess::Impl {
   HANDLE inWrite = nullptr; // write end of child's stdin
   HANDLE outRead = nullptr; // read end of child's stdout
   PROCESS_INFORMATION pi{};
+  bool group = false;
+  HANDLE job = nullptr; // the group (setProcessGroup), killed when closed
   bool started = false;
   bool finished = false;
   int exitCode = -1;
@@ -50,6 +52,10 @@ struct PhProcess::Impl {
       CloseHandle(inWrite);
     if (outRead)
       CloseHandle(outRead);
+    if (job) {
+      TerminateJobObject(job, 1);
+      CloseHandle(job);
+    }
     if (started) {
       TerminateProcess(pi.hProcess, 1);
       WaitForSingleObject(pi.hProcess, 2000);
@@ -61,6 +67,8 @@ struct PhProcess::Impl {
 
 PhProcess::PhProcess() : _impl(std::make_unique<Impl>()) {}
 PhProcess::~PhProcess() = default;
+
+void PhProcess::setProcessGroup(bool enabled) { _impl->group = enabled; }
 
 bool PhProcess::start(const std::string &program,
                       const std::vector<std::string> &args,
@@ -130,8 +138,12 @@ bool PhProcess::start(const std::string &program,
   // No console window: the child's input and output are the pipes above. A
   // console program started from the editor -- which has no console of its
   // own -- would otherwise get a fresh one, flashing up on every launch.
+  // A group starts suspended, so the child is in its job before it can start
+  // anything that would escape it.
+  const DWORD flags =
+      CREATE_NO_WINDOW | (_impl->group ? CREATE_SUSPENDED : DWORD{0});
   const BOOL ok = CreateProcessA(
-      nullptr, cmdMutable.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+      nullptr, cmdMutable.data(), nullptr, nullptr, TRUE, flags,
       envBlock.data(),
       workingDirectory.empty() ? nullptr : workingDirectory.c_str(), &si,
       &_impl->pi);
@@ -142,6 +154,23 @@ bool PhProcess::start(const std::string &program,
     CloseHandle(inWrite);
     CloseHandle(outRead);
     return false;
+  }
+  if (_impl->group) {
+    // Kill-on-close: closing the last handle -- ours, which this process
+    // dropping for any reason also does -- ends everything in it.
+    HANDLE job = CreateJobObjectA(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (job &&
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation,
+                                &limits, sizeof(limits)) &&
+        AssignProcessToJobObject(job, _impl->pi.hProcess)) {
+      _impl->job = job;
+    } else if (job) {
+      CloseHandle(job); // the child alone, then
+    }
+    ResumeThread(_impl->pi.hThread);
   }
   _impl->inWrite = inWrite;
   _impl->outRead = outRead;
@@ -300,7 +329,9 @@ void PhProcess::closeStdin() {
 }
 
 void PhProcess::terminate() {
-  if (_impl->started)
+  if (_impl->job)
+    TerminateJobObject(_impl->job, 0);
+  else if (_impl->started)
     TerminateProcess(_impl->pi.hProcess, 0);
 }
 
@@ -354,6 +385,8 @@ struct PhProcess::Impl {
   pid_t pid = -1;
   int inFd = -1;  // write end of child's stdin
   int outFd = -1; // read end of child's stdout
+  bool group = false;
+  pid_t groupId = -1; // kept past the leader's exit: its children may not be
   bool finished = false;
   int exitCode = -1;
   std::string buf;
@@ -363,6 +396,8 @@ struct PhProcess::Impl {
       ::close(inFd);
     if (outFd >= 0)
       ::close(outFd);
+    if (groupId > 0)
+      ::kill(-groupId, SIGKILL);
     if (pid > 0) {
       ::kill(pid, SIGKILL);
       int status = 0;
@@ -373,6 +408,8 @@ struct PhProcess::Impl {
 
 PhProcess::PhProcess() : _impl(std::make_unique<Impl>()) {}
 PhProcess::~PhProcess() = default;
+
+void PhProcess::setProcessGroup(bool enabled) { _impl->group = enabled; }
 
 bool PhProcess::start(const std::string &program,
                       const std::vector<std::string> &args,
@@ -434,6 +471,8 @@ bool PhProcess::start(const std::string &program,
 
   if (pid == 0) {
     // Child.
+    if (_impl->group)
+      ::setpgid(0, 0);
     ::dup2(inPipe[0], STDIN_FILENO);
     ::dup2(outPipe[1], STDOUT_FILENO);
     ::dup2(outPipe[1], STDERR_FILENO);
@@ -448,7 +487,11 @@ bool PhProcess::start(const std::string &program,
     ::_exit(127); // exec failed
   }
 
-  // Parent.
+  // Parent. Set here too, so the group exists before either side goes on.
+  if (_impl->group) {
+    ::setpgid(pid, pid);
+    _impl->groupId = pid;
+  }
   ::close(inPipe[0]);
   ::close(outPipe[1]);
   _impl->pid = pid;
@@ -599,7 +642,9 @@ void PhProcess::closeStdin() {
 }
 
 void PhProcess::terminate() {
-  if (_impl->pid > 0)
+  if (_impl->groupId > 0)
+    ::kill(-_impl->groupId, SIGTERM);
+  else if (_impl->pid > 0)
     ::kill(_impl->pid, SIGTERM);
 }
 

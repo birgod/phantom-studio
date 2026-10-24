@@ -61,9 +61,14 @@ set(ENV{PYTHONPATH} "${_ph_ros_site}")
 # this directory.
 set(_ph_ros_prefixes "${PH_ROS_ROOT_CMAKE}")
 if(WIN32)
+    # In the installation's folder, or beside it as ROS documents the layout
+    # (C:\pixi_ws\.pixi with C:\pixi_ws\ros2-windows).
+    get_filename_component(_ph_ros_parent "${PH_ROS_ROOT_CMAKE}" DIRECTORY)
     if(EXISTS "${PH_ROS_ROOT_CMAKE}/.pixi/envs/default/Library")
         list(APPEND _ph_ros_prefixes
              "${PH_ROS_ROOT_CMAKE}/.pixi/envs/default/Library")
+    elseif(EXISTS "${_ph_ros_parent}/.pixi/envs/default/Library")
+        list(APPEND _ph_ros_prefixes "${_ph_ros_parent}/.pixi/envs/default/Library")
     elseif(DEFINED ENV{CONDA_PREFIX})
         list(APPEND _ph_ros_prefixes "$ENV{CONDA_PREFIX}/Library")
     endif()
