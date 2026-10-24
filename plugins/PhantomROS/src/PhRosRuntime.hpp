@@ -48,8 +48,10 @@ public:
   // that of the machine the archive was laid out on.
   static std::string pythonLauncherProblem(const std::string &rosRoot);
 
-  // Stops ROS. Called by the plugin before it is unloaded, after every device
-  // has let go of its handles.
+  // Stops ROS for good: acquire() answers null from then on, so a scene that
+  // keeps updating while the plugin unloads cannot start it again. Called by
+  // the plugin before it is unloaded, after every device and node has let go
+  // of its handles.
   static void shutdown();
 
   // Where PhantomROSBridge is looked for instead of beside this module. For

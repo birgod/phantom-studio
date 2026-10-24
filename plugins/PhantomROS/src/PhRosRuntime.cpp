@@ -38,6 +38,9 @@ std::mutex g_mutex;
 std::unique_ptr<PhRosBackend> g_backend;
 std::string g_status = "not started";
 std::string g_root;
+// Set by shutdown(): this module is about to be unmapped, and a scene still
+// updating must not bring ROS back up under it.
+bool g_closed = false;
 Clock::time_point g_nextAttempt;
 // The bridge's factory, once mapped. Never unmapped (see the header).
 PhRosCreateBackendFn g_create = nullptr;
@@ -258,7 +261,7 @@ PhRosBackend *PhRosRuntime::acquire() {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_backend)
     return g_backend.get();
-  if (Clock::now() < g_nextAttempt)
+  if (g_closed || Clock::now() < g_nextAttempt)
     return nullptr;
   g_nextAttempt = Clock::now() + kRetryInterval;
 
@@ -325,8 +328,8 @@ void PhRosRuntime::shutdown() {
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     backend = std::move(g_backend);
-    g_status = "not started";
-    g_nextAttempt = {};
+    g_status = "stopped";
+    g_closed = true;
   }
   if (backend)
     backend->stop();

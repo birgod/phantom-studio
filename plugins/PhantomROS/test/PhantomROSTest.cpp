@@ -4,7 +4,10 @@
 #include <PhRosDeviceResource.hpp>
 #include <PhRosProcess.hpp>
 #include <PhRosRuntime.hpp>
+#include <PhRosTfComponent3d.hpp>
 #include <PhRosTopicNodes.hpp>
+#include <PhNode3d.hpp>
+#include <PhQuaternion.hpp>
 #include <PhRosValues.hpp>
 #include <PhGraphPort.hpp>
 #include <chrono>
@@ -378,6 +381,36 @@ TEST(RosValues, FieldsAreFoundAndPutByPath) {
             PhRosValue::Kind::Bool);
 }
 
+// A ROS pose seen in a scene: forward is +z, up is +y, left is -x, and a turn
+// to the left swings the node's +z round to -x.
+TEST(RosTf, PosesTurnIntoTheScenesAxes) {
+  auto apply = [](const PhMatrix4f &m, const PhVector3f &p, float w) {
+    const auto q = m * PhVector4f(p.x(), p.y(), p.z(), w);
+    return PhVector3f(q(0), q(1), q(2));
+  };
+  PhMatrix4f pose = PhMatrix4f::Identity();
+  pose(0, 3) = 2.0f; // 2 m forward
+  pose(1, 3) = 1.0f; // 1 m left
+  pose(2, 3) = 0.5f; // half a metre up
+  // A quarter turn to the left about ROS's z (up): forward becomes left.
+  pose(0, 0) = 0.0f;
+  pose(0, 1) = -1.0f;
+  pose(1, 0) = 1.0f;
+  pose(1, 1) = 0.0f;
+  const PhMatrix4f scene = PhRosTfComponent3d::rosToScene(pose);
+
+  EXPECT_TRUE(apply(scene, PhVector3f::Zero(), 1.0f)
+                  .isApprox(PhVector3f(-1.0f, 0.5f, 2.0f)));
+  EXPECT_TRUE(apply(scene, PhVector3f(0, 0, 1), 0.0f)
+                  .isApprox(PhVector3f(-1, 0, 0)))
+      << "the node's forward is now the robot's: its old left";
+  EXPECT_TRUE(apply(scene, PhVector3f(0, 1, 0), 0.0f)
+                  .isApprox(PhVector3f(0, 1, 0)))
+      << "up stays up";
+  const PhMatrix3f turn = scene.block<3, 3>(0, 0);
+  EXPECT_NEAR(turn.determinant(), 1.0f, 1e-5f) << "a rotation, not a mirror";
+}
+
 TEST(RosDevice, DeclaresASensorPerTopic) {
   PhRosDeviceResource device;
   EXPECT_TRUE(device.getSensors().empty());
@@ -687,4 +720,43 @@ TEST_F(RosRuntimeTest, SubscribeNodeReadsAnotherProcesssTopicOfAnyType) {
   EXPECT_NE(subscriber.findOutput("data")->value().toString().find(
                 "Hello World"),
             std::string::npos);
+}
+
+// A robot in the world as TF has it -- 2 m ahead, turned a quarter to the
+// left -- and the node following it there.
+TEST_F(RosRuntimeTest, TfComponentMovesItsNodeToTheFrame) {
+  auto device = std::make_shared<PhRosDeviceResource>();
+  device->setMoreNodes(
+      "tf2_ros::StaticTransformBroadcasterNode -p frame_id:=ph_tf_world "
+      "-p child_frame_id:=ph_tf_robot -p translation.x:=2.0 "
+      "-p rotation.z:=0.70710678 -p rotation.w:=0.70710678 "
+      "-r __node:=ph_tf_robot_pose");
+  device->enable();
+
+  auto node = std::make_shared<PhNode3d>("robot");
+  auto follower = std::make_shared<PhRosTfComponent3d>();
+  follower->setFrame("ph_tf_robot");
+  follower->setReferenceFrame("ph_tf_world");
+  node->addComponent(follower);
+  EXPECT_TRUE(follower->hasLiveContent());
+  follower->load();
+
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (std::chrono::steady_clock::now() < deadline &&
+         node->transform().position().norm() < 1e-3f) {
+    follower->updateContent();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  const std::string status = follower->getStatus();
+  follower->unload();
+  device->disable();
+
+  const PhVector3f position = node->transform().position();
+  EXPECT_NEAR(position.z(), 2.0f, 1e-4f) << "status: " << status;
+  EXPECT_NEAR(position.x(), 0.0f, 1e-4f);
+  const PhVector3f forward =
+      node->transform().rotation() * PhVector3f(0.0f, 0.0f, 1.0f);
+  EXPECT_TRUE(forward.isApprox(PhVector3f(-1.0f, 0.0f, 0.0f), 1e-4f))
+      << forward.transpose();
 }
