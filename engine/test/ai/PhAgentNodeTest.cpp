@@ -18,6 +18,7 @@
 #include <cmath>
 #include <functional>
 #include <gtest/gtest.h>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <numbers>
@@ -125,11 +126,23 @@ protected:
         provider->providerName);
   }
 
+  std::vector<PhGraphNode *> nodes;
+  std::map<const PhGraphPort *, uint64_t> baseline;
+
   template <typename T> T *add() {
     auto node = std::make_shared<T>();
     T *raw = node.get();
     scene.addNode(std::move(node));
+    nodes.push_back(raw);
     return raw;
+  }
+
+  // Starts the graph; pulses are counted from here.
+  void startGraph() {
+    scene.start();
+    for (auto *node : nodes)
+      for (const auto *port : node->getOutputs())
+        baseline[port] = port->revision();
   }
 
   void wire(PhGraphNode *from, const std::string &out, PhGraphNode *to,
@@ -160,15 +173,18 @@ protected:
     port->receivePulse(PhVariant(int64_t(port->value().toInteger() + 1)));
   }
 
+  // How many times an exec output fired. Not its value: a node that fires
+  // with trigger() numbers its pulses with one counter for all its outputs.
   int64_t pulses(PhGraphNode *node, const std::string &name) {
-    return output(node, name).toInteger();
+    const PhGraphPort *port = node->findOutput(name);
+    return int64_t(port->revision() - baseline[port]);
   }
 };
 } // namespace
 
 TEST_F(AgentGraph, RunsOnTriggerAndSaysWhatItDid) {
   provider->replies = {[](const PhAiRequest &) { return say("agent done"); }};
-  scene.start();
+  startGraph();
   agent->findInput("prompt")->setValue(PhVariant(std::string("set it up")));
   fire();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
@@ -183,7 +199,7 @@ TEST_F(AgentGraph, AFailedRunFiresFailedAndSaysWhy) {
     r.errorMessage = "agent failed";
     return r;
   }};
-  scene.start();
+  startGraph();
   fire();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "failed") == 1; }));
   EXPECT_EQ(output(agent, "error").toString(), "agent failed");
@@ -213,7 +229,7 @@ TEST_F(AgentGraph, SeesItsObservationsAndDrivesItsActions) {
                        },
                        [](const PhAiRequest &) { return say("cooling down"); }};
   agent->setToolAccess(PhAgentToolAccess::None);
-  scene.start();
+  startGraph();
   fire();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
   ASSERT_TRUE(runUntil([&] { return pulses(fan, "changed") >= 1; }));
@@ -251,7 +267,7 @@ TEST_F(AgentGraph, CallsAPieceOfGraphAndHearsItsAnswer) {
         const auto *answer = lastToolResult(request);
         return say(answer ? answer->content : "no answer");
       }};
-  scene.start();
+  startGraph();
   fire();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
   EXPECT_TRUE(output(agent, "error").toString().empty())
@@ -270,7 +286,7 @@ TEST_F(AgentGraph, ReadOnlyAccessRefusesEdits) {
   };
   provider->replies = {edit, report, edit, report}; // one pair per run
   agent->setToolAccess(PhAgentToolAccess::ReadOnly);
-  scene.start();
+  startGraph();
   fire();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
   EXPECT_EQ(edits, 0);
@@ -289,7 +305,7 @@ TEST_F(AgentGraph, AnIntervalRunsByItselfFromWhatItSeesNow) {
   provider->replies = {[](const PhAiRequest &) { return say("tick"); }};
   agent->setMode(PhAgentRunMode::Interval);
   agent->setInterval(0.1);
-  scene.start();
+  startGraph();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") >= 3; }));
   for (const auto &request : provider->asked())
     EXPECT_EQ(request.messages.size(), 2u); // system + this run's message
@@ -303,7 +319,7 @@ TEST_F(AgentGraph, OnChangeRunsWhenWhatItObservesChanges) {
   agent->setMode(PhAgentRunMode::OnChange);
   agent->setInterval(0.1);
   distance->findInput("value")->setValue(PhVariant(1.0));
-  scene.start();
+  startGraph();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
   // Nothing changes: nothing runs.
   const auto quietUntil =
@@ -335,7 +351,7 @@ TEST_F(AgentGraph, ATimedOutRunFailsAndPutsItsActionsBack) {
                        }};
   agent->setTimeout(0.2);
   agent->setOnFailure(PhAgentFailureAction::Reset);
-  scene.start();
+  startGraph();
   fire();
   ASSERT_TRUE(
       runUntil([&] { return output(motor, "value").toDouble() == 1.0; }));
@@ -354,7 +370,7 @@ TEST_F(AgentGraph, AnActionWithHoldGoesBackWhenNotSetAgain) {
                          return callTool("set_outputs", {{"motor", 5}});
                        },
                        [](const PhAiRequest &) { return say("set"); }};
-  scene.start();
+  startGraph();
   fire();
   ASSERT_TRUE(runUntil([&] { return output(motor, "value").toDouble() == 5; }));
   ASSERT_TRUE(runUntil([&] { return output(motor, "value").toDouble() == 0; }));
@@ -365,7 +381,7 @@ TEST_F(AgentGraph, StopEndsARunAndSaysSo) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     return say("finished anyway");
   }};
-  scene.start();
+  startGraph();
   fire();
   ASSERT_TRUE(runUntil([&] { return output(agent, "busy").toBool(); }));
   fire("stop");
@@ -428,7 +444,7 @@ TEST_F(AgentGraph, VoiceActivityCutsWhatSpeechToTextHears) {
   ears->setProvider("listener");
   ears->setLanguage("ja");
   wire(vad, "utterance", ears, "audio");
-  scene.start();
+  startGraph();
 
   Voice voice;
   int64_t started = 0;
@@ -468,7 +484,7 @@ TEST_F(AgentGraph, VoiceActivityCutsWhatSpeechToTextHears) {
 TEST_F(AgentGraph, VoiceActivityHoldsWhileListenIsTrue) {
   auto *vad = add<PhVoiceActivityNode>();
   vad->setMode(PhVoiceActivityMode::Hold);
-  scene.start();
+  startGraph();
   Voice voice;
   auto feed = [&](bool listen, int blocks) {
     vad->findInput("listen")->setValue(PhVariant(listen));
@@ -494,7 +510,7 @@ TEST_F(AgentGraph, VoiceActivityFallsBackToTheBuiltInDetector) {
   auto *vad = add<PhVoiceActivityNode>();
   vad->setDetector("nobody");
   EXPECT_NE(vad->detectorChoices().find("\nnobody"), std::string::npos);
-  scene.start();
+  startGraph();
   Voice voice;
   vad->findInput("audio")->setValue(PhVariant(voice.block(0.5f)));
   scene.process();
@@ -510,7 +526,7 @@ TEST_F(AgentGraph, SpeechToTextSaysAMicrophoneNeedsVoiceActivity) {
       listener);
   auto *ears = add<PhSpeechToTextNode>();
   ears->setProvider("listener");
-  scene.start();
+  startGraph();
   Voice voice;
   for (int i = 0; i < 20; ++i) {
     ears->findInput("audio")->setValue(PhVariant(voice.block(0.5f)));
@@ -536,7 +552,7 @@ TEST_F(AgentGraph, SpeechToTextTakesAClipWhole) {
   // offered are those of the one that can.
   EXPECT_NE(ears->modelChoices().find("\tDefault (ears-1)"), std::string::npos)
       << ears->modelChoices();
-  scene.start();
+  startGraph();
   std::vector<float> stereo(2 * 22050, 0.25f); // 1 s at 22.05 kHz
   ears->findInput("audio")->setValue(
       PhVariant(std::make_shared<PhAudioBuffer>(std::move(stereo), 2, 22050)));

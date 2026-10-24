@@ -1,0 +1,10 @@
+[plugin]
+id = "VOICEVOX"
+name = "VOICEVOX"
+version = "0.1.0"
+module = "VOICEVOX"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Text to speech in VOICEVOX voices, from a running VOICEVOX engine."
+category = "AI"
+default_enabled = false

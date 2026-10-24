@@ -105,8 +105,7 @@ public:
     if (blockSize <= 0 || data.size() % static_cast<size_t>(blockSize) != 0)
       return false;
     size_t offset, length;
-    if (!span(block, static_cast<int>(data.size()) / blockSize, offset,
-              length))
+    if (!span(block, static_cast<int>(data.size()) / blockSize, offset, length))
       return false;
     _field->lastKey = key;
     _field->memory.replace(offset, length, data);
@@ -235,7 +234,8 @@ TEST(PhRfidReaderResource, ReadersAreIndependent) {
   a.enable();
   b.enable();
   a.presentTag(makeTag("0401"));
-  ASSERT_TRUE(waitFor([&] { return a.find<PhTagSensor>()->frameCount() == 1; }));
+  ASSERT_TRUE(
+      waitFor([&] { return a.find<PhTagSensor>()->frameCount() == 1; }));
   EXPECT_EQ(b.find<PhTagSensor>()->frameCount(), 0u);
   a.disable();
   b.disable();
@@ -323,7 +323,8 @@ TEST(PhRfidReaderResource, StopAllStopsTheReadersAPluginPicks) {
   MockReaderDevice picked, other;
   picked.enable();
   other.enable();
-  ASSERT_TRUE(waitFor([&] { return picked.isStreaming() && other.isStreaming(); }));
+  ASSERT_TRUE(
+      waitFor([&] { return picked.isStreaming() && other.isStreaming(); }));
 
   // What a plugin does from finalize(), right before it is unmapped: nothing of
   // its may still be running when this returns.
@@ -346,8 +347,10 @@ TEST(PhRfidReadNode, ReportsTheTagAndFiresBothEdges) {
 
   auto outs = node.getOutputs();
   ASSERT_EQ(outs.size(), 5u);
-  const int64_t detected0 = outs[3]->value().toInteger();
-  const int64_t removed0 = outs[4]->value().toInteger();
+  // Fires are counted by revision, not value: trigger() numbers the pulses
+  // with one counter for all of the node's outputs.
+  const uint64_t detected0 = outs[3]->revision();
+  const uint64_t removed0 = outs[4]->revision();
 
   node.process();
   EXPECT_FALSE(outs[2]->value().toBool());
@@ -360,12 +363,12 @@ TEST(PhRfidReadNode, ReportsTheTagAndFiresBothEdges) {
   EXPECT_EQ(outs[0]->value().toString(), "04FEEDFACE");
   EXPECT_EQ(outs[1]->value().toString(), "Mifare1K");
   EXPECT_TRUE(outs[2]->value().toBool());
-  EXPECT_EQ(outs[3]->value().toInteger(), detected0 + 1);
-  EXPECT_EQ(outs[4]->value().toInteger(), removed0);
+  EXPECT_EQ(outs[3]->revision(), detected0 + 1);
+  EXPECT_EQ(outs[4]->revision(), removed0);
 
   // Nothing changed: the exec pin must not fire again.
   node.process();
-  EXPECT_EQ(outs[3]->value().toInteger(), detected0 + 1);
+  EXPECT_EQ(outs[3]->revision(), detected0 + 1);
 
   device->removeTag();
   ASSERT_TRUE(waitFor([&] { return !currentTag(*device, tag); }));
@@ -374,7 +377,8 @@ TEST(PhRfidReadNode, ReportsTheTagAndFiresBothEdges) {
   EXPECT_FALSE(outs[2]->value().toBool());
   // The identity survives the departure, so a graph can act on it.
   EXPECT_EQ(outs[0]->value().toString(), "04FEEDFACE");
-  EXPECT_GT(outs[4]->value().toInteger(), removed0);
+  EXPECT_EQ(outs[4]->revision(), removed0 + 1);
+  EXPECT_EQ(outs[3]->revision(), detected0 + 1);
 
   node.unload();
   EXPECT_FALSE(device->isStreaming());
@@ -388,8 +392,8 @@ TEST(PhRfidReadNode, AQuickTapBetweenStepsFiresBothEdges) {
   ASSERT_TRUE(waitFor([&] { return device->isStreaming(); }));
   node.process();
   auto outs = node.getOutputs();
-  const int64_t detected0 = outs[3]->value().toInteger();
-  const int64_t removed0 = outs[4]->value().toInteger();
+  const uint64_t detected0 = outs[3]->revision();
+  const uint64_t removed0 = outs[4]->revision();
 
   auto tags = device->find<PhTagSensor>();
   device->presentTag(makeTag("04TAP"));
@@ -398,8 +402,8 @@ TEST(PhRfidReadNode, AQuickTapBetweenStepsFiresBothEdges) {
   ASSERT_TRUE(waitFor([&] { return tags->frameCount() == 2; }));
 
   node.process(); // one step, both edges
-  EXPECT_GT(outs[3]->value().toInteger(), detected0);
-  EXPECT_GT(outs[4]->value().toInteger(), removed0);
+  EXPECT_EQ(outs[3]->revision(), detected0 + 1);
+  EXPECT_EQ(outs[4]->revision(), removed0 + 1);
   EXPECT_FALSE(outs[2]->value().toBool());
   EXPECT_EQ(outs[0]->value().toString(), "04TAP");
   node.unload();
@@ -659,7 +663,7 @@ TEST(PhRfidBlockNode, FailsWithNoDeviceRatherThanHanging) {
   read.process();
   ins[0]->setValue(PhVariant(1));
   read.process();
-  EXPECT_FALSE(read.running());                         // never launched
+  EXPECT_FALSE(read.running());                            // never launched
   EXPECT_GT(read.getOutputs()[2]->value().toInteger(), 0); // failed
   read.stop();
   read.unload();

@@ -1,0 +1,62 @@
+#include "PhVoicevoxQuery.hpp"
+#include <cmath>
+#include <numbers>
+
+using Json = nlohmann::json;
+
+std::vector<PhAiVoice> phVoicevoxVoices(const Json &speakers) {
+  std::vector<PhAiVoice> voices;
+  if (!speakers.is_array())
+    return voices;
+  for (const auto &speaker : speakers) {
+    const std::string name = speaker.value("name", std::string());
+    const auto styles = speaker.find("styles");
+    if (styles == speaker.end() || !styles->is_array())
+      continue;
+    for (const auto &style : *styles) {
+      // Older engines say no type: everything they had talked.
+      if (style.value("type", std::string("talk")) != "talk")
+        continue;
+      const auto id = style.find("id");
+      if (id == style.end() || !id->is_number_integer())
+        continue;
+      const std::string styleName = style.value("name", std::string());
+      voices.push_back(
+          {std::to_string(id->get<int64_t>()),
+           styleName.empty() ? name : name + " (" + styleName + ")", "ja"});
+    }
+  }
+  return voices;
+}
+
+namespace {
+void shiftPitch(Json &mora, double shift) {
+  if (!mora.is_object())
+    return;
+  auto pitch = mora.find("pitch");
+  // 0 is an unvoiced mora: it has no pitch to move.
+  if (pitch != mora.end() && pitch->is_number() && pitch->get<double>() > 0)
+    *pitch = pitch->get<double>() + shift;
+}
+} // namespace
+
+void phVoicevoxApply(Json &audioQuery, const PhAiSpeechRequest &request) {
+  if (!audioQuery.is_object())
+    return;
+  audioQuery["speedScale"] = request.speed;
+  audioQuery["intonationScale"] = request.intonation;
+  if (request.pitch == 0.0f)
+    return;
+  const double shift = request.pitch * std::numbers::ln2 / 12.0;
+  auto phrases = audioQuery.find("accent_phrases");
+  if (phrases == audioQuery.end() || !phrases->is_array())
+    return;
+  for (auto &phrase : *phrases) {
+    if (auto moras = phrase.find("moras");
+        moras != phrase.end() && moras->is_array())
+      for (auto &mora : *moras)
+        shiftPitch(mora, shift);
+    if (auto pause = phrase.find("pause_mora"); pause != phrase.end())
+      shiftPitch(*pause, shift);
+  }
+}

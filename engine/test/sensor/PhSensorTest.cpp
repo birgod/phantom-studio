@@ -1,11 +1,12 @@
 #include <PhDepthColorizeNode.hpp>
 #include <PhDepthToPointCloudNode.hpp>
+#include <PhDeviceResource.hpp>
 #include <PhGraphPort.hpp>
 #include <PhImage.hpp>
+#include <PhMediaResource.hpp>
 #include <PhMediaSource.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhSensorComponent3d.hpp>
-#include <PhDeviceResource.hpp>
 #include <PhSensorNodes.hpp>
 #include <PhSensorOps.hpp>
 #include <PhSensorVideoResource.hpp>
@@ -17,7 +18,6 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
 #include <PhVideoCameraResource.hpp>
-#include <PhMediaResource.hpp>
 #include <chrono>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -117,7 +117,8 @@ public:
     }
     // A new RGBA8 frame, as a camera publishes one.
     std::shared_ptr<const PhImage> push(int width, int height) {
-      auto image = std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
+      auto image =
+          std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
       image->fill(1, 2, 3, 255);
       std::lock_guard<std::mutex> lock(_mutex);
       _frame = phVideoFrameFromImage(image);
@@ -319,7 +320,8 @@ TEST(PhSensorOps, DepthDeprojectsIntoTheChosenAxes) {
 
   // Scene axes are a camera node's: still in front (+z), and above is +y.
   params.axes = PhSensorAxes::Scene;
-  PhPointCloud scene = PhSensorOps::depthToPointCloud(depth, k, nullptr, params);
+  PhPointCloud scene =
+      PhSensorOps::depthToPointCloud(depth, k, nullptr, params);
   ASSERT_TRUE(scene.readPosition(0, p));
   EXPECT_FLOAT_EQ(p.x(), -0.5f);
   EXPECT_FLOAT_EQ(p.y(), 1.0f);
@@ -327,9 +329,9 @@ TEST(PhSensorOps, DepthDeprojectsIntoTheChosenAxes) {
   EXPECT_TRUE(scene.getSensorToLocal() == phSensorOpticalToScene());
 
   params.stride = 2;
-  EXPECT_EQ(PhSensorOps::depthToPointCloud(depth, k, nullptr, params)
-                .getPointCount(),
-            3u); // (0,0) has no reading
+  EXPECT_EQ(
+      PhSensorOps::depthToPointCloud(depth, k, nullptr, params).getPointCount(),
+      3u); // (0,0) has no reading
 }
 
 TEST(PhSensorOps, RegisteredColourColoursTheCloud) {
@@ -420,8 +422,7 @@ TEST(PhSensorNode, OffersTheDevicesSensorsOfItsType) {
     return prop != nullptr;
   });
   ASSERT_NE(prop, nullptr);
-  EXPECT_EQ(prop->getMetadata("options_method").toString(),
-            "getSensorListStr");
+  EXPECT_EQ(prop->getMetadata("options_method").toString(), "getSensorListStr");
 }
 
 TEST(PhSensorNode, JoiningARunningDeviceStartsFromItsNewestSample) {
@@ -450,6 +451,9 @@ TEST(PhCameraSensorNode, ShowsTheNamedCameraAndFiresOncePerFrame) {
 
   node.process();
   EXPECT_EQ(outs[0]->value().getAs<PhImage>(), nullptr); // nothing yet
+  // Fires are counted by revision: trigger() numbers pulses with one counter
+  // for all of a node's outputs, so the value is not a count.
+  const uint64_t before = outs[2]->revision();
 
   device->publishColor();
   node.process();
@@ -457,15 +461,14 @@ TEST(PhCameraSensorNode, ShowsTheNamedCameraAndFiresOncePerFrame) {
   ASSERT_TRUE(image);
   EXPECT_EQ(image->format(), PhPixelFormat::RGB8);
   EXPECT_GT(outs[1]->value().toReal(), 0.0);
-  const int64_t received = outs[2]->value().toInteger();
-  EXPECT_GT(received, 0);
+  EXPECT_EQ(outs[2]->revision(), before + 1);
 
   node.process(); // same frame: no second pulse
-  EXPECT_EQ(outs[2]->value().toInteger(), received);
+  EXPECT_EQ(outs[2]->revision(), before + 1);
 
   node.setSensor("Infrared 1"); // has published nothing
   node.process();
-  EXPECT_EQ(outs[2]->value().toInteger(), received);
+  EXPECT_EQ(outs[2]->revision(), before + 1);
 }
 
 TEST(PhDepthSensorNode, FeedsDepthToPointCloud) {
@@ -807,7 +810,7 @@ TEST(PhPointCloudSensorNode, PutsTheCloudOutInSceneAxes) {
 
   auto cloud = std::make_shared<PhPointCloud>();
   PhPointCloud::Point ahead, beyond;
-  ahead.position = PhVector3f(2.0f, 0.0f, 0.0f);  // 2 m forward
+  ahead.position = PhVector3f(2.0f, 0.0f, 0.0f);   // 2 m forward
   beyond.position = PhVector3f(50.0f, 0.0f, 0.0f); // past the working range
   cloud->setPoints({ahead, beyond});
   PhPointCloudFrame frame;
