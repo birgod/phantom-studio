@@ -476,6 +476,10 @@ TEST_F(AgentGraph, SpeechToTextTakesAClipWhole) {
       listener);
   auto *ears = add<PhSpeechToTextNode>();
   ears->setMode(PhSpeechToTextMode::Clip); // no provider named: who can
+  // The default that converses (scripted) cannot transcribe, so the models
+  // offered are those of the one that can.
+  EXPECT_NE(ears->modelChoices().find("\tDefault (ears-1)"), std::string::npos)
+      << ears->modelChoices();
   scene.start();
   std::vector<float> stereo(2 * 22050, 0.25f); // 1 s at 22.05 kHz
   ears->findInput("audio")->setValue(

@@ -21,9 +21,9 @@ std::string phAiTranscriptionModelChoices(const std::string &provider,
                                           const std::string &current) {
   std::string choices = "\tDefault";
   auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  PhAiProvider *resolved = !server            ? nullptr
-                           : provider.empty() ? server->getDefaultProvider()
-                                              : server->getProvider(provider);
+  PhAiProvider *resolved =
+      server ? server->resolveProvider(provider, PhAiNeed::Transcription)
+             : nullptr;
   const auto models = resolved ? resolved->transcriptionModelNames()
                                : std::vector<std::string>{};
   if (!models.empty())
