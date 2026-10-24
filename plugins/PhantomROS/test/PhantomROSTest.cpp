@@ -4,6 +4,9 @@
 #include <PhRosDeviceResource.hpp>
 #include <PhRosProcess.hpp>
 #include <PhRosRuntime.hpp>
+#include <PhRosTopicNodes.hpp>
+#include <PhRosValues.hpp>
+#include <PhGraphPort.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -329,6 +332,52 @@ TEST(RosDevice, OffersTheTopicsItsProcessesAreRemappedOnto) {
   EXPECT_EQ(topics[0], "/proc/image");
 }
 
+TEST(RosValues, JsonKeepsTheDefinitionsOrderAndKinds) {
+  PhRosValue twist = PhRosValue::object();
+  PhRosValue linear = PhRosValue::object();
+  linear.fields.emplace_back("x", PhRosValue::ofFloat(1.5));
+  linear.fields.emplace_back("count", PhRosValue::ofUInt(3));
+  twist.fields.emplace_back("linear", linear);
+  twist.fields.emplace_back("name", PhRosValue::ofString("go"));
+  twist.fields.emplace_back("on", PhRosValue::ofBool(true));
+  const std::string json = PhRosValues::toJson(twist);
+  EXPECT_EQ(json, R"({"linear":{"x":1.5,"count":3},"name":"go","on":true})");
+
+  PhRosValue back;
+  std::string error;
+  ASSERT_TRUE(PhRosValues::fromJson(json, back, error)) << error;
+  EXPECT_EQ(PhRosValues::toJson(back), json);
+  EXPECT_FALSE(PhRosValues::fromJson("{not json", back, error));
+}
+
+TEST(RosValues, FieldsAreFoundAndPutByPath) {
+  PhRosValue message = PhRosValue::object();
+  std::string error;
+  ASSERT_TRUE(PhRosValues::assign(message, "pose.position.z",
+                                  PhRosValue::ofFloat(2.0), error))
+      << error;
+  ASSERT_TRUE(PhRosValues::assign(message, "position[2]",
+                                  PhRosValue::ofFloat(0.5), error))
+      << error;
+  const PhRosValue *z = PhRosValues::find(message, "pose.position.z");
+  ASSERT_TRUE(z);
+  EXPECT_DOUBLE_EQ(z->real, 2.0);
+  const PhRosValue *third = PhRosValues::find(message, "position[2]");
+  ASSERT_TRUE(third);
+  EXPECT_DOUBLE_EQ(third->real, 0.5);
+  EXPECT_EQ(PhRosValues::find(message, "position")->items.size(), 3u);
+  EXPECT_FALSE(PhRosValues::find(message, "pose.orientation"));
+  EXPECT_FALSE(PhRosValues::assign(message, "pose..x", PhRosValue{}, error));
+
+  // A pin carries a number, a flag or text; anything with parts as JSON.
+  EXPECT_DOUBLE_EQ(PhRosValues::toVariant(*z).toReal(), 2.0);
+  EXPECT_EQ(PhRosValues::toVariant(*PhRosValues::find(message, "pose"))
+                .toString(),
+            R"({"position":{"z":2.0}})");
+  EXPECT_EQ(PhRosValues::fromVariant(PhVariant(true)).kind,
+            PhRosValue::Kind::Bool);
+}
+
 TEST(RosDevice, DeclaresASensorPerTopic) {
   PhRosDeviceResource device;
   EXPECT_TRUE(device.getSensors().empty());
@@ -535,4 +584,107 @@ TEST_F(RosRuntimeTest, RunsAPythonNodeAsAChildProcess) {
   const std::string status = device->getStatus();
   device->disable();
   ASSERT_TRUE(seen()) << "device status: " << status;
+}
+
+TEST_F(RosRuntimeTest, KnowsEveryInstalledMessageType) {
+  const auto types = backend->messageTypes();
+  EXPECT_NE(std::ranges::find(types, "geometry_msgs/msg/Twist"), types.end());
+  EXPECT_NE(std::ranges::find(types, "std_msgs/msg/String"), types.end());
+
+  std::string error;
+  auto twist = backend->defaultMessage("geometry_msgs/msg/Twist", error);
+  ASSERT_TRUE(twist) << error;
+  EXPECT_EQ(PhRosValues::toJson(*twist),
+            R"({"linear":{"x":0.0,"y":0.0,"z":0.0},)"
+            R"("angular":{"x":0.0,"y":0.0,"z":0.0}})");
+  EXPECT_FALSE(backend->defaultMessage("no_pkg/msg/Nothing", error));
+}
+
+// Any type, both ways: a Twist built from a JSON message and one field pin,
+// published by one node and read back field by field by another.
+TEST_F(RosRuntimeTest, PublishNodeReachesSubscribeNode) {
+  const std::string topic = "/ph_ros_generic_test/cmd_vel";
+  PhRosSubscribeNode subscriber;
+  subscriber.setTopic(topic);
+  subscriber.setType("geometry_msgs/msg/Twist");
+  subscriber.setFields({"linear.x", "angular.z"});
+  ASSERT_TRUE(subscriber.findOutput("linear.x"));
+  subscriber.load();
+  subscriber.process();
+  EXPECT_NE(subscriber.getStatus().find("subscribed"), std::string::npos)
+      << subscriber.getStatus();
+
+  PhRosPublishNode publisher;
+  publisher.setTopic(topic);
+  publisher.setType("geometry_msgs/msg/Twist");
+  publisher.setFields({"linear.x"});
+  ASSERT_TRUE(publisher.findInput("linear.x"));
+  publisher.findInput("message")
+      ->setValue(PhVariant(std::string(R"({"angular":{"z":-0.25}})")));
+  publisher.findInput("linear.x")->setValue(PhVariant(1.5));
+  EXPECT_NE(publisher.getMessageTemplate().find("\"angular\""),
+            std::string::npos);
+
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (std::chrono::steady_clock::now() < deadline &&
+         !subscriber.findOutput("linear.x")->value().isValid()) {
+    publisher.process();
+    subscriber.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  EXPECT_EQ(publisher.findOutput("error")->value().toString(), "");
+  ASSERT_TRUE(subscriber.findOutput("linear.x")->value().isValid())
+      << publisher.getStatus() << " / " << subscriber.getStatus();
+  EXPECT_DOUBLE_EQ(subscriber.findOutput("linear.x")->value().toReal(), 1.5);
+  EXPECT_DOUBLE_EQ(subscriber.findOutput("angular.z")->value().toReal(),
+                   -0.25);
+  EXPECT_NE(subscriber.findOutput("message")->value().toString().find(
+                R"("linear":{"x":1.5)"),
+            std::string::npos);
+
+  // A field the type does not have is said, not sent.
+  PhRosPublishNode wrong;
+  wrong.setTopic(topic);
+  wrong.setType("geometry_msgs/msg/Twist");
+  wrong.setFields({"linear.q"});
+  wrong.findInput("linear.q")->setValue(PhVariant(1.0));
+  wrong.process();
+  EXPECT_NE(wrong.findOutput("error")->value().toString().find("linear.q"),
+            std::string::npos)
+      << wrong.findOutput("error")->value().toString();
+  subscriber.unload();
+}
+
+// Another process's topic, its type left to the graph: the Python talker's
+// example_interfaces/String arrives, and its text is on the "data" pin.
+TEST_F(RosRuntimeTest, SubscribeNodeReadsAnotherProcesssTopicOfAnyType) {
+  if (const std::string problem =
+          PhRosRuntime::pythonLauncherProblem(PhRosRuntime::rosRoot());
+      !problem.empty())
+    GTEST_SKIP() << problem;
+  auto device = std::make_shared<PhRosDeviceResource>();
+  device->setProcesses("ros2 run demo_nodes_py talker --ros-args "
+                       "-r chatter:=/ph_ros_generic_test/chatter");
+  device->enable();
+
+  PhRosSubscribeNode subscriber;
+  subscriber.setTopic("/ph_ros_generic_test/chatter");
+  subscriber.setFields({"data"});
+  subscriber.load();
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(40);
+  while (std::chrono::steady_clock::now() < deadline &&
+         !subscriber.findOutput("data")->value().isValid()) {
+    subscriber.process(); // retries until the topic is in the graph
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  const std::string status = subscriber.getStatus();
+  subscriber.unload();
+  device->disable();
+  ASSERT_TRUE(subscriber.findOutput("data")->value().isValid())
+      << "subscriber status: " << status;
+  EXPECT_NE(subscriber.findOutput("data")->value().toString().find(
+                "Hello World"),
+            std::string::npos);
 }

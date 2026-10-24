@@ -82,6 +82,7 @@ find_package(class_loader REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(rosidl_typesupport_introspection_cpp REQUIRED)
 get_cmake_property(_ph_cache_after CACHE_VARIABLES)
 
 set(ENV{AMENT_PREFIX_PATH} "${_ph_saved_ament}")
@@ -108,6 +109,8 @@ add_library(PhantomROSBridge SHARED
     bridge/PhRosBridge.cpp
     bridge/PhRosConvert.cpp
     bridge/PhRosConvert.hpp
+    bridge/PhRosMessage.cpp
+    bridge/PhRosMessage.hpp
     src/PhRosBackend.hpp)
 target_include_directories(PhantomROSBridge PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -121,6 +124,7 @@ target_link_libraries(PhantomROSBridge PRIVATE
     class_loader::class_loader
     ament_index_cpp::ament_index_cpp
     tf2_ros::tf2_ros
+    rosidl_typesupport_introspection_cpp::rosidl_typesupport_introspection_cpp
     ${sensor_msgs_TARGETS})
 set_target_properties(PhantomROSBridge PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}"

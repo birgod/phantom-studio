@@ -1,5 +1,6 @@
 #include "PhRosPlugin.hpp"
 #include "PhRosDeviceResource.hpp"
+#include "PhRosLink.hpp"
 #include "PhRosRuntime.hpp"
 #include <PhReflection.hpp>
 
@@ -15,9 +16,10 @@ bool PhRosPlugin::initialize() {
 void PhRosPlugin::finalize() {
   if (!_initialized)
     return;
-  // Devices first: their nodes and subscriptions call into this module, which
-  // is unmapped right after this returns. Then ROS itself.
+  // Devices and graph nodes first: their nodes and subscriptions call into
+  // this module, which is unmapped right after this returns. Then ROS itself.
   PhRosDeviceResource::stopAll();
+  PhRosLink::releaseAll();
   PhRosRuntime::shutdown();
   _initialized = false;
 }

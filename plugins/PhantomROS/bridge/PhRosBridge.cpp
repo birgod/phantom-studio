@@ -1,5 +1,6 @@
 #include "PhRosBackend.hpp"
 #include "PhRosConvert.hpp"
+#include "PhRosMessage.hpp"
 #include <Eigen/Core>
 #include <ament_index_cpp/get_resource.hpp>
 #include <ament_index_cpp/get_resources.hpp>
@@ -147,6 +148,38 @@ public:
 
 private:
   std::shared_ptr<Binding> _binding;
+};
+
+// A publisher of any type. Holds ROS weakly: once it has stopped, publishing
+// says so rather than reaching into a shut-down context.
+class PublisherHandle : public PhRosPublisher {
+public:
+  PublisherHandle(const std::shared_ptr<Ros> &ros,
+                  std::shared_ptr<rclcpp::GenericPublisher> publisher,
+                  std::shared_ptr<const PhRosMessageType> type)
+      : _ros(ros), _publisher(std::move(publisher)), _type(std::move(type)) {}
+
+  bool publish(const PhRosValue &message, std::string &error) override {
+    if (_ros.expired()) {
+      error = "ROS is not running";
+      return false;
+    }
+    rclcpp::SerializedMessage serialized;
+    if (!_type->write(message, serialized, error))
+      return false;
+    try {
+      _publisher->publish(serialized);
+    } catch (const std::exception &e) {
+      error = e.what();
+      return false;
+    }
+    return true;
+  }
+
+private:
+  std::weak_ptr<Ros> _ros;
+  std::shared_ptr<rclcpp::GenericPublisher> _publisher;
+  std::shared_ptr<const PhRosMessageType> _type;
 };
 
 // A ROS transform as a matrix: rotation from the quaternion, then the
@@ -298,6 +331,96 @@ public:
     for (const auto &entry : componentIndex())
       types.push_back({entry.package, entry.className});
     return types;
+  }
+
+  std::vector<std::string> messageTypes() const override {
+    std::lock_guard<std::mutex> lock(_typesMutex);
+    if (_installedTypes.empty())
+      _installedTypes = installedMessageTypes();
+    return _installedTypes;
+  }
+
+  std::optional<PhRosValue> defaultMessage(const std::string &type,
+                                           std::string &error) const override {
+    auto loaded = messageType(type, error);
+    if (!loaded)
+      return std::nullopt;
+    return loaded->defaults();
+  }
+
+  std::unique_ptr<PhRosHandle>
+  subscribeMessage(const std::string &topic, const std::string &type,
+                   std::function<void(PhRosValue)> sink,
+                   std::string &error) override {
+    auto ros = current();
+    if (!ros) {
+      error = "ROS is not running";
+      return nullptr;
+    }
+    std::string resolvedType = type, resolved;
+    if (!resolveTyped(*ros, topic, resolvedType, resolved, error))
+      return nullptr;
+    auto loaded = messageType(resolvedType, error);
+    if (!loaded)
+      return nullptr;
+    auto binding = std::make_shared<Binding>();
+    binding->topic = resolved;
+    try {
+      binding->group = ros->node->create_callback_group(
+          rclcpp::CallbackGroupType::MutuallyExclusive);
+      rclcpp::SubscriptionOptions options;
+      options.callback_group = binding->group;
+      // Shared, as the sensor subscriptions hold theirs (see subscribeSimple).
+      std::shared_ptr<Binding> b = binding;
+      binding->subscriptions.push_back(ros->node->create_generic_subscription(
+          resolved, resolvedType, adaptedQos(*ros, resolved),
+          [b, loaded, sink](std::shared_ptr<const rclcpp::SerializedMessage> msg) {
+            PhRosValue value;
+            std::string why;
+            if (!loaded->read(*msg, value, why)) {
+              b->failed(why);
+              return;
+            }
+            ++b->sequence;
+            sink(std::move(value));
+          },
+          options));
+    } catch (const std::exception &e) {
+      error = resolved + ": " + e.what();
+      return nullptr;
+    }
+    return std::make_unique<BindingHandle>(std::move(binding));
+  }
+
+  std::unique_ptr<PhRosPublisher> advertise(const std::string &topic,
+                                            const std::string &type,
+                                            PhRosQos qos,
+                                            std::string &error) override {
+    auto ros = current();
+    if (!ros) {
+      error = "ROS is not running";
+      return nullptr;
+    }
+    std::string resolvedType = type, resolved;
+    if (!resolveTyped(*ros, topic, resolvedType, resolved, error))
+      return nullptr;
+    auto loaded = messageType(resolvedType, error);
+    if (!loaded)
+      return nullptr;
+    rclcpp::QoS offered(10);
+    if (qos == PhRosQos::SensorData)
+      offered = rclcpp::SensorDataQoS();
+    else if (qos == PhRosQos::Latched)
+      offered.transient_local();
+    try {
+      auto publisher =
+          ros->node->create_generic_publisher(resolved, resolvedType, offered);
+      return std::make_unique<PublisherHandle>(ros, std::move(publisher),
+                                               std::move(loaded));
+    } catch (const std::exception &e) {
+      error = resolved + ": " + e.what();
+      return nullptr;
+    }
   }
 
   std::vector<std::string> tfFrames() const override {
@@ -555,6 +678,108 @@ private:
     return true;
   }
 
+  // resolve(), for a type that may be left to the graph: empty takes the
+  // first type the graph carries the topic in.
+  static bool resolveTyped(Ros &ros, const std::string &topic,
+                           std::string &type, std::string &resolved,
+                           std::string &error) {
+    if (type.empty()) {
+      try {
+        const std::string name =
+            ros.node->get_node_topics_interface()->resolve_topic_name(topic);
+        const auto graph = ros.node->get_topic_names_and_types();
+        auto it = graph.find(name);
+        if (it == graph.end() || it->second.empty()) {
+          error = name + " is not in the graph yet -- set its type to use it "
+                         "before anything publishes it";
+          return false;
+        }
+        type = it->second.front();
+      } catch (const std::exception &e) {
+        error = topic + ": " + e.what();
+        return false;
+      }
+    }
+    return resolve(ros, topic, type.c_str(), resolved, error);
+  }
+
+  // The message type, loaded once. Only types the installation lists are
+  // looked for: loading an unknown one is rclcpp throwing from deep inside.
+  std::shared_ptr<const PhRosMessageType> messageType(const std::string &type,
+                                                      std::string &error) const {
+    std::lock_guard<std::mutex> lock(_typesMutex);
+    if (auto it = _types.find(type); it != _types.end())
+      return it->second;
+    if (_installedTypes.empty())
+      _installedTypes = installedMessageTypes();
+    if (std::ranges::find(_installedTypes, type) == _installedTypes.end()) {
+      error = "no installed package defines the message type '" + type + "'";
+      return nullptr;
+    }
+    auto loaded = PhRosMessageType::load(type, error);
+    if (loaded)
+      _types[type] = loaded;
+    return loaded;
+  }
+
+  // The ament index's rosidl_interfaces resources: one line per interface
+  // file of a package, "msg/Twist.idl".
+  static std::vector<std::string> installedMessageTypes() {
+    std::vector<std::string> types;
+    try {
+      for (const auto &[package, prefix] :
+           ament_index_cpp::get_resources("rosidl_interfaces")) {
+        std::string content;
+        if (!ament_index_cpp::get_resource("rosidl_interfaces", package,
+                                           content))
+          continue;
+        for (std::string line : split(content, '\n')) {
+          while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+            line.pop_back();
+          if (!line.starts_with("msg/"))
+            continue;
+          const size_t dot = line.find_last_of('.');
+          const std::string type =
+              package + "/" + line.substr(0, dot == std::string::npos
+                                                 ? std::string::npos
+                                                 : dot);
+          if (std::ranges::find(types, type) == types.end())
+            types.push_back(type);
+        }
+      }
+    } catch (const std::exception &e) {
+      log(PhRosLogLevel::Warn,
+          std::string("cannot read the ament index: ") + e.what());
+    }
+    std::ranges::sort(types);
+    return types;
+  }
+
+  // What the topic's publishers offer, so a subscription takes it all:
+  // reliable only when every one of them is, kept for late joiners only
+  // when every one keeps it. Best effort when none is known yet, which
+  // matches either kind.
+  static rclcpp::QoS adaptedQos(Ros &ros, const std::string &topic) {
+    rclcpp::QoS qos(10);
+    std::vector<rclcpp::TopicEndpointInfo> publishers;
+    try {
+      publishers = ros.node->get_publishers_info_by_topic(topic);
+    } catch (const std::exception &) {
+    }
+    bool reliable = !publishers.empty();
+    bool latched = !publishers.empty();
+    for (const auto &publisher : publishers) {
+      const rclcpp::QoS offered = publisher.qos_profile();
+      reliable = reliable &&
+                 offered.reliability() == rclcpp::ReliabilityPolicy::Reliable;
+      latched = latched && offered.durability() ==
+                               rclcpp::DurabilityPolicy::TransientLocal;
+    }
+    reliable ? qos.reliable() : qos.best_effort();
+    latched ? qos.transient_local() : qos.durability_volatile();
+    return qos;
+  }
+
   template <typename Msg, typename Frame, typename Convert>
   std::unique_ptr<PhRosHandle>
   subscribeSimple(const std::string &topic, const char *type,
@@ -660,6 +885,13 @@ private:
 
   mutable std::mutex _mutex;
   std::shared_ptr<Ros> _ros;
+  // Message types loaded for the generic topic nodes, and the installed
+  // ones they may be loaded from. Kept across stop(): a typesupport library
+  // is the installation's, not a run's.
+  mutable std::mutex _typesMutex;
+  mutable std::map<std::string, std::shared_ptr<const PhRosMessageType>>
+      _types;
+  mutable std::vector<std::string> _installedTypes;
 };
 
 } // namespace

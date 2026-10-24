@@ -42,6 +42,97 @@ struct PhRosComponentType {
   std::string className; // "image_tools::Cam2Image"
 };
 
+// A message of any type as a tree of plain values: what the generic topic
+// nodes read and write, and turn into JSON on the plugin's side. An object's
+// fields keep the message definition's order.
+struct PhRosValue {
+  enum class Kind { Null, Bool, Int, UInt, Float, String, Array, Object };
+  Kind kind = Kind::Null;
+  bool boolean = false;
+  int64_t integer = 0;
+  uint64_t unsignedInteger = 0;
+  double real = 0.0;
+  std::string text;
+  std::vector<PhRosValue> items;                         // Array
+  std::vector<std::pair<std::string, PhRosValue>> fields; // Object
+
+  static PhRosValue ofBool(bool value) {
+    PhRosValue v;
+    v.kind = Kind::Bool;
+    v.boolean = value;
+    return v;
+  }
+  static PhRosValue ofInt(int64_t value) {
+    PhRosValue v;
+    v.kind = Kind::Int;
+    v.integer = value;
+    return v;
+  }
+  static PhRosValue ofUInt(uint64_t value) {
+    PhRosValue v;
+    v.kind = Kind::UInt;
+    v.unsignedInteger = value;
+    return v;
+  }
+  static PhRosValue ofFloat(double value) {
+    PhRosValue v;
+    v.kind = Kind::Float;
+    v.real = value;
+    return v;
+  }
+  static PhRosValue ofString(std::string value) {
+    PhRosValue v;
+    v.kind = Kind::String;
+    v.text = std::move(value);
+    return v;
+  }
+  static PhRosValue array() {
+    PhRosValue v;
+    v.kind = Kind::Array;
+    return v;
+  }
+  static PhRosValue object() {
+    PhRosValue v;
+    v.kind = Kind::Object;
+    return v;
+  }
+
+  // An object's field, or null.
+  const PhRosValue *field(const std::string &name) const {
+    for (const auto &[key, value] : fields)
+      if (key == name)
+        return &value;
+    return nullptr;
+  }
+  bool isNumber() const {
+    return kind == Kind::Int || kind == Kind::UInt || kind == Kind::Float ||
+           kind == Kind::Bool;
+  }
+  double asDouble() const {
+    switch (kind) {
+    case Kind::Bool:
+      return boolean ? 1.0 : 0.0;
+    case Kind::Int:
+      return static_cast<double>(integer);
+    case Kind::UInt:
+      return static_cast<double>(unsignedInteger);
+    case Kind::Float:
+      return real;
+    default:
+      return 0.0;
+    }
+  }
+};
+
+// How a publisher offers its messages. A subscription asks for nothing: it
+// takes what the topic's publishers offer, so it matches them.
+enum class PhRosQos {
+  Default,    // reliable, the last 10 kept: commands, state
+  SensorData, // best effort, the last 5: a stream where only "now" matters
+  Latched,    // reliable and kept for whoever subscribes later: a map, a
+              // robot description
+};
+
 // Something running in ROS on behalf of the plugin: a loaded node, a
 // subscription. Destroying the handle ends it. Safe to destroy after the
 // backend has stopped, though not after it is deleted.
@@ -53,6 +144,15 @@ public:
   // one's header.frame_id), which is where its sensor sits. Empty before the
   // first message, and for anything else. Any thread.
   virtual std::string frameId() const { return {}; }
+};
+
+// A topic advertised to publish on, in any message type.
+class PhRosPublisher : public PhRosHandle {
+public:
+  // Sends `message`: fields it leaves out keep their defaults, so a partial
+  // one ({"linear": {"x": 0.5}}) is a whole Twist. False with `error` when a
+  // value does not fit its field. The graph's thread, or any.
+  virtual bool publish(const PhRosValue &message, std::string &error) = 0;
 };
 
 class PhRosBackend {
@@ -73,6 +173,30 @@ public:
   virtual std::vector<PhRosTopic> topics() const = 0;
   // Every composable node the installation offers.
   virtual std::vector<PhRosComponentType> componentTypes() const = 0;
+
+  // ── Messages of any type ───────────────────────────────────────────────
+  // Read and written through the type's introspection, so any message an
+  // installed package defines works without the plugin knowing it.
+
+  // Every message type the installation defines, "geometry_msgs/msg/Twist".
+  virtual std::vector<std::string> messageTypes() const = 0;
+  // A message of `type` as it is freshly made: every field at its default.
+  // What shows which fields there are. None with `error` for an unknown type.
+  virtual std::optional<PhRosValue>
+  defaultMessage(const std::string &type, std::string &error) const = 0;
+  // Every message on `topic`, as values. `type` empty takes the type the
+  // graph carries the topic in, which fails while it carries it in none
+  // yet. The QoS follows the topic's publishers, so their messages arrive
+  // whatever they offer -- latched ones included.
+  virtual std::unique_ptr<PhRosHandle>
+  subscribeMessage(const std::string &topic, const std::string &type,
+                   std::function<void(PhRosValue)> sink,
+                   std::string &error) = 0;
+  // A publisher on `topic` in `type` (empty: the type the graph carries the
+  // topic in).
+  virtual std::unique_ptr<PhRosPublisher>
+  advertise(const std::string &topic, const std::string &type, PhRosQos qos,
+            std::string &error) = 0;
 
   // ── TF ─────────────────────────────────────────────────────────────────
   // What /tf and /tf_static have said so far, as this process has heard it.
