@@ -87,20 +87,61 @@ std::function<void(Frame)> sinkFor(std::shared_ptr<PhSensorOf<Frame>> sensor) {
   return [sensor](Frame frame) { sensor->publish(std::move(frame)); };
 }
 
+// The topics a device's own nodes are remapped onto ("-r image:=/cam/image"
+// -> /cam/image). They exist only once the device is in use, so the graph
+// cannot offer them before; this can. A relative name is placed in the node's
+// namespace (__ns), as ROS would place it.
+std::vector<std::string> remappedTopics(const Config &config) {
+  std::vector<std::string> topics;
+  for (const NodeSpec &node : nodesOf(config)) {
+    std::string ns = "/";
+    std::vector<std::pair<std::string, std::string>> remaps;
+    for (size_t i = 0; i + 1 < node.arguments.size(); ++i) {
+      if (node.arguments[i] != "-r" && node.arguments[i] != "--remap")
+        continue;
+      const std::string &rule = node.arguments[++i];
+      const size_t sep = rule.find(":=");
+      if (sep == std::string::npos || sep == 0 || sep + 2 >= rule.size())
+        continue;
+      const std::string from = rule.substr(0, sep);
+      const std::string to = rule.substr(sep + 2);
+      if (from == "__ns")
+        ns = to.starts_with('/') ? to : "/" + to;
+      else if (!from.starts_with("__"))
+        remaps.emplace_back(from, to);
+    }
+    if (!ns.ends_with('/'))
+      ns += '/';
+    for (const auto &[from, to] : remaps) {
+      std::string topic = to.starts_with('/') ? to : ns + to;
+      if (std::ranges::find(topics, topic) == topics.end())
+        topics.push_back(std::move(topic));
+    }
+  }
+  return topics;
+}
+
 // A topic dropdown (options_method): none first, then every topic of `type`
-// the graph carries; the chosen one stays listed when it is not seen, so the
-// panel still shows what is set.
-std::string topicListStr(const char *type, const std::string &chosen) {
+// the graph carries, then what the device's own nodes will publish; the
+// chosen one stays listed when it is neither, so the panel still shows what
+// is set. The list is a suggestion -- the field also takes a typed name.
+std::string topicListStr(const char *type, const std::string &chosen,
+                         const std::vector<std::string> &planned) {
   std::string list = "\t(none)";
-  bool listed = chosen.empty();
+  std::vector<std::string> listed;
   if (PhRosBackend *backend = PhRosRuntime::acquire())
     for (const PhRosTopic &topic : backend->topics())
       if (std::ranges::find(topic.types, type) != topic.types.end()) {
         list += "\n" + topic.name + "\t" + topic.name;
-        listed = listed || topic.name == chosen;
+        listed.push_back(topic.name);
       }
-  if (!listed)
-    list += "\n" + chosen + "\t" + chosen + " (not seen)";
+  for (const std::string &topic : planned)
+    if (std::ranges::find(listed, topic) == listed.end()) {
+      list += "\n" + topic + "\t" + topic + "  (this device's nodes)";
+      listed.push_back(topic);
+    }
+  if (!chosen.empty() && std::ranges::find(listed, chosen) == listed.end())
+    list += "\n" + chosen + "\t" + chosen + "  (not seen)";
   return list;
 }
 
@@ -437,25 +478,31 @@ std::string PhRosDeviceResource::getNodeListStr() const {
   return list;
 }
 
+std::vector<std::string> PhRosDeviceResource::getRemappedTopics() const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return remappedTopics(_impl->config);
+}
+
 std::string PhRosDeviceResource::getImageTopicListStr() const {
   // One list serves both pictures: which is colour and which is depth is the
   // encoding's to say, not the type's.
-  return topicListStr(kImageType, getCameraTopic());
+  return topicListStr(kImageType, getCameraTopic(), getRemappedTopics());
 }
 std::string PhRosDeviceResource::getCameraInfoTopicListStr() const {
-  return topicListStr(kCameraInfoType, getCameraInfoTopic());
+  return topicListStr(kCameraInfoType, getCameraInfoTopic(),
+                      getRemappedTopics());
 }
 std::string PhRosDeviceResource::getImuTopicListStr() const {
-  return topicListStr(kImuType, getImuTopic());
+  return topicListStr(kImuType, getImuTopic(), getRemappedTopics());
 }
 std::string PhRosDeviceResource::getRangeTopicListStr() const {
-  return topicListStr(kRangeType, getRangeTopic());
+  return topicListStr(kRangeType, getRangeTopic(), getRemappedTopics());
 }
 std::string PhRosDeviceResource::getScanTopicListStr() const {
-  return topicListStr(kScanType, getScanTopic());
+  return topicListStr(kScanType, getScanTopic(), getRemappedTopics());
 }
 std::string PhRosDeviceResource::getPointsTopicListStr() const {
-  return topicListStr(kPointsType, getPointsTopic());
+  return topicListStr(kPointsType, getPointsTopic(), getRemappedTopics());
 }
 
 #define PH_ROS_DEVICE_FIELD(Name, field, redeclare)                            \
@@ -517,39 +564,47 @@ PH_REGISTRATION {
       .method("getPointsTopicListStr", &R::getPointsTopicListStr)
       .property("cameraTopic", &R::getCameraTopic, &R::setCameraTopic)
       .meta("options_method", "getImageTopicListStr")
+      .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/Image to offer as the Camera sensor (rgb8, bgr8, "
             "rgba8, bgra8, mono8, mono16).")
       .property("cameraInfoTopic", &R::getCameraInfoTopic,
                 &R::setCameraInfoTopic)
       .meta("options_method", "getCameraInfoTopicListStr")
+      .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/CameraInfo with the camera's intrinsics. Empty takes "
             "the camera_info beside the image topic.")
       .property("depthTopic", &R::getDepthTopic, &R::setDepthTopic)
       .meta("options_method", "getImageTopicListStr")
+      .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/Image to offer as the Depth sensor: 16UC1 "
             "millimetres or 32FC1 metres.")
       .property("depthInfoTopic", &R::getDepthInfoTopic, &R::setDepthInfoTopic)
       .meta("options_method", "getCameraInfoTopicListStr")
+      .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/CameraInfo for the depth image. Empty takes the "
             "camera_info beside the depth topic.")
       .property("imuTopic", &R::getImuTopic, &R::setImuTopic)
       .meta("options_method", "getImuTopicListStr")
+      .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, "sensor_msgs/Imu to offer as the IMU sensor.")
       .property("rangeTopic", &R::getRangeTopic, &R::setRangeTopic)
       .meta("options_method", "getRangeTopicListStr")
+      .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/Range to offer as the Range sensor.")
       .property("scanTopic", &R::getScanTopic, &R::setScanTopic)
       .meta("options_method", "getScanTopicListStr")
+      .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/LaserScan to offer as the Scan sensor (a planar "
             "LiDAR).")
       .property("pointsTopic", &R::getPointsTopic, &R::setPointsTopic)
       .meta("options_method", "getPointsTopicListStr")
+      .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/PointCloud2 to offer as the Points sensor (a 3D "
             "LiDAR, or any cloud).");

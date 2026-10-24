@@ -209,6 +209,24 @@ TEST(RosDevice, ImpliedCameraInfoIsTheImagesSibling) {
   EXPECT_EQ(PhRosDeviceResource::siblingCameraInfo("image"), "camera_info");
 }
 
+// What the device's nodes will publish is offered before they run, from
+// their remappings; relative names land in the node's namespace.
+TEST(RosDevice, OffersTheTopicsItsNodesAreRemappedOnto) {
+  PhRosDeviceResource device;
+  device.setNodeArguments("-r image:=/cam/image");
+  EXPECT_TRUE(device.getRemappedTopics().empty()) << "no node, no topics";
+  device.setNode("image_tools::Cam2Image");
+  device.setNodeArguments(
+      "-p burger_mode:=true -r image:=/cam/image -r __ns:=/robot "
+      "-r __node:=camera -r info:=camera_info");
+  device.setMoreNodes("# a comment\nother::Node --ros-args -r scan:=laser");
+  const auto topics = device.getRemappedTopics();
+  ASSERT_EQ(topics.size(), 3u);
+  EXPECT_EQ(topics[0], "/cam/image");
+  EXPECT_EQ(topics[1], "/robot/camera_info");
+  EXPECT_EQ(topics[2], "/laser");
+}
+
 TEST(RosDevice, DeclaresASensorPerTopic) {
   PhRosDeviceResource device;
   EXPECT_TRUE(device.getSensors().empty());

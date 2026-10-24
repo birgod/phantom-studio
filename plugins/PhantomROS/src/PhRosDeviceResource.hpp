@@ -72,9 +72,14 @@ public:
   std::string getPointsTopic() const;
   void setPointsTopic(const std::string &topic);
 
-  // Topics the graph carries of each type, "topic\ttopic" per line, none
-  // first (options_method). Start ROS to ask; a topic set but not (yet) seen
-  // stays listed.
+  // The topics this device's nodes are remapped onto ("-r image:=/cam/image"),
+  // fully qualified: what they will publish once the device runs.
+  std::vector<std::string> getRemappedTopics() const;
+
+  // Topics of each type, "topic\ttopic" per line, none first (options_method):
+  // what the graph carries, then getRemappedTopics(). Start ROS to ask; a topic
+  // set but not (yet) seen stays listed. Suggestions -- the field also takes a
+  // typed name.
   std::string getImageTopicListStr() const;
   std::string getCameraInfoTopicListStr() const;
   std::string getImuTopicListStr() const;

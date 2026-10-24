@@ -163,7 +163,9 @@ RowLayout {
             if (pMeta.widget === "code")
                 return codeEditor
             return stringEditor
-        case "stringOptions": return optionsEditor
+        case "stringOptions":
+            return pMeta.widget === "editableOptions" ? editableOptionsEditor
+                                                     : optionsEditor
         case "Color": return colorEditor
         case "Vector2f": return vec2Editor
         case "Vector3f": return vec3Editor
@@ -394,6 +396,17 @@ RowLayout {
             onActivated: i => field.doCommit((prop.options ?? [])[i])
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
+        } }
+
+    // Choices that are suggestions, not the whole set (widget "editableOptions"
+    // beside an options_method): the text stays editable.
+    Component { id: editableOptionsEditor
+        PhEditableOptionsField {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            value: prop.value ?? ""
+            options: prop.options ?? []
+            labels: prop.optionLabels ?? []
+            onCommit: v => field.doCommit(v)
         } }
 
     Component { id: codeEditor
