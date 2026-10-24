@@ -1,4 +1,5 @@
 #include "PhVoiceActivityNode.hpp"
+#include "PhAiChoices.hpp"
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
 #include "PhAudioBuffer.hpp"
@@ -34,6 +35,7 @@ bool isTrue(const PhVariant &value) {
 
 struct PhVoiceActivityNode::Impl {
   std::string detector;
+  std::string model;
   PhVoiceActivityMode mode = PhVoiceActivityMode::Voice;
   PhSpeechSegmenterParams params;
 
@@ -75,6 +77,19 @@ void PhVoiceActivityNode::setDetector(const std::string &provider) {
   _impl->detector = provider;
   _impl->rebuild = true;
   notifyPropertyChanged("detector");
+}
+
+const std::string &PhVoiceActivityNode::model() const { return _impl->model; }
+void PhVoiceActivityNode::setModel(const std::string &model) {
+  if (_impl->model == model)
+    return;
+  _impl->model = model;
+  _impl->rebuild = true;
+  notifyPropertyChanged("model");
+}
+
+std::string PhVoiceActivityNode::modelChoices() const {
+  return phAiVoiceModelChoices(_impl->detector, _impl->model);
 }
 
 PhVoiceActivityMode PhVoiceActivityNode::mode() const { return _impl->mode; }
@@ -168,7 +183,7 @@ void PhVoiceActivityNode::process() {
       PhAiProvider *provider =
           server ? server->getProvider(impl.detector) : nullptr;
       if (provider && provider->can(PhAiNeed::VoiceActivity))
-        detector = provider->createVoiceDetector();
+        detector = provider->createVoiceDetector(impl.model);
       // Still hears, with the one that needs nothing, and says why.
       if (!detector)
         impl.error = (provider ? provider->displayName() : impl.detector) +
@@ -255,6 +270,8 @@ PH_REGISTRATION {
       .end_enum()
       .method("detectorChoices", &PhVoiceActivityNode::detectorChoices)
       .meta(PhMeta::ReadOnly, true)
+      .method("modelChoices", &PhVoiceActivityNode::modelChoices)
+      .meta(PhMeta::ReadOnly, true)
       .property(
           "detector", [](const PhVoiceActivityNode &n) { return n.detector(); },
           [](PhVoiceActivityNode &n, const std::string &v) {
@@ -265,6 +282,14 @@ PH_REGISTRATION {
             "What tells speech from the rest. Built-in: loudness above the "
             "room, no model. A provider's (Whisper's Silero) is not fooled by "
             "noise, given its model.")
+      .property(
+          "model", [](const PhVoiceActivityNode &n) { return n.model(); },
+          [](PhVoiceActivityNode &n, const std::string &v) { n.setModel(v); })
+      .meta("options_method", "modelChoices")
+      .meta(PhMeta::Description,
+            "The detector's model: a model asset of the project (a Silero "
+            "file imported as a Whisper model), or Default for the one the "
+            "provider's settings name.")
       .property(
           "mode",
           [](const PhVoiceActivityNode &n) {

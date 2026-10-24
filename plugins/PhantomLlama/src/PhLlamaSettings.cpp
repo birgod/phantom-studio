@@ -13,6 +13,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "GGUF models (*.gguf)")
       .meta(PhMeta::Description,
-            "Local GGUF model file. Falls back to the PHANTOM_LLAMA_MODEL "
-            "environment variable when empty.");
+            "The GGUF model a node uses when its model is Default. Empty: the "
+            "PHANTOM_LLAMA_MODEL environment variable, then the project's "
+            "first GGUF asset. A model imported into the project travels with "
+            "it; this one stays on this computer.");
 }

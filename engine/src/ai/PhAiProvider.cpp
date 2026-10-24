@@ -27,7 +27,8 @@ PhAiResponse PhAiProvider::transcribe(const PhAiTranscriptionRequest &) {
   return response;
 }
 
-std::unique_ptr<PhVoiceDetector> PhAiProvider::createVoiceDetector() const {
+std::unique_ptr<PhVoiceDetector>
+PhAiProvider::createVoiceDetector(const std::string &) const {
   return nullptr;
 }
 

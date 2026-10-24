@@ -23,3 +23,10 @@ PH_API std::string phAiModelChoices(const std::string &provider,
 // once (PhAiProvider::transcriptionModelNames).
 PH_API std::string phAiTranscriptionModelChoices(const std::string &provider,
                                                  const std::string &current);
+// The same for the models of a provider's voice detector.
+PH_API std::string phAiVoiceModelChoices(const std::string &provider,
+                                         const std::string &current);
+
+// How a model reads to a person: a model asset by its name, a file by its
+// file name, an API's model as it is named.
+PH_API std::string phAiModelLabel(const std::string &model);

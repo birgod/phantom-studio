@@ -13,18 +13,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Whisper models (*.bin)")
       .meta(PhMeta::Description,
-            "The ggml Whisper model to use (ggml-base.bin, ggml-small.bin, "
-            "...). The other models in its folder are offered too. Falls back "
-            "to the PHANTOM_WHISPER_MODEL environment variable when empty.")
+            "The Whisper model a Speech to Text node uses when its model is "
+            "Default (ggml-base.bin, ggml-small.bin, ...). Empty: the "
+            "PHANTOM_WHISPER_MODEL environment variable, then the project's "
+            "first Whisper model asset. A model imported into the project "
+            "travels with it; this one stays on this computer.")
       .property("vadModelPath", &PhWhisperSettings::vadModelPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Silero VAD models (*.bin)")
-      .meta(
-          PhMeta::Description,
-          "The ggml Silero model a Voice Activity node uses when its detector "
-          "is Whisper (ggml-silero-v5.1.2.bin). Empty finds one beside the "
-          "Whisper model; then the PHANTOM_WHISPER_VAD_MODEL environment "
-          "variable.")
+      .meta(PhMeta::Description,
+            "The Silero model a Voice Activity node uses when its detector is "
+            "Whisper and its model is Default (ggml-silero-v5.1.2.bin). Empty: "
+            "the PHANTOM_WHISPER_VAD_MODEL environment variable, then the "
+            "project's first Silero model asset.")
       .property("threads", &PhWhisperSettings::threads)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,

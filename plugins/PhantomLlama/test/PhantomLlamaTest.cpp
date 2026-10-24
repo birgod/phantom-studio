@@ -1,8 +1,11 @@
+#include "PhLlamaModelResource.hpp"
 #include "PhLlamaProvider.hpp"
 #include <PhAiProvider.hpp>
 #include <PhAiTypes.hpp>
+#include <PhEngine.hpp>
 #include <PhKnowledgeBase.hpp>
 #include <PhMemoryVectorIndex.hpp>
+#include <PhResourceServer.hpp>
 #include <cstdlib>
 #include <gtest/gtest.h>
 
@@ -99,15 +102,15 @@ TEST(PhLlamaProviderTest, ToolRequestRuns) {
   tool.name = "get_weather";
   tool.description = "Get the current weather for a city";
   tool.inputSchema = {{"type", "object"},
-                      {"properties",
-                       {{"city", {{"type", "string"}}}}},
+                      {"properties", {{"city", {{"type", "string"}}}}},
                       {"required", {"city"}}};
   req.tools.push_back(tool);
 
   PhAiResponse res = provider.complete(req);
   ASSERT_TRUE(res.ok) << res.errorMessage;
 
-  // If the model emitted a tool call, it must be well-formed for the agent loop.
+  // If the model emitted a tool call, it must be well-formed for the agent
+  // loop.
   if (res.message.toolCalls.is_array() && !res.message.toolCalls.empty()) {
     const auto &call = res.message.toolCalls[0];
     EXPECT_FALSE(call.value("name", std::string()).empty());
@@ -166,4 +169,32 @@ TEST(PhLlamaProviderTest, KnowledgeBaseRetrieves) {
   auto hits = kb.retrieve("Where is the cat?", 1);
   ASSERT_EQ(hits.size(), 1u);
   EXPECT_EQ(hits[0].id, "cat");
+}
+
+// A node names a GGUF imported into the project by its asset id; the provider
+// runs that file, and lists it among its models.
+TEST(PhLlamaProviderTest, RunsAModelAssetNamedByItsId) {
+  const char *model = std::getenv("PHANTOM_LLAMA_MODEL");
+  if (!model || !*model)
+    GTEST_SKIP() << "PHANTOM_LLAMA_MODEL not set";
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhResourceServer>()) {
+    engine.registerSubsystem(std::make_unique<PhResourceServer>());
+    engine.getSubsystem<PhResourceServer>()->initialize();
+  }
+  auto *resources = engine.getSubsystem<PhResourceServer>();
+  auto asset = resources->createInternal("llama-model-asset", [] {
+    return std::make_shared<PhLlamaModelResource>();
+  });
+  ASSERT_TRUE(asset && asset->loadSource(model));
+
+  PhLlamaProvider provider;
+  EXPECT_TRUE(provider.modelsAreLocal());
+  PhAiRequest req;
+  req.model = "llama-model-asset";
+  req.maxTokens = 4;
+  req.messages.push_back({PhAiRole::User, "Once upon a time", {}, {}});
+  const PhAiResponse res = provider.complete(req);
+  EXPECT_TRUE(res.ok) << res.errorMessage;
+  resources->destroy("llama-model-asset");
 }

@@ -1,3 +1,4 @@
+#include "PhWhisperModelResource.hpp"
 #include "PhWhisperProvider.hpp"
 #include <PhAiTypes.hpp>
 #include <PhSpeechSegmenter.hpp>
@@ -7,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <iterator>
@@ -125,7 +127,8 @@ TEST(PhWhisperProvider, SileroFindsTheSpeech) {
 
   PhWhisperProvider provider;
   ASSERT_TRUE(provider.can(PhAiNeed::VoiceActivity));
-  auto detector = provider.createVoiceDetector();
+  // Named by its path, as a node's model is (or by an asset's id).
+  auto detector = provider.createVoiceDetector(vad);
   ASSERT_TRUE(detector);
   EXPECT_EQ(detector->sampleRate(), 16000);
 
@@ -151,4 +154,71 @@ TEST(PhWhisperProvider, SileroFindsTheSpeech) {
   // The speech, and none of the silence around it.
   EXPECT_GT(total, 0.6 * speech.size() / rate);
   EXPECT_LT(total, double(speech.size()) / rate + 1.0);
+}
+
+// Both kinds come as .bin; the file says which it is, so a Silero file given
+// to Speech to Text is refused with the reason, and a Whisper model is no
+// voice detector.
+TEST(PhWhisperProvider, TellsAWhisperModelFromASileroOne) {
+  const char *model = std::getenv("PHANTOM_WHISPER_MODEL");
+  const char *vad = std::getenv("PHANTOM_WHISPER_VAD_MODEL");
+  if (!model || !*model || !vad || !*vad)
+    GTEST_SKIP() << "PHANTOM_WHISPER_MODEL / PHANTOM_WHISPER_VAD_MODEL not set";
+  EXPECT_EQ(phWhisperFileKind(model), PhWhisperFileKind::Whisper);
+  EXPECT_EQ(phWhisperFileKind(vad), PhWhisperFileKind::VoiceDetector);
+  EXPECT_EQ(phWhisperFileKind("/no/such/file.bin"), PhWhisperFileKind::Missing);
+
+  PhWhisperModelResource resource;
+  resource.loadSource(vad);
+  EXPECT_TRUE(resource.isVoiceDetector());
+  EXPECT_GT(resource.getSize(), 0u);
+  resource.loadSource(model);
+  EXPECT_FALSE(resource.isVoiceDetector());
+
+  PhWhisperProvider provider;
+  EXPECT_FALSE(provider.createVoiceDetector(model));
+  PhAiTranscriptionRequest request;
+  request.samples.assign(16000, 0.0f);
+  request.sampleRate = 16000;
+  request.model = vad;
+  const PhAiResponse response = provider.transcribe(request);
+  EXPECT_FALSE(response.ok);
+  EXPECT_NE(response.errorMessage.find("voice detector"), std::string::npos)
+      << response.errorMessage;
+}
+
+// openai/whisper-base on Hugging Face is the Transformers download: its
+// pytorch_model.bin is a zip that whisper.cpp only calls "bad magic". It is
+// told apart, kept out of the model lists, and refused with where to look.
+TEST(PhWhisperProvider, SaysWhereToGetAModelForTheWrongDownload) {
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / "ph-whisper-wrong-download";
+  std::filesystem::create_directories(dir);
+  const std::string pytorch = (dir / "pytorch_model.bin").string();
+  std::ofstream(pytorch, std::ios::binary) << "PK\x03\x04" "archive/data.pkl";
+  const std::string other = (dir / "weights.bin").string();
+  std::ofstream(other, std::ios::binary) << "something else entirely";
+  EXPECT_EQ(phWhisperFileKind(pytorch), PhWhisperFileKind::PyTorch);
+  EXPECT_EQ(phWhisperFileKind(other), PhWhisperFileKind::Unknown);
+
+  PhWhisperModelResource resource;
+  resource.loadSource(pytorch);
+  EXPECT_NE(resource.kind().find("PyTorch"), std::string::npos);
+
+  PhWhisperProvider provider;
+  PhAiTranscriptionRequest request;
+  request.samples.assign(16000, 0.0f);
+  request.sampleRate = 16000;
+  request.model = pytorch;
+  PhAiResponse response = provider.transcribe(request);
+  EXPECT_FALSE(response.ok);
+  EXPECT_NE(response.errorMessage.find("ggerganov/whisper.cpp"),
+            std::string::npos)
+      << response.errorMessage;
+  request.model = other;
+  response = provider.transcribe(request);
+  EXPECT_NE(response.errorMessage.find("not a whisper.cpp"), std::string::npos)
+      << response.errorMessage;
+  EXPECT_FALSE(provider.createVoiceDetector(pytorch));
+  std::filesystem::remove_all(dir);
 }

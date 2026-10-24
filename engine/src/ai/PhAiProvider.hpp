@@ -57,7 +57,12 @@ public:
   virtual bool supportsVoiceActivity() const { return false; }
   bool can(PhAiNeed need) const;
 
+  // A model is named by a string: an API's model name, or -- for a provider
+  // that runs files on this machine -- a model asset's id (PhAiModelResource).
   virtual std::string defaultModel() const { return {}; }
+  // The models are files here (assets of the project), so listing them is
+  // quick and changes as they are imported: never cached.
+  virtual bool modelsAreLocal() const { return false; }
   virtual std::vector<std::string> modelNames() const {
     const std::string model = defaultModel();
     return model.empty() ? std::vector<std::string>{}
@@ -99,9 +104,13 @@ public:
   }
 
   // A detector that tells speech from the rest, for splitting a stream into
-  // utterances (PhSpeechSegmenter); one per stream. Null when this provider
-  // has none, or none it can make here (a model file not set).
-  virtual std::unique_ptr<PhVoiceDetector> createVoiceDetector() const;
+  // utterances (PhSpeechSegmenter); one per stream, of `model` (empty = this
+  // provider's default). Null when this provider has none, or none it can
+  // make here (no model file).
+  virtual std::unique_ptr<PhVoiceDetector>
+  createVoiceDetector(const std::string &model) const;
+  // The models createVoiceDetector() takes, the default first.
+  virtual std::vector<std::string> voiceModelNames() const { return {}; }
 
   // The agent a session talks to through this provider. The default runs the
   // engine's tool loop (PhApiAgent) over complete(), and needs the

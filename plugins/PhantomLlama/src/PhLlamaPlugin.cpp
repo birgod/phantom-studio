@@ -30,7 +30,8 @@ void PhLlamaPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhLlamaPlugin>("LlamaPlugin").module("Llama")
+  PhType<PhLlamaPlugin>("LlamaPlugin")
+      .module("Llama")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

@@ -21,11 +21,15 @@ public:
   std::string displayName() const override { return "Whisper (local)"; }
   bool supportsChat() const override { return false; }
   bool supportsTranscription() const override { return true; }
-  // Silero, when a model for it is found.
+  // Silero, when there is a model for it.
   bool supportsVoiceActivity() const override;
-  std::unique_ptr<PhVoiceDetector> createVoiceDetector() const override;
-  // The model files: the one the settings name and the others beside it.
+  bool modelsAreLocal() const override { return true; }
+  // The setting's model (or the environment's) first, then the project's
+  // Whisper model assets of that kind.
   std::vector<std::string> transcriptionModelNames() const override;
+  std::vector<std::string> voiceModelNames() const override;
+  std::unique_ptr<PhVoiceDetector>
+  createVoiceDetector(const std::string &model) const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
   PhAiResponse transcribe(const PhAiTranscriptionRequest &request) override;

@@ -30,6 +30,8 @@ public:
 
   const std::string &detector() const; // empty = the built-in one
   void setDetector(const std::string &provider);
+  const std::string &model() const; // the detector's; empty = its default
+  void setModel(const std::string &model);
   PhVoiceActivityMode mode() const;
   void setMode(PhVoiceActivityMode mode);
   float threshold() const;
@@ -44,6 +46,7 @@ public:
   void setMaxSeconds(double seconds);
 
   std::string detectorChoices() const;
+  std::string modelChoices() const;
 
   void process() override;
 

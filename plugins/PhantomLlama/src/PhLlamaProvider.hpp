@@ -7,9 +7,10 @@
 
 // Local LLM provider backed by llama.cpp (provider name "llama"). Runs GGUF
 // models on-device, so it plugs into the same AI machinery as the API providers
-// (PhLlmNode / PhAgentSession / chat UI) with no network. The model file is
-// resolved from PhAiRequest.model if it is an existing path, else the
-// PHANTOM_LLAMA_MODEL environment variable. The loaded model is cached and
+// (PhLlmNode / PhAgentSession / chat UI) with no network. A model is a GGUF
+// asset of the project (PhLlamaModelResource) or a path; Default is the
+// setting, then PHANTOM_LLAMA_MODEL, then the project's first GGUF. The loaded
+// model is cached and
 // reused; complete() is serialized (a single llama context is not reentrant).
 class PhLlamaProvider : public PhAiProvider {
 private:
@@ -26,6 +27,7 @@ public:
   bool supportsStreaming() const override { return true; }
   bool supportsEmbedding() const override { return true; }
   std::string defaultModel() const override;
+  bool modelsAreLocal() const override { return true; }
   std::vector<std::string> modelNames() const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;

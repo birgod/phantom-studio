@@ -1,8 +1,10 @@
 #include "PhLlamaProvider.hpp"
 #include "PhLlamaSettings.hpp"
+#include <PhAiModelResource.hpp>
 #include <PhAiTypes.hpp>
 #include <PhLog.hpp>
 #include <PhSettingsServer.hpp>
+#include <algorithm>
 #include <chat.h>
 #include <cmath>
 #include <cstdlib>
@@ -32,16 +34,26 @@ const char *roleName(PhAiRole role) {
   }
 }
 
-std::string resolveModelPath(const std::string &requestModel) {
-  if (!requestModel.empty() && std::filesystem::exists(requestModel))
-    return requestModel;
-  // The setting first, the environment second (which is what CI supplies).
+// What Default is: this machine's setting, then the environment (which is
+// what CI supplies), then the project's own (its first GGUF asset).
+std::string fallbackModel() {
   if (const auto *settings = PhSettingsServer::section<PhLlamaSettings>();
       settings && !settings->modelPath.empty())
     return settings->modelPath;
-  if (const char *env = std::getenv("PHANTOM_LLAMA_MODEL"))
+  if (const char *env = std::getenv("PHANTOM_LLAMA_MODEL"); env && *env)
     return env;
-  return {};
+  const auto assets = phAiModelAssets("LlamaModelResource");
+  return assets.empty() ? std::string() : assets.front();
+}
+
+// A model asset's file, a path, or -- for anything else (empty, or a model
+// another provider runs) -- the default's.
+std::string resolveModelPath(const std::string &requestModel) {
+  std::error_code ec;
+  if (const std::string file = phAiModelFile(requestModel);
+      !file.empty() && std::filesystem::is_regular_file(file, ec))
+    return file;
+  return phAiModelFile(fallbackModel());
 }
 
 // PhAiMessage[] -> common_chat_msg[], carrying assistant tool calls and tool
@@ -198,19 +210,16 @@ struct PhLlamaProvider::Impl {
 PhLlamaProvider::PhLlamaProvider() : _impl(std::make_unique<Impl>()) {}
 PhLlamaProvider::~PhLlamaProvider() = default;
 
-std::string PhLlamaProvider::defaultModel() const {
-  // The setting first, the environment second (which is what CI supplies).
-  if (const auto *settings = PhSettingsServer::section<PhLlamaSettings>();
-      settings && !settings->modelPath.empty())
-    return settings->modelPath;
-  if (const char *env = std::getenv("PHANTOM_LLAMA_MODEL"))
-    return env;
-  return {};
-}
+std::string PhLlamaProvider::defaultModel() const { return fallbackModel(); }
 
 std::vector<std::string> PhLlamaProvider::modelNames() const {
-  const std::string m = defaultModel();
-  return m.empty() ? std::vector<std::string>{} : std::vector<std::string>{m};
+  std::vector<std::string> models;
+  if (std::string fallback = fallbackModel(); !fallback.empty())
+    models.push_back(std::move(fallback));
+  for (auto &id : phAiModelAssets("LlamaModelResource"))
+    if (std::find(models.begin(), models.end(), id) == models.end())
+      models.push_back(std::move(id));
+  return models;
 }
 
 PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request) {
@@ -225,8 +234,8 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
   const std::string path = resolveModelPath(request.model);
   if (path.empty()) {
     response.errorMessage =
-        "No GGUF model: set one in settings, in PHANTOM_LLAMA_MODEL, or "
-        "in request.model";
+        "No GGUF model: import one into the project, or set one in "
+        "Settings > AI > Llama";
     return response;
   }
 

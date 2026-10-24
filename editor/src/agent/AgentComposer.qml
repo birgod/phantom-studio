@@ -321,12 +321,15 @@ Rectangle {
 
             Chooser {
                 label: agentModel.modelLoading ? "Loading…"
-                       : agentModel.model.length > 0 ? agentModel.model : "Default model"
-                options: agentModel.modelNames
+                       : agentModel.model.length > 0
+                         ? (agentModel.modelLabels[agentModel.modelNames.indexOf(agentModel.model)]
+                            ?? agentModel.model)
+                         : "Default model"
+                options: agentModel.modelLabels
                 current: agentModel.modelNames.indexOf(agentModel.model)
                 enabled: !agentModel.modelLoading && options.length > 0
                 toolTip: "Model"
-                onChosen: index => agentModel.model = options[index]
+                onChosen: index => agentModel.model = agentModel.modelNames[index]
             }
 
             Chooser {

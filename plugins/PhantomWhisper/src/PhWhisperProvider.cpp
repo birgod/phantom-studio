@@ -1,5 +1,8 @@
 #include "PhWhisperProvider.hpp"
+#include "PhWhisperModelResource.hpp"
 #include "PhWhisperSettings.hpp"
+#include <PhAiModelResource.hpp>
+#include <PhLog.hpp>
 #include <PhResample.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhVoiceDetector.hpp>
@@ -13,52 +16,49 @@
 namespace {
 namespace fs = std::filesystem;
 
-std::string configuredModel() {
-  if (const auto *settings = PhSettingsServer::section<PhWhisperSettings>();
-      settings && !settings->modelPath.empty())
-    return settings->modelPath;
-  const char *env = std::getenv("PHANTOM_WHISPER_MODEL");
-  return env ? env : std::string();
+// The project's model assets of one kind: Whisper models, or Silero ones.
+std::vector<std::string> modelAssets(bool voiceDetector) {
+  std::vector<std::string> ids;
+  for (const auto &id : phAiModelAssets("WhisperModelResource"))
+    if (phWhisperFileKind(phAiModelFile(id)) ==
+        (voiceDetector ? PhWhisperFileKind::VoiceDetector
+                       : PhWhisperFileKind::Whisper))
+      ids.push_back(id);
+  return ids;
 }
 
-// A path, or a file name in the configured model's folder.
-std::string resolveModel(const std::string &requested) {
-  const std::string configured = configuredModel();
-  if (requested.empty())
-    return configured;
-  std::error_code ec;
-  if (fs::is_regular_file(requested, ec))
-    return requested;
-  if (!configured.empty()) {
-    const fs::path beside = fs::path(configured).parent_path() / requested;
-    if (fs::is_regular_file(beside, ec))
-      return beside.string();
+// What Default is: this machine's setting, then the environment, then the
+// project's own (its first model of the kind).
+std::string fallbackModel(bool voiceDetector) {
+  if (const auto *settings = PhSettingsServer::section<PhWhisperSettings>()) {
+    const std::string &path =
+        voiceDetector ? settings->vadModelPath : settings->modelPath;
+    if (!path.empty())
+      return path;
   }
-  return requested;
+  if (const char *env = std::getenv(voiceDetector ? "PHANTOM_WHISPER_VAD_MODEL"
+                                                  : "PHANTOM_WHISPER_MODEL");
+      env && *env)
+    return env;
+  const auto assets = modelAssets(voiceDetector);
+  return assets.empty() ? std::string() : assets.front();
 }
 
-bool isSilero(const fs::path &file) {
-  const std::string name = file.filename().string();
-  return file.extension() == ".bin" && name.find("silero") != std::string::npos;
+// Default first, then the project's.
+std::vector<std::string> models(bool voiceDetector) {
+  std::vector<std::string> out;
+  if (std::string fallback = fallbackModel(voiceDetector); !fallback.empty())
+    out.push_back(std::move(fallback));
+  for (auto &id : modelAssets(voiceDetector))
+    if (std::find(out.begin(), out.end(), id) == out.end())
+      out.push_back(std::move(id));
+  return out;
 }
 
-std::string configuredVadModel() {
-  if (const auto *settings = PhSettingsServer::section<PhWhisperSettings>();
-      settings && !settings->vadModelPath.empty())
-    return settings->vadModelPath;
-  // Kept beside the Whisper models, as whisper.cpp's download script puts it.
-  if (const std::string model = configuredModel(); !model.empty()) {
-    std::error_code ec;
-    std::vector<fs::path> found;
-    for (const auto &entry :
-         fs::directory_iterator(fs::path(model).parent_path(), ec))
-      if (entry.is_regular_file(ec) && isSilero(entry.path()))
-        found.push_back(entry.path());
-    if (!found.empty())
-      return std::max_element(found.begin(), found.end())->string(); // newest
-  }
-  const char *env = std::getenv("PHANTOM_WHISPER_VAD_MODEL");
-  return env ? env : std::string();
+// The file a request names: a model asset, a path, or (empty) the default.
+std::string modelFile(const std::string &requested, bool voiceDetector) {
+  return phAiModelFile(requested.empty() ? fallbackModel(voiceDetector)
+                                         : requested);
 }
 
 int threadCount() {
@@ -88,16 +88,15 @@ struct PhWhisperProvider::Impl {
       context = nullptr;
       loadedPath.clear();
     }
-    std::error_code ec;
     if (path.empty()) {
-      error = "No Whisper model: set one in the settings, or in the "
-              "PHANTOM_WHISPER_MODEL environment variable";
+      error = "No Whisper model: import a ggml model file into the project, "
+              "or set one in Settings > AI > Whisper";
       return false;
     }
-    if (!fs::is_regular_file(path, ec)) {
-      error = "Whisper model not found: " + path;
+    // whisper.cpp only says "bad magic", and only to the log.
+    error = phWhisperFileProblem(path, PhWhisperFileKind::Whisper);
+    if (!error.empty())
       return false;
-    }
     whisper_context_params params = whisper_context_default_params();
     params.use_gpu = false; // the package is built for the CPU
     context = whisper_init_from_file_with_params(path.c_str(), params);
@@ -145,39 +144,33 @@ PhWhisperProvider::PhWhisperProvider() : _impl(std::make_unique<Impl>()) {}
 PhWhisperProvider::~PhWhisperProvider() = default;
 
 std::vector<std::string> PhWhisperProvider::transcriptionModelNames() const {
-  const std::string configured = configuredModel();
-  if (configured.empty())
-    return {};
-  std::vector<std::string> models = {configured};
-  std::error_code ec;
-  const fs::path folder = fs::path(configured).parent_path();
-  for (const auto &entry : fs::directory_iterator(folder, ec)) {
-    const fs::path file = entry.path();
-    // The VAD models sit beside them but do not transcribe.
-    if (entry.is_regular_file(ec) && file.extension() == ".bin" &&
-        file.filename().string().starts_with("ggml-") && !isSilero(file) &&
-        file != fs::path(configured))
-      models.push_back(file.string());
-  }
-  std::sort(models.begin() + 1, models.end());
-  return models;
+  return models(false);
+}
+
+std::vector<std::string> PhWhisperProvider::voiceModelNames() const {
+  return models(true);
 }
 
 bool PhWhisperProvider::supportsVoiceActivity() const {
-  std::error_code ec;
-  const std::string path = configuredVadModel();
-  return !path.empty() && fs::is_regular_file(path, ec);
+  return !fallbackModel(true).empty();
 }
 
 std::unique_ptr<PhVoiceDetector>
-PhWhisperProvider::createVoiceDetector() const {
-  if (!supportsVoiceActivity())
+PhWhisperProvider::createVoiceDetector(const std::string &model) const {
+  const std::string path = modelFile(model, true);
+  if (path.empty())
     return nullptr;
+  if (const std::string problem =
+          phWhisperFileProblem(path, PhWhisperFileKind::VoiceDetector);
+      !problem.empty()) {
+    PH_LOG_WARN("Whisper: {}", problem);
+    return nullptr;
+  }
   whisper_vad_context_params params = whisper_vad_default_context_params();
   params.use_gpu = false;
   params.n_threads = 1; // a few frames a step; more threads only wait
-  whisper_vad_context *context = whisper_vad_init_from_file_with_params(
-      configuredVadModel().c_str(), params);
+  whisper_vad_context *context =
+      whisper_vad_init_from_file_with_params(path.c_str(), params);
   if (!context)
     return nullptr;
   return std::make_unique<PhSileroVoiceDetector>(context);
@@ -202,7 +195,7 @@ PhWhisperProvider::transcribe(const PhAiTranscriptionRequest &request) {
                      request.sampleRate, WHISPER_SAMPLE_RATE);
 
   std::lock_guard lock(_impl->mutex);
-  if (!_impl->ensureLoaded(resolveModel(request.model), out.errorMessage))
+  if (!_impl->ensureLoaded(modelFile(request.model, false), out.errorMessage))
     return out;
 
   whisper_full_params params =

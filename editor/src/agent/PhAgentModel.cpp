@@ -2,6 +2,7 @@
 #include "PhAgentSettings.hpp"
 #include "PhAgentSignIn.hpp"
 #include "PhAgentTranscriptModel.hpp"
+#include "PhAiChoices.hpp"
 #include "PhDragItem.hpp"
 #include "PhEditor.hpp"
 #include "PhSelectionModel.hpp"
@@ -554,6 +555,10 @@ void PhAgentModel::refreshModels() {
         [this, backend, defaultModel, names = std::move(names)] {
           if (backend == _backend) {
             _modelNames = names;
+            _modelLabels.clear();
+            for (const QString &name : names)
+              _modelLabels.append(
+                  QString::fromStdString(phAiModelLabel(name.toStdString())));
             emit modelNamesChanged();
             if (_model.isEmpty() && !defaultModel.isEmpty()) {
               _model = defaultModel;

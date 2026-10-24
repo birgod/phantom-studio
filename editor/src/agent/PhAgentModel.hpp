@@ -45,6 +45,8 @@ class PhAgentModel : public QObject {
       QStringList backendNames READ backendNames NOTIFY backendNamesChanged)
   Q_PROPERTY(QString model READ model WRITE setModel NOTIFY modelChanged)
   Q_PROPERTY(QStringList modelNames READ modelNames NOTIFY modelNamesChanged)
+  // How each reads: a local provider's models are asset ids.
+  Q_PROPERTY(QStringList modelLabels READ modelLabels NOTIFY modelNamesChanged)
   Q_PROPERTY(bool modelLoading READ modelLoading NOTIFY modelLoadingChanged)
   // 0 = ask before edits, 1 = edit automatically (PhAgentApproval)
   Q_PROPERTY(
@@ -92,6 +94,7 @@ public:
   QString model() const { return _model; }
   void setModel(const QString &model);
   QStringList modelNames() const { return _modelNames; }
+  QStringList modelLabels() const { return _modelLabels; }
   bool modelLoading() const { return _modelLoading.load(); }
   int approval() const { return _approval.load(); }
   void setApproval(int approval);
@@ -192,6 +195,7 @@ private:
   QString _backend;
   QString _model;
   QStringList _modelNames;
+  QStringList _modelLabels;
   std::thread _modelWorker;
   std::atomic<bool> _modelLoading{false};
   std::atomic<bool> _modelRefreshPending{false};

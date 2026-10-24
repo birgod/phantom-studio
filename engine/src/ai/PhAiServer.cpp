@@ -122,6 +122,8 @@ PhAiServer::knownModelNames(const std::string &name,
   auto it = _impl->providers.find(name);
   if (it == _impl->providers.end())
     return {};
+  if (it->second->modelsAreLocal())
+    return it->second->modelNames();
   std::lock_guard lock(_impl->modelsMutex);
   auto &models = _impl->models[name];
   if (models.known)
