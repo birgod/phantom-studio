@@ -203,8 +203,8 @@ secondaryBorder = "#3a3a52"
 itemText = "#e0e0ea"
 itemSubtext = "#6a6a80"
 
-# Sequencer / timeline: darker than the panels so clips read as content.
-[color.sequencer]
+# The Timeline panel: darker than the panels so clips read as content.
+[color.timeline]
 background = "$gray10"
 rulerBackground = "$gray15"
 trackHeader = "#282828"

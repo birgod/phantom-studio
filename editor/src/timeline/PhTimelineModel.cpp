@@ -1,5 +1,5 @@
-#include "PhSequencerModel.hpp"
-#include "PhSequencerEdits.hpp"
+#include "PhTimelineModel.hpp"
+#include "PhTimelineEdits.hpp"
 #include <PhAnimationClip.hpp>
 #include <PhAnimationClipResource.hpp>
 #include <PhAnimationComponent2d.hpp>
@@ -521,14 +521,14 @@ QVariantList buildTracks(PhScene &scene, const PhTimeline &tl) {
 
 } // namespace
 
-PhSequencerModel::PhSequencerModel(QObject *parent) : QObject(parent) {}
+PhTimelineModel::PhTimelineModel(QObject *parent) : QObject(parent) {}
 
-PhSequencerModel::~PhSequencerModel() {
+PhTimelineModel::~PhTimelineModel() {
   if (_cs && _historyCallbackId)
     _cs->removeHistoryChangedCallback(_historyCallbackId);
 }
 
-void PhSequencerModel::setCommandServer(PhCommandServer *cs) {
+void PhTimelineModel::setCommandServer(PhCommandServer *cs) {
   if (_cs && _historyCallbackId)
     _cs->removeHistoryChangedCallback(_historyCallbackId);
   _cs = cs;
@@ -537,7 +537,7 @@ void PhSequencerModel::setCommandServer(PhCommandServer *cs) {
     return;
   // The callback comes from whichever thread ran the command; the snapshot is
   // read by a task on the scene's own thread, queued after the change.
-  QPointer<PhSequencerModel> guard(this);
+  QPointer<PhTimelineModel> guard(this);
   _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
     if (guard)
       QMetaObject::invokeMethod(
@@ -550,21 +550,21 @@ void PhSequencerModel::setCommandServer(PhCommandServer *cs) {
   });
 }
 
-std::shared_ptr<PhSceneRuntime> PhSequencerModel::runtime() const {
+std::shared_ptr<PhSceneRuntime> PhTimelineModel::runtime() const {
   if (_sceneId.empty())
     return nullptr;
   auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   return ss ? ss->getRuntimeForSceneId(_sceneId) : nullptr;
 }
 
-void PhSequencerModel::setSelection(
+void PhTimelineModel::setSelection(
     const PhSelectionModel::Selection &selection) {
   _sceneId = selection.sceneId;
   _objectId = selection.activeId();
   refresh();
 }
 
-void PhSequencerModel::publishSnapshot(Snapshot snapshot) {
+void PhTimelineModel::publishSnapshot(Snapshot snapshot) {
   // While it plays, and where it paused: a stopped timeline's time is the last
   // scrub, and a snapshot of an earlier one would pull a playhead being
   // dragged back.
@@ -575,14 +575,14 @@ void PhSequencerModel::publishSnapshot(Snapshot snapshot) {
   emit playheadChanged();
 }
 
-void PhSequencerModel::runAndSnapshot(
+void PhTimelineModel::runAndSnapshot(
     std::function<void(PhScene &, PhObject *)> edit) {
   auto rt = runtime();
   if (!rt) {
     publishSnapshot({});
     return;
   }
-  QPointer<PhSequencerModel> guard(this);
+  QPointer<PhTimelineModel> guard(this);
   const std::string objectId = _objectId;
   rt->postTask([guard, objectId, edit = std::move(edit)](PhScene &scene) {
     PhObject *owner = findOwner(scene, objectId);
@@ -600,7 +600,7 @@ void PhSequencerModel::runAndSnapshot(
       snapshot.tracks = buildTracks(scene, tl);
       snapshot.duration = tl.effectiveDuration();
       snapshot.timelineDuration = tl.duration();
-      snapshot.clipsEnd = PhSequencerEdits::clipsEnd(tl);
+      snapshot.clipsEnd = PhTimelineEdits::clipsEnd(tl);
       snapshot.candidates = candidatesOf(scene);
       snapshot.time = timeOf(owner);
       snapshot.playing = playingOf(owner);
@@ -620,7 +620,7 @@ void PhSequencerModel::runAndSnapshot(
     rt->flush();
 }
 
-void PhSequencerModel::refresh() { runAndSnapshot({}); }
+void PhTimelineModel::refresh() { runAndSnapshot({}); }
 
 // Route a copy-edit of the owner's timeline through the command system: the
 // builder computes the new timeline on the runtime thread, and the runtime
@@ -628,7 +628,7 @@ void PhSequencerModel::refresh() { runAndSnapshot({}); }
 // scene reflects the edit and refresh the snapshot. A Timeline component takes
 // the whole "timeline"; a clip owner takes back what its one track can say --
 // the clip, or (when that is what changed) the object it animates.
-void PhSequencerModel::postTimelineEdit(
+void PhTimelineModel::postTimelineEdit(
     std::function<bool(PhScene &, PhTimeline &)> edit) {
   auto rt = runtime();
   if (!rt || !_cs)
@@ -686,7 +686,7 @@ void PhSequencerModel::postTimelineEdit(
   refresh();
 }
 
-void PhSequencerModel::setPlayhead(double time) {
+void PhTimelineModel::setPlayhead(double time) {
   _playhead = std::max(time, 0.0);
   emit playheadChanged();
   runAndSnapshot([time = _playhead](PhScene &, PhObject *owner) {
@@ -694,19 +694,19 @@ void PhSequencerModel::setPlayhead(double time) {
   });
 }
 
-void PhSequencerModel::play() {
+void PhTimelineModel::play() {
   runAndSnapshot([](PhScene &, PhObject *owner) {
     transportOf(owner, [](auto &t) { t.play(); });
   });
 }
 
-void PhSequencerModel::pause() {
+void PhTimelineModel::pause() {
   runAndSnapshot([](PhScene &, PhObject *owner) {
     transportOf(owner, [](auto &t) { t.pause(); });
   });
 }
 
-void PhSequencerModel::stop() {
+void PhTimelineModel::stop() {
   _playhead = 0.0;
   runAndSnapshot([](PhScene &, PhObject *owner) {
     transportOf(owner, [](auto &t) { t.stop(); });
@@ -714,7 +714,7 @@ void PhSequencerModel::stop() {
   });
 }
 
-void PhSequencerModel::addTrack(int kind, const QString &name) {
+void PhTimelineModel::addTrack(int kind, const QString &name) {
   const auto k = static_cast<PhTimelineTrackKind>(kind);
   const std::string n = name.toStdString();
   postTimelineEdit([k, n](PhScene &, PhTimeline &tl) {
@@ -723,7 +723,7 @@ void PhSequencerModel::addTrack(int kind, const QString &name) {
   });
 }
 
-void PhSequencerModel::setTrackMuted(int track, bool muted) {
+void PhTimelineModel::setTrackMuted(int track, bool muted) {
   postTimelineEdit([track, muted](PhScene &, PhTimeline &tl) {
     auto tracks = tl.getTracks();
     if (track < 0 || track >= static_cast<int>(tracks.size()) ||
@@ -735,26 +735,26 @@ void PhSequencerModel::setTrackMuted(int track, bool muted) {
   });
 }
 
-void PhSequencerModel::renameTrack(int track, const QString &name) {
+void PhTimelineModel::renameTrack(int track, const QString &name) {
   const std::string n = name.trimmed().toStdString();
   postTimelineEdit([track, n](PhScene &, PhTimeline &tl) {
-    return PhSequencerEdits::renameTrack(tl, track, n);
+    return PhTimelineEdits::renameTrack(tl, track, n);
   });
 }
 
-void PhSequencerModel::deleteTrack(int track) {
+void PhTimelineModel::deleteTrack(int track) {
   postTimelineEdit([track](PhScene &, PhTimeline &tl) {
-    return PhSequencerEdits::deleteTrack(tl, track);
+    return PhTimelineEdits::deleteTrack(tl, track);
   });
 }
 
-void PhSequencerModel::moveTrack(int track, int to) {
+void PhTimelineModel::moveTrack(int track, int to) {
   postTimelineEdit([track, to](PhScene &, PhTimeline &tl) {
-    return PhSequencerEdits::moveTrack(tl, track, to);
+    return PhTimelineEdits::moveTrack(tl, track, to);
   });
 }
 
-void PhSequencerModel::addClip(int track, double start, double duration,
+void PhTimelineModel::addClip(int track, double start, double duration,
                                const QString &reference) {
   const std::string ref = reference.toStdString();
   postTimelineEdit([track, start, duration, ref](PhScene &scene,
@@ -786,16 +786,16 @@ void PhSequencerModel::addClip(int track, double start, double duration,
   });
 }
 
-void PhSequencerModel::setClip(int track, int clip, double start,
+void PhTimelineModel::setClip(int track, int clip, double start,
                                double duration, const QString &reference) {
   const std::string ref = reference.toStdString();
   postTimelineEdit(
       [track, clip, start, duration, ref](PhScene &, PhTimeline &tl) {
-        return PhSequencerEdits::setClip(tl, track, clip, start, duration, ref);
+        return PhTimelineEdits::setClip(tl, track, clip, start, duration, ref);
       });
 }
 
-void PhSequencerModel::moveClip(int track, int clip, double newStart) {
+void PhTimelineModel::moveClip(int track, int clip, double newStart) {
   postTimelineEdit([track, clip, newStart](PhScene &, PhTimeline &tl) {
     auto tracks = tl.getTracks();
     if (track < 0 || track >= static_cast<int>(tracks.size()))
@@ -809,19 +809,19 @@ void PhSequencerModel::moveClip(int track, int clip, double newStart) {
   });
 }
 
-void PhSequencerModel::duplicateClip(int track, int clip) {
+void PhTimelineModel::duplicateClip(int track, int clip) {
   postTimelineEdit([track, clip](PhScene &, PhTimeline &tl) {
-    return PhSequencerEdits::duplicateClip(tl, track, clip);
+    return PhTimelineEdits::duplicateClip(tl, track, clip);
   });
 }
 
-void PhSequencerModel::packClip(int track, int clip) {
+void PhTimelineModel::packClip(int track, int clip) {
   postTimelineEdit([track, clip](PhScene &, PhTimeline &tl) {
-    return PhSequencerEdits::packClip(tl, track, clip);
+    return PhTimelineEdits::packClip(tl, track, clip);
   });
 }
 
-void PhSequencerModel::deleteClip(int track, int clip) {
+void PhTimelineModel::deleteClip(int track, int clip) {
   postTimelineEdit([track, clip](PhScene &, PhTimeline &tl) {
     auto tracks = tl.getTracks();
     if (track < 0 || track >= static_cast<int>(tracks.size()))
@@ -835,7 +835,7 @@ void PhSequencerModel::deleteClip(int track, int clip) {
   });
 }
 
-void PhSequencerModel::setTimelineDuration(double duration) {
+void PhTimelineModel::setTimelineDuration(double duration) {
   duration = std::max(duration, 0.0);
   postTimelineEdit([duration](PhScene &, PhTimeline &tl) {
     if (tl.duration() == duration)
@@ -845,9 +845,9 @@ void PhSequencerModel::setTimelineDuration(double duration) {
   });
 }
 
-void PhSequencerModel::fitDurationToClips() {
+void PhTimelineModel::fitDurationToClips() {
   postTimelineEdit([](PhScene &, PhTimeline &tl) {
-    const double end = PhSequencerEdits::clipsEnd(tl);
+    const double end = PhTimelineEdits::clipsEnd(tl);
     if (end <= 0.0 || tl.duration() == end)
       return false;
     tl.setDuration(end);
@@ -857,14 +857,14 @@ void PhSequencerModel::fitDurationToClips() {
 
 // ── Animation tracks ────────────────────────────────────────────────────────
 
-void PhSequencerModel::setTrackTarget(int track, const QString &objectId) {
+void PhTimelineModel::setTrackTarget(int track, const QString &objectId) {
   const std::string id = objectId.toStdString();
   postTimelineEdit([track, id](PhScene &, PhTimeline &tl) {
-    return PhSequencerEdits::setTrackTarget(tl, track, id);
+    return PhTimelineEdits::setTrackTarget(tl, track, id);
   });
 }
 
-void PhSequencerModel::addKey(int track, const QString &path) {
+void PhTimelineModel::addKey(int track, const QString &path) {
   const std::string p = path.toStdString();
   const double time = _playhead;
   postTimelineEdit([track, p, time](PhScene &scene, PhTimeline &tl) {
@@ -876,48 +876,48 @@ void PhSequencerModel::addKey(int track, const QString &path) {
     PhObject *obj = target.empty() ? nullptr : scene.findObjectById(target);
     if (!obj || !obj->hasProperty(p))
       return false;
-    return PhSequencerEdits::addKey(tl, track, time, p,
+    return PhTimelineEdits::addKey(tl, track, time, p,
                                     obj->getPropertyTypeName(p),
                                     obj->getProperty(p));
   });
   emit trackExpandRequested(track);
 }
 
-void PhSequencerModel::moveKeys(int track, int clip, const QString &path,
+void PhTimelineModel::moveKeys(int track, int clip, const QString &path,
                                 double from, double to) {
   const std::string p = path.toStdString();
   postTimelineEdit([track, clip, p, from, to](PhScene &, PhTimeline &tl) {
-    return PhSequencerEdits::moveKeys(tl, track, clip, p, from, to);
+    return PhTimelineEdits::moveKeys(tl, track, clip, p, from, to);
   });
 }
 
-void PhSequencerModel::deleteKeys(int track, int clip, const QString &path,
+void PhTimelineModel::deleteKeys(int track, int clip, const QString &path,
                                   double time) {
   const std::string p = path.toStdString();
   postTimelineEdit([track, clip, p, time](PhScene &, PhTimeline &tl) {
-    return PhSequencerEdits::deleteKeys(tl, track, clip, p, time);
+    return PhTimelineEdits::deleteKeys(tl, track, clip, p, time);
   });
 }
 
-void PhSequencerModel::moveChannelKey(int track, int clip, const QString &path,
+void PhTimelineModel::moveChannelKey(int track, int clip, const QString &path,
                                       int channel, double from, double to,
                                       double value) {
   const std::string p = path.toStdString();
   postTimelineEdit(
       [track, clip, p, channel, from, to, value](PhScene &, PhTimeline &tl) {
-        return PhSequencerEdits::moveChannelKey(tl, track, clip, p, channel,
+        return PhTimelineEdits::moveChannelKey(tl, track, clip, p, channel,
                                                 from, to, value);
       });
 }
 
-void PhSequencerModel::removeProperty(int track, const QString &path) {
+void PhTimelineModel::removeProperty(int track, const QString &path) {
   const std::string p = path.toStdString();
   postTimelineEdit([track, p](PhScene &, PhTimeline &tl) {
-    return PhSequencerEdits::removeProperty(tl, track, p);
+    return PhTimelineEdits::removeProperty(tl, track, p);
   });
 }
 
-void PhSequencerModel::setLoop(bool loop) {
+void PhTimelineModel::setLoop(bool loop) {
   auto rt = runtime();
   if (!rt || !_cs)
     return;
@@ -947,18 +947,18 @@ void PhSequencerModel::setLoop(bool loop) {
 
 // ── Context menus ───────────────────────────────────────────────────────────
 
-QVariantMap PhSequencerModel::trackAt(int track) const {
+QVariantMap PhTimelineModel::trackAt(int track) const {
   if (track < 0 || track >= _snapshot.tracks.size())
     return {};
   return _snapshot.tracks[track].toMap();
 }
 
-QVariantList PhSequencerModel::candidatesFor(int kind) const {
+QVariantList PhTimelineModel::candidatesFor(int kind) const {
   const QString key = candidateKey(static_cast<PhTimelineTrackKind>(kind));
   return key.isEmpty() ? QVariantList{} : _snapshot.candidates[key].toList();
 }
 
-void PhSequencerModel::addClipActions(QMenu &menu, int track, double time) {
+void PhTimelineModel::addClipActions(QMenu &menu, int track, double time) {
   const QVariantMap t = trackAt(track);
   if (t.isEmpty())
     return;
@@ -1009,7 +1009,7 @@ void PhSequencerModel::addClipActions(QMenu &menu, int track, double time) {
   }
 }
 
-void PhSequencerModel::showClipMenu(int track, int clip) {
+void PhTimelineModel::showClipMenu(int track, int clip) {
   const QVariantList clips = trackAt(track)["clips"].toList();
   if (clip < 0 || clip >= clips.size())
     return;
@@ -1044,7 +1044,7 @@ void PhSequencerModel::showClipMenu(int track, int clip) {
   menu->popup(QCursor::pos());
 }
 
-void PhSequencerModel::showLaneMenu(int track, double time) {
+void PhTimelineModel::showLaneMenu(int track, double time) {
   if (trackAt(track).isEmpty())
     return;
   auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
@@ -1058,7 +1058,7 @@ void PhSequencerModel::showLaneMenu(int track, double time) {
   menu->popup(QCursor::pos());
 }
 
-void PhSequencerModel::showTrackMenu(int track) {
+void PhTimelineModel::showTrackMenu(int track) {
   const QVariantMap t = trackAt(track);
   if (t.isEmpty())
     return;
@@ -1136,7 +1136,7 @@ void PhSequencerModel::showTrackMenu(int track) {
   menu->popup(QCursor::pos());
 }
 
-void PhSequencerModel::showPropertyMenu(int track, const QString &path) {
+void PhTimelineModel::showPropertyMenu(int track, const QString &path) {
   const QVariantMap t = trackAt(track);
   if (t.isEmpty())
     return;
@@ -1152,7 +1152,7 @@ void PhSequencerModel::showPropertyMenu(int track, const QString &path) {
   menu->popup(QCursor::pos());
 }
 
-void PhSequencerModel::showKeyMenu(int track, int clip, const QString &path,
+void PhTimelineModel::showKeyMenu(int track, int clip, const QString &path,
                                    double time) {
   const QVariantList clips = trackAt(track)["clips"].toList();
   if (clip < 0 || clip >= clips.size())
@@ -1175,7 +1175,7 @@ void PhSequencerModel::showKeyMenu(int track, int clip, const QString &path,
     const PhKeyInterp interp = entry.second;
     menu->addAction(entry.first, this, [this, track, clip, p, time, interp] {
       postTimelineEdit([=](PhScene &, PhTimeline &tl) {
-        return PhSequencerEdits::setKeyInterp(tl, track, clip, p, time, interp);
+        return PhTimelineEdits::setKeyInterp(tl, track, clip, p, time, interp);
       });
     });
   }

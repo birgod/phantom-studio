@@ -1,4 +1,4 @@
-#include "PhSequencerEdits.hpp"
+#include "PhTimelineEdits.hpp"
 #include <PhTimeline.hpp>
 #include <PhVariant.hpp>
 #include <algorithm>
@@ -77,7 +77,7 @@ int keyAt(const PhAnimationChannel &channel, double time) {
 
 } // namespace
 
-namespace PhSequencerEdits {
+namespace PhTimelineEdits {
 
 double clipEnd(const PhTimeline &timeline, int track, int clip) {
   const auto &tracks = timeline.tracks();
@@ -350,4 +350,4 @@ bool removeProperty(PhTimeline &timeline, int track, const std::string &path) {
   return changed;
 }
 
-} // namespace PhSequencerEdits
+} // namespace PhTimelineEdits

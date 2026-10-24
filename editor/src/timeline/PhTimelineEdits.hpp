@@ -6,12 +6,12 @@
 class PhTimeline;
 class PhVariant;
 
-// The sequencer's arrangement edits, on a timeline value and nothing else, so
-// they can be tested without a scene. PhSequencerModel applies them to a copy
+// The Timeline panel's edits, on a timeline value and nothing else, so
+// they can be tested without a scene. PhTimelineModel applies them to a copy
 // of the owner's "timeline" property and hands the result to the command
 // system for undo. Indices are track / clip positions as the timeline stores
 // them; every edit answers whether it changed anything.
-namespace PhSequencerEdits {
+namespace PhTimelineEdits {
 
 // Where a clip ends on the timeline.
 double clipEnd(const PhTimeline &timeline, int track, int clip);
@@ -67,4 +67,4 @@ bool moveChannelKey(PhTimeline &timeline, int track, int clip,
 // `path` taken out of every clip of the track.
 bool removeProperty(PhTimeline &timeline, int track, const std::string &path);
 
-} // namespace PhSequencerEdits
+} // namespace PhTimelineEdits

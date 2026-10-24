@@ -1,4 +1,4 @@
-#include "PhSequencerModel.hpp"
+#include "PhTimelineModel.hpp"
 #include "PhSelectionModel.hpp"
 
 #include <PhAnimationClip.hpp>
@@ -35,16 +35,16 @@ PhAnimationClip positionClip() {
   return clip;
 }
 
-QVariantMap trackAt(const PhSequencerModel &model, int track) {
+QVariantMap trackAt(const PhTimelineModel &model, int track) {
   return model.tracks().value(track).toMap();
 }
 
 // The properties an Animation track's rows show, and the keys on one.
-QVariantList propertiesOf(const PhSequencerModel &model, int track) {
+QVariantList propertiesOf(const PhTimelineModel &model, int track) {
   return trackAt(model, track)["properties"].toList();
 }
 
-QVariantList keysOf(const PhSequencerModel &model, int track,
+QVariantList keysOf(const PhTimelineModel &model, int track,
                     const QString &path) {
   for (const QVariant &p : propertiesOf(model, track))
     if (p.toMap()["path"].toString() == path)
@@ -59,7 +59,7 @@ bool listsId(const QVariantList &candidates, const std::string &id) {
   return false;
 }
 
-class PhSequencerModelTest : public ::testing::Test {
+class PhTimelineModelTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
     ASSERT_TRUE(PhEngine::getInstance().initialize());
@@ -107,7 +107,7 @@ protected:
     }
   }
 
-  const char *sceneName = "sequencer-model-test";
+  const char *sceneName = "timeline-model-test";
   PhSceneServer *scenes = nullptr;
   PhCommandServer *commands = nullptr;
   std::shared_ptr<PhScene3d> scene;
@@ -115,14 +115,14 @@ protected:
   PhNode3d *cube = nullptr;
   PhNode3d *other = nullptr;
   bool registered = false;
-  PhSequencerModel model;
+  PhTimelineModel model;
 };
 
 } // namespace
 
 // A Timeline's Animation track is published with what it animates, the
 // properties its clips key, and what else could be keyed or dropped on it.
-TEST_F(PhSequencerModelTest, ATimelineTrackShowsItsTargetPropertiesAndKeys) {
+TEST_F(PhTimelineModelTest, ATimelineTrackShowsItsTargetPropertiesAndKeys) {
   auto *host = scene->createNode("Timeline");
   auto *timeline = static_cast<PhTimelineComponent3d *>(
       host->createComponent("TimelineComponent3d"));
@@ -159,7 +159,7 @@ TEST_F(PhSequencerModelTest, ATimelineTrackShowsItsTargetPropertiesAndKeys) {
 
 // ◆ keys the target's value as it is, at the playhead; an undo -- made
 // anywhere -- is shown.
-TEST_F(PhSequencerModelTest, AKeyRecordsTheTargetsValueAndAnUndoIsShown) {
+TEST_F(PhTimelineModelTest, AKeyRecordsTheTargetsValueAndAnUndoIsShown) {
   auto *host = scene->createNode("Timeline");
   auto *timeline = static_cast<PhTimelineComponent3d *>(
       host->createComponent("TimelineComponent3d"));
@@ -196,7 +196,7 @@ TEST_F(PhSequencerModelTest, AKeyRecordsTheTargetsValueAndAnUndoIsShown) {
 
 // An Animation component is one track holding its clip: its keys, its target
 // and its loop are edited in place, and its arrangement is not.
-TEST_F(PhSequencerModelTest, AnAnimationComponentIsOneTrackOfItsClip) {
+TEST_F(PhTimelineModelTest, AnAnimationComponentIsOneTrackOfItsClip) {
   auto *host = scene->createNode("Animated");
   auto *animation = static_cast<PhAnimationComponent3d *>(
       host->createComponent("AnimationComponent3d"));

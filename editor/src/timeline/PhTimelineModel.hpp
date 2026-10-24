@@ -36,7 +36,7 @@ class QMenu;
 // each with its keys in timeline time and its curves sampled for the graph
 // view) and the ones its target could key ("animatable"). Key edits name the
 // clip and the key's local time, as the clip stores it.
-class PhSequencerModel : public QObject {
+class PhTimelineModel : public QObject {
   Q_OBJECT
 
   Q_PROPERTY(bool hasTarget READ hasTarget NOTIFY changed)
@@ -63,8 +63,8 @@ class PhSequencerModel : public QObject {
   Q_PROPERTY(bool targetable READ targetable NOTIFY changed)
 
 public:
-  explicit PhSequencerModel(QObject *parent = nullptr);
-  ~PhSequencerModel() override;
+  explicit PhTimelineModel(QObject *parent = nullptr);
+  ~PhTimelineModel() override;
 
   // Its history too: an undo or redo of a timeline edit (or any other) is
   // shown by reading the snapshot again.

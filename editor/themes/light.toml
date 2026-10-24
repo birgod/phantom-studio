@@ -136,7 +136,7 @@ secondaryBorder = "#c0c0d4"
 itemText = "#24243a"
 itemSubtext = "#6a6a80"
 
-[color.sequencer]
+[color.timeline]
 trackHeader = "#e2e2e2"
 trackHeaderAlt = "#dcdcdc"
 trackHeaderBorder = "#c8c8c8"

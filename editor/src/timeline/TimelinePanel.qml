@@ -3,7 +3,7 @@ import QtQuick.Controls
 import "../common/controls"
 
 // The Timeline panel: a Timeline component's tracks of clips, arranged in
-// time. Reads read-only snapshots from sequencerModel (context property) and
+// time. Reads read-only snapshots from timelineModel (context property) and
 // routes every edit (scrub, transport, clip, track and key edits) back
 // through it; the model marshals them onto the scene runtime. An Animation
 // component's clip (or a graph Animation node's) shows as one Animation track:
@@ -23,7 +23,7 @@ import "../common/controls"
 // selected track or property in place of the lanes.
 Rectangle {
     id: root
-    color: theme.color.sequencer.background
+    color: theme.color.timeline.background
     focus: true
 
     readonly property int headerW: 200
@@ -38,9 +38,9 @@ Rectangle {
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
 
     // Clip colour by track kind (Animation/Audio/Media/Activation/Marker).
-    readonly property var kindColors: theme.color.sequencer.kinds
+    readonly property var kindColors: theme.color.timeline.kinds
     // Curve colour by channel index (x/r, y/g, z/b, w/a).
-    readonly property var channelColors: theme.color.sequencer.channels
+    readonly property var channelColors: theme.color.timeline.channels
     readonly property int kindAnimation: 0
     readonly property int kindMarker: 4
 
@@ -76,14 +76,14 @@ Rectangle {
     // The lanes show curves instead of clips and keys.
     property bool graphMode: false
     // Keys and clips can be changed: not while an asset plays in its place.
-    readonly property bool editable: sequencerModel.hasTarget && !sequencerModel.readOnly
+    readonly property bool editable: timelineModel.hasTarget && !timelineModel.readOnly
     // Clips and tracks can be arranged: a clip owner's one clip cannot.
-    readonly property bool arrangeable: editable && !sequencerModel.single
+    readonly property bool arrangeable: editable && !timelineModel.single
 
     readonly property real viewWidth: Math.max(lanesView.width, 1)
     // What the lanes span: the timeline, its clips and the playhead.
-    readonly property real spanDur: Math.max(sequencerModel.duration, sequencerModel.clipsEnd,
-                                             sequencerModel.playhead, 1)
+    readonly property real spanDur: Math.max(timelineModel.duration, timelineModel.clipsEnd,
+                                             timelineModel.playhead, 1)
     readonly property real contentW: Math.max(viewWidth, spanDur * pxPerSec + 80)
 
     // Ruler ticks: a major step of at least 80px, labelled; minor ones between.
@@ -156,7 +156,7 @@ Rectangle {
     }
     // The key time before / after the playhead on a row, or -1.
     function stepKey(keys, forward) {
-        var now = sequencerModel.playhead, best = -1;
+        var now = timelineModel.playhead, best = -1;
         for (var i = 0; i < keys.length; ++i) {
             var t = keys[i].time;
             if (forward ? t > now + 1e-6 && (best < 0 || t < best)
@@ -174,15 +174,15 @@ Rectangle {
     function rebuild() {
         // Rebuilding the delegates mid-drag would drop the drag; a snapshot
         // that changes nothing (the playhead polled while playing) leaves them.
-        var json = JSON.stringify(sequencerModel.tracks);
+        var json = JSON.stringify(timelineModel.tracks);
         if (json !== trackJson) {
             trackJson = json;
-            trackData = sequencerModel.tracks;
+            trackData = timelineModel.tracks;
         }
-        var cjson = JSON.stringify(sequencerModel.candidates);
+        var cjson = JSON.stringify(timelineModel.candidates);
         if (cjson !== candidateJson) {
             candidateJson = cjson;
-            candidates = sequencerModel.candidates;
+            candidates = timelineModel.candidates;
         }
 
         if (pendingSelection && pendingSelection.track < trackData.length
@@ -204,14 +204,14 @@ Rectangle {
         if (selKey && !keyStillThere(selKey))
             selKey = null;
 
-        var target = sequencerModel.hasTarget ? sequencerModel.targetName : "";
+        var target = timelineModel.hasTarget ? timelineModel.targetName : "";
         if (target !== fittedFor) {
             fittedFor = target;
             selTrack = -1; selClip = -1; pendingSelection = null; renamingTrack = -1;
             selProp = null; selKey = null;
             // A clip owner's one track opens to its properties: they are all
             // there is to it.
-            expanded = sequencerModel.single ? ({ 0: true }) : ({});
+            expanded = timelineModel.single ? ({ 0: true }) : ({});
             needsFit = true;
             Qt.callLater(fitView);
         }
@@ -268,8 +268,8 @@ Rectangle {
     // Times a dragged edge catches on: both ends of every other clip, the
     // playhead and the timeline's ends.
     function snapEdges(exceptTrack, exceptClip) {
-        var edges = [0, sequencerModel.playhead];
-        if (sequencerModel.duration > 0) edges.push(sequencerModel.duration);
+        var edges = [0, timelineModel.playhead];
+        if (timelineModel.duration > 0) edges.push(timelineModel.duration);
         for (var t = 0; t < trackData.length; ++t) {
             var clips = trackData[t].clips;
             for (var c = 0; c < clips.length; ++c) {
@@ -316,17 +316,17 @@ Rectangle {
     function deleteSelected() {
         if (!editable) return;
         if (selKey) {
-            sequencerModel.deleteKeys(selKey.track, selKey.clip, selKey.path, selKey.local);
+            timelineModel.deleteKeys(selKey.track, selKey.clip, selKey.path, selKey.local);
             selKey = null;
             return;
         }
         if (!selectedClipData || !arrangeable) return;
-        sequencerModel.deleteClip(selTrack, selClip);
+        timelineModel.deleteClip(selTrack, selClip);
         select(-1, -1);
     }
 
     Connections {
-        target: sequencerModel
+        target: timelineModel
         function onChanged() { root.rebuild(); }
         function onClipSelectionRequested(track, clip) {
             if (track < 0) root.select(-1, -1);
@@ -339,8 +339,8 @@ Rectangle {
         function onPlayheadChanged() {
             if (root.graphMode) graph.requestPaint();
             // Keep a playing playhead in view.
-            if (!sequencerModel.playing) return;
-            var x = root.xOf(sequencerModel.playhead);
+            if (!timelineModel.playing) return;
+            var x = root.xOf(timelineModel.playhead);
             if (x > lanesView.contentX + root.viewWidth - 20 || x < lanesView.contentX)
                 lanesView.contentX = root.clampContentX(x - 40);
         }
@@ -351,27 +351,27 @@ Rectangle {
     Timer {
         interval: 66
         repeat: true
-        running: sequencerModel.playing && root.visible
-        onTriggered: sequencerModel.refresh()
+        running: timelineModel.playing && root.visible
+        onTriggered: timelineModel.refresh()
     }
 
     Keys.onPressed: function (event) {
-        if (!sequencerModel.hasTarget) return;
+        if (!timelineModel.hasTarget) return;
         if (event.key === Qt.Key_Delete) {
             root.deleteSelected();
             event.accepted = true;
         } else if (event.key === Qt.Key_Space) {
-            sequencerModel.playing ? sequencerModel.pause() : sequencerModel.play();
+            timelineModel.playing ? timelineModel.pause() : timelineModel.play();
             event.accepted = true;
         } else if (event.key === Qt.Key_Home) {
-            sequencerModel.playhead = 0;
+            timelineModel.playhead = 0;
             event.accepted = true;
         } else if (event.key === Qt.Key_End) {
-            sequencerModel.playhead = sequencerModel.duration;
+            timelineModel.playhead = timelineModel.duration;
             event.accepted = true;
         } else if (event.key === Qt.Key_D && (event.modifiers & Qt.ControlModifier)
                    && root.selectedClipData && root.arrangeable) {
-            sequencerModel.duplicateClip(root.selTrack, root.selClip);
+            timelineModel.duplicateClip(root.selTrack, root.selClip);
             root.selectWhenMade(root.selTrack, root.selectedTrackData.clips.length);
             event.accepted = true;
         } else if (event.key === Qt.Key_F && event.modifiers === Qt.NoModifier) {
@@ -436,19 +436,19 @@ Rectangle {
 
         PhButton {
             anchors.verticalCenter: parent.verticalCenter
-            text: sequencerModel.playing ? "❚❚" : "▶"
+            text: timelineModel.playing ? "❚❚" : "▶"
             width: 34
-            enabled: sequencerModel.hasTarget
+            enabled: timelineModel.hasTarget
             toolTip: "Play / Pause (Space)"
-            onClicked: sequencerModel.playing ? sequencerModel.pause() : sequencerModel.play()
+            onClicked: timelineModel.playing ? timelineModel.pause() : timelineModel.play()
         }
         PhButton {
             anchors.verticalCenter: parent.verticalCenter
             text: "■"
             width: 34
-            enabled: sequencerModel.hasTarget
+            enabled: timelineModel.hasTarget
             toolTip: "Stop"
-            onClicked: sequencerModel.stop()
+            onClicked: timelineModel.stop()
         }
         PhButton {
             anchors.verticalCenter: parent.verticalCenter
@@ -457,11 +457,11 @@ Rectangle {
             onClicked: addMenu.open()
             PhMenu {
                 id: addMenu
-                PhMenuItem { text: "Animation"; onTriggered: sequencerModel.addTrack(0, "Animation") }
-                PhMenuItem { text: "Audio";      onTriggered: sequencerModel.addTrack(1, "Audio") }
-                PhMenuItem { text: "Media";      onTriggered: sequencerModel.addTrack(2, "Media") }
-                PhMenuItem { text: "Activation"; onTriggered: sequencerModel.addTrack(3, "Activation") }
-                PhMenuItem { text: "Marker";     onTriggered: sequencerModel.addTrack(4, "Marker") }
+                PhMenuItem { text: "Animation"; onTriggered: timelineModel.addTrack(0, "Animation") }
+                PhMenuItem { text: "Audio";      onTriggered: timelineModel.addTrack(1, "Audio") }
+                PhMenuItem { text: "Media";      onTriggered: timelineModel.addTrack(2, "Media") }
+                PhMenuItem { text: "Activation"; onTriggered: timelineModel.addTrack(3, "Activation") }
+                PhMenuItem { text: "Marker";     onTriggered: timelineModel.addTrack(4, "Marker") }
             }
         }
         PhButton {
@@ -469,24 +469,24 @@ Rectangle {
             text: "+ Clip"
             enabled: root.arrangeable && root.selectedTrackData !== null
             toolTip: "Add a clip to the selected track at the playhead"
-            onClicked: sequencerModel.showLaneMenu(root.selTrack, sequencerModel.playhead)
+            onClicked: timelineModel.showLaneMenu(root.selTrack, timelineModel.playhead)
         }
 
         Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
-                    color: theme.color.sequencer.laneBorder }
+                    color: theme.color.timeline.laneBorder }
 
         PhLabel {
             anchors.verticalCenter: parent.verticalCenter
-            color: theme.color.sequencer.label
+            color: theme.color.timeline.label
             text: "Length"
         }
         TimeField {
             anchors.verticalCenter: parent.verticalCenter
             enabled: root.editable
-            value: sequencerModel.timelineDuration
+            value: timelineModel.timelineDuration
             zeroIsEmpty: true
             placeholderText: "auto"
-            onCommit: function (v) { sequencerModel.setTimelineDuration(v); }
+            onCommit: function (v) { timelineModel.setTimelineDuration(v); }
             onFinished: root.forceActiveFocus()
             PhToolTip {
                 text: "Seconds or m:ss. 0 follows the clips."
@@ -496,24 +496,24 @@ Rectangle {
         PhButton {
             anchors.verticalCenter: parent.verticalCenter
             text: "Fit"
-            enabled: root.editable && sequencerModel.clipsEnd > 0
+            enabled: root.editable && timelineModel.clipsEnd > 0
             toolTip: "Set the length to where the last clip ends"
-            onClicked: sequencerModel.fitDurationToClips()
+            onClicked: timelineModel.fitDurationToClips()
         }
         PhCheckBox {
             anchors.verticalCenter: parent.verticalCenter
             text: "Loop"
             enabled: root.editable
-            checked: sequencerModel.loop
+            checked: timelineModel.loop
             onToggled: {
-                sequencerModel.setLoop(checked);
+                timelineModel.setLoop(checked);
                 // Follow the model again (an undo, another panel).
-                checked = Qt.binding(function () { return sequencerModel.loop; });
+                checked = Qt.binding(function () { return timelineModel.loop; });
             }
         }
 
         Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
-                    color: theme.color.sequencer.laneBorder }
+                    color: theme.color.timeline.laneBorder }
 
         PhToolButton {
             anchors.verticalCenter: parent.verticalCenter
@@ -547,11 +547,11 @@ Rectangle {
 
         PhLabel {
             anchors.verticalCenter: parent.verticalCenter
-            color: theme.color.sequencer.label
-            text: sequencerModel.hasTarget
-                  ? (sequencerModel.targetName + "   " + sequencerModel.playhead.toFixed(3)
-                     + " / " + sequencerModel.duration.toFixed(3) + "s"
-                     + (sequencerModel.readOnly ? "   (plays an asset: read-only here)" : ""))
+            color: theme.color.timeline.label
+            text: timelineModel.hasTarget
+                  ? (timelineModel.targetName + "   " + timelineModel.playhead.toFixed(3)
+                     + " / " + timelineModel.duration.toFixed(3) + "s"
+                     + (timelineModel.readOnly ? "   (plays an asset: read-only here)" : ""))
                   : "No timeline selected"
         }
     }
@@ -563,7 +563,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: inspector.visible ? inspector.top : parent.bottom
-        visible: sequencerModel.hasTarget
+        visible: timelineModel.hasTarget
 
         // Wheel: Ctrl zooms around the cursor, Shift (or a sideways swipe)
         // scrolls in time, the plain wheel scrolls the tracks when they
@@ -592,8 +592,8 @@ Rectangle {
         Rectangle {
             width: root.headerW
             height: root.rulerH
-            color: theme.color.sequencer.rulerBackground
-            border.color: theme.color.sequencer.trackHeaderBorder
+            color: theme.color.timeline.rulerBackground
+            border.color: theme.color.timeline.trackHeaderBorder
         }
 
         // Ruler: ticks, time labels; press or drag to scrub.
@@ -602,7 +602,7 @@ Rectangle {
             x: root.headerW
             width: body.width - root.headerW
             height: root.rulerH
-            color: theme.color.sequencer.rulerBackground
+            color: theme.color.timeline.rulerBackground
             clip: true
 
             Item {
@@ -617,7 +617,7 @@ Rectangle {
                         x: Math.round(((root.firstTick * 5 + index) * root.tickStep / 5) * root.pxPerSec)
                         y: parent.height - 4
                         width: 1; height: 4
-                        color: theme.color.sequencer.grid
+                        color: theme.color.timeline.grid
                     }
                 }
                 Repeater {
@@ -629,11 +629,11 @@ Rectangle {
                         Rectangle {
                             y: parent.height - 8
                             width: 1; height: 8
-                            color: theme.color.sequencer.gridStrong
+                            color: theme.color.timeline.gridStrong
                         }
                         PhLabel {
                             x: 3; y: 2
-                            color: theme.color.sequencer.trackMeta
+                            color: theme.color.timeline.trackMeta
                             font.pixelSize: theme.font.size.tiny
                             text: root.tickLabel(parent.t)
                         }
@@ -641,22 +641,22 @@ Rectangle {
                 }
                 // The playhead's handle.
                 Rectangle {
-                    visible: sequencerModel.hasTarget
-                    x: root.xOf(sequencerModel.playhead) - 5
+                    visible: timelineModel.hasTarget
+                    x: root.xOf(timelineModel.playhead) - 5
                     y: parent.height - 10
                     width: 11; height: 10; radius: 2
-                    color: theme.color.sequencer.playhead
+                    color: theme.color.timeline.playhead
                 }
             }
             MouseArea {
                 anchors.fill: parent
                 onPressed: function (mouse) {
                     root.forceActiveFocus();
-                    sequencerModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                    timelineModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
                 }
                 onPositionChanged: function (mouse) {
                     if (pressed)
-                        sequencerModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                        timelineModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
                 }
             }
         }
@@ -684,10 +684,10 @@ Rectangle {
                             readonly property bool selected: root.selTrack === index
                             width: root.headerW
                             height: root.laneH
-                            color: selected ? theme.color.sequencer.trackHeaderSelected
-                                 : index % 2 ? theme.color.sequencer.trackHeaderAlt
-                                             : theme.color.sequencer.trackHeader
-                            border.color: theme.color.sequencer.trackHeaderBorder
+                            color: selected ? theme.color.timeline.trackHeaderSelected
+                                 : index % 2 ? theme.color.timeline.trackHeaderAlt
+                                             : theme.color.timeline.trackHeader
+                            border.color: theme.color.timeline.trackHeaderBorder
 
                             MouseArea {
                                 anchors.fill: parent
@@ -696,7 +696,7 @@ Rectangle {
                                     root.forceActiveFocus();
                                     root.select(index, -1);
                                     if (mouse.button === Qt.RightButton)
-                                        sequencerModel.showTrackMenu(index);
+                                        timelineModel.showTrackMenu(index);
                                 }
                                 onDoubleClicked: if (root.arrangeable) root.renamingTrack = index
                             }
@@ -737,7 +737,7 @@ Rectangle {
                                         visible: root.renamingTrack !== index
                                         PhLabel {
                                             width: parent.width; elide: Text.ElideRight
-                                            color: theme.color.sequencer.trackName; font.pixelSize: theme.font.size.medium
+                                            color: theme.color.timeline.trackName; font.pixelSize: theme.font.size.medium
                                             text: modelData.name.length ? modelData.name : modelData.kindName
                                         }
                                         // An Animation track says what it animates.
@@ -746,12 +746,12 @@ Rectangle {
                                             font.pixelSize: theme.font.size.tiny
                                             color: headerGroup.animation && (modelData.targetMissing
                                                                              || !modelData.target)
-                                                   ? theme.color.sequencer.clipMissing
-                                                   : theme.color.sequencer.trackMeta
+                                                   ? theme.color.timeline.clipMissing
+                                                   : theme.color.timeline.trackMeta
                                             text: !headerGroup.animation ? modelData.kindName
                                                 : modelData.targetMissing ? "⚠ missing: " + modelData.targetName
                                                 : modelData.target ? "→ " + modelData.targetName
-                                                : !sequencerModel.targetable ? "Outputs its values to the graph"
+                                                : !timelineModel.targetable ? "Outputs its values to the graph"
                                                 : "No target: drop an object here"
                                         }
                                     }
@@ -768,7 +768,7 @@ Rectangle {
                                             beginEditing();
                                         }
                                         onAccepted: {
-                                            sequencerModel.renameTrack(index, text);
+                                            timelineModel.renameTrack(index, text);
                                             root.renamingTrack = -1;
                                             root.forceActiveFocus();
                                         }
@@ -784,7 +784,7 @@ Rectangle {
                                     enabled: root.arrangeable
                                     text: modelData.muted ? "M" : "•"
                                     toolTip: modelData.muted ? "Muted" : "Audible"
-                                    onClicked: sequencerModel.setTrackMuted(modelData.index, !modelData.muted)
+                                    onClicked: timelineModel.setTrackMuted(modelData.index, !modelData.muted)
                                 }
                             }
                         }
@@ -800,12 +800,12 @@ Rectangle {
                                 readonly property bool selected: root.selProp !== null
                                                                  && root.selProp.track === headerGroup.trackIndex
                                                                  && root.selProp.path === prop.path
-                                readonly property bool keyedHere: root.hasKeyAt(prop.keys, sequencerModel.playhead)
+                                readonly property bool keyedHere: root.hasKeyAt(prop.keys, timelineModel.playhead)
                                 width: root.headerW
                                 height: root.propH
-                                color: selected ? theme.color.sequencer.trackHeaderSelected
-                                                : theme.color.sequencer.lane
-                                border.color: theme.color.sequencer.trackHeaderBorder
+                                color: selected ? theme.color.timeline.trackHeaderSelected
+                                                : theme.color.timeline.lane
+                                border.color: theme.color.timeline.trackHeaderBorder
 
                                 MouseArea {
                                     anchors.fill: parent
@@ -815,7 +815,7 @@ Rectangle {
                                         root.select(headerGroup.trackIndex, -1);
                                         root.selProp = { track: headerGroup.trackIndex, path: propHeader.prop.path };
                                         if (mouse.button === Qt.RightButton)
-                                            sequencerModel.showPropertyMenu(headerGroup.trackIndex,
+                                            timelineModel.showPropertyMenu(headerGroup.trackIndex,
                                                                             propHeader.prop.path);
                                     }
                                 }
@@ -824,7 +824,7 @@ Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width - x - 64
                                     elide: Text.ElideRight
-                                    color: theme.color.sequencer.trackName
+                                    color: theme.color.timeline.trackName
                                     font.pixelSize: theme.font.size.small
                                     text: propHeader.prop.path
                                 }
@@ -839,7 +839,7 @@ Rectangle {
                                         toolTip: "Previous key"
                                         onClicked: {
                                             var t = root.stepKey(propHeader.prop.keys, false);
-                                            if (t >= 0) sequencerModel.playhead = t;
+                                            if (t >= 0) timelineModel.playhead = t;
                                         }
                                     }
                                     PhToolButton {
@@ -848,7 +848,7 @@ Rectangle {
                                         enabled: root.editable && !!headerGroup.trackModel.target
                                                  && !headerGroup.trackModel.targetMissing
                                         toolTip: "Key the target's current value at the playhead"
-                                        onClicked: sequencerModel.addKey(headerGroup.trackIndex,
+                                        onClicked: timelineModel.addKey(headerGroup.trackIndex,
                                                                          propHeader.prop.path)
                                     }
                                     PhToolButton {
@@ -858,7 +858,7 @@ Rectangle {
                                         toolTip: "Next key"
                                         onClicked: {
                                             var t = root.stepKey(propHeader.prop.keys, true);
-                                            if (t >= 0) sequencerModel.playhead = t;
+                                            if (t >= 0) timelineModel.playhead = t;
                                         }
                                     }
                                 }
@@ -892,7 +892,7 @@ Rectangle {
                     x: Math.round((root.firstTick + index) * root.tickStep * root.pxPerSec)
                     width: 1
                     height: lanesView.contentHeight
-                    color: theme.color.sequencer.grid
+                    color: theme.color.timeline.grid
                     opacity: 0.35
                 }
             }
@@ -904,10 +904,10 @@ Rectangle {
                 onPressed: function (mouse) {
                     root.forceActiveFocus();
                     root.select(-1, -1);
-                    sequencerModel.playhead = root.timeOfX(mouse.x);
+                    timelineModel.playhead = root.timeOfX(mouse.x);
                 }
                 onPositionChanged: function (mouse) {
-                    if (pressed) sequencerModel.playhead = root.timeOfX(mouse.x);
+                    if (pressed) timelineModel.playhead = root.timeOfX(mouse.x);
                 }
             }
 
@@ -922,16 +922,16 @@ Rectangle {
                         // target), a player onto an arrangeable one.
                         readonly property bool takesDrops: root.dropList(modelData.kind).length > 0
                             && (modelData.kind === root.kindAnimation
-                                ? root.editable && sequencerModel.targetable
+                                ? root.editable && timelineModel.targetable
                                 : root.arrangeable)
                         // An opened Animation track's property rows sit
                         // under its clips, inside the lane.
                         readonly property var props: root.shownProperties(modelData)
                         width: root.contentW
                         height: root.laneH + props.length * root.propH
-                        color: index % 2 ? theme.color.sequencer.laneAlt
-                                         : theme.color.sequencer.lane
-                        border.color: theme.color.sequencer.laneBorder
+                        color: index % 2 ? theme.color.timeline.laneAlt
+                                         : theme.color.timeline.lane
+                        border.color: theme.color.timeline.laneBorder
 
                         // The lane itself: select the track and scrub; the
                         // right button offers what can be added here.
@@ -943,14 +943,14 @@ Rectangle {
                                 root.forceActiveFocus();
                                 root.select(lane.trackIndex, -1);
                                 if (mouse.button === Qt.RightButton) {
-                                    sequencerModel.showLaneMenu(lane.trackIndex, root.timeOfX(mouse.x));
+                                    timelineModel.showLaneMenu(lane.trackIndex, root.timeOfX(mouse.x));
                                     return;
                                 }
-                                sequencerModel.playhead = root.timeOfX(mouse.x);
+                                timelineModel.playhead = root.timeOfX(mouse.x);
                             }
                             onPositionChanged: function (mouse) {
                                 if (pressed && (pressedButtons & Qt.LeftButton))
-                                    sequencerModel.playhead = root.timeOfX(mouse.x);
+                                    timelineModel.playhead = root.timeOfX(mouse.x);
                             }
                         }
 
@@ -989,11 +989,11 @@ Rectangle {
                                 root.forceActiveFocus();
                                 if (!id) return;
                                 if (setsTarget) {
-                                    sequencerModel.setTrackTarget(lane.trackIndex, id);
+                                    timelineModel.setTrackTarget(lane.trackIndex, id);
                                     root.select(lane.trackIndex, -1);
                                     return;
                                 }
-                                sequencerModel.addClip(lane.trackIndex, t, 0, id);
+                                timelineModel.addClip(lane.trackIndex, t, 0, id);
                                 root.selectWhenMade(lane.trackIndex, lane.trackModel.clips.length);
                             }
                         }
@@ -1030,9 +1030,9 @@ Rectangle {
                                 opacity: lane.trackModel.muted ? 0.4 : 1.0
                                 color: root.kindColors[lane.trackModel.kind % root.kindColors.length]
                                 border.width: selected || clipModel.missing ? 2 : 1
-                                border.color: clipModel.missing ? theme.color.sequencer.clipMissing
-                                            : selected ? theme.color.sequencer.clipSelected
-                                            : dragging ? theme.color.sequencer.clipDragBorder
+                                border.color: clipModel.missing ? theme.color.timeline.clipMissing
+                                            : selected ? theme.color.timeline.clipSelected
+                                            : dragging ? theme.color.timeline.clipDragBorder
                                             : Qt.darker(color, 1.4)
 
                                 PhLabel {
@@ -1041,8 +1041,8 @@ Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: clip.point ? implicitWidth : Math.max(0, parent.width - 10)
                                     elide: Text.ElideRight
-                                    color: clip.point ? theme.color.sequencer.trackName
-                                                      : theme.color.sequencer.clipLabel
+                                    color: clip.point ? theme.color.timeline.trackName
+                                                      : theme.color.timeline.clipLabel
                                     font.pixelSize: theme.font.size.small
                                     text: (clip.clipModel.missing ? "⚠ " : "") + clip.clipModel.label
                                 }
@@ -1061,7 +1061,7 @@ Rectangle {
                                         root.forceActiveFocus();
                                         root.select(lane.trackIndex, clip.clipModel.index);
                                         if (mouse.button === Qt.RightButton) {
-                                            sequencerModel.showClipMenu(lane.trackIndex, clip.clipModel.index);
+                                            timelineModel.showClipMenu(lane.trackIndex, clip.clipModel.index);
                                             return;
                                         }
                                         pressX = mapToItem(lane, mouse.x, 0).x;
@@ -1096,11 +1096,11 @@ Rectangle {
                                         if (!clip.dragging) return;
                                         clip.settling = true;
                                         clip.dragging = false;
-                                        sequencerModel.moveClip(lane.trackIndex, clip.clipModel.index,
+                                        timelineModel.moveClip(lane.trackIndex, clip.clipModel.index,
                                                                 clip.liveStart);
                                     }
                                     onCanceled: { clip.dragging = false; root.snapTime = -1; }
-                                    onDoubleClicked: sequencerModel.playhead = clip.clipModel.start
+                                    onDoubleClicked: timelineModel.playhead = clip.clipModel.start
                                 }
 
                                 // Trim: drag the right edge to set the length.
@@ -1137,7 +1137,7 @@ Rectangle {
                                         clip.settling = Math.abs(clip.liveDuration - origDuration) >= 1e-9;
                                         clip.dragging = false;
                                         if (!clip.settling) return;
-                                        sequencerModel.setClip(lane.trackIndex, clip.clipModel.index,
+                                        timelineModel.setClip(lane.trackIndex, clip.clipModel.index,
                                                                clip.clipModel.start, clip.liveDuration,
                                                                clip.clipModel.reference);
                                     }
@@ -1158,8 +1158,8 @@ Rectangle {
                                     readonly property var prop: modelData
                                     width: root.contentW
                                     height: root.propH
-                                    color: theme.color.sequencer.laneAlt
-                                    border.color: theme.color.sequencer.laneBorder
+                                    color: theme.color.timeline.laneAlt
+                                    border.color: theme.color.timeline.laneBorder
 
                                     Repeater {
                                         model: lane.trackModel.clips
@@ -1181,14 +1181,14 @@ Rectangle {
                                             root.select(lane.trackIndex, -1);
                                             root.selProp = { track: lane.trackIndex, path: propLane.prop.path };
                                             if (mouse.button === Qt.RightButton) {
-                                                sequencerModel.showPropertyMenu(lane.trackIndex, propLane.prop.path);
+                                                timelineModel.showPropertyMenu(lane.trackIndex, propLane.prop.path);
                                                 return;
                                             }
-                                            sequencerModel.playhead = root.timeOfX(mouse.x);
+                                            timelineModel.playhead = root.timeOfX(mouse.x);
                                         }
                                         onPositionChanged: function (mouse) {
                                             if (pressed && (pressedButtons & Qt.LeftButton))
-                                                sequencerModel.playhead = root.timeOfX(mouse.x);
+                                                timelineModel.playhead = root.timeOfX(mouse.x);
                                         }
                                     }
 
@@ -1219,7 +1219,7 @@ Rectangle {
                                                 height: width
                                                 rotation: interp === 1 ? 45 : 0
                                                 radius: interp >= 2 ? width / 2 : 0
-                                                color: keyItem.selected ? theme.color.sequencer.clipSelected
+                                                color: keyItem.selected ? theme.color.timeline.clipSelected
                                                                         : root.kindColors[root.kindAnimation]
                                                 border.color: Qt.darker(root.kindColors[root.kindAnimation], 1.6)
                                             }
@@ -1239,7 +1239,7 @@ Rectangle {
                                                     root.selProp = { track: lane.trackIndex, path: propLane.prop.path };
                                                     root.selKey = keyRef(keyItem.keyModel.local);
                                                     if (mouse.button === Qt.RightButton) {
-                                                        sequencerModel.showKeyMenu(lane.trackIndex, keyItem.keyModel.clip,
+                                                        timelineModel.showKeyMenu(lane.trackIndex, keyItem.keyModel.clip,
                                                                                    propLane.prop.path, keyItem.keyModel.local);
                                                         return;
                                                     }
@@ -1266,12 +1266,12 @@ Rectangle {
                                                     keyItem.dragging = false;
                                                     var local = (keyItem.liveTime - keyItem.clipModel.start)
                                                                 * keyItem.clipModel.timeScale;
-                                                    sequencerModel.moveKeys(lane.trackIndex, keyItem.keyModel.clip,
+                                                    timelineModel.moveKeys(lane.trackIndex, keyItem.keyModel.clip,
                                                                             propLane.prop.path, keyItem.keyModel.local, local);
                                                     root.selKey = keyRef(local);
                                                 }
                                                 onCanceled: { keyItem.dragging = false; root.snapTime = -1; }
-                                                onDoubleClicked: sequencerModel.playhead = keyItem.keyModel.time
+                                                onDoubleClicked: timelineModel.playhead = keyItem.keyModel.time
                                             }
                                         }
                                     }
@@ -1284,19 +1284,19 @@ Rectangle {
 
             // Past the end: what the timeline never reaches (or loops before).
             Rectangle {
-                visible: sequencerModel.duration > 0
-                x: root.xOf(sequencerModel.duration)
+                visible: timelineModel.duration > 0
+                x: root.xOf(timelineModel.duration)
                 width: Math.max(0, root.contentW - x)
                 height: lanesView.contentHeight
                 color: "black"
                 opacity: 0.25
             }
             Rectangle {
-                visible: sequencerModel.duration > 0
-                x: root.xOf(sequencerModel.duration)
+                visible: timelineModel.duration > 0
+                x: root.xOf(timelineModel.duration)
                 width: 1
                 height: lanesView.contentHeight
-                color: theme.color.sequencer.end
+                color: theme.color.timeline.end
             }
             // Where a drop would land.
             Rectangle {
@@ -1312,14 +1312,14 @@ Rectangle {
                 x: root.xOf(root.snapTime)
                 width: 1
                 height: lanesView.contentHeight
-                color: theme.color.sequencer.snap
+                color: theme.color.timeline.snap
             }
             // Playhead.
             Rectangle {
                 width: 1
-                color: theme.color.sequencer.playhead
+                color: theme.color.timeline.playhead
                 height: lanesView.contentHeight
-                x: root.xOf(sequencerModel.playhead)
+                x: root.xOf(timelineModel.playhead)
             }
         }
 
@@ -1334,7 +1334,7 @@ Rectangle {
             width: lanesView.width
             height: lanesView.height
             visible: root.graphMode
-            color: theme.color.sequencer.background
+            color: theme.color.timeline.background
             clip: true
 
             readonly property int graphTrack: root.selProp ? root.selProp.track : root.selTrack
@@ -1444,7 +1444,7 @@ Rectangle {
                     var gv = graphView;
 
                     // Time grid, as the ruler's.
-                    ctx.strokeStyle = theme.color.sequencer.grid;
+                    ctx.strokeStyle = theme.color.timeline.grid;
                     ctx.globalAlpha = 0.35;
                     ctx.lineWidth = 1;
                     for (var i = 0; i < root.tickCount; ++i) {
@@ -1457,10 +1457,10 @@ Rectangle {
                     for (var v = Math.ceil(gv.valueMin / step) * step; v <= gv.valueMax; v += step) {
                         var gy = Math.round(gv.yAt(v)) + 0.5;
                         ctx.globalAlpha = Math.abs(v) < step * 1e-6 ? 0.8 : 0.35;
-                        ctx.strokeStyle = theme.color.sequencer.gridStrong;
+                        ctx.strokeStyle = theme.color.timeline.gridStrong;
                         ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
                         ctx.globalAlpha = 1;
-                        ctx.fillStyle = theme.color.sequencer.trackMeta;
+                        ctx.fillStyle = theme.color.timeline.trackMeta;
                         ctx.fillText(Number(v.toPrecision(6)).toString(), 4, gy - 2);
                     }
                     ctx.globalAlpha = 1;
@@ -1509,7 +1509,7 @@ Rectangle {
                                        && Math.abs(keys[j].local - d.local) < 1e-6;
                             var selected = held || root.isSelectedKey(gv.graphTrack, keys[j].clip,
                                                                       curves[c].path, keys[j].local);
-                            ctx.fillStyle = selected ? theme.color.sequencer.clipSelected : curves[c].color;
+                            ctx.fillStyle = selected ? theme.color.timeline.clipSelected : curves[c].color;
                             ctx.beginPath();
                             ctx.arc(gv.xAt(held ? d.liveTime : keys[j].time),
                                     gv.yAt(held ? d.liveValue : keys[j].value),
@@ -1525,8 +1525,8 @@ Rectangle {
                     }
 
                     // Playhead.
-                    var phx = Math.round(gv.xAt(sequencerModel.playhead)) + 0.5;
-                    ctx.strokeStyle = theme.color.sequencer.playhead;
+                    var phx = Math.round(gv.xAt(timelineModel.playhead)) + 0.5;
+                    ctx.strokeStyle = theme.color.timeline.playhead;
                     ctx.lineWidth = 1;
                     ctx.beginPath(); ctx.moveTo(phx, 0); ctx.lineTo(phx, h); ctx.stroke();
                 }
@@ -1541,7 +1541,7 @@ Rectangle {
                     var hit = graphView.keyAt(mouse.x, mouse.y);
                     if (!hit) {
                         if (mouse.button === Qt.LeftButton)
-                            sequencerModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                            timelineModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
                         return;
                     }
                     var track = graphView.graphTrack;
@@ -1549,7 +1549,7 @@ Rectangle {
                     root.selKey = { track: track, clip: hit.key.clip, path: hit.curve.path,
                                     local: hit.key.local };
                     if (mouse.button === Qt.RightButton) {
-                        sequencerModel.showKeyMenu(track, hit.key.clip, hit.curve.path, hit.key.local);
+                        timelineModel.showKeyMenu(track, hit.key.clip, hit.curve.path, hit.key.local);
                         return;
                     }
                     if (!root.editable) return;
@@ -1567,7 +1567,7 @@ Rectangle {
                     var d = graphView.drag;
                     if (!d || d.settling) {
                         if (pressed && (pressedButtons & Qt.LeftButton))
-                            sequencerModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                            timelineModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
                         return;
                     }
                     if (!d.moved && Math.abs(mouse.x - d.pressX) < 3 && Math.abs(mouse.y - d.pressY) < 3)
@@ -1584,7 +1584,7 @@ Rectangle {
                     if (d && d.settling) return;
                     if (!d || !d.moved) { graphView.drag = null; graph.requestPaint(); return; }
                     var local = Math.max(0, (d.liveTime - d.start) * d.scale);
-                    sequencerModel.moveChannelKey(d.track, d.clip, d.path, d.channel, d.local, local,
+                    timelineModel.moveChannelKey(d.track, d.clip, d.path, d.channel, d.local, local,
                                                   d.liveValue);
                     // Reassigned, so the settle timer sees the change.
                     graphView.drag = Object.assign({}, d, { settling: true });
@@ -1600,7 +1600,7 @@ Rectangle {
             PhLabel {
                 anchors.centerIn: parent
                 visible: graphView.curves.length === 0
-                color: theme.color.sequencer.trackMeta
+                color: theme.color.timeline.trackMeta
                 text: graphView.trackModel && graphView.trackModel.kind === root.kindAnimation
                       ? "No keys yet: open the track (▶) and key a property (◆)"
                       : "Select an Animation track, or one of its properties"
@@ -1617,8 +1617,8 @@ Rectangle {
         height: root.inspectorH
         // A clip owner's one clip has nothing here to set.
         visible: root.arrangeable && root.selectedClipData !== null
-        color: theme.color.sequencer.rulerBackground
-        border.color: theme.color.sequencer.trackHeaderBorder
+        color: theme.color.timeline.rulerBackground
+        border.color: theme.color.timeline.trackHeaderBorder
 
         readonly property var clipData: root.selectedClipData || ({ start: 0, duration: 0,
                                                                      reference: "", label: "" })
@@ -1626,7 +1626,7 @@ Rectangle {
         readonly property var choices: root.candidateList(kind)
 
         function commit(start, duration, reference) {
-            sequencerModel.setClip(root.selTrack, root.selClip, start, duration, reference);
+            timelineModel.setClip(root.selTrack, root.selClip, start, duration, reference);
         }
 
         Row {
@@ -1640,7 +1640,7 @@ Rectangle {
                 color: root.kindColors[inspector.kind % root.kindColors.length]
             }
             PhLabel { anchors.verticalCenter: parent.verticalCenter
-                      color: theme.color.sequencer.label; text: "Start" }
+                      color: theme.color.timeline.label; text: "Start" }
             TimeField {
                 anchors.verticalCenter: parent.verticalCenter
                 value: inspector.clipData.start
@@ -1650,7 +1650,7 @@ Rectangle {
                 onFinished: root.forceActiveFocus()
             }
             PhLabel { anchors.verticalCenter: parent.verticalCenter
-                      color: theme.color.sequencer.label; text: "Length" }
+                      color: theme.color.timeline.label; text: "Length" }
             TimeField {
                 anchors.verticalCenter: parent.verticalCenter
                 value: inspector.clipData.duration
@@ -1660,7 +1660,7 @@ Rectangle {
                 onFinished: root.forceActiveFocus()
             }
             PhLabel { anchors.verticalCenter: parent.verticalCenter
-                      color: theme.color.sequencer.label; text: "End" }
+                      color: theme.color.timeline.label; text: "End" }
             TimeField {
                 anchors.verticalCenter: parent.verticalCenter
                 value: inspector.clipData.start + inspector.clipData.duration
@@ -1722,7 +1722,7 @@ Rectangle {
                 toolTip: "A copy right after this clip (Ctrl+D)"
                 onClicked: {
                     var made = root.selectedTrackData.clips.length;
-                    sequencerModel.duplicateClip(root.selTrack, root.selClip);
+                    timelineModel.duplicateClip(root.selTrack, root.selClip);
                     root.selectWhenMade(root.selTrack, made);
                 }
             }
@@ -1730,7 +1730,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Close Gap"
                 toolTip: "Move it to where the clip before it ends"
-                onClicked: sequencerModel.packClip(root.selTrack, root.selClip)
+                onClicked: timelineModel.packClip(root.selTrack, root.selClip)
             }
             PhButton {
                 anchors.verticalCenter: parent.verticalCenter
@@ -1743,7 +1743,7 @@ Rectangle {
 
     PhLabel {
         anchors.centerIn: parent
-        visible: !sequencerModel.hasTarget
+        visible: !timelineModel.hasTarget
         color: "#666"
         text: "Select an object with a Timeline or Animation component"
     }
