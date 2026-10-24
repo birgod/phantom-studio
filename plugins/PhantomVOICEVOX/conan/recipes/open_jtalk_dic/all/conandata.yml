@@ -1,0 +1,6 @@
+# The UTF-8 build of the dictionary Open JTalk reads Japanese with -- the one
+# VOICEVOX and pyopenjtalk use.
+sources:
+  "1.11":
+    url: "https://github.com/r9y9/open_jtalk/releases/download/v1.11.1/open_jtalk_dic_utf_8-1.11.tar.gz"
+    sha256: "fe6ba0e43542cef98339abdffd903e062008ea170b04e7e2a35da805902f382a"

@@ -1,16 +1,36 @@
 add_executable(PhantomVOICEVOXTest
     PhVoicevoxTest.cpp
-    ../src/PhVoicevoxQuery.cpp
+    PhVoicevoxCoreTest.cpp
+    ../src/PhVoicevoxCore.cpp
+    ../src/PhVoicevoxCoreProvider.cpp
     ../src/PhVoicevoxEngineProvider.cpp
+    ../src/PhVoicevoxModelResource.cpp
+    ../src/PhVoicevoxQuery.cpp
     ../src/PhVoicevoxSettings.cpp
 )
 
 target_include_directories(PhantomVOICEVOXTest PRIVATE ../src)
 target_link_libraries(PhantomVOICEVOXTest PRIVATE
-    PhEngine GTest::gtest GTest::gtest_main)
+    PhEngine PhVoicevoxCoreLibrary GTest::gtest GTest::gtest_main)
+# The dictionary as conan unpacked it: the bundle's copy is made after the
+# plugin links, and a test reads the same files.
+target_compile_definitions(PhantomVOICEVOXTest PRIVATE
+    PH_TEST_OPEN_JTALK_DIC="${OPEN_JTALK_DIC_DIR}/open_jtalk_dic_utf_8-1.11")
 set_target_properties(PhantomVOICEVOXTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 add_dependencies(PhantomVOICEVOXTest PhantomVOICEVOX)
 ph_gtest_discover_tests(PhantomVOICEVOXTest)
+
+add_executable(PhantomVOICEVOXReloadTest PhVoicevoxReloadTest.cpp)
+target_link_libraries(PhantomVOICEVOXReloadTest PRIVATE
+    PhEngine GTest::gtest GTest::gtest_main)
+target_compile_definitions(PhantomVOICEVOXReloadTest PRIVATE
+    PH_TEST_VOICEVOX_BUNDLE="${PH_PLUGIN_DIR}/VOICEVOX")
+set_target_properties(PhantomVOICEVOXReloadTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+add_dependencies(PhantomVOICEVOXReloadTest PhantomVOICEVOX)
+ph_gtest_discover_tests(PhantomVOICEVOXReloadTest)

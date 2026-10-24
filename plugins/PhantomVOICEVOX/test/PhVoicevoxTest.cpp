@@ -27,7 +27,8 @@ const Json kSpeakers = Json::parse(R"([
   {"name": "ずんだもん", "speaker_uuid": "388f",
    "styles": [{"name": "ノーマル", "id": 3, "type": "talk"},
               {"name": "あまあま", "id": 1, "type": "talk"},
-              {"name": "ハミング", "id": 3001, "type": "frame_decode"}]},
+              {"name": "ハミング", "id": 3001, "type": "frame_decode"},
+              {"name": "ささやき", "id": 22, "type": "streaming_talk"}]},
   {"name": "春日部つむぎ", "speaker_uuid": "35b2",
    "styles": [{"name": "ノーマル", "id": 8}]}
 ])");
@@ -123,12 +124,13 @@ protected:
 // One voice per style that talks; humming and singing do not read text.
 TEST(PhVoicevoxQuery, ListsTheStylesThatTalk) {
   const auto voices = phVoicevoxVoices(kSpeakers);
-  ASSERT_EQ(voices.size(), 3u);
+  ASSERT_EQ(voices.size(), 4u);
   EXPECT_EQ(voices[0].id, "3");
   EXPECT_EQ(voices[0].name, "ずんだもん (ノーマル)");
   EXPECT_EQ(voices[1].id, "1");
-  EXPECT_EQ(voices[2].id, "8"); // an older engine says no type
-  EXPECT_EQ(voices[2].language, "ja");
+  EXPECT_EQ(voices[2].id, "22"); // 0.17's models stream their talk
+  EXPECT_EQ(voices[3].id, "8");  // an older engine says no type
+  EXPECT_EQ(voices[3].language, "ja");
   EXPECT_TRUE(phVoicevoxVoices(Json::object()).empty());
 }
 
@@ -153,7 +155,7 @@ TEST(PhVoicevoxQuery, PutsTheControlsOnTheQuery) {
 
 TEST_F(VoicevoxEngine, ListsTheEnginesVoices) {
   const auto voices = provider.speechVoices("");
-  ASSERT_EQ(voices.size(), 3u);
+  ASSERT_EQ(voices.size(), 4u);
   EXPECT_EQ(voices[0].name, "ずんだもん (ノーマル)");
 }
 

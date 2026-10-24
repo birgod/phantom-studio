@@ -1,0 +1,19 @@
+# The release's prebuilt C API: Rust builds it, and the release is the
+# library every VOICEVOX application uses.
+sources:
+  "0.17.1":
+    Linux:
+      x86_64:
+        url: "https://github.com/VOICEVOX/voicevox_core/releases/download/0.17.1/voicevox_core-linux-x64-0.17.1.zip"
+        sha256: "844b49ce48040ecd85c8b2baaf75f77855277a0f92f6e87ea7ec45c820943323"
+      armv8:
+        url: "https://github.com/VOICEVOX/voicevox_core/releases/download/0.17.1/voicevox_core-linux-arm64-0.17.1.zip"
+        sha256: "3a5e9876df26fdece0ddb8de9be09f438b4c884dfd0b58d248b27c91e0e6c807"
+    Macos:
+      armv8:
+        url: "https://github.com/VOICEVOX/voicevox_core/releases/download/0.17.1/voicevox_core-osx-arm64-0.17.1.zip"
+        sha256: "b3959b18d64f0039e402b4f70f14291a182910bd739eeb6130d1a0324742644d"
+    Windows:
+      x86_64:
+        url: "https://github.com/VOICEVOX/voicevox_core/releases/download/0.17.1/voicevox_core-windows-x64-0.17.1.zip"
+        sha256: "7e6a4f6d39c0a083e694a9191289df3b09725abfa676027228a72c01a2ae565b"

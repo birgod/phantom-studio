@@ -1,0 +1,166 @@
+#include "PhVoicevoxCore.hpp"
+#include "PhVoicevoxCoreProvider.hpp"
+#include "PhVoicevoxModelResource.hpp"
+#include "PhVoicevoxSettings.hpp"
+#include <PhSettingsServer.hpp>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <voicevox_core.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+// The settings, as the provider reads them: a server of its own, so what a
+// test sets is not the person's.
+class VoicevoxCore : public ::testing::Test {
+protected:
+  PhSettingsServer settingsServer;
+
+  void SetUp() override {
+    settingsServer.initialize();
+    settingsServer.discoverSections();
+  }
+  void TearDown() override { settingsServer.finalize(); }
+
+  PhVoicevoxSettings &settings() {
+    return *PhSettingsServer::section<PhVoicevoxSettings>();
+  }
+};
+} // namespace
+
+// The dictionary the plugin ships reads Japanese: what every voice starts
+// from, and the one part of the core that needs nothing downloaded.
+TEST(PhVoicevoxDictionary, ReadsJapanese) {
+  OpenJtalkRc *openJtalk = nullptr;
+  ASSERT_EQ(voicevox_open_jtalk_rc_new(PH_TEST_OPEN_JTALK_DIC, &openJtalk),
+            VOICEVOX_RESULT_OK);
+  char *json = nullptr;
+  ASSERT_EQ(voicevox_open_jtalk_rc_analyze(openJtalk, "こんにちは", &json),
+            VOICEVOX_RESULT_OK);
+  const auto labels = nlohmann::json::parse(json, nullptr, false);
+  voicevox_string_free(json);
+  voicevox_open_jtalk_rc_delete(openJtalk);
+  ASSERT_TRUE(labels.is_array());
+  EXPECT_FALSE(labels.empty());
+}
+
+TEST(PhVoicevoxMessages, SayWhatWentWrong) {
+  EXPECT_FALSE(phVoicevoxMessage(VOICEVOX_RESULT_RUN_MODEL_ERROR).empty());
+  std::string error;
+  EXPECT_TRUE(phVoicevoxModelVoices("/no/such/model.vvm", &error).empty());
+  EXPECT_FALSE(error.empty());
+}
+
+// Something that is not a model says so where the asset is shown.
+TEST(PhVoicevoxModelResource, SaysWhenAFileIsNoModel) {
+  const fs::path path = fs::temp_directory_path() / "ph-not-a-model.vvm";
+  std::ofstream(path) << "not a zip";
+  PhVoicevoxModelResource model;
+  ASSERT_TRUE(model.loadSource(path.string()));
+  EXPECT_TRUE(model.voices().empty());
+  EXPECT_EQ(model.voiceNames().rfind("cannot be read: ", 0), 0u)
+      << model.voiceNames();
+  fs::remove(path);
+}
+
+// Nothing downloaded: no voices, and speaking says what to fetch.
+TEST_F(VoicevoxCore, WithNothingDownloadedItSaysWhatIsMissing) {
+  if (std::getenv("PHANTOM_VOICEVOX_DIR"))
+    GTEST_SKIP() << "a VOICEVOX folder is named: see SpeaksAndStreams";
+  PhVoicevoxCoreProvider provider;
+  provider.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
+  EXPECT_TRUE(provider.speechVoices("").empty());
+
+  PhAiSpeechRequest request;
+  request.text = "こんにちは";
+  auto response = provider.synthesize(request, {});
+  EXPECT_FALSE(response.ok);
+  EXPECT_NE(response.errorMessage.find("import a .vvm"), std::string::npos)
+      << response.errorMessage;
+
+  request.voice = "3";
+  response = provider.synthesize(request, {});
+  EXPECT_FALSE(response.ok);
+  EXPECT_NE(response.errorMessage.find("ONNX Runtime"), std::string::npos)
+      << response.errorMessage;
+
+  request.voice = "zundamon";
+  EXPECT_NE(
+      provider.synthesize(request, {}).errorMessage.find("not a VOICEVOX"),
+      std::string::npos);
+}
+
+// The real thing, when VOICEVOX's downloader has run: PHANTOM_VOICEVOX_DIR is
+// its voicevox_core folder. Each sentence arrives in pieces, and together
+// they are the length the query says.
+TEST_F(VoicevoxCore, SpeaksAndStreams) {
+  const char *directory = std::getenv("PHANTOM_VOICEVOX_DIR");
+  if (!directory || !*directory)
+    GTEST_SKIP() << "set PHANTOM_VOICEVOX_DIR to the downloader's folder";
+  settings().directory = directory;
+  settings().acceleration = PhVoicevoxSettings::Acceleration::Cpu;
+  PhVoicevoxCoreProvider provider;
+  provider.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
+  const auto voices = provider.speechVoices("");
+  ASSERT_FALSE(voices.empty()) << "no .vvm in " << directory;
+  auto started = std::chrono::steady_clock::now();
+  provider.prepareSpeech("", voices.front().id);
+  const auto seconds = [](auto since) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                         since)
+        .count();
+  };
+  std::printf("  %zu voices; '%s' ready in %.2f s\n", voices.size(),
+              voices.front().name.c_str(), seconds(started));
+
+  for (const float pitch : {0.0f, 12.0f}) {
+    PhAiSpeechRequest request;
+    request.voice = voices.front().id;
+    request.text = "こんにちは、ファントムスタジオです。今日はいい天気ですね。";
+    request.pitch = pitch;
+    std::vector<float> heard;
+    int pieces = 0;
+    int rate = 0;
+    double first = 0;
+    started = std::chrono::steady_clock::now();
+    const auto response = provider.synthesize(
+        request, [&](std::span<const float> samples, int sampleRate) {
+          if (pieces == 0)
+            first = seconds(started);
+          heard.insert(heard.end(), samples.begin(), samples.end());
+          rate = sampleRate;
+          ++pieces;
+          return true;
+        });
+    ASSERT_TRUE(response.ok) << response.errorMessage;
+    const double took = seconds(started);
+    std::printf("  pitch %+.0f: %.2f s of speech in %d pieces, first after "
+                "%.2f s, all in %.2f s (real-time factor %.2f)\n",
+                pitch, double(heard.size()) / rate, pieces, first, took,
+                took / (double(heard.size()) / rate));
+    EXPECT_EQ(rate, 24000);
+    EXPECT_GT(pieces, 2) << "it did not stream";
+    EXPECT_GT(heard.size(), size_t(2 * rate)) << "under two seconds";
+    float peak = 0;
+    for (const float s : heard)
+      peak = std::max(peak, std::abs(s));
+    EXPECT_GT(peak, 0.05f) << "silence";
+  }
+
+  // Told to stop after the first piece, it stops.
+  PhAiSpeechRequest request;
+  request.voice = voices.front().id;
+  request.text = "これは止められる長い文章です。最後まで話しません。";
+  int pieces = 0;
+  const auto response = provider.synthesize(
+      request, [&](std::span<const float>, int) { return ++pieces < 1; });
+  EXPECT_TRUE(response.ok);
+  EXPECT_EQ(pieces, 1);
+}

@@ -14,8 +14,10 @@ std::vector<PhAiVoice> phVoicevoxVoices(const Json &speakers) {
     if (styles == speaker.end() || !styles->is_array())
       continue;
     for (const auto &style : *styles) {
-      // Older engines say no type: everything they had talked.
-      if (style.value("type", std::string("talk")) != "talk")
+      // Talk and streaming_talk (0.17's models) read text; singing and
+      // humming styles do not. Older engines say no type: they all talked.
+      const std::string type = style.value("type", std::string("talk"));
+      if (type != "talk" && !type.ends_with("_talk"))
         continue;
       const auto id = style.find("id");
       if (id == style.end() || !id->is_number_integer())

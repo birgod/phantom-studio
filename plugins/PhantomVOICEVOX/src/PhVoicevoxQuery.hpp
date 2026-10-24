@@ -9,8 +9,9 @@
 // core library: so both providers read and write it here.
 
 // The voices in a speaker list (GET /speakers, or the core's metas): one per
-// style that talks, "<speaker> (<style>)", its id the style's number. Singing
-// styles are left out -- they do not read text.
+// style that talks (talk, streaming_talk), "<speaker> (<style>)", its id the
+// style's number. Singing and humming styles are left out: they do not read
+// text.
 std::vector<PhAiVoice> phVoicevoxVoices(const nlohmann::json &speakers);
 
 // Puts a request's controls on an AudioQuery. Speed and intonation are the
