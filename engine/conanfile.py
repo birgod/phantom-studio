@@ -19,7 +19,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("tomlplusplus/3.4.0")
         self.requires("yaml-cpp/0.9.0")
         self.requires("pugixml/1.16")
-        self.requires("freetype/2.14.3")
+        self.requires("freetype/2.15.0")
         self.requires("fontconfig/2.17.1")
         self.requires("spdlog/1.17.0")
         self.requires("mbedtls/3.6.7")
