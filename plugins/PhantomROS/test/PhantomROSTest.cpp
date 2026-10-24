@@ -508,3 +508,31 @@ TEST_F(RosRuntimeTest, RunsACommandAsAChildProcessAndEndsItWithTheDevice) {
   EXPECT_EQ(runningCount("cam2image"), before)
       << "the driver outlived the device";
 }
+
+// A Python node, which only a child process can run: the talker comes up,
+// joins this process's domain and its topic appears in the graph here.
+TEST_F(RosRuntimeTest, RunsAPythonNodeAsAChildProcess) {
+  if (const std::string problem =
+          PhRosRuntime::pythonLauncherProblem(PhRosRuntime::rosRoot());
+      !problem.empty())
+    GTEST_SKIP() << problem;
+  auto device = std::make_shared<PhRosDeviceResource>();
+  device->setProcesses("ros2 run demo_nodes_py talker --ros-args "
+                       "-r chatter:=/ph_ros_py_test/chatter "
+                       "-r __node:=ph_py_talker");
+  device->enable();
+
+  const auto seen = [&] {
+    for (const PhRosTopic &topic : backend->topics())
+      if (topic.name == "/ph_ros_py_test/chatter")
+        return true;
+    return false;
+  };
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(40);
+  while (std::chrono::steady_clock::now() < deadline && !seen())
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const std::string status = device->getStatus();
+  device->disable();
+  ASSERT_TRUE(seen()) << "device status: " << status;
+}
