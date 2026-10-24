@@ -1,4 +1,5 @@
 #include "PhSensorComponent3d.hpp"
+#include "PhActuatorGlyph.hpp"
 #include "PhNode3d.hpp"
 #include "PhPointCloudResource.hpp"
 #include "PhPrimitiveBatch.hpp"
@@ -14,6 +15,25 @@ namespace {
 const PhColor SENSOR_COLOR(0.25f, 0.78f, 0.65f, 0.8f);
 const PhColor SENSOR_SELECTED_COLOR(0.45f, 1.0f, 0.85f, 1.0f);
 constexpr float SENSOR_GIZMO_WIDTH_PX = 1.5f;
+// An actuator's travel, its command and what it measured, each its own colour
+// so the gap between told and done reads at a glance.
+const PhColor ACTUATOR_TRAVEL_COLOR(0.95f, 0.6f, 0.25f, 0.7f);
+const PhColor ACTUATOR_TARGET_COLOR(1.0f, 0.85f, 0.2f, 1.0f);
+const PhColor ACTUATOR_FEEDBACK_COLOR(0.35f, 0.9f, 0.45f, 1.0f);
+constexpr float ACTUATOR_TARGET_WIDTH_PX = 2.5f;
+constexpr float ACTUATOR_MARKER_PX = 7.0f;
+
+const PhColor &actuatorColor(PhActuatorGlyph::Role role) {
+  switch (role) {
+  case PhActuatorGlyph::Role::Target:
+    return ACTUATOR_TARGET_COLOR;
+  case PhActuatorGlyph::Role::Feedback:
+    return ACTUATOR_FEEDBACK_COLOR;
+  case PhActuatorGlyph::Role::Travel:
+    break;
+  }
+  return ACTUATOR_TRAVEL_COLOR;
+}
 // The marker at the device's origin, and what a click has to come near.
 constexpr float DEVICE_MARKER_HALF_SIZE = 0.02f;
 constexpr float DEVICE_PICK_RADIUS = 0.05f;
@@ -44,6 +64,8 @@ struct PhSensorComponent3d::Impl {
   float maxDepth = 0.0f;
   bool showFrustums = true;
   float frustumDepth = 0.3f;
+  bool showActuators = true;
+  float actuatorSize = 0.05f;
   PhPointCloudDraw3d::Style style;
 
   // Rebuilt when the device or its set of sensors changes.
@@ -255,6 +277,27 @@ void PhSensorComponent3d::setFrustumDepth(float metres) {
   notifyPropertyChanged("frustumDepth");
 }
 
+bool PhSensorComponent3d::getShowActuators() const {
+  return _impl->showActuators;
+}
+void PhSensorComponent3d::setShowActuators(bool show) {
+  if (_impl->showActuators == show)
+    return;
+  _impl->showActuators = show;
+  notifyPropertyChanged("showActuators");
+}
+
+float PhSensorComponent3d::getActuatorSize() const {
+  return _impl->actuatorSize;
+}
+void PhSensorComponent3d::setActuatorSize(float metres) {
+  metres = std::max(0.001f, metres);
+  if (_impl->actuatorSize == metres)
+    return;
+  _impl->actuatorSize = metres;
+  notifyPropertyChanged("actuatorSize");
+}
+
 uint32_t PhSensorComponent3d::getPointCount() const {
   uint32_t count = 0;
   for (const auto &visual : _impl->visuals)
@@ -310,6 +353,8 @@ void PhSensorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   context.batch.addWireBox(transformPoint(world, PhVector3f(0, 0, 0)),
                            PhVector3f(marker, marker, marker),
                            SENSOR_GIZMO_WIDTH_PX, color);
+  if (_impl->showActuators)
+    renderActuators(context, world);
   if (!_impl->showFrustums)
     return;
 
@@ -335,6 +380,41 @@ void PhSensorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
       context.batch.addLine(origin,
                             transformPoint(m, PhVector3f(0, 0, visual.range)),
                             SENSOR_GIZMO_WIDTH_PX, color);
+    }
+  }
+}
+
+void PhSensorComponent3d::renderActuators(const PhEditorDrawContext &context,
+                                          const PhMatrix4f &world) {
+  auto *device = _impl->device.get();
+  if (!device)
+    return;
+  // Looked up each frame: an actuator's command is the thing that moves, and
+  // asking it is a lock and a copy.
+  for (const auto &actuator : device->getActuators()) {
+    const PhMatrix4f m =
+        world * phSensorOpticalToScene() * actuator->toDevice();
+    const PhActuatorGlyph glyph =
+        phActuatorGlyph(*actuator, _impl->actuatorSize);
+    std::vector<PhVector3f> points;
+    for (const auto &path : glyph.paths) {
+      points.clear();
+      for (const PhVector3f &p : path.points)
+        points.push_back(transformPoint(m, p));
+      const float width = path.role == PhActuatorGlyph::Role::Travel
+                              ? SENSOR_GIZMO_WIDTH_PX
+                              : ACTUATOR_TARGET_WIDTH_PX;
+      context.batch.addPolyline(points.data(), points.size(), width,
+                                actuatorColor(path.role), path.closed);
+    }
+    for (const auto &marker : glyph.markers)
+      context.batch.addPoint(transformPoint(m, marker.position),
+                             ACTUATOR_MARKER_PX, actuatorColor(marker.role));
+    if (glyph.on) {
+      const float half = _impl->actuatorSize * 0.25f;
+      context.batch.addBox(transformPoint(m, PhVector3f(0, 0, 0)),
+                           PhVector3f(half, half, half * 0.2f),
+                           ACTUATOR_TARGET_COLOR);
     }
   }
 }
@@ -392,6 +472,12 @@ PH_REGISTRATION {
                 &PhSensorComponent3d::setShowFrustums)
       .property("frustumDepth", &PhSensorComponent3d::getFrustumDepth,
                 &PhSensorComponent3d::setFrustumDepth)
+      .property("showActuators", &PhSensorComponent3d::getShowActuators,
+                &PhSensorComponent3d::setShowActuators)
+      .property("actuatorSize", &PhSensorComponent3d::getActuatorSize,
+                &PhSensorComponent3d::setActuatorSize)
+      .meta(PhMeta::Description,
+            "How big an actuator is drawn: a servo's arc radius, in metres.")
       .readonly_property("pointCount", &PhSensorComponent3d::getPointCount)
       .meta(PhMeta::Transient, true);
 }

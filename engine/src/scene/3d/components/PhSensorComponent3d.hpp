@@ -10,12 +10,14 @@
 
 class PhDeviceResource;
 
-// Places a sensor device in a 3D scene and shows what it measures, live.
+// Places a device in a 3D scene and shows what it measures, and where its
+// actuators are told to go, live.
 //
 // The node is the device: it looks down the node's +z like a camera node, and
 // each sensor sits at its pose on the device (PhSensor::toDevice), so moving
 // the node moves the measurements with it -- mount it under a robot's link and
-// the points land where the robot sees them.
+// the points land where the robot sees them. Actuators sit at theirs
+// (PhActuator::toDevice) the same way.
 //
 // What is shown, per sensor type:
 //   Depth  its points, coloured by the registered colour image when there is
@@ -24,12 +26,17 @@ class PhDeviceResource;
 //   Range  the point the beam hit
 //   Camera / Depth  the field of view, as a frustum (editor only)
 //   Range  the beam, as a line (editor only)
+//   Actuators  each one's travel, its command and what it measured
+//              (PhActuatorGlyph; editor only)
 //
 // Like every user of the device, this keeps it streaming while it is loaded.
 class PH_API PhSensorComponent3d : public PhComponent3d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+
+  void renderActuators(const PhEditorDrawContext &context,
+                       const PhMatrix4f &world);
 
 public:
   PhSensorComponent3d();
@@ -66,6 +73,12 @@ public:
   // How far out a frustum is drawn, in metres.
   float getFrustumDepth() const;
   void setFrustumDepth(float metres);
+
+  bool getShowActuators() const;
+  void setShowActuators(bool show);
+  // How big an actuator is drawn: a servo's arc radius, in metres.
+  float getActuatorSize() const;
+  void setActuatorSize(float metres);
 
   // Points shown now, over every sensor.
   uint32_t getPointCount() const;

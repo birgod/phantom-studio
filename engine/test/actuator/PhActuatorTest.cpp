@@ -1,5 +1,9 @@
 #include "PhActuator.hpp"
+#include "PhActuatorArrayNode.hpp"
+#include "PhActuatorGlyph.hpp"
 #include "PhActuatorNode.hpp"
+#include "PhSensorComponent3d.hpp"
+#include "PhTensor.hpp"
 #include "PhGraphPort.hpp"
 #include "PhPinAccess.hpp"
 #include "PhPinActuators.hpp"
@@ -141,6 +145,45 @@ servoOn(const std::shared_ptr<RecordingHeader> &header, int pin = 18) {
 
 // Duty of a pulse `micros` long at 50 Hz.
 float dutyOf(float micros) { return micros * 1e-6f * 50.0f; }
+
+// One robot as a policy sees it: a device with an actuator per joint. The
+// shoulder reports where it got to (halfway, to tell it from the command);
+// the gripper and the wheel do not.
+class TestArm : public PhDeviceResource {
+public:
+  std::shared_ptr<PhActuator> shoulder = std::make_shared<PhActuator>(
+      PhActuatorType::Position, "shoulder",
+      PhActuatorRange{-kPi / 2, kPi / 2});
+  std::shared_ptr<PhActuator> gripper =
+      std::make_shared<PhActuator>(PhActuatorType::Level, "gripper");
+  std::shared_ptr<PhActuator> wheel =
+      std::make_shared<PhActuator>(PhActuatorType::Velocity, "wheel");
+
+  TestArm() {
+    shoulder->setHandler(
+        [this](float target) { shoulder->setFeedback(target * 0.5f); });
+    setActuators({shoulder, gripper, wheel});
+  }
+};
+
+std::shared_ptr<PhTensor> tensorOf(std::vector<float> values) {
+  return PhTensor::fromFloats({static_cast<int64_t>(values.size())},
+                              values.data());
+}
+
+std::vector<float> valuesOf(const PhVariant &value) {
+  auto tensor = value.getAs<PhTensor>();
+  if (!tensor || !tensor->floatData())
+    return {};
+  return std::vector<float>(tensor->floatData(),
+                            tensor->floatData() + tensor->elementCount());
+}
+
+void expectNear(const PhVector3f &actual, const PhVector3f &expected) {
+  EXPECT_NEAR(actual.x(), expected.x(), 1e-5f);
+  EXPECT_NEAR(actual.y(), expected.y(), 1e-5f);
+  EXPECT_NEAR(actual.z(), expected.z(), 1e-5f);
+}
 
 } // namespace
 
@@ -402,5 +445,183 @@ TEST(PhActuatorNode, ReportsFeedbackWhenTheDeviceHasIt) {
   node.process();
   EXPECT_TRUE(node.getOutputs()[2]->value().toBool());
   EXPECT_FLOAT_EQ(node.getOutputs()[1]->value().toFloat(), 0.5f);
+  node.unload();
+}
+
+// ── In the 3D view ───────────────────────────────────────────────────────
+
+// A servo is its travel as an arc, and a needle where it was told to go --
+// in its own frame, 0 along +x and +90 degrees along +y.
+TEST(PhActuatorGlyph, AServoIsAnArcAndANeedle) {
+  PhActuator servo(PhActuatorType::Position, "Servo",
+                   PhActuatorRange{-kPi / 2, kPi / 2});
+  PhActuatorGlyph glyph = phActuatorGlyph(servo, 1.0f);
+  ASSERT_EQ(glyph.paths.size(), 1u); // nothing told yet: the travel alone
+  const auto &travel = glyph.paths[0];
+  EXPECT_EQ(travel.role, PhActuatorGlyph::Role::Travel);
+  EXPECT_FALSE(travel.closed);
+  expectNear(travel.points.front(), PhVector3f(0, -1, 0));
+  expectNear(travel.points.back(), PhVector3f(0, 1, 0));
+  EXPECT_TRUE(glyph.markers.empty());
+
+  servo.command(kPi / 2);
+  glyph = phActuatorGlyph(servo, 1.0f);
+  ASSERT_EQ(glyph.paths.size(), 2u);
+  EXPECT_EQ(glyph.paths[1].role, PhActuatorGlyph::Role::Target);
+  ASSERT_EQ(glyph.markers.size(), 1u);
+  expectNear(glyph.markers[0].position, PhVector3f(0, 1.15f, 0));
+
+  servo.setFeedback(0.0f); // still at the start
+  glyph = phActuatorGlyph(servo, 1.0f);
+  ASSERT_EQ(glyph.markers.size(), 2u);
+  EXPECT_EQ(glyph.markers[1].role, PhActuatorGlyph::Role::Feedback);
+  expectNear(glyph.markers[1].position, PhVector3f(0.9f, 0, 0));
+}
+
+TEST(PhActuatorGlyph, ASlideIsItsStrokeAlongZ) {
+  PhActuator slide(PhActuatorType::Position, "Slide",
+                   PhActuatorRange{0.0f, 0.2f});
+  slide.setMotion(PhActuatorMotion::Linear);
+  slide.command(0.05f);
+  const PhActuatorGlyph glyph = phActuatorGlyph(slide, 0.1f);
+  expectNear(glyph.paths[0].points.front(), PhVector3f(0, 0, 0));
+  expectNear(glyph.paths[0].points.back(), PhVector3f(0, 0, 0.2f));
+  ASSERT_EQ(glyph.markers.size(), 1u);
+  expectNear(glyph.markers[0].position, PhVector3f(0, 0, 0.05f)); // metres
+}
+
+// A speed sweeps an arc as far round as it is fast, the way it turns.
+TEST(PhActuatorGlyph, ASpeedSweepsItsWay) {
+  PhActuator wheel(PhActuatorType::Velocity, "Wheel",
+                   PhActuatorRange{-10.0f, 10.0f});
+  wheel.command(-5.0f); // half speed, backwards
+  const PhActuatorGlyph glyph = phActuatorGlyph(wheel, 1.0f);
+  ASSERT_EQ(glyph.markers.size(), 1u);
+  const float sweep = -0.5f * 1.5f * kPi;
+  expectNear(glyph.markers[0].position,
+             PhVector3f(std::cos(sweep), std::sin(sweep), 0));
+}
+
+TEST(PhActuatorGlyph, ALevelFillsItsBarAndASwitchLightsUp) {
+  PhActuator dimmer(PhActuatorType::Level, "Dimmer");
+  dimmer.command(0.25f);
+  PhActuatorGlyph glyph = phActuatorGlyph(dimmer, 1.0f);
+  EXPECT_TRUE(glyph.paths[0].closed); // the bar's frame
+  expectNear(glyph.markers[0].position, PhVector3f(0, 0, 0.25f));
+
+  PhActuator relay(PhActuatorType::Switch, "Relay");
+  EXPECT_FALSE(phActuatorGlyph(relay, 1.0f).on);
+  relay.command(1.0f);
+  glyph = phActuatorGlyph(relay, 1.0f);
+  EXPECT_TRUE(glyph.on);
+  EXPECT_EQ(glyph.paths.size(), 2u);
+}
+
+TEST(PhSensorComponent3d, ShowsADevicesActuators) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("SensorComponent3d");
+  ASSERT_NE(type, nullptr);
+  EXPECT_NE(type->getProperty("showActuators"), nullptr);
+  EXPECT_NE(type->getProperty("actuatorSize"), nullptr);
+
+  PhSensorComponent3d component;
+  EXPECT_TRUE(component.getShowActuators());
+  component.setActuatorSize(0.0f);
+  EXPECT_GT(component.getActuatorSize(), 0.0f); // never collapses to nothing
+}
+
+// ── Many at once, as a tensor ────────────────────────────────────────────
+
+TEST(PhActuatorArrayNode, CommandsEachActuatorFromItsElement) {
+  auto arm = std::make_shared<TestArm>();
+  PhActuatorArrayNode node;
+  node.setDevice(asDevice(arm));
+  node.load();
+  node.start();
+
+  node.getInputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, -2.0f})));
+  node.process();
+  EXPECT_EQ(node.count(), 3);
+  EXPECT_FLOAT_EQ(arm->shoulder->target(), 0.5f);
+  EXPECT_FLOAT_EQ(arm->gripper->target(), 0.3f);
+  EXPECT_FLOAT_EQ(arm->wheel->target(), -2.0f);
+
+  EXPECT_EQ(valuesOf(node.getOutputs()[0]->value()),
+            (std::vector<float>{0.5f, 0.3f, -2.0f}));
+  EXPECT_EQ(valuesOf(node.getOutputs()[1]->value()),
+            (std::vector<float>{0.25f, 0.0f, 0.0f}));
+  EXPECT_EQ(valuesOf(node.getOutputs()[2]->value()),
+            (std::vector<float>{1.0f, 0.0f, 0.0f}));
+
+  // A policy that holds an output still does not re-command it.
+  node.process();
+  EXPECT_EQ(arm->shoulder->commandCount(), 1u);
+  node.getInputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.6f, -2.0f})));
+  node.process();
+  EXPECT_EQ(arm->shoulder->commandCount(), 1u);
+  EXPECT_EQ(arm->gripper->commandCount(), 2u);
+
+  node.stop();
+  node.unload();
+}
+
+TEST(PhActuatorArrayNode, NamesPickAndOrderTheActuators) {
+  auto arm = std::make_shared<TestArm>();
+  PhActuatorArrayNode node;
+  node.setDevice(asDevice(arm));
+  // Out of order, a name the arm does not have, and spaces.
+  node.setActuators("wheel, elbow ,shoulder");
+  node.load();
+
+  node.getInputs()[0]->setValue(PhVariant(tensorOf({1.0f, 9.0f, -0.5f})));
+  node.process();
+  EXPECT_EQ(node.count(), 3);
+  EXPECT_FLOAT_EQ(arm->wheel->target(), 1.0f);
+  EXPECT_FLOAT_EQ(arm->shoulder->target(), -0.5f); // after the missing one
+  EXPECT_FALSE(arm->gripper->hasTarget());         // not named, not touched
+  EXPECT_EQ(valuesOf(node.getOutputs()[0]->value()),
+            (std::vector<float>{1.0f, 0.0f, -0.5f}));
+  node.unload();
+}
+
+// What a policy trained on [-1, 1] actions speaks, both ways.
+TEST(PhActuatorArrayNode, SpeaksTheNormalizedRangeOfAPolicy) {
+  auto arm = std::make_shared<TestArm>();
+  PhActuatorArrayNode node;
+  node.setDevice(asDevice(arm));
+  node.setNormalized(true);
+  node.load();
+
+  node.getInputs()[0]->setValue(PhVariant(tensorOf({1.0f, -1.0f, 3.0f})));
+  node.process();
+  EXPECT_FLOAT_EQ(arm->shoulder->target(), kPi / 2); // +1: the range's end
+  EXPECT_FLOAT_EQ(arm->gripper->target(), 0.0f);     // -1: a level's 0
+  EXPECT_FLOAT_EQ(arm->wheel->target(), 3.0f);       // no range: as it is
+
+  const std::vector<float> target = valuesOf(node.getOutputs()[0]->value());
+  ASSERT_EQ(target.size(), 3u);
+  EXPECT_NEAR(target[0], 1.0f, 1e-6f);
+  EXPECT_NEAR(target[1], -1.0f, 1e-6f);
+  EXPECT_NEAR(target[2], 3.0f, 1e-6f);
+  // Feedback in the same terms: the shoulder got halfway, to +pi/4.
+  EXPECT_NEAR(valuesOf(node.getOutputs()[1]->value())[0], 0.5f, 1e-6f);
+  node.unload();
+}
+
+// A diverging policy holds still rather than lunges; a short command leaves
+// the rest where they were.
+TEST(PhActuatorArrayNode, ANaNOrAMissingElementMovesNothing) {
+  auto arm = std::make_shared<TestArm>();
+  PhActuatorArrayNode node;
+  node.setDevice(asDevice(arm));
+  node.load();
+  node.getInputs()[0]->setValue(PhVariant(tensorOf({0.2f, 0.2f, 0.2f})));
+  node.process();
+
+  node.getInputs()[0]->setValue(
+      PhVariant(tensorOf({std::numeric_limits<float>::quiet_NaN(), 0.4f})));
+  node.process();
+  EXPECT_FLOAT_EQ(arm->shoulder->target(), 0.2f);
+  EXPECT_FLOAT_EQ(arm->gripper->target(), 0.4f);
+  EXPECT_FLOAT_EQ(arm->wheel->target(), 0.2f);
   node.unload();
 }

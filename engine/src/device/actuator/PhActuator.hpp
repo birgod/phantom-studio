@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhMatrix.hpp"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -28,6 +29,16 @@ enum class PhActuatorType : uint8_t {
   Effort,   // a target torque or force: N*m or N -- a motor driven open loop
   Level,    // a fraction 0..1 -- a dimmer, a fan, a valve opening
   Switch,   // on or off, 1 or 0 -- a relay, an LED, a solenoid
+};
+
+// How a Position, Velocity or Effort actuator moves, which is what its units
+// are (radians or metres) and how it is drawn. About, or along, the
+// actuator's own +z: a servo's shaft points down its z, and its angle is
+// measured from its +x towards its +y, right handed -- the device frame being
+// the optical one (x right, y down, z forward), as for sensors.
+enum class PhActuatorMotion : uint8_t {
+  Rotary,
+  Linear,
 };
 
 // The span a command is clamped to. An empty range (max <= min) clamps
@@ -63,6 +74,16 @@ public:
   PhActuatorRange range() const;
   void setRange(PhActuatorRange range);
 
+  // Rotary unless the plugin says otherwise.
+  PhActuatorMotion motion() const;
+  void setMotion(PhActuatorMotion motion);
+
+  // Where it sits on its device: its own frame in the device's, as a sensor's
+  // pose is (PhSensor::toDevice). What places it in the 3D view, and what a
+  // simulator matches to a joint.
+  PhMatrix4f toDevice() const;
+  void setToDevice(const PhMatrix4f &pose);
+
   // ── Consumer side ──────────────────────────────────────────────────────
   // Command a target. Clamped to the range (and to 0..1 for Level, to 0 or 1
   // for Switch); returns what was stored. A NaN is refused and returns the
@@ -97,6 +118,8 @@ private:
   std::mutex _applyMutex; // serialises command() with its handler call
   mutable std::mutex _mutex;
   PhActuatorRange _range;
+  PhActuatorMotion _motion = PhActuatorMotion::Rotary;
+  PhMatrix4f _toDevice = PhMatrix4f::Identity();
   Handler _handler;
   bool _hasTarget = false;
   float _target = 0.0f;

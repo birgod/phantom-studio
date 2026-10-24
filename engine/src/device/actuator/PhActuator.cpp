@@ -19,6 +19,26 @@ void PhActuator::setRange(PhActuatorRange range) {
   _range = range;
 }
 
+PhActuatorMotion PhActuator::motion() const {
+  std::lock_guard<std::mutex> lock(_mutex);
+  return _motion;
+}
+
+void PhActuator::setMotion(PhActuatorMotion motion) {
+  std::lock_guard<std::mutex> lock(_mutex);
+  _motion = motion;
+}
+
+PhMatrix4f PhActuator::toDevice() const {
+  std::lock_guard<std::mutex> lock(_mutex);
+  return _toDevice;
+}
+
+void PhActuator::setToDevice(const PhMatrix4f &pose) {
+  std::lock_guard<std::mutex> lock(_mutex);
+  _toDevice = pose;
+}
+
 float PhActuator::clamp(float value) const {
   switch (_type) {
   case PhActuatorType::Switch:
@@ -124,4 +144,8 @@ PH_REGISTRATION {
       .value("Effort", PhActuatorType::Effort)
       .value("Level", PhActuatorType::Level)
       .value("Switch", PhActuatorType::Switch);
+  PhEnum<PhActuatorMotion>("ActuatorMotion")
+      .module("Actuator")
+      .value("Rotary", PhActuatorMotion::Rotary)
+      .value("Linear", PhActuatorMotion::Linear);
 }
