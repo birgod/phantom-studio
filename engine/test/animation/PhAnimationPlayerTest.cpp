@@ -75,6 +75,29 @@ TEST(PhAnimationPlayerTest, AutoPlaysAndAdvancesOnUpdate) {
   EXPECT_FALSE(player->playing());
 }
 
+// A looping clip plays on, its time going round within it -- where in the
+// clip the playhead is, as a timeline panel shows it, not how long it has
+// played. Before, the time ran on past the end and only the sampling wrapped.
+TEST(PhAnimationPlayerTest, ALoopingClipsTimeGoesRoundWithinIt) {
+  PhScene3d scene;
+  auto *target = scene.createNode("Cube");
+  target->setId("cube");
+  auto *host = scene.createNode("Anim");
+  auto *player = addPlayer(host);
+  PhAnimationClip clip = makePositionClip();
+  clip.setLoop(true);
+  player->setClip(clip);
+  player->setTargetId("cube");
+  player->setAutoPlay(true);
+
+  scene.start();
+  scene.update(0.75);
+  scene.update(0.5); // 1.25s in: a quarter into the second pass
+  EXPECT_TRUE(player->playing());
+  EXPECT_NEAR(player->time(), 0.25, 1e-9);
+  EXPECT_NEAR(target->transform().position().x(), 2.5f, 1e-4);
+}
+
 TEST(PhAnimationPlayerTest, UnresolvedTargetIsNoOp) {
   PhScene3d scene;
   auto *host = scene.createNode("Anim");
