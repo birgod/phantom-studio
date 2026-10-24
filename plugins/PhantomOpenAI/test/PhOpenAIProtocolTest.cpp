@@ -260,3 +260,32 @@ TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
   for (size_t i = 0; i < secondInput.size(); ++i)
     EXPECT_EQ(restored[i], secondInput[i]);
 }
+
+// The recording goes up as a file in a form, its bytes as they are.
+TEST(PhOpenAIProtocol, SendsSpeechAsAFormWithTheRecordingInIt) {
+  PhAiTranscriptionRequest request;
+  request.audio = {"audio/wav", "UklGRgABAgM="}; // "RIFF\0\1\2\3"
+  request.language = "ja";
+  request.prompt = "Phantom Studio";
+  const auto form = PhOpenAIProtocol::buildTranscription(
+      request, "gpt-4o-mini-transcribe", "XYZ");
+  ASSERT_TRUE(form);
+  EXPECT_EQ(form->contentType, "multipart/form-data; boundary=XYZ");
+  const auto has = [&](const std::string &part) {
+    return form->body.find(part) != std::string::npos;
+  };
+  EXPECT_TRUE(has("name=\"model\"\r\n\r\ngpt-4o-mini-transcribe\r\n"));
+  EXPECT_TRUE(has("name=\"language\"\r\n\r\nja\r\n"));
+  EXPECT_TRUE(has("name=\"prompt\"\r\n\r\nPhantom Studio\r\n"));
+  EXPECT_TRUE(has("filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n" +
+                  std::string("RIFF\0\1\2\3", 8) + "\r\n--XYZ--\r\n"));
+
+  request.audio.base64 = "not base64!";
+  EXPECT_FALSE(PhOpenAIProtocol::buildTranscription(request, "m", "XYZ"));
+
+  const PhAiResponse heard =
+      PhOpenAIProtocol::readTranscription({{"text", "konnichiwa"}});
+  ASSERT_TRUE(heard.ok);
+  EXPECT_EQ(heard.message.content, "konnichiwa");
+  EXPECT_FALSE(PhOpenAIProtocol::readTranscription({{"error", "x"}}).ok);
+}

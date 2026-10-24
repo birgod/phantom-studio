@@ -144,6 +144,31 @@ std::vector<float> PhGeminiProvider::embed(const std::string &text) {
   return out;
 }
 
+PhAiResponse
+PhGeminiProvider::transcribe(const PhAiTranscriptionRequest &request) {
+  PhAiResponse out;
+  const std::string key = geminiKey();
+  if (key.empty()) {
+    out.errorMessage = "No Google AI API key: set it in settings, or in the "
+                       "GEMINI_API_KEY / GOOGLE_API_KEY environment variables";
+    return out;
+  }
+  const auto [path, body] =
+      PhGeminiProtocol::buildTranscription(request, defaultModel());
+  PhHttpClient client("https://generativelanguage.googleapis.com");
+  client.setConnectionTimeout(10);
+  client.setReadTimeout(120);
+  const PhHttpClient::Response resp = client.post(
+      path, body.dump(), "application/json", {{"x-goog-api-key", key}});
+  if (!resp.ok()) {
+    out.errorMessage = "HTTP " + std::to_string(resp.status) +
+                       (resp.body.empty() ? "" : ": " + resp.body);
+    return out;
+  }
+  return PhGeminiProtocol::readTranscription(
+      Json::parse(resp.body, nullptr, false));
+}
+
 std::string PhAntigravityProvider::defaultModel() const { return {}; }
 
 std::vector<std::string> PhAntigravityProvider::modelNames() const {

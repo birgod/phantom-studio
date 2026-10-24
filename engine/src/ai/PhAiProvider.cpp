@@ -2,6 +2,12 @@
 #include "PhApiAgent.hpp"
 #include "PhMcpServer.hpp"
 
+PhAiResponse PhAiProvider::transcribe(const PhAiTranscriptionRequest &) {
+  PhAiResponse response;
+  response.errorMessage = displayName() + " cannot transcribe speech";
+  return response;
+}
+
 std::unique_ptr<PhAgentBackend>
 PhAiProvider::createAgent(const PhAgentEnvironment &environment) {
   if (!environment.ai || !environment.mcp)

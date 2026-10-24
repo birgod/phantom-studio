@@ -37,6 +37,7 @@ public:
   void setModel(const std::string &model) override;
   void setSystemPrompt(const std::string &prompt) override;
   void setApprovalCallback(ApprovalCallback callback) override;
+  void setTools(PhAgentTools tools) override;
 
   bool acceptsDocuments() const override;
 

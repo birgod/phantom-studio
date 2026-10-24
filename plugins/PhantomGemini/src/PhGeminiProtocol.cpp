@@ -159,3 +159,50 @@ std::string PhGeminiProtocol::modelSlug(const std::string &line) {
     return {};
   return slug;
 }
+
+std::pair<std::string, nlohmann::json>
+PhGeminiProtocol::buildTranscription(const PhAiTranscriptionRequest &request,
+                                     const std::string &defaultModel) {
+  std::string instruction =
+      "Write out what is said in this recording, word for word, in the "
+      "language it is spoken in. Reply with the words only; if nothing is "
+      "said, reply with nothing.";
+  if (!request.language.empty())
+    instruction += " It is in " + request.language + ".";
+  if (!request.prompt.empty())
+    instruction += " Words you may hear: " + request.prompt + ".";
+  const std::string model =
+      request.model.empty() ? defaultModel : request.model;
+  nlohmann::json body = {
+      {"contents",
+       nlohmann::json::array(
+           {{{"parts", nlohmann::json::array(
+                           {{{"text", instruction}},
+                            {{"inline_data",
+                              {{"mime_type", request.audio.mimeType.empty()
+                                                 ? std::string("audio/wav")
+                                                 : request.audio.mimeType},
+                               {"data", request.audio.base64}}}}})}}})}};
+  return {"/v1beta/models/" + model + ":generateContent", std::move(body)};
+}
+
+PhAiResponse
+PhGeminiProtocol::readTranscription(const nlohmann::json &response) {
+  PhAiResponse out;
+  const auto candidates = response.is_object()
+                              ? response.value("candidates", nlohmann::json())
+                              : nlohmann::json();
+  if (!candidates.is_array() || candidates.empty()) {
+    out.errorMessage = "unexpected transcription response";
+    return out;
+  }
+  std::string text;
+  const auto content = candidates[0].value("content", nlohmann::json::object());
+  for (const auto &part : content.value("parts", nlohmann::json::array()))
+    if (part.contains("text") && part["text"].is_string())
+      text += part["text"].get<std::string>();
+  out.ok = true;
+  out.message.role = PhAiRole::Assistant;
+  out.message.content = std::move(text);
+  return out;
+}

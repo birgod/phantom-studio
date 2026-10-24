@@ -1,4 +1,5 @@
 #include "PhOpenAIProtocol.hpp"
+#include <PhBase64.hpp>
 #include <utility>
 
 namespace {
@@ -169,5 +170,50 @@ PhAiResponse PhOpenAIProtocol::readResponse(const nlohmann::json &response) {
   } catch (const Json::exception &error) {
     out.errorMessage = std::string("invalid OpenAI response: ") + error.what();
   }
+  return out;
+}
+
+std::optional<PhOpenAIProtocol::Form>
+PhOpenAIProtocol::buildTranscription(const PhAiTranscriptionRequest &request,
+                                     const std::string &defaultModel,
+                                     const std::string &boundary) {
+  const auto audio = phBase64Decode(request.audio.base64);
+  if (!audio)
+    return std::nullopt;
+  std::string body;
+  auto field = [&](const std::string &name, const std::string &value) {
+    body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" +
+            name + "\"\r\n\r\n" + value + "\r\n";
+  };
+  field("model", request.model.empty() ? defaultModel : request.model);
+  field("response_format", "json");
+  if (!request.language.empty())
+    field("language", request.language);
+  if (!request.prompt.empty())
+    field("prompt", request.prompt);
+  const std::string mime =
+      request.audio.mimeType.empty() ? "audio/wav" : request.audio.mimeType;
+  const std::string extension = mime == "audio/wav" ? "wav"
+                                : mime.find('/') != std::string::npos
+                                    ? mime.substr(mime.find('/') + 1)
+                                    : "wav";
+  body += "--" + boundary +
+          "\r\nContent-Disposition: form-data; name=\"file\"; "
+          "filename=\"speech." +
+          extension + "\"\r\nContent-Type: " + mime + "\r\n\r\n" + *audio +
+          "\r\n--" + boundary + "--\r\n";
+  return Form{std::move(body), "multipart/form-data; boundary=" + boundary};
+}
+
+PhAiResponse PhOpenAIProtocol::readTranscription(const Json &response) {
+  PhAiResponse out;
+  if (!response.is_object() || !response.contains("text") ||
+      !response["text"].is_string()) {
+    out.errorMessage = "unexpected transcription response";
+    return out;
+  }
+  out.ok = true;
+  out.message.role = PhAiRole::Assistant;
+  out.message.content = response["text"].get<std::string>();
   return out;
 }

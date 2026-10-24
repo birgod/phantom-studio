@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+class PhImage;
+
 // Something the person put in the conversation alongside their message: a
 // picture to look at, a file to read, or one of the project's own assets.
 //
@@ -29,6 +31,11 @@ struct PH_API PhAgentAttachment {
   // scaled down and re-encoded, long text is cut.
   static std::optional<PhAgentAttachment> fromFile(const std::string &path,
                                                    std::string &error);
+  // A picture made in the engine (a camera frame), scaled to what a model
+  // takes whole. JPEG, which is what a photograph wants and what keeps a
+  // frame sent every few seconds small.
+  static std::optional<PhAgentAttachment>
+  fromImage(const PhImage &image, const std::string &name, std::string &error);
   static PhAgentAttachment fromAsset(const std::string &assetId,
                                      const std::string &name);
 

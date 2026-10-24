@@ -2,6 +2,7 @@
 
 #include "PhAgentAttachment.hpp"
 #include "PhApi.hpp"
+#include "PhToolCatalog.hpp"
 #include <functional>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -46,6 +47,18 @@ struct PhAgentTurn {
   std::vector<PhAgentAttachment> attachments;
 };
 
+// What a conversation can call: the engine's catalog, or none of it, and tools
+// of its own -- what a graph node offers the agent it belongs to.
+//
+// Its own tools run on whatever thread the agent calls them from (the turn's
+// worker, or the MCP server's HTTP thread for a CLI), never through the MCP
+// dispatcher, so they must be safe to call from there. readOnly on one says it
+// runs without asking, as it does for a catalog tool.
+struct PhAgentTools {
+  bool catalog = true;
+  std::vector<PhToolCatalog::Tool> own;
+};
+
 // A tool the agent wants to run, as put to the user for approval.
 struct PhAgentToolUse {
   std::string id;
@@ -69,6 +82,7 @@ public:
   virtual void setSystemPrompt(const std::string &prompt) = 0;
   // Unset runs every tool without asking.
   virtual void setApprovalCallback(ApprovalCallback callback) = 0;
+  virtual void setTools(PhAgentTools tools) = 0;
 
   // Whether an attached file (a PDF) can go with a turn. When it cannot, the
   // caller says so rather than sending a message that quietly lost one.

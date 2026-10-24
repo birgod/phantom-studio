@@ -151,3 +151,30 @@ TEST(PhGeminiProtocol, ParsesModelIdsAndIgnoresCliDiagnostics) {
   EXPECT_TRUE(PhGeminiProtocol::modelSlug("Error: network-error").empty());
   EXPECT_TRUE(PhGeminiProtocol::modelSlug("  ").empty());
 }
+
+// Gemini listens through generateContent: the recording inline with the
+// instruction, and the transcript is the reply's text.
+TEST(PhGeminiProtocol, TranscribesThroughGenerateContent) {
+  PhAiTranscriptionRequest request;
+  request.audio = {"audio/wav", "UklGRg=="};
+  request.language = "ja";
+  const auto [path, body] =
+      PhGeminiProtocol::buildTranscription(request, "gemini-x");
+  EXPECT_EQ(path, "/v1beta/models/gemini-x:generateContent");
+  const auto &parts = body["contents"][0]["parts"];
+  ASSERT_EQ(parts.size(), 2u);
+  EXPECT_NE(parts[0]["text"].get<std::string>().find("It is in ja."),
+            std::string::npos);
+  EXPECT_EQ(parts[1]["inline_data"]["mime_type"], "audio/wav");
+  EXPECT_EQ(parts[1]["inline_data"]["data"], "UklGRg==");
+
+  const Json reply = {
+      {"candidates",
+       Json::array({{{"content",
+                      {{"parts", Json::array({{{"text", "konni"}},
+                                              {{"text", "chiwa"}}})}}}}})}};
+  const PhAiResponse heard = PhGeminiProtocol::readTranscription(reply);
+  ASSERT_TRUE(heard.ok);
+  EXPECT_EQ(heard.message.content, "konnichiwa");
+  EXPECT_FALSE(PhGeminiProtocol::readTranscription(Json::object()).ok);
+}

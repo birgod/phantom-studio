@@ -38,6 +38,7 @@ public:
   virtual bool supportsDocuments() const { return false; }
   virtual bool supportsStreaming() const { return false; }
   virtual bool supportsEmbedding() const { return false; }
+  virtual bool supportsTranscription() const { return false; }
 
   virtual std::string defaultModel() const { return {}; }
   virtual std::vector<std::string> modelNames() const {
@@ -68,6 +69,15 @@ public:
   // Providers that report supportsEmbedding() override this.
   virtual std::vector<float> embed(const std::string &text) {
     (void)text;
+    return {};
+  }
+
+  // Speech to text: the words in a recording, as the response's message.
+  // Providers that report supportsTranscription() override this.
+  virtual PhAiResponse transcribe(const PhAiTranscriptionRequest &request);
+  // The models that transcribe, the default first. Not modelNames(): those
+  // are the ones that converse, and are rarely the same.
+  virtual std::vector<std::string> transcriptionModelNames() const {
     return {};
   }
 

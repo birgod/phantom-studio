@@ -31,6 +31,8 @@ QtObject {
             return theme.color.port.texture
         if (t.indexOf("vec") >= 0 || t.indexOf("vector") >= 0)
             return theme.color.port.vector
+        if (t.indexOf("agent") === 0)
+            return theme.color.port.agent
         if (t.indexOf("object") >= 0 || t.indexOf("ref") >= 0)
             return theme.color.port.object
         if (t === "any")

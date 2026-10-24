@@ -61,6 +61,7 @@ struct PhAgentSession::Impl {
   std::string systemPrompt = defaultSystemPrompt();
   int maxIterations = 8;
   PhAgentBackend::ApprovalCallback approval;
+  PhAgentTools tools;
   PhAiServer *ai = nullptr;
   PhMcpServer *mcp = nullptr;
   std::string workingDirectory;
@@ -126,6 +127,7 @@ struct PhAgentSession::Impl {
     backend->setModel(model);
     backend->setSystemPrompt(systemPrompt);
     backend->setApprovalCallback(approval);
+    backend->setTools(tools);
     return {};
   }
 };
@@ -197,6 +199,10 @@ void PhAgentSession::setApprovalCallback(
     PhAgentBackend::ApprovalCallback callback) {
   std::lock_guard lock(_impl->mutex);
   _impl->approval = std::move(callback);
+}
+void PhAgentSession::setTools(PhAgentTools tools) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->tools = std::move(tools);
 }
 void PhAgentSession::setServers(PhAiServer *ai, PhMcpServer *mcp) {
   std::lock_guard lock(_impl->mutex);

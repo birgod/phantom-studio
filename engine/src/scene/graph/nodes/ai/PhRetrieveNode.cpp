@@ -2,6 +2,7 @@
 #include "PhAiEmbedding.hpp"
 #include "PhAiServer.hpp"
 #include "PhEngine.hpp"
+#include "PhGraphAiChoices.hpp"
 #include "PhGraphPort.hpp"
 #include "PhKnowledgeBase.hpp"
 #include "PhKnowledgeBaseResource.hpp"
@@ -207,17 +208,24 @@ void PhRetrieveNode::onProcessTick() {
     outs[4]->setValue(_impl->failedPulse);
 }
 
+std::string PhRetrieveNode::providerChoices() const {
+  return phAiProviderChoices(PhAiNeed::Embedding);
+}
+
 PH_REGISTRATION {
   PhType<PhRetrieveNode>("RetrieveNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
+      .method("providerChoices", &PhRetrieveNode::providerChoices)
+      .meta(PhMeta::ReadOnly, true)
       .property("knowledgeBase", &PhRetrieveNode::knowledgeBase,
                 &PhRetrieveNode::setKnowledgeBase)
       .property(
           "provider", [](const PhRetrieveNode &n) { return n.provider(); },
           [](PhRetrieveNode &n, const std::string &v) { n.setProvider(v); })
+      .meta("options_method", "providerChoices")
       .property(
           "topK", [](const PhRetrieveNode &n) { return n.topK(); },
           [](PhRetrieveNode &n, int v) { n.setTopK(v); })

@@ -16,11 +16,14 @@ public:
   bool supportsDocuments() const override { return true; }
   bool supportsStreaming() const override { return false; }
   bool supportsEmbedding() const override { return true; }
+  bool supportsTranscription() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;
+  std::vector<std::string> transcriptionModelNames() const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
   std::vector<float> embed(const std::string &text) override;
+  PhAiResponse transcribe(const PhAiTranscriptionRequest &request) override;
 };
 
 // Codex, the CLI. An agent of its own (PhCodexAgent); complete() is one turn

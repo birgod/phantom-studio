@@ -17,11 +17,17 @@ public:
   bool supportsStreaming() const override { return false; }
   bool supportsEmbedding() const override { return true; }
   bool supportsDocuments() const override { return true; }
+  bool supportsTranscription() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;
+  // Its multimodal models listen as well as they read.
+  std::vector<std::string> transcriptionModelNames() const override {
+    return modelNames();
+  }
 
   PhAiResponse complete(const PhAiRequest &request) override;
   std::vector<float> embed(const std::string &text) override;
+  PhAiResponse transcribe(const PhAiTranscriptionRequest &request) override;
 };
 
 // The Antigravity CLI. An agent of its own (PhAntigravityAgent); complete()

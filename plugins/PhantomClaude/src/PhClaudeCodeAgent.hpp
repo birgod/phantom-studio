@@ -17,6 +17,7 @@ public:
   ~PhClaudeCodeAgent() override;
 
   void setApprovalCallback(ApprovalCallback callback) override;
+  void setTools(PhAgentTools tools) override;
   bool acceptsDocuments() const override { return true; }
 
   using PhAgentBackend::runTurn;
@@ -28,7 +29,8 @@ public:
 
 private:
   bool ensureProcess();
-  void registerApproval();
+  void registerTools();
+  std::string toolsAtLaunch() const;
 
   std::string _launchedModel;
   std::string _launchedSystemPrompt;

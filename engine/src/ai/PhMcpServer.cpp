@@ -82,13 +82,15 @@ struct PhMcpServer::Impl {
     p.setMethod("ping", [](const Json &) -> Json { return Json::object(); });
 
     p.setMethod("tools/list", [this](const Json &) -> Json {
+      const auto agent = agentForRequest();
       Json tools = Json::array();
-      for (auto &tool : catalog.listJson())
-        if (toolAllowed(tool.value("name", std::string())))
-          tools.push_back(tool);
-      if (const auto agent = agentForRequest())
+      if (agent)
         for (const auto &tool : agent->tools)
           tools.push_back(tool.spec);
+      if (!agent || agent->catalog)
+        for (auto &tool : catalog.listJson())
+          if (toolAllowed(tool.value("name", std::string())))
+            tools.push_back(tool);
       return Json{{"tools", tools}};
     });
 
@@ -97,15 +99,20 @@ struct PhMcpServer::Impl {
       const Json args =
           params.contains("arguments") ? params["arguments"] : Json::object();
       const auto agent = agentForRequest();
+      std::function<Json()> execute;
       if (agent)
         for (const auto &tool : agent->tools)
-          if (tool.spec.value("name", std::string()) == name)
-            return tool.call(args);
-      if (!catalog.has(name) || !toolAllowed(name)) {
-        throw Error{
-            PhJsonRpcPeer::kMethodNotFound, "unknown tool: " + name, {}};
+          if (tool.spec.value("name", std::string()) == name) {
+            execute = [&tool, &args] { return tool.call(args); };
+            break;
+          }
+      if (!execute) {
+        if ((agent && !agent->catalog) || !catalog.has(name) ||
+            !toolAllowed(name))
+          throw Error{
+              PhJsonRpcPeer::kMethodNotFound, "unknown tool: " + name, {}};
+        execute = [&] { return callTool(name, args); };
       }
-      const auto execute = [&] { return callTool(name, args); };
       return agent && agent->toolCall ? agent->toolCall(name, args, execute)
                                       : execute();
     });
@@ -133,17 +140,10 @@ struct PhMcpServer::Impl {
       try {
         std::rethrow_exception(error);
       } catch (const std::exception &e) {
-        return Json{{"content", {{{"type", "text"}, {"text", e.what()}}}},
-                    {"isError", true}};
+        return toolError(e.what());
       }
     }
-    // A tool may return ready-made MCP content blocks (e.g. image data);
-    // pass them through. Otherwise the plain result is rendered as text.
-    if (result.is_object() && result.contains("content") &&
-        result["content"].is_array())
-      return Json{{"content", result["content"]}, {"isError", false}};
-    return Json{{"content", {{{"type", "text"}, {"text", result.dump()}}}},
-                {"isError", false}};
+    return toolResult(result);
   }
 
   void stopHttp() {
@@ -199,6 +199,21 @@ const std::string &PhMcpServer::authToken() const { return _impl->authToken; }
 void PhMcpServer::registerAgent(const std::string &agent, AgentHooks hooks) {
   std::lock_guard lock(_impl->agentMutex);
   _impl->agents[agent] = std::make_shared<const AgentHooks>(std::move(hooks));
+}
+
+PhJsonRpcPeer::Json PhMcpServer::toolResult(const PhJsonRpcPeer::Json &result) {
+  using Json = PhJsonRpcPeer::Json;
+  if (result.is_object() && result.contains("content") &&
+      result["content"].is_array())
+    return Json{{"content", result["content"]}, {"isError", false}};
+  return Json{{"content", {{{"type", "text"}, {"text", result.dump()}}}},
+              {"isError", false}};
+}
+
+PhJsonRpcPeer::Json PhMcpServer::toolError(const std::string &message) {
+  using Json = PhJsonRpcPeer::Json;
+  return Json{{"content", {{{"type", "text"}, {"text", message}}}},
+              {"isError", true}};
 }
 
 void PhMcpServer::unregisterAgent(const std::string &agent) {

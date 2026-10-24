@@ -23,6 +23,9 @@ public:
   void setProvider(const std::string &provider);
   const std::string &model() const;
   void setModel(const std::string &model);
+  // The dropdowns (options_method).
+  std::string providerChoices() const;
+  std::string modelChoices() const;
   float temperature() const;
   void setTemperature(float temperature);
   int maxTokens() const;

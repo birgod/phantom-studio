@@ -60,19 +60,26 @@ public:
     nlohmann::json spec; // { name, description, inputSchema }
     std::function<nlohmann::json(const nlohmann::json &arguments)> call;
   };
-  // Runs in place of a catalog tool call (approval, transcript events).
-  // execute returns the MCP result and must only be called synchronously.
+  // Runs in place of a tool call, the catalog's and the agent's own alike
+  // (approval, transcript events). execute returns the MCP result and must
+  // only be called synchronously.
   using ToolCallHandler = std::function<nlohmann::json(
       const std::string &name, const nlohmann::json &arguments,
       const std::function<nlohmann::json()> &execute)>;
   struct AgentHooks {
     std::vector<AgentTool> tools;
-    ToolCallHandler toolCall; // null = catalog calls run as they come
+    ToolCallHandler toolCall; // null = calls run as they come
+    bool catalog = true;      // false: the agent sees only its own tools
   };
   // Replaces the agent's hooks. A request naming an agent that is not (or no
   // longer) registered is refused rather than served as an anonymous one.
   void registerAgent(const std::string &agent, AgentHooks hooks);
   void unregisterAgent(const std::string &agent);
+
+  // A tool's answer as MCP content: content blocks it made itself (an image)
+  // pass through, anything else is its JSON as text.
+  static nlohmann::json toolResult(const nlohmann::json &result);
+  static nlohmann::json toolError(const std::string &message);
 
   // Begin serving MCP over a transport (takes ownership); starts the reader
   // loop on a background thread. Replaces any current stream session.

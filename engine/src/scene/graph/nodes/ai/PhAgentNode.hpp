@@ -5,12 +5,45 @@
 #include <memory>
 #include <string>
 
-// An autonomous agent in the graph: when its exec trigger fires it snapshots
-// the prompt input and runs a full tool-use turn (a PhAgentSession) on a
-// worker thread, letting the model
-// inspect and edit scenes via tools without any UI. Outputs the final assistant
-// text and any error. Tools run auto-approved (no interactive gate) since this
-// is headless/autonomous.
+// When an Agent runs.
+enum class PhAgentRunMode {
+  Trigger,  // when `trigger` fires
+  Interval, // every `interval` seconds
+  OnChange, // when an observation changes, at most every `interval` seconds
+};
+
+// What it remembers between runs.
+enum class PhAgentMemory {
+  Auto,         // Trigger keeps the conversation; the others start afresh
+  Conversation, // every run continues the one before
+  PerRun,       // every run starts afresh, from what it observes now
+};
+
+// What it may do in the engine beyond its own outputs and tools. A graph has
+// no one to ask, so "asks" is not one of the choices.
+enum class PhAgentToolAccess {
+  None,     // only what is wired to it (observations, actions, agent tools)
+  ReadOnly, // plus everything the engine's tools can look at
+  Full,     // plus every edit they can make (each is still undoable)
+};
+
+// What happens to its actions when a run fails (an error, a timeout).
+enum class PhAgentFailureAction { Hold, Reset };
+
+// An agent in the graph: a model with tools that runs on its own, the way an
+// n8n or Dify agent does, and that can also be a robot's brain.
+//
+// What it works with is wired to its `agent` output:
+//   Observation  what it sees -- sensor values, camera frames, any value
+//   Action       what it drives, through its set_outputs tool
+//   Agent Tool   a piece of graph it can call, answered by a Tool Result
+// and, with toolAccess, the engine's own tools (the MCP catalog).
+//
+// It runs on `trigger`, every `interval`, or when what it observes changes.
+// A run is a full tool-use turn (a PhAgentSession) on a worker thread; the
+// graph keeps running meanwhile, so actions it sets mid-run take effect at
+// once. A run that is going on when the next is due is not stacked up: the
+// next starts from what is observed then.
 class PH_API PhAgentNode : public PhAsyncGraphNode {
 private:
   struct Impl;
@@ -22,12 +55,31 @@ public:
 
   const std::string &provider() const; // empty = default provider
   void setProvider(const std::string &provider);
-  const std::string &model() const;
+  const std::string &model() const; // empty = the provider's default
   void setModel(const std::string &model);
-  const std::string &systemPrompt() const;
-  void setSystemPrompt(const std::string &prompt);
+  // Added to what the node tells the model itself (what it is, how to act).
+  const std::string &instructions() const;
+  void setInstructions(const std::string &instructions);
+  PhAgentRunMode mode() const;
+  void setMode(PhAgentRunMode mode);
+  double interval() const; // seconds
+  void setInterval(double seconds);
+  PhAgentMemory memory() const;
+  void setMemory(PhAgentMemory memory);
+  PhAgentToolAccess toolAccess() const;
+  void setToolAccess(PhAgentToolAccess access);
   int maxIterations() const;
   void setMaxIterations(int maxIterations);
+  double timeout() const; // seconds a run may take; 0 = no limit
+  void setTimeout(double seconds);
+  PhAgentFailureAction onFailure() const;
+  void setOnFailure(PhAgentFailureAction action);
+
+  // The dropdowns (options_method).
+  std::string providerChoices() const;
+  std::string modelChoices() const;
+
+  bool needsGraphTick() const override;
 
 protected:
   bool prepareJob() override;
@@ -35,4 +87,5 @@ protected:
   void publishResult() override;
   void onProcessTick() override;
   void onAsyncReset() override;
+  void onStop() override;
 };

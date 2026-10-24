@@ -46,6 +46,7 @@ public:
   void setApprovalCallback(ApprovalCallback callback) override {
     _approval = std::move(callback);
   }
+  void setTools(PhAgentTools tools) override { _tools = std::move(tools); }
 
   // Ends the running turn by terminating the process; runTurn() then returns
   // without an Error.
@@ -78,6 +79,14 @@ protected:
   const std::string &model() const { return _model; }
   const std::string &systemPrompt() const { return _systemPrompt; }
   const ApprovalCallback &approval() const { return _approval; }
+  const PhAgentTools &tools() const { return _tools; }
+  // Whether this call runs without asking: a read, or a tool of its own that
+  // says so.
+  bool isReadOnlyCall(const std::string &name,
+                      const nlohmann::json &args) const;
+  // The tools a CLI can allow outright by name: the catalog's reads (when it
+  // sees the catalog) and its own read-only tools.
+  std::vector<std::string> readOnlyToolNames() const;
   bool cancelled() const { return _cancelled.load(); }
 
   // --- the engine's tools ---
@@ -87,14 +96,18 @@ protected:
   bool prepareMcp();
   // Empty when the tools are not served over HTTP.
   std::string mcpUrl() const;
-  // Registers this agent's hooks and returns the name they are under, which
-  // the CLI sends in PhMcpServer::kAgentHeader. The name is made on first use
-  // and kept until stopProcess(); calling again replaces the hooks.
-  const std::string &registerMcpAgent(PhMcpServer::AgentHooks hooks);
+  // Registers this agent with the MCP server and returns the name it is under,
+  // which the CLI sends in PhMcpServer::kAgentHeader: its own tools, whether
+  // it sees the catalog, plus what the CLI's protocol needs (`protocolTools`,
+  // a permission prompt). The name is made on first use and kept until
+  // stopProcess(); calling again replaces the registration.
+  const std::string &
+  registerMcpAgent(std::vector<PhMcpServer::AgentTool> protocolTools = {},
+                   PhMcpServer::ToolCallHandler toolCall = {});
   const std::string &mcpAgent() const { return _mcpAgent; }
   // The headers the CLI's requests carry: the server's token and this agent.
   nlohmann::json mcpHeaders() const;
-  // For a CLI without a permission protocol of its own: every catalog call is
+  // For a CLI without a permission protocol of its own: every call is
   // approved here (reads go straight through) and reported to `emit` as a
   // ToolCall / ToolResult pair. Stops letting calls through when the turn is
   // cancelled.
@@ -123,5 +136,6 @@ private:
   std::string _model;
   std::string _systemPrompt;
   ApprovalCallback _approval;
+  PhAgentTools _tools;
   std::string _mcpAgent;
 };

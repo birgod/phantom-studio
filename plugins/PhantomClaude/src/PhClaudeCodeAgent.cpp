@@ -3,6 +3,7 @@
 #include <PhProcess.hpp>
 #include <PhRandom.hpp>
 #include <PhToolCatalog.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -27,8 +28,11 @@ std::string toolName(const std::string &cliName) {
 // What --permission-prompt-tool calls before any tool that is not allowed
 // outright: Phantom's own and Claude Code's (Bash, Edit) alike. The answer is
 // Claude Code's decision object, as text.
+// `reads` are let through by name, `catalog` (null when the agent does not see
+// it) by the call: object_call both reads and edits.
 PhMcpServer::AgentTool approvalTool(PhAgentBackend::ApprovalCallback approval,
-                                    const PhToolCatalog &catalog) {
+                                    std::vector<std::string> reads,
+                                    const PhToolCatalog *catalog) {
   PhMcpServer::AgentTool tool;
   tool.spec = {
       {"name", kApprovalToolName},
@@ -42,11 +46,13 @@ PhMcpServer::AgentTool approvalTool(PhAgentBackend::ApprovalCallback approval,
         {"required", Json::array({"tool_name", "input"})}}}};
   // A call that only reads is let through here: the CLI's allow list goes by
   // tool name, and object_call both reads and edits.
-  tool.call = [approval = std::move(approval), &catalog](const Json &args) {
+  tool.call = [approval = std::move(approval), reads = std::move(reads),
+               catalog](const Json &args) {
     const std::string name = toolName(args.value("tool_name", std::string()));
     const Json input = args.value("input", Json::object());
     const bool allowed =
-        catalog.isReadOnly(name, input) ||
+        std::find(reads.begin(), reads.end(), name) != reads.end() ||
+        (catalog && catalog->isReadOnly(name, input)) ||
         approval({args.value("tool_use_id", std::string()), name, input});
     const Json decision =
         allowed ? Json{{"behavior", "allow"}, {"updatedInput", input}}
@@ -74,13 +80,37 @@ void PhClaudeCodeAgent::setApprovalCallback(ApprovalCallback callback) {
   PhCliAgent::setApprovalCallback(std::move(callback));
   if (had != static_cast<bool>(approval()))
     stopProcess(); // whether prompts are routed is fixed at launch
-  else if (approval() && !mcpAgent().empty())
-    registerApproval();
+  else if (!mcpAgent().empty())
+    registerTools();
 }
 
-void PhClaudeCodeAgent::registerApproval() {
-  if (auto *server = mcpServer())
-    registerMcpAgent({{approvalTool(approval(), server->catalog())}, {}});
+void PhClaudeCodeAgent::setTools(PhAgentTools tools) {
+  const std::string before = toolsAtLaunch();
+  PhCliAgent::setTools(std::move(tools));
+  if (toolsAtLaunch() != before)
+    stopProcess(); // the allow list is fixed at launch
+  else if (!mcpAgent().empty())
+    registerTools();
+}
+
+// What the allow list depends on.
+std::string PhClaudeCodeAgent::toolsAtLaunch() const {
+  std::string signature = tools().catalog ? "catalog" : "own";
+  for (const auto &tool : tools().own)
+    signature += "," + tool.name + (tool.readOnly ? "!" : "");
+  return signature;
+}
+
+void PhClaudeCodeAgent::registerTools() {
+  auto *server = mcpServer();
+  if (!server)
+    return;
+  std::vector<PhMcpServer::AgentTool> protocol;
+  if (approval())
+    protocol.push_back(
+        approvalTool(approval(), readOnlyToolNames(),
+                     tools().catalog ? &server->catalog() : nullptr));
+  registerMcpAgent(std::move(protocol));
 }
 
 void PhClaudeCodeAgent::reset() {
@@ -116,17 +146,17 @@ bool PhClaudeCodeAgent::ensureProcess() {
                                 "stream-json", "--include-partial-messages",
                                 "--verbose"};
 
-  if (PhMcpServer *server = mcpServer()) {
+  if (mcpServer()) {
     if (!prepareMcp())
       return false;
+    // The server shows this agent only what it may see, so without approvals
+    // its whole server is allowed.
+    registerTools();
     std::string allowedTools = "mcp__" + std::string(kMcpServerName);
     if (approval()) {
-      registerApproval();
       // Reads go straight through; everything else asks.
       allowedTools.clear();
-      for (const auto &name : server->catalog().names()) {
-        if (!server->catalog().isReadOnly(name))
-          continue;
+      for (const auto &name : readOnlyToolNames()) {
         if (!allowedTools.empty())
           allowedTools.push_back(',');
         allowedTools += toolPrefix() + name;

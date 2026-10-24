@@ -3,6 +3,7 @@
 #include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
 #include "PhEngine.hpp"
+#include "PhGraphAiChoices.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include <cstdint>
@@ -154,18 +155,32 @@ void PhLlmNode::onProcessTick() {
     outs[3]->setValue(_impl->failedPulse);
 }
 
+std::string PhLlmNode::providerChoices() const {
+  return phAiProviderChoices(PhAiNeed::Chat);
+}
+
+std::string PhLlmNode::modelChoices() const {
+  return phGraphModelChoices(*this, _impl->provider, _impl->model);
+}
+
 PH_REGISTRATION {
   PhType<PhLlmNode>("LlmNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
+      .method("providerChoices", &PhLlmNode::providerChoices)
+      .meta(PhMeta::ReadOnly, true)
+      .method("modelChoices", &PhLlmNode::modelChoices)
+      .meta(PhMeta::ReadOnly, true)
       .property(
           "provider", [](const PhLlmNode &n) { return n.provider(); },
           [](PhLlmNode &n, const std::string &v) { n.setProvider(v); })
+      .meta("options_method", "providerChoices")
       .property(
           "model", [](const PhLlmNode &n) { return n.model(); },
           [](PhLlmNode &n, const std::string &v) { n.setModel(v); })
+      .meta("options_method", "modelChoices")
       .property(
           "temperature", [](const PhLlmNode &n) { return n.temperature(); },
           [](PhLlmNode &n, float v) { n.setTemperature(v); })

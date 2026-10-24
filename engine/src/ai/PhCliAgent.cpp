@@ -3,6 +3,7 @@
 #include "PhProcess.hpp"
 #include "PhRandom.hpp"
 #include "PhToolCatalog.hpp"
+#include <algorithm>
 
 using Json = nlohmann::json;
 
@@ -93,12 +94,56 @@ std::string PhCliAgent::mcpUrl() const {
   return "http://127.0.0.1:" + std::to_string(server->httpPort()) + "/mcp";
 }
 
-const std::string &PhCliAgent::registerMcpAgent(PhMcpServer::AgentHooks hooks) {
+bool PhCliAgent::isReadOnlyCall(const std::string &name,
+                                const Json &args) const {
+  for (const auto &tool : _tools.own)
+    if (tool.name == name)
+      return tool.readOnly || (tool.readOnlyWhen && tool.readOnlyWhen(args));
   auto *server = mcpServer();
+  return _tools.catalog && server && server->catalog().isReadOnly(name, args);
+}
+
+std::vector<std::string> PhCliAgent::readOnlyToolNames() const {
+  std::vector<std::string> names;
+  for (const auto &tool : _tools.own)
+    if (tool.readOnly)
+      names.push_back(tool.name);
+  if (auto *server = mcpServer(); server && _tools.catalog)
+    for (const auto &name : server->catalog().names())
+      if (server->catalog().isReadOnly(name) &&
+          std::find(names.begin(), names.end(), name) == names.end())
+        names.push_back(name);
+  return names;
+}
+
+const std::string &
+PhCliAgent::registerMcpAgent(std::vector<PhMcpServer::AgentTool> protocolTools,
+                             PhMcpServer::ToolCallHandler toolCall) {
   if (_mcpAgent.empty())
     _mcpAgent = PhRandom::randId();
-  if (server)
-    server->registerAgent(_mcpAgent, std::move(hooks));
+  auto *server = mcpServer();
+  if (!server)
+    return _mcpAgent;
+  PhMcpServer::AgentHooks hooks;
+  hooks.tools = std::move(protocolTools);
+  for (const auto &own : _tools.own) {
+    PhMcpServer::AgentTool tool;
+    tool.spec = {{"name", own.name},
+                 {"description", own.description},
+                 {"inputSchema", own.inputSchema.is_null() ? Json::object()
+                                                           : own.inputSchema}};
+    tool.call = [handler = own.handler](const Json &args) {
+      try {
+        return PhMcpServer::toolResult(handler(args));
+      } catch (const std::exception &error) {
+        return PhMcpServer::toolError(error.what());
+      }
+    };
+    hooks.tools.push_back(std::move(tool));
+  }
+  hooks.toolCall = std::move(toolCall);
+  hooks.catalog = _tools.catalog;
+  server->registerAgent(_mcpAgent, std::move(hooks));
   return _mcpAgent;
 }
 
@@ -121,33 +166,41 @@ PhCliAgent::approvingToolCalls(EventCallback emit) {
       open->store(false);
   }
   // The handler must not reach back into this agent: a call can still be
-  // waiting on a person when the agent is destroyed.
-  return
-      [approval = _approval, &catalog = mcpServer()->catalog(),
-       emit = std::move(emit), open](const std::string &name, const Json &input,
-                                     const std::function<Json()> &execute) {
-        PhAgentEvent event;
-        event.type = PhAgentEvent::Type::ToolCall;
-        event.toolId = PhRandom::randId();
-        event.toolName = name;
-        event.toolArgs = input;
-        emit(event);
-        const bool allowed =
-            open->load() && (!approval || catalog.isReadOnly(name, input) ||
-                             approval({event.toolId, name, input}));
-        const Json result =
-            allowed && open->load()
-                ? execute()
-                : Json{{"content",
-                        {{{"type", "text"},
-                          {"text", "Tool rejected or cancelled by user"}}}},
-                       {"isError", true}};
-        event.type = PhAgentEvent::Type::ToolResult;
-        event.toolResult = result;
-        event.toolError = result.value("isError", false);
-        emit(event);
-        return result;
-      };
+  // waiting on a person when the agent is destroyed. So what reads is decided
+  // now, against the tools this turn has.
+  std::vector<std::string> reads;
+  for (const auto &tool : _tools.own)
+    if (tool.readOnly)
+      reads.push_back(tool.name);
+  return [approval = _approval, &catalog = mcpServer()->catalog(),
+          reads = std::move(reads), emit = std::move(emit),
+          open](const std::string &name, const Json &input,
+                const std::function<Json()> &execute) {
+    PhAgentEvent event;
+    event.type = PhAgentEvent::Type::ToolCall;
+    event.toolId = PhRandom::randId();
+    event.toolName = name;
+    event.toolArgs = input;
+    emit(event);
+    const bool allowed =
+        open->load() &&
+        (!approval ||
+         std::find(reads.begin(), reads.end(), name) != reads.end() ||
+         catalog.isReadOnly(name, input) ||
+         approval({event.toolId, name, input}));
+    const Json result =
+        allowed && open->load()
+            ? execute()
+            : Json{{"content",
+                    {{{"type", "text"},
+                      {"text", "Tool rejected or cancelled by user"}}}},
+                   {"isError", true}};
+    event.type = PhAgentEvent::Type::ToolResult;
+    event.toolResult = result;
+    event.toolError = result.value("isError", false);
+    emit(event);
+    return result;
+  };
 }
 
 bool PhCliAgent::startProcess(

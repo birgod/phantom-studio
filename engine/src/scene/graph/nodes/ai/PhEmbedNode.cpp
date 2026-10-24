@@ -3,6 +3,7 @@
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
 #include "PhEngine.hpp"
+#include "PhGraphAiChoices.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include "PhTensor.hpp"
@@ -110,13 +111,20 @@ void PhEmbedNode::onProcessTick() {
     outs[3]->setValue(_impl->failedPulse);
 }
 
+std::string PhEmbedNode::providerChoices() const {
+  return phAiProviderChoices(PhAiNeed::Embedding);
+}
+
 PH_REGISTRATION {
   PhType<PhEmbedNode>("EmbedNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
+      .method("providerChoices", &PhEmbedNode::providerChoices)
+      .meta(PhMeta::ReadOnly, true)
       .property(
           "provider", [](const PhEmbedNode &n) { return n.provider(); },
-          [](PhEmbedNode &n, const std::string &v) { n.setProvider(v); });
+          [](PhEmbedNode &n, const std::string &v) { n.setProvider(v); })
+      .meta("options_method", "providerChoices");
 }

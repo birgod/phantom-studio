@@ -34,7 +34,7 @@ void PhCodexAgent::runTurn(const PhAgentTurn &turn,
   std::vector<PhProcess::EnvVar> env;
   const std::string url = mcpUrl();
   if (!url.empty()) {
-    const std::string &agent = registerMcpAgent({{}, approvingToolCalls(emit)});
+    const std::string &agent = registerMcpAgent({}, approvingToolCalls(emit));
     std::string config = "mcp_servers." + std::string(kMcpServerName) +
                          "={url=" + Json(url).dump() +
                          ",enabled=true,required=true,tool_timeout_sec=600,"

@@ -21,6 +21,21 @@ struct PhAiImage {
   std::string base64;
 };
 
+// A recording, encoded (audio/wav, ...).
+struct PhAiAudio {
+  std::string mimeType;
+  std::string base64;
+};
+
+// Speech to text: what was said in `audio`. `language` (ISO-639-1, empty =
+// let the model tell) and `prompt` (words to expect: names, jargon) are hints.
+struct PhAiTranscriptionRequest {
+  std::string model;
+  PhAiAudio audio;
+  std::string language;
+  std::string prompt;
+};
+
 // A file attached for the model to read (a PDF). `base64` is the encoded
 // bytes without a "data:" prefix. Providers that cannot read documents say so
 // with supportsDocuments(), so the caller can tell the user rather than send a

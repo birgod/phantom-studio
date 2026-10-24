@@ -5,6 +5,7 @@
 #include "PhToolCatalog.hpp"
 #include <atomic>
 #include <exception>
+#include <stdexcept>
 #include <utility>
 
 struct PhApiAgent::Impl {
@@ -16,22 +17,54 @@ struct PhApiAgent::Impl {
   int maxIterations = 8;
   std::vector<PhAiMessage> history;
   ApprovalCallback approval;
+  PhAgentTools tools;
   PhKnowledgeBase *knowledge = nullptr;
   size_t retrieveTopK = 4;
   std::atomic<bool> cancelled{false};
 
   Impl(PhAiServer &s, PhToolCatalog &c) : server(s), catalog(c) {}
 
+  // Its own tools first: a name it shares with the catalog means its own.
   std::vector<PhAiToolSpec> toolSpecs() const {
     std::vector<PhAiToolSpec> specs;
+    for (const auto &tool : tools.own)
+      specs.push_back({tool.name, tool.description, tool.inputSchema});
+    if (!tools.catalog)
+      return specs;
     for (const auto &tool : catalog.listJson()) {
+      const std::string name = tool.value("name", std::string());
+      if (ownTool(name))
+        continue;
       PhAiToolSpec spec;
-      spec.name = tool.value("name", std::string());
+      spec.name = name;
       spec.description = tool.value("description", std::string());
       spec.inputSchema = tool.value("inputSchema", nlohmann::json::object());
       specs.push_back(std::move(spec));
     }
     return specs;
+  }
+
+  const PhToolCatalog::Tool *ownTool(const std::string &name) const {
+    for (const auto &tool : tools.own)
+      if (tool.name == name)
+        return &tool;
+    return nullptr;
+  }
+
+  bool isReadOnly(const std::string &name, const nlohmann::json &args) const {
+    if (const auto *tool = ownTool(name))
+      return tool->readOnly || (tool->readOnlyWhen && tool->readOnlyWhen(args));
+    return catalog.isReadOnly(name, args);
+  }
+
+  // Throws for a tool this conversation does not have.
+  nlohmann::json call(const std::string &name,
+                      const nlohmann::json &args) const {
+    if (const auto *tool = ownTool(name))
+      return tool->handler(args);
+    if (!tools.catalog)
+      throw std::out_of_range("unknown tool: " + name);
+    return catalog.call(name, args);
   }
 
   // Every tool call needs an answer in the history, or the provider rejects
@@ -90,6 +123,9 @@ void PhApiAgent::setMaxIterations(int iterations) {
 }
 void PhApiAgent::setApprovalCallback(ApprovalCallback callback) {
   _impl->approval = std::move(callback);
+}
+void PhApiAgent::setTools(PhAgentTools tools) {
+  _impl->tools = std::move(tools);
 }
 void PhApiAgent::setKnowledgeBase(PhKnowledgeBase *knowledge, size_t topK) {
   _impl->knowledge = knowledge;
@@ -287,7 +323,7 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
       resultEvent.toolId = use.id;
       resultEvent.toolName = use.name;
 
-      if (_impl->approval && !_impl->catalog.isReadOnly(use.name, use.args) &&
+      if (_impl->approval && !_impl->isReadOnly(use.name, use.args) &&
           !_impl->approval(use)) {
         toolResult.content = "error: rejected by user";
         resultEvent.toolResult = "rejected by user";
@@ -298,7 +334,7 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
       }
 
       try {
-        const nlohmann::json result = _impl->catalog.call(use.name, use.args);
+        const nlohmann::json result = _impl->call(use.name, use.args);
         setToolResultContent(toolResult, result);
         resultEvent.toolResult = result;
       } catch (const std::exception &e) {

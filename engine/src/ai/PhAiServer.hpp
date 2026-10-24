@@ -4,6 +4,7 @@
 #include "PhApi.hpp"
 #include "PhObject.hpp"
 #include "PhSubsystem.hpp"
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -33,6 +34,16 @@ public:
   bool hasProvider(const std::string &name) const;
   PhAiProvider *getProvider(const std::string &name) const;
   std::vector<std::string> getProviderNames() const;
+
+  // A provider's models as far as they are known. Answering can mean asking a
+  // CLI and waiting seconds, so a provider is asked once, on a thread of its
+  // own: until it has answered this returns nothing, and `whenKnown` is
+  // called (on that thread) once it has. For a dropdown that must not wait.
+  std::vector<std::string>
+  knownModelNames(const std::string &provider,
+                  std::function<void()> whenKnown = {}) const;
+  // Forget what a provider said, so the next question asks it again.
+  void forgetModelNames(const std::string &provider);
 
   // The first registered provider is the default; override explicitly here.
   void setDefaultProvider(const std::string &name);

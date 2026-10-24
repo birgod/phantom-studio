@@ -226,6 +226,38 @@ TEST_F(McpHttpFixture, AgentToolsAnswerOnlyTheAgentThatRegistered) {
   EXPECT_TRUE(post(list, {{"x-phantom-agent", "agent-1"}}).contains("error"));
 }
 
+// An agent that is only given its own tools does not see the catalog, and
+// cannot call into it by name either.
+TEST_F(McpHttpFixture, AnAgentWithoutTheCatalogSeesOnlyItsOwnTools) {
+  PhMcpServer::AgentTool tool;
+  tool.spec = {{"name", "own_probe"}, {"inputSchema", {{"type", "object"}}}};
+  tool.call = [](const Json &) { return PhMcpServer::toolResult(Json(1)); };
+  PhMcpServer::AgentHooks hooks;
+  hooks.tools = {tool};
+  hooks.catalog = false;
+  server.registerAgent("own-only", std::move(hooks));
+
+  PhHttpClient client(loopbackUrl(server.httpPort()));
+  const PhHttpClient::Headers agent = {{PhMcpServer::kAgentHeader, "own-only"}};
+  auto post = [&](const Json &message) {
+    auto res = client.post("/mcp", message.dump(), "application/json", agent);
+    EXPECT_EQ(res.status, 200) << res.body;
+    return Json::parse(res.body);
+  };
+  const Json list =
+      post({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}});
+  ASSERT_EQ(list["result"]["tools"].size(), 1u);
+  EXPECT_EQ(list["result"]["tools"][0]["name"], "own_probe");
+  const Json call = post({{"jsonrpc", "2.0"},
+                          {"id", 2},
+                          {"method", "tools/call"},
+                          {"params",
+                           {{"name", "object_get"},
+                            {"arguments", {{"object", widget->getId()}}}}}});
+  EXPECT_TRUE(call.contains("error")) << call.dump();
+  server.unregisterAgent("own-only");
+}
+
 TEST_F(McpHttpFixture, ToolCallGateRunsBeforeDispatcherAndExpiresWithAgent) {
   int dispatched = 0;
   bool allow = false;

@@ -104,7 +104,7 @@ void PhAntigravityAgent::runTurn(const PhAgentTurn &turn,
                                 "--print-timeout",
                                 "0"};
   if (hasMcp) {
-    registerMcpAgent({{}, approvingToolCalls(emit)});
+    registerMcpAgent({}, approvingToolCalls(emit));
     try {
       if (_contextId.empty())
         _contextId = PhRandom::randId();

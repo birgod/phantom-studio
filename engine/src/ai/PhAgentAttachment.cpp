@@ -58,6 +58,37 @@ const char *phAgentAttachmentKindName(PhAgentAttachment::Kind kind) {
 }
 
 std::optional<PhAgentAttachment>
+PhAgentAttachment::fromImage(const PhImage &image, const std::string &name,
+                             std::string &error) {
+  if (image.width() <= 0 || image.height() <= 0) {
+    error = name + " has no picture";
+    return std::nullopt;
+  }
+  std::shared_ptr<PhImage> scaled;
+  if (const int longest = std::max(image.width(), image.height());
+      longest > kLongestSide) {
+    const float scale = static_cast<float>(kLongestSide) / longest;
+    scaled = PhImageOps::resize(
+        image, std::max(1, static_cast<int>(image.width() * scale)),
+        std::max(1, static_cast<int>(image.height() * scale)));
+  }
+  const PhImage &source = scaled ? *scaled : image;
+  PhByteArray jpeg;
+  if (!source.encode("jpg", jpeg) || jpeg.empty()) {
+    error = "could not encode " + name;
+    return std::nullopt;
+  }
+  PhAgentAttachment attachment;
+  attachment.kind = Kind::Image;
+  attachment.name = name;
+  attachment.mimeType = "image/jpeg";
+  attachment.base64 = phBase64Encode(jpeg.data(), jpeg.size());
+  attachment.bytes = jpeg.size();
+  attachment.truncated = scaled != nullptr;
+  return attachment;
+}
+
+std::optional<PhAgentAttachment>
 PhAgentAttachment::fromFile(const std::string &path, std::string &error) {
   PhFile file(path);
   if (!file.open(PhFile::ReadOnly)) {

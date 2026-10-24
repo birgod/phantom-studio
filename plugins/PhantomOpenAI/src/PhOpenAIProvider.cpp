@@ -4,6 +4,7 @@
 #include "PhOpenAISettings.hpp"
 #include <PhHttpClient.hpp>
 #include <PhProcess.hpp>
+#include <PhRandom.hpp>
 #include <PhSettingsServer.hpp>
 #include <algorithm>
 #include <cstdlib>
@@ -185,6 +186,41 @@ std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
   for (const auto &v : vec)
     out.push_back(v.get<float>());
   return out;
+}
+
+std::vector<std::string> PhOpenAIProvider::transcriptionModelNames() const {
+  return {"gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"};
+}
+
+PhAiResponse
+PhOpenAIProvider::transcribe(const PhAiTranscriptionRequest &request) {
+  PhAiResponse out;
+  const std::string key = openAiKey();
+  if (key.empty()) {
+    out.errorMessage = "No OpenAI API key: set it in settings, or in the "
+                       "OPENAI_API_KEY environment variable";
+    return out;
+  }
+  const auto form = PhOpenAIProtocol::buildTranscription(
+      request, transcriptionModelNames().front(),
+      "PhantomStudio" + PhRandom::randId());
+  if (!form) {
+    out.errorMessage = "the recording is not Base64";
+    return out;
+  }
+  PhHttpClient client("https://api.openai.com");
+  client.setConnectionTimeout(10);
+  client.setReadTimeout(120);
+  client.setBearerToken(key);
+  const PhHttpClient::Response resp =
+      client.post("/v1/audio/transcriptions", form->body, form->contentType);
+  if (!resp.ok()) {
+    out.errorMessage = "HTTP " + std::to_string(resp.status) +
+                       (resp.body.empty() ? "" : ": " + resp.body);
+    return out;
+  }
+  return PhOpenAIProtocol::readTranscription(
+      Json::parse(resp.body, nullptr, false));
 }
 
 std::string PhCodexProvider::defaultModel() const { return {}; }

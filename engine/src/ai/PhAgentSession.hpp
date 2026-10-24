@@ -47,6 +47,8 @@ public:
   void setSystemPrompt(const std::string &prompt);
   void setMaxIterations(int iterations);
   void setApprovalCallback(PhAgentBackend::ApprovalCallback callback);
+  // What the agent can call (default: the catalog). Applied on the next turn.
+  void setTools(PhAgentTools tools);
   // Null (default) uses the engine's subsystems.
   void setServers(PhAiServer *ai, PhMcpServer *mcp);
   void setWorkingDirectory(const std::string &directory);

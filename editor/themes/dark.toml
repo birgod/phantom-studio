@@ -355,6 +355,8 @@ image = "$magenta"
 texture = "$teal"
 vector = "$skyBlue"
 object = "$olive"
+# The wire between an Agent and what it is given (agent / agentCall).
+agent = "$orange"
 any = "$slate"
 default = "$sand"
 unknown = "#6a6d75"

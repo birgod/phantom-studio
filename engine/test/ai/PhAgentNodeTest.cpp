@@ -1,115 +1,472 @@
 #include "PhAgentNode.hpp"
+#include "PhAgentActionNode.hpp"
+#include "PhAgentObservationNode.hpp"
+#include "PhAgentToolNode.hpp"
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
+#include "PhAudioBuffer.hpp"
+#include "PhBase64.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
 #include "PhMcpServer.hpp"
+#include "PhSpeechToTextNode.hpp"
+#include "PhToolCatalog.hpp"
 #include "PhVariant.hpp"
+#include <chrono>
+#include <functional>
 #include <gtest/gtest.h>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
+using Json = nlohmann::json;
 
-// Replies with a final summary, no tools (the agent loop ends immediately).
-class MockAgentProvider : public PhAiProvider {
+// Answers each request with the next of its replies (the last repeats), and
+// keeps what it was asked.
+class ScriptedProvider : public PhAiProvider {
 public:
-  std::string name() const override { return "mock"; }
+  std::string providerName = "scripted";
+  std::vector<std::function<PhAiResponse(const PhAiRequest &)>> replies;
+  std::mutex mutex;
+  std::vector<PhAiRequest> requests;
+
+  std::string name() const override { return providerName; }
   bool supportsTools() const override { return true; }
-  PhAiResponse complete(const PhAiRequest &) override {
-    PhAiResponse r;
-    r.ok = true;
-    r.message.role = PhAiRole::Assistant;
-    r.message.content = "agent done";
-    return r;
+  PhAiResponse complete(const PhAiRequest &request) override {
+    size_t index;
+    {
+      std::lock_guard lock(mutex);
+      requests.push_back(request);
+      index = std::min(requests.size(), replies.size()) - 1;
+    }
+    return replies[index](request);
+  }
+  std::vector<PhAiRequest> asked() {
+    std::lock_guard lock(mutex);
+    return requests;
   }
 };
 
-class FailingAgentProvider : public PhAiProvider {
-public:
-  std::string name() const override { return "failing"; }
-  PhAiResponse complete(const PhAiRequest &) override {
-    PhAiResponse r;
-    r.ok = false;
-    r.errorMessage = "agent failed";
-    return r;
-  }
-};
-
-void ensureAiSubsystems() {
-  auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhAiServer>())
-    engine.registerSubsystem(std::make_unique<PhAiServer>());
-  if (!engine.getSubsystem<PhMcpServer>()) {
-    engine.registerSubsystem(std::make_unique<PhMcpServer>());
-    engine.getSubsystem<PhMcpServer>()->initialize();
-  }
+PhAiResponse say(const std::string &text) {
+  PhAiResponse r;
+  r.ok = true;
+  r.message.role = PhAiRole::Assistant;
+  r.message.content = text;
+  return r;
 }
 
+PhAiResponse callTool(const std::string &name, const Json &args) {
+  PhAiResponse r = say("");
+  r.message.toolCalls =
+      Json::array({{{"id", "c-" + name}, {"name", name}, {"arguments", args}}});
+  return r;
+}
+
+std::string lastUserText(const PhAiRequest &request) {
+  for (auto it = request.messages.rbegin(); it != request.messages.rend(); ++it)
+    if (it->role == PhAiRole::User)
+      return it->content;
+  return {};
+}
+
+const PhAiMessage *lastToolResult(const PhAiRequest &request) {
+  for (auto it = request.messages.rbegin(); it != request.messages.rend(); ++it)
+    if (it->role == PhAiRole::Tool)
+      return &*it;
+  return nullptr;
+}
+
+bool offers(const PhAiRequest &request, const std::string &tool) {
+  for (const auto &spec : request.tools)
+    if (spec.name == tool)
+      return true;
+  return false;
+}
+
+class AgentGraph : public ::testing::Test {
+protected:
+  std::shared_ptr<ScriptedProvider> provider =
+      std::make_shared<ScriptedProvider>();
+  PhGraphScene scene;
+  PhAgentNode *agent = nullptr;
+  int edits = 0;
+
+  void SetUp() override {
+    auto &engine = PhEngine::getInstance();
+    if (!engine.getSubsystem<PhAiServer>())
+      engine.registerSubsystem(std::make_unique<PhAiServer>());
+    if (!engine.getSubsystem<PhMcpServer>()) {
+      engine.registerSubsystem(std::make_unique<PhMcpServer>());
+      engine.getSubsystem<PhMcpServer>()->initialize();
+    }
+    engine.getSubsystem<PhMcpServer>()->catalog().add(
+        {"mock_edit", "Edits something", Json{{"type", "object"}},
+         [this](const Json &) {
+           ++edits;
+           return Json{{"ok", true}};
+         }});
+    engine.getSubsystem<PhAiServer>()->registerProvider(provider);
+    agent = add<PhAgentNode>();
+    agent->setProvider(provider->providerName);
+  }
+
+  void TearDown() override {
+    scene.stop();
+    auto &engine = PhEngine::getInstance();
+    engine.getSubsystem<PhMcpServer>()->catalog().remove("mock_edit");
+    engine.getSubsystem<PhAiServer>()->unregisterProvider(
+        provider->providerName);
+  }
+
+  template <typename T> T *add() {
+    auto node = std::make_shared<T>();
+    T *raw = node.get();
+    scene.addNode(std::move(node));
+    return raw;
+  }
+
+  void wire(PhGraphNode *from, const std::string &out, PhGraphNode *to,
+            const std::string &in) {
+    ASSERT_TRUE(scene.connectByPortNames(from, out, to, in))
+        << out << " -> " << in;
+  }
+
+  PhVariant output(PhGraphNode *node, const std::string &name) {
+    return node->findOutput(name)->value();
+  }
+
+  // Steps the graph until `done` holds (or a few seconds pass).
+  bool runUntil(const std::function<bool()> &done) {
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+      scene.process();
+      if (done())
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+  }
+
+  void fire(const std::string &input = "trigger") {
+    auto *port = agent->findInput(input);
+    port->receivePulse(PhVariant(int64_t(port->value().toInteger() + 1)));
+  }
+
+  int64_t pulses(PhGraphNode *node, const std::string &name) {
+    return output(node, name).toInteger();
+  }
+};
 } // namespace
 
-TEST(PhAgentNode, RunsAutonomousTurn) {
-  ensureAiSubsystems();
-  PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
-      std::make_shared<MockAgentProvider>());
-
-  {
-    PhAgentNode node;
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
-    node.getInputs()[1]->setValue(PhVariant(std::string("set up the scene")));
-
-    std::string response;
-    for (int i = 0; i < 200000 && response.empty(); ++i) {
-      node.process();
-      response = node.getOutputs()[0]->value().toString();
-      std::this_thread::yield();
-    }
-    EXPECT_EQ(response, "agent done");
-    ASSERT_GT(node.getOutputs().size(), 2u);
-    EXPECT_TRUE(node.getOutputs()[2]->isExec());
-    EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
-    ASSERT_GT(node.getOutputs().size(), 3u);
-    EXPECT_TRUE(node.getOutputs()[3]->isExec());
-    EXPECT_FALSE(node.getOutputs()[3]->value().isValid());
-
-    node.getInputs()[0]->setValue(PhVariant(std::string("go-again")));
-    for (int i = 0; i < 200000 && node.getOutputs()[2]->value().toInteger() < 2;
-         ++i) {
-      node.process();
-      std::this_thread::yield();
-    }
-    EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 2);
-  }
-
-  PhEngine::getInstance().finalize();
+TEST_F(AgentGraph, RunsOnTriggerAndSaysWhatItDid) {
+  provider->replies = {[](const PhAiRequest &) { return say("agent done"); }};
+  scene.start();
+  agent->findInput("prompt")->setValue(PhVariant(std::string("set it up")));
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  EXPECT_EQ(output(agent, "response").toString(), "agent done");
+  EXPECT_FALSE(output(agent, "failed").isValid());
+  EXPECT_EQ(lastUserText(provider->asked().front()), "set it up");
 }
 
-TEST(PhAgentNode, FailedExecPulsesOnAgentError) {
-  ensureAiSubsystems();
-  PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
-      std::make_shared<FailingAgentProvider>());
+TEST_F(AgentGraph, AFailedRunFiresFailedAndSaysWhy) {
+  provider->replies = {[](const PhAiRequest &) {
+    PhAiResponse r;
+    r.errorMessage = "agent failed";
+    return r;
+  }};
+  scene.start();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "failed") == 1; }));
+  EXPECT_EQ(output(agent, "error").toString(), "agent failed");
+  EXPECT_EQ(pulses(agent, "done"), 1);
+}
 
-  {
-    PhAgentNode node;
-    node.setProvider("failing");
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
-    node.getInputs()[1]->setValue(PhVariant(std::string("break")));
+// The robot's loop in one run: what it observes goes into the turn, and what it
+// decides comes out of the Action nodes at once.
+TEST_F(AgentGraph, SeesItsObservationsAndDrivesItsActions) {
+  auto *temperature = add<PhAgentObservationNode>();
+  temperature->setName("temperature");
+  temperature->setDescription("Room temperature in C");
+  auto *fan = add<PhAgentActionNode>();
+  fan->setName("fan");
+  fan->setDescription("Fan speed, 0 to 1");
+  auto *alarm = add<PhAgentActionNode>();
+  alarm->setName("alarm");
+  alarm->setValueType(PhAgentValueType::Pulse);
+  wire(agent, "agent", temperature, "agent");
+  wire(agent, "agent", fan, "agent");
+  wire(agent, "agent", alarm, "agent");
+  temperature->findInput("value")->setValue(PhVariant(31.5));
 
-    std::string error;
-    for (int i = 0; i < 200000 && error.empty(); ++i) {
-      node.process();
-      error = node.getOutputs()[1]->value().toString();
-      std::this_thread::yield();
-    }
-    EXPECT_EQ(error, "agent failed");
-    ASSERT_GT(node.getOutputs().size(), 3u);
-    EXPECT_TRUE(node.getOutputs()[2]->isExec());
-    EXPECT_TRUE(node.getOutputs()[3]->isExec());
-    EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
-    EXPECT_EQ(node.getOutputs()[3]->value().toInteger(), 1);
+  provider->replies = {[](const PhAiRequest &) {
+                         return callTool("set_outputs",
+                                         {{"fan", 0.8}, {"alarm", true}});
+                       },
+                       [](const PhAiRequest &) { return say("cooling down"); }};
+  agent->setToolAccess(PhAgentToolAccess::None);
+  scene.start();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  ASSERT_TRUE(runUntil([&] { return pulses(fan, "changed") >= 1; }));
+
+  EXPECT_DOUBLE_EQ(output(fan, "value").toDouble(), 0.8);
+  EXPECT_GE(pulses(alarm, "changed"), 1);
+
+  const auto first = provider->asked().front();
+  const std::string seen = lastUserText(first);
+  EXPECT_NE(seen.find("temperature (Room temperature in C): 31.5"),
+            std::string::npos)
+      << seen;
+  EXPECT_TRUE(offers(first, "set_outputs"));
+  EXPECT_TRUE(offers(first, "read_observations"));
+  EXPECT_FALSE(offers(first, "mock_edit")); // toolAccess None
+  EXPECT_EQ(output(agent, "response").toString(), "cooling down");
+}
+
+// A piece of graph as a tool: the call comes out on the Agent Tool's ports, the
+// graph runs, and the Tool Result's answer is what the model is handed back.
+TEST_F(AgentGraph, CallsAPieceOfGraphAndHearsItsAnswer) {
+  auto *tool = add<PhAgentToolNode>();
+  tool->setName("echo");
+  tool->setDescription("Says back what it is given");
+  tool->setParameters({"word: what to say"});
+  auto *result = add<PhAgentToolResultNode>();
+  wire(agent, "agent", tool, "agent");
+  wire(tool, "called", result, "return");
+  wire(tool, "call", result, "call");
+  wire(tool, "word", result, "result");
+
+  provider->replies = {
+      [](const PhAiRequest &) { return callTool("echo", {{"word", "hello"}}); },
+      [](const PhAiRequest &request) {
+        const auto *answer = lastToolResult(request);
+        return say(answer ? answer->content : "no answer");
+      }};
+  scene.start();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  EXPECT_TRUE(output(agent, "error").toString().empty())
+      << output(agent, "error").toString();
+  EXPECT_EQ(output(agent, "response").toString(), "\"hello\"");
+  EXPECT_TRUE(offers(provider->asked().front(), "echo"));
+}
+
+TEST_F(AgentGraph, ReadOnlyAccessRefusesEdits) {
+  const auto edit = [](const PhAiRequest &) {
+    return callTool("mock_edit", Json::object());
+  };
+  const auto report = [](const PhAiRequest &request) {
+    const auto *answer = lastToolResult(request);
+    return say(answer ? answer->content : "");
+  };
+  provider->replies = {edit, report, edit, report}; // one pair per run
+  agent->setToolAccess(PhAgentToolAccess::ReadOnly);
+  scene.start();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  EXPECT_EQ(edits, 0);
+  EXPECT_NE(output(agent, "response").toString().find("rejected"),
+            std::string::npos);
+
+  agent->setToolAccess(PhAgentToolAccess::Full);
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 2; }));
+  EXPECT_EQ(edits, 1);
+}
+
+// A loop runs by itself, and each run starts afresh rather than piling up a
+// conversation that never ends.
+TEST_F(AgentGraph, AnIntervalRunsByItselfFromWhatItSeesNow) {
+  provider->replies = {[](const PhAiRequest &) { return say("tick"); }};
+  agent->setMode(PhAgentRunMode::Interval);
+  agent->setInterval(0.1);
+  scene.start();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") >= 3; }));
+  for (const auto &request : provider->asked())
+    EXPECT_EQ(request.messages.size(), 2u); // system + this run's message
+}
+
+TEST_F(AgentGraph, OnChangeRunsWhenWhatItObservesChanges) {
+  auto *distance = add<PhAgentObservationNode>();
+  distance->setName("distance");
+  wire(agent, "agent", distance, "agent");
+  provider->replies = {[](const PhAiRequest &) { return say("seen"); }};
+  agent->setMode(PhAgentRunMode::OnChange);
+  agent->setInterval(0.1);
+  distance->findInput("value")->setValue(PhVariant(1.0));
+  scene.start();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  // Nothing changes: nothing runs.
+  const auto quietUntil =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+  while (std::chrono::steady_clock::now() < quietUntil)
+    scene.process();
+  EXPECT_EQ(pulses(agent, "done"), 1);
+
+  distance->findInput("value")->setValue(PhVariant(0.2));
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 2; }));
+  EXPECT_NE(lastUserText(provider->asked().back()).find("0.2"),
+            std::string::npos);
+}
+
+// The safety side of a robot: a run that takes too long is stopped and fails,
+// and with Reset what it drives goes back to rest.
+TEST_F(AgentGraph, ATimedOutRunFailsAndPutsItsActionsBack) {
+  auto *motor = add<PhAgentActionNode>();
+  motor->setName("motor");
+  motor->setDefaultValue("0");
+  wire(agent, "agent", motor, "agent");
+  provider->replies = {[](const PhAiRequest &) {
+                         return callTool("set_outputs", {{"motor", 1}});
+                       },
+                       [](const PhAiRequest &) {
+                         std::this_thread::sleep_for(
+                             std::chrono::milliseconds(400));
+                         return say("too late");
+                       }};
+  agent->setTimeout(0.2);
+  agent->setOnFailure(PhAgentFailureAction::Reset);
+  scene.start();
+  fire();
+  ASSERT_TRUE(
+      runUntil([&] { return output(motor, "value").toDouble() == 1.0; }));
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "failed") == 1; }));
+  EXPECT_EQ(output(agent, "error").toString(), "timed out after 0.2s");
+  ASSERT_TRUE(
+      runUntil([&] { return output(motor, "value").toDouble() == 0.0; }));
+}
+
+TEST_F(AgentGraph, AnActionWithHoldGoesBackWhenNotSetAgain) {
+  auto *motor = add<PhAgentActionNode>();
+  motor->setName("motor");
+  motor->setHold(0.1);
+  wire(agent, "agent", motor, "agent");
+  provider->replies = {[](const PhAiRequest &) {
+                         return callTool("set_outputs", {{"motor", 5}});
+                       },
+                       [](const PhAiRequest &) { return say("set"); }};
+  scene.start();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return output(motor, "value").toDouble() == 5; }));
+  ASSERT_TRUE(runUntil([&] { return output(motor, "value").toDouble() == 0; }));
+}
+
+TEST_F(AgentGraph, StopEndsARunAndSaysSo) {
+  provider->replies = {[](const PhAiRequest &) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    return say("finished anyway");
+  }};
+  scene.start();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return output(agent, "busy").toBool(); }));
+  fire("stop");
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "failed") == 1; }));
+  EXPECT_EQ(output(agent, "error").toString(), "stopped");
+}
+
+TEST_F(AgentGraph, ItsDropdownsOfferProvidersAndModels) {
+  const std::string providers = agent->providerChoices();
+  EXPECT_EQ(providers.rfind("\tDefault", 0), 0u) << providers;
+  EXPECT_NE(providers.find("\nscripted\tscripted"), std::string::npos);
+  agent->setModel("hand-typed");
+  EXPECT_NE(agent->modelChoices().find("\nhand-typed"), std::string::npos);
+}
+
+namespace {
+class Listener : public PhAiProvider {
+public:
+  std::mutex mutex;
+  std::vector<PhAiTranscriptionRequest> heard;
+  std::string name() const override { return "listener"; }
+  bool supportsTranscription() const override { return true; }
+  std::vector<std::string> transcriptionModelNames() const override {
+    return {"ears-1", "ears-2"};
   }
+  PhAiResponse complete(const PhAiRequest &) override { return {}; }
+  PhAiResponse transcribe(const PhAiTranscriptionRequest &request) override {
+    std::lock_guard lock(mutex);
+    heard.push_back(request);
+    return say("hello robot");
+  }
+};
 
-  PhEngine::getInstance().finalize();
+std::shared_ptr<PhAudioBuffer> tone(float level, int frames = 480) {
+  std::vector<float> samples(frames);
+  for (int i = 0; i < frames; ++i)
+    samples[i] = (i % 2 ? level : -level);
+  return std::make_shared<PhAudioBuffer>(std::move(samples), 1, 48000);
+}
+} // namespace
+
+// A phrase is what lies between the voice rising and enough quiet after it;
+// it is sent as one recording and what was said comes out once.
+TEST_F(AgentGraph, SpeechToTextHearsAPhraseByVoice) {
+  auto listener = std::make_shared<Listener>();
+  PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
+      listener);
+  auto *ears = add<PhSpeechToTextNode>();
+  ears->setProvider("listener");
+  ears->setMode(PhSpeechToTextMode::Voice);
+  ears->setThreshold(0.1f);
+  ears->setSilence(0.05);
+  ears->setLanguage("ja");
+  scene.start();
+
+  auto feed = [&](float level, int blocks) {
+    for (int i = 0; i < blocks; ++i) {
+      ears->findInput("audio")->setValue(PhVariant(tone(level)));
+      scene.process();
+    }
+  };
+  feed(0.0f, 5);  // quiet: nothing
+  feed(0.5f, 40); // 0.4 s of voice
+  feed(0.0f, 10); // 0.1 s of quiet ends it
+  ASSERT_TRUE(runUntil([&] { return pulses(ears, "heard") == 1; }));
+  EXPECT_EQ(output(ears, "text").toString(), "hello robot");
+
+  std::lock_guard lock(listener->mutex);
+  ASSERT_EQ(listener->heard.size(), 1u);
+  EXPECT_EQ(listener->heard[0].language, "ja");
+  EXPECT_EQ(listener->heard[0].audio.mimeType, "audio/wav");
+  const auto wav = phBase64Decode(listener->heard[0].audio.base64);
+  ASSERT_TRUE(wav);
+  EXPECT_EQ(wav->substr(0, 4), "RIFF");
+  // The voice and the quiet that ended it, not the quiet before it.
+  EXPECT_NEAR((wav->size() - 44) / 2.0 / 48000, 0.45, 0.06);
+  EXPECT_NE(ears->modelChoices().find("\tDefault (ears-1)"), std::string::npos);
+  PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
+      "listener");
+}
+
+TEST_F(AgentGraph, SpeechToTextRecordsWhileListenIsHeld) {
+  auto listener = std::make_shared<Listener>();
+  PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
+      listener);
+  auto *ears = add<PhSpeechToTextNode>();
+  ears->setProvider("listener");
+  ears->setMode(PhSpeechToTextMode::Hold);
+  scene.start();
+  auto feed = [&](bool listen, int blocks) {
+    ears->findInput("listen")->setValue(PhVariant(listen));
+    for (int i = 0; i < blocks; ++i) {
+      ears->findInput("audio")->setValue(PhVariant(tone(0.01f)));
+      scene.process();
+    }
+  };
+  feed(false, 5);
+  feed(true, 50); // quiet speech still counts while the button is held
+  EXPECT_TRUE(output(ears, "listening").toBool());
+  feed(false, 1);
+  ASSERT_TRUE(runUntil([&] { return pulses(ears, "heard") == 1; }));
+  std::lock_guard lock(listener->mutex);
+  ASSERT_EQ(listener->heard.size(), 1u);
+  PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
+      "listener");
 }

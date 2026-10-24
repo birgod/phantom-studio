@@ -4,6 +4,7 @@
 #include "PhBase64.hpp"
 #include "PhByteArray.hpp"
 #include "PhEngine.hpp"
+#include "PhGraphAiChoices.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
@@ -188,12 +189,24 @@ void PhVisionNode::onProcessTick() {
     outs[3]->setValue(_impl->failedPulse);
 }
 
+std::string PhVisionNode::providerChoices() const {
+  return phAiProviderChoices(PhAiNeed::Vision);
+}
+
+std::string PhVisionNode::modelChoices() const {
+  return phGraphModelChoices(*this, _impl->provider, _impl->model);
+}
+
 PH_REGISTRATION {
   PhType<PhVisionNode>("VisionNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
+      .method("providerChoices", &PhVisionNode::providerChoices)
+      .meta(PhMeta::ReadOnly, true)
+      .method("modelChoices", &PhVisionNode::modelChoices)
+      .meta(PhMeta::ReadOnly, true)
       .begin_enum<PhVisionNode::Format>("VisionFormat")
       .value("PNG", PhVisionNode::Format::Png)
       .value("JPEG", PhVisionNode::Format::Jpeg)
@@ -201,9 +214,11 @@ PH_REGISTRATION {
       .property(
           "provider", [](const PhVisionNode &n) { return n.provider(); },
           [](PhVisionNode &n, const std::string &v) { n.setProvider(v); })
+      .meta("options_method", "providerChoices")
       .property(
           "model", [](const PhVisionNode &n) { return n.model(); },
           [](PhVisionNode &n, const std::string &v) { n.setModel(v); })
+      .meta("options_method", "modelChoices")
       .property(
           "format",
           [](const PhVisionNode &n) { return static_cast<int>(n.format()); },

@@ -1,5 +1,6 @@
 #include "PhBase64.hpp"
 #include <gtest/gtest.h>
+#include <vector>
 
 namespace {
 std::string enc(const std::string &s) {
@@ -20,4 +21,15 @@ TEST(PhBase64Test, Rfc4648Vectors) {
 TEST(PhBase64Test, NullAndEmpty) {
   EXPECT_EQ(phBase64Encode(nullptr, 0), "");
   EXPECT_EQ(phBase64Encode(nullptr, 10), "");
+}
+
+TEST(PhBase64Test, DecodesWhatItEncodes) {
+  const std::vector<std::string> texts = {
+      "", "f", "fo", "foo", "foob", "fooba", std::string("\0\xff\x10", 3)};
+  for (const std::string &text : texts)
+    EXPECT_EQ(phBase64Decode(enc(text)), text);
+  EXPECT_EQ(phBase64Decode("Zm9v\nYmFy"), "foobar"); // wrapped lines
+  EXPECT_FALSE(phBase64Decode("Zm9v!"));
+  EXPECT_FALSE(phBase64Decode("Zg==Zg"));
+  EXPECT_FALSE(phBase64Decode("Z"));
 }

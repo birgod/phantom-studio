@@ -33,6 +33,8 @@ public:
 
   const std::string &provider() const;
   void setProvider(const std::string &provider);
+  // The dropdowns (options_method).
+  std::string providerChoices() const;
   int topK() const;
   void setTopK(int topK);
   const std::string &documents() const;

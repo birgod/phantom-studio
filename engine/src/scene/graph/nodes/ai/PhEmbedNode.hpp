@@ -23,6 +23,8 @@ public:
   // (falling back to the default).
   const std::string &provider() const;
   void setProvider(const std::string &provider);
+  // The dropdowns (options_method).
+  std::string providerChoices() const;
 
 protected:
   bool prepareJob() override;

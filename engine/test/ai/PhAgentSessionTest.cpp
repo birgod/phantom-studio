@@ -260,6 +260,7 @@ TEST(PhAgentSession, RunsTheAgentTheProviderCreates) {
     void setModel(const std::string &m) override { *model = m; }
     void setSystemPrompt(const std::string &) override {}
     void setApprovalCallback(ApprovalCallback) override {}
+    void setTools(PhAgentTools) override {}
     void runTurn(const PhAgentTurn &turn,
                  const EventCallback &callback) override {
       callback(
