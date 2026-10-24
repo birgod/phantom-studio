@@ -27,6 +27,8 @@ Rectangle {
         rowMenu: (n, editable) => propertyModel.showPropertyMenu("resource", -1, false, n, editable)
     })
     function humanizeName(s) { return naming.humanize(s) }
+    // A value on one row: a reply from a model is paragraphs.
+    function oneLine(v) { return String(v).replace(/\s*\n\s*/g, " ") }
 
     // A node's transform and each of its components, in one frame. One
     // definition, so the rows in every card start and end at the same x and
@@ -497,12 +499,17 @@ Rectangle {
                        Layout.preferredWidth: 70; elide: Text.ElideRight }
                 Text { text: modelData.dataType ?? ""; color: theme.color.textFaint
                        font.pixelSize: theme.font.size.small }
-                Item { Layout.fillWidth: true }
-                // Live value (refreshed each tick) falling back to the snapshot.
-                Text { text: propertyModel.objectPortValues[modelData.id] ?? modelData.value ?? ""
+                // Live value (refreshed each tick) falling back to the snapshot,
+                // on one row in what is left of it; all of it on hover.
+                Text { id: inputValue
+                       readonly property string value:
+                           String(propertyModel.objectPortValues[modelData.id] ?? modelData.value ?? "")
+                       text: root.oneLine(value)
                        color: theme.color.syntax.value; font.pixelSize: theme.font.size.normal
-                       horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
-                       Layout.maximumWidth: 110 }
+                       horizontalAlignment: Text.AlignRight
+                       maximumLineCount: 1; elide: Text.ElideRight
+                       Layout.fillWidth: true
+                       PhToolTip { when: inputValue.truncated; text: inputValue.value } }
             }
         }
 
@@ -527,12 +534,17 @@ Rectangle {
                        Layout.preferredWidth: 70; elide: Text.ElideRight }
                 Text { text: modelData.dataType ?? ""; color: theme.color.textFaint
                        font.pixelSize: theme.font.size.small }
-                Item { Layout.fillWidth: true }
-                // Live value (refreshed each tick) falling back to the snapshot.
-                Text { text: propertyModel.objectPortValues[modelData.id] ?? modelData.value ?? ""
+                // Live value (refreshed each tick) falling back to the snapshot,
+                // on one row in what is left of it; all of it on hover.
+                Text { id: outputValue
+                       readonly property string value:
+                           String(propertyModel.objectPortValues[modelData.id] ?? modelData.value ?? "")
+                       text: root.oneLine(value)
                        color: theme.color.syntax.value; font.pixelSize: theme.font.size.normal
-                       horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
-                       Layout.maximumWidth: 110 }
+                       horizontalAlignment: Text.AlignRight
+                       maximumLineCount: 1; elide: Text.ElideRight
+                       Layout.fillWidth: true
+                       PhToolTip { when: outputValue.truncated; text: outputValue.value } }
             }
         }
 

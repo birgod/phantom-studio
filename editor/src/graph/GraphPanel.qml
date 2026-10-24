@@ -118,6 +118,8 @@ Rectangle {
     // Friendly display name, by the one rule every panel uses.
     readonly property PhNaming naming: PhNaming {}
     function humanizeName(s) { return naming.humanize(s) }
+    // A value on one row: a reply from a model is paragraphs.
+    function oneLine(v) { return String(v).replace(/\s*\n\s*/g, " ") }
 
     // A pin as the engine names it: the name a connection or a script uses,
     // and what flows through it.
@@ -1499,15 +1501,27 @@ Rectangle {
                             }
                         }
                         Text {
+                            id: outLabel
+                            readonly property var value: {
+                                var v = root.portVals[parent.modelData.id]
+                                return v === undefined ? parent.modelData.value : v
+                            }
+                            readonly property string label: root.humanizeName(parent.modelData.name)
+                            // Inside the node: the whole row, or its right half
+                            // when an input shares the row.
+                            readonly property real room: nodeRect.width
+                                * (parent.index < nodeRect.modelData.inputs.length ? 0.5 : 1) - 16
                             anchors.right: parent.right; anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            text: {
-                                var v = root.portVals[parent.modelData.id]
-                                if (v === undefined) v = parent.modelData.value
-                                var label = root.humanizeName(parent.modelData.name)
-                                return v ? label + " = " + v : label
-                            }
+                            width: Math.min(implicitWidth, Math.max(0, room))
+                            text: value ? label + " = " + root.oneLine(value) : label
+                            maximumLineCount: 1; elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignRight
                             color: theme.color.graph.portLabel; font.pixelSize: theme.font.size.normal
+                            PhToolTip {
+                                when: outLabel.truncated && !root.linking
+                                text: outLabel.label + " = " + outLabel.value
+                            }
                         }
                     }
                 }
