@@ -1,6 +1,5 @@
 #pragma once
 
-#include "PhApi.hpp"
 #include <functional>
 #include <string>
 
@@ -8,7 +7,11 @@
 // login. Blocking: the editor runs it on a worker thread and shows where it
 // stands. The provider owns the flow; the frontend only opens what it is told
 // to open and passes back what the person pastes.
-class PH_API PhAiSignIn {
+//
+// Header-only, so not PH_API, as PhPlugin is not: no engine source defines
+// it, and a dllimport class has its implicit constructor and destructor
+// imported from PhEngine, which then never exports them.
+class PhAiSignIn {
 public:
   struct Status {
     bool signedIn = false;
