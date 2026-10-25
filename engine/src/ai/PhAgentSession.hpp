@@ -55,9 +55,9 @@ public:
   int64_t updatedAt() const;
 
   void setSystemPrompt(const std::string &prompt);
-  // The prompt is all the agent is told, not added to a CLI's own (see
-  // PhAgentBackend::setReplacesBuiltInPrompt). Off by default.
-  void setReplacesBuiltInPrompt(bool replaces);
+  // The agent is someone else, not a CLI's own assistant (see
+  // PhAgentBackend::setReplacesBuiltInAgent). Off by default.
+  void setReplacesBuiltInAgent(bool replaces);
   void setMaxIterations(int iterations);
   void setApprovalCallback(PhAgentBackend::ApprovalCallback callback);
   // What the agent can call (default: the catalog). Applied on the next turn.

@@ -57,6 +57,7 @@
 #include <PhVector.hpp>
 
 #include <QCursor>
+#include <QDateTime>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
@@ -75,6 +76,7 @@
 namespace {
 QVariantList buildNodeSnapshot(PhGraphContainer &container);
 QVariantMap buildPortValuesSnapshot(PhGraphContainer &container);
+uint64_t paramSignature(PhGraphContainer &container);
 QVariantList buildConnectionSnapshot(PhGraphContainer &container);
 QString nodeTypeLabel(const QString &typeName);
 
@@ -318,7 +320,8 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
 
   auto apply = [this, emitChanged](QVariantList nodes, QVariantList connections,
                                    QVariantMap portValues,
-                                   QVariantList breadcrumb) {
+                                   QVariantList breadcrumb, uint64_t params) {
+    _paramSignature = params;
     _nodesSnapshot = std::move(nodes);
     _connectionsSnapshot = std::move(connections);
     _portValuesSnapshot = std::move(portValues);
@@ -333,7 +336,7 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
   // path went stale (a group was deleted out from under us).
   auto build = [path](PhGraphScene &graph, QVariantList &nodes,
                       QVariantList &connections, QVariantMap &portValues,
-                      QVariantList &breadcrumb) {
+                      QVariantList &breadcrumb, uint64_t &params) {
     PhGraphContainer *container = containerForPath(graph, path);
     std::vector<std::string> effectivePath = path;
     if (!container) {
@@ -344,6 +347,7 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     connections = buildConnectionSnapshot(*container);
     portValues = buildPortValuesSnapshot(*container);
     breadcrumb = buildBreadcrumb(graph, effectivePath);
+    params = paramSignature(*container);
   };
 
   if (auto runtime = runtimeForScene()) {
@@ -352,14 +356,15 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
       QVariantList connections;
       QVariantMap portValues;
       QVariantList breadcrumb;
+      uint64_t params = 0;
       runtime->runTaskSync([&](PhScene &scene) mutable {
         if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
           return;
         build(static_cast<PhGraphScene &>(scene), nodes, connections,
-              portValues, breadcrumb);
+              portValues, breadcrumb, params);
       });
       apply(std::move(nodes), std::move(connections), std::move(portValues),
-            std::move(breadcrumb));
+            std::move(breadcrumb), params);
       return;
     }
 
@@ -373,8 +378,9 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
           QVariantList connections;
           QVariantMap portValues;
           QVariantList breadcrumb;
+          uint64_t params = 0;
           build(static_cast<PhGraphScene &>(scene), nodes, connections,
-                portValues, breadcrumb);
+                portValues, breadcrumb, params);
           if (!guard)
             return;
           QMetaObject::invokeMethod(
@@ -382,9 +388,10 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
               [guard, sceneId, emitChanged, nodes = std::move(nodes),
                connections = std::move(connections),
                portValues = std::move(portValues),
-               breadcrumb = std::move(breadcrumb)]() mutable {
+               breadcrumb = std::move(breadcrumb), params]() mutable {
                 if (!guard || guard->_sceneId != sceneId)
                   return;
+                guard->_paramSignature = params;
                 guard->_nodesSnapshot = std::move(nodes);
                 guard->_connectionsSnapshot = std::move(connections);
                 guard->_portValuesSnapshot = std::move(portValues);
@@ -425,18 +432,21 @@ void PhGraphModel::rebuildPortValues() {
     if (!runtime->isThreaded()) {
       QVariantMap values;
       PhPreviewSamples samples;
+      uint64_t params = 0;
       runtime->runTaskSync(
-          [&values, &samples, &previewIds, resolve](PhScene &scene) {
+          [&values, &samples, &params, &previewIds, resolve](PhScene &scene) {
             if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
               return;
             auto &graph = static_cast<PhGraphScene &>(scene);
             auto *container = resolve(graph);
             values = buildPortValuesSnapshot(*container);
             samples = buildPreviewSamples(graph, *container, previewIds);
+            params = paramSignature(*container);
           });
       _portValuesSnapshot = std::move(values);
       emit portValuesChanged();
       applyNodePreviews(samples);
+      noteParamSignature(params);
       return;
     }
 
@@ -450,17 +460,19 @@ void PhGraphModel::rebuildPortValues() {
       QVariantMap values = buildPortValuesSnapshot(*container);
       PhPreviewSamples samples =
           buildPreviewSamples(graph, *container, previewIds);
+      const uint64_t params = paramSignature(*container);
       if (!guard)
         return;
       QMetaObject::invokeMethod(
           guard,
           [guard, sceneId, values = std::move(values),
-           samples = std::move(samples)]() mutable {
+           samples = std::move(samples), params]() mutable {
             if (!guard || guard->_sceneId != sceneId)
               return;
             guard->_portValuesSnapshot = std::move(values);
             emit guard->portValuesChanged();
             guard->applyNodePreviews(samples);
+            guard->noteParamSignature(params);
           },
           Qt::QueuedConnection);
     });
@@ -470,6 +482,18 @@ void PhGraphModel::rebuildPortValues() {
   _portValuesSnapshot.clear();
   emit portValuesChanged();
   clearNodePreviews();
+}
+
+void PhGraphModel::noteParamSignature(uint64_t signature) {
+  constexpr qint64 kParamRebuildMs = 250;
+  if (signature == _paramSignature)
+    return;
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  if (now - _paramRebuiltAt < kParamRebuildMs)
+    return; // the next refresh asks again
+  _paramRebuiltAt = now;
+  _paramSignature = signature;
+  refresh();
 }
 
 namespace {
@@ -562,7 +586,8 @@ void PhGraphModel::applyNodePreviews(
       entry["info"] = QString::number(v, 'g', 5);
       history[nodeId] = std::move(h);
     } else {
-      entry["kind"] = sample.text.isEmpty() ? QString() : QStringLiteral("text");
+      entry["kind"] =
+          sample.text.isEmpty() ? QString() : QStringLiteral("text");
       entry["text"] = sample.text;
     }
     previews[nodeId] = entry;
@@ -879,20 +904,19 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                    setNodesProperty(viewSel, "collapsed", !collapsed);
                  });
   const bool paramsShown = nodeMap.value("paramsVisible", true).toBool();
-  QAction *paramsAction = menu.addAction(
-      paramsShown ? tr("Hide Properties on Node")
-                  : tr("Show Properties on Node"),
-      this, [this, viewSel, paramsShown] {
-        setNodesProperty(viewSel, "paramsVisible", !paramsShown);
-      });
+  QAction *paramsAction =
+      menu.addAction(paramsShown ? tr("Hide Properties on Node")
+                                 : tr("Show Properties on Node"),
+                     this, [this, viewSel, paramsShown] {
+                       setNodesProperty(viewSel, "paramsVisible", !paramsShown);
+                     });
   paramsAction->setEnabled(!nodeMap.value("params").toList().isEmpty());
   const QVariantList previewPorts = nodeMap.value("previewPorts").toList();
   if (!previewPorts.isEmpty()) {
     const bool previewShown = nodeMap.value("previewVisible").toBool();
     menu.addAction(previewShown ? tr("Hide Preview") : tr("Show Preview"), this,
                    [this, viewSel, previewShown] {
-                     setNodesProperty(viewSel, "previewVisible",
-                                      !previewShown);
+                     setNodesProperty(viewSel, "previewVisible", !previewShown);
                    });
     if (previewPorts.size() > 1) {
       QMenu *pins = menu.addMenu(tr("Preview Pin"));
@@ -936,8 +960,9 @@ void PhGraphModel::addPreviewPortActions(QMenu &menu, const QString &id,
     const QVariantMap port = v.toMap();
     const QString key = port.value("key").toString();
     QAction *action =
-        menu.addAction(port.value("label").toString(), this,
-                       [this, id, key] { setNodeProperty(id, "previewPort", key); });
+        menu.addAction(port.value("label").toString(), this, [this, id, key] {
+          setNodeProperty(id, "previewPort", key);
+        });
     action->setCheckable(true);
     action->setChecked(key == shown);
   }
@@ -1421,6 +1446,15 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     out.append(m);
   }
   return out;
+}
+
+// The nodes' property revisions, folded: changes when any node's property
+// does, however it was changed.
+uint64_t paramSignature(PhGraphContainer &container) {
+  uint64_t signature = 1469598103934665603ull;
+  for (auto *n : container.getNodes())
+    signature = (signature ^ n->getPropertyRevision()) * 1099511628211ull;
+  return signature;
 }
 
 QVariantMap buildPortValuesSnapshot(PhGraphContainer &container) {

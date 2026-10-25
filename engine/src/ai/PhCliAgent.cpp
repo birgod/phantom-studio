@@ -5,6 +5,7 @@
 #include "PhRandom.hpp"
 #include "PhToolCatalog.hpp"
 #include <algorithm>
+#include <filesystem>
 
 using Json = nlohmann::json;
 
@@ -208,12 +209,25 @@ PhCliAgent::approvingToolCalls(EventCallback emit) {
   };
 }
 
+std::string PhCliAgent::launchDirectory() const {
+  if (!_replacesBuiltInAgent)
+    return _workingDirectory;
+  // A CLI reads instructions (CLAUDE.md, AGENTS.md) from where it runs and
+  // the folders above; a character must not start out as the developer's
+  // assistant. One fixed place, so a conversation resumes where it was left.
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  const fs::path directory = fs::temp_directory_path(ec) / "phantom-agent";
+  fs::create_directories(directory, ec);
+  return directory.string();
+}
+
 bool PhCliAgent::startProcess(
     const std::vector<std::string> &args,
     const std::vector<std::pair<std::string, std::string>> &envSet,
     const std::vector<std::string> &envUnset) {
   auto proc = std::make_shared<PhProcess>();
-  if (!proc->start(_program, args, envSet, envUnset, _workingDirectory))
+  if (!proc->start(_program, args, envSet, envUnset, launchDirectory()))
     return false;
   std::lock_guard lock(_procMutex);
   _proc = std::move(proc);

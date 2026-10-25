@@ -265,7 +265,7 @@ TEST(PhAgentSession, RunsTheAgentTheProviderCreates) {
     }
     bool *replaces = nullptr;
     void setSystemPrompt(const std::string &) override {}
-    void setReplacesBuiltInPrompt(bool value) override { *replaces = value; }
+    void setReplacesBuiltInAgent(bool value) override { *replaces = value; }
     void setApprovalCallback(ApprovalCallback) override {}
     void setTools(PhAgentTools) override {}
     void runTurn(const PhAgentTurn &turn,

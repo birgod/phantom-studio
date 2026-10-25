@@ -126,6 +126,7 @@ PH_REGISTRATION {
           [](PhOpenAIVoiceNode &n, const std::string &v) {
             n.setInstructions(v);
           })
+      .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::EditorVisibleWhen, "takesInstructions")
       .meta(PhMeta::Description,
             "How to say it, in words: \"cheerfully\", \"whispering\".")

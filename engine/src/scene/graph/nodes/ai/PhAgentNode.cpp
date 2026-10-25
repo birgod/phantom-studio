@@ -156,7 +156,8 @@ struct PhAgentNode::Impl {
   double lastStart = -1;
   std::vector<uint64_t> seenRevisions;
   uint64_t seenPrompt = 0;
-  std::string lastSystem; // of the conversation going on
+  std::deque<std::string> unsent; // messages not yet sent, oldest first
+  std::string lastSystem;         // of the conversation going on
   // What it said lately, (when, what), for a run that starts afresh.
   std::deque<std::pair<std::string, std::string>> recentReplies;
   PhGraphTriggerState stopTrigger;
@@ -178,6 +179,18 @@ struct PhAgentNode::Impl {
     // A tool waiting on the graph is let go at once.
     for (const auto &tool : jobLinks.tools)
       tool->stop();
+  }
+
+  // A message is sent once, by whichever run comes next: one that came while
+  // it was busy waits for the run after, with any that came after it.
+  void notePrompt(const PhGraphPort *port) {
+    if (!port || port->revision() == seenPrompt)
+      return;
+    seenPrompt = port->revision();
+    if (std::string text = port->value().toString(); !text.empty())
+      unsent.push_back(std::move(text));
+    while (unsent.size() > 8)
+      unsent.pop_front();
   }
 
   bool keepsConversation() const {
@@ -292,6 +305,7 @@ void PhAgentNode::onAsyncReset() {
   _impl->lastStart = -1;
   _impl->seenRevisions.clear();
   _impl->seenPrompt = 0;
+  _impl->unsent.clear();
   _impl->lastSystem.clear();
   _impl->recentReplies.clear();
   _impl->stopTrigger.reset();
@@ -329,9 +343,7 @@ bool PhAgentNode::prepareJob() {
 
   // Whether it is time: a trigger always is.
   const PhGraphPort *triggerPort = findInput("trigger");
-  const bool triggered =
-      detectTrigger(triggerPort ? triggerPort->value() : PhVariant());
-  bool due = triggered;
+  bool due = detectTrigger(triggerPort ? triggerPort->value() : PhVariant());
   const double t = now();
   const bool rested =
       _impl->lastStart < 0 || t - _impl->lastStart >= _impl->interval;
@@ -357,16 +369,14 @@ bool PhAgentNode::prepareJob() {
 
   // What it sees now, by name. Read straight from the nodes: this is the
   // graph thread, and their states are only filled in when they run.
-  // A trigger is the event, so it carries the message as it is. A run that
-  // comes by itself (Interval, OnChange) is told only what is new: the same
-  // words again would read as someone repeating themselves.
+  // It is told only what is new, whatever started the run: the same words
+  // again would read as someone repeating themselves (a timer's tick is not
+  // the last thing said, said again).
+  _impl->notePrompt(findInput("prompt"));
   std::string said;
-  if (const PhGraphPort *promptPort = findInput("prompt")) {
-    const bool fresh = promptPort->revision() != _impl->seenPrompt;
-    _impl->seenPrompt = promptPort->revision();
-    if (triggered || fresh)
-      said = promptPort->value().toString();
-  }
+  for (const auto &message : _impl->unsent)
+    said += (said.empty() ? "" : "\n") + message;
+  _impl->unsent.clear();
 
   // When it is, and -- since nothing else would tell it -- what it said
   // lately when it starts afresh, and that its setup changed when it goes on.
@@ -548,7 +558,7 @@ void PhAgentNode::runJob() {
   session->setChatModel(std::move(model));
   session->setSystemPrompt(_impl->jobSystem);
   // It is whoever the instructions say, not a CLI's coding assistant.
-  session->setReplacesBuiltInPrompt(true);
+  session->setReplacesBuiltInAgent(true);
   session->setMaxIterations(_impl->jobMaxIterations);
   session->setTools(_impl->jobTools);
   // There is no one to ask: what the access allows runs, the rest is refused.
@@ -594,6 +604,7 @@ void PhAgentNode::publishResult() {
 }
 
 void PhAgentNode::onProcessTick() {
+  _impl->notePrompt(findInput("prompt"));
   const PhGraphPort *stopPort = findInput("stop");
   if (_impl->stopTrigger.detect(stopPort ? stopPort->value() : PhVariant()) &&
       running()) {

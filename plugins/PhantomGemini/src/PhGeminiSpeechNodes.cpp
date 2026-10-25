@@ -114,6 +114,7 @@ PH_REGISTRATION {
           [](PhGeminiVoiceNode &n, const std::string &v) {
             n.setInstructions(v);
           })
+      .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "How to say it, as a style: \"cheerfully\", \"whispering\", "
             "\"slowly\". Never read out.");

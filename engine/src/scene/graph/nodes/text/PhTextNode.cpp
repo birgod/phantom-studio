@@ -36,5 +36,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Text")
       .property(
           "text", [](const PhTextNode &n) { return n.text(); },
-          [](PhTextNode &n, const std::string &v) { n.setText(v); });
+          [](PhTextNode &n, const std::string &v) { n.setText(v); })
+      .meta(PhMeta::Widget, "multiline")
+      .meta(PhMeta::Description,
+            "The text it puts out, over as many lines as it needs (edit a "
+            "long one in the Properties panel).");
 }

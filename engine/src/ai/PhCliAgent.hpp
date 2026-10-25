@@ -45,8 +45,8 @@ public:
   void setSystemPrompt(const std::string &prompt) override {
     _systemPrompt = prompt;
   }
-  void setReplacesBuiltInPrompt(bool replaces) override {
-    _replacesBuiltInPrompt = replaces;
+  void setReplacesBuiltInAgent(bool replaces) override {
+    _replacesBuiltInAgent = replaces;
   }
   void setApprovalCallback(ApprovalCallback callback) override {
     _approval = std::move(callback);
@@ -81,9 +81,12 @@ protected:
   };
 
   const std::string &workingDirectory() const { return _workingDirectory; }
+  // Where the process runs: the working directory, or for an agent that
+  // replaces the built-in one, a place of its own.
+  std::string launchDirectory() const;
   const std::string &model() const { return _model; }
   const std::string &systemPrompt() const { return _systemPrompt; }
-  bool replacesBuiltInPrompt() const { return _replacesBuiltInPrompt; }
+  bool replacesBuiltInAgent() const { return _replacesBuiltInAgent; }
   const ApprovalCallback &approval() const { return _approval; }
   const PhAgentTools &tools() const { return _tools; }
   // Whether this call runs without asking: a read, or a tool of its own that
@@ -141,7 +144,7 @@ private:
   std::string _workingDirectory;
   std::string _model;
   std::string _systemPrompt;
-  bool _replacesBuiltInPrompt = false;
+  bool _replacesBuiltInAgent = false;
   ApprovalCallback _approval;
   PhAgentTools _tools;
   std::string _mcpAgent;

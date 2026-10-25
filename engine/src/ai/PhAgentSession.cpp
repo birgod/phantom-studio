@@ -60,7 +60,7 @@ struct PhAgentSession::Impl {
   PhAgentTranscript transcript;
 
   std::string systemPrompt = defaultSystemPrompt();
-  bool replacesBuiltInPrompt = false;
+  bool replacesBuiltInAgent = false;
   int maxIterations = 8;
   PhAgentBackend::ApprovalCallback approval;
   PhAgentTools tools;
@@ -142,7 +142,7 @@ struct PhAgentSession::Impl {
     }
     backend->setChatModel(chat);
     backend->setSystemPrompt(systemPrompt);
-    backend->setReplacesBuiltInPrompt(replacesBuiltInPrompt);
+    backend->setReplacesBuiltInAgent(replacesBuiltInAgent);
     backend->setApprovalCallback(approval);
     backend->setTools(tools);
     return {};
@@ -223,9 +223,9 @@ void PhAgentSession::setSystemPrompt(const std::string &prompt) {
   std::lock_guard lock(_impl->mutex);
   _impl->systemPrompt = prompt;
 }
-void PhAgentSession::setReplacesBuiltInPrompt(bool replaces) {
+void PhAgentSession::setReplacesBuiltInAgent(bool replaces) {
   std::lock_guard lock(_impl->mutex);
-  _impl->replacesBuiltInPrompt = replaces;
+  _impl->replacesBuiltInAgent = replaces;
 }
 void PhAgentSession::setMaxIterations(int iterations) {
   std::lock_guard lock(_impl->mutex);

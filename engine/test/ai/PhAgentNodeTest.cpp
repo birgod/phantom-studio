@@ -19,9 +19,11 @@
 #include "PhVoiceActivityNode.hpp"
 #include "PhVoiceDetector.hpp"
 #include "PhVoiceDetectorNode.hpp"
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <future>
 #include <gtest/gtest.h>
 #include <map>
 #include <memory>
@@ -351,6 +353,45 @@ TEST_F(AgentGraph, AnIntervalIsToldTheTimeAndOnlyWhatIsNew) {
   EXPECT_NE(second.find("No new message."), std::string::npos) << second;
   EXPECT_NE(second.find("since your last run"), std::string::npos) << second;
   EXPECT_NE(second.find("reply 1"), std::string::npos) << second;
+}
+
+// A message is said once, whatever starts the run: a timer's tick on the
+// trigger is not the last words said again. Those that come while it is busy
+// go together in the run after.
+TEST_F(AgentGraph, EachMessageIsSentOnceAndNoneIsLostWhileBusy) {
+  std::promise<void> release;
+  std::shared_future<void> gate = release.get_future().share();
+  std::atomic<int> calls = 0;
+  provider->replies = {[&calls, gate](const PhAiRequest &) {
+    if (++calls == 2)
+      gate.wait();
+    return say("ok");
+  }};
+  startGraph();
+  auto *prompt = agent->findInput("prompt");
+  prompt->setValue(PhVariant(std::string("確かに")));
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+
+  fire(); // a tick, with nothing new said
+  ASSERT_TRUE(runUntil([&] { return calls.load() == 2; }));
+  prompt->setValue(PhVariant(std::string("何か")));
+  for (int i = 0; i < 10; ++i)
+    scene.process();
+  prompt->setValue(PhVariant(std::string("ギャグを")));
+  fire();
+  for (int i = 0; i < 10; ++i)
+    scene.process();
+  release.set_value();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 3; }));
+
+  const auto asked = provider->asked();
+  ASSERT_EQ(asked.size(), 3u);
+  const std::string tick = lastUserText(asked[1]);
+  EXPECT_EQ(tick.find("確かに"), std::string::npos) << tick;
+  EXPECT_NE(tick.find("No new message."), std::string::npos) << tick;
+  const std::string after = lastUserText(asked[2]);
+  EXPECT_NE(after.find("何か\nギャグを"), std::string::npos) << after;
 }
 
 TEST_F(AgentGraph, ReadOnlyAccessRefusesEdits) {

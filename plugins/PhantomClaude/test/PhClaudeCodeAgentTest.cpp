@@ -46,6 +46,7 @@ std::string writeStreamingClaude() {
   std::ofstream out(path);
   out << "#!/bin/sh\n"
          "printf '%s\\n' \"$@\" > \"$0.args\"\n"
+         "pwd > \"$0.cwd\"\n"
          "while read x; do\n"
          "printf '%s\\n' "
          "'{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-42\"}' "
@@ -171,26 +172,43 @@ TEST(PhClaudeCodeAgent, ResumesTheSavedConversation) {
             args.end());
 }
 
-// Added to Claude Code's own prompt for the panel; in its place for an agent
-// that is someone else (a graph's character).
-TEST(PhClaudeCodeAgent, ReplacesItsOwnPromptWhenTold) {
+// Claude Code as itself for the panel: its prompt, tools and settings, in the
+// project. An agent that is someone else (a graph's character) brings none of
+// them, and runs where no project's CLAUDE.md is found.
+TEST(PhClaudeCodeAgent, ReplacesItsOwnAgentWhenTold) {
+  namespace fs = std::filesystem;
   const std::string program = writeStreamingClaude();
+  const fs::path project = fs::temp_directory_path() / "ph-claude-project";
+  fs::create_directories(project);
   PhClaudeCodeAgent agent;
   agent.setProgram(program);
+  agent.setWorkingDirectory(project.string());
   agent.setSystemPrompt("You are Mimi.");
   agent.runTurn("hi", nullptr);
   auto args = readLines(program + ".args");
   auto has = [&](const std::string &flag) {
     return std::find(args.begin(), args.end(), flag) != args.end();
   };
+  auto ranIn = [&] { return fs::canonical(readLines(program + ".cwd").at(0)); };
   EXPECT_TRUE(has("--append-system-prompt"));
   EXPECT_FALSE(has("--system-prompt"));
+  EXPECT_FALSE(has("--tools"));
+  EXPECT_FALSE(has("--setting-sources"));
+  EXPECT_EQ(ranIn(), fs::canonical(project));
 
-  agent.setReplacesBuiltInPrompt(true);
+  agent.setReplacesBuiltInAgent(true);
   agent.runTurn("hi again", nullptr);
   args = readLines(program + ".args");
   EXPECT_TRUE(has("--system-prompt"));
   EXPECT_FALSE(has("--append-system-prompt"));
+  for (const char *flag : {"--tools", "--setting-sources"}) {
+    auto it = std::find(args.begin(), args.end(), flag);
+    ASSERT_NE(it, args.end()) << flag;
+    ASSERT_NE(it + 1, args.end()) << flag;
+    EXPECT_EQ(*(it + 1), "") << flag;
+  }
+  EXPECT_NE(ranIn(), fs::canonical(project));
+  EXPECT_EQ(ranIn().filename(), "phantom-agent");
 }
 
 TEST(PhClaudeCodeAgent, CancelEndsTheTurnWithoutAnError) {

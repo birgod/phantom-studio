@@ -126,6 +126,11 @@ RowLayout {
 
     function editorFor() {
         var editor = fullEditorFor()
+        // Text of one line is typed on the node as well; once it has several,
+        // a one-line field would lose them, so the panel edits it.
+        if (compact && editor === textAreaEditor)
+            return String(prop.value ?? "").indexOf("\n") < 0 ? stringEditor
+                                                              : summaryEditor
         if (compact && (editor === listEditor || editor === codeEditor
                         || editor === matrixEditor))
             return summaryEditor
@@ -162,6 +167,8 @@ RowLayout {
                 return audioBusEditor
             if (pMeta.widget === "code")
                 return codeEditor
+            if (pMeta.widget === "multiline")
+                return textAreaEditor
             return stringEditor
         case "stringOptions":
             return pMeta.widget === "editableOptions" ? editableOptionsEditor
@@ -192,8 +199,11 @@ RowLayout {
             var count = (prop.value ?? []).length
             return count + " element" + (count === 1 ? "" : "s")
         }
-        if (pType === "string")
-            return String(prop.value ?? "").split("\n")[0]
+        if (pType === "string") {
+            // The first line, and that there is more.
+            var lines = String(prop.value ?? "").split("\n")
+            return lines[0] + (lines.length > 1 ? " \u2026" : "")
+        }
         return readonlyText()
     }
 
@@ -313,8 +323,28 @@ RowLayout {
             placeholderText: field.pMixed ? "\u2014" : ""
             font.pixelSize: theme.font.size.small; color: theme.color.text; leftPadding: 3; implicitHeight: 24
             background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
+            // What Enter already sent. Focus leaving afterwards finishes the
+            // edit again, and sending it twice would write back over whatever
+            // changed the value since (a pin, an agent).
+            property string sent: ""
+            onActiveFocusChanged: if (activeFocus) sent = ""
             // Left empty, a mixed row stays as each object has it.
-            onEditingFinished: if (!(field.pMixed && text === "")) field.doCommit(text)
+            onEditingFinished: {
+                if ((field.pMixed && text === "") || text === sent
+                        || (!field.pMixed && text === (prop.value ?? "")))
+                    return
+                sent = text
+                field.doCommit(text)
+            }
+        } }
+
+    Component { id: textAreaEditor
+        PhTextAreaField {
+            Layout.fillWidth: true
+            text: field.pMixed ? "" : (prop.value ?? "")
+            placeholderText: field.pMixed ? "\u2014" : ""
+            // Left empty, a mixed row stays as each object has it.
+            onCommit: t => { if (!(field.pMixed && t === "")) field.doCommit(t) }
         } }
 
     // Credential (PhMeta::Secret). Masked, and the stored value is never put in

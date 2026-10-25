@@ -39,9 +39,7 @@ struct PhGraphPreviewSample {
   std::optional<double> number;
   QString text;
 
-  bool empty() const {
-    return !image && !peaks && !number && text.isEmpty();
-  }
+  bool empty() const { return !image && !peaks && !number && text.isEmpty(); }
 };
 
 // Bridges a PhGraphScene to QML. Read access is exposed as plain QVariantList
@@ -248,6 +246,12 @@ private:
   QVariantList _nodesSnapshot;
   QVariantList _connectionsSnapshot;
   QVariantMap _portValuesSnapshot;
+  // What the nodes' properties were when the canvas was last built: a
+  // property changed while running (a pin, Set Property, a script) builds it
+  // again, at most four times a second.
+  uint64_t _paramSignature = 0;
+  qint64 _paramRebuiltAt = 0;
+  void noteParamSignature(uint64_t signature);
   QVariantMap _nodePreviewsSnapshot;
   // Live-provider key → identity of the frame last published under it.
   QHash<QString, const void *> _publishedPreviews;

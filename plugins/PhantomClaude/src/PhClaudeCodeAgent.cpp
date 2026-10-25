@@ -134,14 +134,14 @@ void PhClaudeCodeAgent::restoreState(const Json &state) {
 bool PhClaudeCodeAgent::ensureProcess() {
   if (processRunning() && _launchedModel == model() &&
       _launchedSystemPrompt == systemPrompt() &&
-      _launchedReplacing == replacesBuiltInPrompt())
+      _launchedReplacing == replacesBuiltInAgent())
     return true;
   // Model and prompt are fixed at launch; --resume carries the conversation
   // into a process that has the new ones.
   stopProcess();
   _launchedModel = model();
   _launchedSystemPrompt = systemPrompt();
-  _launchedReplacing = replacesBuiltInPrompt();
+  _launchedReplacing = replacesBuiltInAgent();
 
   std::vector<std::string> args{"-p",          "--input-format",
                                 "stream-json", "--output-format",
@@ -183,11 +183,15 @@ bool PhClaudeCodeAgent::ensureProcess() {
                              _mcpConfigPath, "--allowedTools", allowedTools});
   }
 
+  if (replacesBuiltInAgent())
+    // Its user's settings (hooks, permissions, extra folders) and the coding
+    // tools are the assistant's; the engine's tools come over MCP.
+    args.insert(args.end(), {"--setting-sources", "", "--tools", ""});
   if (!model().empty())
     args.insert(args.end(), {"--model", model()});
   if (!systemPrompt().empty())
-    args.insert(args.end(), {replacesBuiltInPrompt() ? "--system-prompt"
-                                                     : "--append-system-prompt",
+    args.insert(args.end(), {replacesBuiltInAgent() ? "--system-prompt"
+                                                    : "--append-system-prompt",
                              systemPrompt()});
   if (!_sessionId.empty())
     args.insert(args.end(), {"--resume", _sessionId});
