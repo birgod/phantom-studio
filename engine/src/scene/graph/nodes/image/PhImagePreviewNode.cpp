@@ -11,6 +11,8 @@ PhImagePreviewNode::PhImagePreviewNode() : _impl(std::make_unique<Impl>()) {
   setName("Image Preview");
   setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("image", "image");
+  // Showing the picture is all this node is for.
+  setPreviewVisible(true);
 }
 
 PhImagePreviewNode::~PhImagePreviewNode() = default;

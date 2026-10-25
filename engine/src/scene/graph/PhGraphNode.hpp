@@ -45,6 +45,23 @@ public:
   float width() const;
   void setWidth(float width);
 
+  // Editor layout: how much of the node the canvas draws. Collapsed is the
+  // header alone, every wire meeting one IN and one OUT; with params hidden the
+  // node shows its pins and leaves editing to the property panel. Both are
+  // kept apart so expanding a collapsed node gives back the form it had.
+  bool collapsed() const;
+  void setCollapsed(bool collapsed);
+  bool paramsVisible() const;
+  void setParamsVisible(bool visible);
+
+  // Editor layout: a live look at one pin's value under the node (a picture,
+  // a waveform, a plot of a number). Closed, the editor reads nothing for it.
+  // The pin is named; empty lets the editor pick the most telling one.
+  bool previewVisible() const;
+  void setPreviewVisible(bool visible);
+  const std::string &previewPort() const;
+  void setPreviewPort(const std::string &port);
+
   PhGraphExecutionPolicy executionPolicy() const;
   void setExecutionPolicy(PhGraphExecutionPolicy policy);
 

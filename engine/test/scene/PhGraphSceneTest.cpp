@@ -536,6 +536,32 @@ TEST(PhGraphArchiveTest, SceneRoundTrip) {
   EXPECT_EQ(conn->toPort()->getNode(), lb);
 }
 
+// How the canvas draws a node is part of the file, the way its width is.
+TEST(PhGraphArchiveTest, NodeLayoutRoundTrips) {
+  PhGraphScene scene;
+  auto *a = scene.addNode(std::make_shared<PhGraphNode>("A"));
+  auto *b = scene.addNode(std::make_shared<PhGraphNode>("B"));
+  a->setCollapsed(true);
+  a->setParamsVisible(false);
+  a->setPreviewVisible(true);
+  a->setPreviewPort("out");
+
+  PhGraphScene loaded;
+  ASSERT_TRUE(PhGraphArchive::loadScene(loaded, PhGraphArchive::saveScene(scene)));
+  auto *la = loaded.findNode(a->getId());
+  auto *lb = loaded.findNode(b->getId());
+  ASSERT_NE(la, nullptr);
+  ASSERT_NE(lb, nullptr);
+  EXPECT_TRUE(la->collapsed());
+  EXPECT_FALSE(la->paramsVisible());
+  EXPECT_TRUE(la->previewVisible());
+  EXPECT_EQ(la->previewPort(), "out");
+  EXPECT_FALSE(lb->collapsed());
+  EXPECT_TRUE(lb->paramsVisible());
+  EXPECT_FALSE(lb->previewVisible());
+  EXPECT_EQ(lb->previewPort(), "");
+}
+
 TEST(PhGraphArchiveTest, LoadSceneStopsAndUnloadsExistingNodes) {
   PhGraphScene scene;
   auto node = std::make_shared<LifecycleGraphNode>("Old");

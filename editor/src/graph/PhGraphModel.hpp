@@ -20,9 +20,21 @@
 class PhGraphScene;
 class PhGraphNode;
 class PhCommandServer;
+class PhAudioBuffer;
 class PhImage;
 class PhSceneRuntime;
+class QMenu;
 class QTimer;
+
+// What a node preview's pin held this tick, read on the scene thread.
+struct PhGraphPreviewSample {
+  std::string nodeId;
+  std::string port;
+  std::shared_ptr<const PhImage> image;
+  std::shared_ptr<const PhAudioBuffer> audio;
+  std::optional<double> number;
+  QString text;
+};
 
 // Bridges a PhGraphScene to QML. Read access is exposed as plain QVariantList
 // snapshots (nodes/connections); every edit routes through engine operation
@@ -43,16 +55,24 @@ public:
 
   // Snapshots for QML. Node: {id,name,type,x,y,
   //   inputs:[{id,name,dataType,value}], outputs:[...],
-  //   params:[property rows, as PropertyField.qml takes them]};
+  //   params:[property rows, as PropertyField.qml takes them],
+  //   collapsed, paramsVisible, previewVisible,
+  //   previewPort (the pin shown), previewPorts:[pin names that can be]};
   // Connection: {id,from,to}.
   Q_INVOKABLE QVariantList nodes() const;
   Q_INVOKABLE QVariantList connections() const;
   // Live dataflow values: {portId: formatted value}. Refreshed each update via
   // portValuesChanged while the scene runs (no canvas rebuild).
   Q_INVOKABLE QVariantMap portValues() const;
-  // Live node preview images: {nodeId: image://phlive URL}. Covers preview
-  // sink nodes (PhImagePreviewNode); refreshed on the port-value cadence.
+  // Live node previews, {nodeId: {kind, port, info, ...}} by what the pin
+  // carries: "image" {source: image://phlive URL}, "audio" {peaks: [min, max,
+  // ...] oldest first}, "number" {values, min, max}, "text" {text}, or "" when
+  // nothing has arrived. Refreshed on the port-value cadence.
   Q_INVOKABLE QVariantMap nodePreviews() const;
+  // The nodes whose previews the canvas draws right now: open and on screen.
+  // Nothing is read for any other node, so a closed or scrolled-away preview
+  // costs nothing.
+  Q_INVOKABLE void setPreviewNodes(const QStringList &ids);
   Q_INVOKABLE QStringList nodeCatalog() const;
 
   // Breadcrumb path from the graph root to the currently open group, as
@@ -104,6 +124,10 @@ public:
   Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
   Q_INVOKABLE void setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value);
+  // The same value on several nodes, as one step to undo (collapse or open
+  // the previews of a whole selection).
+  Q_INVOKABLE void setNodesProperty(const QStringList &ids, const QString &name,
+                                    const QVariant &value);
   // Assign a reference row from a picked id: a resource (refType, e.g. a
   // texture) or a scene object (a target). Same resolution as the panel's.
   Q_INVOKABLE void setNodeRefProperty(const QString &id, const QString &name,
@@ -151,6 +175,8 @@ public:
   // the QQuickWidget panel (and its zoom/pan transform) without clipping.
   Q_INVOKABLE void showNodeMenu(const QString &id);
   Q_INVOKABLE void showAddMenu(qreal worldX, qreal worldY);
+  // Which of the node's pins its preview shows.
+  Q_INVOKABLE void showPreviewPortMenu(const QString &id);
 
 signals:
   void graphChanged();
@@ -180,17 +206,21 @@ private:
   std::shared_ptr<PhSceneRuntime>
   runtimeForSceneId(const std::string &sceneId) const;
   void finishPropertyEdit(bool refreshAfterCommit);
+  // One checkable entry per pin the preview of `node` (a snapshot) can show.
+  void addPreviewPortActions(QMenu &menu, const QString &id,
+                             const QVariantMap &node);
+  // Fold the commands executed until endCommandGroup() into one undo step.
+  void beginCommandGroup(const std::string &label);
+  void endCommandGroup();
   bool runSceneTask(std::function<void(PhGraphScene &)> task,
                     bool refreshWhenThreaded = true);
   bool applyGraphPropertyEdit(
       std::function<std::optional<PhScenePropertyEdit>(PhGraphScene &)> make);
   void rebuildSnapshots(bool emitChanged = true);
   void rebuildPortValues();
-  // Publish the latest preview frames to PhLiveImageProvider (skipping frames
-  // already published) and refresh the {nodeId: url} snapshot.
-  void applyNodePreviews(
-      const std::vector<std::pair<std::string, std::shared_ptr<const PhImage>>>
-          &frames);
+  // Turn the latest samples into the {nodeId: preview} snapshot: publish new
+  // frames to PhLiveImageProvider, extend the waveform / plot histories.
+  void applyNodePreviews(const std::vector<PhGraphPreviewSample> &samples);
   void clearNodePreviews();
 
 private:
@@ -210,6 +240,17 @@ private:
   QVariantMap _nodePreviewsSnapshot;
   // Live-provider key → identity of the frame last published under it.
   QHash<QString, const void *> _publishedPreviews;
+  // What the waveform and plot previews have seen so far, per node. A
+  // preview that closes takes its history with it.
+  struct PreviewHistory {
+    QString kind;
+    std::string port;
+    const void *lastAudio = nullptr;
+    QVariantList points;
+    int steady = 0; // trailing samples equal to the last one
+  };
+  QHash<QString, PreviewHistory> _previewHistory;
+  std::vector<std::string> _previewNodeIds;
   std::size_t _historyCallbackId = 0;
   // Repaints the canvas on a timer while the scene is running so live port
   // values are visible (evaluation itself is driven by the engine loop).

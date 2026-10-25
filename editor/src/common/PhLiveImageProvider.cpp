@@ -22,26 +22,38 @@ QHash<QString, Entry> &registry() {
   return entries;
 }
 
-// Deep-copies into a QImage so the shared frame can be replaced concurrently.
-QImage toQImage(const PhImage &image) {
+// The frame's own pixels seen as a QImage, without copying them.
+QImage viewOf(const PhImage &image) {
   switch (image.format()) {
   case PhPixelFormat::RGBA8:
     return QImage(image.data(), image.width(), image.height(),
-                  image.width() * 4, QImage::Format_RGBA8888)
-        .copy();
+                  image.width() * 4, QImage::Format_RGBA8888);
   case PhPixelFormat::RGB8:
     return QImage(image.data(), image.width(), image.height(),
-                  image.width() * 3, QImage::Format_RGB888)
-        .copy();
+                  image.width() * 3, QImage::Format_RGB888);
   case PhPixelFormat::R8:
     return QImage(image.data(), image.width(), image.height(), image.width(),
-                  QImage::Format_Grayscale8)
-        .copy();
-  default: {
+                  QImage::Format_Grayscale8);
+  default:
+    return {};
+  }
+}
+
+// Deep-copies into a QImage so the shared frame can be replaced concurrently,
+// shrunk to `requestedSize` when one is asked for. Scaling reads the frame
+// straight into the smaller copy: a camera frame shown as a node thumbnail is
+// never copied whole first.
+QImage toQImage(const PhImage &image, const QSize &requestedSize) {
+  QImage view = viewOf(image);
+  if (view.isNull()) {
     const auto converted = PhImageOps::convert(image, PhPixelFormat::RGBA8);
-    return converted ? toQImage(*converted) : QImage();
+    return converted ? toQImage(*converted, requestedSize) : QImage();
   }
-  }
+  if (!requestedSize.isEmpty() &&
+      view.size().scaled(requestedSize, Qt::KeepAspectRatio) != view.size())
+    return view.scaled(requestedSize, Qt::KeepAspectRatio,
+                       Qt::SmoothTransformation);
+  return view.copy();
 }
 
 } // namespace
@@ -63,10 +75,7 @@ QImage PhLiveImageProvider::requestImage(const QString &id, QSize *size,
   if (!frame || !frame->isValid())
     return {};
 
-  QImage img = toQImage(*frame);
-  if (!img.isNull() && requestedSize.isValid())
-    img = img.scaled(requestedSize, Qt::KeepAspectRatio,
-                     Qt::SmoothTransformation);
+  QImage img = toQImage(*frame, requestedSize);
   if (size)
     *size = img.size();
   return img;

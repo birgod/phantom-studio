@@ -9,6 +9,9 @@ Item {
     id: root
     property url source
     property int fillMode: Image.PreserveAspectFit
+    // Size the provider shrinks each frame to before handing it over (unset:
+    // the frame's own). A small view of a large frame should set it.
+    property size sourceSize: Qt.size(-1, -1)
 
     property bool showFirst: true
 
@@ -25,6 +28,7 @@ Item {
         id: first
         anchors.fill: parent
         fillMode: root.fillMode
+        sourceSize: root.sourceSize
         cache: false
         smooth: true
         visible: root.showFirst && root.source != ""
@@ -38,6 +42,7 @@ Item {
         id: second
         anchors.fill: parent
         fillMode: root.fillMode
+        sourceSize: root.sourceSize
         cache: false
         smooth: true
         visible: !root.showFirst && root.source != ""

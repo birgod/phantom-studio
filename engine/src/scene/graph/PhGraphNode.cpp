@@ -58,6 +58,10 @@ struct PhGraphNode::Impl {
   PhGroupNode *parent = nullptr;
   PhVector2f position{0.0f, 0.0f};
   float width = 0.0f;
+  bool collapsed = false;
+  bool paramsVisible = true;
+  bool previewVisible = false;
+  std::string previewPort;
   PhGraphExecutionPolicy executionPolicy = PhGraphExecutionPolicy::EveryFrame;
   // Rises with every exec pulse this node sends. The value carried is the
   // count, the way every C++ node kind writes one, so a pin that is read as
@@ -98,6 +102,40 @@ void PhGraphNode::setWidth(float width) {
     return;
   _impl->width = width;
   notifyPropertyChanged("width");
+}
+
+bool PhGraphNode::collapsed() const { return _impl->collapsed; }
+void PhGraphNode::setCollapsed(bool collapsed) {
+  if (_impl->collapsed == collapsed)
+    return;
+  _impl->collapsed = collapsed;
+  notifyPropertyChanged("collapsed");
+}
+
+bool PhGraphNode::paramsVisible() const { return _impl->paramsVisible; }
+void PhGraphNode::setParamsVisible(bool visible) {
+  if (_impl->paramsVisible == visible)
+    return;
+  _impl->paramsVisible = visible;
+  notifyPropertyChanged("paramsVisible");
+}
+
+bool PhGraphNode::previewVisible() const { return _impl->previewVisible; }
+void PhGraphNode::setPreviewVisible(bool visible) {
+  if (_impl->previewVisible == visible)
+    return;
+  _impl->previewVisible = visible;
+  notifyPropertyChanged("previewVisible");
+}
+
+const std::string &PhGraphNode::previewPort() const {
+  return _impl->previewPort;
+}
+void PhGraphNode::setPreviewPort(const std::string &port) {
+  if (_impl->previewPort == port)
+    return;
+  _impl->previewPort = port;
+  notifyPropertyChanged("previewPort");
 }
 
 PhGraphExecutionPolicy PhGraphNode::executionPolicy() const {
@@ -425,6 +463,21 @@ PH_REGISTRATION {
       .property(
           "width", [](const PhGraphNode &n) { return n.width(); },
           [](PhGraphNode &n, float v) { n.setWidth(v); })
+      .property(
+          "collapsed", [](const PhGraphNode &n) { return n.collapsed(); },
+          [](PhGraphNode &n, bool v) { n.setCollapsed(v); })
+      .property(
+          "paramsVisible",
+          [](const PhGraphNode &n) { return n.paramsVisible(); },
+          [](PhGraphNode &n, bool v) { n.setParamsVisible(v); })
+      .property(
+          "previewVisible",
+          [](const PhGraphNode &n) { return n.previewVisible(); },
+          [](PhGraphNode &n, bool v) { n.setPreviewVisible(v); })
+      .property(
+          "previewPort",
+          [](const PhGraphNode &n) { return n.previewPort(); },
+          [](PhGraphNode &n, const std::string &v) { n.setPreviewPort(v); })
       .property(
           "executionPolicy",
           [](const PhGraphNode &n) {

@@ -10,6 +10,7 @@
 #include <PhAddGroupSlotCommand.hpp>
 #include <PhAssetServer.hpp>
 #include <PhAsyncGraphNode.hpp>
+#include <PhAudioBuffer.hpp>
 #include <PhBaseClassInfo.hpp>
 #include <PhCommandServer.hpp>
 #include <PhConnectGraphCommand.hpp>
@@ -29,7 +30,6 @@
 #include <PhGroupNode.hpp>
 #include <PhGroupNodesCommand.hpp>
 #include <PhImage.hpp>
-#include <PhImagePreviewNode.hpp>
 #include <PhObject.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhPropertyInfo.hpp>
@@ -77,9 +77,9 @@ QVariantMap buildPortValuesSnapshot(PhGraphContainer &container);
 QVariantList buildConnectionSnapshot(PhGraphContainer &container);
 QString nodeTypeLabel(const QString &typeName);
 
-using PhPreviewFrames =
-    std::vector<std::pair<std::string, std::shared_ptr<const PhImage>>>;
-PhPreviewFrames buildPreviewFrames(PhGraphContainer &container);
+using PhPreviewSamples = std::vector<PhGraphPreviewSample>;
+PhPreviewSamples buildPreviewSamples(PhGraphContainer &container,
+                                     const std::vector<std::string> &nodeIds);
 
 // Container the canvas currently shows, resolved from the model's group path.
 // Returns null if the path is stale (a group along it was deleted).
@@ -417,43 +417,45 @@ void PhGraphModel::rebuildPortValues() {
     PhGraphContainer *container = containerForPath(graph, path);
     return container ? container : &graph.rootContainer();
   };
+  const std::vector<std::string> previewIds = _previewNodeIds;
 
   if (auto runtime = runtimeForScene()) {
     if (!runtime->isThreaded()) {
       QVariantMap values;
-      PhPreviewFrames frames;
-      runtime->runTaskSync([&values, &frames, resolve](PhScene &scene) {
-        if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
-          return;
-        auto *container = resolve(static_cast<PhGraphScene &>(scene));
-        values = buildPortValuesSnapshot(*container);
-        frames = buildPreviewFrames(*container);
-      });
+      PhPreviewSamples samples;
+      runtime->runTaskSync(
+          [&values, &samples, &previewIds, resolve](PhScene &scene) {
+            if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+              return;
+            auto *container = resolve(static_cast<PhGraphScene &>(scene));
+            values = buildPortValuesSnapshot(*container);
+            samples = buildPreviewSamples(*container, previewIds);
+          });
       _portValuesSnapshot = std::move(values);
       emit portValuesChanged();
-      applyNodePreviews(frames);
+      applyNodePreviews(samples);
       return;
     }
 
     QPointer<PhGraphModel> guard(this);
     const std::string sceneId = _sceneId;
-    runtime->postTask([guard, sceneId, resolve](PhScene &scene) {
+    runtime->postTask([guard, sceneId, previewIds, resolve](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
         return;
       auto *container = resolve(static_cast<PhGraphScene &>(scene));
       QVariantMap values = buildPortValuesSnapshot(*container);
-      PhPreviewFrames frames = buildPreviewFrames(*container);
+      PhPreviewSamples samples = buildPreviewSamples(*container, previewIds);
       if (!guard)
         return;
       QMetaObject::invokeMethod(
           guard,
           [guard, sceneId, values = std::move(values),
-           frames = std::move(frames)]() mutable {
+           samples = std::move(samples)]() mutable {
             if (!guard || guard->_sceneId != sceneId)
               return;
             guard->_portValuesSnapshot = std::move(values);
             emit guard->portValuesChanged();
-            guard->applyNodePreviews(frames);
+            guard->applyNodePreviews(samples);
           },
           Qt::QueuedConnection);
     });
@@ -465,22 +467,128 @@ void PhGraphModel::rebuildPortValues() {
   clearNodePreviews();
 }
 
-void PhGraphModel::applyNodePreviews(const PhPreviewFrames &frames) {
+namespace {
+// How much the waveform and the plot remember. A waveform column is the
+// min/max of a slice of one audio block; blocks arrive at tick rate and a
+// preview samples them at its own, so the strip shows the shape of the sound
+// over roughly the last second rather than every sample of it.
+constexpr int kWaveColumnsPerBlock = 8;
+constexpr int kWaveColumns = 192;
+constexpr int kPlotPoints = 120;
+
+// Append one block's min/max columns (channels mixed down) to `points`, which
+// holds [min, max, min, max, ...] oldest first.
+void appendWaveColumns(const PhAudioBuffer &block, QVariantList &points) {
+  const int frames = block.frameCount();
+  const int channels = block.channels();
+  if (frames <= 0 || channels <= 0)
+    return;
+  const auto &samples = block.samples();
+  const int columns = std::min(kWaveColumnsPerBlock, frames);
+  for (int c = 0; c < columns; ++c) {
+    const int begin = frames * c / columns;
+    const int end = frames * (c + 1) / columns;
+    float lo = 1.0f;
+    float hi = -1.0f;
+    for (int f = begin; f < end; ++f) {
+      float s = 0.0f;
+      for (int ch = 0; ch < channels; ++ch)
+        s += samples[static_cast<size_t>(f) * channels + ch];
+      s /= static_cast<float>(channels);
+      lo = std::min(lo, s);
+      hi = std::max(hi, s);
+    }
+    points.append(std::clamp(lo, -1.0f, 1.0f));
+    points.append(std::clamp(hi, -1.0f, 1.0f));
+  }
+  const qsizetype excess = points.size() - 2 * kWaveColumns;
+  if (excess > 0)
+    points.remove(0, excess);
+}
+} // namespace
+
+void PhGraphModel::applyNodePreviews(
+    const std::vector<PhGraphPreviewSample> &samples) {
   QVariantMap previews;
   QHash<QString, const void *> published;
-  for (const auto &[nodeId, image] : frames) {
-    const QString key = previewKeyFor(_sceneId, nodeId);
-    const auto it = _publishedPreviews.constFind(key);
-    if (it == _publishedPreviews.constEnd() || it.value() != image.get())
-      PhLiveImageProvider::publish(key, image);
-    published[key] = image.get();
-    previews[QString::fromStdString(nodeId)] = PhLiveImageProvider::urlFor(key);
+  QHash<QString, PreviewHistory> history;
+  for (const auto &sample : samples) {
+    const QString nodeId = QString::fromStdString(sample.nodeId);
+    QVariantMap entry;
+    entry["port"] = QString::fromStdString(sample.port);
+
+    if (sample.image) {
+      const QString key = previewKeyFor(_sceneId, sample.nodeId);
+      const auto it = _publishedPreviews.constFind(key);
+      if (it == _publishedPreviews.constEnd() ||
+          it.value() != sample.image.get())
+        PhLiveImageProvider::publish(key, sample.image);
+      published[key] = sample.image.get();
+      entry["kind"] = QStringLiteral("image");
+      entry["source"] = PhLiveImageProvider::urlFor(key);
+      entry["info"] = QStringLiteral("%1 × %2")
+                          .arg(sample.image->width())
+                          .arg(sample.image->height());
+      previews[nodeId] = entry;
+      continue;
+    }
+
+    // Waveforms and plots build on what came before, as long as the preview
+    // keeps looking at the same pin for the same kind of value.
+    const QString kind = sample.audio            ? QStringLiteral("audio")
+                         : sample.number.has_value() ? QStringLiteral("number")
+                                                     : QString();
+    PreviewHistory h = _previewHistory.value(nodeId);
+    if (h.kind != kind || h.port != sample.port)
+      h = PreviewHistory{kind, sample.port};
+
+    if (sample.audio) {
+      if (sample.audio.get() != h.lastAudio) {
+        appendWaveColumns(*sample.audio, h.points);
+        h.lastAudio = sample.audio.get();
+      }
+      entry["kind"] = kind;
+      entry["peaks"] = h.points;
+      entry["info"] = QStringLiteral("%1 kHz · %2 ch")
+                          .arg(sample.audio->sampleRate() / 1000.0, 0, 'g', 3)
+                          .arg(sample.audio->channels());
+    } else if (sample.number) {
+      const double v = *sample.number;
+      // A value that has sat still for the whole strip draws the same flat
+      // line again; leaving it alone spares the canvas a repaint per tick
+      // while the scene is stopped.
+      const bool same = !h.points.isEmpty() && h.points.last().toDouble() == v;
+      h.steady = same ? h.steady + 1 : 0;
+      if (h.steady < kPlotPoints) {
+        h.points.append(v);
+        if (h.points.size() > kPlotPoints)
+          h.points.removeFirst();
+      }
+      double lo = v;
+      double hi = v;
+      for (const QVariant &p : std::as_const(h.points)) {
+        lo = std::min(lo, p.toDouble());
+        hi = std::max(hi, p.toDouble());
+      }
+      entry["kind"] = kind;
+      entry["values"] = h.points;
+      entry["min"] = lo;
+      entry["max"] = hi;
+      entry["info"] = QString::number(v, 'g', 5);
+    } else {
+      entry["kind"] = sample.text.isEmpty() ? QString() : QStringLiteral("text");
+      entry["text"] = sample.text;
+    }
+    if (!kind.isEmpty())
+      history[nodeId] = std::move(h);
+    previews[nodeId] = entry;
   }
   for (auto it = _publishedPreviews.constBegin();
        it != _publishedPreviews.constEnd(); ++it)
     if (!published.contains(it.key()))
       PhLiveImageProvider::unpublish(it.key());
   _publishedPreviews = std::move(published);
+  _previewHistory = std::move(history);
   if (previews != _nodePreviewsSnapshot) {
     _nodePreviewsSnapshot = std::move(previews);
     emit nodePreviewsChanged();
@@ -492,10 +600,19 @@ void PhGraphModel::clearNodePreviews() {
        it != _publishedPreviews.constEnd(); ++it)
     PhLiveImageProvider::unpublish(it.key());
   _publishedPreviews.clear();
+  _previewHistory.clear();
   if (!_nodePreviewsSnapshot.isEmpty()) {
     _nodePreviewsSnapshot.clear();
     emit nodePreviewsChanged();
   }
+}
+
+void PhGraphModel::setPreviewNodes(const QStringList &ids) {
+  std::vector<std::string> next;
+  next.reserve(ids.size());
+  for (const QString &id : ids)
+    next.push_back(id.toStdString());
+  _previewNodeIds = std::move(next);
 }
 
 void PhGraphModel::setSelectionModel(PhSelectionModel *selection) {
@@ -769,6 +886,37 @@ void PhGraphModel::showNodeMenu(const QString &id) {
     menu.addSeparator();
   }
 
+  // How the node is drawn. The clicked node's state decides which way the
+  // whole selection goes, so a mixed selection ends up all one way.
+  const QStringList viewSel = nodesFor(id);
+  const bool collapsed = nodeMap.value("collapsed").toBool();
+  menu.addAction(collapsed ? tr("Expand") : tr("Collapse"), this,
+                 [this, viewSel, collapsed] {
+                   setNodesProperty(viewSel, "collapsed", !collapsed);
+                 });
+  const bool paramsShown = nodeMap.value("paramsVisible", true).toBool();
+  QAction *paramsAction = menu.addAction(
+      paramsShown ? tr("Hide Properties on Node")
+                  : tr("Show Properties on Node"),
+      this, [this, viewSel, paramsShown] {
+        setNodesProperty(viewSel, "paramsVisible", !paramsShown);
+      });
+  paramsAction->setEnabled(!nodeMap.value("params").toList().isEmpty());
+  const QStringList previewPorts = nodeMap.value("previewPorts").toStringList();
+  if (!previewPorts.isEmpty()) {
+    const bool previewShown = nodeMap.value("previewVisible").toBool();
+    menu.addAction(previewShown ? tr("Hide Preview") : tr("Show Preview"), this,
+                   [this, viewSel, previewShown] {
+                     setNodesProperty(viewSel, "previewVisible",
+                                      !previewShown);
+                   });
+    if (previewPorts.size() > 1) {
+      QMenu *pins = menu.addMenu(tr("Preview Pin"));
+      addPreviewPortActions(*pins, id, nodeMap);
+    }
+  }
+  menu.addSeparator();
+
   menu.addAction(tr("Execute Node"), this, [this, id] { executeNode(id); });
   menu.addAction(locked ? tr("Unlock") : tr("Lock"), this, [this, id, locked] {
     const std::string nodeId = id.toStdString();
@@ -795,6 +943,32 @@ void PhGraphModel::showNodeMenu(const QString &id) {
       this, [this, editSel] { removeNodes(editSel); });
   del->setEnabled(!locked);
   menu.popup(QCursor::pos());
+}
+
+void PhGraphModel::addPreviewPortActions(QMenu &menu, const QString &id,
+                                         const QVariantMap &node) {
+  const QString shown = node.value("previewPort").toString();
+  for (const QString &port : node.value("previewPorts").toStringList()) {
+    QAction *action = menu.addAction(port, this, [this, id, port] {
+      setNodeProperty(id, "previewPort", port);
+    });
+    action->setCheckable(true);
+    action->setChecked(port == shown);
+  }
+}
+
+void PhGraphModel::showPreviewPortMenu(const QString &id) {
+  for (const auto &v : _nodesSnapshot) {
+    const auto node = v.toMap();
+    if (node.value("id").toString() != id)
+      continue;
+    // Popped up, not exec'd: picking a pin rebuilds the node that opened it.
+    auto *menu = new QMenu(qobject_cast<QWidget *>(parent()));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    addPreviewPortActions(*menu, id, node);
+    menu->popup(QCursor::pos());
+    return;
+  }
 }
 
 bool PhGraphModel::addEmbeddedScript(const QString &nodeId,
@@ -1056,6 +1230,49 @@ QVariantList portList(const std::vector<PhGraphPort *> &ports) {
   return out;
 }
 
+// How much a pin's value says when it is shown under the node: a picture or a
+// sound first, then a number to plot, then anything else as text.
+int previewRank(const PhGraphPort &port) {
+  const std::string &type = port.dataType();
+  if (type == "image")
+    return 0;
+  if (type == "audio")
+    return 1;
+  if (type == "number" || type == "bool")
+    return 2;
+  return 3;
+}
+
+// The pins a preview can show: data, not exec. Outputs first -- what a node
+// makes is what is worth seeing -- and inputs only for a node that makes
+// nothing (a sink: an audio out, an image preview).
+std::vector<PhGraphPort *> previewCandidates(const PhGraphNode &node) {
+  std::vector<PhGraphPort *> out;
+  for (auto *p : node.getOutputs())
+    if (p && !p->isExec())
+      out.push_back(p);
+  if (out.empty())
+    for (auto *p : node.getInputs())
+      if (p && !p->isExec())
+        out.push_back(p);
+  return out;
+}
+
+// The pin a node's preview shows: the one it names, else the most telling of
+// its candidates.
+PhGraphPort *previewPortOf(const PhGraphNode &node) {
+  const auto candidates = previewCandidates(node);
+  if (!node.previewPort().empty())
+    for (auto *p : candidates)
+      if (p->getName() == node.previewPort())
+        return p;
+  PhGraphPort *best = nullptr;
+  for (auto *p : candidates)
+    if (!best || previewRank(*p) < previewRank(*best))
+      best = p;
+  return best;
+}
+
 bool hasExecOutput(const PhGraphNode &node) {
   for (auto *port : node.getOutputs())
     if (port && port->isExec())
@@ -1173,6 +1390,16 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     m["x"] = n->position().x();
     m["y"] = n->position().y();
     m["width"] = n->width();
+    m["collapsed"] = n->collapsed();
+    m["paramsVisible"] = n->paramsVisible();
+    m["previewVisible"] = n->previewVisible();
+    QStringList previewPorts;
+    for (auto *p : previewCandidates(*n))
+      previewPorts << QString::fromStdString(p->getName());
+    m["previewPorts"] = previewPorts;
+    auto *shown = previewPortOf(*n);
+    m["previewPort"] =
+        shown ? QString::fromStdString(shown->getName()) : QString();
     m["locked"] = n->isLockedInHierarchy();
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
@@ -1209,12 +1436,31 @@ QVariantMap buildPortValuesSnapshot(PhGraphContainer &container) {
   return out;
 }
 
-PhPreviewFrames buildPreviewFrames(PhGraphContainer &container) {
-  PhPreviewFrames out;
-  for (auto *n : container.getNodes())
-    if (auto *preview = dynamic_cast<PhImagePreviewNode *>(n))
-      if (auto image = preview->image())
-        out.emplace_back(preview->getId(), std::move(image));
+PhPreviewSamples buildPreviewSamples(PhGraphContainer &container,
+                                     const std::vector<std::string> &nodeIds) {
+  PhPreviewSamples out;
+  for (const auto &id : nodeIds) {
+    auto *n = container.findNode(id);
+    if (!n || !n->previewVisible())
+      continue;
+    PhGraphPreviewSample sample;
+    sample.nodeId = id;
+    if (auto *port = previewPortOf(*n)) {
+      sample.port = port->getName();
+      const PhVariant &v = port->value();
+      if (auto image = v.getAs<PhImage>(); image && image->isValid())
+        sample.image = std::move(image);
+      else if (auto audio = v.getAs<PhAudioBuffer>(); audio && audio->isValid())
+        sample.audio = std::move(audio);
+      else if (v.isBool())
+        sample.number = v.toBool() ? 1.0 : 0.0;
+      else if (v.isNumeric())
+        sample.number = v.toDouble();
+      else
+        sample.text = formatPortValue(v);
+    }
+    out.push_back(std::move(sample));
+  }
   return out;
 }
 
@@ -1607,7 +1853,7 @@ void PhGraphModel::beginEdit() {
 
 void PhGraphModel::endEdit() { finishPropertyEdit(true); }
 
-void PhGraphModel::beginNodeDrag() {
+void PhGraphModel::beginCommandGroup(const std::string &label) {
   if (!_cs)
     return;
   // Posted as a runtime task so it is ordered before the property-edit flushes
@@ -1615,13 +1861,13 @@ void PhGraphModel::beginNodeDrag() {
   // per-node PhSetPropertyCommand is folded into it instead of the history.
   if (auto runtime = runtimeForScene()) {
     PhCommandServer *cs = _cs;
-    runtime->postTask([cs](PhScene &) { cs->beginGroup("Move Nodes"); });
+    runtime->postTask([cs, label](PhScene &) { cs->beginGroup(label); });
     if (!runtime->isThreaded())
       runtime->flush();
   }
 }
 
-void PhGraphModel::endNodeDrag() {
+void PhGraphModel::endCommandGroup() {
   if (!_cs)
     return;
   if (auto runtime = runtimeForScene()) {
@@ -1630,6 +1876,27 @@ void PhGraphModel::endNodeDrag() {
     if (!runtime->isThreaded())
       runtime->flush();
   }
+}
+
+void PhGraphModel::beginNodeDrag() { beginCommandGroup("Move Nodes"); }
+
+void PhGraphModel::endNodeDrag() { endCommandGroup(); }
+
+void PhGraphModel::setNodesProperty(const QStringList &ids, const QString &name,
+                                    const QVariant &value) {
+  if (!hasCurrentGraphScene() || ids.isEmpty())
+    return;
+  if (ids.size() == 1) {
+    setNodeProperty(ids.front(), name, value);
+    return;
+  }
+  // The way a drag moves many nodes: one edit gesture inside one group.
+  beginEdit();
+  beginCommandGroup("Change Nodes");
+  for (const QString &id : ids)
+    setNodeProperty(id, name, value);
+  endEdit();
+  endCommandGroup();
 }
 
 void PhGraphModel::process() {

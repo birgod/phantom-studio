@@ -19,6 +19,12 @@ Rectangle {
     readonly property int portRadius: 6
     readonly property int paramRowH: 26
     readonly property int paramTopPad: 6
+    readonly property int previewH: 108
+
+    // View toggle: every node shows its pins only and leaves its properties
+    // to the property panel. Like the zoom, never saved and never undone; a
+    // node's own choice (paramsVisible) is what goes in the file.
+    property bool paramsHiddenAll: false
 
     // Snapshots + derived lookup tables, rebuilt on graphChanged.
     property var nodeData: []
@@ -29,9 +35,12 @@ Rectangle {
     // Live port values ({portId: text}), refreshed per tick while the scene
     // runs — overrides the snapshot value without rebuilding delegates.
     property var portVals: ({})
-    // Live node preview images ({nodeId: image://phlive URL}); a node with an
-    // entry grows a preview strip below its ports.
+    // Live node previews ({nodeId: {kind, port, info, ...}}, see
+    // PhGraphModel::nodePreviews), for the nodes requested by
+    // updatePreviewRequests().
     property var nodePreviews: ({})
+    // The ids last handed to graphModel.setPreviewNodes, joined.
+    property string previewRequestKey: ""
     property var previousPortVals: ({})
     property var pulsePorts: ({})
     property var dataPulseConnections: ({})
@@ -78,9 +87,13 @@ Rectangle {
     // container (set by an outliner double-click focus request).
     property string pendingFocusId: ""
 
-    // In-progress connection drag.
+    // In-progress connection drag. From a pin, or from a collapsed node's
+    // single IN / OUT (linkFromNode + linkFromSide), where the pin is chosen
+    // on release from what it is dropped on.
     property bool linking: false
     property string linkFromPort: ""
+    property string linkFromNode: ""
+    property string linkFromSide: ""
     property real linkX: 0
     property real linkY: 0
 
@@ -112,8 +125,35 @@ Rectangle {
         syncPortValues(graphModel ? graphModel.portValues() : ({}))
         pulsePorts = ({})
         dataPulseConnections = ({})
-        rev++
+        rev++ // also asks for the previews again
     }
+
+    // Tell the model which previews to read: the open ones on screen. Asked
+    // again whenever the view moves, a node moves or the graph changes.
+    function updatePreviewRequests() {
+        var ids = []
+        var a = world.mapFromItem(root, 0, 0)
+        var b = world.mapFromItem(root, width, height)
+        for (var i = 0; i < nodeData.length; ++i) {
+            var n = nodeData[i]
+            if (n.previewVisible !== true)
+                continue
+            var nx = nodeX(n.id, n.x), ny = nodeY(n.id, n.y)
+            if (nx < b.x && nx + nodeWidthOf(n) > a.x
+                    && ny < b.y && ny + nodeHeight(n) > a.y)
+                ids.push(n.id)
+        }
+        var key = ids.join("\n")
+        if (key === previewRequestKey)
+            return
+        previewRequestKey = key
+        if (graphModel)
+            graphModel.setPreviewNodes(ids)
+    }
+    function schedulePreviewRequests() { Qt.callLater(updatePreviewRequests) }
+    onWidthChanged: schedulePreviewRequests()
+    onHeightChanged: schedulePreviewRequests()
+    onRevChanged: schedulePreviewRequests()
 
     // Friendly display name, by the one rule every panel uses.
     readonly property PhNaming naming: PhNaming {}
@@ -292,23 +332,36 @@ Rectangle {
     function nodeW(id, fallback) { return (id in live && live[id].w !== undefined) ? live[id].w : fallback }
     function nodeWidthOf(n) { return nodeW(n.id, n.width > 0 ? n.width : nodeWidth) }
 
+    // What a node draws below its header: collapsed, nothing but its preview;
+    // otherwise its pins, and its property rows unless it (or the view) hands
+    // them to the property panel.
+    function isCollapsed(n) { return n.collapsed === true }
+    function showsParams(n) {
+        return !isCollapsed(n) && n.paramsVisible !== false && !paramsHiddenAll
+    }
+
     function paramsHeight(n) {
-        var count = n.params ? n.params.length : 0
+        if (isCollapsed(n))
+            return 0
+        var count = showsParams(n) && n.params ? n.params.length : 0
         if (n.manualTrigger === true)
             count += 1
         return count > 0 ? paramTopPad + count * paramRowH : 0
     }
 
     function previewHeight(n) {
-        return nodePreviews[n.id] !== undefined ? 108 : 0
+        return n.previewVisible === true ? previewH : 0
     }
 
     function nodeHeight(n) {
+        if (isCollapsed(n))
+            return headerH + previewHeight(n)
         var rows = Math.max(n.inputs.length, n.outputs.length, 1)
         return headerH + paramsHeight(n) + rows * portRowH + 8
                + previewHeight(n)
     }
 
+    // A collapsed node's pins all meet at its header's edges.
     function portCenter(portId) {
         var pm = portMap[portId]
         if (!pm) return null
@@ -317,9 +370,55 @@ Rectangle {
         var bx = nodeX(n.id, n.x)
         var by = nodeY(n.id, n.y)
         var px = pm.side === "in" ? bx : bx + nodeWidthOf(n)
+        if (isCollapsed(n))
+            return { x: px, y: by + headerH / 2 }
         var py = by + headerH + paramsHeight(n)
                  + pm.index * portRowH + portRowH / 2
         return { x: px, y: py }
+    }
+
+    // A small icon button in a node header. Takes its own press, so a click
+    // on it neither selects nor drags the node.
+    component HeaderToggle: Item {
+        id: toggle
+        property string icon: ""
+        property bool checked: false
+        property string toolTip: ""
+        signal toggled()
+        width: 16; height: 18
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        Image {
+            anchors.centerIn: parent
+            width: 12; height: 12; smooth: true
+            sourceSize: Qt.size(12, 12)
+            source: "image://phicon/" + toggle.icon + "?color="
+                    + encodeURIComponent(toggleArea.containsMouse
+                                         ? theme.color.textStrong
+                                         : toggle.checked ? theme.color.graph.portLabel
+                                                          : theme.color.textFaint)
+        }
+        PhToolTip {
+            hovered: toggleArea.containsMouse
+            text: toggle.toolTip
+        }
+        MouseArea {
+            id: toggleArea
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: toggle.toggled()
+        }
+    }
+
+    // The pin a node's preview shows, as its snapshot names it.
+    function previewPortOf(n) {
+        var name = n.previewPort || ""
+        for (var i = 0; i < n.outputs.length; ++i)
+            if (n.outputs[i].name === name && n.outputs[i].kind !== "exec")
+                return n.outputs[i]
+        for (var j = 0; j < n.inputs.length; ++j)
+            if (n.inputs[j].name === name && n.inputs[j].kind !== "exec")
+                return n.inputs[j]
+        return undefined
     }
 
     // Port tints and the type -> role mapping live in PhPortPalette, shared
@@ -395,31 +494,104 @@ Rectangle {
         return at === "any" || bt === "any" || at === bt
     }
 
+    // The pins the drag in progress may start from: the one pressed, or every
+    // pin on that side of a collapsed node.
+    function linkSources() {
+        if (linkFromNode === "")
+            return linkFromPort !== "" ? [linkFromPort] : []
+        var n = nodeById[linkFromNode]
+        if (!n)
+            return []
+        var ports = linkFromSide === "in" ? n.inputs : n.outputs
+        var ids = []
+        for (var i = 0; i < ports.length; ++i)
+            ids.push(ports[i].id)
+        return ids
+    }
+
+    function beginLinkFromPort(portId) {
+        linkFromPort = portId
+        linkFromNode = ""
+        linkFromSide = ""
+        var c = portCenter(portId)
+        linkX = c ? c.x : 0
+        linkY = c ? c.y : 0
+        linking = true
+    }
+
+    function beginLinkFromNode(nodeId, side) {
+        linkFromNode = nodeId
+        linkFromSide = side
+        var sources = linkSources()
+        linkFromPort = sources.length ? sources[0] : ""
+        var c = portCenter(linkFromPort)
+        linkX = c ? c.x : 0
+        linkY = c ? c.y : 0
+        linking = linkFromPort !== ""
+    }
+
+    // The first of `sources` that can be wired to `target`, or "".
+    function compatibleSource(sources, target) {
+        for (var i = 0; i < sources.length; ++i)
+            if (portsCompatible(sources[i], target))
+                return sources[i]
+        return ""
+    }
+
     function linkPortState(portId) {
         if (!linking)
             return "idle"
-        if (portId === linkFromPort)
+        var sources = linkSources()
+        if (sources.indexOf(portId) >= 0)
             return "source"
-        return portsCompatible(linkFromPort, portId) ? "compatible" : "disabled"
+        return compatibleSource(sources, portId) !== "" ? "compatible" : "disabled"
+    }
+
+    // Inputs that something is already wired into: a collapsed node gives a
+    // drop its first free compatible input, not one already taken.
+    function wiredInputs() {
+        var m = {}
+        for (var i = 0; i < connData.length; ++i)
+            m[connData[i].to] = true
+        return m
     }
 
     // Released a link drag at world point (wx,wy): connect to the nearest port.
+    // A collapsed node's pins share one point; among those the first free one
+    // wins, and a collapsed source gives the first of its pins that fits.
     function finishLinkAt(wx, wy) {
         if (!linking) return
-        var best = null, bestD = 18 * 18
+        var sources = linkSources()
+        var wired = wiredInputs()
+        var best = null, bestSource = "", bestD = 18 * 18, bestWired = true
         for (var key in portMap) {
-            if (key === linkFromPort) continue
-            if (!portsCompatible(linkFromPort, key)) continue
+            if (sources.indexOf(key) >= 0) continue
+            var source = compatibleSource(sources, key)
+            if (source === "") continue
             var c = portCenter(key)
             if (!c) continue
             var dx = c.x - wx, dy = c.y - wy
             var d = dx * dx + dy * dy
-            if (d < bestD) { bestD = d; best = key }
+            var isWired = wired[key] === true
+            if (d < bestD - 0.5 || (d < bestD + 0.5 && bestWired && !isWired)) {
+                bestD = d; best = key; bestSource = source; bestWired = isWired
+            }
         }
-        if (best)
-            graphModel.connectPorts(linkFromPort, best)
+        if (best) {
+            // From a collapsed node's IN, prefer a free input of its own too.
+            if (linkFromNode !== "" && linkFromSide === "in") {
+                for (var i = 0; i < sources.length; ++i)
+                    if (!wired[sources[i]] && portsCompatible(sources[i], best)) {
+                        bestSource = sources[i]
+                        break
+                    }
+            }
+            graphModel.connectPorts(bestSource, best)
+        }
         linking = false
         linkFromPort = ""
+        linkFromNode = ""
+        linkFromSide = ""
     }
 
     Connections {
@@ -652,7 +824,43 @@ Rectangle {
                 && selectionList().length > 0) {
             graphModel.removeNodes(selectionList())
             e.accepted = true
+            return
         }
+        // How the selection is drawn: H collapses / expands it, Shift+H
+        // hides / shows its properties, P opens / closes its previews.
+        if (!(e.modifiers & (Qt.ControlModifier | Qt.AltModifier))
+                && selectionList().length > 0) {
+            if (e.key === Qt.Key_H) {
+                if (e.modifiers & Qt.ShiftModifier)
+                    toggleSelectionFlag("paramsVisible", true, null)
+                else
+                    toggleSelectionFlag("collapsed", false, null)
+                e.accepted = true
+            } else if (e.key === Qt.Key_P) {
+                toggleSelectionFlag("previewVisible", false,
+                                    n => n.previewPorts && n.previewPorts.length > 0)
+                e.accepted = true
+            }
+        }
+    }
+
+    // Flip a node flag on the selection (those `applies` accepts) as one
+    // undo step: if any of them is off, all go on, else all go off.
+    function toggleSelectionFlag(name, fallback, applies) {
+        var ids = []
+        var anyOff = false
+        var sel = selectionList()
+        for (var i = 0; i < sel.length; ++i) {
+            var n = nodeById[sel[i]]
+            if (!n || (applies && !applies(n)))
+                continue
+            ids.push(n.id)
+            var v = n[name] === undefined ? fallback : n[name] === true
+            if (!v)
+                anyOff = true
+        }
+        if (ids.length > 0)
+            graphModel.setNodesProperty(ids, name, anyOff)
     }
 
     // ── Background: pan, zoom, context menu ───────────────────────────────────
@@ -748,6 +956,9 @@ Rectangle {
         id: world
         objectName: "world"
         transformOrigin: Item.TopLeft
+        onXChanged: root.schedulePreviewRequests()
+        onYChanged: root.schedulePreviewRequests()
+        onScaleChanged: root.schedulePreviewRequests()
 
         // Connections.
         Repeater {
@@ -999,6 +1210,7 @@ Rectangle {
                 // wires so that undoing that brings it back whole; saying so
                 // here is what stops it reading as an ordinary empty node.
                 readonly property bool scriptMissing: modelData.scriptMissing === true
+                readonly property bool collapsed: root.isCollapsed(modelData)
 
                 // Make this node the current selection. Called from nodeBody and
                 // from each param editor (whose controls consume the press, so
@@ -1167,21 +1379,45 @@ Rectangle {
                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                         height: parent.radius; color: parent.color
                     }
-                    // Edit-lock indicator (toggled from the Outliner / Inspector).
-                    Image {
-                        visible: nodeRect.locked
+                    Row {
+                        id: headerTools
                         anchors.right: parent.right; anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 13; height: 13; smooth: true
-                        sourceSize.width: 13; sourceSize.height: 13
-                        source: "image://phicon/lock?color=%23e0b050"
+                        spacing: 4
+                        // Opens / closes the live preview. Only on a node
+                        // with a pin worth previewing.
+                        HeaderToggle {
+                            visible: (nodeRect.modelData.previewPorts || []).length > 0
+                            icon: nodeRect.modelData.previewVisible === true ? "eye" : "eye-off"
+                            checked: nodeRect.modelData.previewVisible === true
+                            toolTip: (checked ? qsTr("Hide preview") : qsTr("Show preview")) + " (P)"
+                            onToggled: graphModel.setNodeProperty(nodeRect.nodeId,
+                                           "previewVisible", !checked)
+                        }
+                        // Edit-lock indicator (toggled from the Outliner / Inspector).
+                        Image {
+                            visible: nodeRect.locked
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 13; height: 13; smooth: true
+                            sourceSize.width: 13; sourceSize.height: 13
+                            source: "image://phicon/lock?color=%23e0b050"
+                        }
                     }
                     Row {
-                        anchors.left: parent.left; anchors.leftMargin: 8
+                        anchors.left: parent.left; anchors.leftMargin: 4
                         anchors.right: parent.right
-                        anchors.rightMargin: nodeRect.locked ? 24 : 8
+                        anchors.rightMargin: headerTools.width > 0 ? headerTools.width + 10 : 8
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 5
+                        // Collapses the node to this header (H).
+                        HeaderToggle {
+                            id: collapseToggle
+                            icon: nodeRect.collapsed ? "chevron-right" : "chevron-down"
+                            checked: !nodeRect.collapsed
+                            toolTip: (nodeRect.collapsed ? qsTr("Expand") : qsTr("Collapse")) + " (H)"
+                            onToggled: graphModel.setNodeProperty(nodeRect.nodeId,
+                                           "collapsed", !nodeRect.collapsed)
+                        }
                         Rectangle {
                             id: policyBadge
                             readonly property color policyColor:
@@ -1297,6 +1533,8 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth,
                                             Math.max(0, parent.width
+                                                - collapseToggle.width
+                                                - parent.spacing
                                                 - policyBadge.width
                                                 - parent.spacing
                                                 - (missingBadge.visible
@@ -1334,6 +1572,7 @@ Rectangle {
                     width: parent.width - 16
                     spacing: 0
                     enabled: !nodeRect.locked
+                    visible: !nodeRect.collapsed
                     Item {
                         visible: nodeRect.modelData.manualTrigger === true
                         width: paramCol.width
@@ -1351,7 +1590,10 @@ Rectangle {
                         }
                     }
                     Repeater {
-                        model: nodeRect.modelData.params || []
+                        // Hidden rows are not built at all: a canvas of
+                        // pin-only nodes carries no editors.
+                        model: root.showsParams(nodeRect.modelData)
+                               ? (nodeRect.modelData.params || []) : []
                         // The rows and the editors are the property panel's:
                         // whatever a type gets there, it gets here.
                         delegate: FocusScope {
@@ -1399,9 +1641,66 @@ Rectangle {
                     border.width: (root.selectedIds, root.isSelected(nodeRect.nodeId)) ? 2 : 1
                 }
 
+                // A collapsed node's one IN and one OUT, where all its wires
+                // meet. Dragging from one picks the pin on release, from what
+                // it is dropped on.
+                Repeater {
+                    model: nodeRect.collapsed
+                           ? [{ side: "in", ports: nodeRect.modelData.inputs },
+                              { side: "out", ports: nodeRect.modelData.outputs }]
+                             .filter(s => s.ports.length > 0)
+                           : []
+                    delegate: Item {
+                        id: joint
+                        required property var modelData
+                        readonly property bool anyLinkable: {
+                            if (!root.linking)
+                                return true
+                            for (var i = 0; i < modelData.ports.length; ++i)
+                                if (root.linkPortState(modelData.ports[i].id) === "compatible")
+                                    return true
+                            return false
+                        }
+                        width: 1; height: 1
+                        x: modelData.side === "in" ? 0 : nodeRect.width
+                        y: root.headerH / 2
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: root.portRadius * 2; height: root.portRadius * 2
+                            radius: root.portRadius
+                            opacity: joint.anyLinkable ? 1.0 : 0.35
+                            color: root.portColor(joint.modelData.ports[0])
+                            border.color: root.linking && joint.anyLinkable
+                                          ? theme.color.graph.portCompatible
+                                          : theme.color.graph.portBorder
+                            border.width: root.linking && joint.anyLinkable ? 2 : 1
+                            PhToolTip {
+                                hovered: jointArea.containsMouse
+                                when: !root.linking
+                                text: joint.modelData.ports.map(p => root.portToolTip(p)).join("\n")
+                            }
+                            MouseArea {
+                                id: jointArea
+                                anchors.fill: parent; anchors.margins: -4
+                                hoverEnabled: true
+                                onPressed: root.beginLinkFromNode(nodeRect.nodeId,
+                                                                  joint.modelData.side)
+                                onPositionChanged: (m) => {
+                                    var w = world.mapFromItem(this, m.x, m.y)
+                                    root.linkX = w.x; root.linkY = w.y
+                                }
+                                onReleased: (m) => {
+                                    var w = world.mapFromItem(this, m.x, m.y)
+                                    root.finishLinkAt(w.x, w.y)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Input ports (left edge).
                 Repeater {
-                    model: modelData.inputs
+                    model: nodeRect.collapsed ? [] : modelData.inputs
                     delegate: Item {
                         required property var modelData
                         required property int index
@@ -1428,13 +1727,7 @@ Rectangle {
                                 id: inPortArea
                                 anchors.fill: parent; anchors.margins: -4
                                 hoverEnabled: true
-                                onPressed: {
-                                    root.linkFromPort = parent.parent.modelData.id
-                                    var c = root.portCenter(root.linkFromPort)
-                                    root.linkX = c ? c.x : 0
-                                    root.linkY = c ? c.y : 0
-                                    root.linking = true
-                                }
+                                onPressed: root.beginLinkFromPort(parent.parent.modelData.id)
                                 onPositionChanged: (m) => {
                                     var w = world.mapFromItem(this, m.x, m.y)
                                     root.linkX = w.x; root.linkY = w.y
@@ -1456,7 +1749,7 @@ Rectangle {
 
                 // Output ports (right edge).
                 Repeater {
-                    model: modelData.outputs
+                    model: nodeRect.collapsed ? [] : modelData.outputs
                     delegate: Item {
                         required property var modelData
                         required property int index
@@ -1483,13 +1776,7 @@ Rectangle {
                                 id: outPortArea
                                 anchors.fill: parent; anchors.margins: -4
                                 hoverEnabled: true
-                                onPressed: {
-                                    root.linkFromPort = parent.parent.modelData.id
-                                    var c = root.portCenter(root.linkFromPort)
-                                    root.linkX = c ? c.x : 0
-                                    root.linkY = c ? c.y : 0
-                                    root.linking = true
-                                }
+                                onPressed: root.beginLinkFromPort(parent.parent.modelData.id)
                                 onPositionChanged: (m) => {
                                     var w = world.mapFromItem(this, m.x, m.y)
                                     root.linkX = w.x; root.linkY = w.y
@@ -1526,20 +1813,20 @@ Rectangle {
                     }
                 }
 
-                // Live image preview strip (preview sink nodes), below the
-                // port rows.
-                Rectangle {
-                    visible: root.nodePreviews[nodeRect.nodeId] !== undefined
+                // Live preview strip below the pins. Closed, nothing of it is
+                // built and the model reads nothing for it.
+                Loader {
+                    active: nodeRect.modelData.previewVisible === true
                     anchors { left: parent.left; right: parent.right
                               bottom: parent.bottom }
                     anchors.margins: 6
-                    height: root.previewHeight(nodeRect.modelData) - 12
-                    color: theme.color.graph.canvas
-                    radius: 3
-                    PhLiveImage {
-                        anchors.fill: parent
-                        anchors.margins: 2
-                        source: root.nodePreviews[nodeRect.nodeId] ?? ""
+                    height: root.previewH - 12
+                    sourceComponent: NodePreview {
+                        nodeId: nodeRect.nodeId
+                        preview: root.nodePreviews[nodeRect.nodeId]
+                        tint: root.portColor(root.previewPortOf(nodeRect.modelData))
+                        portCount: (nodeRect.modelData.previewPorts || []).length
+                        viewScale: world.scale
                     }
                 }
 
@@ -1633,6 +1920,7 @@ Rectangle {
 
     // Home (top-right), where the 2D viewport has it.
     ViewportToolButton {
+        id: homeButton
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 6
@@ -1640,6 +1928,19 @@ Rectangle {
         icon: "home"
         label: qsTr("Frame all nodes")
         onTapped: root.frameAll()
+    }
+    // Pins only on every node, properties left to the property panel.
+    ViewportToolButton {
+        anchors.top: parent.top
+        anchors.right: homeButton.left
+        anchors.topMargin: 6
+        anchors.rightMargin: 4
+        z: 5
+        icon: "adjustments"
+        checked: !root.paramsHiddenAll
+        label: root.paramsHiddenAll ? qsTr("Show properties on nodes")
+                                    : qsTr("Hide properties on nodes")
+        onTapped: root.paramsHiddenAll = !root.paramsHiddenAll
     }
 
     // Navigation tools down the right edge, where the 2D and 3D viewports
