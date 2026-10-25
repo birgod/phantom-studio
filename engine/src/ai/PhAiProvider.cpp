@@ -13,27 +13,10 @@ bool PhAiProvider::can(PhAiNeed need) const {
     return supportsChat() && supportsVision();
   case PhAiNeed::Embedding:
     return supportsEmbedding();
-  case PhAiNeed::Transcription:
-    return supportsTranscription();
   case PhAiNeed::VoiceActivity:
     return supportsVoiceActivity();
-  case PhAiNeed::Speech:
-    return supportsSpeech();
   }
   return false;
-}
-
-PhAiResponse PhAiProvider::transcribe(const PhAiTranscriptionRequest &) {
-  PhAiResponse response;
-  response.errorMessage = displayName() + " cannot transcribe speech";
-  return response;
-}
-
-PhAiResponse PhAiProvider::synthesize(const PhAiSpeechRequest &,
-                                      const SpeechCallback &) {
-  PhAiResponse response;
-  response.errorMessage = displayName() + " cannot speak";
-  return response;
 }
 
 std::unique_ptr<PhVoiceDetector>

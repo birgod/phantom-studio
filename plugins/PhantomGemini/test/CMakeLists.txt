@@ -2,9 +2,11 @@ add_executable(PhantomGeminiTest
     PhGeminiProtocolTest.cpp
     PhAntigravityAgentTest.cpp
     ../src/PhAntigravityAgent.cpp
+    ../src/PhGeminiApi.cpp
     ../src/PhGeminiProtocol.cpp
     ../src/PhGeminiProvider.cpp
     ../src/PhGeminiSettings.cpp
+    ../src/PhGeminiSpeechNodes.cpp
 )
 
 target_include_directories(PhantomGeminiTest PRIVATE ../src)

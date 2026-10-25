@@ -175,20 +175,24 @@ PhAiResponse PhOpenAIProtocol::readResponse(const nlohmann::json &response) {
   return out;
 }
 
-std::optional<PhOpenAIProtocol::Form>
-PhOpenAIProtocol::buildTranscription(const PhAiTranscriptionRequest &request,
-                                     const std::string &defaultModel,
-                                     const std::string &boundary) {
-  if (request.samples.empty() || request.sampleRate <= 0)
+std::vector<std::string> PhOpenAIProtocol::transcriptionModels() {
+  return {"gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"};
+}
+
+std::optional<PhOpenAIProtocol::Form> PhOpenAIProtocol::buildTranscription(
+    std::span<const float> samples, int sampleRate,
+    const Transcription &request, const std::string &boundary) {
+  if (samples.empty() || sampleRate <= 0)
     return std::nullopt;
-  const std::string audio = phEncodeWav(
-      request.samples.data(), request.samples.size(), 1, request.sampleRate);
+  const std::string audio =
+      phEncodeWav(samples.data(), samples.size(), 1, sampleRate);
   std::string body;
   auto field = [&](const std::string &name, const std::string &value) {
     body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" +
             name + "\"\r\n\r\n" + value + "\r\n";
   };
-  field("model", request.model.empty() ? defaultModel : request.model);
+  field("model",
+        request.model.empty() ? transcriptionModels().front() : request.model);
   field("response_format", "json");
   if (!request.language.empty())
     field("language", request.language);
@@ -246,7 +250,7 @@ PhOpenAIProtocol::speechVoices(const std::string &model) {
   return voices;
 }
 
-Json PhOpenAIProtocol::buildSpeech(const PhAiSpeechRequest &request) {
+Json PhOpenAIProtocol::buildSpeech(const Speech &request) {
   const std::string model =
       request.model.empty() ? speechModels().front() : request.model;
   Json body = {{"model", model},

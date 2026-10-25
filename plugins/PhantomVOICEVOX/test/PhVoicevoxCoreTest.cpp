@@ -1,12 +1,11 @@
 #include "PhVoicevoxCore.hpp"
-#include "PhVoicevoxCoreProvider.hpp"
+#include "PhVoicevoxCoreRuntime.hpp"
 #include "PhVoicevoxModelResource.hpp"
 #include "PhVoicevoxSettings.hpp"
-#include <PhAiServer.hpp>
+#include "PhVoicevoxVoiceNodes.hpp"
 #include <PhEngine.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSettingsServer.hpp>
-#include <PhTextToSpeechNode.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -21,7 +20,7 @@
 namespace fs = std::filesystem;
 
 namespace {
-// The settings, as the provider reads them: a server of its own, so what a
+// The settings, as the core reads them: a server of its own, so what a
 // test sets is not the person's.
 class VoicevoxCore : public ::testing::Test {
 protected:
@@ -83,19 +82,12 @@ TEST(PhVoicevoxModelResource, SaysWhenAFileIsNoModel) {
   fs::remove(path);
 }
 
-// The model is a .vvm asset the node references, shown even before the
-// project has one; a file that is no model has no voices.
-TEST_F(VoicevoxCore, ANodeChoosesItsModelAsAnAsset) {
-  auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhAiServer>())
-    engine.registerSubsystem(std::make_unique<PhAiServer>());
-  auto provider = std::make_shared<PhVoicevoxCoreProvider>();
-  engine.getSubsystem<PhAiServer>()->registerProvider(provider);
-
-  PhTextToSpeechNode tts;
-  tts.setProvider("voicevox-core");
-  EXPECT_EQ(tts.modelField(), "asset");
-  EXPECT_EQ(tts.modelAssetChoices(), "\tDefault");
+// The model is a .vvm asset the node references, the project's first when it
+// names none; a file that is no model has no voices.
+TEST_F(VoicevoxCore, AVoiceNodeNamesItsModelAsAnAsset) {
+  PhVoicevoxCoreVoiceNode voice;
+  EXPECT_EQ(voice.modelChoices(), "\tDefault");
+  EXPECT_EQ(voice.voiceChoices(), "\tDefault");
 
   const fs::path path = fs::temp_directory_path() / "ph-not-a-voice.vvm";
   std::ofstream(path) << "not a zip";
@@ -104,52 +96,52 @@ TEST_F(VoicevoxCore, ANodeChoosesItsModelAsAnAsset) {
         return std::make_shared<PhVoicevoxModelResource>();
       }));
   ASSERT_TRUE(model && model->loadSource(path.string()));
-  tts.setModelAsset(std::shared_ptr<PhAiModelResource>(model));
-  EXPECT_TRUE(provider->speechVoices("voicevox-model-asset").empty());
+  voice.setModel(std::shared_ptr<PhVoicevoxModelResource>(model));
+  EXPECT_EQ(voice.speech().model, "voicevox-model-asset");
+  EXPECT_EQ(voice.voiceChoices(), "\tDefault");
+  EXPECT_NE(voice.synthesizer(), nullptr);
 
   resources().destroy("voicevox-model-asset");
-  engine.getSubsystem<PhAiServer>()->unregisterProvider("voicevox-core");
   fs::remove(path);
 }
 
 // No models: no voices, and speaking says to import one. Before a runtime is
 // loaded (it is, once per process), it says that is missing too.
 TEST_F(VoicevoxCore, WithoutAModelItSaysWhatIsMissing) {
-  PhVoicevoxCoreProvider provider;
-  provider.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
-  EXPECT_TRUE(provider.speechVoices("").empty());
+  PhVoicevoxCoreRuntime core;
+  core.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
+  EXPECT_TRUE(core.voices("").empty());
 
-  PhAiSpeechRequest request;
+  PhVoicevoxSpeech request;
   request.text = "こんにちは";
-  auto response = provider.synthesize(request, {});
+  auto response = core.synthesize(request, {});
   EXPECT_FALSE(response.ok);
   EXPECT_NE(response.errorMessage.find("import a .vvm"), std::string::npos)
       << response.errorMessage;
 
   request.voice = "3";
   if (!voicevox_onnxruntime_get()) {
-    response = provider.synthesize(request, {});
+    response = core.synthesize(request, {});
     EXPECT_FALSE(response.ok);
     EXPECT_NE(response.errorMessage.find("ONNX Runtime"), std::string::npos)
         << response.errorMessage;
   }
 
   request.voice = "zundamon";
-  EXPECT_NE(
-      provider.synthesize(request, {}).errorMessage.find("not a VOICEVOX"),
-      std::string::npos);
+  EXPECT_NE(core.synthesize(request, {}).errorMessage.find("not a VOICEVOX"),
+            std::string::npos);
 }
 
 // The runtime the plugin ships loads: speaking gets past it to the model.
 TEST_F(VoicevoxCore, TheShippedRuntimeLoads) {
   settings().onnxruntime = PH_TEST_VOICEVOX_ONNXRUNTIME;
   settings().acceleration = PhVoicevoxSettings::Acceleration::Cpu;
-  PhVoicevoxCoreProvider provider;
-  provider.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
-  PhAiSpeechRequest request;
+  PhVoicevoxCoreRuntime core;
+  core.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
+  PhVoicevoxSpeech request;
   request.text = "こんにちは";
   request.voice = "3";
-  const auto response = provider.synthesize(request, {});
+  const auto response = core.synthesize(request, {});
   EXPECT_NE(voicevox_onnxruntime_get(), nullptr);
   EXPECT_NE(response.errorMessage.find("no VOICEVOX model"), std::string::npos)
       << response.errorMessage;
@@ -181,12 +173,12 @@ TEST_F(VoicevoxCore, SpeaksAndStreams) {
           model, [] { return std::make_shared<PhVoicevoxModelResource>(); }));
   ASSERT_TRUE(asset && asset->loadSource(files.front()));
   EXPECT_FALSE(asset->voices().empty()) << asset->voiceNames();
-  PhVoicevoxCoreProvider provider;
-  provider.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
-  const auto voices = provider.speechVoices(model);
+  PhVoicevoxCoreRuntime core;
+  core.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
+  const auto voices = core.voices(model);
   ASSERT_FALSE(voices.empty()) << "no voices in " << model;
   auto started = std::chrono::steady_clock::now();
-  provider.prepareSpeech(model, voices.front().id);
+  core.prepare(model, voices.front().id);
   const auto seconds = [](auto since) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                          since)
@@ -196,7 +188,7 @@ TEST_F(VoicevoxCore, SpeaksAndStreams) {
               voices.front().name.c_str(), seconds(started));
 
   for (const float pitch : {0.0f, 12.0f}) {
-    PhAiSpeechRequest request;
+    PhVoicevoxSpeech request;
     request.model = model;
     request.voice = voices.front().id;
     request.text = "こんにちは、ファントムスタジオです。今日はいい天気ですね。";
@@ -209,7 +201,7 @@ TEST_F(VoicevoxCore, SpeaksAndStreams) {
     // moment it was due (positive is a gap heard).
     double worstLate = 0;
     started = std::chrono::steady_clock::now();
-    const auto response = provider.synthesize(
+    const auto response = core.synthesize(
         request, [&](std::span<const float> samples, int sampleRate) {
           if (samples.empty())
             return true; // held back, asking whether to go on
@@ -242,19 +234,19 @@ TEST_F(VoicevoxCore, SpeaksAndStreams) {
   }
 
   // Told to stop at the first chance (held back or not), it stops.
-  PhAiSpeechRequest request;
+  PhVoicevoxSpeech request;
   request.model = model;
   request.voice = voices.front().id;
   request.text = "これは止められる長い文章です。最後まで話しません。";
   int pieces = 0;
-  const auto response = provider.synthesize(
+  const auto response = core.synthesize(
       request, [&](std::span<const float>, int) { return ++pieces < 1; });
   EXPECT_TRUE(response.ok);
   EXPECT_EQ(pieces, 1);
 
   // A voice the model does not have is not looked for elsewhere.
   request.voice = "999999";
-  EXPECT_NE(provider.synthesize(request, {}).errorMessage.find("has no voice"),
+  EXPECT_NE(core.synthesize(request, {}).errorMessage.find("has no voice"),
             std::string::npos);
   resources().destroy(model);
 }

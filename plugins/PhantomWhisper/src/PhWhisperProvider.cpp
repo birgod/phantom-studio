@@ -143,7 +143,24 @@ PhWhisperProvider::PhWhisperProvider() : _impl(std::make_unique<Impl>()) {}
 
 PhWhisperProvider::~PhWhisperProvider() = default;
 
-std::vector<std::string> PhWhisperProvider::transcriptionModelNames() const {
+namespace {
+std::mutex sharedMutex;
+std::shared_ptr<PhWhisperProvider> sharedProvider;
+} // namespace
+
+std::shared_ptr<PhWhisperProvider> PhWhisperProvider::shared() {
+  std::lock_guard lock(sharedMutex);
+  if (!sharedProvider)
+    sharedProvider = std::make_shared<PhWhisperProvider>();
+  return sharedProvider;
+}
+
+void PhWhisperProvider::release() {
+  std::lock_guard lock(sharedMutex);
+  sharedProvider.reset();
+}
+
+std::vector<std::string> PhWhisperProvider::transcriptionModels() const {
   return models(false);
 }
 
@@ -183,16 +200,16 @@ PhAiResponse PhWhisperProvider::complete(const PhAiRequest &) {
 }
 
 PhAiResponse
-PhWhisperProvider::transcribe(const PhAiTranscriptionRequest &request) {
+PhWhisperProvider::transcribe(std::span<const float> samples, int sampleRate,
+                              const PhWhisperTranscription &request) {
   PhAiResponse out;
-  if (request.samples.empty() || request.sampleRate <= 0) {
+  if (samples.empty() || sampleRate <= 0) {
     out.errorMessage = "nothing was recorded";
     return out;
   }
   // The model hears 16 kHz.
-  const std::vector<float> audio =
-      phResampleMono(request.samples.data(), request.samples.size(),
-                     request.sampleRate, WHISPER_SAMPLE_RATE);
+  const std::vector<float> audio = phResampleMono(
+      samples.data(), samples.size(), sampleRate, WHISPER_SAMPLE_RATE);
 
   std::lock_guard lock(_impl->mutex);
   if (!_impl->ensureLoaded(modelFile(request.model, false), out.errorMessage))

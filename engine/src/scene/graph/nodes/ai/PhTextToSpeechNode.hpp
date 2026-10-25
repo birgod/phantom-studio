@@ -2,7 +2,6 @@
 
 #include "PhApi.hpp"
 #include "PhAsyncGraphNode.hpp"
-#include "PhGraphAiModel.hpp"
 #include <memory>
 #include <string>
 
@@ -12,9 +11,12 @@ enum class PhSpeechWhenBusy {
   Interrupt, // stop what is being said, and say this instead
 };
 
-// Says what arrives on `text`, in a voice a provider has (VOICEVOX, an API):
-// the sound comes out on `audio` as it is made, a sentence at a time, so an
-// Audio Out node wired to it starts speaking before the rest is made.
+// Says what arrives on `text` in the voice wired into `voice` (a voice node:
+// VOICEVOX CORE, VOICEVOX API, OpenAI, Gemini -- each says what its service
+// can be told; this node knows none of it). The sound comes out on `audio` as
+// it is made, a sentence at a time, so an Audio Out node wired to it starts
+// speaking before the rest is made. With no voice wired, it says so on
+// `error` and fires `failed`.
 //
 // A new `text` is said by itself; once `speak` has been pulsed, only a pulse
 // says `text` (so the same reply twice is said twice, and a reply wired to
@@ -30,31 +32,8 @@ public:
   PhTextToSpeechNode();
   ~PhTextToSpeechNode() override;
 
-  const std::string &provider() const; // empty = default provider
-  void setProvider(const std::string &provider);
-  PH_GRAPH_AI_MODEL_MEMBERS
-  const std::string &voice() const; // empty = the provider's first
-  void setVoice(const std::string &voice);
-  const std::string &language() const; // ISO-639-1; empty = the voice's
-  void setLanguage(const std::string &language);
-  const std::string &instructions() const;
-  void setInstructions(const std::string &instructions);
-  float speed() const;
-  void setSpeed(float speed);
-  float pitch() const; // semitones
-  void setPitch(float pitch);
-  float intonation() const;
-  void setIntonation(float intonation);
   PhSpeechWhenBusy whenBusy() const;
   void setWhenBusy(PhSpeechWhenBusy whenBusy);
-
-  std::string providerChoices() const;
-  std::string voiceChoices() const;
-  // Which of the controls the provider hears, for showing only those.
-  bool hasSpeed() const;
-  bool hasPitch() const;
-  bool hasIntonation() const;
-  bool hasInstructions() const;
 
   bool needsGraphTick() const override;
 

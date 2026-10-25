@@ -57,18 +57,6 @@ std::string phAiProviderChoices(PhAiNeed need) {
   return choices;
 }
 
-std::string phAiTranscriptionModelChoices(const std::string &provider,
-                                          const std::string &current) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  PhAiProvider *resolved =
-      server ? server->resolveProvider(provider, PhAiNeed::Transcription)
-             : nullptr;
-  const auto models = resolved ? resolved->transcriptionModelNames()
-                               : std::vector<std::string>{};
-  return modelChoices(models, models.empty() ? std::string() : models.front(),
-                      current);
-}
-
 std::string phAiVoiceModelChoices(const std::string &provider,
                                   const std::string &current) {
   auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
@@ -80,43 +68,10 @@ std::string phAiVoiceModelChoices(const std::string &provider,
                       current);
 }
 
-std::string phAiSpeechModelChoices(const std::string &provider,
-                                   const std::string &current) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  PhAiProvider *resolved =
-      server ? server->resolveProvider(provider, PhAiNeed::Speech) : nullptr;
-  const auto models =
-      resolved ? resolved->speechModelNames() : std::vector<std::string>{};
+std::string phAiListChoices(const std::vector<std::string> &models,
+                            const std::string &current) {
   return modelChoices(models, models.empty() ? std::string() : models.front(),
                       current);
-}
-
-std::string phAiSpeechVoiceChoices(const std::string &provider,
-                                   const std::string &model,
-                                   const std::string &current,
-                                   std::function<void()> whenKnown) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  PhAiProvider *resolved =
-      server ? server->resolveProvider(provider, PhAiNeed::Speech) : nullptr;
-  const auto voices = resolved ? server->knownVoices(resolved->name(), model,
-                                                     std::move(whenKnown))
-                               : std::vector<PhAiVoice>{};
-  std::string choices = "\tDefault";
-  if (!voices.empty())
-    choices += " (" + voices.front().name + ")";
-  bool listed = current.empty();
-  for (const auto &voice : voices) {
-    if (voice.id.empty())
-      continue;
-    listed = listed || voice.id == current;
-    choices +=
-        "\n" + voice.id +
-        (voice.name.empty() || voice.name == voice.id ? std::string()
-                                                      : "\t" + voice.name);
-  }
-  if (!listed)
-    choices += "\n" + current;
-  return choices;
 }
 
 std::string phAiModelChoices(const std::string &provider,

@@ -1,5 +1,6 @@
 #include "PhGeminiProtocol.hpp"
 #include "PhGeminiProvider.hpp"
+#include "PhGeminiSpeechNodes.hpp"
 #include <PhBase64.hpp>
 #include <PhWav.hpp>
 #include <cstdint>
@@ -158,12 +159,11 @@ TEST(PhGeminiProtocol, ParsesModelIdsAndIgnoresCliDiagnostics) {
 // Gemini listens through generateContent: the recording inline with the
 // instruction, and the transcript is the reply's text.
 TEST(PhGeminiProtocol, TranscribesThroughGenerateContent) {
-  PhAiTranscriptionRequest request;
-  request.samples = {0.0f, 0.5f};
-  request.sampleRate = 16000;
+  const std::vector<float> samples = {0.0f, 0.5f};
+  PhGeminiProtocol::Transcription request;
   request.language = "ja";
   const auto [path, body] =
-      PhGeminiProtocol::buildTranscription(request, "gemini-x");
+      PhGeminiProtocol::buildTranscription(samples, 16000, request, "gemini-x");
   EXPECT_EQ(path, "/v1beta/models/gemini-x:generateContent");
   const auto &parts = body["contents"][0]["parts"];
   ASSERT_EQ(parts.size(), 2u);
@@ -188,7 +188,7 @@ TEST(PhGeminiProtocol, TranscribesThroughGenerateContent) {
 // Text to speech through the Interactions API: the voice in the speech
 // config, how to say it as a style rather than in what is read.
 TEST(PhGeminiProtocolTest, AsksForSpeechInAVoice) {
-  PhAiSpeechRequest request;
+  PhGeminiProtocol::Speech request;
   request.text = "Have a wonderful day!";
   Json body = PhGeminiProtocol::buildSpeech(request);
   EXPECT_EQ(body["model"], "gemini-3.8-flash-tts");
@@ -206,6 +206,20 @@ TEST(PhGeminiProtocolTest, AsksForSpeechInAVoice) {
   EXPECT_EQ(style["type"], "speech_metadata");
   EXPECT_EQ(style["style"], "cheerful and friendly");
   EXPECT_EQ(PhGeminiProtocol::speechVoices().size(), 30u);
+}
+
+// The nodes offer what the service has, the default first.
+TEST(PhGeminiSpeechNodes, OfferTheModelsAndVoices) {
+  PhGeminiVoiceNode voice;
+  EXPECT_EQ(voice.voiceChoices().rfind("\tDefault (Kore)", 0), 0u);
+  EXPECT_NE(voice.modelChoices().find("\ngemini-3.8-flash-tts"),
+            std::string::npos);
+  voice.setVoice("Puck");
+  EXPECT_NE(voice.synthesizer(), nullptr);
+  PhGeminiTranscriberNode ears;
+  ears.setLanguage("ja");
+  EXPECT_NE(ears.modelChoices().find("\tDefault (gemini-"), std::string::npos);
+  EXPECT_NE(ears.transcriber(), nullptr);
 }
 
 namespace {

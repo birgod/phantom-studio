@@ -1,11 +1,9 @@
 #include "PhTextToSpeechNode.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
 #include "PhAudioBuffer.hpp"
-#include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include "PhSpeechText.hpp"
+#include "PhVoiceNode.hpp"
 #include <atomic>
 #include <deque>
 #include <future>
@@ -19,28 +17,9 @@ struct Piece {
   int sampleRate = 0;
 };
 
-PhAiProvider *resolve(const std::string &name) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  return server ? server->resolveProvider(name, PhAiNeed::Speech) : nullptr;
-}
-
-PhAiSpeechControls controlsOf(const std::string &name) {
-  PhAiProvider *provider = resolve(name);
-  return provider && provider->can(PhAiNeed::Speech)
-             ? provider->speechControls()
-             : PhAiSpeechControls{};
-}
 } // namespace
 
 struct PhTextToSpeechNode::Impl {
-  std::string provider;
-  PhGraphAiModel model{PhGraphAiModel::List::Speech, PhAiNeed::Speech};
-  std::string voice;
-  std::string language;
-  std::string instructions;
-  float speed = 1.0f;
-  float pitch = 0.0f;
-  float intonation = 1.0f;
   PhSpeechWhenBusy whenBusy = PhSpeechWhenBusy::Queue;
 
   uint64_t seenText = 0;
@@ -49,9 +28,8 @@ struct PhTextToSpeechNode::Impl {
   bool pulsed = false; // `speak` has been used: text alone no longer speaks
   std::deque<std::string> waiting;
 
-  // What is being said (graph thread -> worker).
-  PhAiSpeechRequest job;
-  std::string jobProvider;
+  // What is being said, and in what voice (graph thread -> worker).
+  std::shared_ptr<PhSpeechSynthesizer> voice;
   std::vector<std::string> jobSentences;
   bool announce = false; // `started` is still to fire for it
 
@@ -86,6 +64,7 @@ struct PhTextToSpeechNode::Impl {
 PhTextToSpeechNode::PhTextToSpeechNode() : _impl(std::make_unique<Impl>()) {
   setName("Text to Speech");
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  addInput("voice", "voice");
   addInput("text", "string");
   addExecInput("speak");
   addExecInput("stop");
@@ -111,55 +90,12 @@ PhTextToSpeechNode::~PhTextToSpeechNode() {
     notifyPropertyChanged(#NAME);                                              \
   }
 
-const std::string &PhTextToSpeechNode::provider() const {
-  return _impl->provider;
-}
-PH_TTS_SETTER(const std::string &, provider, setProvider)
-const std::string &PhTextToSpeechNode::voice() const { return _impl->voice; }
-PH_TTS_SETTER(const std::string &, voice, setVoice)
-const std::string &PhTextToSpeechNode::language() const {
-  return _impl->language;
-}
-PH_TTS_SETTER(const std::string &, language, setLanguage)
-const std::string &PhTextToSpeechNode::instructions() const {
-  return _impl->instructions;
-}
-PH_TTS_SETTER(const std::string &, instructions, setInstructions)
-float PhTextToSpeechNode::speed() const { return _impl->speed; }
-PH_TTS_SETTER(float, speed, setSpeed)
-float PhTextToSpeechNode::pitch() const { return _impl->pitch; }
-PH_TTS_SETTER(float, pitch, setPitch)
-float PhTextToSpeechNode::intonation() const { return _impl->intonation; }
-PH_TTS_SETTER(float, intonation, setIntonation)
 PhSpeechWhenBusy PhTextToSpeechNode::whenBusy() const {
   return _impl->whenBusy;
 }
 PH_TTS_SETTER(PhSpeechWhenBusy, whenBusy, setWhenBusy)
 
 #undef PH_TTS_SETTER
-
-std::string PhTextToSpeechNode::providerChoices() const {
-  return phAiProviderChoices(PhAiNeed::Speech);
-}
-
-std::string PhTextToSpeechNode::voiceChoices() const {
-  return phAiSpeechVoiceChoices(_impl->provider,
-                                _impl->model.request(_impl->provider),
-                                _impl->voice, phGraphRepublisher(*this));
-}
-
-bool PhTextToSpeechNode::hasSpeed() const {
-  return controlsOf(_impl->provider).speed;
-}
-bool PhTextToSpeechNode::hasPitch() const {
-  return controlsOf(_impl->provider).pitch;
-}
-bool PhTextToSpeechNode::hasIntonation() const {
-  return controlsOf(_impl->provider).intonation;
-}
-bool PhTextToSpeechNode::hasInstructions() const {
-  return controlsOf(_impl->provider).instructions;
-}
 
 bool PhTextToSpeechNode::needsGraphTick() const {
   if (PhAsyncGraphNode::needsGraphTick() || !_impl->waiting.empty() ||
@@ -186,15 +122,15 @@ void PhTextToSpeechNode::onAsyncReset() {
 void PhTextToSpeechNode::onStart() {
   PhAsyncGraphNode::onStart();
   // The first thing said should not wait for the voice to load.
-  PhAiProvider *provider = resolve(_impl->provider);
-  if (!provider || !provider->can(PhAiNeed::Speech))
+  const PhVoiceNode *node = phWiredVoice(*this);
+  std::shared_ptr<PhSpeechSynthesizer> voice =
+      node ? node->synthesizer() : nullptr;
+  if (!voice)
     return;
   if (_impl->warming.valid())
     _impl->warming.wait();
-  _impl->warming = std::async(
-      std::launch::async,
-      [provider, model = _impl->model.request(_impl->provider),
-       voice = _impl->voice] { provider->prepareSpeech(model, voice); });
+  _impl->warming = std::async(std::launch::async,
+                              [voice = std::move(voice)] { voice->prepare(); });
 }
 
 void PhTextToSpeechNode::onStop() {
@@ -288,16 +224,10 @@ bool PhTextToSpeechNode::prepareJob() {
     impl.waiting.pop_front();
     if (sentences.empty())
       continue;
-    impl.job = {};
-    impl.job.model = impl.model.request(impl.provider);
-    impl.job.voice = impl.voice;
-    impl.job.language = impl.language;
-    impl.job.instructions = impl.instructions;
-    impl.job.speed = impl.speed;
-    impl.job.pitch = impl.pitch;
-    impl.job.intonation = impl.intonation;
+    // The voice as it is now: changes to it are heard from the next text.
+    const PhVoiceNode *node = phWiredVoice(*this);
+    impl.voice = node ? node->synthesizer() : nullptr;
     impl.jobSentences = std::move(sentences);
-    impl.jobProvider = impl.provider;
     impl.announce = true;
     std::lock_guard lock(impl.mutex);
     impl.cancel = false;
@@ -310,15 +240,9 @@ void PhTextToSpeechNode::runJob() {
   auto &impl = *_impl;
   impl.resultError.clear();
   impl.resultCancelled = false;
-  PhAiProvider *provider = resolve(impl.jobProvider);
-  if (!provider) {
-    impl.resultError = impl.jobProvider.empty()
-                           ? "no provider that speaks"
-                           : "AI provider not found: " + impl.jobProvider;
-    return;
-  }
-  if (!provider->can(PhAiNeed::Speech)) {
-    impl.resultError = provider->displayName() + " cannot speak";
+  if (!impl.voice) {
+    impl.resultError = "no voice: wire a voice node (VOICEVOX, OpenAI, "
+                       "Gemini) into `voice`";
     return;
   }
   const auto onAudio = [&impl](std::span<const float> samples, int sampleRate) {
@@ -337,9 +261,7 @@ void PhTextToSpeechNode::runJob() {
   for (const auto &sentence : impl.jobSentences) {
     if (cancelled())
       break;
-    PhAiSpeechRequest request = impl.job;
-    request.text = sentence;
-    const PhAiResponse response = provider->synthesize(request, onAudio);
+    const PhAiResponse response = impl.voice->synthesize(sentence, onAudio);
     if (!response.ok && !cancelled()) {
       impl.resultError = response.errorMessage.empty()
                              ? "speech synthesis failed"
@@ -348,6 +270,7 @@ void PhTextToSpeechNode::runJob() {
     }
   }
   impl.resultCancelled = cancelled();
+  impl.voice.reset(); // let go of the service between texts
 }
 
 void PhTextToSpeechNode::publishResult() {
@@ -358,88 +281,19 @@ void PhTextToSpeechNode::publishResult() {
   impl.finish = impl.error.empty() ? "done" : "failed";
 }
 
-PH_GRAPH_AI_MODEL_DEFINE(PhTextToSpeechNode, _impl->model, _impl->provider)
-
 PH_REGISTRATION {
-  PhType<PhTextToSpeechNode> type("TextToSpeechNode");
-  type.module("SceneGraph")
+  PhType<PhTextToSpeechNode>("TextToSpeechNode")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
       .type_meta(PhMeta::Description,
-                 "Says what arrives on `text` in a provider's voice; wire "
-                 "`audio` to an Audio Out to hear it.")
+                 "Says what arrives on `text` in the voice wired into "
+                 "`voice`; wire `audio` to an Audio Out to hear it.")
       .begin_enum<PhSpeechWhenBusy>("SpeechWhenBusy")
       .value("Queue", PhSpeechWhenBusy::Queue)
       .value("Interrupt", PhSpeechWhenBusy::Interrupt)
       .end_enum()
-      .method("providerChoices", &PhTextToSpeechNode::providerChoices)
-      .meta(PhMeta::ReadOnly, true)
-      .method("voiceChoices", &PhTextToSpeechNode::voiceChoices)
-      .meta(PhMeta::ReadOnly, true)
-      .readonly_property("hasSpeed", &PhTextToSpeechNode::hasSpeed)
-      .meta(PhMeta::EditorVisible, false)
-      .readonly_property("hasPitch", &PhTextToSpeechNode::hasPitch)
-      .meta(PhMeta::EditorVisible, false)
-      .readonly_property("hasIntonation", &PhTextToSpeechNode::hasIntonation)
-      .meta(PhMeta::EditorVisible, false)
-      .readonly_property("hasInstructions",
-                         &PhTextToSpeechNode::hasInstructions)
-      .meta(PhMeta::EditorVisible, false)
-      .property(
-          "provider", [](const PhTextToSpeechNode &n) { return n.provider(); },
-          [](PhTextToSpeechNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices");
-  phRegisterGraphAiModel(type,
-                         "The model that speaks; Default is the provider's.");
-  type.property(
-          "voice", [](const PhTextToSpeechNode &n) { return n.voice(); },
-          [](PhTextToSpeechNode &n, const std::string &v) { n.setVoice(v); })
-      .meta("options_method", "voiceChoices")
-      .meta(PhMeta::Description,
-            "Who speaks: one of the provider's voices (a VOICEVOX character's "
-            "style). Default is its first.")
-      .property(
-          "language", [](const PhTextToSpeechNode &n) { return n.language(); },
-          [](PhTextToSpeechNode &n, const std::string &v) { n.setLanguage(v); })
-      .meta(PhMeta::Description,
-            "The language as ISO-639-1 (\"ja\", \"en\"); empty is the "
-            "voice's.")
-      .property(
-          "instructions",
-          [](const PhTextToSpeechNode &n) { return n.instructions(); },
-          [](PhTextToSpeechNode &n, const std::string &v) {
-            n.setInstructions(v);
-          })
-      .meta(PhMeta::EditorVisibleWhen, "hasInstructions")
-      .meta(PhMeta::Description,
-            "How to say it, in words: \"cheerfully\", \"whispering\".")
-      .property(
-          "speed", [](const PhTextToSpeechNode &n) { return n.speed(); },
-          [](PhTextToSpeechNode &n, float v) { n.setSpeed(v); })
-      .meta(PhMeta::EditorVisibleWhen, "hasSpeed")
-      .meta(PhMeta::Min, 0.25)
-      .meta(PhMeta::Max, 4.0)
-      .meta(PhMeta::Step, 0.05)
-      .meta(PhMeta::Description, "1 is as fast as the voice speaks.")
-      .property(
-          "pitch", [](const PhTextToSpeechNode &n) { return n.pitch(); },
-          [](PhTextToSpeechNode &n, float v) { n.setPitch(v); })
-      .meta(PhMeta::EditorVisibleWhen, "hasPitch")
-      .meta(PhMeta::Min, -12.0)
-      .meta(PhMeta::Max, 12.0)
-      .meta(PhMeta::Step, 0.5)
-      .meta(PhMeta::Description, "Semitones up or down from the voice's.")
-      .property(
-          "intonation",
-          [](const PhTextToSpeechNode &n) { return n.intonation(); },
-          [](PhTextToSpeechNode &n, float v) { n.setIntonation(v); })
-      .meta(PhMeta::EditorVisibleWhen, "hasIntonation")
-      .meta(PhMeta::Min, 0.0)
-      .meta(PhMeta::Max, 2.0)
-      .meta(PhMeta::Step, 0.05)
-      .meta(PhMeta::Description,
-            "How much the pitch moves: 0 is flat, 1 as the voice has it.")
       .property(
           "whenBusy",
           [](const PhTextToSpeechNode &n) {

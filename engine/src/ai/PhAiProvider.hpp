@@ -4,7 +4,6 @@
 #include "PhApi.hpp"
 #include <functional>
 #include <memory>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -16,15 +15,7 @@ class PhVoiceDetector;
 
 // What a node or panel needs from a provider, to find or offer only those that
 // can.
-enum class PhAiNeed {
-  Chat,
-  Tools,
-  Vision,
-  Embedding,
-  Transcription,
-  VoiceActivity,
-  Speech
-};
+enum class PhAiNeed { Chat, Tools, Vision, Embedding, VoiceActivity };
 
 // What an agent a provider creates is wired to.
 struct PhAgentEnvironment {
@@ -46,8 +37,9 @@ public:
   virtual std::string displayName() const { return name(); }
 
   // Capability hints for model/feature selection. A provider that only
-  // transcribes or embeds says it does not chat, and is then never anyone's
-  // default for conversation.
+  // embeds or detects voices says it does not chat, and is then never
+  // anyone's default for conversation. (Speech is not a provider's: voice and
+  // transcriber nodes bring it, PhSpeech.hpp.)
   virtual bool supportsChat() const { return true; }
   virtual bool supportsTools() const { return false; }
   virtual bool supportsVision() const { return false; }
@@ -55,9 +47,7 @@ public:
   virtual bool supportsDocuments() const { return false; }
   virtual bool supportsStreaming() const { return false; }
   virtual bool supportsEmbedding() const { return false; }
-  virtual bool supportsTranscription() const { return false; }
   virtual bool supportsVoiceActivity() const { return false; }
-  virtual bool supportsSpeech() const { return false; }
   bool can(PhAiNeed need) const;
 
   // A model is named by a string: an API's model name, or -- for a provider
@@ -97,15 +87,6 @@ public:
     return {};
   }
 
-  // Speech to text: the words in a recording, as the response's message.
-  // Providers that report supportsTranscription() override this.
-  virtual PhAiResponse transcribe(const PhAiTranscriptionRequest &request);
-  // The models that transcribe, the default first. Not modelNames(): those
-  // are the ones that converse, and are rarely the same.
-  virtual std::vector<std::string> transcriptionModelNames() const {
-    return {};
-  }
-
   // A detector that tells speech from the rest, for splitting a stream into
   // utterances (PhSpeechSegmenter); one per stream, of `model` (empty = this
   // provider's default). Null when this provider has none, or none it can
@@ -114,35 +95,6 @@ public:
   createVoiceDetector(const std::string &model) const;
   // The models createVoiceDetector() takes, the default first.
   virtual std::vector<std::string> voiceModelNames() const { return {}; }
-
-  // Text to speech. The sound is handed over as it is made -- mono, at the
-  // rate it comes in -- so the first of it can be heard while the rest is
-  // still being made; one that makes it whole hands it over once. `onAudio`
-  // returning false means stop; called with no samples, it only asks that
-  // (for a provider holding back what it has made). The response says
-  // whether it worked.
-  // Providers that report supportsSpeech() override this.
-  using SpeechCallback =
-      std::function<bool(std::span<const float> samples, int sampleRate)>;
-  virtual PhAiResponse synthesize(const PhAiSpeechRequest &request,
-                                  const SpeechCallback &onAudio);
-  // The models that speak, the default first. Empty for a provider whose
-  // voice says it all (VOICEVOX): a node then shows no model.
-  virtual std::vector<std::string> speechModelNames() const { return {}; }
-  // The voices `model` (empty = the default) speaks in, the default first.
-  // May ask a server: a dropdown asks PhAiServer::knownVoices instead.
-  virtual std::vector<PhAiVoice> speechVoices(const std::string &model) const {
-    (void)model;
-    return {};
-  }
-  virtual PhAiSpeechControls speechControls() const { return {}; }
-  // Get `voice` ready (load its model, wake the server), so the first thing
-  // said does not wait for it. Blocking; called off the graph thread.
-  virtual void prepareSpeech(const std::string &model,
-                             const std::string &voice) {
-    (void)model;
-    (void)voice;
-  }
 
   // The agent a session talks to through this provider. The default runs the
   // engine's tool loop (PhApiAgent) over complete(), and needs the

@@ -1,4 +1,4 @@
-#include "PhVoicevoxCoreProvider.hpp"
+#include "PhVoicevoxCoreRuntime.hpp"
 #include "PhVoicevoxCore.hpp"
 #include "PhVoicevoxQuery.hpp"
 #include "PhVoicevoxSettings.hpp"
@@ -46,7 +46,7 @@ bool styleOf(const std::string &voice, VoicevoxStyleId &style) {
 }
 } // namespace
 
-struct PhVoicevoxCoreProvider::Impl {
+struct PhVoicevoxCoreRuntime::Impl {
   // The voices of each .vvm asked about, from its metas: read once per file
   // version.
   struct Model {
@@ -268,45 +268,44 @@ struct PhVoicevoxCoreProvider::Impl {
   }
 };
 
-PhVoicevoxCoreProvider::PhVoicevoxCoreProvider()
+namespace {
+std::mutex sharedMutex;
+std::shared_ptr<PhVoicevoxCoreRuntime> sharedRuntime;
+} // namespace
+
+PhVoicevoxCoreRuntime::PhVoicevoxCoreRuntime()
     : _impl(std::make_unique<Impl>()) {}
 
-PhVoicevoxCoreProvider::~PhVoicevoxCoreProvider() = default;
+std::shared_ptr<PhVoicevoxCoreRuntime> PhVoicevoxCoreRuntime::shared() {
+  std::lock_guard lock(sharedMutex);
+  if (!sharedRuntime)
+    sharedRuntime = std::make_shared<PhVoicevoxCoreRuntime>();
+  return sharedRuntime;
+}
 
-void PhVoicevoxCoreProvider::setDictionaryDirectory(
+void PhVoicevoxCoreRuntime::release() {
+  std::lock_guard lock(sharedMutex);
+  sharedRuntime.reset();
+}
+
+PhVoicevoxCoreRuntime::~PhVoicevoxCoreRuntime() = default;
+
+void PhVoicevoxCoreRuntime::setDictionaryDirectory(
     const std::string &directory) {
   std::lock_guard lock(_impl->coreMutex);
   _impl->dictionaryOverride = directory;
 }
 
-PhAiResponse PhVoicevoxCoreProvider::complete(const PhAiRequest &) {
-  PhAiResponse response;
-  response.errorMessage = displayName() + " speaks; it does not converse";
-  return response;
-}
-
-std::vector<std::string> PhVoicevoxCoreProvider::speechModelNames() const {
-  return phAiModelAssets("VoicevoxModelResource");
-}
-
 std::vector<PhAiVoice>
-PhVoicevoxCoreProvider::speechVoices(const std::string &model) const {
+PhVoicevoxCoreRuntime::voices(const std::string &model) const {
   return _impl->voicesOf(Impl::modelFile(model));
 }
 
-PhAiSpeechControls PhVoicevoxCoreProvider::speechControls() const {
-  PhAiSpeechControls controls;
-  controls.speed = true;
-  controls.pitch = true;
-  controls.intonation = true;
-  return controls;
-}
-
-void PhVoicevoxCoreProvider::prepareSpeech(const std::string &model,
-                                           const std::string &voice) {
+void PhVoicevoxCoreRuntime::prepare(const std::string &model,
+                                    const std::string &voice) {
   std::string id = voice;
   if (id.empty()) {
-    const auto voices = speechVoices(model);
+    const auto voices = this->voices(model);
     if (voices.empty())
       return;
     id = voices.front().id;
@@ -317,13 +316,13 @@ void PhVoicevoxCoreProvider::prepareSpeech(const std::string &model,
     PH_LOG_WARN("VOICEVOX: {}", error);
 }
 
-PhAiResponse
-PhVoicevoxCoreProvider::synthesize(const PhAiSpeechRequest &request,
-                                   const SpeechCallback &onAudio) {
+PhAiResponse PhVoicevoxCoreRuntime::synthesize(
+    const PhVoicevoxSpeech &request,
+    const PhSpeechSynthesizer::AudioCallback &onAudio) {
   PhAiResponse response;
   std::string voice = request.voice;
   if (voice.empty()) {
-    const auto voices = speechVoices(request.model);
+    const auto voices = this->voices(request.model);
     if (voices.empty()) {
       response.errorMessage = "no VOICEVOX voices: import a .vvm and choose "
                               "it as the model";

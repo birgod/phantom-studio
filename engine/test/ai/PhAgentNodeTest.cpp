@@ -12,6 +12,7 @@
 #include "PhMcpServer.hpp"
 #include "PhSpeechToTextNode.hpp"
 #include "PhToolCatalog.hpp"
+#include "PhTranscriberNode.hpp"
 #include "PhVariant.hpp"
 #include "PhVoiceActivityNode.hpp"
 #include <chrono>
@@ -398,21 +399,43 @@ TEST_F(AgentGraph, ItsDropdownsOfferProvidersAndModels) {
 }
 
 namespace {
-class Listener : public PhAiProvider {
+// What a transcriber was handed.
+struct Heard {
+  std::vector<float> samples;
+  int sampleRate = 0;
+  std::string language;
+};
+
+class Listener {
 public:
   std::mutex mutex;
-  std::vector<PhAiTranscriptionRequest> heard;
-  std::string name() const override { return "listener"; }
-  bool supportsChat() const override { return false; }
-  bool supportsTranscription() const override { return true; }
-  std::vector<std::string> transcriptionModelNames() const override {
-    return {"ears-1", "ears-2"};
-  }
-  PhAiResponse complete(const PhAiRequest &) override { return {}; }
-  PhAiResponse transcribe(const PhAiTranscriptionRequest &request) override {
-    std::lock_guard lock(mutex);
-    heard.push_back(request);
-    return say("hello robot");
+  std::vector<Heard> heard;
+};
+
+// A transcriber node of the test's own: its one setting is a language.
+class TestTranscriberNode : public PhTranscriberNode {
+public:
+  std::shared_ptr<Listener> listener = std::make_shared<Listener>();
+  std::string language;
+
+  std::shared_ptr<PhTranscriber> transcriber() const override {
+    class Ears : public PhTranscriber {
+    public:
+      std::shared_ptr<Listener> listener;
+      std::string language;
+      PhAiResponse transcribe(std::span<const float> samples,
+                              int sampleRate) override {
+        std::lock_guard lock(listener->mutex);
+        listener->heard.push_back(
+            {std::vector<float>(samples.begin(), samples.end()), sampleRate,
+             language});
+        return say("hello robot");
+      }
+    };
+    auto made = std::make_shared<Ears>();
+    made->listener = listener;
+    made->language = language;
+    return made;
   }
 };
 
@@ -434,15 +457,14 @@ private:
 // The Voice Activity node cuts the microphone's stream where speech starts
 // and ends; Speech to Text hears each utterance once, whole.
 TEST_F(AgentGraph, VoiceActivityCutsWhatSpeechToTextHears) {
-  auto listener = std::make_shared<Listener>();
-  PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
-      listener);
   auto *vad = add<PhVoiceActivityNode>();
   vad->setSilence(0.3);
   vad->setPreRoll(0.2);
+  auto *transcriber = add<TestTranscriberNode>();
+  transcriber->language = "ja";
+  auto listener = transcriber->listener;
   auto *ears = add<PhSpeechToTextNode>();
-  ears->setProvider("listener");
-  ears->setLanguage("ja");
+  wire(transcriber, "transcriber", ears, "transcriber");
   wire(vad, "utterance", ears, "audio");
   startGraph();
 
@@ -474,9 +496,6 @@ TEST_F(AgentGraph, VoiceActivityCutsWhatSpeechToTextHears) {
   // The pre-roll, the voice and a short tail -- not the quiet that ended it.
   EXPECT_NEAR(listener->heard[0].samples.size() / 48000.0, 0.2 + 0.4 + 0.2,
               0.05);
-  EXPECT_NE(ears->modelChoices().find("\tDefault (ears-1)"), std::string::npos);
-  PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
-      "listener");
 }
 
 // Push to talk: what is heard while `listen` is held is the utterance, quiet
@@ -521,11 +540,10 @@ TEST_F(AgentGraph, VoiceActivityFallsBackToTheBuiltInDetector) {
 // Wired straight to a microphone it would send 10 ms clicks; it says what is
 // missing instead.
 TEST_F(AgentGraph, SpeechToTextSaysAMicrophoneNeedsVoiceActivity) {
-  auto listener = std::make_shared<Listener>();
-  PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
-      listener);
+  auto *transcriber = add<TestTranscriberNode>();
+  auto listener = transcriber->listener;
   auto *ears = add<PhSpeechToTextNode>();
-  ears->setProvider("listener");
+  wire(transcriber, "transcriber", ears, "transcriber");
   startGraph();
   Voice voice;
   for (int i = 0; i < 20; ++i) {
@@ -536,22 +554,15 @@ TEST_F(AgentGraph, SpeechToTextSaysAMicrophoneNeedsVoiceActivity) {
             std::string::npos);
   std::lock_guard lock(listener->mutex);
   EXPECT_TRUE(listener->heard.empty());
-  PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
-      "listener");
 }
 
 // A file arrives whole (the Audio Clip node puts the clip out at once): it is
 // one recording, sent as it is, at its own rate and mixed to mono.
 TEST_F(AgentGraph, SpeechToTextTakesAClipWhole) {
-  auto listener = std::make_shared<Listener>();
-  PhEngine::getInstance().getSubsystem<PhAiServer>()->registerProvider(
-      listener);
+  auto *transcriber = add<TestTranscriberNode>();
+  auto listener = transcriber->listener;
   auto *ears = add<PhSpeechToTextNode>();
-  // No provider named: the one that can.
-  // The default that converses (scripted) cannot transcribe, so the models
-  // offered are those of the one that can.
-  EXPECT_NE(ears->modelChoices().find("\tDefault (ears-1)"), std::string::npos)
-      << ears->modelChoices();
+  wire(transcriber, "transcriber", ears, "transcriber");
   startGraph();
   std::vector<float> stereo(2 * 22050, 0.25f); // 1 s at 22.05 kHz
   ears->findInput("audio")->setValue(
@@ -565,6 +576,16 @@ TEST_F(AgentGraph, SpeechToTextTakesAClipWhole) {
   EXPECT_EQ(listener->heard[0].sampleRate, 22050);
   EXPECT_EQ(listener->heard[0].samples.size(), 22050u);
   EXPECT_FLOAT_EQ(listener->heard[0].samples[100], 0.25f);
-  PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
-      "listener");
+}
+
+// With no transcriber wired in, a recording fails and says why.
+TEST_F(AgentGraph, SpeechToTextWithoutATranscriberSaysSo) {
+  auto *ears = add<PhSpeechToTextNode>();
+  startGraph();
+  std::vector<float> clip(22050, 0.25f);
+  ears->findInput("audio")->setValue(
+      PhVariant(std::make_shared<PhAudioBuffer>(std::move(clip), 1, 22050)));
+  ASSERT_TRUE(runUntil([&] { return pulses(ears, "failed") == 1; }));
+  EXPECT_NE(output(ears, "error").toString().find("no transcriber"),
+            std::string::npos);
 }

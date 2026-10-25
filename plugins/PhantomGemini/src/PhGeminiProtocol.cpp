@@ -164,9 +164,9 @@ std::string PhGeminiProtocol::modelSlug(const std::string &line) {
   return slug;
 }
 
-std::pair<std::string, nlohmann::json>
-PhGeminiProtocol::buildTranscription(const PhAiTranscriptionRequest &request,
-                                     const std::string &defaultModel) {
+std::pair<std::string, nlohmann::json> PhGeminiProtocol::buildTranscription(
+    std::span<const float> samples, int sampleRate,
+    const Transcription &request, const std::string &defaultModel) {
   std::string instruction =
       "Write out what is said in this recording, word for word, in the "
       "language it is spoken in. Reply with the words only; if nothing is "
@@ -178,8 +178,7 @@ PhGeminiProtocol::buildTranscription(const PhAiTranscriptionRequest &request,
   const std::string model =
       request.model.empty() ? defaultModel : request.model;
   const std::string bytes =
-      phEncodeWav(request.samples.data(), request.samples.size(), 1,
-                  std::max(1, request.sampleRate));
+      phEncodeWav(samples.data(), samples.size(), 1, std::max(1, sampleRate));
   const std::string wav = phBase64Encode(
       reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size());
   nlohmann::json body = {
@@ -232,7 +231,7 @@ std::vector<PhAiVoice> PhGeminiProtocol::speechVoices() {
   return voices;
 }
 
-Json PhGeminiProtocol::buildSpeech(const PhAiSpeechRequest &request) {
+Json PhGeminiProtocol::buildSpeech(const Speech &request) {
   Json text = {{"type", "text"}, {"text", request.text}};
   // How to say it is not part of what is said: the text is read verbatim.
   if (!request.instructions.empty())

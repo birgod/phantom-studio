@@ -1,0 +1,107 @@
+#include "PhOpenAIApi.hpp"
+#include "PhOpenAISettings.hpp"
+#include <PhRandom.hpp>
+#include <PhSettingsServer.hpp>
+#include <PhWav.hpp>
+#include <cstdlib>
+#include <nlohmann/json.hpp>
+
+using Json = nlohmann::json;
+
+namespace {
+constexpr const char *kOpenAiUrl = "https://api.openai.com";
+} // namespace
+
+std::string PhOpenAIApi::key() {
+  if (const auto *settings = PhSettingsServer::section<PhOpenAISettings>();
+      settings && !settings->apiKey.empty())
+    return settings->apiKey;
+  // How CI and headless runs supply one without a settings file to write to.
+  const char *env = std::getenv("OPENAI_API_KEY");
+  return env ? env : std::string{};
+}
+
+std::string PhOpenAIApi::base() {
+  if (const auto *settings = PhSettingsServer::section<PhOpenAISettings>();
+      settings && !settings->baseUrl.empty())
+    return settings->baseUrl;
+  return kOpenAiUrl;
+}
+
+bool PhOpenAIApi::missingKey(const std::string &key) {
+  return key.empty() && base() == kOpenAiUrl;
+}
+
+PhHttpClient PhOpenAIApi::client(const std::string &key, int connectSeconds,
+                                 int readSeconds) {
+  PhHttpClient client(base());
+  client.setConnectionTimeout(connectSeconds);
+  client.setReadTimeout(readSeconds);
+  if (!key.empty())
+    client.setBearerToken(key);
+  return client;
+}
+
+PhAiResponse
+PhOpenAIApi::transcribe(std::span<const float> samples, int sampleRate,
+                        const PhOpenAIProtocol::Transcription &transcription) {
+  PhAiResponse out;
+  const std::string apiKey = key();
+  if (missingKey(apiKey)) {
+    out.errorMessage = kNoKey;
+    return out;
+  }
+  const auto form = PhOpenAIProtocol::buildTranscription(
+      samples, sampleRate, transcription, "PhantomStudio" + PhRandom::randId());
+  if (!form) {
+    out.errorMessage = "nothing was recorded";
+    return out;
+  }
+  PhHttpClient http = client(apiKey, 10, 120);
+  const PhHttpClient::Response resp =
+      http.post("/v1/audio/transcriptions", form->body, form->contentType);
+  if (!resp.ok()) {
+    out.errorMessage = "HTTP " + std::to_string(resp.status) +
+                       (resp.body.empty() ? "" : ": " + resp.body);
+    return out;
+  }
+  return PhOpenAIProtocol::readTranscription(
+      Json::parse(resp.body, nullptr, false));
+}
+
+PhAiResponse
+PhOpenAIApi::speak(const PhOpenAIProtocol::Speech &speech,
+                   const PhSpeechSynthesizer::AudioCallback &onAudio) {
+  PhAiResponse out;
+  const std::string apiKey = key();
+  if (missingKey(apiKey)) {
+    out.errorMessage = kNoKey;
+    return out;
+  }
+  // The audio streams as it is made: each piece is handed on as it arrives.
+  PhHttpClient http = client(apiKey, 10, 120);
+  PhPcm16Decoder decoder;
+  std::vector<float> samples;
+  std::string error;
+  const int status = http.postStream(
+      "/v1/audio/speech", PhOpenAIProtocol::buildSpeech(speech).dump(),
+      "application/json",
+      [&](const char *data, size_t size) {
+        samples.clear();
+        decoder.push(data, size, samples);
+        return samples.empty() || !onAudio ||
+               onAudio(samples, PhOpenAIProtocol::kSpeechSampleRate);
+      },
+      {}, &error);
+  if (status < 200 || status >= 300) {
+    out.errorMessage =
+        status == 0
+            ? "cannot reach " + base()
+            : "HTTP " + std::to_string(status) +
+                  (error.empty() ? std::string()
+                                 : ": " + PhOpenAIProtocol::readError(error));
+    return out;
+  }
+  out.ok = true;
+  return out;
+}

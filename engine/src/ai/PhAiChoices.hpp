@@ -4,6 +4,7 @@
 #include "PhApi.hpp"
 #include <functional>
 #include <string>
+#include <vector>
 
 // The choices an AI property offers its dropdown (options_method):
 // "value\tlabel" per line, the empty value first for "the default".
@@ -19,24 +20,13 @@ PH_API std::string phAiProviderChoices(PhAiNeed need);
 PH_API std::string phAiModelChoices(const std::string &provider,
                                     const std::string &current,
                                     std::function<void()> whenKnown = {});
-// The same for the models that transcribe speech, which a provider lists at
-// once (PhAiProvider::transcriptionModelNames).
-PH_API std::string phAiTranscriptionModelChoices(const std::string &provider,
-                                                 const std::string &current);
 // The same for the models of a provider's voice detector.
 PH_API std::string phAiVoiceModelChoices(const std::string &provider,
                                          const std::string &current);
-// The same for the models that speak (PhAiProvider::speechModelNames).
-PH_API std::string phAiSpeechModelChoices(const std::string &provider,
-                                          const std::string &current);
-// The voices a provider's model speaks in, by name, as far as they are known
-// (PhAiServer::knownVoices: a server is asked off the calling thread, and
-// `whenKnown` called once it has answered). The current voice is among them
-// even when the server is not running.
-PH_API std::string phAiSpeechVoiceChoices(const std::string &provider,
-                                          const std::string &model,
-                                          const std::string &current,
-                                          std::function<void()> whenKnown = {});
+// The same for a list a node has itself (a plugin's own models), the first
+// being the default.
+PH_API std::string phAiListChoices(const std::vector<std::string> &models,
+                                   const std::string &current);
 
 // How a model reads to a person: a model asset by its name, a file by its
 // file name, an API's model as it is named.

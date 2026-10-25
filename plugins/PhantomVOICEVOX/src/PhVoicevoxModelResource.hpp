@@ -1,7 +1,7 @@
 #pragma once
 
 #include <PhAiModelResource.hpp>
-#include <PhAiTypes.hpp>
+#include <PhSpeech.hpp>
 #include <string>
 #include <vector>
 

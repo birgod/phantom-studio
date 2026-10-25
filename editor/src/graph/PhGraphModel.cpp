@@ -1099,8 +1099,14 @@ QVariantList nodeParams(PhGraphNode *node) {
 
 // Friendly type label from a reflected node type name: drop the "Ph" prefix and
 // "Node" suffix, then split camelCase into words (PhSetPropertyNode -> "Set
-// Property"). Used as a subtitle so a renamed node still shows its kind.
+// Property"). Used as a subtitle so a renamed node still shows its kind. A
+// type whose name a split cannot spell ("OpenAI Voice", "VOICEVOX CORE
+// Voice") says it with its own `label` type meta (not a base's).
 QString nodeTypeLabel(const QString &typeName) {
+  if (const PhTypeInfo *type =
+          PhTypeRegistry::getTypeByName(typeName.toStdString());
+      type && type->hasMetadata("label"))
+    return QString::fromStdString(type->getMetadata("label").toString());
   QString s = phReflectedTypeName(typeName);
   if (s.endsWith("Node"))
     s.chop(4);

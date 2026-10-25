@@ -1,5 +1,6 @@
 #include "PhWhisperModelResource.hpp"
 #include "PhWhisperProvider.hpp"
+#include "PhWhisperTranscriberNode.hpp"
 #include <PhAiTypes.hpp>
 #include <PhSpeechSegmenter.hpp>
 #include <PhVoiceDetector.hpp>
@@ -67,18 +68,27 @@ TEST(PhWhisperProvider, ListensButDoesNotConverse) {
   EXPECT_EQ(provider.name(), "whisper");
   EXPECT_FALSE(provider.can(PhAiNeed::Chat));
   EXPECT_FALSE(provider.can(PhAiNeed::Tools));
-  EXPECT_TRUE(provider.can(PhAiNeed::Transcription));
   EXPECT_FALSE(provider.complete(PhAiRequest{}).ok);
+}
+
+// The Whisper Transcriber node hands a Speech to Text node what it is set to.
+TEST(PhWhisperTranscriberNode, OffersTheModelsAndTranscribes) {
+  PhWhisperTranscriberNode node;
+  EXPECT_EQ(node.modelChoices().rfind("\tDefault", 0), 0u);
+  node.setLanguage("ja");
+  auto ears = node.transcriber();
+  ASSERT_NE(ears, nullptr);
+  EXPECT_EQ(ears->transcribe({}, 16000).errorMessage, "nothing was recorded");
 }
 
 TEST(PhWhisperProvider, SaysWhyWithoutAModelOrARecording) {
   PhWhisperProvider provider;
-  PhAiTranscriptionRequest request;
-  EXPECT_EQ(provider.transcribe(request).errorMessage, "nothing was recorded");
-  request.samples.assign(16000, 0.0f);
-  request.sampleRate = 16000;
+  PhWhisperTranscription request;
+  EXPECT_EQ(provider.transcribe({}, 16000, request).errorMessage,
+            "nothing was recorded");
+  const std::vector<float> silence(16000, 0.0f);
   request.model = "/no/such/ggml-model.bin";
-  const PhAiResponse response = provider.transcribe(request);
+  const PhAiResponse response = provider.transcribe(silence, 16000, request);
   EXPECT_FALSE(response.ok);
   EXPECT_NE(response.errorMessage.find("not found"), std::string::npos)
       << response.errorMessage;
@@ -102,12 +112,10 @@ TEST(PhWhisperProvider, TranscribesSpeech) {
     up[i] = samples[std::min(i / 3, samples.size() - 1)];
 
   PhWhisperProvider provider;
-  PhAiTranscriptionRequest request;
+  PhWhisperTranscription request;
   request.model = model;
-  request.samples = std::move(up);
-  request.sampleRate = rate * 3;
   request.language = "en";
-  const PhAiResponse response = provider.transcribe(request);
+  const PhAiResponse response = provider.transcribe(up, rate * 3, request);
   ASSERT_TRUE(response.ok) << response.errorMessage;
   const std::string heard = lower(response.message.content);
   EXPECT_NE(heard.find("ask not what your country can do for you"),
@@ -177,11 +185,10 @@ TEST(PhWhisperProvider, TellsAWhisperModelFromASileroOne) {
 
   PhWhisperProvider provider;
   EXPECT_FALSE(provider.createVoiceDetector(model));
-  PhAiTranscriptionRequest request;
-  request.samples.assign(16000, 0.0f);
-  request.sampleRate = 16000;
+  const std::vector<float> silence(16000, 0.0f);
+  PhWhisperTranscription request;
   request.model = vad;
-  const PhAiResponse response = provider.transcribe(request);
+  const PhAiResponse response = provider.transcribe(silence, 16000, request);
   EXPECT_FALSE(response.ok);
   EXPECT_NE(response.errorMessage.find("voice detector"), std::string::npos)
       << response.errorMessage;
@@ -195,7 +202,8 @@ TEST(PhWhisperProvider, SaysWhereToGetAModelForTheWrongDownload) {
       std::filesystem::temp_directory_path() / "ph-whisper-wrong-download";
   std::filesystem::create_directories(dir);
   const std::string pytorch = (dir / "pytorch_model.bin").string();
-  std::ofstream(pytorch, std::ios::binary) << "PK\x03\x04" "archive/data.pkl";
+  std::ofstream(pytorch, std::ios::binary) << "PK\x03\x04"
+                                              "archive/data.pkl";
   const std::string other = (dir / "weights.bin").string();
   std::ofstream(other, std::ios::binary) << "something else entirely";
   EXPECT_EQ(phWhisperFileKind(pytorch), PhWhisperFileKind::PyTorch);
@@ -206,17 +214,16 @@ TEST(PhWhisperProvider, SaysWhereToGetAModelForTheWrongDownload) {
   EXPECT_NE(resource.kind().find("PyTorch"), std::string::npos);
 
   PhWhisperProvider provider;
-  PhAiTranscriptionRequest request;
-  request.samples.assign(16000, 0.0f);
-  request.sampleRate = 16000;
+  const std::vector<float> silence(16000, 0.0f);
+  PhWhisperTranscription request;
   request.model = pytorch;
-  PhAiResponse response = provider.transcribe(request);
+  PhAiResponse response = provider.transcribe(silence, 16000, request);
   EXPECT_FALSE(response.ok);
   EXPECT_NE(response.errorMessage.find("ggerganov/whisper.cpp"),
             std::string::npos)
       << response.errorMessage;
   request.model = other;
-  response = provider.transcribe(request);
+  response = provider.transcribe(silence, 16000, request);
   EXPECT_NE(response.errorMessage.find("not a whisper.cpp"), std::string::npos)
       << response.errorMessage;
   EXPECT_FALSE(provider.createVoiceDetector(pytorch));

@@ -12,13 +12,13 @@ class PhGraphNode;
 
 // The model a graph AI node runs, in the field that fits its provider: a
 // model asset of the project when the provider runs files on this machine
-// (Llama, Whisper) -- picked, dropped and followed like any other asset --
+// (Llama, Silero) -- picked, dropped and followed like any other asset --
 // and an API's model by name otherwise. Both are kept, so switching provider
 // and back loses neither.
 class PH_API PhGraphAiModel {
 public:
   // Which of the provider's model lists it draws on.
-  enum class List { Conversation, Transcription, VoiceDetector, Speech };
+  enum class List { Conversation, VoiceDetector };
 
   // `need` resolves an unnamed provider (the default for it); a voice
   // detector's empty provider is the built-in one, which has no model.

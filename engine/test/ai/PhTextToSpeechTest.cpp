@@ -1,5 +1,3 @@
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
 #include "PhAudioBuffer.hpp"
 #include "PhAudioOutNode.hpp"
 #include "PhAudioQueueSource.hpp"
@@ -11,6 +9,7 @@
 #include "PhTextToSpeechNode.hpp"
 #include "PhVariant.hpp"
 #include "PhVoiceActivityNode.hpp"
+#include "PhVoiceNode.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -124,40 +123,28 @@ TEST(PhAudioQueueSource, ClearDropsWhatWasWritten) {
 // ── Graph ───────────────────────────────────────────────────────────────────
 
 namespace {
+// What a voice was asked to say, and in what voice and speed.
+struct Said {
+  std::string text;
+  std::string voice;
+  float speed = 1.0f;
+};
+
 // Says each sentence as two pieces of 10 ms at 24 kHz, the first at 0.5 and
 // the second at 0.25; when held, keeps making sound until told to stop.
-class Speaker : public PhAiProvider {
+class Speaker {
 public:
   std::mutex mutex;
-  std::vector<PhAiSpeechRequest> said;
+  std::vector<Said> said;
   std::vector<std::string> prepared;
   std::atomic<bool> hold{false};
   std::atomic<bool> fail{false};
-  std::vector<std::string> models;
 
-  std::string name() const override { return "speaker"; }
-  bool supportsChat() const override { return false; }
-  bool supportsSpeech() const override { return true; }
-  PhAiResponse complete(const PhAiRequest &) override { return {}; }
-  std::vector<std::string> speechModelNames() const override { return models; }
-  std::vector<PhAiVoice> speechVoices(const std::string &) const override {
-    return {{"3", "Zundamon (Normal)", "ja"}, {"8", "Tsumugi", "ja"}};
-  }
-  PhAiSpeechControls speechControls() const override {
-    PhAiSpeechControls controls;
-    controls.speed = true;
-    controls.pitch = true;
-    return controls;
-  }
-  void prepareSpeech(const std::string &, const std::string &voice) override {
-    std::lock_guard lock(mutex);
-    prepared.push_back(voice);
-  }
-  PhAiResponse synthesize(const PhAiSpeechRequest &request,
-                          const SpeechCallback &onAudio) override {
+  PhAiResponse say(const Said &what,
+                   const PhSpeechSynthesizer::AudioCallback &onAudio) {
     {
       std::lock_guard lock(mutex);
-      said.push_back(request);
+      said.push_back(what);
     }
     PhAiResponse response;
     if (fail) {
@@ -179,9 +166,39 @@ public:
     onAudio(second, 24000);
     return response;
   }
-  std::vector<PhAiSpeechRequest> requests() {
+  std::vector<Said> requests() {
     std::lock_guard lock(mutex);
     return said;
+  }
+};
+
+// A voice node of the test's own: its settings are a voice and a speed.
+class TestVoiceNode : public PhVoiceNode {
+public:
+  std::shared_ptr<Speaker> speaker;
+  std::string voice;
+  float speed = 1.0f;
+
+  std::shared_ptr<PhSpeechSynthesizer> synthesizer() const override {
+    class Voice : public PhSpeechSynthesizer {
+    public:
+      std::shared_ptr<Speaker> speaker;
+      Said settings;
+      PhAiResponse synthesize(const std::string &text,
+                              const AudioCallback &onAudio) override {
+        Said what = settings;
+        what.text = text;
+        return speaker->say(what, onAudio);
+      }
+      void prepare() override {
+        std::lock_guard lock(speaker->mutex);
+        speaker->prepared.push_back(settings.voice);
+      }
+    };
+    auto made = std::make_shared<Voice>();
+    made->speaker = speaker;
+    made->settings = {{}, voice, speed};
+    return made;
   }
 };
 
@@ -189,25 +206,21 @@ class SpeechGraph : public ::testing::Test {
 protected:
   std::shared_ptr<Speaker> speaker = std::make_shared<Speaker>();
   PhGraphScene scene;
+  TestVoiceNode *voice = nullptr;
   PhTextToSpeechNode *tts = nullptr;
   std::vector<float> heard; // everything put out on `audio`
 
   void SetUp() override {
     auto &engine = PhEngine::getInstance();
-    if (!engine.getSubsystem<PhAiServer>())
-      engine.registerSubsystem(std::make_unique<PhAiServer>());
     if (!engine.getSubsystem<PhAudioServer>())
       engine.registerSubsystem(std::make_unique<PhAudioServer>());
-    engine.getSubsystem<PhAiServer>()->registerProvider(speaker);
+    voice = add<TestVoiceNode>();
+    voice->speaker = speaker;
     tts = add<PhTextToSpeechNode>();
-    tts->setProvider("speaker");
+    ASSERT_TRUE(scene.connectByPortNames(voice, "voice", tts, "voice"));
   }
 
-  void TearDown() override {
-    scene.stop();
-    PhEngine::getInstance().getSubsystem<PhAiServer>()->unregisterProvider(
-        "speaker");
-  }
+  void TearDown() override { scene.stop(); }
 
   std::vector<PhGraphNode *> nodes;
   std::map<const PhGraphPort *, uint64_t> baseline;
@@ -272,8 +285,8 @@ protected:
 // Each sentence is asked for on its own, in order, and the sound of all of
 // them comes out on `audio`.
 TEST_F(SpeechGraph, SaysEachSentenceInTurn) {
-  tts->setVoice("8");
-  tts->setSpeed(1.5f);
+  voice->voice = "8";
+  voice->speed = 1.5f;
   start();
   say("こんにちは。さようなら。");
   ASSERT_TRUE(runUntil([&] { return pulses(tts, "done") == 1; }));
@@ -366,7 +379,7 @@ TEST_F(SpeechGraph, AFailureFiresFailedAndSaysWhy) {
 // The voice is got ready when the graph starts, not when the first thing is
 // said.
 TEST_F(SpeechGraph, GetsTheVoiceReadyOnStart) {
-  tts->setVoice("3");
+  voice->voice = "3";
   start();
   scene.stop(); // waits for it
   std::lock_guard lock(speaker->mutex);
@@ -374,34 +387,32 @@ TEST_F(SpeechGraph, GetsTheVoiceReadyOnStart) {
   EXPECT_EQ(speaker->prepared[0], "3");
 }
 
-// The voices are asked for off the calling thread and come in a moment
-// later; a voice typed in by hand stays.
-TEST_F(SpeechGraph, ItsDropdownsOfferTheProvidersVoicesAndControls) {
-  tts->setVoice("99");
-  std::string choices;
-  const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (std::chrono::steady_clock::now() < deadline) {
-    choices = tts->voiceChoices();
-    if (choices.find("Zundamon") != std::string::npos)
-      break;
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
-  EXPECT_NE(choices.find("\tDefault (Zundamon (Normal))"), std::string::npos)
-      << choices;
-  EXPECT_NE(choices.find("\n8\tTsumugi"), std::string::npos) << choices;
-  EXPECT_NE(choices.find("\n99"), std::string::npos) << choices;
-  EXPECT_NE(tts->providerChoices().find("\nspeaker\t"), std::string::npos);
+// The voice is taken as it is when something arrives to be said: a change
+// to the voice node is heard from the next text.
+TEST_F(SpeechGraph, AChangeToTheVoiceIsHeardFromTheNextText) {
+  voice->voice = "3";
+  start();
+  say("一つ目。");
+  ASSERT_TRUE(runUntil([&] { return pulses(tts, "done") == 1; }));
+  voice->voice = "8";
+  say("二つ目。");
+  ASSERT_TRUE(runUntil([&] { return pulses(tts, "done") == 2; }));
+  const auto requests = speaker->requests();
+  ASSERT_EQ(requests.size(), 2u);
+  EXPECT_EQ(requests[0].voice, "3");
+  EXPECT_EQ(requests[1].voice, "8");
+}
 
-  EXPECT_TRUE(tts->hasSpeed());
-  EXPECT_TRUE(tts->hasPitch());
-  EXPECT_FALSE(tts->hasIntonation());
-  EXPECT_FALSE(tts->hasInstructions());
-  // A voice that says it all leaves no model to choose; an API's models do.
-  EXPECT_EQ(tts->modelField(), "");
-  speaker->models = {"tts-1", "tts-1-hd"};
-  EXPECT_EQ(tts->modelField(), "name");
-  EXPECT_NE(tts->modelChoices().find("\tDefault (tts-1)"), std::string::npos);
+// With no voice wired in, it says so and fails rather than say nothing.
+TEST_F(SpeechGraph, WithoutAVoiceItSaysSo) {
+  for (auto *connection : scene.connectionsForNode(tts))
+    scene.removeConnection(connection);
+  start();
+  say("話す。");
+  ASSERT_TRUE(runUntil([&] { return pulses(tts, "failed") == 1; }));
+  EXPECT_NE(output(tts, "error").toString().find("no voice"), std::string::npos)
+      << output(tts, "error").toString();
+  EXPECT_TRUE(speaker->requests().empty());
 }
 
 // Audio Out plays what arrives, in turn, at the mix's rate, and says when it

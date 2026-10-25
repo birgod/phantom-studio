@@ -122,4 +122,6 @@ public:
   // The container this node lives in -- the owning group's, or the graph root's
   // -- or null while the node belongs to neither. Where its connections are.
   PhGraphContainer *owningContainer() const;
+  // The node wired into the input `input`, or null when nothing is.
+  PhGraphNode *wiredInto(const std::string &input) const;
 };

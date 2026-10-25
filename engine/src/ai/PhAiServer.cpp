@@ -2,7 +2,6 @@
 #include "PhAiProvider.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
-#include <chrono>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -19,9 +18,7 @@ struct PhAiServer::Impl {
     std::string provider;
     bool known = false;
     bool asking = false; // a thread is out; it clears this as its last act
-    std::chrono::steady_clock::time_point answeredAt;
     std::vector<std::string> names;
-    std::vector<PhAiVoice> voices;
     std::vector<std::function<void()>> waiting;
     std::thread thread;
   };
@@ -52,9 +49,7 @@ struct PhAiServer::Impl {
         std::lock_guard lock(questionsMutex);
         auto &question = questions[key];
         question.known = true;
-        question.answeredAt = std::chrono::steady_clock::now();
         question.names = std::move(answer.names);
-        question.voices = std::move(answer.voices);
         waiting = std::move(question.waiting);
       }
       for (const auto &callback : waiting)
@@ -183,39 +178,6 @@ PhAiServer::knownModelNames(const std::string &name,
       },
       std::move(whenKnown));
   return {};
-}
-
-std::vector<PhAiVoice>
-PhAiServer::knownVoices(const std::string &name, const std::string &model,
-                        std::function<void()> whenKnown) const {
-  auto it = _impl->providers.find(name);
-  if (it == _impl->providers.end())
-    return {};
-  if (it->second->modelsAreLocal())
-    return it->second->speechVoices(model);
-  // A server's voices change as it is started, stopped and given models:
-  // what it said is kept a while, and asked again after that (sooner when it
-  // said nothing -- it may not have been running yet).
-  constexpr auto kKeepVoices = std::chrono::seconds(15);
-  constexpr auto kKeepNoVoices = std::chrono::seconds(2);
-  std::lock_guard lock(_impl->questionsMutex);
-  const std::string key = "voices\n" + name + "\n" + model;
-  std::vector<PhAiVoice> voices;
-  bool fresh = false;
-  if (auto known = _impl->questions.find(key);
-      known != _impl->questions.end() && known->second.known) {
-    voices = known->second.voices;
-    fresh = std::chrono::steady_clock::now() - known->second.answeredAt <
-            (voices.empty() ? kKeepNoVoices : kKeepVoices);
-  }
-  if (!fresh)
-    _impl->ask(
-        key, name,
-        [provider = it->second, model](Impl::Question &answer) {
-          answer.voices = provider->speechVoices(model);
-        },
-        std::move(whenKnown));
-  return voices;
 }
 
 void PhAiServer::forgetModelNames(const std::string &name) {

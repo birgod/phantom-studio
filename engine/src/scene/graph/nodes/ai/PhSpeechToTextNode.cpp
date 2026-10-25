@@ -1,10 +1,8 @@
 #include "PhSpeechToTextNode.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
 #include "PhAudioBuffer.hpp"
-#include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
+#include "PhTranscriberNode.hpp"
 #include <deque>
 
 namespace {
@@ -18,19 +16,13 @@ struct Recording {
 } // namespace
 
 struct PhSpeechToTextNode::Impl {
-  std::string provider;
-  PhGraphAiModel model{PhGraphAiModel::List::Transcription,
-                       PhAiNeed::Transcription};
-  std::string language;
-  std::string hints;
-
   uint64_t seenRevision = 0;
   std::deque<Recording> waiting;
   bool tooShort = false; // what arrived is not something to transcribe
 
-  // The recording being transcribed (graph thread -> worker).
-  PhAiTranscriptionRequest job;
-  std::string jobProvider;
+  // The recording being transcribed, and by what (graph thread -> worker).
+  Recording job;
+  std::shared_ptr<PhTranscriber> transcriber;
 
   std::string resultText;
   std::string resultError;
@@ -44,6 +36,7 @@ struct PhSpeechToTextNode::Impl {
 PhSpeechToTextNode::PhSpeechToTextNode() : _impl(std::make_unique<Impl>()) {
   setName("Speech to Text");
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  addInput("transcriber", "transcriber");
   addInput("audio", "audio");
   addOutput("text", "string");
   addOutput("busy", "bool");
@@ -53,38 +46,6 @@ PhSpeechToTextNode::PhSpeechToTextNode() : _impl(std::make_unique<Impl>()) {
 }
 
 PhSpeechToTextNode::~PhSpeechToTextNode() = default;
-
-const std::string &PhSpeechToTextNode::provider() const {
-  return _impl->provider;
-}
-void PhSpeechToTextNode::setProvider(const std::string &value) {
-  if (_impl->provider == value)
-    return;
-  _impl->provider = value;
-  notifyPropertyChanged("provider");
-}
-
-const std::string &PhSpeechToTextNode::language() const {
-  return _impl->language;
-}
-void PhSpeechToTextNode::setLanguage(const std::string &value) {
-  if (_impl->language == value)
-    return;
-  _impl->language = value;
-  notifyPropertyChanged("language");
-}
-
-const std::string &PhSpeechToTextNode::hints() const { return _impl->hints; }
-void PhSpeechToTextNode::setHints(const std::string &value) {
-  if (_impl->hints == value)
-    return;
-  _impl->hints = value;
-  notifyPropertyChanged("hints");
-}
-
-std::string PhSpeechToTextNode::providerChoices() const {
-  return phAiProviderChoices(PhAiNeed::Transcription);
-}
 
 bool PhSpeechToTextNode::needsGraphTick() const {
   return PhAsyncGraphNode::needsGraphTick() || !_impl->waiting.empty();
@@ -141,37 +102,24 @@ void PhSpeechToTextNode::onProcessTick() {
 bool PhSpeechToTextNode::prepareJob() {
   if (_impl->waiting.empty())
     return false;
-  Recording recording = std::move(_impl->waiting.front());
+  _impl->job = std::move(_impl->waiting.front());
   _impl->waiting.pop_front();
-  _impl->job = {};
-  _impl->job.model = _impl->model.request(_impl->provider);
-  _impl->job.samples = std::move(recording.samples);
-  _impl->job.sampleRate = recording.sampleRate;
-  _impl->job.language = _impl->language;
-  _impl->job.prompt = _impl->hints;
-  _impl->jobProvider = _impl->provider;
+  const PhTranscriberNode *node = phWiredTranscriber(*this);
+  _impl->transcriber = node ? node->transcriber() : nullptr;
   return true;
 }
 
 void PhSpeechToTextNode::runJob() {
   _impl->resultText.clear();
   _impl->resultError.clear();
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  PhAiProvider *provider =
-      server
-          ? server->resolveProvider(_impl->jobProvider, PhAiNeed::Transcription)
-          : nullptr;
-  if (!provider) {
-    _impl->resultError = _impl->jobProvider.empty()
-                             ? "no provider that transcribes speech"
-                             : "AI provider not found: " + _impl->jobProvider;
+  auto transcriber = std::move(_impl->transcriber);
+  if (!transcriber) {
+    _impl->resultError = "no transcriber: wire a transcriber node (Whisper, "
+                         "OpenAI, Gemini) into `transcriber`";
     return;
   }
-  if (!provider->can(PhAiNeed::Transcription)) {
-    _impl->resultError = provider->displayName() + " cannot transcribe speech";
-    return;
-  }
-  const PhAiResponse response = provider->transcribe(_impl->job);
+  const PhAiResponse response =
+      transcriber->transcribe(_impl->job.samples, _impl->job.sampleRate);
   if (response.ok)
     _impl->resultText = response.message.content;
   else
@@ -192,35 +140,15 @@ void PhSpeechToTextNode::publishResult() {
   ++_impl->heardPulse;
 }
 
-PH_GRAPH_AI_MODEL_DEFINE(PhSpeechToTextNode, _impl->model, _impl->provider)
-
 PH_REGISTRATION {
-  PhType<PhSpeechToTextNode> type("SpeechToTextNode");
-  type.module("SceneGraph")
+  PhType<PhSpeechToTextNode>("SpeechToTextNode")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
       .type_meta(
           PhMeta::Description,
           "Writes out what is said in each recording on `audio` (a Voice "
-          "Activity node's utterance, an Audio Clip).")
-      .method("providerChoices", &PhSpeechToTextNode::providerChoices)
-      .meta(PhMeta::ReadOnly, true)
-      .property(
-          "provider", [](const PhSpeechToTextNode &n) { return n.provider(); },
-          [](PhSpeechToTextNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices");
-  phRegisterGraphAiModel(
-      type, "The model that transcribes; Default is the provider's.");
-  type.property(
-          "language", [](const PhSpeechToTextNode &n) { return n.language(); },
-          [](PhSpeechToTextNode &n, const std::string &v) { n.setLanguage(v); })
-      .meta(PhMeta::Description,
-            "The spoken language as ISO-639-1 (\"ja\", \"en\"); empty lets "
-            "the model tell.")
-      .property(
-          "hints", [](const PhSpeechToTextNode &n) { return n.hints(); },
-          [](PhSpeechToTextNode &n, const std::string &v) { n.setHints(v); })
-      .meta(PhMeta::Description,
-            "Words to expect -- names, jargon -- so they are spelled right.");
+          "Activity node's utterance, an Audio Clip) with the transcriber "
+          "wired into `transcriber`.");
 }

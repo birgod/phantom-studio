@@ -1,6 +1,7 @@
 #include "PhOpenAIProtocol.hpp"
 #include "PhOpenAIProvider.hpp"
 #include "PhOpenAISettings.hpp"
+#include "PhOpenAISpeechNodes.hpp"
 #include <PhAiServer.hpp>
 #include <PhApiAgent.hpp>
 #include <PhEndpoint.hpp>
@@ -269,13 +270,12 @@ TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
 
 // The recording goes up as a file in a form, its bytes as they are.
 TEST(PhOpenAIProtocol, SendsSpeechAsAFormWithTheRecordingInIt) {
-  PhAiTranscriptionRequest request;
-  request.samples = {0.0f, 0.5f};
-  request.sampleRate = 16000;
+  std::vector<float> samples = {0.0f, 0.5f};
+  PhOpenAIProtocol::Transcription request;
   request.language = "ja";
   request.prompt = "Phantom Studio";
-  const auto form = PhOpenAIProtocol::buildTranscription(
-      request, "gpt-4o-mini-transcribe", "XYZ");
+  const auto form =
+      PhOpenAIProtocol::buildTranscription(samples, 16000, request, "XYZ");
   ASSERT_TRUE(form);
   EXPECT_EQ(form->contentType, "multipart/form-data; boundary=XYZ");
   const auto has = [&](const std::string &part) {
@@ -285,12 +285,11 @@ TEST(PhOpenAIProtocol, SendsSpeechAsAFormWithTheRecordingInIt) {
   EXPECT_TRUE(has("name=\"language\"\r\n\r\nja\r\n"));
   EXPECT_TRUE(has("name=\"prompt\"\r\n\r\nPhantom Studio\r\n"));
   // The recording goes up as a WAV file, its bytes as they are.
-  const std::string wav = phEncodeWav(request.samples.data(), 2, 1, 16000);
+  const std::string wav = phEncodeWav(samples.data(), 2, 1, 16000);
   EXPECT_TRUE(has("filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n" +
                   wav + "\r\n--XYZ--\r\n"));
 
-  request.samples.clear();
-  EXPECT_FALSE(PhOpenAIProtocol::buildTranscription(request, "m", "XYZ"));
+  EXPECT_FALSE(PhOpenAIProtocol::buildTranscription({}, 16000, request, "XYZ"));
 
   const PhAiResponse heard =
       PhOpenAIProtocol::readTranscription({{"text", "konnichiwa"}});
@@ -302,7 +301,7 @@ TEST(PhOpenAIProtocol, SendsSpeechAsAFormWithTheRecordingInIt) {
 // Text to speech: raw PCM, the default model and its best voice, and
 // instructions only to a model that takes them.
 TEST(PhOpenAIProtocolTest, AsksForSpeechAsRawPcm) {
-  PhAiSpeechRequest request;
+  PhOpenAIProtocol::Speech request;
   request.text = "Hello there.";
   Json body = PhOpenAIProtocol::buildSpeech(request);
   EXPECT_EQ(body["model"], "gpt-4o-mini-tts");
@@ -370,14 +369,17 @@ TEST(PhOpenAISpeech, StreamsWhatTheServerSays) {
   openai->apiKey.clear();
   openai->baseUrl = "http://127.0.0.1:" + std::to_string(server.port());
 
-  PhOpenAIProvider provider;
-  PhAiSpeechRequest request;
-  request.text = "Hello.";
-  request.voice = "coral";
+  // Through the node, as a Text to Speech node has it.
+  PhOpenAIVoiceNode node;
+  node.setVoice("coral");
+  node.setInstructions("softly");
+  EXPECT_NE(node.voiceChoices().find("\ncoral\tCoral"), std::string::npos);
+  EXPECT_TRUE(node.takesInstructions());
+  auto voice = node.synthesizer();
   std::vector<float> heard;
   int pieces = 0;
-  const auto response = provider.synthesize(
-      request, [&](std::span<const float> samples, int sampleRate) {
+  const auto response = voice->synthesize(
+      "Hello.", [&](std::span<const float> samples, int sampleRate) {
         EXPECT_EQ(sampleRate, 24000);
         heard.insert(heard.end(), samples.begin(), samples.end());
         ++pieces;
@@ -385,13 +387,15 @@ TEST(PhOpenAISpeech, StreamsWhatTheServerSays) {
       });
   ASSERT_TRUE(response.ok) << response.errorMessage;
   EXPECT_EQ(asked["voice"], "coral");
+  EXPECT_EQ(asked["input"], "Hello.");
+  EXPECT_EQ(asked["instructions"], "softly");
   ASSERT_EQ(heard.size(), 24000u);
   EXPECT_GE(pieces, 1);
   for (size_t i = 0; i < heard.size(); i += 997)
     ASSERT_NEAR(heard[i], (i % 100) * 100 / 32768.0f, 1e-6f) << i;
 
-  request.voice = "nobody";
-  const auto refused = provider.synthesize(request, {});
+  node.setVoice("nobody");
+  const auto refused = node.synthesizer()->synthesize("Hello.", {});
   EXPECT_FALSE(refused.ok);
   EXPECT_EQ(refused.errorMessage, "HTTP 400: Invalid voice");
   settings.finalize();

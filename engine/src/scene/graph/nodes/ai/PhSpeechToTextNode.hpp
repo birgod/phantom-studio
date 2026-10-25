@@ -2,15 +2,14 @@
 
 #include "PhApi.hpp"
 #include "PhAsyncGraphNode.hpp"
-#include "PhGraphAiModel.hpp"
 #include <memory>
-#include <string>
 
 // What was said: each recording that arrives on `audio` -- a Voice Activity
-// node's utterance, or an Audio Clip node's file -- is written out by a
-// provider that transcribes speech (a local Whisper, an API). `text` comes out
-// and `heard` fires per recording; wire it to an Agent's prompt, or an
-// Observation, and the robot listens.
+// node's utterance, or an Audio Clip node's file -- is written out by the
+// transcriber wired into `transcriber` (a Whisper, OpenAI or Gemini node, each
+// with its service's own settings). `text` comes out and `heard` fires per
+// recording; wire it to an Agent's prompt, or an Observation, and the robot
+// listens. With no transcriber wired, it says so on `error`.
 //
 // Where speech starts and ends is the Voice Activity node's to say, not this
 // one's: a microphone's blocks are a few milliseconds each. Recordings that
@@ -23,16 +22,6 @@ private:
 public:
   PhSpeechToTextNode();
   ~PhSpeechToTextNode() override;
-
-  const std::string &provider() const; // empty = default provider
-  void setProvider(const std::string &provider);
-  PH_GRAPH_AI_MODEL_MEMBERS
-  const std::string &language() const; // ISO-639-1; empty = let it tell
-  void setLanguage(const std::string &language);
-  const std::string &hints() const; // words to expect: names, jargon
-  void setHints(const std::string &hints);
-
-  std::string providerChoices() const;
 
   bool needsGraphTick() const override;
 

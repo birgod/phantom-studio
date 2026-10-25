@@ -42,14 +42,17 @@ void shiftPitch(Json &mora, double shift) {
 }
 } // namespace
 
-void phVoicevoxApply(Json &audioQuery, const PhAiSpeechRequest &request) {
+void phVoicevoxApply(Json &audioQuery, const PhVoicevoxSpeech &speech) {
   if (!audioQuery.is_object())
     return;
-  audioQuery["speedScale"] = request.speed;
-  audioQuery["intonationScale"] = request.intonation;
-  if (request.pitch == 0.0f)
+  audioQuery["speedScale"] = speech.speed;
+  audioQuery["intonationScale"] = speech.intonation;
+  audioQuery["volumeScale"] = speech.volume;
+  audioQuery["prePhonemeLength"] = speech.prePhonemeLength;
+  audioQuery["postPhonemeLength"] = speech.postPhonemeLength;
+  if (speech.pitch == 0.0f)
     return;
-  const double shift = request.pitch * std::numbers::ln2 / 12.0;
+  const double shift = speech.pitch * std::numbers::ln2 / 12.0;
   auto phrases = audioQuery.find("accent_phrases");
   if (phrases == audioQuery.end() || !phrases->is_array())
     return;

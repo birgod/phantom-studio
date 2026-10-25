@@ -1,6 +1,8 @@
-#include "PhVoicevoxApiProvider.hpp"
+#include "PhVoicevoxApi.hpp"
 #include "PhVoicevoxQuery.hpp"
-#include <PhAiServer.hpp>
+#include "PhVoicevoxSettings.hpp"
+#include "PhVoicevoxSpeakers.hpp"
+#include "PhVoicevoxVoiceNodes.hpp"
 #include <PhAudioBuffer.hpp>
 #include <PhEndpoint.hpp>
 #include <PhEngine.hpp>
@@ -8,6 +10,7 @@
 #include <PhGraphScene.hpp>
 #include <PhHttpServer.hpp>
 #include <PhIpAddress.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhTextToSpeechNode.hpp>
 #include <PhWav.hpp>
 #include <algorithm>
@@ -104,14 +107,14 @@ public:
 class VoicevoxApi : public ::testing::Test {
 protected:
   FakeEngine engine;
-  PhVoicevoxApiProvider provider;
+  PhVoicevoxApi api;
 
-  void SetUp() override { provider.setEngineUrl(engine.url()); }
+  void SetUp() override { api.setEngineUrl(engine.url()); }
 
   // Says `request`, keeping what comes back.
-  PhAiResponse say(const PhAiSpeechRequest &request, std::vector<float> &heard,
+  PhAiResponse say(const PhVoicevoxSpeech &request, std::vector<float> &heard,
                    int &rate) {
-    return provider.synthesize(
+    return api.synthesize(
         request, [&](std::span<const float> samples, int sampleRate) {
           heard.insert(heard.end(), samples.begin(), samples.end());
           rate = sampleRate;
@@ -137,13 +140,18 @@ TEST(PhVoicevoxQuery, ListsTheStylesThatTalk) {
 // Pitch is semitones on each voiced mora; unvoiced ones stay unvoiced.
 TEST(PhVoicevoxQuery, PutsTheControlsOnTheQuery) {
   Json query = audioQuery();
-  PhAiSpeechRequest request;
+  PhVoicevoxSpeech request;
   request.speed = 1.25f;
   request.intonation = 0.5f;
   request.pitch = 12.0f; // an octave
+  request.volume = 0.5f;
+  request.prePhonemeLength = 0.3f;
   phVoicevoxApply(query, request);
   EXPECT_FLOAT_EQ(query["speedScale"].get<float>(), 1.25f);
   EXPECT_FLOAT_EQ(query["intonationScale"].get<float>(), 0.5f);
+  EXPECT_FLOAT_EQ(query["volumeScale"].get<float>(), 0.5f);
+  EXPECT_FLOAT_EQ(query["prePhonemeLength"].get<float>(), 0.3f);
+  EXPECT_FLOAT_EQ(query["postPhonemeLength"].get<float>(), 0.1f);
   EXPECT_FLOAT_EQ(query["pitchScale"].get<float>(), 0.0f);
   const auto &moras = query["accent_phrases"][0]["moras"];
   EXPECT_NEAR(std::exp(moras[0]["pitch"].get<double>()), 2.0 * std::exp(5.8),
@@ -154,7 +162,7 @@ TEST(PhVoicevoxQuery, PutsTheControlsOnTheQuery) {
 }
 
 TEST_F(VoicevoxApi, ListsTheEnginesVoices) {
-  const auto voices = provider.speechVoices("");
+  const auto voices = api.voices();
   ASSERT_EQ(voices.size(), 4u);
   EXPECT_EQ(voices[0].name, "ずんだもん (ノーマル)");
 }
@@ -162,7 +170,7 @@ TEST_F(VoicevoxApi, ListsTheEnginesVoices) {
 // Asks for the query in the named voice, puts the controls on it, and hands
 // back what /synthesis made, as mono at its own rate.
 TEST_F(VoicevoxApi, SaysASentenceInTheNamedVoice) {
-  PhAiSpeechRequest request;
+  PhVoicevoxSpeech request;
   request.voice = "1";
   request.text = "こんにちは、世界 & 皆さん";
   request.speed = 1.5f;
@@ -183,7 +191,7 @@ TEST_F(VoicevoxApi, SaysASentenceInTheNamedVoice) {
 }
 
 TEST_F(VoicevoxApi, NoVoiceNamedIsTheFirst) {
-  PhAiSpeechRequest request;
+  PhVoicevoxSpeech request;
   request.text = "はい";
   std::vector<float> heard;
   int rate = 0;
@@ -195,7 +203,7 @@ TEST_F(VoicevoxApi, NoVoiceNamedIsTheFirst) {
 
 TEST_F(VoicevoxApi, TheEnginesReasonIsPassedOn) {
   engine.failWith = 422;
-  PhAiSpeechRequest request;
+  PhVoicevoxSpeech request;
   request.voice = "999";
   request.text = "はい";
   std::vector<float> heard;
@@ -212,8 +220,8 @@ TEST_F(VoicevoxApi, TheEnginesReasonIsPassedOn) {
 TEST_F(VoicevoxApi, NotRunningIsSaidPlainly) {
   const std::string url = engine.url();
   engine.server.stop();
-  EXPECT_TRUE(provider.speechVoices("").empty());
-  PhAiSpeechRequest request;
+  EXPECT_TRUE(api.voices().empty());
+  PhVoicevoxSpeech request;
   request.voice = "3";
   request.text = "はい";
   std::vector<float> heard;
@@ -226,30 +234,46 @@ TEST_F(VoicevoxApi, NotRunningIsSaidPlainly) {
 }
 
 TEST_F(VoicevoxApi, GetsTheVoiceReadyWithoutReloadingIt) {
-  provider.prepareSpeech("", "8");
-  provider.prepareSpeech("", ""); // the first
+  api.prepare("8");
+  api.prepare(""); // the first
   std::lock_guard lock(engine.mutex);
   EXPECT_EQ(engine.initialized, (std::vector<std::string>{"8/true", "3/true"}));
 }
 
-// The whole way: a Text to Speech node says two sentences through the engine.
-TEST_F(VoicevoxApi, ATextToSpeechNodeSpeaksThroughTheEngine) {
-  auto &core = PhEngine::getInstance();
-  if (!core.getSubsystem<PhAiServer>())
-    core.registerSubsystem(std::make_unique<PhAiServer>());
-  auto shared = std::make_shared<PhVoicevoxApiProvider>();
-  shared->setEngineUrl(engine.url());
-  core.getSubsystem<PhAiServer>()->registerProvider(shared);
+// The whole way: a VOICEVOX API Voice node wired into a Text to Speech node
+// says two sentences through the engine at the settings' address, with the
+// voice node's controls.
+TEST_F(VoicevoxApi, AVoiceNodeSpeaksThroughTheEngine) {
+  PhSettingsServer settings;
+  settings.initialize();
+  settings.discoverSections();
+  PhSettingsServer::section<PhVoicevoxSettings>()->engineUrl = engine.url();
 
   PhGraphScene scene;
-  auto node = std::make_shared<PhTextToSpeechNode>();
-  auto *tts = node.get();
-  scene.addNode(std::move(node));
-  tts->setProvider("voicevox-api");
-  tts->setVoice("8");
-  EXPECT_TRUE(tts->hasPitch());
-  EXPECT_FALSE(tts->hasInstructions());
-  EXPECT_EQ(tts->modelField(), "");
+  auto voiceNode = std::make_shared<PhVoicevoxApiVoiceNode>();
+  auto ttsNode = std::make_shared<PhTextToSpeechNode>();
+  auto *voice = voiceNode.get();
+  auto *tts = ttsNode.get();
+  scene.addNode(std::move(voiceNode));
+  scene.addNode(std::move(ttsNode));
+  ASSERT_TRUE(
+      scene.connect(voice->findOutput("voice"), tts->findInput("voice")));
+  voice->setVoice("8");
+  voice->setVolume(0.5f);
+
+  // The dropdown asks the engine off the calling thread, and has it.
+  std::string choices;
+  const auto asked = std::chrono::steady_clock::now();
+  while (choices.find("\n8\t") == std::string::npos &&
+         std::chrono::steady_clock::now() - asked < std::chrono::seconds(5)) {
+    choices = voice->voiceChoices();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_NE(choices.find("\tDefault (ずんだもん (ノーマル))"),
+            std::string::npos)
+      << choices;
+  EXPECT_NE(choices.find("\n8\t"), std::string::npos) << choices;
+
   scene.start();
   const uint64_t done = tts->findOutput("done")->revision();
   tts->findInput("text")->setValue(
@@ -278,8 +302,12 @@ TEST_F(VoicevoxApi, ATextToSpeechNodeSpeaksThroughTheEngine) {
     std::lock_guard lock(engine.mutex);
     EXPECT_EQ(engine.texts,
               (std::vector<std::string>{"おはよう。", "またね。"}));
+    EXPECT_EQ(engine.speakers, (std::vector<std::string>{"8", "8"}));
+    ASSERT_FALSE(engine.synthesized.empty());
+    EXPECT_FLOAT_EQ(engine.synthesized[0]["volumeScale"].get<float>(), 0.5f);
   }
-  core.getSubsystem<PhAiServer>()->unregisterProvider("voicevox-api");
+  PhVoicevoxSpeakers::release();
+  settings.finalize();
 }
 
 // A real engine, when one is named: PHANTOM_VOICEVOX_ENGINE_URL (the app's
@@ -289,20 +317,20 @@ TEST(VoicevoxApiRealEngine, SaysSomething) {
   const char *url = std::getenv("PHANTOM_VOICEVOX_ENGINE_URL");
   if (!url || !*url)
     GTEST_SKIP() << "set PHANTOM_VOICEVOX_ENGINE_URL to a running engine";
-  PhVoicevoxApiProvider provider;
-  provider.setEngineUrl(url);
-  const auto voices = provider.speechVoices("");
+  PhVoicevoxApi api;
+  api.setEngineUrl(url);
+  const auto voices = api.voices();
   ASSERT_FALSE(voices.empty()) << "no engine at " << url;
-  provider.prepareSpeech("", voices.front().id);
+  api.prepare(voices.front().id);
 
   for (const float pitch : {0.0f, 12.0f}) {
-    PhAiSpeechRequest request;
+    PhVoicevoxSpeech request;
     request.voice = voices.front().id;
     request.text = "こんにちは、ファントムスタジオです。";
     request.pitch = pitch;
     std::vector<float> heard;
     int rate = 0;
-    const auto response = provider.synthesize(
+    const auto response = api.synthesize(
         request, [&](std::span<const float> samples, int sampleRate) {
           heard.insert(heard.end(), samples.begin(), samples.end());
           rate = sampleRate;

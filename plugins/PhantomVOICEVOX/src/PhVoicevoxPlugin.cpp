@@ -1,9 +1,7 @@
 #include "PhVoicevoxPlugin.hpp"
-#include "PhVoicevoxApiProvider.hpp"
 #include "PhVoicevoxCore.hpp"
-#include "PhVoicevoxCoreProvider.hpp"
-#include <PhAiServer.hpp>
-#include <PhEngine.hpp>
+#include "PhVoicevoxCoreRuntime.hpp"
+#include "PhVoicevoxSpeakers.hpp"
 #include <PhReflection.hpp>
 
 struct PhVoicevoxPlugin::Impl {
@@ -12,17 +10,18 @@ struct PhVoicevoxPlugin::Impl {
 
 PhVoicevoxPlugin::PhVoicevoxPlugin() : _impl(std::make_unique<Impl>()) {}
 
-PhVoicevoxPlugin::~PhVoicevoxPlugin() = default;
+PhVoicevoxPlugin::~PhVoicevoxPlugin() {
+  // The last of this module's objects, before the unmap: the engines being
+  // asked for their voices (threads), and the core's synthesizer.
+  PhVoicevoxSpeakers::release();
+  PhVoicevoxCoreRuntime::release();
+}
 
 bool PhVoicevoxPlugin::initialize() {
   if (_impl->initialized)
     return false;
   // The core is a Rust library: it must outlive this module (see the header).
   phVoicevoxPinLibrary();
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
-    server->registerProvider(std::make_shared<PhVoicevoxCoreProvider>());
-    server->registerProvider(std::make_shared<PhVoicevoxApiProvider>());
-  }
   _impl->initialized = true;
   return true;
 }
@@ -30,11 +29,9 @@ bool PhVoicevoxPlugin::initialize() {
 void PhVoicevoxPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  // The synthesizer and its models go with the provider, before the unmap.
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
-    server->unregisterProvider("voicevox-core");
-    server->unregisterProvider("voicevox-api");
-  }
+  // The synthesizer and the models it loaded, before the unmap.
+  PhVoicevoxSpeakers::release();
+  PhVoicevoxCoreRuntime::release();
   _impl->initialized = false;
 }
 

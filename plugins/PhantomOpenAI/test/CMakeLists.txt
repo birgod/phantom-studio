@@ -2,9 +2,11 @@ add_executable(PhantomOpenAITest
     PhOpenAIProtocolTest.cpp
     PhCodexAgentTest.cpp
     ../src/PhCodexAgent.cpp
+    ../src/PhOpenAIApi.cpp
     ../src/PhOpenAIProtocol.cpp
     ../src/PhOpenAIProvider.cpp
     ../src/PhOpenAISettings.cpp
+    ../src/PhOpenAISpeechNodes.cpp
 )
 
 target_include_directories(PhantomOpenAITest PRIVATE ../src)

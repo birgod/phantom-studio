@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhAiTypes.hpp>
+#include <PhSpeech.hpp>
 #include <cstdint>
 #include <string>
 #include <vector>

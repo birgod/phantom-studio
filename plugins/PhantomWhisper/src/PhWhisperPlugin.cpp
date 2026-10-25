@@ -38,7 +38,7 @@ bool PhWhisperPlugin::initialize() {
     return false;
   whisper_log_set(logFromWhisper, nullptr);
   if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
-    server->registerProvider(std::make_shared<PhWhisperProvider>());
+    server->registerProvider(PhWhisperProvider::shared());
   _impl->initialized = true;
   return true;
 }
@@ -48,6 +48,8 @@ void PhWhisperPlugin::finalize() {
     return;
   if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
     server->unregisterProvider("whisper");
+  // The loaded model, before the unmap.
+  PhWhisperProvider::release();
   _impl->initialized = false;
 }
 

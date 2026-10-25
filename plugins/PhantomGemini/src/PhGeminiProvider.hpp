@@ -7,7 +7,8 @@
 
 // Gemini Interactions API provider. Talks to
 // https://generativelanguage.googleapis.com/v1beta/interactions over HTTPS
-// (no SDK). Credentials come from settings or the environment.
+// (no SDK). Credentials come from settings or the environment. Speech is the
+// Gemini Voice and Gemini Transcriber nodes' (PhGeminiSpeechNodes).
 class PhGeminiProvider : public PhAiProvider {
 public:
   std::string name() const override { return "gemini"; }
@@ -17,26 +18,11 @@ public:
   bool supportsStreaming() const override { return false; }
   bool supportsEmbedding() const override { return true; }
   bool supportsDocuments() const override { return true; }
-  bool supportsTranscription() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;
-  // Its multimodal models listen as well as they read.
-  std::vector<std::string> transcriptionModelNames() const override {
-    return modelNames();
-  }
-
-  bool supportsSpeech() const override { return true; }
-  std::vector<std::string> speechModelNames() const override;
-  std::vector<PhAiVoice> speechVoices(const std::string &model) const override;
-  PhAiSpeechControls speechControls() const override;
 
   PhAiResponse complete(const PhAiRequest &request) override;
   std::vector<float> embed(const std::string &text) override;
-  PhAiResponse transcribe(const PhAiTranscriptionRequest &request) override;
-  // A sentence a request, whole: how to say it goes in `instructions` (a
-  // style: "cheerfully", "whispering", "slowly"), not in the text.
-  PhAiResponse synthesize(const PhAiSpeechRequest &request,
-                          const SpeechCallback &onAudio) override;
 };
 
 // The Antigravity CLI. An agent of its own (PhAntigravityAgent); complete()

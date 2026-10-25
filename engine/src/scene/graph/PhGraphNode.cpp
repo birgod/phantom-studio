@@ -397,6 +397,17 @@ PhGraphContainer *PhGraphNode::owningContainer() const {
   return _impl->graph ? &_impl->graph->rootContainer() : nullptr;
 }
 
+PhGraphNode *PhGraphNode::wiredInto(const std::string &input) const {
+  const PhGraphPort *port = findInput(input);
+  PhGraphContainer *container = owningContainer();
+  if (!port || !container)
+    return nullptr;
+  for (const auto *connection : container->connectionsForNode(this))
+    if (connection->toPort() == port && connection->fromPort())
+      return connection->fromPort()->getNode();
+  return nullptr;
+}
+
 bool PhGraphNode::needsGraphTick() const { return false; }
 
 PH_REGISTRATION {

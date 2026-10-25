@@ -42,12 +42,6 @@ public:
   std::vector<std::string>
   knownModelNames(const std::string &provider,
                   std::function<void()> whenKnown = {}) const;
-  // The voices a provider's model speaks in, the same way: asked on a thread
-  // of its own, `whenKnown` called once it has answered. A server's answer is
-  // kept only a while (a VOICEVOX engine can be started after the editor).
-  std::vector<PhAiVoice>
-  knownVoices(const std::string &provider, const std::string &model,
-              std::function<void()> whenKnown = {}) const;
   // Forget what a provider said, so the next question asks it again.
   void forgetModelNames(const std::string &provider);
 
