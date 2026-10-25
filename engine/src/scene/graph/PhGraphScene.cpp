@@ -1,6 +1,8 @@
 #include "PhGraphScene.hpp"
 #include "PhArchive.hpp"
+#include "PhAudioBuffer.hpp"
 #include "PhGraphArchive.hpp"
+#include "PhGraphAudioPreview.hpp"
 #include "PhGraphConnection.hpp"
 #include "PhGraphContainer.hpp"
 #include "PhGraphExecutor.hpp"
@@ -18,6 +20,8 @@
 #include <map>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace {
 
@@ -112,6 +116,8 @@ struct PhGraphScene::Impl {
   PhGraphExecutor executor;
   double sceneTime = 0.0;
   uint64_t frameIndex = 0;
+  // By port id: see audioPreview().
+  std::unordered_map<std::string, PhGraphAudioPreview> audioPreviews;
 };
 
 PhGraphScene::PhGraphScene()
@@ -551,6 +557,37 @@ void PhGraphScene::onSceneUpdate(double deltaTime) {
   _impl->sceneTime += deltaTime;
   _impl->executor.update(*this, PhGraphFrameContext{deltaTime, _impl->sceneTime,
                                                     _impl->frameIndex++});
+  recordAudioPreviews();
+}
+
+const PhGraphAudioPreview *
+PhGraphScene::audioPreview(const std::string &portId) const {
+  const auto it = _impl->audioPreviews.find(portId);
+  return it != _impl->audioPreviews.end() ? &it->second : nullptr;
+}
+
+void PhGraphScene::recordAudioPreviews() {
+  // A pin whose value is momentarily empty (a microphone with nothing new
+  // this tick) keeps its waveform; only a closed preview loses it.
+  std::unordered_set<std::string> open;
+  forEachContainer(_impl->container, [&](PhGraphContainer &c) {
+    for (auto *node : c.getNodes()) {
+      if (!node->previewVisible())
+        continue;
+      for (auto *port : node->getAllPorts()) {
+        if (port->isExec())
+          continue;
+        auto block = port->value().getAs<PhAudioBuffer>();
+        if (block && block->isValid())
+          _impl->audioPreviews[port->getId()].append(block);
+        else if (!_impl->audioPreviews.contains(port->getId()))
+          continue;
+        open.insert(port->getId());
+      }
+    }
+  });
+  std::erase_if(_impl->audioPreviews,
+                [&](const auto &entry) { return !open.contains(entry.first); });
 }
 
 PH_REGISTRATION {

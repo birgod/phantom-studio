@@ -56,7 +56,9 @@ public:
 
   // Editor layout: a live look at one pin's value under the node (a picture,
   // a waveform, a plot of a number). Closed, the editor reads nothing for it.
-  // The pin is named; empty lets the editor pick the most telling one.
+  // The pin is named -- an output by its name, an input as "in:<name>" (a
+  // node may have both of one name); empty lets the editor pick the most
+  // telling one.
   bool previewVisible() const;
   void setPreviewVisible(bool visible);
   const std::string &previewPort() const;

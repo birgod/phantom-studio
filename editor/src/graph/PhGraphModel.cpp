@@ -21,6 +21,7 @@
 #include <PhEnumInfo.hpp>
 #include <PhFilePath.hpp>
 #include <PhGraphArchive.hpp>
+#include <PhGraphAudioPreview.hpp>
 #include <PhGraphConnection.hpp>
 #include <PhGraphContainer.hpp>
 #include <PhGraphInterfaceNode.hpp>
@@ -78,7 +79,8 @@ QVariantList buildConnectionSnapshot(PhGraphContainer &container);
 QString nodeTypeLabel(const QString &typeName);
 
 using PhPreviewSamples = std::vector<PhGraphPreviewSample>;
-PhPreviewSamples buildPreviewSamples(PhGraphContainer &container,
+PhPreviewSamples buildPreviewSamples(PhGraphScene &graph,
+                                     PhGraphContainer &container,
                                      const std::vector<std::string> &nodeIds);
 
 // Container the canvas currently shows, resolved from the model's group path.
@@ -427,9 +429,10 @@ void PhGraphModel::rebuildPortValues() {
           [&values, &samples, &previewIds, resolve](PhScene &scene) {
             if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
               return;
-            auto *container = resolve(static_cast<PhGraphScene &>(scene));
+            auto &graph = static_cast<PhGraphScene &>(scene);
+            auto *container = resolve(graph);
             values = buildPortValuesSnapshot(*container);
-            samples = buildPreviewSamples(*container, previewIds);
+            samples = buildPreviewSamples(graph, *container, previewIds);
           });
       _portValuesSnapshot = std::move(values);
       emit portValuesChanged();
@@ -442,9 +445,11 @@ void PhGraphModel::rebuildPortValues() {
     runtime->postTask([guard, sceneId, previewIds, resolve](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
         return;
-      auto *container = resolve(static_cast<PhGraphScene &>(scene));
+      auto &graph = static_cast<PhGraphScene &>(scene);
+      auto *container = resolve(graph);
       QVariantMap values = buildPortValuesSnapshot(*container);
-      PhPreviewSamples samples = buildPreviewSamples(*container, previewIds);
+      PhPreviewSamples samples =
+          buildPreviewSamples(graph, *container, previewIds);
       if (!guard)
         return;
       QMetaObject::invokeMethod(
@@ -468,43 +473,8 @@ void PhGraphModel::rebuildPortValues() {
 }
 
 namespace {
-// How much the waveform and the plot remember. A waveform column is the
-// min/max of a slice of one audio block; blocks arrive at tick rate and a
-// preview samples them at its own, so the strip shows the shape of the sound
-// over roughly the last second rather than every sample of it.
-constexpr int kWaveColumnsPerBlock = 8;
-constexpr int kWaveColumns = 192;
+// How many values the plot of a number remembers (one per refresh).
 constexpr int kPlotPoints = 120;
-
-// Append one block's min/max columns (channels mixed down) to `points`, which
-// holds [min, max, min, max, ...] oldest first.
-void appendWaveColumns(const PhAudioBuffer &block, QVariantList &points) {
-  const int frames = block.frameCount();
-  const int channels = block.channels();
-  if (frames <= 0 || channels <= 0)
-    return;
-  const auto &samples = block.samples();
-  const int columns = std::min(kWaveColumnsPerBlock, frames);
-  for (int c = 0; c < columns; ++c) {
-    const int begin = frames * c / columns;
-    const int end = frames * (c + 1) / columns;
-    float lo = 1.0f;
-    float hi = -1.0f;
-    for (int f = begin; f < end; ++f) {
-      float s = 0.0f;
-      for (int ch = 0; ch < channels; ++ch)
-        s += samples[static_cast<size_t>(f) * channels + ch];
-      s /= static_cast<float>(channels);
-      lo = std::min(lo, s);
-      hi = std::max(hi, s);
-    }
-    points.append(std::clamp(lo, -1.0f, 1.0f));
-    points.append(std::clamp(hi, -1.0f, 1.0f));
-  }
-  const qsizetype excess = points.size() - 2 * kWaveColumns;
-  if (excess > 0)
-    points.remove(0, excess);
-}
 } // namespace
 
 void PhGraphModel::applyNodePreviews(
@@ -514,45 +484,60 @@ void PhGraphModel::applyNodePreviews(
   QHash<QString, PreviewHistory> history;
   for (const auto &sample : samples) {
     const QString nodeId = QString::fromStdString(sample.nodeId);
+    const QString portKey = QString::fromStdString(sample.port);
+    const QString liveKey = previewKeyFor(_sceneId, sample.nodeId);
+
+    // A pin with nothing on it this tick (a microphone or a camera between
+    // deliveries) goes on showing what it showed last, rather than flashing
+    // "No data" in between.
+    if (sample.empty()) {
+      const QVariantMap last = _nodePreviewsSnapshot.value(nodeId).toMap();
+      if (last.value("portKey").toString() == portKey &&
+          !last.value("kind").toString().isEmpty()) {
+        previews[nodeId] = last;
+        if (const auto it = _publishedPreviews.constFind(liveKey);
+            it != _publishedPreviews.constEnd())
+          published[liveKey] = it.value();
+        if (const auto it = _previewHistory.constFind(nodeId);
+            it != _previewHistory.constEnd())
+          history[nodeId] = it.value();
+        continue;
+      }
+    }
+
     QVariantMap entry;
-    entry["port"] = QString::fromStdString(sample.port);
+    entry["portKey"] = portKey;
+    entry["port"] = sample.portLabel;
 
     if (sample.image) {
-      const QString key = previewKeyFor(_sceneId, sample.nodeId);
-      const auto it = _publishedPreviews.constFind(key);
+      const auto it = _publishedPreviews.constFind(liveKey);
       if (it == _publishedPreviews.constEnd() ||
           it.value() != sample.image.get())
-        PhLiveImageProvider::publish(key, sample.image);
-      published[key] = sample.image.get();
+        PhLiveImageProvider::publish(liveKey, sample.image);
+      published[liveKey] = sample.image.get();
       entry["kind"] = QStringLiteral("image");
-      entry["source"] = PhLiveImageProvider::urlFor(key);
+      entry["source"] = PhLiveImageProvider::urlFor(liveKey);
       entry["info"] = QStringLiteral("%1 × %2")
                           .arg(sample.image->width())
                           .arg(sample.image->height());
-      previews[nodeId] = entry;
-      continue;
-    }
-
-    // Waveforms and plots build on what came before, as long as the preview
-    // keeps looking at the same pin for the same kind of value.
-    const QString kind = sample.audio            ? QStringLiteral("audio")
-                         : sample.number.has_value() ? QStringLiteral("number")
-                                                     : QString();
-    PreviewHistory h = _previewHistory.value(nodeId);
-    if (h.kind != kind || h.port != sample.port)
-      h = PreviewHistory{kind, sample.port};
-
-    if (sample.audio) {
-      if (sample.audio.get() != h.lastAudio) {
-        appendWaveColumns(*sample.audio, h.points);
-        h.lastAudio = sample.audio.get();
-      }
-      entry["kind"] = kind;
-      entry["peaks"] = h.points;
-      entry["info"] = QStringLiteral("%1 kHz · %2 ch")
-                          .arg(sample.audio->sampleRate() / 1000.0, 0, 'g', 3)
-                          .arg(sample.audio->channels());
+    } else if (sample.peaks) {
+      QVariantList peaks;
+      peaks.reserve(static_cast<qsizetype>(sample.peaks->size()));
+      for (float p : *sample.peaks)
+        peaks.append(p);
+      entry["kind"] = QStringLiteral("audio");
+      entry["peaks"] = peaks;
+      entry["columns"] = PhGraphAudioPreview::kColumns;
+      entry["info"] = QStringLiteral("%1 s · %2 kHz · %3 ch")
+                          .arg(PhGraphAudioPreview::kWindowSeconds)
+                          .arg(sample.sampleRate / 1000.0, 0, 'g', 3)
+                          .arg(sample.channels);
     } else if (sample.number) {
+      // The plot builds on what came before, as long as the preview keeps
+      // looking at the same pin.
+      PreviewHistory h = _previewHistory.value(nodeId);
+      if (h.port != sample.port)
+        h = PreviewHistory{sample.port};
       const double v = *sample.number;
       // A value that has sat still for the whole strip draws the same flat
       // line again; leaving it alone spares the canvas a repaint per tick
@@ -570,17 +555,16 @@ void PhGraphModel::applyNodePreviews(
         lo = std::min(lo, p.toDouble());
         hi = std::max(hi, p.toDouble());
       }
-      entry["kind"] = kind;
+      entry["kind"] = QStringLiteral("number");
       entry["values"] = h.points;
       entry["min"] = lo;
       entry["max"] = hi;
       entry["info"] = QString::number(v, 'g', 5);
+      history[nodeId] = std::move(h);
     } else {
       entry["kind"] = sample.text.isEmpty() ? QString() : QStringLiteral("text");
       entry["text"] = sample.text;
     }
-    if (!kind.isEmpty())
-      history[nodeId] = std::move(h);
     previews[nodeId] = entry;
   }
   for (auto it = _publishedPreviews.constBegin();
@@ -902,7 +886,7 @@ void PhGraphModel::showNodeMenu(const QString &id) {
         setNodesProperty(viewSel, "paramsVisible", !paramsShown);
       });
   paramsAction->setEnabled(!nodeMap.value("params").toList().isEmpty());
-  const QStringList previewPorts = nodeMap.value("previewPorts").toStringList();
+  const QVariantList previewPorts = nodeMap.value("previewPorts").toList();
   if (!previewPorts.isEmpty()) {
     const bool previewShown = nodeMap.value("previewVisible").toBool();
     menu.addAction(previewShown ? tr("Hide Preview") : tr("Show Preview"), this,
@@ -948,12 +932,14 @@ void PhGraphModel::showNodeMenu(const QString &id) {
 void PhGraphModel::addPreviewPortActions(QMenu &menu, const QString &id,
                                          const QVariantMap &node) {
   const QString shown = node.value("previewPort").toString();
-  for (const QString &port : node.value("previewPorts").toStringList()) {
-    QAction *action = menu.addAction(port, this, [this, id, port] {
-      setNodeProperty(id, "previewPort", port);
-    });
+  for (const QVariant &v : node.value("previewPorts").toList()) {
+    const QVariantMap port = v.toMap();
+    const QString key = port.value("key").toString();
+    QAction *action =
+        menu.addAction(port.value("label").toString(), this,
+                       [this, id, key] { setNodeProperty(id, "previewPort", key); });
     action->setCheckable(true);
-    action->setChecked(port == shown);
+    action->setChecked(key == shown);
   }
 }
 
@@ -1243,28 +1229,38 @@ int previewRank(const PhGraphPort &port) {
   return 3;
 }
 
-// The pins a preview can show: data, not exec. Outputs first -- what a node
-// makes is what is worth seeing -- and inputs only for a node that makes
-// nothing (a sink: an audio out, an image preview).
+// The pins a preview can show: every data pin, outputs before inputs. An
+// input is worth seeing too -- what an audio out is being fed.
 std::vector<PhGraphPort *> previewCandidates(const PhGraphNode &node) {
   std::vector<PhGraphPort *> out;
   for (auto *p : node.getOutputs())
     if (p && !p->isExec())
       out.push_back(p);
-  if (out.empty())
-    for (auto *p : node.getInputs())
-      if (p && !p->isExec())
-        out.push_back(p);
+  for (auto *p : node.getInputs())
+    if (p && !p->isExec())
+      out.push_back(p);
   return out;
 }
 
+// How PhGraphNode::previewPort names a pin: an output by its name, an input
+// as "in:<name>", since a node may have one of each by the same name.
+std::string previewKeyOf(const PhGraphPort &port) {
+  return port.isInput() ? "in:" + port.getName() : port.getName();
+}
+
+QString previewLabelOf(const PhGraphPort &port) {
+  const QString name = QString::fromStdString(port.getName());
+  return port.isInput() ? QObject::tr("%1 (in)").arg(name) : name;
+}
+
 // The pin a node's preview shows: the one it names, else the most telling of
-// its candidates.
+// its candidates -- a picture or a sound before a number, and among equals
+// what the node makes before what it is given.
 PhGraphPort *previewPortOf(const PhGraphNode &node) {
   const auto candidates = previewCandidates(node);
   if (!node.previewPort().empty())
     for (auto *p : candidates)
-      if (p->getName() == node.previewPort())
+      if (previewKeyOf(*p) == node.previewPort())
         return p;
   PhGraphPort *best = nullptr;
   for (auto *p : candidates)
@@ -1393,13 +1389,15 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     m["collapsed"] = n->collapsed();
     m["paramsVisible"] = n->paramsVisible();
     m["previewVisible"] = n->previewVisible();
-    QStringList previewPorts;
+    QVariantList previewPorts;
     for (auto *p : previewCandidates(*n))
-      previewPorts << QString::fromStdString(p->getName());
+      previewPorts.append(
+          QVariantMap{{"key", QString::fromStdString(previewKeyOf(*p))},
+                      {"label", previewLabelOf(*p)}});
     m["previewPorts"] = previewPorts;
     auto *shown = previewPortOf(*n);
     m["previewPort"] =
-        shown ? QString::fromStdString(shown->getName()) : QString();
+        shown ? QString::fromStdString(previewKeyOf(*shown)) : QString();
     m["locked"] = n->isLockedInHierarchy();
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
@@ -1436,7 +1434,8 @@ QVariantMap buildPortValuesSnapshot(PhGraphContainer &container) {
   return out;
 }
 
-PhPreviewSamples buildPreviewSamples(PhGraphContainer &container,
+PhPreviewSamples buildPreviewSamples(PhGraphScene &graph,
+                                     PhGraphContainer &container,
                                      const std::vector<std::string> &nodeIds) {
   PhPreviewSamples out;
   for (const auto &id : nodeIds) {
@@ -1446,18 +1445,25 @@ PhPreviewSamples buildPreviewSamples(PhGraphContainer &container,
     PhGraphPreviewSample sample;
     sample.nodeId = id;
     if (auto *port = previewPortOf(*n)) {
-      sample.port = port->getName();
+      sample.port = previewKeyOf(*port);
+      sample.portLabel = previewLabelOf(*port);
       const PhVariant &v = port->value();
-      if (auto image = v.getAs<PhImage>(); image && image->isValid())
+      // A sound is shown from what the scene recorded of it, not from the
+      // block on the pin now: that is one tick of it, and often none.
+      // A block the scene has not recorded yet shows from the next tick on.
+      if (const auto *wave = graph.audioPreview(port->getId())) {
+        sample.peaks = wave->peaks();
+        sample.sampleRate = wave->sampleRate();
+        sample.channels = wave->channels();
+      } else if (auto image = v.getAs<PhImage>(); image && image->isValid()) {
         sample.image = std::move(image);
-      else if (auto audio = v.getAs<PhAudioBuffer>(); audio && audio->isValid())
-        sample.audio = std::move(audio);
-      else if (v.isBool())
+      } else if (v.isBool()) {
         sample.number = v.toBool() ? 1.0 : 0.0;
-      else if (v.isNumeric())
+      } else if (v.isNumeric()) {
         sample.number = v.toDouble();
-      else
+      } else if (!v.getAs<PhAudioBuffer>()) {
         sample.text = formatPortValue(v);
+      }
     }
     out.push_back(std::move(sample));
   }

@@ -3,8 +3,8 @@ import QtQuick.Shapes
 import "../common/controls"
 
 // The live preview strip under a graph node: what one of its pins carries,
-// drawn by kind (PhGraphModel::nodePreviews) -- a picture, the recent
-// waveform of a sound, a plot of a number, or the value as text. No clip: a
+// drawn by kind (PhGraphModel::nodePreviews) -- a picture, the waveform of
+// the last seconds of a sound, a plot of a number, or the value as text. No clip: a
 // clipping delegate is a scene graph batch of its own, so everything here
 // stays inside the strip by construction.
 Rectangle {
@@ -156,11 +156,14 @@ Rectangle {
         var n = Math.floor(peaks.length / 2)
         if (n < 2)
             return []
+        // The strip is the whole window, now at the right edge: until the
+        // window has filled, the sound so far sits at the right.
+        var columns = Math.max(n, preview.columns || n)
         var mid = h / 2
         var top = []
         var bottom = []
         for (var i = 0; i < n; ++i) {
-            var x = i / (n - 1) * w
+            var x = (columns - n + i) / (columns - 1) * w
             var lo = peaks[2 * i], hi = peaks[2 * i + 1]
             // Silence still shows as a hairline.
             top.push(Qt.point(x, Math.min(mid - 0.5, mid - hi * mid)))

@@ -3,6 +3,7 @@
 #include <PhAgentNode.hpp>
 #include <PhArchive.hpp>
 #include <PhAssetNode.hpp>
+#include <PhAudioBuffer.hpp>
 #include <PhBoolNode.hpp>
 #include <PhClampNode.hpp>
 #include <PhCommandServer.hpp>
@@ -20,6 +21,7 @@
 #include <PhGateNode.hpp>
 #include <PhGetPropertyNode.hpp>
 #include <PhGraphArchive.hpp>
+#include <PhGraphAudioPreview.hpp>
 #include <PhGraphConnection.hpp>
 #include <PhGraphContainer.hpp>
 #include <PhGraphInterfaceNode.hpp>
@@ -560,6 +562,67 @@ TEST(PhGraphArchiveTest, NodeLayoutRoundTrips) {
   EXPECT_TRUE(lb->paramsVisible());
   EXPECT_FALSE(lb->previewVisible());
   EXPECT_EQ(lb->previewPort(), "");
+}
+
+namespace {
+std::shared_ptr<PhAudioBuffer> monoBlock(int frames, float value,
+                                         int64_t ptsNs = 0) {
+  return std::make_shared<PhAudioBuffer>(
+      std::vector<float>(static_cast<size_t>(frames), value), 1, 8000, ptsNs);
+}
+} // namespace
+
+// 8 kHz over a 3 s window of 240 columns: 100 frames a column.
+TEST(PhGraphAudioPreviewTest, FoldsEveryBlockInOnce) {
+  PhGraphAudioPreview wave;
+  auto block = monoBlock(1000, 0.5f);
+  wave.append(block);
+  wave.append(block); // still on the pin next tick: not a second second
+  EXPECT_EQ(wave.peaks().size(), 2u * 10);
+  wave.append(monoBlock(550, -0.25f, 1));
+  const auto peaks = wave.peaks();
+  ASSERT_EQ(peaks.size(), 2u * 15); // the last 50 frames wait for more
+  EXPECT_FLOAT_EQ(peaks.front(), 0.5f);
+  EXPECT_FLOAT_EQ(peaks.back(), -0.25f);
+  EXPECT_EQ(wave.sampleRate(), 8000);
+  EXPECT_EQ(wave.channels(), 1);
+}
+
+TEST(PhGraphAudioPreviewTest, KeepsOnlyTheWindow) {
+  PhGraphAudioPreview wave;
+  wave.append(monoBlock(8000 * 5, 0.1f));
+  wave.append(monoBlock(8000, 0.9f, 1));
+  const auto peaks = wave.peaks();
+  ASSERT_EQ(peaks.size(), 2u * PhGraphAudioPreview::kColumns);
+  // The newest second is the right third of the strip.
+  EXPECT_FLOAT_EQ(peaks[2 * 159 + 1], 0.1f);
+  EXPECT_FLOAT_EQ(peaks[2 * 160 + 1], 0.9f);
+}
+
+TEST(PhGraphSceneTest, RecordsAudioForOpenPreviewsOnly) {
+  PhGraphScene scene;
+  auto *node = scene.addNode(std::make_shared<PhGraphNode>("Mic"));
+  auto *out = node->addOutput("audio", "audio");
+  scene.start();
+
+  out->setValue(PhVariant(monoBlock(800, 0.5f)));
+  scene.update(0.016);
+  EXPECT_EQ(scene.audioPreview(out->getId()), nullptr);
+
+  node->setPreviewVisible(true);
+  scene.update(0.016);
+  ASSERT_NE(scene.audioPreview(out->getId()), nullptr);
+  EXPECT_EQ(scene.audioPreview(out->getId())->peaks().size(), 2u * 8);
+
+  // Nothing new this tick: the waveform stays.
+  out->setValue(PhVariant());
+  scene.update(0.016);
+  ASSERT_NE(scene.audioPreview(out->getId()), nullptr);
+
+  node->setPreviewVisible(false);
+  scene.update(0.016);
+  EXPECT_EQ(scene.audioPreview(out->getId()), nullptr);
+  scene.stop();
 }
 
 TEST(PhGraphArchiveTest, LoadSceneStopsAndUnloadsExistingNodes) {

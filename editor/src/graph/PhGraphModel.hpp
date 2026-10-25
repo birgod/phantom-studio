@@ -20,20 +20,28 @@
 class PhGraphScene;
 class PhGraphNode;
 class PhCommandServer;
-class PhAudioBuffer;
 class PhImage;
 class PhSceneRuntime;
 class QMenu;
 class QTimer;
 
-// What a node preview's pin held this tick, read on the scene thread.
+// What a node preview's pin held this tick, read on the scene thread. Empty
+// (nothing set) when the pin has no value right now.
 struct PhGraphPreviewSample {
   std::string nodeId;
-  std::string port;
+  std::string port;  // the previewPort key (see PhGraphNode::previewPort)
+  QString portLabel; // as the preview names it
   std::shared_ptr<const PhImage> image;
-  std::shared_ptr<const PhAudioBuffer> audio;
+  // The pin's recent waveform (PhGraphAudioPreview::peaks).
+  std::optional<std::vector<float>> peaks;
+  int sampleRate = 0;
+  int channels = 0;
   std::optional<double> number;
   QString text;
+
+  bool empty() const {
+    return !image && !peaks && !number && text.isEmpty();
+  }
 };
 
 // Bridges a PhGraphScene to QML. Read access is exposed as plain QVariantList
@@ -57,7 +65,8 @@ public:
   //   inputs:[{id,name,dataType,value}], outputs:[...],
   //   params:[property rows, as PropertyField.qml takes them],
   //   collapsed, paramsVisible, previewVisible,
-  //   previewPort (the pin shown), previewPorts:[pin names that can be]};
+  //   previewPort (key of the pin shown),
+  //   previewPorts:[{key, label} of the pins that can be]};
   // Connection: {id,from,to}.
   Q_INVOKABLE QVariantList nodes() const;
   Q_INVOKABLE QVariantList connections() const;
@@ -66,8 +75,10 @@ public:
   Q_INVOKABLE QVariantMap portValues() const;
   // Live node previews, {nodeId: {kind, port, info, ...}} by what the pin
   // carries: "image" {source: image://phlive URL}, "audio" {peaks: [min, max,
-  // ...] oldest first}, "number" {values, min, max}, "text" {text}, or "" when
-  // nothing has arrived. Refreshed on the port-value cadence.
+  // ...] oldest first, columns: how many make the whole window}, "number"
+  // {values, min, max}, "text" {text}, or "" when nothing has arrived. A pin
+  // that goes momentarily empty keeps what it showed last. Refreshed on the
+  // port-value cadence.
   Q_INVOKABLE QVariantMap nodePreviews() const;
   // The nodes whose previews the canvas draws right now: open and on screen.
   // Nothing is read for any other node, so a closed or scrolled-away preview
@@ -240,12 +251,11 @@ private:
   QVariantMap _nodePreviewsSnapshot;
   // Live-provider key → identity of the frame last published under it.
   QHash<QString, const void *> _publishedPreviews;
-  // What the waveform and plot previews have seen so far, per node. A
-  // preview that closes takes its history with it.
+  // What the plot previews have seen so far, per node. A preview that closes
+  // takes its history with it. (A waveform's history is the engine's:
+  // PhGraphAudioPreview.)
   struct PreviewHistory {
-    QString kind;
     std::string port;
-    const void *lastAudio = nullptr;
     QVariantList points;
     int steady = 0; // trailing samples equal to the last one
   };

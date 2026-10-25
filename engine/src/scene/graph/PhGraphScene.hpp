@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+class PhGraphAudioPreview;
 class PhGraphNode;
 class PhGraphPort;
 class PhGraphConnection;
@@ -118,6 +119,11 @@ public:
   int64_t processUntilIdle(int64_t maxTicks = 64,
                            int64_t sleepMilliseconds = 1);
 
+  // The recent waveform on an audio pin of a node whose preview is open
+  // (PhGraphNode::previewVisible), recorded tick by tick while the scene
+  // runs; null for any other pin. Read it on the scene's thread.
+  const PhGraphAudioPreview *audioPreview(const std::string &portId) const;
+
   // Serialization helpers for scripting and tools.
   std::string dumpArchive(const std::string &format = "yaml") const;
   bool loadArchiveText(const std::string &text,
@@ -134,4 +140,9 @@ protected:
   void onSceneStart() override;
   void onSceneStop() override;
   void onSceneUpdate(double deltaTime) override;
+
+private:
+  // Fold this tick's audio into the open previews' waveforms, and drop the
+  // waveforms of previews that have closed.
+  void recordAudioPreviews();
 };

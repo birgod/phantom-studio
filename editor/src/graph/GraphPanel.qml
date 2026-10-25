@@ -409,15 +409,16 @@ Rectangle {
         }
     }
 
-    // The pin a node's preview shows, as its snapshot names it.
+    // The pin a node's preview shows, from its snapshot key: an output's
+    // name, or "in:<name>" for an input.
     function previewPortOf(n) {
-        var name = n.previewPort || ""
-        for (var i = 0; i < n.outputs.length; ++i)
-            if (n.outputs[i].name === name && n.outputs[i].kind !== "exec")
-                return n.outputs[i]
-        for (var j = 0; j < n.inputs.length; ++j)
-            if (n.inputs[j].name === name && n.inputs[j].kind !== "exec")
-                return n.inputs[j]
+        var key = n.previewPort || ""
+        var input = key.startsWith("in:")
+        var name = input ? key.substring(3) : key
+        var ports = input ? n.inputs : n.outputs
+        for (var i = 0; i < ports.length; ++i)
+            if (ports[i].name === name && ports[i].kind !== "exec")
+                return ports[i]
         return undefined
     }
 
