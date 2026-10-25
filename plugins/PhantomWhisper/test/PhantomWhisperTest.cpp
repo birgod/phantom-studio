@@ -1,5 +1,6 @@
+#include "PhSileroDetectorNode.hpp"
 #include "PhWhisperModelResource.hpp"
-#include "PhWhisperProvider.hpp"
+#include "PhWhisperRuntime.hpp"
 #include "PhWhisperTranscriberNode.hpp"
 #include <PhAiTypes.hpp>
 #include <PhSpeechSegmenter.hpp>
@@ -63,12 +64,19 @@ std::string lower(std::string text) {
 }
 } // namespace
 
-TEST(PhWhisperProvider, ListensButDoesNotConverse) {
-  PhWhisperProvider provider;
-  EXPECT_EQ(provider.name(), "whisper");
-  EXPECT_FALSE(provider.can(PhAiNeed::Chat));
-  EXPECT_FALSE(provider.can(PhAiNeed::Tools));
-  EXPECT_FALSE(provider.complete(PhAiRequest{}).ok);
+// The Silero Detector node hands a Voice Activity node a detector, or says why
+// it cannot.
+TEST(PhSileroDetectorNode, OffersTheModelsAndSaysWhatIsMissing) {
+  PhSileroDetectorNode node;
+  EXPECT_EQ(node.modelChoices().rfind("\tDefault", 0), 0u);
+  const uint64_t before = node.version();
+  node.setThreshold(0.7f);
+  EXPECT_EQ(node.version(), before); // the segmenter's, not the detector's
+  if (const char *vad = std::getenv("PHANTOM_WHISPER_VAD_MODEL"); vad && *vad)
+    GTEST_SKIP() << "PHANTOM_WHISPER_VAD_MODEL is the default here";
+  std::string error;
+  EXPECT_FALSE(node.createDetector(error));
+  EXPECT_NE(error.find("No Silero model"), std::string::npos) << error;
 }
 
 // The Whisper Transcriber node hands a Speech to Text node what it is set to.
@@ -81,14 +89,14 @@ TEST(PhWhisperTranscriberNode, OffersTheModelsAndTranscribes) {
   EXPECT_EQ(ears->transcribe({}, 16000).errorMessage, "nothing was recorded");
 }
 
-TEST(PhWhisperProvider, SaysWhyWithoutAModelOrARecording) {
-  PhWhisperProvider provider;
+TEST(PhWhisperRuntime, SaysWhyWithoutAModelOrARecording) {
+  PhWhisperRuntime whisper;
   PhWhisperTranscription request;
-  EXPECT_EQ(provider.transcribe({}, 16000, request).errorMessage,
+  EXPECT_EQ(whisper.transcribe({}, 16000, request).errorMessage,
             "nothing was recorded");
   const std::vector<float> silence(16000, 0.0f);
   request.model = "/no/such/ggml-model.bin";
-  const PhAiResponse response = provider.transcribe(silence, 16000, request);
+  const PhAiResponse response = whisper.transcribe(silence, 16000, request);
   EXPECT_FALSE(response.ok);
   EXPECT_NE(response.errorMessage.find("not found"), std::string::npos)
       << response.errorMessage;
@@ -97,7 +105,7 @@ TEST(PhWhisperProvider, SaysWhyWithoutAModelOrARecording) {
 // Real transcription. Set PHANTOM_WHISPER_MODEL to a ggml model
 // (ggml-tiny.en.bin is enough) and PHANTOM_WHISPER_SAMPLE to whisper.cpp's
 // samples/jfk.wav. Sent at 48 kHz so the resampling is part of what is tested.
-TEST(PhWhisperProvider, TranscribesSpeech) {
+TEST(PhWhisperRuntime, TranscribesSpeech) {
   const char *model = std::getenv("PHANTOM_WHISPER_MODEL");
   const char *sample = std::getenv("PHANTOM_WHISPER_SAMPLE");
   if (!model || !*model || !sample || !*sample)
@@ -106,16 +114,17 @@ TEST(PhWhisperProvider, TranscribesSpeech) {
   std::vector<float> samples;
   int rate = 0;
   ASSERT_TRUE(readWav(sample, samples, rate)) << sample;
-  // Up to 48 kHz first: a microphone's rate, which the provider brings down.
+  // Up to 48 kHz first: a microphone's rate, which whisper.cpp needs brought
+  // down.
   std::vector<float> up(samples.size() * 3);
   for (size_t i = 0; i < up.size(); ++i)
     up[i] = samples[std::min(i / 3, samples.size() - 1)];
 
-  PhWhisperProvider provider;
+  PhWhisperRuntime whisper;
   PhWhisperTranscription request;
   request.model = model;
   request.language = "en";
-  const PhAiResponse response = provider.transcribe(up, rate * 3, request);
+  const PhAiResponse response = whisper.transcribe(up, rate * 3, request);
   ASSERT_TRUE(response.ok) << response.errorMessage;
   const std::string heard = lower(response.message.content);
   EXPECT_NE(heard.find("ask not what your country can do for you"),
@@ -126,18 +135,18 @@ TEST(PhWhisperProvider, TranscribesSpeech) {
 // Silero cuts the speech out of a recording padded with silence. Set
 // PHANTOM_WHISPER_VAD_MODEL to ggml-silero-v5.1.2.bin and
 // PHANTOM_WHISPER_SAMPLE as above.
-TEST(PhWhisperProvider, SileroFindsTheSpeech) {
+TEST(PhWhisperRuntime, SileroFindsTheSpeech) {
   const char *vad = std::getenv("PHANTOM_WHISPER_VAD_MODEL");
   const char *sample = std::getenv("PHANTOM_WHISPER_SAMPLE");
   if (!vad || !*vad || !sample || !*sample)
     GTEST_SKIP()
         << "PHANTOM_WHISPER_VAD_MODEL / PHANTOM_WHISPER_SAMPLE not set";
 
-  PhWhisperProvider provider;
-  ASSERT_TRUE(provider.can(PhAiNeed::VoiceActivity));
+  PhWhisperRuntime whisper;
   // Named by its path, as a node's model is (or by an asset's id).
-  auto detector = provider.createVoiceDetector(vad);
-  ASSERT_TRUE(detector);
+  std::string error;
+  auto detector = whisper.createVoiceDetector(vad, error);
+  ASSERT_TRUE(detector) << error;
   EXPECT_EQ(detector->sampleRate(), 16000);
 
   std::vector<float> speech;
@@ -167,7 +176,7 @@ TEST(PhWhisperProvider, SileroFindsTheSpeech) {
 // Both kinds come as .bin; the file says which it is, so a Silero file given
 // to Speech to Text is refused with the reason, and a Whisper model is no
 // voice detector.
-TEST(PhWhisperProvider, TellsAWhisperModelFromASileroOne) {
+TEST(PhWhisperRuntime, TellsAWhisperModelFromASileroOne) {
   const char *model = std::getenv("PHANTOM_WHISPER_MODEL");
   const char *vad = std::getenv("PHANTOM_WHISPER_VAD_MODEL");
   if (!model || !*model || !vad || !*vad)
@@ -183,12 +192,14 @@ TEST(PhWhisperProvider, TellsAWhisperModelFromASileroOne) {
   resource.loadSource(model);
   EXPECT_FALSE(resource.isVoiceDetector());
 
-  PhWhisperProvider provider;
-  EXPECT_FALSE(provider.createVoiceDetector(model));
+  PhWhisperRuntime whisper;
+  std::string error;
+  EXPECT_FALSE(whisper.createVoiceDetector(model, error));
+  EXPECT_NE(error.find("not a voice detector"), std::string::npos) << error;
   const std::vector<float> silence(16000, 0.0f);
   PhWhisperTranscription request;
   request.model = vad;
-  const PhAiResponse response = provider.transcribe(silence, 16000, request);
+  const PhAiResponse response = whisper.transcribe(silence, 16000, request);
   EXPECT_FALSE(response.ok);
   EXPECT_NE(response.errorMessage.find("voice detector"), std::string::npos)
       << response.errorMessage;
@@ -197,7 +208,7 @@ TEST(PhWhisperProvider, TellsAWhisperModelFromASileroOne) {
 // openai/whisper-base on Hugging Face is the Transformers download: its
 // pytorch_model.bin is a zip that whisper.cpp only calls "bad magic". It is
 // told apart, kept out of the model lists, and refused with where to look.
-TEST(PhWhisperProvider, SaysWhereToGetAModelForTheWrongDownload) {
+TEST(PhWhisperRuntime, SaysWhereToGetAModelForTheWrongDownload) {
   const std::filesystem::path dir =
       std::filesystem::temp_directory_path() / "ph-whisper-wrong-download";
   std::filesystem::create_directories(dir);
@@ -213,19 +224,21 @@ TEST(PhWhisperProvider, SaysWhereToGetAModelForTheWrongDownload) {
   resource.loadSource(pytorch);
   EXPECT_NE(resource.kind().find("PyTorch"), std::string::npos);
 
-  PhWhisperProvider provider;
+  PhWhisperRuntime whisper;
   const std::vector<float> silence(16000, 0.0f);
   PhWhisperTranscription request;
   request.model = pytorch;
-  PhAiResponse response = provider.transcribe(silence, 16000, request);
+  PhAiResponse response = whisper.transcribe(silence, 16000, request);
   EXPECT_FALSE(response.ok);
   EXPECT_NE(response.errorMessage.find("ggerganov/whisper.cpp"),
             std::string::npos)
       << response.errorMessage;
   request.model = other;
-  response = provider.transcribe(silence, 16000, request);
+  response = whisper.transcribe(silence, 16000, request);
   EXPECT_NE(response.errorMessage.find("not a whisper.cpp"), std::string::npos)
       << response.errorMessage;
-  EXPECT_FALSE(provider.createVoiceDetector(pytorch));
+  std::string error;
+  EXPECT_FALSE(whisper.createVoiceDetector(pytorch, error));
+  EXPECT_NE(error.find("ggerganov/whisper.cpp"), std::string::npos) << error;
   std::filesystem::remove_all(dir);
 }

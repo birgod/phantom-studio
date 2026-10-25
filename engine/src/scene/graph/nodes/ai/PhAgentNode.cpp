@@ -68,7 +68,7 @@ Json observedValue(const PhVariant &value) {
 struct PhAgentNode::Impl {
   // Authoring properties (graph thread).
   std::string provider;
-  PhGraphAiModel model{PhGraphAiModel::List::Conversation, PhAiNeed::Tools};
+  PhGraphAiModel model{PhAiNeed::Tools};
   std::string instructions;
   PhAgentRunMode mode = PhAgentRunMode::Trigger;
   double interval = 5;

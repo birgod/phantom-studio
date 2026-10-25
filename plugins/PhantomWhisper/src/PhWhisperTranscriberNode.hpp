@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhWhisperModelResource.hpp"
-#include "PhWhisperProvider.hpp"
+#include "PhWhisperRuntime.hpp"
 #include <PhRef.hpp>
 #include <PhTranscriberNode.hpp>
 

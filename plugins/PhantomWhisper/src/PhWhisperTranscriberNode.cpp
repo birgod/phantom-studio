@@ -1,17 +1,14 @@
 #include "PhWhisperTranscriberNode.hpp"
-#include <PhAiChoices.hpp>
-#include <PhAssetServer.hpp>
-#include <PhEngine.hpp>
 #include <PhReflection.hpp>
 
 namespace {
 class Ears : public PhTranscriber {
 private:
-  std::shared_ptr<PhWhisperProvider> _whisper;
+  std::shared_ptr<PhWhisperRuntime> _whisper;
   PhWhisperTranscription _transcription;
 
 public:
-  Ears(std::shared_ptr<PhWhisperProvider> whisper,
+  Ears(std::shared_ptr<PhWhisperRuntime> whisper,
        PhWhisperTranscription transcription)
       : _whisper(std::move(whisper)), _transcription(std::move(transcription)) {
   }
@@ -51,20 +48,12 @@ void PhWhisperTranscriberNode::setHints(const std::string &hints) {
 }
 
 std::string PhWhisperTranscriberNode::modelChoices() const {
-  // The default may be a path (the settings'); only assets can be chosen.
-  const auto models = PhWhisperProvider::shared()->transcriptionModels();
-  std::string choices = "\tDefault";
-  if (!models.empty())
-    choices += " (" + phAiModelLabel(models.front()) + ")";
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  for (const auto &model : models)
-    if (assets && assets->getById(model))
-      choices += "\n" + model + "\t" + phAiModelLabel(model);
-  return choices;
+  return phWhisperModelChoices(
+      PhWhisperRuntime::shared()->transcriptionModels());
 }
 
 std::shared_ptr<PhTranscriber> PhWhisperTranscriberNode::transcriber() const {
-  return std::make_shared<Ears>(PhWhisperProvider::shared(), _transcription);
+  return std::make_shared<Ears>(PhWhisperRuntime::shared(), _transcription);
 }
 
 PH_REGISTRATION {

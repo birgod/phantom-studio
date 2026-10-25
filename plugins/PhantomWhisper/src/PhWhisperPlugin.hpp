@@ -4,9 +4,9 @@
 #include <PhPlugin.hpp>
 #include <memory>
 
-// PhantomWhisper: registers the local whisper.cpp provider (name "whisper")
-// with PhAiServer, for the Speech to Text node and anything else that
-// transcribes. whisper.cpp stays inside this plugin.
+// PhantomWhisper: whisper.cpp on this machine, as graph nodes -- the Whisper
+// Transcriber (for Speech to Text) and the Silero Detector (for Voice
+// Activity). whisper.cpp stays inside this plugin.
 class PhWhisperPlugin : public PhPlugin, public PhObject {
 private:
   struct Impl;

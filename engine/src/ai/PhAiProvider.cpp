@@ -1,7 +1,6 @@
 #include "PhAiProvider.hpp"
 #include "PhApiAgent.hpp"
 #include "PhMcpServer.hpp"
-#include "PhVoiceDetector.hpp"
 
 bool PhAiProvider::can(PhAiNeed need) const {
   switch (need) {
@@ -13,15 +12,8 @@ bool PhAiProvider::can(PhAiNeed need) const {
     return supportsChat() && supportsVision();
   case PhAiNeed::Embedding:
     return supportsEmbedding();
-  case PhAiNeed::VoiceActivity:
-    return supportsVoiceActivity();
   }
   return false;
-}
-
-std::unique_ptr<PhVoiceDetector>
-PhAiProvider::createVoiceDetector(const std::string &) const {
-  return nullptr;
 }
 
 std::unique_ptr<PhAgentBackend>

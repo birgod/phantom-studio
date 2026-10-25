@@ -57,17 +57,6 @@ std::string phAiProviderChoices(PhAiNeed need) {
   return choices;
 }
 
-std::string phAiVoiceModelChoices(const std::string &provider,
-                                  const std::string &current) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  PhAiProvider *resolved =
-      server && !provider.empty() ? server->getProvider(provider) : nullptr;
-  const auto models =
-      resolved ? resolved->voiceModelNames() : std::vector<std::string>{};
-  return modelChoices(models, models.empty() ? std::string() : models.front(),
-                      current);
-}
-
 std::string phAiListChoices(const std::vector<std::string> &models,
                             const std::string &current) {
   return modelChoices(models, models.empty() ? std::string() : models.front(),

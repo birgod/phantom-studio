@@ -116,7 +116,7 @@ TEST(PhAiModelResource, ANodeNamesItsModelInTheFieldTheProviderTakes) {
   auto model = std::static_pointer_cast<TestModel>(resources().createInternal(
       "node-model-asset", [] { return std::make_shared<TestModel>(); }));
 
-  PhGraphAiModel field(PhGraphAiModel::List::Conversation, PhAiNeed::Chat);
+  PhGraphAiModel field(PhAiNeed::Chat);
   field.name = "gpt-x";
   field.asset = std::shared_ptr<PhAiModelResource>(model);
   EXPECT_EQ(field.field("local-test"), "asset");
@@ -125,13 +125,6 @@ TEST(PhAiModelResource, ANodeNamesItsModelInTheFieldTheProviderTakes) {
   EXPECT_EQ(field.request("api-test"), "gpt-x");
   field.asset = PhSharedRef<PhAiModelResource>();
   EXPECT_EQ(field.request("local-test"), ""); // the provider's default
-
-  PhGraphAiModel voice(PhGraphAiModel::List::VoiceDetector,
-                       PhAiNeed::VoiceActivity);
-  voice.name = "anything";
-  EXPECT_EQ(voice.field(""), "");
-  EXPECT_EQ(voice.request(""), "");
-  EXPECT_EQ(voice.field("local-test"), "asset");
 
   // The node's rows: an asset reference shown as "model", and the name.
   PhLlmNode node;

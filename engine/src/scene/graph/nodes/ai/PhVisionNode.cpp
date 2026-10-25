@@ -21,7 +21,7 @@ const char *mimeFor(PhVisionNode::Format f) {
 struct PhVisionNode::Impl {
   // Authoring properties (graph thread).
   std::string provider; // empty = default
-  PhGraphAiModel model{PhGraphAiModel::List::Conversation, PhAiNeed::Vision};
+  PhGraphAiModel model{PhAiNeed::Vision};
   Format format = Format::Png;
   int maxTokens = 0;
 

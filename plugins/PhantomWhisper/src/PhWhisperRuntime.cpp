@@ -1,8 +1,10 @@
-#include "PhWhisperProvider.hpp"
+#include "PhWhisperRuntime.hpp"
 #include "PhWhisperModelResource.hpp"
 #include "PhWhisperSettings.hpp"
+#include <PhAiChoices.hpp>
 #include <PhAiModelResource.hpp>
-#include <PhLog.hpp>
+#include <PhAssetServer.hpp>
+#include <PhEngine.hpp>
 #include <PhResample.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhVoiceDetector.hpp>
@@ -70,7 +72,7 @@ int threadCount() {
 }
 } // namespace
 
-struct PhWhisperProvider::Impl {
+struct PhWhisperRuntime::Impl {
   std::mutex mutex; // one transcription at a time per context
   std::string loadedPath;
   whisper_context *context = nullptr;
@@ -139,69 +141,62 @@ public:
 };
 } // namespace
 
-PhWhisperProvider::PhWhisperProvider() : _impl(std::make_unique<Impl>()) {}
+PhWhisperRuntime::PhWhisperRuntime() : _impl(std::make_unique<Impl>()) {}
 
-PhWhisperProvider::~PhWhisperProvider() = default;
+PhWhisperRuntime::~PhWhisperRuntime() = default;
 
 namespace {
 std::mutex sharedMutex;
-std::shared_ptr<PhWhisperProvider> sharedProvider;
+std::shared_ptr<PhWhisperRuntime> sharedRuntime;
 } // namespace
 
-std::shared_ptr<PhWhisperProvider> PhWhisperProvider::shared() {
+std::shared_ptr<PhWhisperRuntime> PhWhisperRuntime::shared() {
   std::lock_guard lock(sharedMutex);
-  if (!sharedProvider)
-    sharedProvider = std::make_shared<PhWhisperProvider>();
-  return sharedProvider;
+  if (!sharedRuntime)
+    sharedRuntime = std::make_shared<PhWhisperRuntime>();
+  return sharedRuntime;
 }
 
-void PhWhisperProvider::release() {
+void PhWhisperRuntime::release() {
   std::lock_guard lock(sharedMutex);
-  sharedProvider.reset();
+  sharedRuntime.reset();
 }
 
-std::vector<std::string> PhWhisperProvider::transcriptionModels() const {
+std::vector<std::string> PhWhisperRuntime::transcriptionModels() const {
   return models(false);
 }
 
-std::vector<std::string> PhWhisperProvider::voiceModelNames() const {
+std::vector<std::string> PhWhisperRuntime::voiceDetectorModels() const {
   return models(true);
 }
 
-bool PhWhisperProvider::supportsVoiceActivity() const {
-  return !fallbackModel(true).empty();
-}
-
 std::unique_ptr<PhVoiceDetector>
-PhWhisperProvider::createVoiceDetector(const std::string &model) const {
+PhWhisperRuntime::createVoiceDetector(const std::string &model,
+                                      std::string &error) const {
   const std::string path = modelFile(model, true);
-  if (path.empty())
-    return nullptr;
-  if (const std::string problem =
-          phWhisperFileProblem(path, PhWhisperFileKind::VoiceDetector);
-      !problem.empty()) {
-    PH_LOG_WARN("Whisper: {}", problem);
+  if (path.empty()) {
+    error = "No Silero model: import ggml-silero-v5.1.2.bin into the project, "
+            "or set one in Settings > AI > Whisper";
     return nullptr;
   }
+  error = phWhisperFileProblem(path, PhWhisperFileKind::VoiceDetector);
+  if (!error.empty())
+    return nullptr;
   whisper_vad_context_params params = whisper_vad_default_context_params();
   params.use_gpu = false;
   params.n_threads = 1; // a few frames a step; more threads only wait
   whisper_vad_context *context =
       whisper_vad_init_from_file_with_params(path.c_str(), params);
-  if (!context)
+  if (!context) {
+    error = "could not load the Silero model " + path;
     return nullptr;
+  }
   return std::make_unique<PhSileroVoiceDetector>(context);
 }
 
-PhAiResponse PhWhisperProvider::complete(const PhAiRequest &) {
-  PhAiResponse out;
-  out.errorMessage = "Whisper transcribes speech; it does not converse";
-  return out;
-}
-
 PhAiResponse
-PhWhisperProvider::transcribe(std::span<const float> samples, int sampleRate,
-                              const PhWhisperTranscription &request) {
+PhWhisperRuntime::transcribe(std::span<const float> samples, int sampleRate,
+                             const PhWhisperTranscription &request) {
   PhAiResponse out;
   if (samples.empty() || sampleRate <= 0) {
     out.errorMessage = "nothing was recorded";
@@ -250,4 +245,15 @@ PhWhisperProvider::transcribe(std::span<const float> samples, int sampleRate,
                             ? std::string()
                             : text.substr(begin, end - begin + 1);
   return out;
+}
+
+std::string phWhisperModelChoices(const std::vector<std::string> &models) {
+  std::string choices = "\tDefault";
+  if (!models.empty())
+    choices += " (" + phAiModelLabel(models.front()) + ")";
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  for (const auto &model : models)
+    if (assets && assets->getById(model))
+      choices += "\n" + model + "\t" + phAiModelLabel(model);
+  return choices;
 }

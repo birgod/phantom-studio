@@ -1,13 +1,9 @@
 #include "PhVoiceActivityNode.hpp"
-#include "PhAiChoices.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
 #include "PhAudioBuffer.hpp"
-#include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include "PhSpeechSegmenter.hpp"
-#include "PhVoiceDetector.hpp"
+#include "PhVoiceDetectorNode.hpp"
 #include <algorithm>
 #include <deque>
 
@@ -34,15 +30,14 @@ bool isTrue(const PhVariant &value) {
 } // namespace
 
 struct PhVoiceActivityNode::Impl {
-  std::string detector;
-  PhGraphAiModel model{PhGraphAiModel::List::VoiceDetector,
-                       PhAiNeed::VoiceActivity};
   PhVoiceActivityMode mode = PhVoiceActivityMode::Voice;
   PhSpeechSegmenterParams params;
 
+  // Made of the wired detector, as it was then: which node, and its version.
   std::unique_ptr<PhSpeechSegmenter> segmenter;
-  bool rebuild = true;    // the detector or the mode changed
-  std::string builtModel; // what the detector was made of
+  bool built = false;
+  std::string builtFrom;
+  uint64_t builtVersion = 0;
   std::string error;
   uint64_t seenRevision = 0;
 
@@ -61,6 +56,7 @@ PhVoiceActivityNode::PhVoiceActivityNode() : _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addInput("audio", "audio");
   addInput("listen", "bool");
+  addInput("detector", "voiceDetector");
   addOutput("utterance", "audio");
   addOutput("speaking", "bool");
   addOutput("probability", "number");
@@ -71,33 +67,12 @@ PhVoiceActivityNode::PhVoiceActivityNode() : _impl(std::make_unique<Impl>()) {
 
 PhVoiceActivityNode::~PhVoiceActivityNode() = default;
 
-const std::string &PhVoiceActivityNode::detector() const {
-  return _impl->detector;
-}
-void PhVoiceActivityNode::setDetector(const std::string &provider) {
-  if (_impl->detector == provider)
-    return;
-  _impl->detector = provider;
-  _impl->rebuild = true;
-  notifyPropertyChanged("detector");
-}
-
 PhVoiceActivityMode PhVoiceActivityNode::mode() const { return _impl->mode; }
 void PhVoiceActivityNode::setMode(PhVoiceActivityMode mode) {
   if (_impl->mode == mode)
     return;
   _impl->mode = mode;
-  _impl->rebuild = true;
   notifyPropertyChanged("mode");
-}
-
-float PhVoiceActivityNode::threshold() const { return _impl->params.threshold; }
-void PhVoiceActivityNode::setThreshold(float threshold) {
-  threshold = std::clamp(threshold, 0.0f, 1.0f);
-  if (_impl->params.threshold == threshold)
-    return;
-  _impl->params.threshold = threshold;
-  notifyPropertyChanged("threshold");
 }
 
 double PhVoiceActivityNode::minSpeech() const {
@@ -140,22 +115,10 @@ void PhVoiceActivityNode::setMaxSeconds(double seconds) {
   notifyPropertyChanged("maxSeconds");
 }
 
-std::string PhVoiceActivityNode::detectorChoices() const {
-  std::string choices = "\tBuilt-in (loudness)";
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
-    for (const auto &name : server->getProviderNames())
-      if (auto *provider = server->getProvider(name);
-          provider && provider->can(PhAiNeed::VoiceActivity))
-        choices += "\n" + name + "\t" + provider->displayName();
-  if (!_impl->detector.empty() &&
-      choices.find("\n" + _impl->detector + "\t") == std::string::npos)
-    choices += "\n" + _impl->detector;
-  return choices;
-}
-
 void PhVoiceActivityNode::onStart() {
   PhGraphNode::onStart();
-  _impl->rebuild = true;
+  _impl->segmenter.reset();
+  _impl->built = false;
   _impl->holding = false;
   _impl->held = {};
   _impl->finished.clear();
@@ -165,26 +128,38 @@ void PhVoiceActivityNode::onStart() {
 
 void PhVoiceActivityNode::process() {
   auto &impl = *_impl;
-  const std::string wanted = impl.model.request(impl.detector);
-  if (impl.rebuild || wanted != impl.builtModel) {
-    impl.rebuild = false;
-    impl.builtModel = wanted;
-    impl.error.clear();
-    std::unique_ptr<PhVoiceDetector> detector;
-    if (!impl.detector.empty()) {
-      auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-      PhAiProvider *provider =
-          server ? server->getProvider(impl.detector) : nullptr;
-      if (provider && provider->can(PhAiNeed::VoiceActivity))
-        detector = provider->createVoiceDetector(wanted);
-      // Still hears, with the one that needs nothing, and says why.
-      if (!detector)
-        impl.error = (provider ? provider->displayName() : impl.detector) +
-                     " has no voice detector here; using the built-in one";
+  // Voice hears through the wired detector, made again when it changes.
+  if (impl.mode == PhVoiceActivityMode::Voice) {
+    const PhVoiceDetectorNode *wired = phWiredVoiceDetector(*this);
+    const std::string from = wired ? wired->getId() : std::string();
+    const uint64_t version = wired ? wired->version() : 0;
+    if (!impl.built || from != impl.builtFrom || version != impl.builtVersion) {
+      impl.built = true;
+      impl.builtFrom = from;
+      impl.builtVersion = version;
+      impl.segmenter.reset();
+      impl.error.clear();
+      if (!wired) {
+        impl.error = "no detector: wire a voice detector node (Energy "
+                     "Detector, Silero Detector) into `detector`";
+      } else if (auto detector = wired->createDetector(impl.error)) {
+        impl.segmenter =
+            std::make_unique<PhSpeechSegmenter>(std::move(detector));
+      } else if (impl.error.empty()) {
+        impl.error = wired->getName() + " has no detector to give";
+      }
+      impl.wasSpeaking = false;
     }
-    impl.segmenter = std::make_unique<PhSpeechSegmenter>(std::move(detector));
+    if (wired && impl.segmenter) {
+      auto params = impl.params;
+      params.threshold = wired->threshold();
+      impl.segmenter->setParams(params);
+    }
+  } else {
+    impl.built = false;
+    impl.segmenter.reset();
+    impl.error.clear();
   }
-  impl.segmenter->setParams(impl.params);
 
   const PhGraphPort *audio = findInput("audio");
   std::shared_ptr<const PhAudioBuffer> block;
@@ -216,6 +191,8 @@ void PhVoiceActivityNode::process() {
       impl.held.samples.insert(impl.held.samples.end(), mono.begin(),
                                mono.end());
     }
+  } else if (!impl.segmenter) {
+    // Nothing to hear with; the error says so.
   } else if (const PhGraphPort *listen = findInput("listen");
              listen && listen->value().isValid() && !isTrue(listen->value())) {
     // Told not to listen -- its own voice is playing -- it hears nothing,
@@ -233,13 +210,14 @@ void PhVoiceActivityNode::process() {
 
   const bool speaking = impl.mode == PhVoiceActivityMode::Hold
                             ? impl.holding
-                            : impl.segmenter->speaking();
+                            : impl.segmenter && impl.segmenter->speaking();
   if (auto *port = findOutput("speaking"))
     port->setValue(PhVariant(speaking));
   if (auto *port = findOutput("probability"))
-    port->setValue(PhVariant(double(impl.mode == PhVoiceActivityMode::Hold
-                                        ? (impl.holding ? 1.0f : 0.0f)
-                                        : impl.segmenter->probability())));
+    port->setValue(PhVariant(double(
+        impl.mode == PhVoiceActivityMode::Hold ? (impl.holding ? 1.0f : 0.0f)
+        : impl.segmenter                       ? impl.segmenter->probability()
+                                               : 0.0f)));
   if (auto *port = findOutput("error"))
     port->setValue(PhVariant(impl.error));
   if (speaking && !impl.wasSpeaking)
@@ -256,8 +234,6 @@ void PhVoiceActivityNode::process() {
   }
 }
 
-PH_GRAPH_AI_MODEL_DEFINE(PhVoiceActivityNode, _impl->model, _impl->detector)
-
 PH_REGISTRATION {
   PhType<PhVoiceActivityNode> type("VoiceActivityNode");
   type.module("SceneGraph")
@@ -266,25 +242,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Audio")
       .type_meta(PhMeta::Description,
                  "Cuts speech out of `audio` an utterance at a time, for "
-                 "Speech to Text.")
+                 "Speech to Text, with the voice detector wired into "
+                 "`detector`.")
       .begin_enum<PhVoiceActivityMode>("VoiceActivityMode")
       .value("Voice", PhVoiceActivityMode::Voice)
       .value("Hold", PhVoiceActivityMode::Hold)
-      .end_enum()
-      .method("detectorChoices", &PhVoiceActivityNode::detectorChoices)
-      .meta(PhMeta::ReadOnly, true)
-      .property(
-          "detector", [](const PhVoiceActivityNode &n) { return n.detector(); },
-          [](PhVoiceActivityNode &n, const std::string &v) {
-            n.setDetector(v);
-          })
-      .meta("options_method", "detectorChoices")
-      .meta(PhMeta::Description,
-            "What tells speech from the rest. Built-in: loudness above the "
-            "room, no model. A provider's (Whisper's Silero) is not fooled by "
-            "noise, given its model.");
-  phRegisterGraphAiModel(type,
-                         "The detector's model; Default is the provider's.");
+      .end_enum();
   type.property(
           "mode",
           [](const PhVoiceActivityNode &n) {
@@ -295,19 +258,11 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::Enum, "VoiceActivityMode")
       .meta(PhMeta::Description,
-            "Voice: the detector decides, while `listen` is not false (wire "
-            "an Audio Out's `playing` through a Not so it does not hear its "
-            "own voice). Hold: an utterance is what is heard while `listen` is "
+            "Voice: the detector wired into `detector` decides, while "
+            "`listen` is not false (wire an Audio Out's `playing` through a "
+            "Not so it does not hear its own voice). Hold: an utterance is "
+            "what is heard while `listen` is "
             "true (push to talk).")
-      .property(
-          "threshold",
-          [](const PhVoiceActivityNode &n) { return n.threshold(); },
-          [](PhVoiceActivityNode &n, float v) { n.setThreshold(v); })
-      .meta(PhMeta::Min, 0.0)
-      .meta(PhMeta::Max, 1.0)
-      .meta(PhMeta::Step, 0.05)
-      .meta(PhMeta::Description,
-            "How sure the detector must be that it is speech (0..1).")
       .property(
           "minSpeech",
           [](const PhVoiceActivityNode &n) { return n.minSpeech(); },

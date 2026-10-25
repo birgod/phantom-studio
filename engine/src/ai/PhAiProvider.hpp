@@ -11,11 +11,10 @@ class PhAgentBackend;
 class PhAiServer;
 class PhAiSignIn;
 class PhMcpServer;
-class PhVoiceDetector;
 
 // What a node or panel needs from a provider, to find or offer only those that
 // can.
-enum class PhAiNeed { Chat, Tools, Vision, Embedding, VoiceActivity };
+enum class PhAiNeed { Chat, Tools, Vision, Embedding };
 
 // What an agent a provider creates is wired to.
 struct PhAgentEnvironment {
@@ -37,9 +36,9 @@ public:
   virtual std::string displayName() const { return name(); }
 
   // Capability hints for model/feature selection. A provider that only
-  // embeds or detects voices says it does not chat, and is then never
-  // anyone's default for conversation. (Speech is not a provider's: voice and
-  // transcriber nodes bring it, PhSpeech.hpp.)
+  // embeds says it does not chat, and is then never anyone's default for
+  // conversation. (Speech is not a provider's: voice, transcriber and voice
+  // detector nodes bring it.)
   virtual bool supportsChat() const { return true; }
   virtual bool supportsTools() const { return false; }
   virtual bool supportsVision() const { return false; }
@@ -47,7 +46,6 @@ public:
   virtual bool supportsDocuments() const { return false; }
   virtual bool supportsStreaming() const { return false; }
   virtual bool supportsEmbedding() const { return false; }
-  virtual bool supportsVoiceActivity() const { return false; }
   bool can(PhAiNeed need) const;
 
   // A model is named by a string: an API's model name, or -- for a provider
@@ -86,15 +84,6 @@ public:
     (void)text;
     return {};
   }
-
-  // A detector that tells speech from the rest, for splitting a stream into
-  // utterances (PhSpeechSegmenter); one per stream, of `model` (empty = this
-  // provider's default). Null when this provider has none, or none it can
-  // make here (no model file).
-  virtual std::unique_ptr<PhVoiceDetector>
-  createVoiceDetector(const std::string &model) const;
-  // The models createVoiceDetector() takes, the default first.
-  virtual std::vector<std::string> voiceModelNames() const { return {}; }
 
   // The agent a session talks to through this provider. The default runs the
   // engine's tool loop (PhApiAgent) over complete(), and needs the

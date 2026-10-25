@@ -20,9 +20,6 @@ PH_API std::string phAiProviderChoices(PhAiNeed need);
 PH_API std::string phAiModelChoices(const std::string &provider,
                                     const std::string &current,
                                     std::function<void()> whenKnown = {});
-// The same for the models of a provider's voice detector.
-PH_API std::string phAiVoiceModelChoices(const std::string &provider,
-                                         const std::string &current);
 // The same for a list a node has itself (a plugin's own models), the first
 // being the default.
 PH_API std::string phAiListChoices(const std::vector<std::string> &models,

@@ -6,6 +6,7 @@
 #include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
 #include "PhAudioBuffer.hpp"
+#include "PhEnergyDetectorNode.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
@@ -15,6 +16,8 @@
 #include "PhTranscriberNode.hpp"
 #include "PhVariant.hpp"
 #include "PhVoiceActivityNode.hpp"
+#include "PhVoiceDetector.hpp"
+#include "PhVoiceDetectorNode.hpp"
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -457,7 +460,9 @@ private:
 // The Voice Activity node cuts the microphone's stream where speech starts
 // and ends; Speech to Text hears each utterance once, whole.
 TEST_F(AgentGraph, VoiceActivityCutsWhatSpeechToTextHears) {
+  auto *detector = add<PhEnergyDetectorNode>();
   auto *vad = add<PhVoiceActivityNode>();
+  wire(detector, "detector", vad, "detector");
   vad->setSilence(0.3);
   vad->setPreRoll(0.2);
   auto *transcriber = add<TestTranscriberNode>();
@@ -523,18 +528,88 @@ TEST_F(AgentGraph, VoiceActivityHoldsWhileListenIsTrue) {
   EXPECT_EQ(utterance->channels(), 1);
 }
 
-// A detector that cannot be had here (no such provider) still hears, with the
-// built-in one, and says so.
-TEST_F(AgentGraph, VoiceActivityFallsBackToTheBuiltInDetector) {
+namespace {
+// Sure, to 0.6, that everything it hears is speech.
+class FairlySure : public PhVoiceDetector {
+public:
+  int sampleRate() const override { return 16000; }
+  size_t frameSize() const override { return 320; }
+  void process(const float *, size_t frames,
+               std::vector<float> &probabilities) override {
+    probabilities.insert(probabilities.end(), frames, 0.6f);
+  }
+  void reset() override {}
+};
+
+// A detector as a plugin's node gives one -- or, told it has no model, none,
+// and why.
+class TestDetectorNode : public PhVoiceDetectorNode {
+public:
+  bool missing = false;
+  mutable int made = 0;
+
+  void setMissing(bool value) {
+    missing = value;
+    detectorChanged();
+  }
+
+  std::unique_ptr<PhVoiceDetector>
+  createDetector(std::string &error) const override {
+    ++made;
+    if (missing) {
+      error = "no model for the test detector";
+      return nullptr;
+    }
+    return std::make_unique<FairlySure>();
+  }
+};
+} // namespace
+
+// With no detector wired, Voice hears nothing rather than guessing with one,
+// and says what to wire.
+TEST_F(AgentGraph, VoiceActivityWithoutADetectorSaysSo) {
   auto *vad = add<PhVoiceActivityNode>();
-  vad->setDetector("nobody");
-  EXPECT_NE(vad->detectorChoices().find("\nnobody"), std::string::npos);
   startGraph();
   Voice voice;
-  vad->findInput("audio")->setValue(PhVariant(voice.block(0.5f)));
-  scene.process();
-  EXPECT_NE(output(vad, "error").toString().find("built-in"),
+  for (int i = 0; i < 40; ++i) {
+    vad->findInput("audio")->setValue(PhVariant(voice.block(0.5f)));
+    scene.process();
+  }
+  EXPECT_NE(output(vad, "error").toString().find("no detector"),
             std::string::npos);
+  EXPECT_EQ(pulses(vad, "started"), 0);
+  EXPECT_FALSE(output(vad, "speaking").toBool());
+}
+
+// The detector is made once, made again when what it is made of changes, and
+// its threshold is the detector node's. One that cannot be made says why.
+TEST_F(AgentGraph, VoiceActivityHearsThroughTheWiredDetector) {
+  auto *detector = add<TestDetectorNode>();
+  detector->setThreshold(0.7f);
+  auto *vad = add<PhVoiceActivityNode>();
+  wire(detector, "detector", vad, "detector");
+  startGraph();
+  Voice voice;
+  auto feed = [&](int blocks) {
+    for (int i = 0; i < blocks; ++i) {
+      vad->findInput("audio")->setValue(PhVariant(voice.block(0.5f)));
+      scene.process();
+    }
+  };
+  // Not sure enough for the node's threshold.
+  feed(40);
+  EXPECT_EQ(pulses(vad, "started"), 0);
+  EXPECT_TRUE(output(vad, "error").toString().empty());
+  detector->setThreshold(0.5f);
+  feed(40);
+  EXPECT_GT(pulses(vad, "started"), 0);
+  EXPECT_EQ(detector->made, 1); // a threshold is no new detector
+
+  detector->setMissing(true);
+  feed(1);
+  EXPECT_EQ(detector->made, 2);
+  EXPECT_EQ(output(vad, "error").toString(), "no model for the test detector");
+  EXPECT_FALSE(output(vad, "speaking").toBool());
 }
 
 // Wired straight to a microphone it would send 10 ms clicks; it says what is

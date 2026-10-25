@@ -8,51 +8,35 @@
 #include "PhSceneServer.hpp"
 
 namespace {
-PhAiProvider *resolve(const std::string &provider, PhAiNeed need,
-                      PhGraphAiModel::List list) {
+PhAiProvider *resolve(const std::string &provider, PhAiNeed need) {
   auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  if (!server)
-    return nullptr;
-  // The built-in voice detector is no provider at all.
-  if (list == PhGraphAiModel::List::VoiceDetector)
-    return provider.empty() ? nullptr : server->getProvider(provider);
-  return server->resolveProvider(provider, need);
+  return server ? server->resolveProvider(provider, need) : nullptr;
 }
 } // namespace
 
 std::string PhGraphAiModel::field(const std::string &provider) const {
-  PhAiProvider *resolved = resolve(provider, _need, _list);
-  if (!resolved)
-    return _list == List::VoiceDetector ? std::string() : std::string("name");
-  if (resolved->modelsAreLocal())
-    return "asset";
-  return _list == List::VoiceDetector ? std::string() : std::string("name");
+  PhAiProvider *resolved = resolve(provider, _need);
+  return resolved && resolved->modelsAreLocal() ? "asset" : "name";
 }
 
 std::string PhGraphAiModel::request(const std::string &provider) const {
-  const std::string shown = field(provider);
-  if (shown == "asset")
+  if (field(provider) == "asset")
     return asset ? asset->getId() : std::string();
-  return shown == "name" ? name : std::string();
+  return name;
 }
 
 std::string PhGraphAiModel::nameChoices(const PhGraphNode &node,
                                         const std::string &provider) const {
-  if (_list == List::VoiceDetector)
-    return phAiVoiceModelChoices(provider, name);
   return phGraphModelChoices(node, provider, name);
 }
 
 std::string PhGraphAiModel::assetChoices(const std::string &provider) const {
-  PhAiProvider *resolved = resolve(provider, _need, _list);
+  PhAiProvider *resolved = resolve(provider, _need);
   std::vector<std::string> models;
   std::string fallback;
   if (resolved) {
-    models = _list == List::VoiceDetector ? resolved->voiceModelNames()
-                                          : resolved->modelNames();
-    fallback = _list == List::Conversation
-                   ? resolved->defaultModel()
-                   : (models.empty() ? std::string() : models.front());
+    models = resolved->modelNames();
+    fallback = resolved->defaultModel();
   }
   std::string choices = "\tDefault";
   if (!fallback.empty())

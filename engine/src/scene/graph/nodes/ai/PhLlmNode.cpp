@@ -10,7 +10,7 @@
 struct PhLlmNode::Impl {
   // Authoring properties (graph thread).
   std::string provider; // empty = default provider
-  PhGraphAiModel model{PhGraphAiModel::List::Conversation, PhAiNeed::Chat};
+  PhGraphAiModel model{PhAiNeed::Chat};
   float temperature = 1.0f;
   int maxTokens = 0;
 

@@ -52,7 +52,7 @@ std::string phWhisperFileProblem(const std::string &path,
     return wanted == PhWhisperFileKind::VoiceDetector
                ? std::string()
                : name + " is a voice detector (Silero), not a Whisper "
-                        "model: give it to a Voice Activity node";
+                        "model: give it to a Silero Detector node";
   case PhWhisperFileKind::Whisper:
     return wanted == PhWhisperFileKind::Whisper
                ? std::string()
@@ -92,7 +92,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Extensions, "bin")
       .readonly_property("kind", &PhWhisperModelResource::kind)
       .meta(PhMeta::Description,
-            "What the file is: a Whisper model a Speech to Text node "
-            "transcribes with, a Silero model a Voice Activity node hears "
-            "speech with -- or neither, and why.");
+            "What the file is: a Whisper model for a Whisper Transcriber "
+            "node, a Silero model for a Silero Detector node -- or neither, "
+            "and why.");
 }

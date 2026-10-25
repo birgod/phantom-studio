@@ -2,6 +2,7 @@
 #include "PhAudioOutNode.hpp"
 #include "PhAudioQueueSource.hpp"
 #include "PhAudioServer.hpp"
+#include "PhEnergyDetectorNode.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
@@ -468,7 +469,9 @@ TEST_F(SpeechGraph, AudioOutStopDropsWhatWaits) {
 // A Voice Activity node told not to listen -- while its own voice plays --
 // cuts nothing out of what it hears.
 TEST_F(SpeechGraph, VoiceActivityDoesNotListenWhileTold) {
+  auto *detector = add<PhEnergyDetectorNode>();
   auto *vad = add<PhVoiceActivityNode>();
+  ASSERT_TRUE(scene.connectByPortNames(detector, "detector", vad, "detector"));
   start();
   size_t t = 0;
   auto feed = [&](float level, int blocks) {

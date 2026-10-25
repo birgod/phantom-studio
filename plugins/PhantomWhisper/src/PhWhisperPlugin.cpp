@@ -1,7 +1,5 @@
 #include "PhWhisperPlugin.hpp"
-#include "PhWhisperProvider.hpp"
-#include <PhAiServer.hpp>
-#include <PhEngine.hpp>
+#include "PhWhisperRuntime.hpp"
 #include <PhLog.hpp>
 #include <PhReflection.hpp>
 #include <string>
@@ -37,8 +35,6 @@ bool PhWhisperPlugin::initialize() {
   if (_impl->initialized)
     return false;
   whisper_log_set(logFromWhisper, nullptr);
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
-    server->registerProvider(PhWhisperProvider::shared());
   _impl->initialized = true;
   return true;
 }
@@ -46,10 +42,8 @@ bool PhWhisperPlugin::initialize() {
 void PhWhisperPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
-    server->unregisterProvider("whisper");
   // The loaded model, before the unmap.
-  PhWhisperProvider::release();
+  PhWhisperRuntime::release();
   _impl->initialized = false;
 }
 

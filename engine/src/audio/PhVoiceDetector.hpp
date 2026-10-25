@@ -9,9 +9,10 @@
 // stream: a detector remembers what it has heard (a noise floor, a network's
 // state), so two streams do not share one.
 //
-// The engine has an energy detector (phCreateEnergyVoiceDetector); a provider
-// may bring a better one (PhAiProvider::createVoiceDetector -- Silero, in
-// PhantomWhisper). Splitting speech into utterances is PhSpeechSegmenter's.
+// The engine has an energy detector (phCreateEnergyVoiceDetector); a plugin
+// may bring a better one through a voice detector node (PhVoiceDetectorNode --
+// Silero, in PhantomWhisper). Splitting speech into utterances is
+// PhSpeechSegmenter's.
 class PH_API PhVoiceDetector {
 public:
   virtual ~PhVoiceDetector() = default;
