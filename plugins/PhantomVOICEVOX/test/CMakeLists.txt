@@ -3,7 +3,7 @@ add_executable(PhantomVOICEVOXTest
     PhVoicevoxCoreTest.cpp
     ../src/PhVoicevoxCore.cpp
     ../src/PhVoicevoxCoreProvider.cpp
-    ../src/PhVoicevoxEngineProvider.cpp
+    ../src/PhVoicevoxApiProvider.cpp
     ../src/PhVoicevoxModelResource.cpp
     ../src/PhVoicevoxQuery.cpp
     ../src/PhVoicevoxSettings.cpp

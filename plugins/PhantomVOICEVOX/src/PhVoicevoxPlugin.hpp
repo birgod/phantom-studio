@@ -4,8 +4,9 @@
 #include <PhPlugin.hpp>
 #include <memory>
 
-// Registers the VOICEVOX speech providers with PhAiServer: `voicevox` (the
-// core, in this process) and `voicevox-engine` (a running engine, over HTTP).
+// Registers the VOICEVOX speech providers with PhAiServer: `voicevox-core`
+// (VOICEVOX CORE, in this process) and `voicevox-api` (a running engine's
+// HTTP API).
 class PhVoicevoxPlugin : public PhPlugin, public PhObject {
 private:
   struct Impl;

@@ -23,8 +23,8 @@ public:
   PhVoicevoxCoreProvider();
   ~PhVoicevoxCoreProvider() override;
 
-  std::string name() const override { return "voicevox"; }
-  std::string displayName() const override { return "VOICEVOX"; }
+  std::string name() const override { return "voicevox-core"; }
+  std::string displayName() const override { return "VOICEVOX CORE"; }
   bool supportsChat() const override { return false; }
   bool supportsSpeech() const override { return true; }
   bool modelsAreLocal() const override { return true; }

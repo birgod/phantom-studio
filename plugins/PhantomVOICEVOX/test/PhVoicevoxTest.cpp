@@ -1,4 +1,4 @@
-#include "PhVoicevoxEngineProvider.hpp"
+#include "PhVoicevoxApiProvider.hpp"
 #include "PhVoicevoxQuery.hpp"
 #include <PhAiServer.hpp>
 #include <PhAudioBuffer.hpp>
@@ -101,10 +101,10 @@ public:
   }
 };
 
-class VoicevoxEngine : public ::testing::Test {
+class VoicevoxApi : public ::testing::Test {
 protected:
   FakeEngine engine;
-  PhVoicevoxEngineProvider provider;
+  PhVoicevoxApiProvider provider;
 
   void SetUp() override { provider.setEngineUrl(engine.url()); }
 
@@ -153,7 +153,7 @@ TEST(PhVoicevoxQuery, PutsTheControlsOnTheQuery) {
             0.0);
 }
 
-TEST_F(VoicevoxEngine, ListsTheEnginesVoices) {
+TEST_F(VoicevoxApi, ListsTheEnginesVoices) {
   const auto voices = provider.speechVoices("");
   ASSERT_EQ(voices.size(), 4u);
   EXPECT_EQ(voices[0].name, "ずんだもん (ノーマル)");
@@ -161,7 +161,7 @@ TEST_F(VoicevoxEngine, ListsTheEnginesVoices) {
 
 // Asks for the query in the named voice, puts the controls on it, and hands
 // back what /synthesis made, as mono at its own rate.
-TEST_F(VoicevoxEngine, SaysASentenceInTheNamedVoice) {
+TEST_F(VoicevoxApi, SaysASentenceInTheNamedVoice) {
   PhAiSpeechRequest request;
   request.voice = "1";
   request.text = "こんにちは、世界 & 皆さん";
@@ -182,7 +182,7 @@ TEST_F(VoicevoxEngine, SaysASentenceInTheNamedVoice) {
   EXPECT_FLOAT_EQ(engine.synthesized[0]["speedScale"].get<float>(), 1.5f);
 }
 
-TEST_F(VoicevoxEngine, NoVoiceNamedIsTheFirst) {
+TEST_F(VoicevoxApi, NoVoiceNamedIsTheFirst) {
   PhAiSpeechRequest request;
   request.text = "はい";
   std::vector<float> heard;
@@ -193,7 +193,7 @@ TEST_F(VoicevoxEngine, NoVoiceNamedIsTheFirst) {
   EXPECT_EQ(engine.speakers[0], "3");
 }
 
-TEST_F(VoicevoxEngine, TheEnginesReasonIsPassedOn) {
+TEST_F(VoicevoxApi, TheEnginesReasonIsPassedOn) {
   engine.failWith = 422;
   PhAiSpeechRequest request;
   request.voice = "999";
@@ -209,7 +209,7 @@ TEST_F(VoicevoxEngine, TheEnginesReasonIsPassedOn) {
 
 // Not running is the usual case before the app is opened: no voices, and a
 // sentence says where the engine was looked for.
-TEST_F(VoicevoxEngine, NotRunningIsSaidPlainly) {
+TEST_F(VoicevoxApi, NotRunningIsSaidPlainly) {
   const std::string url = engine.url();
   engine.server.stop();
   EXPECT_TRUE(provider.speechVoices("").empty());
@@ -225,7 +225,7 @@ TEST_F(VoicevoxEngine, NotRunningIsSaidPlainly) {
       << response.errorMessage;
 }
 
-TEST_F(VoicevoxEngine, GetsTheVoiceReadyWithoutReloadingIt) {
+TEST_F(VoicevoxApi, GetsTheVoiceReadyWithoutReloadingIt) {
   provider.prepareSpeech("", "8");
   provider.prepareSpeech("", ""); // the first
   std::lock_guard lock(engine.mutex);
@@ -233,11 +233,11 @@ TEST_F(VoicevoxEngine, GetsTheVoiceReadyWithoutReloadingIt) {
 }
 
 // The whole way: a Text to Speech node says two sentences through the engine.
-TEST_F(VoicevoxEngine, ATextToSpeechNodeSpeaksThroughTheEngine) {
+TEST_F(VoicevoxApi, ATextToSpeechNodeSpeaksThroughTheEngine) {
   auto &core = PhEngine::getInstance();
   if (!core.getSubsystem<PhAiServer>())
     core.registerSubsystem(std::make_unique<PhAiServer>());
-  auto shared = std::make_shared<PhVoicevoxEngineProvider>();
+  auto shared = std::make_shared<PhVoicevoxApiProvider>();
   shared->setEngineUrl(engine.url());
   core.getSubsystem<PhAiServer>()->registerProvider(shared);
 
@@ -245,7 +245,7 @@ TEST_F(VoicevoxEngine, ATextToSpeechNodeSpeaksThroughTheEngine) {
   auto node = std::make_shared<PhTextToSpeechNode>();
   auto *tts = node.get();
   scene.addNode(std::move(node));
-  tts->setProvider("voicevox-engine");
+  tts->setProvider("voicevox-api");
   tts->setVoice("8");
   EXPECT_TRUE(tts->hasPitch());
   EXPECT_FALSE(tts->hasInstructions());
@@ -279,17 +279,17 @@ TEST_F(VoicevoxEngine, ATextToSpeechNodeSpeaksThroughTheEngine) {
     EXPECT_EQ(engine.texts,
               (std::vector<std::string>{"おはよう。", "またね。"}));
   }
-  core.getSubsystem<PhAiServer>()->unregisterProvider("voicevox-engine");
+  core.getSubsystem<PhAiServer>()->unregisterProvider("voicevox-api");
 }
 
 // A real engine, when one is named: PHANTOM_VOICEVOX_ENGINE_URL (the app's
 // own is http://127.0.0.1:50021). It says something in its first voice, and
 // an octave up is still something said.
-TEST(VoicevoxRealEngine, SaysSomething) {
+TEST(VoicevoxApiRealEngine, SaysSomething) {
   const char *url = std::getenv("PHANTOM_VOICEVOX_ENGINE_URL");
   if (!url || !*url)
     GTEST_SKIP() << "set PHANTOM_VOICEVOX_ENGINE_URL to a running engine";
-  PhVoicevoxEngineProvider provider;
+  PhVoicevoxApiProvider provider;
   provider.setEngineUrl(url);
   const auto voices = provider.speechVoices("");
   ASSERT_FALSE(voices.empty()) << "no engine at " << url;

@@ -1,4 +1,4 @@
-#include "PhVoicevoxEngineProvider.hpp"
+#include "PhVoicevoxApiProvider.hpp"
 #include "PhVoicevoxQuery.hpp"
 #include "PhVoicevoxSettings.hpp"
 #include <PhHttpClient.hpp>
@@ -48,7 +48,7 @@ std::string failure(const std::string &url, const PhHttpClient::Response &r) {
 }
 } // namespace
 
-std::string PhVoicevoxEngineProvider::engineUrl() const {
+std::string PhVoicevoxApiProvider::engineUrl() const {
   if (!_engineUrl.empty())
     return _engineUrl;
   const auto *settings = PhSettingsServer::section<PhVoicevoxSettings>();
@@ -57,14 +57,14 @@ std::string PhVoicevoxEngineProvider::engineUrl() const {
              : PhVoicevoxSettings().engineUrl;
 }
 
-PhAiResponse PhVoicevoxEngineProvider::complete(const PhAiRequest &) {
+PhAiResponse PhVoicevoxApiProvider::complete(const PhAiRequest &) {
   PhAiResponse response;
   response.errorMessage = displayName() + " speaks; it does not converse";
   return response;
 }
 
 std::vector<PhAiVoice>
-PhVoicevoxEngineProvider::speechVoices(const std::string &) const {
+PhVoicevoxApiProvider::speechVoices(const std::string &) const {
   auto http = client(engineUrl(), 5);
   const auto r = http.get("/speakers");
   if (!r.ok())
@@ -72,7 +72,7 @@ PhVoicevoxEngineProvider::speechVoices(const std::string &) const {
   return phVoicevoxVoices(Json::parse(r.body, nullptr, false));
 }
 
-PhAiSpeechControls PhVoicevoxEngineProvider::speechControls() const {
+PhAiSpeechControls PhVoicevoxApiProvider::speechControls() const {
   PhAiSpeechControls controls;
   controls.speed = true;
   controls.pitch = true;
@@ -80,8 +80,8 @@ PhAiSpeechControls PhVoicevoxEngineProvider::speechControls() const {
   return controls;
 }
 
-void PhVoicevoxEngineProvider::prepareSpeech(const std::string &model,
-                                             const std::string &voice) {
+void PhVoicevoxApiProvider::prepareSpeech(const std::string &model,
+                                          const std::string &voice) {
   std::string id = voice;
   if (id.empty()) {
     const auto voices = speechVoices(model);
@@ -94,9 +94,8 @@ void PhVoicevoxEngineProvider::prepareSpeech(const std::string &model,
             "");
 }
 
-PhAiResponse
-PhVoicevoxEngineProvider::synthesize(const PhAiSpeechRequest &request,
-                                     const SpeechCallback &onAudio) {
+PhAiResponse PhVoicevoxApiProvider::synthesize(const PhAiSpeechRequest &request,
+                                               const SpeechCallback &onAudio) {
   PhAiResponse response;
   const std::string url = engineUrl();
   std::string voice = request.voice;

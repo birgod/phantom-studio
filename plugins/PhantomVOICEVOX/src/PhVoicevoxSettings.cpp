@@ -16,16 +16,17 @@ PH_REGISTRATION {
       .end_enum()
       .property("engineUrl", &PhVoicevoxSettings::engineUrl)
       .meta(PhMeta::Description,
-            "VOICEVOX Engine: the running engine (or one with the same API: "
+            "VOICEVOX API: the running engine (or one with the same API: "
             "AivisSpeech is http://127.0.0.1:10101).")
       .property("onnxruntime", &PhVoicevoxSettings::onnxruntime)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
-      .meta(PhMeta::Description,
-            "VOICEVOX: a VOICEVOX ONNX Runtime to run the voices on instead "
-            "of the plugin's CPU build -- the folder VOICEVOX's downloader "
-            "made (voicevox_core) for the GPU, or the library itself. Read "
-            "once per run.")
+      .meta(
+          PhMeta::Description,
+          "VOICEVOX CORE: a VOICEVOX ONNX Runtime to run the voices on instead "
+          "of the plugin's CPU build -- the folder VOICEVOX's downloader "
+          "made (voicevox_core) for the GPU, or the library itself. Read "
+          "once per run.")
       .property(
           "acceleration",
           [](const PhVoicevoxSettings &s) {
@@ -36,11 +37,12 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::Enum, "VoicevoxAcceleration")
       .meta(PhMeta::Description,
-            "VOICEVOX: where the voices run. GPU needs the downloader's CUDA "
+            "VOICEVOX CORE: where the voices run. GPU needs the downloader's "
+            "CUDA "
             "or DirectML runtime, set as the ONNX Runtime above.")
       .property("cpuThreads", &PhVoicevoxSettings::cpuThreads)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 64)
       .meta(PhMeta::Description,
-            "VOICEVOX: threads on the CPU; 0 lets it choose.");
+            "VOICEVOX CORE: threads on the CPU; 0 lets it choose.");
 }

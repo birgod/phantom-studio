@@ -1,7 +1,7 @@
 #include "PhVoicevoxPlugin.hpp"
+#include "PhVoicevoxApiProvider.hpp"
 #include "PhVoicevoxCore.hpp"
 #include "PhVoicevoxCoreProvider.hpp"
-#include "PhVoicevoxEngineProvider.hpp"
 #include <PhAiServer.hpp>
 #include <PhEngine.hpp>
 #include <PhReflection.hpp>
@@ -21,7 +21,7 @@ bool PhVoicevoxPlugin::initialize() {
   phVoicevoxPinLibrary();
   if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
     server->registerProvider(std::make_shared<PhVoicevoxCoreProvider>());
-    server->registerProvider(std::make_shared<PhVoicevoxEngineProvider>());
+    server->registerProvider(std::make_shared<PhVoicevoxApiProvider>());
   }
   _impl->initialized = true;
   return true;
@@ -32,8 +32,8 @@ void PhVoicevoxPlugin::finalize() {
     return;
   // The synthesizer and its models go with the provider, before the unmap.
   if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
-    server->unregisterProvider("voicevox");
-    server->unregisterProvider("voicevox-engine");
+    server->unregisterProvider("voicevox-core");
+    server->unregisterProvider("voicevox-api");
   }
   _impl->initialized = false;
 }

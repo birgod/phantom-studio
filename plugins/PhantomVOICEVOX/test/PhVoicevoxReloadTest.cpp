@@ -49,7 +49,7 @@ TEST(PhVoicevoxReload, UnloadingAndLoadingAgainRunsTheCoreBothTimes) {
     PhPluginServer plugins;
     ASSERT_TRUE(plugins.loadBundle(bundle.string())) << round;
     plugins.initializePlugins();
-    PhAiProvider *core = ai->getProvider("voicevox");
+    PhAiProvider *core = ai->getProvider("voicevox-core");
     ASSERT_NE(core, nullptr) << round;
     // Into the core: it loads the runtime the bundle ships, and stops at the
     // dictionary this copy of the bundle lacks.
@@ -61,7 +61,7 @@ TEST(PhVoicevoxReload, UnloadingAndLoadingAgainRunsTheCoreBothTimes) {
     EXPECT_NE(response.errorMessage.find("dictionary"), std::string::npos)
         << round << ": " << response.errorMessage;
     plugins.unloadPlugin("VOICEVOX");
-    EXPECT_EQ(ai->getProvider("voicevox"), nullptr) << round;
+    EXPECT_EQ(ai->getProvider("voicevox-core"), nullptr) << round;
 #if defined(__linux__)
     // Whatever becomes of the plugin's module, the core stays. (With GCC the
     // module itself stays too: its STB_GNU_UNIQUE symbols make glibc keep it,

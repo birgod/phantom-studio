@@ -93,7 +93,7 @@ TEST_F(VoicevoxCore, ANodeChoosesItsModelAsAnAsset) {
   engine.getSubsystem<PhAiServer>()->registerProvider(provider);
 
   PhTextToSpeechNode tts;
-  tts.setProvider("voicevox");
+  tts.setProvider("voicevox-core");
   EXPECT_EQ(tts.modelField(), "asset");
   EXPECT_EQ(tts.modelAssetChoices(), "\tDefault");
 
@@ -108,7 +108,7 @@ TEST_F(VoicevoxCore, ANodeChoosesItsModelAsAnAsset) {
   EXPECT_TRUE(provider->speechVoices("voicevox-model-asset").empty());
 
   resources().destroy("voicevox-model-asset");
-  engine.getSubsystem<PhAiServer>()->unregisterProvider("voicevox");
+  engine.getSubsystem<PhAiServer>()->unregisterProvider("voicevox-core");
   fs::remove(path);
 }
 

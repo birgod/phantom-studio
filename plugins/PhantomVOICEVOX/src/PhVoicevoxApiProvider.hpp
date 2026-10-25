@@ -8,10 +8,10 @@
 // POST /audio_query then /synthesis for each sentence. Starting the engine is
 // the person's business; when it is not there, the voices are none and a
 // sentence fails saying where it was looked for.
-class PhVoicevoxEngineProvider : public PhAiProvider {
+class PhVoicevoxApiProvider : public PhAiProvider {
 public:
-  std::string name() const override { return "voicevox-engine"; }
-  std::string displayName() const override { return "VOICEVOX Engine"; }
+  std::string name() const override { return "voicevox-api"; }
+  std::string displayName() const override { return "VOICEVOX API"; }
   bool supportsChat() const override { return false; }
   bool supportsSpeech() const override { return true; }
 
