@@ -12,10 +12,11 @@ add_executable(PhantomVOICEVOXTest
 target_include_directories(PhantomVOICEVOXTest PRIVATE ../src)
 target_link_libraries(PhantomVOICEVOXTest PRIVATE
     PhEngine PhVoicevoxCoreLibrary GTest::gtest GTest::gtest_main)
-# The dictionary as conan unpacked it: the bundle's copy is made after the
-# plugin links, and a test reads the same files.
+# The dictionary and the runtime as conan unpacked them: the bundle's copies
+# are made after the plugin links, and a test reads the same files.
 target_compile_definitions(PhantomVOICEVOXTest PRIVATE
-    PH_TEST_OPEN_JTALK_DIC="${OPEN_JTALK_DIC_DIR}/open_jtalk_dic_utf_8-1.11")
+    PH_TEST_OPEN_JTALK_DIC="${OPEN_JTALK_DIC_DIR}/open_jtalk_dic_utf_8-1.11"
+    PH_TEST_VOICEVOX_ONNXRUNTIME="${VOICEVOX_ONNXRUNTIME_DIR}/lib")
 set_target_properties(PhantomVOICEVOXTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

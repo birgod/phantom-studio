@@ -1,0 +1,19 @@
+# VOICEVOX's build of ONNX Runtime, the one its voice models run on: the CPU
+# release of each platform (CUDA and DirectML are the downloader's to fetch).
+sources:
+  "1.17.3":
+    Linux:
+      x86_64:
+        url: "https://github.com/VOICEVOX/onnxruntime-builder/releases/download/voicevox_onnxruntime-1.17.3/voicevox_onnxruntime-linux-x64-1.17.3.tgz"
+        sha256: "72b5287fdd48dc833a9929f6e9e3826e793b54ce1202181be93f63823a222f58"
+      armv8:
+        url: "https://github.com/VOICEVOX/onnxruntime-builder/releases/download/voicevox_onnxruntime-1.17.3/voicevox_onnxruntime-linux-arm64-1.17.3.tgz"
+        sha256: "276eedc007b694324f59bc35c2cf9041724eb786608437a649f096edea3943a9"
+    Macos:
+      armv8:
+        url: "https://github.com/VOICEVOX/onnxruntime-builder/releases/download/voicevox_onnxruntime-1.17.3/voicevox_onnxruntime-osx-arm64-1.17.3.tgz"
+        sha256: "96d7ea1928a0a15485492d37621387df50f40a792e2a6817d4df73ecd18571f2"
+    Windows:
+      x86_64:
+        url: "https://github.com/VOICEVOX/onnxruntime-builder/releases/download/voicevox_onnxruntime-1.17.3/voicevox_onnxruntime-win-x64-1.17.3.tgz"
+        sha256: "32b07e7c6c59030434b54eb0255912510942faf193c7a14e0e1a168db5796265"

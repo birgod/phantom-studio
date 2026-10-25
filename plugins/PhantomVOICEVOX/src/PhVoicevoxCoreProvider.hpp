@@ -8,11 +8,12 @@
 // streams -- each sentence is rendered a fraction of a second at a time, so
 // the first of it is heard before the rest is made.
 //
-// What it needs, besides the bundled dictionary: the VOICEVOX ONNX Runtime
-// and the voice models (.vvm), which VOICEVOX's downloader fetches under
-// their own terms. The models are the project's .vvm assets, which a node
-// names (Default is the first); its voices are that model's styles, and it is
-// loaded the first time one of them speaks (or is got ready).
+// The dictionary and the CPU build of the VOICEVOX ONNX Runtime ship in the
+// bundle (the settings can name another runtime: a GPU one). What it needs
+// besides is the voice models (.vvm), which carry their characters' terms:
+// the project's .vvm assets, which a node names (Default is the first). Its
+// voices are that model's styles, and it is loaded the first time one of them
+// speaks (or is got ready).
 class PhVoicevoxCoreProvider : public PhAiProvider {
 private:
   struct Impl;

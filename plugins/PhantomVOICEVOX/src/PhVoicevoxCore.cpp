@@ -1,6 +1,7 @@
 #include "PhVoicevoxCore.hpp"
 #include "PhVoicevoxQuery.hpp"
 #include <PhLog.hpp>
+#include <filesystem>
 #include <voicevox_core.h>
 
 #if defined(_WIN32)
@@ -32,6 +33,33 @@ std::string phVoicevoxMessage(int32_t resultCode) {
   const char *message = voicevox_error_result_to_message(
       static_cast<VoicevoxResultCode>(resultCode));
   return message ? message : "VOICEVOX error " + std::to_string(resultCode);
+}
+
+std::string phVoicevoxModuleDir() {
+  static const std::string folder = [] {
+    const void *inside = reinterpret_cast<const void *>(&phVoicevoxModuleDir);
+    std::filesystem::path module;
+#if defined(_WIN32)
+    HMODULE handle = nullptr;
+    wchar_t name[MAX_PATH];
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(inside), &handle) &&
+        GetModuleFileNameW(handle, name, MAX_PATH) > 0)
+      module = name;
+#else
+    Dl_info info{};
+    if (dladdr(inside, &info) && info.dli_fname)
+      module = info.dli_fname;
+#endif
+    const auto bundle = module.parent_path().parent_path().parent_path();
+    std::error_code ec;
+    return !module.empty() &&
+                   std::filesystem::exists(bundle / "plugin.toml", ec)
+               ? module.parent_path().string()
+               : std::string();
+  }();
+  return folder;
 }
 
 void phVoicevoxPinLibrary() {

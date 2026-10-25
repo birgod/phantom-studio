@@ -11,12 +11,48 @@
 #   PAYLOAD_DIRS     ;-list of source directories copied verbatim (assets, ...)
 #   RUNTIME_DIRS     ;-list of directories the vendored libraries are looked for
 #                    in, beyond the module's own rpath
+#   RUNTIME_FILES    ;-list of libraries copied beside the module that it opens
+#                    itself rather than links (not preloaded)
 
 cmake_minimum_required(VERSION 3.16)
 
 get_filename_component(MODULE_NAME "${MODULE_FILE}" NAME)
 set(BIN_DIR "${BUNDLE_DIR}/bin/${PLATFORM_TAG}")
 file(MAKE_DIRECTORY "${BIN_DIR}")
+
+function(ph_bundle_licence LIBRARY)
+    # Ship the library's licence with the library, so a .phplugin handed to
+    # someone else is complete on its own. It is not added to the manifest:
+    # tools/licenses/collect.py already credits this plugin's dependencies
+    # from its conanfile, and two sources would list each one twice.
+    get_filename_component(SEARCH_DIR "${LIBRARY}" DIRECTORY)
+    set(LICENSE_DIR "")
+    foreach(LEVEL RANGE 3)
+        if(EXISTS "${SEARCH_DIR}/licenses")
+            set(LICENSE_DIR "${SEARCH_DIR}/licenses")
+            break()
+        endif()
+        get_filename_component(SEARCH_DIR "${SEARCH_DIR}" DIRECTORY)
+    endforeach()
+    if(NOT LICENSE_DIR)
+        return()
+    endif()
+
+    # "libmujoco.so.3.7.0" -> "mujoco": the file name is the only name we
+    # actually have (a conan package directory is a hash).
+    get_filename_component(LIBRARY_FILE_NAME "${LIBRARY}" NAME)
+    string(REGEX REPLACE "^lib" "" LIBRARY_NAME "${LIBRARY_FILE_NAME}")
+    string(REGEX REPLACE "\\.(so|dylib|dll).*$" "" LIBRARY_NAME "${LIBRARY_NAME}")
+
+    file(GLOB LICENSE_FILES "${LICENSE_DIR}/*")
+    foreach(LICENSE_FILE ${LICENSE_FILES})
+        if(IS_DIRECTORY "${LICENSE_FILE}")
+            continue()
+        endif()
+        file(COPY "${LICENSE_FILE}"
+             DESTINATION "${BUNDLE_DIR}/licenses/third_party/${LIBRARY_NAME}")
+    endforeach()
+endfunction()
 
 set(PRELOAD_ENTRIES "")
 
@@ -63,37 +99,7 @@ if(VENDOR_DEPS)
         file(COPY "${DEPENDENCY}" DESTINATION "${BIN_DIR}" FOLLOW_SYMLINK_CHAIN)
         list(APPEND PRELOAD_ENTRIES "  \"bin/${PLATFORM_TAG}/${DEPENDENCY_NAME}\",")
 
-        # Ship the library's licence with the library, so a .phplugin handed to
-        # someone else is complete on its own. It is not added to the manifest:
-        # tools/licenses/collect.py already credits this plugin's dependencies
-        # from its conanfile, and two sources would list each one twice.
-        get_filename_component(SEARCH_DIR "${DEPENDENCY}" DIRECTORY)
-        set(LICENSE_DIR "")
-        foreach(LEVEL RANGE 3)
-            if(EXISTS "${SEARCH_DIR}/licenses")
-                set(LICENSE_DIR "${SEARCH_DIR}/licenses")
-                break()
-            endif()
-            get_filename_component(SEARCH_DIR "${SEARCH_DIR}" DIRECTORY)
-        endforeach()
-        if(NOT LICENSE_DIR)
-            continue()
-        endif()
-
-        # "libmujoco.so.3.7.0" -> "mujoco": the file name is the only name we
-        # actually have (a conan package directory is a hash).
-        string(REGEX REPLACE "^lib" "" LIBRARY_NAME "${DEPENDENCY_NAME}")
-        string(REGEX REPLACE "\\.(so|dylib|dll).*$" "" LIBRARY_NAME "${LIBRARY_NAME}")
-
-        file(GLOB LICENSE_FILES "${LICENSE_DIR}/*")
-        foreach(LICENSE_FILE ${LICENSE_FILES})
-            if(IS_DIRECTORY "${LICENSE_FILE}")
-                continue()
-            endif()
-            get_filename_component(LICENSE_NAME "${LICENSE_FILE}" NAME)
-            file(COPY "${LICENSE_FILE}"
-                 DESTINATION "${BUNDLE_DIR}/licenses/third_party/${LIBRARY_NAME}")
-        endforeach()
+        ph_bundle_licence("${DEPENDENCY}")
     endforeach()
 
     if(UNRESOLVED)
@@ -102,6 +108,13 @@ if(VENDOR_DEPS)
         message(STATUS "${MODULE_NAME}: unresolved at bundle time: ${UNRESOLVED}")
     endif()
 endif()
+
+# Asked for by name, so copied whether or not the rest is vendored.
+string(REPLACE "|" ";" RUNTIME_FILES "${RUNTIME_FILES}")
+foreach(RUNTIME_FILE ${RUNTIME_FILES})
+    file(COPY "${RUNTIME_FILE}" DESTINATION "${BIN_DIR}" FOLLOW_SYMLINK_CHAIN)
+    ph_bundle_licence("${RUNTIME_FILE}")
+endforeach()
 
 # Passed as a |-separated list: a ;-list would be split by the -D argument.
 string(REPLACE "|" ";" PAYLOAD_DIRS "${PAYLOAD_DIRS}")

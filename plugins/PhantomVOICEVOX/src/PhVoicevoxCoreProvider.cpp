@@ -3,9 +3,7 @@
 #include "PhVoicevoxQuery.hpp"
 #include "PhVoicevoxSettings.hpp"
 #include <PhAiModelResource.hpp>
-#include <PhEngine.hpp>
 #include <PhLog.hpp>
-#include <PhPluginServer.hpp>
 #include <PhSettingsServer.hpp>
 #include <algorithm>
 #include <charconv>
@@ -103,15 +101,14 @@ struct PhVoicevoxCoreProvider::Impl {
   std::string dictionary() const {
     if (exists(dictionaryOverride))
       return dictionaryOverride;
-    if (auto *plugins = PhEngine::getInstance().getSubsystem<PhPluginServer>())
-      if (const std::string bundle = plugins->bundleDir("VOICEVOX");
-          !bundle.empty()) {
-        const std::string bundled =
-            (fs::path(bundle) / "resources" / kDictionary).string();
-        if (exists(bundled))
-          return bundled;
-      }
-    return {};
+    // <bundle>/resources, two above the module.
+    const std::string module = phVoicevoxModuleDir();
+    const std::string bundled =
+        module.empty() ? std::string()
+                       : (fs::path(module).parent_path().parent_path() /
+                          "resources" / kDictionary)
+                             .string();
+    return exists(bundled) ? bundled : std::string();
   }
 
   // The runtime, the dictionary and the synthesizer, built as far as they
@@ -120,16 +117,13 @@ struct PhVoicevoxCoreProvider::Impl {
     const PhVoicevoxSettings now = settings();
     if (!onnxruntime) {
       // Loaded once per process: the core keeps the first that loads.
-      // The library itself, or a folder with it: the downloader's
-      // (voicevox_core/, under onnxruntime/lib) or the library's own.
+      // The setting's (the library, or a folder with it: the downloader's
+      // voicevox_core/, whose CUDA or DirectML build runs on the GPU), then
+      // the CPU build the bundle ships beside the module.
       std::vector<std::string> candidates;
       std::error_code ec;
-      if (!fs::is_directory(now.onnxruntime, ec))
-        candidates.push_back(now.onnxruntime);
-      else
-        for (const fs::path lib :
-             {fs::path(now.onnxruntime) / "onnxruntime" / "lib",
-              fs::path(now.onnxruntime)}) {
+      const auto lookIn = [&](const fs::path &folder) {
+        for (const fs::path lib : {folder / "onnxruntime" / "lib", folder}) {
           candidates.push_back(
               (lib /
                voicevox_get_onnxruntime_lib_recommended_versioned_filename())
@@ -149,6 +143,13 @@ struct PhVoicevoxCoreProvider::Impl {
           std::sort(found.rbegin(), found.rend()); // the newest name first
           candidates.insert(candidates.end(), found.begin(), found.end());
         }
+      };
+      if (fs::is_directory(now.onnxruntime, ec))
+        lookIn(now.onnxruntime);
+      else
+        candidates.push_back(now.onnxruntime);
+      if (const std::string module = phVoicevoxModuleDir(); !module.empty())
+        lookIn(module);
       VoicevoxLoadOnnxruntimeOptions options =
           voicevox_make_default_load_onnxruntime_options();
       for (const auto &candidate : candidates)
@@ -166,9 +167,8 @@ struct PhVoicevoxCoreProvider::Impl {
           onnxruntime = nullptr;
       }
       if (!onnxruntime) {
-        error = "VOICEVOX ONNX Runtime not found: run VOICEVOX's downloader "
-                "and set its folder as the ONNX Runtime in the VOICEVOX "
-                "settings";
+        error = "VOICEVOX ONNX Runtime not found: the plugin's bundle has "
+                "none, and none is set in the VOICEVOX settings";
         return false;
       }
     }

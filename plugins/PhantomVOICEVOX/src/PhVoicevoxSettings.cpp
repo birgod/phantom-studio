@@ -22,9 +22,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
       .meta(PhMeta::Description,
-            "VOICEVOX: the VOICEVOX ONNX Runtime that runs the voices -- the "
-            "folder VOICEVOX's downloader made (voicevox_core), or the "
-            "library itself. Read once per run.")
+            "VOICEVOX: a VOICEVOX ONNX Runtime to run the voices on instead "
+            "of the plugin's CPU build -- the folder VOICEVOX's downloader "
+            "made (voicevox_core) for the GPU, or the library itself. Read "
+            "once per run.")
       .property(
           "acceleration",
           [](const PhVoicevoxSettings &s) {
@@ -35,8 +36,8 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::Enum, "VoicevoxAcceleration")
       .meta(PhMeta::Description,
-            "VOICEVOX: where the voices run. GPU needs the CUDA or DirectML "
-            "runtime from the downloader.")
+            "VOICEVOX: where the voices run. GPU needs the downloader's CUDA "
+            "or DirectML runtime, set as the ONNX Runtime above.")
       .property("cpuThreads", &PhVoicevoxSettings::cpuThreads)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 64)

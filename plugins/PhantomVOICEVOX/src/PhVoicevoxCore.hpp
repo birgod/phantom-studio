@@ -16,6 +16,11 @@ std::vector<PhAiVoice> phVoicevoxModelVoices(const std::string &path,
 // The core's words for a result code.
 std::string phVoicevoxMessage(int32_t resultCode);
 
+// The folder the plugin's module is in, <bundle>/bin/<platform>, found from
+// where this code was loaded, so it answers whichever plugin server loaded
+// it. Empty when this code is not in a bundle (a test executable).
+std::string phVoicevoxModuleDir();
+
 // Keeps the core's library mapped for the rest of the process. It is a Rust
 // cdylib: unmapped and mapped again (the plugin unloaded and reloaded), the
 // next load crashes. Called once the plugin is loaded; idempotent.

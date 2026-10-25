@@ -112,10 +112,9 @@ TEST_F(VoicevoxCore, ANodeChoosesItsModelAsAnAsset) {
   fs::remove(path);
 }
 
-// Nothing downloaded: no voices, and speaking says what to fetch.
-TEST_F(VoicevoxCore, WithNothingDownloadedItSaysWhatIsMissing) {
-  if (std::getenv("PHANTOM_VOICEVOX_DIR"))
-    GTEST_SKIP() << "a VOICEVOX folder is named: see SpeaksAndStreams";
+// No models: no voices, and speaking says to import one. Before a runtime is
+// loaded (it is, once per process), it says that is missing too.
+TEST_F(VoicevoxCore, WithoutAModelItSaysWhatIsMissing) {
   PhVoicevoxCoreProvider provider;
   provider.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
   EXPECT_TRUE(provider.speechVoices("").empty());
@@ -128,10 +127,12 @@ TEST_F(VoicevoxCore, WithNothingDownloadedItSaysWhatIsMissing) {
       << response.errorMessage;
 
   request.voice = "3";
-  response = provider.synthesize(request, {});
-  EXPECT_FALSE(response.ok);
-  EXPECT_NE(response.errorMessage.find("ONNX Runtime"), std::string::npos)
-      << response.errorMessage;
+  if (!voicevox_onnxruntime_get()) {
+    response = provider.synthesize(request, {});
+    EXPECT_FALSE(response.ok);
+    EXPECT_NE(response.errorMessage.find("ONNX Runtime"), std::string::npos)
+        << response.errorMessage;
+  }
 
   request.voice = "zundamon";
   EXPECT_NE(
@@ -139,15 +140,31 @@ TEST_F(VoicevoxCore, WithNothingDownloadedItSaysWhatIsMissing) {
       std::string::npos);
 }
 
-// The real thing, when VOICEVOX's downloader has run: PHANTOM_VOICEVOX_DIR is
-// its voicevox_core folder, which has the runtime and (in models/vvms) the
-// models. A model is named as a node names an asset's file. Each sentence
-// arrives in pieces, and together they are the length the query says.
+// The runtime the plugin ships loads: speaking gets past it to the model.
+TEST_F(VoicevoxCore, TheShippedRuntimeLoads) {
+  settings().onnxruntime = PH_TEST_VOICEVOX_ONNXRUNTIME;
+  settings().acceleration = PhVoicevoxSettings::Acceleration::Cpu;
+  PhVoicevoxCoreProvider provider;
+  provider.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
+  PhAiSpeechRequest request;
+  request.text = "こんにちは";
+  request.voice = "3";
+  const auto response = provider.synthesize(request, {});
+  EXPECT_NE(voicevox_onnxruntime_get(), nullptr);
+  EXPECT_NE(response.errorMessage.find("no VOICEVOX model"), std::string::npos)
+      << response.errorMessage;
+}
+
+// The real thing, on the shipped runtime, when there are voice models:
+// PHANTOM_VOICEVOX_DIR is VOICEVOX's downloader's voicevox_core folder, whose
+// models/vvms has them. A model is named as a node names its asset. Each
+// sentence arrives in pieces, and together they are the length the query
+// says.
 TEST_F(VoicevoxCore, SpeaksAndStreams) {
   const char *directory = std::getenv("PHANTOM_VOICEVOX_DIR");
   if (!directory || !*directory)
     GTEST_SKIP() << "set PHANTOM_VOICEVOX_DIR to the downloader's folder";
-  settings().onnxruntime = directory;
+  settings().onnxruntime = PH_TEST_VOICEVOX_ONNXRUNTIME;
   settings().acceleration = PhVoicevoxSettings::Acceleration::Cpu;
   std::vector<std::string> files;
   std::error_code ec;

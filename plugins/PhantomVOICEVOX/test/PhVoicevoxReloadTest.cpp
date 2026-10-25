@@ -20,6 +20,7 @@ fs::path bundleAlone() {
   const fs::path root = fs::temp_directory_path() / "ph-voicevox-reload";
   fs::remove_all(root);
   fs::create_directories(root / "VOICEVOX");
+  // Not the dictionary (103 MB): the core stops for it once past the runtime.
   fs::copy(built / "bin", root / "VOICEVOX" / "bin",
            fs::copy_options::recursive);
   std::stringstream manifest;
@@ -50,11 +51,15 @@ TEST(PhVoicevoxReload, UnloadingAndLoadingAgainRunsTheCoreBothTimes) {
     plugins.initializePlugins();
     PhAiProvider *core = ai->getProvider("voicevox");
     ASSERT_NE(core, nullptr) << round;
-    // Into the core: it looks for an ONNX Runtime and, here, finds none.
+    // Into the core: it loads the runtime the bundle ships, and stops at the
+    // dictionary this copy of the bundle lacks.
     PhAiSpeechRequest request;
     request.voice = "3";
     request.text = "こんにちは";
-    EXPECT_FALSE(core->synthesize(request, {}).ok);
+    const auto response = core->synthesize(request, {});
+    EXPECT_FALSE(response.ok);
+    EXPECT_NE(response.errorMessage.find("dictionary"), std::string::npos)
+        << round << ": " << response.errorMessage;
     plugins.unloadPlugin("VOICEVOX");
     EXPECT_EQ(ai->getProvider("voicevox"), nullptr) << round;
 #if defined(__linux__)

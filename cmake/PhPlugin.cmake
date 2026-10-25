@@ -13,6 +13,10 @@
 # platform with no rpath to say so: on Windows a DLL is found beside the module,
 # on PATH or nowhere, and an SDK's is usually on none of them.
 #
+# RUNTIME_FILES are libraries the plugin opens itself at run time rather than
+# links (a runtime another library dlopens by path). They go beside the
+# module with their licences like the vendored ones, but are not preloaded.
+#
 # Everything else is derived: the PH_ENABLE_<ID> option, the target name, the
 # source glob, the output layout, the rpath, the staged manifest and the test
 # subdirectory.
@@ -206,7 +210,7 @@ endmacro()
 
 function(ph_add_plugin PLUGIN_ID)
     cmake_parse_arguments(ARG "NO_VENDOR_DEPS;NO_TESTS" ""
-                          "SOURCES;LINK;INCLUDE;PAYLOADS;RUNTIME_DIRS" ${ARGN})
+                          "SOURCES;LINK;INCLUDE;PAYLOADS;RUNTIME_DIRS;RUNTIME_FILES" ${ARGN})
 
     if(NOT PH_PLUGIN_ID STREQUAL PLUGIN_ID)
         message(FATAL_ERROR
@@ -292,6 +296,7 @@ function(ph_add_plugin PLUGIN_ID)
     endforeach()
     string(REPLACE ";" "|" PAYLOAD_ARG "${PAYLOAD_DIRS}")
     string(REPLACE ";" "|" RUNTIME_DIRS_ARG "${ARG_RUNTIME_DIRS}")
+    string(REPLACE ";" "|" RUNTIME_FILES_ARG "${ARG_RUNTIME_FILES}")
 
     add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND}
@@ -302,6 +307,7 @@ function(ph_add_plugin PLUGIN_ID)
             -DVENDOR_DEPS=${VENDOR_DEPS}
             -DPAYLOAD_DIRS=${PAYLOAD_ARG}
             -DRUNTIME_DIRS=${RUNTIME_DIRS_ARG}
+            -DRUNTIME_FILES=${RUNTIME_FILES_ARG}
             -DCMAKE_OBJDUMP=${CMAKE_OBJDUMP}
             -P "${CMAKE_SOURCE_DIR}/cmake/PhPluginBundle.cmake"
         COMMENT "Bundling ${PLUGIN_ID}"

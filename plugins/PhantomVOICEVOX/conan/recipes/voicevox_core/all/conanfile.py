@@ -9,8 +9,8 @@ required_conan_version = ">=2.1"
 
 # The prebuilt C API of VOICEVOX CORE (MIT from 0.16). It loads its ONNX
 # Runtime itself at run time (voicevox_onnxruntime_load_once), so nothing else
-# is linked; the voice models and that runtime come from VOICEVOX's
-# downloader, under their own terms.
+# is linked; that runtime is the voicevox_onnxruntime recipe, and the voice
+# models are the project's, each under its own terms.
 class VoicevoxCoreConan(ConanFile):
     name = "voicevox_core"
     description = "VOICEVOX CORE: Japanese text to speech (C API, prebuilt)"
