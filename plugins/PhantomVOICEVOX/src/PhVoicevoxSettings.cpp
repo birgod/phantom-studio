@@ -18,18 +18,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "VOICEVOX Engine: the running engine (or one with the same API: "
             "AivisSpeech is http://127.0.0.1:10101).")
-      .property("directory", &PhVoicevoxSettings::directory)
+      .property("onnxruntime", &PhVoicevoxSettings::onnxruntime)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
       .meta(PhMeta::Description,
-            "VOICEVOX: the folder VOICEVOX's downloader made (voicevox_core). "
-            "Its ONNX Runtime runs the voices, and its models/vvms are "
-            "offered beside the project's .vvm assets.")
-      .property("onnxruntime", &PhVoicevoxSettings::onnxruntime)
-      .meta(PhMeta::Widget, "path")
-      .meta(PhMeta::Description,
-            "VOICEVOX: the VOICEVOX ONNX Runtime library, when it is not in "
-            "the folder above. Read once per run.")
+            "VOICEVOX: the VOICEVOX ONNX Runtime that runs the voices -- the "
+            "folder VOICEVOX's downloader made (voicevox_core), or the "
+            "library itself. Read once per run.")
       .property(
           "acceleration",
           [](const PhVoicevoxSettings &s) {

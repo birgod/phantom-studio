@@ -6,9 +6,9 @@
 #include <vector>
 
 // A VOICEVOX voice model (.vvm), imported into the project or referenced
-// where VOICEVOX's downloader put it. Each holds a few characters' styles;
-// the provider offers every style of every one as a voice, and loads a file
-// the first time one of its voices speaks.
+// where VOICEVOX's downloader put it. Each holds a few characters' styles: a
+// Text to Speech node names one as its model and speaks in its styles, and
+// the provider loads the file the first time one of them speaks.
 //
 // The characters have their own terms of use (and want crediting, "VOICEVOX:
 // <character>"): a project carrying a copy is a project handing them on.

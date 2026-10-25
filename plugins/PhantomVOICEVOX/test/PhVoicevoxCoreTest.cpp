@@ -2,7 +2,11 @@
 #include "PhVoicevoxCoreProvider.hpp"
 #include "PhVoicevoxModelResource.hpp"
 #include "PhVoicevoxSettings.hpp"
+#include <PhAiServer.hpp>
+#include <PhEngine.hpp>
+#include <PhResourceServer.hpp>
 #include <PhSettingsServer.hpp>
+#include <PhTextToSpeechNode.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -33,6 +37,15 @@ protected:
     return *PhSettingsServer::section<PhVoicevoxSettings>();
   }
 };
+
+PhResourceServer &resources() {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhResourceServer>()) {
+    engine.registerSubsystem(std::make_unique<PhResourceServer>());
+    engine.getSubsystem<PhResourceServer>()->initialize();
+  }
+  return *engine.getSubsystem<PhResourceServer>();
+}
 } // namespace
 
 // The dictionary the plugin ships reads Japanese: what every voice starts
@@ -70,6 +83,35 @@ TEST(PhVoicevoxModelResource, SaysWhenAFileIsNoModel) {
   fs::remove(path);
 }
 
+// The model is a .vvm asset the node references, shown even before the
+// project has one; a file that is no model has no voices.
+TEST_F(VoicevoxCore, ANodeChoosesItsModelAsAnAsset) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhAiServer>())
+    engine.registerSubsystem(std::make_unique<PhAiServer>());
+  auto provider = std::make_shared<PhVoicevoxCoreProvider>();
+  engine.getSubsystem<PhAiServer>()->registerProvider(provider);
+
+  PhTextToSpeechNode tts;
+  tts.setProvider("voicevox");
+  EXPECT_EQ(tts.modelField(), "asset");
+  EXPECT_EQ(tts.modelAssetChoices(), "\tDefault");
+
+  const fs::path path = fs::temp_directory_path() / "ph-not-a-voice.vvm";
+  std::ofstream(path) << "not a zip";
+  auto model = std::static_pointer_cast<PhVoicevoxModelResource>(
+      resources().createInternal("voicevox-model-asset", [] {
+        return std::make_shared<PhVoicevoxModelResource>();
+      }));
+  ASSERT_TRUE(model && model->loadSource(path.string()));
+  tts.setModelAsset(std::shared_ptr<PhAiModelResource>(model));
+  EXPECT_TRUE(provider->speechVoices("voicevox-model-asset").empty());
+
+  resources().destroy("voicevox-model-asset");
+  engine.getSubsystem<PhAiServer>()->unregisterProvider("voicevox");
+  fs::remove(path);
+}
+
 // Nothing downloaded: no voices, and speaking says what to fetch.
 TEST_F(VoicevoxCore, WithNothingDownloadedItSaysWhatIsMissing) {
   if (std::getenv("PHANTOM_VOICEVOX_DIR"))
@@ -98,20 +140,36 @@ TEST_F(VoicevoxCore, WithNothingDownloadedItSaysWhatIsMissing) {
 }
 
 // The real thing, when VOICEVOX's downloader has run: PHANTOM_VOICEVOX_DIR is
-// its voicevox_core folder. Each sentence arrives in pieces, and together
-// they are the length the query says.
+// its voicevox_core folder, which has the runtime and (in models/vvms) the
+// models. A model is named as a node names an asset's file. Each sentence
+// arrives in pieces, and together they are the length the query says.
 TEST_F(VoicevoxCore, SpeaksAndStreams) {
   const char *directory = std::getenv("PHANTOM_VOICEVOX_DIR");
   if (!directory || !*directory)
     GTEST_SKIP() << "set PHANTOM_VOICEVOX_DIR to the downloader's folder";
-  settings().directory = directory;
+  settings().onnxruntime = directory;
   settings().acceleration = PhVoicevoxSettings::Acceleration::Cpu;
+  std::vector<std::string> files;
+  std::error_code ec;
+  for (const auto &entry :
+       fs::directory_iterator(fs::path(directory) / "models" / "vvms", ec))
+    if (entry.path().extension() == ".vvm")
+      files.push_back(entry.path().string());
+  std::sort(files.begin(), files.end());
+  ASSERT_FALSE(files.empty()) << "no .vvm in " << directory;
+  // Named as a node names it: the asset's id.
+  const std::string model = "voicevox-spoken-model";
+  auto asset = std::static_pointer_cast<PhVoicevoxModelResource>(
+      resources().createInternal(
+          model, [] { return std::make_shared<PhVoicevoxModelResource>(); }));
+  ASSERT_TRUE(asset && asset->loadSource(files.front()));
+  EXPECT_FALSE(asset->voices().empty()) << asset->voiceNames();
   PhVoicevoxCoreProvider provider;
   provider.setDictionaryDirectory(PH_TEST_OPEN_JTALK_DIC);
-  const auto voices = provider.speechVoices("");
-  ASSERT_FALSE(voices.empty()) << "no .vvm in " << directory;
+  const auto voices = provider.speechVoices(model);
+  ASSERT_FALSE(voices.empty()) << "no voices in " << model;
   auto started = std::chrono::steady_clock::now();
-  provider.prepareSpeech("", voices.front().id);
+  provider.prepareSpeech(model, voices.front().id);
   const auto seconds = [](auto since) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                          since)
@@ -122,6 +180,7 @@ TEST_F(VoicevoxCore, SpeaksAndStreams) {
 
   for (const float pitch : {0.0f, 12.0f}) {
     PhAiSpeechRequest request;
+    request.model = model;
     request.voice = voices.front().id;
     request.text = "こんにちは、ファントムスタジオです。今日はいい天気ですね。";
     request.pitch = pitch;
@@ -156,6 +215,7 @@ TEST_F(VoicevoxCore, SpeaksAndStreams) {
 
   // Told to stop after the first piece, it stops.
   PhAiSpeechRequest request;
+  request.model = model;
   request.voice = voices.front().id;
   request.text = "これは止められる長い文章です。最後まで話しません。";
   int pieces = 0;
@@ -163,4 +223,10 @@ TEST_F(VoicevoxCore, SpeaksAndStreams) {
       request, [&](std::span<const float>, int) { return ++pieces < 1; });
   EXPECT_TRUE(response.ok);
   EXPECT_EQ(pieces, 1);
+
+  // A voice the model does not have is not looked for elsewhere.
+  request.voice = "999999";
+  EXPECT_NE(provider.synthesize(request, {}).errorMessage.find("has no voice"),
+            std::string::npos);
+  resources().destroy(model);
 }

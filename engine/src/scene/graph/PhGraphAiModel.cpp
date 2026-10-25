@@ -24,11 +24,13 @@ std::string PhGraphAiModel::field(const std::string &provider) const {
   PhAiProvider *resolved = resolve(provider, _need, _list);
   if (!resolved)
     return _list == List::VoiceDetector ? std::string() : std::string("name");
-  // A voice that says it all (VOICEVOX's) leaves no model to choose.
-  if (_list == List::Speech && resolved->speechModelNames().empty())
-    return {};
+  // A file is chosen as an asset even before the project has one: the row
+  // says where it goes.
   if (resolved->modelsAreLocal())
     return "asset";
+  // A voice that says it all (a VOICEVOX engine's) leaves no model to choose.
+  if (_list == List::Speech && resolved->speechModelNames().empty())
+    return {};
   return _list == List::VoiceDetector ? std::string() : std::string("name");
 }
 

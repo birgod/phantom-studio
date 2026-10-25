@@ -10,9 +10,9 @@
 //
 // What it needs, besides the bundled dictionary: the VOICEVOX ONNX Runtime
 // and the voice models (.vvm), which VOICEVOX's downloader fetches under
-// their own terms. The voices are every style of every .vvm the project has
-// as an asset, then of the downloader's models/vvms; a model is loaded the
-// first time one of its voices speaks (or is got ready).
+// their own terms. The models are the project's .vvm assets, which a node
+// names (Default is the first); its voices are that model's styles, and it is
+// loaded the first time one of them speaks (or is got ready).
 class PhVoicevoxCoreProvider : public PhAiProvider {
 private:
   struct Impl;
@@ -30,6 +30,7 @@ public:
 
   PhAiResponse complete(const PhAiRequest &request) override;
 
+  std::vector<std::string> speechModelNames() const override;
   std::vector<PhAiVoice> speechVoices(const std::string &model) const override;
   PhAiSpeechControls speechControls() const override;
   void prepareSpeech(const std::string &model,

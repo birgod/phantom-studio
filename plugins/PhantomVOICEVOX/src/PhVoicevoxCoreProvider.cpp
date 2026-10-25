@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <set>
 #include <voicevox_core.h>
@@ -46,16 +47,14 @@ bool styleOf(const std::string &voice, VoicevoxStyleId &style) {
 } // namespace
 
 struct PhVoicevoxCoreProvider::Impl {
-  // The voices, from each .vvm's metas: read once per file version.
+  // The voices of each .vvm asked about, from its metas: read once per file
+  // version.
   struct Model {
-    std::string path;
     fs::file_time_type time;
     std::vector<PhAiVoice> voices;
   };
   mutable std::mutex tableMutex;
-  mutable std::vector<Model> models;
-  mutable std::chrono::steady_clock::time_point scannedAt;
-  mutable bool scanned = false;
+  mutable std::map<std::string, Model> models;
 
   // The core, one speaker at a time.
   std::mutex coreMutex;
@@ -75,80 +74,30 @@ struct PhVoicevoxCoreProvider::Impl {
       voicevox_open_jtalk_rc_delete(openJtalk);
   }
 
-  // The .vvm files there are now: the project's, then the downloader's.
-  static std::vector<std::string> modelFiles() {
-    std::vector<std::string> paths;
-    for (const auto &id : phAiModelAssets("VoicevoxModelResource"))
-      if (std::string path = phAiModelFile(id); exists(path))
-        paths.push_back(std::move(path));
-    const std::string directory = settings().directory;
-    std::vector<std::string> downloaded;
-    // The downloader's folder, or its models/vvms itself.
-    for (const fs::path dir :
-         {fs::path(directory) / "models" / "vvms", fs::path(directory)}) {
-      std::error_code ec;
-      if (directory.empty() || !fs::is_directory(dir, ec))
-        continue;
-      for (const auto &entry : fs::directory_iterator(dir, ec))
-        if (entry.path().extension() == ".vvm")
-          downloaded.push_back(entry.path().string());
-      if (!downloaded.empty())
-        break;
-    }
-    std::sort(downloaded.begin(), downloaded.end());
-    for (auto &path : downloaded)
-      if (std::find(paths.begin(), paths.end(), path) == paths.end())
-        paths.push_back(std::move(path));
-    return paths;
+  // The file a request names: a model asset (a path stands as it is), or
+  // for none the project's first.
+  static std::string modelFile(const std::string &model) {
+    if (!model.empty())
+      return phAiModelFile(model);
+    const auto assets = phAiModelAssets("VoicevoxModelResource");
+    return assets.empty() ? std::string() : phAiModelFile(assets.front());
   }
 
-  // At most once a second: a dropdown asks every time it is published.
-  void scan() const {
-    const auto now = std::chrono::steady_clock::now();
-    if (scanned && now - scannedAt < std::chrono::seconds(1))
-      return;
-    scanned = true;
-    scannedAt = now;
-    std::vector<Model> next;
-    for (const auto &path : modelFiles()) {
-      std::error_code ec;
-      const auto time = fs::last_write_time(path, ec);
-      auto known = std::find_if(models.begin(), models.end(),
-                                [&](const Model &m) { return m.path == path; });
-      if (known != models.end() && known->time == time) {
-        next.push_back(std::move(*known));
-        continue;
-      }
-      std::string error;
-      Model model{path, time, phVoicevoxModelVoices(path, &error)};
-      // No talking voices is fine (a singing model); not opening is not.
-      if (!error.empty())
-        PH_LOG_WARN("VOICEVOX: cannot read {}: {}", path, error);
-      next.push_back(std::move(model));
-    }
-    models = std::move(next);
-  }
-
-  std::vector<PhAiVoice> voices() const {
+  std::vector<PhAiVoice> voicesOf(const std::string &path) const {
+    if (!exists(path))
+      return {};
+    std::error_code ec;
+    const auto time = fs::last_write_time(path, ec);
     std::lock_guard lock(tableMutex);
-    scan();
-    std::vector<PhAiVoice> all;
-    std::set<std::string> seen;
-    for (const auto &model : models)
-      for (const auto &voice : model.voices)
-        if (seen.insert(voice.id).second)
-          all.push_back(voice);
-    return all;
-  }
-
-  std::string modelWith(const std::string &voice) const {
-    std::lock_guard lock(tableMutex);
-    scan();
-    for (const auto &model : models)
-      for (const auto &known : model.voices)
-        if (known.id == voice)
-          return model.path;
-    return {};
+    if (auto known = models.find(path);
+        known != models.end() && known->second.time == time)
+      return known->second.voices;
+    std::string error;
+    Model model{time, phVoicevoxModelVoices(path, &error)};
+    // No talking voices is fine (a singing model); not opening is not.
+    if (!error.empty())
+      PH_LOG_WARN("VOICEVOX: cannot read {}: {}", path, error);
+    return models.insert_or_assign(path, std::move(model)).first->second.voices;
   }
 
   std::string dictionary() const {
@@ -162,12 +111,7 @@ struct PhVoicevoxCoreProvider::Impl {
         if (exists(bundled))
           return bundled;
       }
-    const std::string directory = settings().directory;
-    const std::string downloaded =
-        directory.empty()
-            ? std::string()
-            : (fs::path(directory) / "dict" / kDictionary).string();
-    return exists(downloaded) ? downloaded : std::string();
+    return {};
   }
 
   // The runtime, the dictionary and the synthesizer, built as far as they
@@ -176,31 +120,35 @@ struct PhVoicevoxCoreProvider::Impl {
     const PhVoicevoxSettings now = settings();
     if (!onnxruntime) {
       // Loaded once per process: the core keeps the first that loads.
+      // The library itself, or a folder with it: the downloader's
+      // (voicevox_core/, under onnxruntime/lib) or the library's own.
       std::vector<std::string> candidates;
-      if (!now.onnxruntime.empty())
+      std::error_code ec;
+      if (!fs::is_directory(now.onnxruntime, ec))
         candidates.push_back(now.onnxruntime);
-      if (!now.directory.empty()) {
-        const fs::path lib = fs::path(now.directory) / "onnxruntime" / "lib";
-        candidates.push_back(
-            (lib /
-             voicevox_get_onnxruntime_lib_recommended_versioned_filename())
-                .string());
-        // The downloader fetches the runtime it pairs with the models, which
-        // need not be the version this core recommends: any of that name.
-        // Whether it is new enough the core says when it loads it.
-        const std::string stem =
-            fs::path(
-                voicevox_get_onnxruntime_lib_recommended_unversioned_filename())
-                .stem()
-                .string();
-        std::error_code ec;
-        std::vector<std::string> found;
-        for (const auto &entry : fs::directory_iterator(lib, ec))
-          if (entry.path().filename().string().starts_with(stem))
-            found.push_back(entry.path().string());
-        std::sort(found.rbegin(), found.rend()); // the newest name first
-        candidates.insert(candidates.end(), found.begin(), found.end());
-      }
+      else
+        for (const fs::path lib :
+             {fs::path(now.onnxruntime) / "onnxruntime" / "lib",
+              fs::path(now.onnxruntime)}) {
+          candidates.push_back(
+              (lib /
+               voicevox_get_onnxruntime_lib_recommended_versioned_filename())
+                  .string());
+          // The downloader fetches the runtime it pairs with the models,
+          // which need not be the version this core recommends: any of that
+          // name. Whether it is new enough the core says when it loads it.
+          const std::string stem =
+              fs::path(
+                  voicevox_get_onnxruntime_lib_recommended_unversioned_filename())
+                  .stem()
+                  .string();
+          std::vector<std::string> found;
+          for (const auto &entry : fs::directory_iterator(lib, ec))
+            if (entry.path().filename().string().starts_with(stem))
+              found.push_back(entry.path().string());
+          std::sort(found.rbegin(), found.rend()); // the newest name first
+          candidates.insert(candidates.end(), found.begin(), found.end());
+        }
       VoicevoxLoadOnnxruntimeOptions options =
           voicevox_make_default_load_onnxruntime_options();
       for (const auto &candidate : candidates)
@@ -219,7 +167,8 @@ struct PhVoicevoxCoreProvider::Impl {
       }
       if (!onnxruntime) {
         error = "VOICEVOX ONNX Runtime not found: run VOICEVOX's downloader "
-                "and set its folder in the VOICEVOX settings";
+                "and set its folder as the ONNX Runtime in the VOICEVOX "
+                "settings";
         return false;
       }
     }
@@ -279,25 +228,33 @@ struct PhVoicevoxCoreProvider::Impl {
     return true;
   }
 
-  // The model that has `voice`, in the synthesizer. Under coreMutex.
-  bool ensureVoice(const std::string &voice, std::string &error) {
-    const std::string path = modelWith(voice);
-    if (path.empty()) {
-      error = "no VOICEVOX model here has voice " + voice;
+  // `model`'s file in the synthesizer, if it has `voice`. Under coreMutex.
+  bool ensureVoice(const std::string &model, const std::string &voice,
+                   std::string &error) {
+    const std::string path = modelFile(model);
+    if (!exists(path)) {
+      error = path.empty() ? "no VOICEVOX model: import a .vvm"
+                           : "the VOICEVOX model is missing: " + path;
+      return false;
+    }
+    const auto voices = voicesOf(path);
+    if (std::none_of(voices.begin(), voices.end(),
+                     [&](const PhAiVoice &v) { return v.id == voice; })) {
+      error = fs::path(path).filename().string() + " has no voice " + voice;
       return false;
     }
     if (loaded.contains(path))
       return true;
-    VoicevoxVoiceModelFile *model = nullptr;
+    VoicevoxVoiceModelFile *file = nullptr;
     VoicevoxResultCode result =
-        voicevox_voice_model_file_open(path.c_str(), &model);
+        voicevox_voice_model_file_open(path.c_str(), &file);
     if (result == VOICEVOX_RESULT_OK) {
       VoicevoxLoadVoiceModelOptions options =
           voicevox_make_default_load_voice_model_options();
       options.on_existing = VOICEVOX_ON_EXISTING_VOICE_MODEL_ID_SKIP;
       result =
-          voicevox_synthesizer_load_voice_model(synthesizer, model, options);
-      voicevox_voice_model_file_delete(model);
+          voicevox_synthesizer_load_voice_model(synthesizer, file, options);
+      voicevox_voice_model_file_delete(file);
     }
     if (result != VOICEVOX_RESULT_OK) {
       error = "VOICEVOX could not load " + fs::path(path).filename().string() +
@@ -326,9 +283,13 @@ PhAiResponse PhVoicevoxCoreProvider::complete(const PhAiRequest &) {
   return response;
 }
 
+std::vector<std::string> PhVoicevoxCoreProvider::speechModelNames() const {
+  return phAiModelAssets("VoicevoxModelResource");
+}
+
 std::vector<PhAiVoice>
-PhVoicevoxCoreProvider::speechVoices(const std::string &) const {
-  return _impl->voices();
+PhVoicevoxCoreProvider::speechVoices(const std::string &model) const {
+  return _impl->voicesOf(Impl::modelFile(model));
 }
 
 PhAiSpeechControls PhVoicevoxCoreProvider::speechControls() const {
@@ -350,7 +311,7 @@ void PhVoicevoxCoreProvider::prepareSpeech(const std::string &model,
   }
   std::lock_guard lock(_impl->coreMutex);
   std::string error;
-  if (!_impl->ensureCore(error) || !_impl->ensureVoice(id, error))
+  if (!_impl->ensureCore(error) || !_impl->ensureVoice(model, id, error))
     PH_LOG_WARN("VOICEVOX: {}", error);
 }
 
@@ -362,9 +323,8 @@ PhVoicevoxCoreProvider::synthesize(const PhAiSpeechRequest &request,
   if (voice.empty()) {
     const auto voices = speechVoices(request.model);
     if (voices.empty()) {
-      response.errorMessage =
-          "no VOICEVOX voices: import a .vvm, or set the downloader's folder "
-          "in the VOICEVOX settings";
+      response.errorMessage = "no VOICEVOX voices: import a .vvm and choose "
+                              "it as the model";
       return response;
     }
     voice = voices.front().id;
@@ -377,7 +337,8 @@ PhVoicevoxCoreProvider::synthesize(const PhAiSpeechRequest &request,
 
   std::lock_guard lock(_impl->coreMutex);
   std::string error;
-  if (!_impl->ensureCore(error) || !_impl->ensureVoice(voice, error)) {
+  if (!_impl->ensureCore(error) ||
+      !_impl->ensureVoice(request.model, voice, error)) {
     response.errorMessage = error;
     return response;
   }
