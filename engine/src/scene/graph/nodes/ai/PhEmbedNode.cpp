@@ -1,21 +1,15 @@
 #include "PhEmbedNode.hpp"
-#include "PhAiChoices.hpp"
-#include "PhAiEmbedding.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
-#include "PhEngine.hpp"
+#include "PhEmbedderNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include "PhTensor.hpp"
 #include <cstdint>
 
 struct PhEmbedNode::Impl {
-  // Authoring property (graph thread).
-  std::string provider; // empty = first embedding-capable provider
-
   // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
   std::string jobText;
-  std::string jobProvider;
+  std::shared_ptr<PhEmbedder> jobEmbedder;
+  std::string jobError; // why there is no embedder
 
   // Result written by runJob(), moved to published fields in publishResult().
   std::shared_ptr<PhTensor> resultEmbedding;
@@ -33,6 +27,7 @@ PhEmbedNode::PhEmbedNode() : _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
   addExecInput("trigger");
   addInput("text", "string");
+  addInput("embedder", "embedder");
   addOutput("embedding", "tensor");
   addOutput("error", "string");
   addExecOutput("done");
@@ -40,14 +35,6 @@ PhEmbedNode::PhEmbedNode() : _impl(std::make_unique<Impl>()) {
 }
 
 PhEmbedNode::~PhEmbedNode() = default;
-
-const std::string &PhEmbedNode::provider() const { return _impl->provider; }
-void PhEmbedNode::setProvider(const std::string &provider) {
-  if (_impl->provider == provider)
-    return;
-  _impl->provider = provider;
-  notifyPropertyChanged("provider");
-}
 
 void PhEmbedNode::onAsyncReset() {
   _impl->embedding.reset();
@@ -61,7 +48,7 @@ bool PhEmbedNode::prepareJob() {
     return false;
 
   _impl->jobText = ins.size() > 1 ? ins[1]->value().toString() : "";
-  _impl->jobProvider = _impl->provider;
+  _impl->jobEmbedder = phTakeEmbedder(*this, _impl->jobError);
   return true;
 }
 
@@ -69,19 +56,12 @@ void PhEmbedNode::runJob() {
   _impl->resultEmbedding.reset();
   _impl->resultError.clear();
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  if (!server) {
-    _impl->resultError = "AI server unavailable";
+  const std::shared_ptr<PhEmbedder> embedder = std::move(_impl->jobEmbedder);
+  if (!embedder) {
+    _impl->resultError = _impl->jobError;
     return;
   }
-  PhAiProvider *provider =
-      PhAiEmbedding::resolveEmbeddingProvider(*server, _impl->jobProvider);
-  if (!provider) {
-    _impl->resultError = "no embedding-capable AI provider found";
-    return;
-  }
-
-  const std::vector<float> vector = provider->embed(_impl->jobText);
+  const std::vector<float> vector = embedder->embed(_impl->jobText);
   if (vector.empty()) {
     _impl->resultError = "embedding failed (empty result)";
     return;
@@ -111,20 +91,12 @@ void PhEmbedNode::onProcessTick() {
     outs[3]->setValue(_impl->failedPulse);
 }
 
-std::string PhEmbedNode::providerChoices() const {
-  return phAiProviderChoices(PhAiNeed::Embedding);
-}
-
 PH_REGISTRATION {
   PhType<PhEmbedNode>("EmbedNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
-      .method("providerChoices", &PhEmbedNode::providerChoices)
-      .meta(PhMeta::ReadOnly, true)
-      .property(
-          "provider", [](const PhEmbedNode &n) { return n.provider(); },
-          [](PhEmbedNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices");
+      .type_meta(PhMeta::Description,
+                 "Embeds `text` with the embedder wired into `embedder`.");
 }

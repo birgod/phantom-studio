@@ -2,8 +2,11 @@
 #include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
 #include "PhEmbedNode.hpp"
+#include "PhEmbedder.hpp"
+#include "PhEmbedderNode.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
 #include "PhKnowledgeBaseResource.hpp"
 #include "PhRetrieveNode.hpp"
 #include "PhTensor.hpp"
@@ -31,6 +34,31 @@ public:
   }
 };
 
+// The same embeddings, as a plugin's embedding node gives them.
+class MockEmbedderNode : public PhEmbedderNode {
+public:
+  std::shared_ptr<PhEmbedder> embedder(std::string &) const override {
+    return phEmbedder(std::make_shared<MockEmbedProvider>());
+  }
+};
+
+// A node in a graph, with an embedder wired into its `embedder` (or not).
+template <typename Node> struct Wired {
+  PhGraphScene scene;
+  Node *node = nullptr;
+
+  explicit Wired(bool withEmbedder = true) {
+    auto made = std::make_shared<Node>();
+    node = made.get();
+    scene.addNode(made);
+    if (!withEmbedder)
+      return;
+    auto embedder = std::make_shared<MockEmbedderNode>();
+    scene.addNode(embedder);
+    scene.connectByPortNames(embedder.get(), "embedder", node, "embedder");
+  }
+};
+
 PhAiServer *ensureAiServer() {
   auto &engine = PhEngine::getInstance();
   if (!engine.getSubsystem<PhAiServer>())
@@ -39,8 +67,7 @@ PhAiServer *ensureAiServer() {
 }
 
 // Drive an async node until a port satisfies the predicate (or give up).
-template <typename Node, typename Pred>
-bool driveUntil(Node &node, Pred pred) {
+template <typename Node, typename Pred> bool driveUntil(Node &node, Pred pred) {
   for (int i = 0; i < 200000; ++i) {
     node.process();
     if (pred())
@@ -53,11 +80,9 @@ bool driveUntil(Node &node, Pred pred) {
 } // namespace
 
 TEST(PhEmbedNode, EmitsEmbeddingTensor) {
-  auto *server = ensureAiServer();
-  server->registerProvider(std::make_shared<MockEmbedProvider>());
-
   {
-    PhEmbedNode node;
+    Wired<PhEmbedNode> graph;
+    PhEmbedNode &node = *graph.node;
     ASSERT_GT(node.getInputs().size(), 1u);
     node.getInputs()[1]->setValue(PhVariant(std::string("a cat")));
     node.getInputs()[0]->setValue(PhVariant(std::string("go")));
@@ -79,12 +104,10 @@ TEST(PhEmbedNode, EmitsEmbeddingTensor) {
   PhEngine::getInstance().finalize();
 }
 
-TEST(PhEmbedNode, ErrorsWithoutEmbeddingProvider) {
-  ensureAiServer(); // present, but no embedding-capable provider registered
-
+TEST(PhEmbedNode, ErrorsWithoutAnEmbedder) {
   {
-    PhEmbedNode node;
-    node.setProvider("nope");
+    Wired<PhEmbedNode> graph(false);
+    PhEmbedNode &node = *graph.node;
     node.getInputs()[1]->setValue(PhVariant(std::string("hi")));
     node.getInputs()[0]->setValue(PhVariant(std::string("go")));
 
@@ -93,18 +116,16 @@ TEST(PhEmbedNode, ErrorsWithoutEmbeddingProvider) {
       error = node.getOutputs()[1]->value().toString();
       return !error.empty();
     }));
-    EXPECT_NE(error.find("embedding"), std::string::npos);
+    EXPECT_NE(error.find("no embedder"), std::string::npos) << error;
   }
 
   PhEngine::getInstance().finalize();
 }
 
 TEST(PhRetrieveNode, RetrievesNearestDocument) {
-  auto *server = ensureAiServer();
-  server->registerProvider(std::make_shared<MockEmbedProvider>());
-
   {
-    PhRetrieveNode node;
+    Wired<PhRetrieveNode> graph;
+    PhRetrieveNode &node = *graph.node;
     node.setDocuments("The cat sat\nThe dog ran\nThe car drove");
     node.setTopK(1);
     ASSERT_GT(node.getInputs().size(), 1u);
@@ -125,11 +146,9 @@ TEST(PhRetrieveNode, RetrievesNearestDocument) {
 }
 
 TEST(PhRetrieveNode, JoinsTopKDocuments) {
-  auto *server = ensureAiServer();
-  server->registerProvider(std::make_shared<MockEmbedProvider>());
-
   {
-    PhRetrieveNode node;
+    Wired<PhRetrieveNode> graph;
+    PhRetrieveNode &node = *graph.node;
     node.setDocuments("The cat sat\nThe cat and dog\nThe car drove");
     node.setTopK(2);
     node.getInputs()[1]->setValue(PhVariant(std::string("cat")));

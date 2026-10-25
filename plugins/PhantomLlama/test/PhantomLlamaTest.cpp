@@ -1,10 +1,14 @@
+#include "PhLlamaModelNodes.hpp"
 #include "PhLlamaModelResource.hpp"
 #include "PhLlamaProvider.hpp"
 #include <PhAiProvider.hpp>
+#include <PhAiServer.hpp>
 #include <PhAiTypes.hpp>
+#include <PhEmbedder.hpp>
 #include <PhEngine.hpp>
 #include <PhKnowledgeBase.hpp>
 #include <PhMemoryVectorIndex.hpp>
+#include <PhReflection.hpp>
 #include <PhResourceServer.hpp>
 #include <cstdlib>
 #include <gtest/gtest.h>
@@ -158,8 +162,7 @@ TEST(PhLlamaProviderTest, KnowledgeBaseRetrieves) {
   if (!model || *model == '\0')
     GTEST_SKIP() << "PHANTOM_LLAMA_MODEL not set";
 
-  PhLlamaProvider provider;
-  PhKnowledgeBase kb(&provider);
+  PhKnowledgeBase kb(phEmbedder(std::make_shared<PhLlamaProvider>()));
   ASSERT_TRUE(kb.hasEmbedder());
 
   EXPECT_TRUE(kb.addText("cat", "The cat sat on the mat."));
@@ -197,4 +200,43 @@ TEST(PhLlamaProviderTest, RunsAModelAssetNamedByItsId) {
   const PhAiResponse res = provider.complete(req);
   EXPECT_TRUE(res.ok) << res.errorMessage;
   resources->destroy("llama-model-asset");
+}
+
+// The Llama Model node names its GGUF as an asset, and asks the registered
+// provider with what it holds; there is no name field to type into.
+TEST(PhLlamaModelNode, NamesItsModelAsAnAsset) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhResourceServer>()) {
+    engine.registerSubsystem(std::make_unique<PhResourceServer>());
+    engine.getSubsystem<PhResourceServer>()->initialize();
+  }
+  if (!engine.getSubsystem<PhAiServer>())
+    engine.registerSubsystem(std::make_unique<PhAiServer>());
+  auto *server = engine.getSubsystem<PhAiServer>();
+  if (!server->hasProvider("llama"))
+    server->registerProvider(std::make_shared<PhLlamaProvider>());
+  auto *resources = engine.getSubsystem<PhResourceServer>();
+  auto asset = std::static_pointer_cast<PhLlamaModelResource>(
+      resources->createInternal("llama-node-asset", [] {
+        return std::make_shared<PhLlamaModelResource>();
+      }));
+
+  PhLlamaModelNode node;
+  node.setModelAsset(asset);
+  node.setTemperature(0.4f);
+  std::string error;
+  auto model = node.chatModel(error);
+  ASSERT_TRUE(model) << error;
+  EXPECT_EQ(model->name(), "llama");
+  EXPECT_EQ(model->model(), "llama-node-asset");
+  EXPECT_EQ(node.modelAssetChoices().rfind("\tDefault", 0), 0u);
+
+  auto *type = PhTypeRegistry::getType<PhLlamaModelNode>();
+  EXPECT_TRUE(type->getProperty("modelAsset"));
+  EXPECT_TRUE(type->getProperty("temperature"));
+  EXPECT_FALSE(type->getProperty("model"));
+
+  PhLlamaEmbeddingNode embedding;
+  EXPECT_TRUE(embedding.embedder(error)) << error;
+  resources->destroy("llama-node-asset");
 }

@@ -2,7 +2,6 @@
 
 #include "PhApi.hpp"
 #include "PhAsyncGraphNode.hpp"
-#include "PhGraphAiModel.hpp"
 #include <memory>
 #include <string>
 
@@ -32,7 +31,9 @@ enum class PhAgentToolAccess {
 enum class PhAgentFailureAction { Hold, Reset };
 
 // An agent in the graph: a model with tools that runs on its own, the way an
-// n8n or Dify agent does, and that can also be a robot's brain.
+// n8n or Dify agent does, and that can also be a robot's brain. The model it
+// thinks with is the one wired into `model` (a plugin's model node); with
+// none wired, a run says so and fails.
 //
 // What it works with is wired to its `agent` output:
 //   Observation  what it sees -- sensor values, camera frames, any value
@@ -54,9 +55,6 @@ public:
   PhAgentNode();
   ~PhAgentNode() override;
 
-  const std::string &provider() const; // empty = default provider
-  void setProvider(const std::string &provider);
-  PH_GRAPH_AI_MODEL_MEMBERS
   // Added to what the node tells the model itself (what it is, how to act).
   const std::string &instructions() const;
   void setInstructions(const std::string &instructions);
@@ -74,9 +72,6 @@ public:
   void setTimeout(double seconds);
   PhAgentFailureAction onFailure() const;
   void setOnFailure(PhAgentFailureAction action);
-
-  // The dropdowns (options_method).
-  std::string providerChoices() const;
 
   bool needsGraphTick() const override;
 

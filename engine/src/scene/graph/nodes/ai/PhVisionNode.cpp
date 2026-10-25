@@ -1,9 +1,7 @@
 #include "PhVisionNode.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
 #include "PhBase64.hpp"
 #include "PhByteArray.hpp"
-#include "PhEngine.hpp"
+#include "PhChatModelNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
@@ -20,17 +18,13 @@ const char *mimeFor(PhVisionNode::Format f) {
 
 struct PhVisionNode::Impl {
   // Authoring properties (graph thread).
-  std::string provider; // empty = default
-  PhGraphAiModel model{PhAiNeed::Vision};
   Format format = Format::Png;
-  int maxTokens = 0;
 
   // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
   std::string jobPrompt;
-  std::string jobProvider;
-  std::string jobModel;
+  std::shared_ptr<PhChatModel> jobModel;
+  std::string jobError; // why there is no model
   Format jobFormat = Format::Png;
-  int jobMaxTokens = 0;
   std::shared_ptr<PhImage> jobImage;
 
   // Result written by runJob(), moved to published fields in publishResult().
@@ -50,6 +44,7 @@ PhVisionNode::PhVisionNode() : _impl(std::make_unique<Impl>()) {
   addExecInput("trigger");
   addInput("prompt", "string");
   addInput("image", "image");
+  addInput("model", "chatModel");
   addOutput("response", "string");
   addOutput("error", "string");
   addExecOutput("done");
@@ -58,28 +53,12 @@ PhVisionNode::PhVisionNode() : _impl(std::make_unique<Impl>()) {
 
 PhVisionNode::~PhVisionNode() = default;
 
-const std::string &PhVisionNode::provider() const { return _impl->provider; }
-void PhVisionNode::setProvider(const std::string &provider) {
-  if (_impl->provider == provider)
-    return;
-  _impl->provider = provider;
-  notifyPropertyChanged("provider");
-}
-
 PhVisionNode::Format PhVisionNode::format() const { return _impl->format; }
 void PhVisionNode::setFormat(Format format) {
   if (_impl->format == format)
     return;
   _impl->format = format;
   notifyPropertyChanged("format");
-}
-
-int PhVisionNode::maxTokens() const { return _impl->maxTokens; }
-void PhVisionNode::setMaxTokens(int maxTokens) {
-  if (_impl->maxTokens == maxTokens)
-    return;
-  _impl->maxTokens = maxTokens;
-  notifyPropertyChanged("maxTokens");
 }
 
 void PhVisionNode::onAsyncReset() {
@@ -99,10 +78,12 @@ bool PhVisionNode::prepareJob() {
     return false;
 
   _impl->jobPrompt = ins.size() > 1 ? ins[1]->value().toString() : "";
-  _impl->jobProvider = _impl->provider;
-  _impl->jobModel = _impl->model.request(_impl->provider);
+  _impl->jobModel = phTakeChatModel(*this, _impl->jobError);
+  if (_impl->jobModel && !_impl->jobModel->supportsVision()) {
+    _impl->jobError = _impl->jobModel->displayName() + " does not see images";
+    _impl->jobModel.reset();
+  }
   _impl->jobFormat = _impl->format;
-  _impl->jobMaxTokens = _impl->maxTokens;
   _impl->jobImage = std::move(image);
   return true;
 }
@@ -111,22 +92,9 @@ void PhVisionNode::runJob() {
   _impl->resultText.clear();
   _impl->resultError.clear();
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  if (!server) {
-    _impl->resultError = "AI server unavailable";
-    return;
-  }
-  PhAiProvider *provider =
-      server->resolveProvider(_impl->jobProvider, PhAiNeed::Vision);
-  if (!provider) {
-    _impl->resultError = "AI provider not found: " +
-                         (_impl->jobProvider.empty() ? std::string("<default>")
-                                                     : _impl->jobProvider);
-    return;
-  }
-  if (!provider->supportsVision()) {
-    _impl->resultError =
-        "provider does not support vision: " + provider->name();
+  const std::shared_ptr<PhChatModel> model = std::move(_impl->jobModel);
+  if (!model) {
+    _impl->resultError = _impl->jobError;
     return;
   }
 
@@ -147,11 +115,9 @@ void PhVisionNode::runJob() {
   message.images.push_back(std::move(aiImage));
 
   PhAiRequest request;
-  request.model = _impl->jobModel;
-  request.maxTokens = _impl->jobMaxTokens;
   request.messages.push_back(std::move(message));
 
-  const PhAiResponse response = provider->complete(request);
+  const PhAiResponse response = model->complete(request);
   if (response.ok)
     _impl->resultText = response.message.content;
   else
@@ -179,38 +145,23 @@ void PhVisionNode::onProcessTick() {
     outs[3]->setValue(_impl->failedPulse);
 }
 
-std::string PhVisionNode::providerChoices() const {
-  return phAiProviderChoices(PhAiNeed::Vision);
-}
-
-PH_GRAPH_AI_MODEL_DEFINE(PhVisionNode, _impl->model, _impl->provider)
-
 PH_REGISTRATION {
   PhType<PhVisionNode> type("VisionNode");
   type.module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
-      .method("providerChoices", &PhVisionNode::providerChoices)
-      .meta(PhMeta::ReadOnly, true)
+      .type_meta(PhMeta::Description,
+                 "Asks the model wired into `model` about `image`.")
       .begin_enum<PhVisionNode::Format>("VisionFormat")
       .value("PNG", PhVisionNode::Format::Png)
       .value("JPEG", PhVisionNode::Format::Jpeg)
-      .end_enum()
-      .property(
-          "provider", [](const PhVisionNode &n) { return n.provider(); },
-          [](PhVisionNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices");
-  phRegisterGraphAiModel(type,
-                         "The model that looks; Default is the provider's.");
+      .end_enum();
   type.property(
           "format",
           [](const PhVisionNode &n) { return static_cast<int>(n.format()); },
           [](PhVisionNode &n, int v) {
             n.setFormat(static_cast<PhVisionNode::Format>(v));
           })
-      .meta(PhMeta::Enum, "VisionFormat")
-      .property(
-          "maxTokens", [](const PhVisionNode &n) { return n.maxTokens(); },
-          [](PhVisionNode &n, int v) { n.setMaxTokens(v); });
+      .meta(PhMeta::Enum, "VisionFormat");
 }

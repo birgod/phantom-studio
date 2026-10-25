@@ -5,6 +5,7 @@
 #include "PhAgentObservationNode.hpp"
 #include "PhAgentSession.hpp"
 #include "PhAgentToolNode.hpp"
+#include "PhChatModelNode.hpp"
 #include "PhGraphConnection.hpp"
 #include "PhGraphContainer.hpp"
 #include "PhGraphPort.hpp"
@@ -67,8 +68,6 @@ Json observedValue(const PhVariant &value) {
 
 struct PhAgentNode::Impl {
   // Authoring properties (graph thread).
-  std::string provider;
-  PhGraphAiModel model{PhAiNeed::Tools};
   std::string instructions;
   PhAgentRunMode mode = PhAgentRunMode::Trigger;
   double interval = 5;
@@ -91,8 +90,8 @@ struct PhAgentNode::Impl {
   std::string jobText;
   std::vector<PhAgentAttachment> jobAttachments;
   PhAgentTools jobTools;
-  std::string jobProvider;
-  std::string jobModel;
+  std::shared_ptr<PhChatModel> jobModel;
+  std::string jobError; // why there is no model
   std::string jobSystem;
   int jobMaxIterations = 8;
   bool jobFresh = false; // starts a new conversation
@@ -152,6 +151,7 @@ PhAgentNode::PhAgentNode() : _impl(std::make_unique<Impl>()) {
   addExecInput("trigger"); // first: the async base watches it
   addExecInput("stop");
   addInput("prompt", "string");
+  addInput("model", "chatModel");
   addOutput("agent", kPhAgentLinkType);
   addOutput("response", "string");
   addOutput("error", "string");
@@ -161,14 +161,6 @@ PhAgentNode::PhAgentNode() : _impl(std::make_unique<Impl>()) {
 }
 
 PhAgentNode::~PhAgentNode() { _impl->cancelRun(); }
-
-const std::string &PhAgentNode::provider() const { return _impl->provider; }
-void PhAgentNode::setProvider(const std::string &provider) {
-  if (_impl->provider == provider)
-    return;
-  _impl->provider = provider;
-  notifyPropertyChanged("provider");
-}
 
 const std::string &PhAgentNode::instructions() const {
   return _impl->instructions;
@@ -237,10 +229,6 @@ void PhAgentNode::setOnFailure(PhAgentFailureAction action) {
     return;
   _impl->onFailure = action;
   notifyPropertyChanged("onFailure");
-}
-
-std::string PhAgentNode::providerChoices() const {
-  return phAiProviderChoices(PhAiNeed::Tools);
 }
 
 bool PhAgentNode::needsGraphTick() const {
@@ -445,8 +433,11 @@ bool PhAgentNode::prepareJob() {
   _impl->jobText = std::move(text);
   _impl->jobAttachments = std::move(attachments);
   _impl->jobTools = std::move(tools);
-  _impl->jobProvider = _impl->provider;
-  _impl->jobModel = _impl->model.request(_impl->provider);
+  _impl->jobModel = phTakeChatModel(*this, _impl->jobError);
+  if (_impl->jobModel && !_impl->jobModel->supportsTools()) {
+    _impl->jobError = _impl->jobModel->displayName() + " cannot use tools";
+    _impl->jobModel.reset();
+  }
   _impl->jobSystem =
       systemPromptFor(!links.observations.empty(), !links.actions.empty(),
                       !links.tools.empty(), _impl->toolAccess);
@@ -465,6 +456,12 @@ void PhAgentNode::runJob() {
   _impl->resultText.clear();
   _impl->resultError.clear();
 
+  std::shared_ptr<PhChatModel> model = std::move(_impl->jobModel);
+  if (!model) {
+    _impl->resultError = _impl->jobError;
+    return;
+  }
+
   std::shared_ptr<PhAgentSession> session;
   {
     std::lock_guard lock(_impl->sessionMutex);
@@ -472,8 +469,7 @@ void PhAgentNode::runJob() {
       _impl->session = std::make_shared<PhAgentSession>();
     session = _impl->session;
   }
-  session->setProvider(_impl->jobProvider);
-  session->setModel(_impl->jobModel);
+  session->setChatModel(std::move(model));
   session->setSystemPrompt(_impl->jobSystem);
   session->setMaxIterations(_impl->jobMaxIterations);
   session->setTools(_impl->jobTools);
@@ -540,8 +536,6 @@ void PhAgentNode::onProcessTick() {
     failed->setValue(_impl->failedPulse);
 }
 
-PH_GRAPH_AI_MODEL_DEFINE(PhAgentNode, _impl->model, _impl->provider)
-
 PH_REGISTRATION {
   PhType<PhAgentNode> type("AgentNode");
   type.module("SceneGraph")
@@ -569,15 +563,7 @@ PH_REGISTRATION {
       .begin_enum<PhAgentFailureAction>("AgentFailureAction")
       .value("Hold", PhAgentFailureAction::Hold)
       .value("Reset", PhAgentFailureAction::Reset)
-      .end_enum()
-      .method("providerChoices", &PhAgentNode::providerChoices)
-      .meta(PhMeta::ReadOnly, true)
-      .property(
-          "provider", [](const PhAgentNode &n) { return n.provider(); },
-          [](PhAgentNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices");
-  phRegisterGraphAiModel(
-      type, "The model the agent thinks with; Default is the provider's.");
+      .end_enum();
   type.property(
           "instructions", [](const PhAgentNode &n) { return n.instructions(); },
           [](PhAgentNode &n, const std::string &v) { n.setInstructions(v); })

@@ -1,6 +1,6 @@
 #include "PhAgentSession.hpp"
-#include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
+#include "PhChatModel.hpp"
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhMcpServer.hpp"
@@ -54,6 +54,7 @@ struct PhAgentSession::Impl {
   std::string title;
   std::string provider;
   std::string model;
+  std::shared_ptr<PhChatModel> chatModel; // set: runs on it, not on the names
   int64_t createdAt = 0;
   int64_t updatedAt = 0;
   PhAgentTranscript transcript;
@@ -90,27 +91,41 @@ struct PhAgentSession::Impl {
     return false;
   }
 
+  // What the next turn runs on: the model it was given, or the provider and
+  // model it names. Null with `error` saying why.
+  std::shared_ptr<PhChatModel> resolveModel(std::string &error) const {
+    if (chatModel)
+      return chatModel;
+    PhAiServer *server = aiServer();
+    if (!server) {
+      error = "AI subsystem unavailable";
+      return nullptr;
+    }
+    auto resolved = server->resolveProvider(provider);
+    if (!resolved) {
+      error = provider.empty() ? "no AI provider configured"
+                               : "AI provider not found: " + provider;
+      return nullptr;
+    }
+    return phChatModel(std::move(resolved), {model});
+  }
+
   // Returns an error to show instead of running, or empty.
   std::string prepareBackend(PhAgentSession::EntryCallback const &notify) {
-    PhAiServer *server = aiServer();
-    if (!server)
-      return "AI subsystem unavailable";
-    PhAiProvider *resolved = provider.empty() ? server->getDefaultProvider()
-                                              : server->getProvider(provider);
-    if (!resolved)
-      return provider.empty() ? "no AI provider configured"
-                              : "AI provider not found: " + provider;
-    const std::string name = resolved->name();
+    std::string error;
+    const std::shared_ptr<PhChatModel> chat = resolveModel(error);
+    if (!chat)
+      return error;
+    const std::string name = chat->name();
 
     if (!backend || backendProvider != name) {
       PhAgentEnvironment environment;
-      environment.ai = server;
       environment.mcp = mcpServer();
       environment.workingDirectory = workingDirectory;
       environment.maxIterations = maxIterations;
-      auto created = resolved->createAgent(environment);
+      auto created = chat->createAgent(environment);
       if (!created)
-        return resolved->displayName() + " cannot run as an agent here";
+        return chat->displayName() + " cannot run as an agent here";
       backend = std::move(created);
       const bool switched = !backendProvider.empty() ||
                             (!savedProvider.empty() && savedProvider != name);
@@ -119,12 +134,12 @@ struct PhAgentSession::Impl {
         backend->restoreState(savedState);
       else if (switched && hasUserEntries()) {
         const size_t index =
-            transcript.addNotice("Now talking to " + resolved->displayName() +
+            transcript.addNotice("Now talking to " + chat->displayName() +
                                  ", which has not seen the messages above.");
         notify(index, transcript.entries()[index]);
       }
     }
-    backend->setModel(model);
+    backend->setChatModel(chat);
     backend->setSystemPrompt(systemPrompt);
     backend->setApprovalCallback(approval);
     backend->setTools(tools);
@@ -181,6 +196,10 @@ void PhAgentSession::setModel(const std::string &model) {
   std::lock_guard lock(_impl->mutex);
   _impl->model = model;
 }
+void PhAgentSession::setChatModel(std::shared_ptr<PhChatModel> model) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->chatModel = std::move(model);
+}
 int64_t PhAgentSession::createdAt() const { return _impl->createdAt; }
 int64_t PhAgentSession::updatedAt() const {
   std::lock_guard lock(_impl->mutex);
@@ -225,8 +244,10 @@ bool PhAgentSession::remembersHistory() const {
   std::lock_guard lock(_impl->mutex);
   if (!_impl->hasUserEntries())
     return true;
+  const std::string named =
+      _impl->chatModel ? _impl->chatModel->name() : _impl->provider;
   return !_impl->savedState.is_null() &&
-         (_impl->provider.empty() || _impl->provider == _impl->savedProvider);
+         (named.empty() || named == _impl->savedProvider);
 }
 
 void PhAgentSession::send(const std::string &text, const Json &context,

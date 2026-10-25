@@ -1,5 +1,5 @@
-#include "PhAiProvider.hpp"
 #include "PhKnowledgeBase.hpp"
+#include "PhEmbedder.hpp"
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>
@@ -8,12 +8,10 @@ namespace {
 
 // Deterministic bag-of-keywords embedder: one dimension per keyword, set when
 // the keyword appears in the text. Enough for cosine retrieval without a model.
-class KeywordEmbedder : public PhAiProvider {
+class KeywordEmbedder : public PhEmbedder {
 public:
   std::string name() const override { return "keyword"; }
-  bool supportsEmbedding() const override { return true; }
-
-  PhAiResponse complete(const PhAiRequest &) override { return {}; }
+  std::string displayName() const override { return "Keywords"; }
 
   std::vector<float> embed(const std::string &text) override {
     static const char *kw[] = {"cat", "dog", "car", "sky"};
@@ -28,8 +26,7 @@ public:
 } // namespace
 
 TEST(PhKnowledgeBase, AddAndRetrieveNearest) {
-  KeywordEmbedder embedder;
-  PhKnowledgeBase kb(&embedder);
+  PhKnowledgeBase kb(std::make_shared<KeywordEmbedder>());
   ASSERT_TRUE(kb.hasEmbedder());
 
   EXPECT_TRUE(kb.addText("c", "the cat sat"));
@@ -55,9 +52,8 @@ TEST(PhKnowledgeBase, EmptyEmbeddingIsRejected) {
   // an unmatched query cannot retrieve anything meaningful. Verify a query with
   // no overlapping keyword yields no confident nearest by dimension mismatch is
   // irrelevant here; instead confirm empty query/k guards.
-  KeywordEmbedder embedder;
-  PhKnowledgeBase kb(&embedder);
+  PhKnowledgeBase kb(std::make_shared<KeywordEmbedder>());
   kb.addText("c", "the cat sat");
-  EXPECT_TRUE(kb.retrieve("", 1).empty()); // empty query
+  EXPECT_TRUE(kb.retrieve("", 1).empty());    // empty query
   EXPECT_TRUE(kb.retrieve("cat", 0).empty()); // k = 0
 }

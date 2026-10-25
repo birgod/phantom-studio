@@ -1,6 +1,6 @@
 #include "PhKnowledgeBaseResource.hpp"
-#include "PhAiEmbedding.hpp"
 #include "PhAiServer.hpp"
+#include "PhEmbedder.hpp"
 #include "PhEngine.hpp"
 #include "PhKnowledgeBase.hpp"
 #include "PhReflection.hpp"
@@ -41,9 +41,8 @@ void ensureEmbedder(PhKnowledgeBase &kb, const std::string &providerName) {
   auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
   if (!server)
     return;
-  if (auto *provider =
-          PhAiEmbedding::resolveEmbeddingProvider(*server, providerName))
-    kb.setEmbedder(provider);
+  if (auto embedder = phResolveEmbedder(*server, providerName))
+    kb.setEmbedder(std::move(embedder));
 }
 
 } // namespace

@@ -144,9 +144,10 @@ bool PhAiServer::hasProvider(const std::string &name) const {
   return _impl->providers.contains(name);
 }
 
-PhAiProvider *PhAiServer::getProvider(const std::string &name) const {
+std::shared_ptr<PhAiProvider>
+PhAiServer::getProvider(const std::string &name) const {
   auto it = _impl->providers.find(name);
-  return it == _impl->providers.end() ? nullptr : it->second.get();
+  return it == _impl->providers.end() ? nullptr : it->second;
 }
 
 std::vector<std::string> PhAiServer::getProviderNames() const {
@@ -189,18 +190,19 @@ void PhAiServer::setDefaultProvider(const std::string &name) {
     _impl->defaultProvider = name;
 }
 
-PhAiProvider *PhAiServer::getDefaultProvider(PhAiNeed need) const {
-  if (auto *chosen = getProvider(_impl->defaultProvider);
+std::shared_ptr<PhAiProvider>
+PhAiServer::getDefaultProvider(PhAiNeed need) const {
+  if (auto chosen = getProvider(_impl->defaultProvider);
       chosen && chosen->can(need))
     return chosen;
   for (const auto &name : _impl->providerOrder)
-    if (auto *provider = getProvider(name); provider && provider->can(need))
+    if (auto provider = getProvider(name); provider && provider->can(need))
       return provider;
   return nullptr;
 }
 
-PhAiProvider *PhAiServer::resolveProvider(const std::string &name,
-                                          PhAiNeed need) const {
+std::shared_ptr<PhAiProvider>
+PhAiServer::resolveProvider(const std::string &name, PhAiNeed need) const {
   return name.empty() ? getDefaultProvider(need) : getProvider(name);
 }
 

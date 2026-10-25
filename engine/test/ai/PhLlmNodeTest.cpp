@@ -1,9 +1,9 @@
 #include "PhLlmNode.hpp"
 #include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
-#include "PhEngine.hpp"
+#include "PhChatModelNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
 #include "PhVariant.hpp"
 #include <gtest/gtest.h>
 #include <memory>
@@ -29,12 +29,30 @@ public:
   }
 };
 
-PhAiServer *ensureAiServer() {
-  auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhAiServer>())
-    engine.registerSubsystem(std::make_unique<PhAiServer>());
-  return engine.getSubsystem<PhAiServer>();
-}
+// The mock's model, as a plugin's model node gives it.
+class MockModelNode : public PhChatModelNode {
+public:
+  std::shared_ptr<PhChatModel> chatModel(std::string &) const override {
+    return phChatModel(std::make_shared<MockProvider>(), {});
+  }
+};
+
+// An LLM node in a graph, with a model wired into its `model` (or not).
+struct Wired {
+  PhGraphScene scene;
+  PhLlmNode *node = nullptr;
+
+  explicit Wired(bool withModel = true) {
+    auto made = std::make_shared<PhLlmNode>();
+    node = made.get();
+    scene.addNode(made);
+    if (!withModel)
+      return;
+    auto model = std::make_shared<MockModelNode>();
+    scene.addNode(model);
+    scene.connectByPortNames(model.get(), "model", node, "model");
+  }
+};
 
 // Drive the async node until it publishes an output (or give up).
 std::string driveUntilResponse(PhLlmNode &node) {
@@ -50,12 +68,10 @@ std::string driveUntilResponse(PhLlmNode &node) {
 
 } // namespace
 
-TEST(PhLlmNode, CompletesViaDefaultProvider) {
-  auto *server = ensureAiServer();
-  server->registerProvider(std::make_shared<MockProvider>());
-
+TEST(PhLlmNode, CompletesWithTheWiredModel) {
   {
-    PhLlmNode node;
+    Wired graph;
+    PhLlmNode &node = *graph.node;
     EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
     ASSERT_GT(node.getInputs().size(), 2u);
     EXPECT_TRUE(node.getInputs()[0]->isExec());
@@ -72,16 +88,12 @@ TEST(PhLlmNode, CompletesViaDefaultProvider) {
     EXPECT_TRUE(node.getOutputs()[3]->isExec());
     EXPECT_FALSE(node.getOutputs()[3]->value().isValid());
   }
-
-  PhEngine::getInstance().finalize();
 }
 
-TEST(PhLlmNode, ReportsErrorWhenProviderMissing) {
-  ensureAiServer(); // present but no provider named "nope"
-
+TEST(PhLlmNode, ReportsErrorWithoutAModel) {
   {
-    PhLlmNode node;
-    node.setProvider("nope");
+    Wired graph(false);
+    PhLlmNode &node = *graph.node;
     node.getInputs()[1]->setValue(PhVariant(std::string("hi")));
     node.getInputs()[0]->setValue(PhVariant(std::string("go")));
 
@@ -91,7 +103,7 @@ TEST(PhLlmNode, ReportsErrorWhenProviderMissing) {
       error = node.getOutputs()[1]->value().toString();
       std::this_thread::yield();
     }
-    EXPECT_NE(error.find("provider not found"), std::string::npos);
+    EXPECT_NE(error.find("no model"), std::string::npos) << error;
     ASSERT_GT(node.getOutputs().size(), 2u);
     EXPECT_TRUE(node.getOutputs()[2]->isExec());
     EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
@@ -99,6 +111,4 @@ TEST(PhLlmNode, ReportsErrorWhenProviderMissing) {
     EXPECT_TRUE(node.getOutputs()[3]->isExec());
     EXPECT_EQ(node.getOutputs()[3]->value().toInteger(), 1);
   }
-
-  PhEngine::getInstance().finalize();
 }

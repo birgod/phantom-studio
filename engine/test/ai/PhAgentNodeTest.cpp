@@ -6,6 +6,7 @@
 #include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
 #include "PhAudioBuffer.hpp"
+#include "PhChatModelNode.hpp"
 #include "PhEnergyDetectorNode.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
@@ -88,6 +89,12 @@ const PhAiMessage *lastToolResult(const PhAiRequest &request) {
   return nullptr;
 }
 
+// The scripted provider's model, as a plugin's model node gives it.
+class ScriptedModelNode : public PhProviderChatModelNode {
+public:
+  ScriptedModelNode() : PhProviderChatModelNode("scripted") {}
+};
+
 bool offers(const PhAiRequest &request, const std::string &tool) {
   for (const auto &spec : request.tools)
     if (spec.name == tool)
@@ -101,6 +108,7 @@ protected:
       std::make_shared<ScriptedProvider>();
   PhGraphScene scene;
   PhAgentNode *agent = nullptr;
+  ScriptedModelNode *model = nullptr;
   int edits = 0;
 
   void SetUp() override {
@@ -119,7 +127,8 @@ protected:
          }});
     engine.getSubsystem<PhAiServer>()->registerProvider(provider);
     agent = add<PhAgentNode>();
-    agent->setProvider(provider->providerName);
+    model = add<ScriptedModelNode>();
+    wire(model, "model", agent, "model");
   }
 
   void TearDown() override {
@@ -393,12 +402,32 @@ TEST_F(AgentGraph, StopEndsARunAndSaysSo) {
   EXPECT_EQ(output(agent, "error").toString(), "stopped");
 }
 
-TEST_F(AgentGraph, ItsDropdownsOfferProvidersAndModels) {
-  const std::string providers = agent->providerChoices();
-  EXPECT_EQ(providers.rfind("\tDefault", 0), 0u) << providers;
-  EXPECT_NE(providers.find("\nscripted\tscripted"), std::string::npos);
-  agent->setModel("hand-typed");
-  EXPECT_NE(agent->modelChoices().find("\nhand-typed"), std::string::npos);
+// The model node says how the model is asked; the agent knows none of it.
+TEST_F(AgentGraph, ItThinksWithTheModelWiredIn) {
+  provider->replies = {[](const PhAiRequest &) { return say("ok"); }};
+  model->setModel("scripted-large");
+  model->setTemperature(0.25f);
+  model->setMaxTokens(512);
+  EXPECT_NE(model->modelChoices().find("\nscripted-large"), std::string::npos);
+  startGraph();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  const PhAiRequest asked = provider->asked().front();
+  EXPECT_EQ(asked.model, "scripted-large");
+  EXPECT_FLOAT_EQ(asked.temperature, 0.25f);
+  EXPECT_EQ(asked.maxTokens, 512);
+}
+
+// With no model wired it does not guess one: the run fails and says why.
+TEST_F(AgentGraph, WithoutAModelItSaysSo) {
+  for (auto *connection : scene.connectionsForNode(agent))
+    scene.removeConnection(connection);
+  startGraph();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "failed") == 1; }));
+  EXPECT_NE(output(agent, "error").toString().find("no model"),
+            std::string::npos);
+  EXPECT_TRUE(provider->asked().empty());
 }
 
 namespace {

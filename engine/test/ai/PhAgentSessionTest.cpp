@@ -5,6 +5,7 @@
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
 #include "PhByteArray.hpp"
+#include "PhChatModel.hpp"
 #include "PhCommand.hpp"
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
@@ -42,6 +43,7 @@ public:
   std::string providerName = "echo";
   int calls = 0;
   std::string lastUser;
+  std::string lastModel;
   size_t lastHistorySize = 0;
 
   std::string name() const override { return providerName; }
@@ -49,6 +51,7 @@ public:
 
   PhAiResponse complete(const PhAiRequest &request) override {
     ++calls;
+    lastModel = request.model;
     lastHistorySize = request.messages.size();
     bool answeredTool = false;
     for (const auto &m : request.messages) {
@@ -257,7 +260,9 @@ TEST(PhAgentSession, RunsTheAgentTheProviderCreates) {
   public:
     std::string *model;
     explicit OwnAgent(std::string *model) : model(model) {}
-    void setModel(const std::string &m) override { *model = m; }
+    void setChatModel(std::shared_ptr<PhChatModel> m) override {
+      *model = m->model();
+    }
     void setSystemPrompt(const std::string &) override {}
     void setApprovalCallback(ApprovalCallback) override {}
     void setTools(PhAgentTools) override {}
@@ -299,34 +304,49 @@ TEST(PhAgentSession, RunsTheAgentTheProviderCreates) {
   EXPECT_EQ(entries[1].text, "own: hi");
   EXPECT_EQ(f.provider->calls, 0); // the engine's loop never ran
   EXPECT_EQ(provider->model, "big");
-  EXPECT_EQ(provider->seen.ai, &f.ai);
   EXPECT_EQ(provider->seen.mcp, &f.mcp);
   EXPECT_EQ(provider->seen.workingDirectory, "/project");
   EXPECT_TRUE(session->remembersHistory());
 }
 
-// Without the tools the engine's loop has nothing to run with, and says so.
-TEST(PhAgentSession, SaysWhenTheProviderCannotRunAnAgent) {
-  class NoAgent : public PhAiProvider {
+// A model that cannot run as an agent here says so, by name.
+TEST(PhAgentSession, SaysWhenTheModelCannotRunAnAgent) {
+  class NoAgent : public PhChatModel {
   public:
     std::string name() const override { return "none"; }
     std::string displayName() const override { return "None"; }
-    PhAiResponse complete(const PhAiRequest &) override { return {}; }
+    std::string model() const override { return {}; }
+    PhAiResponse complete(const PhAiRequest &,
+                          const PhAiProvider::TokenCallback &) override {
+      return {};
+    }
     std::unique_ptr<PhAgentBackend>
     createAgent(const PhAgentEnvironment &) override {
       return nullptr;
     }
   };
   Fixture f;
-  f.ai.registerProvider(std::make_shared<NoAgent>());
   auto session = f.session();
-  session->setProvider("none");
+  session->setChatModel(std::make_shared<NoAgent>());
   session->send("hi", nullptr, nullptr);
 
   const auto entries = session->transcript().entries();
   ASSERT_EQ(entries.size(), 2u);
   EXPECT_EQ(entries[1].kind, PhAgentEntry::Kind::Error);
   EXPECT_NE(entries[1].text.find("None"), std::string::npos);
+}
+
+// Given a model, it runs on that rather than on the provider it names.
+TEST(PhAgentSession, RunsOnTheModelItIsGiven) {
+  Fixture f;
+  auto other = std::make_shared<EchoProvider>();
+  other->providerName = "given";
+  auto session = f.session();
+  session->setChatModel(phChatModel(other, {"given-model"}));
+  session->send("hi", nullptr, nullptr);
+  EXPECT_EQ(other->calls, 1);
+  EXPECT_EQ(f.provider->calls, 0);
+  EXPECT_EQ(other->lastModel, "given-model");
 }
 
 TEST(PhAgentSession, CancelFromAnotherThreadEndsTheTurnAsInterrupted) {

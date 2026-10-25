@@ -2,6 +2,8 @@
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
+#include "PhChatModel.hpp"
+#include "PhEmbedder.hpp"
 #include "PhKnowledgeBase.hpp"
 #include "PhToolCatalog.hpp"
 #include <gtest/gtest.h>
@@ -87,11 +89,12 @@ TEST(PhApiAgent, InjectsRetrievedContext) {
   auto provider = std::make_shared<RecordingEmbedProvider>();
   server.registerProvider(provider);
 
-  PhKnowledgeBase kb(provider.get());
+  PhKnowledgeBase kb(phEmbedder(provider));
   kb.addText("c", "The cat is on the roof.");
   kb.addText("d", "The dog is in the yard.");
 
-  PhApiAgent session(server, catalog);
+  PhApiAgent session(catalog);
+  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   session.setKnowledgeBase(&kb, 1);
 
   bool sawRetrieval = false;
@@ -119,7 +122,8 @@ TEST(PhApiAgent, NoKnowledgeBaseNoRetrieval) {
   PhToolCatalog catalog;
   server.registerProvider(std::make_shared<RecordingEmbedProvider>());
 
-  PhApiAgent session(server, catalog);
+  PhApiAgent session(catalog);
+  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   bool sawRetrieval = false;
   session.runTurn("hello", [&](const PhAgentEvent &e) {
     if (e.type == PhAgentEvent::Type::Retrieval)
@@ -140,7 +144,8 @@ TEST(PhApiAgent, ToolUseLoop) {
                  return o;
                }});
 
-  PhApiAgent session(server, catalog);
+  PhApiAgent session(catalog);
+  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
 
   std::vector<PhAgentEvent::Type> types;
   std::string toolCalled, finalText;
@@ -176,7 +181,8 @@ TEST(PhApiAgent, ApprovalRejectSkipsTool) {
                  return nlohmann::json{{"ok", true}};
                }});
 
-  PhApiAgent session(server, catalog);
+  PhApiAgent session(catalog);
+  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   std::string approvalAsked;
   session.setApprovalCallback([&](const PhAgentToolUse &use) {
     approvalAsked = use.name;
@@ -208,7 +214,8 @@ TEST(PhApiAgent, ReadOnlyToolsBypassApproval) {
   tool.readOnly = true;
   catalog.add(tool);
 
-  PhApiAgent session(server, catalog);
+  PhApiAgent session(catalog);
+  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   bool asked = false;
   session.setApprovalCallback([&](const PhAgentToolUse &) {
     asked = true;
@@ -239,7 +246,8 @@ TEST(PhApiAgent, PairsToolResultsWithTheirCall) {
   catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
                [](const nlohmann::json &) { return nlohmann::json{}; }});
 
-  PhApiAgent agent(server, catalog);
+  PhApiAgent agent(catalog);
+  agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   std::string callId, resultId;
   agent.runTurn("echo", [&](const PhAgentEvent &e) {
     if (e.type == PhAgentEvent::Type::ToolCall)
@@ -265,7 +273,8 @@ TEST(PhApiAgent, CancelAnswersEveryCallAndStops) {
                  return nlohmann::json{};
                }});
 
-  PhApiAgent agent(server, catalog);
+  PhApiAgent agent(catalog);
+  agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   agent.setApprovalCallback([&](const PhAgentToolUse &) {
     agent.cancel();
     return true;
@@ -290,11 +299,13 @@ TEST(PhApiAgent, HistorySurvivesSaveAndRestore) {
   catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
                [](const nlohmann::json &) { return nlohmann::json{}; }});
 
-  PhApiAgent first(server, catalog);
+  PhApiAgent first(catalog);
+  first.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   first.runTurn("echo", nullptr);
   const nlohmann::json state = nlohmann::json::parse(first.saveState().dump());
 
-  PhApiAgent second(server, catalog);
+  PhApiAgent second(catalog);
+  second.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   second.restoreState(state);
   ASSERT_EQ(second.history().size(), first.history().size());
   EXPECT_EQ(second.history()[1].toolCalls, first.history()[1].toolCalls);
@@ -309,10 +320,11 @@ TEST(PhApiAgent, HistorySurvivesSaveAndRestore) {
   EXPECT_EQ(back.providerContent, message.providerContent);
 }
 
-TEST(PhApiAgent, ErrorsWithoutProvider) {
+TEST(PhApiAgent, ErrorsWithoutAModel) {
   PhAiServer server;
   PhToolCatalog catalog;
-  PhApiAgent session(server, catalog);
+  PhApiAgent session(catalog);
+  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
 
   PhAgentEvent::Type last = PhAgentEvent::Type::Done;
   bool got = false;
@@ -373,7 +385,8 @@ TEST(PhApiAgent, ToolImagesReachTheProviderAsImages) {
                         {"mimeType", "image/png"}}}}};
                }});
 
-  PhApiAgent agent(server, catalog);
+  PhApiAgent agent(catalog);
+  agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   agent.runTurn("draw", nullptr);
   ASSERT_EQ(provider->images.size(), 1u);
   EXPECT_EQ(provider->images[0].mimeType, "image/png");

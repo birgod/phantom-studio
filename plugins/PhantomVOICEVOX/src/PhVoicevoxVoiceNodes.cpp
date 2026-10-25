@@ -4,7 +4,7 @@
 #include "PhVoicevoxSpeakers.hpp"
 #include <PhAiChoices.hpp>
 #include <PhAiModelResource.hpp>
-#include <PhGraphAiModel.hpp>
+#include <PhGraphRepublisher.hpp>
 #include <PhReflection.hpp>
 
 namespace {

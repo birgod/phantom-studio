@@ -40,13 +40,13 @@ PhAiServer *aiServer() {
   return PhEngine::getInstance().getSubsystem<PhAiServer>();
 }
 
-PhAiProvider *providerNamed(const QString &name) {
+std::shared_ptr<PhAiProvider> providerNamed(const QString &name) {
   auto *server = aiServer();
   return server ? server->getProvider(name.toStdString()) : nullptr;
 }
 
 QString providerDefaultModel(const QString &name) {
-  auto *provider = providerNamed(name);
+  auto provider = providerNamed(name);
   return provider ? QString::fromStdString(provider->defaultModel())
                   : QString();
 }
@@ -491,7 +491,7 @@ QStringList PhAgentModel::backendNames() const {
   QStringList names;
   if (auto *server = aiServer())
     for (const auto &name : server->getProviderNames())
-      if (auto *provider = server->getProvider(name);
+      if (auto provider = server->getProvider(name);
           provider && provider->can(PhAiNeed::Chat))
         names.push_back(QString::fromStdString(name));
   return names;
@@ -541,7 +541,7 @@ void PhAgentModel::refreshModels() {
   _modelWorker = std::thread([this, backend, selectedModel] {
     QString defaultModel;
     QStringList names;
-    if (auto *provider = providerNamed(backend)) {
+    if (auto provider = providerNamed(backend)) {
       defaultModel = QString::fromStdString(provider->defaultModel());
       names = toQStringList(provider->modelNames());
     }
@@ -805,12 +805,12 @@ void PhAgentModel::copyText(const QString &text) {
 // --- Sign-in ---------------------------------------------------------------
 
 QString PhAgentModel::backendDisplayName() const {
-  auto *provider = providerNamed(_backend);
+  auto provider = providerNamed(_backend);
   return provider ? QString::fromStdString(provider->displayName()) : _backend;
 }
 
 bool PhAgentModel::needsSignIn() const {
-  auto *provider = providerNamed(_backend);
+  auto provider = providerNamed(_backend);
   return provider && provider->signIn();
 }
 
@@ -841,7 +841,7 @@ PhAgentSignIn *PhAgentModel::signInFlow() {
       }
     });
   }
-  auto *provider = providerNamed(_backend);
+  auto provider = providerNamed(_backend);
   _signIn->setSignIn(provider ? provider->signIn() : nullptr);
   return _signIn;
 }

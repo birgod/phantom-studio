@@ -1,4 +1,5 @@
 #include "PhCliAgent.hpp"
+#include "PhChatModel.hpp"
 #include "PhEngine.hpp"
 #include "PhProcess.hpp"
 #include "PhRandom.hpp"
@@ -33,6 +34,10 @@ PhAgentBackend::EventCallback PhCliAgent::TurnEvents::emitter() const {
 PhCliAgent::PhCliAgent(std::string program) : _program(std::move(program)) {}
 
 PhCliAgent::~PhCliAgent() { stopProcess(); }
+
+void PhCliAgent::setChatModel(std::shared_ptr<PhChatModel> model) {
+  _model = model ? model->model() : std::string();
+}
 
 void PhCliAgent::cancel() {
   _cancelled.store(true);

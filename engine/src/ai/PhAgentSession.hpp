@@ -10,11 +10,14 @@
 #include <string>
 
 class PhAiServer;
+class PhChatModel;
 class PhMcpServer;
 
 // A conversation a person can leave and come back to: the transcript, the
-// provider it talks to, and what that provider needs to pick it up again.
-// The backend is created on first use and replaced when the provider changes.
+// model it talks to, and what that model needs to pick it up again. The
+// model is a provider and model by name (the agent panel's choice), or one
+// given as it is (an Agent node's wired model). The backend is created on
+// first use and replaced when the provider changes.
 // Headless-capable; the editor panel and PhAgentNode both drive one.
 class PH_API PhAgentSession {
 private:
@@ -41,6 +44,9 @@ public:
   void setProvider(const std::string &provider);
   std::string model() const;
   void setModel(const std::string &model);
+  // Runs on this model rather than the provider and model named; null goes
+  // back to the names. Applied on the next turn.
+  void setChatModel(std::shared_ptr<PhChatModel> model);
   int64_t createdAt() const; // unix milliseconds
   int64_t updatedAt() const;
 

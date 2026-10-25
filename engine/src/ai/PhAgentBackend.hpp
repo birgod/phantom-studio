@@ -4,9 +4,12 @@
 #include "PhApi.hpp"
 #include "PhToolCatalog.hpp"
 #include <functional>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
+
+class PhChatModel;
 
 // One thing that happens during an agent turn, reported as it runs.
 struct PhAgentEvent {
@@ -66,7 +69,7 @@ struct PhAgentToolUse {
   nlohmann::json args;
 };
 
-// What PhAgentSession drives, made by PhAiProvider::createAgent(): the
+// What PhAgentSession drives, made by PhChatModel::createAgent(): the
 // engine's tool loop (PhApiAgent) or a plugin's own agent (a PhCliAgent).
 // runTurn() blocks and belongs on a worker thread.
 class PH_API PhAgentBackend {
@@ -78,7 +81,8 @@ public:
 
   virtual ~PhAgentBackend() = default;
 
-  virtual void setModel(const std::string &model) = 0;
+  // The model it runs on, as set up now (its settings may have changed).
+  virtual void setChatModel(std::shared_ptr<PhChatModel> model) = 0;
   virtual void setSystemPrompt(const std::string &prompt) = 0;
   // Unset runs every tool without asking.
   virtual void setApprovalCallback(ApprovalCallback callback) = 0;

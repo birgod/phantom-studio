@@ -2,14 +2,13 @@
 
 #include "PhApi.hpp"
 #include "PhAsyncGraphNode.hpp"
-#include "PhGraphAiModel.hpp"
 #include <memory>
-#include <string>
 
-// Runs a prompt through an AI provider (resolved from PhAiServer) when
-// executed. The blocking provider call runs off the graph thread via
-// PhAsyncGraphNode. Inputs: "trigger" (exec), "prompt", "system". Outputs:
-// "response", "error", "done" and "failed" (exec).
+// Runs a prompt through the model wired into `model` (a plugin's model node:
+// Claude, OpenAI, Llama, ...) when executed. The blocking call runs off the
+// graph thread via PhAsyncGraphNode. Inputs: "trigger" (exec), "prompt",
+// "system", "model". Outputs: "response", "error", "done" and "failed" (exec).
+// With no model wired, it says so on `error` and fires `failed`.
 class PH_API PhLlmNode : public PhAsyncGraphNode {
 private:
   struct Impl;
@@ -18,17 +17,6 @@ private:
 public:
   PhLlmNode();
   ~PhLlmNode() override;
-
-  // Provider name to use; empty selects PhAiServer's default provider.
-  const std::string &provider() const;
-  void setProvider(const std::string &provider);
-  PH_GRAPH_AI_MODEL_MEMBERS
-  // The dropdowns (options_method).
-  std::string providerChoices() const;
-  float temperature() const;
-  void setTemperature(float temperature);
-  int maxTokens() const;
-  void setMaxTokens(int maxTokens);
 
 protected:
   bool prepareJob() override;

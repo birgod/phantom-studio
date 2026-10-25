@@ -8,7 +8,6 @@
 #include <vector>
 
 class PhAgentBackend;
-class PhAiServer;
 class PhAiSignIn;
 class PhMcpServer;
 
@@ -18,16 +17,17 @@ enum class PhAiNeed { Chat, Tools, Vision, Embedding };
 
 // What an agent a provider creates is wired to.
 struct PhAgentEnvironment {
-  PhAiServer *ai = nullptr;
   PhMcpServer *mcp = nullptr; // where the engine's tools are; may be null
   std::string workingDirectory;
   int maxIterations = 8; // tool rounds per turn, for loops the engine runs
 };
 
-// Abstract AI backend, implemented by plugins and registered with PhAiServer.
-// complete() is blocking; graph and editor callers run it off-thread
-// (PhAsyncGraphNode / agent sessions). A provider that is itself an agent (a
-// CLI with its own tool loop) says so by creating its own backend.
+// An AI service, implemented by plugins and registered with PhAiServer under
+// its name: what the agent panel lists, and what a plugin's model node asks.
+// Nothing runs a provider directly: it is run as a PhChatModel (phChatModel)
+// or a PhEmbedder (phEmbedder), with the model and settings it is asked with.
+// complete() is blocking. A provider that is itself an agent (a CLI with its
+// own tool loop) says so by creating its own backend.
 class PH_API PhAiProvider {
 public:
   virtual ~PhAiProvider() = default;
@@ -60,7 +60,7 @@ public:
                          : std::vector<std::string>{model};
   }
 
-  // Blocking single-shot completion.
+  // Blocking single-shot completion, of request.model (empty = the default).
   virtual PhAiResponse complete(const PhAiRequest &request) = 0;
 
   // Called with each text delta as it is generated (streaming providers).
@@ -85,9 +85,8 @@ public:
     return {};
   }
 
-  // The agent a session talks to through this provider. The default runs the
-  // engine's tool loop (PhApiAgent) over complete(), and needs the
-  // environment's MCP server for the tools; null when it cannot run.
+  // An agent of its own (a CLI's), for a session on one of its models. Null
+  // (default): the session runs the engine's tool loop over complete().
   virtual std::unique_ptr<PhAgentBackend>
   createAgent(const PhAgentEnvironment &environment);
 

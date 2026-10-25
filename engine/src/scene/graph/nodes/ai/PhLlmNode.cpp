@@ -1,26 +1,16 @@
 #include "PhLlmNode.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
-#include "PhEngine.hpp"
+#include "PhChatModelNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include <cstdint>
 
 struct PhLlmNode::Impl {
-  // Authoring properties (graph thread).
-  std::string provider; // empty = default provider
-  PhGraphAiModel model{PhAiNeed::Chat};
-  float temperature = 1.0f;
-  int maxTokens = 0;
-
   // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
   std::string jobPrompt;
   std::string jobSystem;
-  std::string jobProvider;
-  std::string jobModel;
-  float jobTemperature = 1.0f;
-  int jobMaxTokens = 0;
+  std::shared_ptr<PhChatModel> jobModel;
+  std::string jobError; // why there is no model
 
   // Result written by runJob(), moved to published fields in publishResult().
   std::string resultText;
@@ -39,6 +29,7 @@ PhLlmNode::PhLlmNode() : _impl(std::make_unique<Impl>()) {
   addExecInput("trigger");
   addInput("prompt", "string");
   addInput("system", "string");
+  addInput("model", "chatModel");
   addOutput("response", "string");
   addOutput("error", "string");
   addExecOutput("done");
@@ -46,30 +37,6 @@ PhLlmNode::PhLlmNode() : _impl(std::make_unique<Impl>()) {
 }
 
 PhLlmNode::~PhLlmNode() = default;
-
-const std::string &PhLlmNode::provider() const { return _impl->provider; }
-void PhLlmNode::setProvider(const std::string &provider) {
-  if (_impl->provider == provider)
-    return;
-  _impl->provider = provider;
-  notifyPropertyChanged("provider");
-}
-
-float PhLlmNode::temperature() const { return _impl->temperature; }
-void PhLlmNode::setTemperature(float temperature) {
-  if (_impl->temperature == temperature)
-    return;
-  _impl->temperature = temperature;
-  notifyPropertyChanged("temperature");
-}
-
-int PhLlmNode::maxTokens() const { return _impl->maxTokens; }
-void PhLlmNode::setMaxTokens(int maxTokens) {
-  if (_impl->maxTokens == maxTokens)
-    return;
-  _impl->maxTokens = maxTokens;
-  notifyPropertyChanged("maxTokens");
-}
 
 void PhLlmNode::onAsyncReset() {
   _impl->response.clear();
@@ -84,10 +51,7 @@ bool PhLlmNode::prepareJob() {
 
   _impl->jobPrompt = ins.size() > 1 ? ins[1]->value().toString() : "";
   _impl->jobSystem = ins.size() > 2 ? ins[2]->value().toString() : "";
-  _impl->jobProvider = _impl->provider;
-  _impl->jobModel = _impl->model.request(_impl->provider);
-  _impl->jobTemperature = _impl->temperature;
-  _impl->jobMaxTokens = _impl->maxTokens;
+  _impl->jobModel = phTakeChatModel(*this, _impl->jobError);
   return true;
 }
 
@@ -95,29 +59,18 @@ void PhLlmNode::runJob() {
   _impl->resultText.clear();
   _impl->resultError.clear();
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  if (!server) {
-    _impl->resultError = "AI server unavailable";
-    return;
-  }
-  PhAiProvider *provider =
-      server->resolveProvider(_impl->jobProvider, PhAiNeed::Chat);
-  if (!provider) {
-    _impl->resultError = "AI provider not found: " +
-                         (_impl->jobProvider.empty() ? std::string("<default>")
-                                                     : _impl->jobProvider);
+  if (!_impl->jobModel) {
+    _impl->resultError = _impl->jobError;
     return;
   }
 
   PhAiRequest request;
-  request.model = _impl->jobModel;
-  request.temperature = _impl->jobTemperature;
-  request.maxTokens = _impl->jobMaxTokens;
   if (!_impl->jobSystem.empty())
     request.messages.push_back({PhAiRole::System, _impl->jobSystem});
   request.messages.push_back({PhAiRole::User, _impl->jobPrompt});
 
-  const PhAiResponse response = provider->complete(request);
+  const PhAiResponse response = _impl->jobModel->complete(request);
+  _impl->jobModel.reset();
   if (response.ok)
     _impl->resultText = response.message.content;
   else
@@ -145,29 +98,12 @@ void PhLlmNode::onProcessTick() {
     outs[3]->setValue(_impl->failedPulse);
 }
 
-std::string PhLlmNode::providerChoices() const {
-  return phAiProviderChoices(PhAiNeed::Chat);
-}
-
-PH_GRAPH_AI_MODEL_DEFINE(PhLlmNode, _impl->model, _impl->provider)
-
 PH_REGISTRATION {
-  PhType<PhLlmNode> type("LlmNode");
-  type.module("SceneGraph")
+  PhType<PhLlmNode>("LlmNode")
+      .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
-      .method("providerChoices", &PhLlmNode::providerChoices)
-      .meta(PhMeta::ReadOnly, true)
-      .property(
-          "provider", [](const PhLlmNode &n) { return n.provider(); },
-          [](PhLlmNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices");
-  phRegisterGraphAiModel(type, "The model to run; Default is the provider's.");
-  type.property(
-          "temperature", [](const PhLlmNode &n) { return n.temperature(); },
-          [](PhLlmNode &n, float v) { n.setTemperature(v); })
-      .property(
-          "maxTokens", [](const PhLlmNode &n) { return n.maxTokens(); },
-          [](PhLlmNode &n, int v) { n.setMaxTokens(v); });
+      .type_meta(PhMeta::Description,
+                 "Runs `prompt` through the model wired into `model`.");
 }

@@ -3,6 +3,7 @@ add_executable(PhantomOpenAITest
     PhCodexAgentTest.cpp
     ../src/PhCodexAgent.cpp
     ../src/PhOpenAIApi.cpp
+    ../src/PhOpenAIModelNodes.cpp
     ../src/PhOpenAIProtocol.cpp
     ../src/PhOpenAIProvider.cpp
     ../src/PhOpenAISettings.cpp

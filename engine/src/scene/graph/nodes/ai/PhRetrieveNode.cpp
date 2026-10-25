@@ -1,8 +1,5 @@
 #include "PhRetrieveNode.hpp"
-#include "PhAiChoices.hpp"
-#include "PhAiEmbedding.hpp"
-#include "PhAiServer.hpp"
-#include "PhEngine.hpp"
+#include "PhEmbedderNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhKnowledgeBase.hpp"
 #include "PhKnowledgeBaseResource.hpp"
@@ -32,14 +29,14 @@ std::vector<std::string> splitLines(const std::string &text) {
 
 struct PhRetrieveNode::Impl {
   // Authoring properties (graph thread).
-  std::string provider; // empty = first embedding-capable provider
   int topK = 4;
   std::string documents;
   PhResourceRef<PhKnowledgeBaseResource> knowledgeRef;
 
   // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
   std::string jobQuery;
-  std::string jobProvider;
+  std::shared_ptr<PhEmbedder> jobEmbedder;
+  std::string jobError; // why there is no embedder
   int jobTopK = 4;
   std::string jobDocuments;
   PhKnowledgeBaseResource *jobResource = nullptr;
@@ -47,7 +44,7 @@ struct PhRetrieveNode::Impl {
   // Knowledge base state (owned by the node, only touched on the worker).
   PhKnowledgeBase knowledge;
   std::string builtDocuments;
-  std::string builtProvider;
+  std::string builtEmbedder;
   bool built = false;
 
   // Result written by runJob(), moved to published fields in publishResult().
@@ -68,6 +65,7 @@ PhRetrieveNode::PhRetrieveNode() : _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
   addExecInput("trigger");
   addInput("query", "string");
+  addInput("embedder", "embedder");
   addOutput("context", "string");
   addOutput("count", "number");
   addOutput("error", "string");
@@ -76,14 +74,6 @@ PhRetrieveNode::PhRetrieveNode() : _impl(std::make_unique<Impl>()) {
 }
 
 PhRetrieveNode::~PhRetrieveNode() = default;
-
-const std::string &PhRetrieveNode::provider() const { return _impl->provider; }
-void PhRetrieveNode::setProvider(const std::string &provider) {
-  if (_impl->provider == provider)
-    return;
-  _impl->provider = provider;
-  notifyPropertyChanged("provider");
-}
 
 int PhRetrieveNode::topK() const { return _impl->topK; }
 void PhRetrieveNode::setTopK(int topK) {
@@ -131,10 +121,11 @@ bool PhRetrieveNode::prepareJob() {
     return false;
 
   _impl->jobQuery = ins.size() > 1 ? ins[1]->value().toString() : "";
-  _impl->jobProvider = _impl->provider;
   _impl->jobTopK = _impl->topK;
   _impl->jobDocuments = _impl->documents;
   _impl->jobResource = _impl->knowledgeRef.get();
+  _impl->jobEmbedder =
+      _impl->jobResource ? nullptr : phTakeEmbedder(*this, _impl->jobError);
   return true;
 }
 
@@ -148,28 +139,22 @@ void PhRetrieveNode::runJob() {
     // A referenced knowledge base owns its corpus and embedder.
     hits = _impl->jobResource->retrieve(_impl->jobQuery, _impl->jobTopK);
   } else {
-    auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-    if (!server) {
-      _impl->resultError = "AI server unavailable";
-      return;
-    }
-    PhAiProvider *provider =
-        PhAiEmbedding::resolveEmbeddingProvider(*server, _impl->jobProvider);
-    if (!provider) {
-      _impl->resultError = "no embedding-capable AI provider found";
+    const std::shared_ptr<PhEmbedder> embedder = std::move(_impl->jobEmbedder);
+    if (!embedder) {
+      _impl->resultError = _impl->jobError;
       return;
     }
 
-    // Re-embed the inline corpus only when it or the provider changed.
+    // Re-embed the inline corpus only when it or the embedder changed.
     if (!_impl->built || _impl->builtDocuments != _impl->jobDocuments ||
-        _impl->builtProvider != _impl->jobProvider) {
-      _impl->knowledge.setEmbedder(provider);
+        _impl->builtEmbedder != embedder->name()) {
+      _impl->knowledge.setEmbedder(embedder);
       _impl->knowledge.clear();
       int index = 0;
       for (const auto &doc : splitLines(_impl->jobDocuments))
         _impl->knowledge.addText(std::to_string(index++), doc);
       _impl->builtDocuments = _impl->jobDocuments;
-      _impl->builtProvider = _impl->jobProvider;
+      _impl->builtEmbedder = embedder->name();
       _impl->built = true;
     }
     hits = _impl->knowledge.retrieve(_impl->jobQuery, _impl->jobTopK);
@@ -208,24 +193,17 @@ void PhRetrieveNode::onProcessTick() {
     outs[4]->setValue(_impl->failedPulse);
 }
 
-std::string PhRetrieveNode::providerChoices() const {
-  return phAiProviderChoices(PhAiNeed::Embedding);
-}
-
 PH_REGISTRATION {
   PhType<PhRetrieveNode>("RetrieveNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
-      .method("providerChoices", &PhRetrieveNode::providerChoices)
-      .meta(PhMeta::ReadOnly, true)
+      .type_meta(PhMeta::Description,
+                 "Finds the documents nearest `query`, in a knowledge base or "
+                 "in `documents` embedded with the wired `embedder`.")
       .property("knowledgeBase", &PhRetrieveNode::knowledgeBase,
                 &PhRetrieveNode::setKnowledgeBase)
-      .property(
-          "provider", [](const PhRetrieveNode &n) { return n.provider(); },
-          [](PhRetrieveNode &n, const std::string &v) { n.setProvider(v); })
-      .meta("options_method", "providerChoices")
       .property(
           "topK", [](const PhRetrieveNode &n) { return n.topK(); },
           [](PhRetrieveNode &n, int v) { n.setTopK(v); })

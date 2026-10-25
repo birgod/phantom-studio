@@ -1,12 +1,16 @@
 #include "PhOpenAIProtocol.hpp"
+#include "PhOpenAIModelNodes.hpp"
 #include "PhOpenAIProvider.hpp"
 #include "PhOpenAISettings.hpp"
 #include "PhOpenAISpeechNodes.hpp"
 #include <PhAiServer.hpp>
 #include <PhApiAgent.hpp>
+#include <PhChatModel.hpp>
 #include <PhEndpoint.hpp>
+#include <PhEngine.hpp>
 #include <PhHttpServer.hpp>
 #include <PhIpAddress.hpp>
+#include <PhReflection.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhToolCatalog.hpp>
 #include <PhWav.hpp>
@@ -234,7 +238,8 @@ TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
                                     {"data", "cG5n"}}})}};
                },
                true});
-  PhApiAgent agent(server, catalog);
+  PhApiAgent agent(catalog);
+  agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   ASSERT_TRUE(agent.acceptsDocuments());
   PhAgentTurn turn;
   turn.message = "Compare this PDF with the scene";
@@ -259,7 +264,8 @@ TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
   EXPECT_EQ(secondInput[4]["output"][0]["type"], "input_image");
   EXPECT_EQ(secondInput[4]["output"][1]["text"], "Scene view");
 
-  PhApiAgent resumed(server, catalog);
+  PhApiAgent resumed(catalog);
+  resumed.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   resumed.restoreState(Json::parse(agent.saveState().dump()));
   resumed.runTurn("Continue", checkEvent);
   ASSERT_EQ(provider->requests.size(), 3u);
@@ -400,4 +406,38 @@ TEST(PhOpenAISpeech, StreamsWhatTheServerSays) {
   EXPECT_EQ(refused.errorMessage, "HTTP 400: Invalid voice");
   settings.finalize();
   server.stop();
+}
+
+// The model nodes give the registered OpenAI provider, asked as they are set:
+// the API with temperature and a reply's length, Codex by name only.
+TEST(PhOpenAIModelNodes, GiveTheProviderAsTheyAreSet) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhAiServer>())
+    engine.registerSubsystem(std::make_unique<PhAiServer>());
+  auto *server = engine.getSubsystem<PhAiServer>();
+  server->registerProvider(std::make_shared<PhOpenAIProvider>());
+
+  PhOpenAIModelNode node;
+  node.setModel("gpt-test");
+  std::string error;
+  auto model = node.chatModel(error);
+  ASSERT_TRUE(model) << error;
+  EXPECT_EQ(model->name(), "openai");
+  EXPECT_EQ(model->model(), "gpt-test");
+  EXPECT_TRUE(model->supportsVision());
+  auto *api = PhTypeRegistry::getType<PhOpenAIModelNode>();
+  EXPECT_TRUE(api->getProperty("temperature"));
+  EXPECT_FALSE(
+      PhTypeRegistry::getType<PhCodexModelNode>()->getProperty("temperature"));
+
+  PhOpenAIEmbeddingNode embedding;
+  auto embedder = embedding.embedder(error);
+  ASSERT_TRUE(embedder) << error;
+  EXPECT_EQ(embedder->name(), "openai");
+
+  // Codex is not registered here: its node says so rather than guessing.
+  PhCodexModelNode codex;
+  EXPECT_FALSE(codex.chatModel(error));
+  EXPECT_NE(error.find("codex"), std::string::npos) << error;
+  server->unregisterProvider("openai");
 }

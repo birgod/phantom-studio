@@ -39,7 +39,9 @@ public:
     _workingDirectory = directory;
   }
 
-  void setModel(const std::string &model) override { _model = model; }
+  void setChatModel(std::shared_ptr<PhChatModel> model) override;
+  // The CLI's model by name, for one turn run as a completion.
+  void setModel(const std::string &model) { _model = model; }
   void setSystemPrompt(const std::string &prompt) override {
     _systemPrompt = prompt;
   }

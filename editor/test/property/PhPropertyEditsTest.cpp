@@ -6,6 +6,7 @@
 
 #include "PhEditor.hpp"
 
+#include <PhAiModelResource.hpp>
 #include <PhCameraComponent3d.hpp>
 #include <PhCanvasComponent2d.hpp>
 #include <PhCanvasSourceComponent2d.hpp>
@@ -13,10 +14,8 @@
 #include <PhComponent3d.hpp>
 #include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
+#include <PhGraphNode.hpp>
 #include <PhGuideComponent2d.hpp>
-#include <PhAiProvider.hpp>
-#include <PhAiServer.hpp>
-#include <PhLlmNode.hpp>
 #include <PhLookupNode.hpp>
 #include <PhMediaPlayerComponent2d.hpp>
 #include <PhMediaPlayerComponent3d.hpp>
@@ -26,6 +25,7 @@
 #include <PhNode3d.hpp>
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhPropertyInfo.hpp>
+#include <PhRef.hpp>
 #include <PhReflection.hpp>
 #include <PhRfidBlockNode.hpp>
 #include <PhScene2d.hpp>
@@ -1102,39 +1102,37 @@ int main(int argc, char **argv) {
 }
 
 namespace {
-class ModelRowsProvider : public PhAiProvider {
+// A node with a model asset row the way a plugin's model node has one: its
+// choices from options_method, its own label.
+class ModelRowsNode : public PhGraphNode {
 public:
-  std::string providerName;
-  bool local = false;
-  std::string name() const override { return providerName; }
-  bool modelsAreLocal() const override { return local; }
-  PhAiResponse complete(const PhAiRequest &) override { return {}; }
+  PhSharedRef<PhAiModelResource> asset;
+  PhSharedRef<PhAiModelResource> modelAsset() const { return asset; }
+  void setModelAsset(PhSharedRef<PhAiModelResource> value) { asset = value; }
+  std::string modelAssetChoices() const { return "\tDefault (the setting)"; }
 };
 } // namespace
 
-// A node's model is an asset field for a provider that runs files here and a
-// name for an API -- one row, called "model" either way. The asset field says
-// what its empty value runs instead of "None", and lists only what fits.
-TEST(PhPropertyEdits, AnAiNodesModelIsTheFieldItsProviderTakes) {
-  auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhAiServer>())
-    engine.registerSubsystem(std::make_unique<PhAiServer>());
-  auto *server = engine.getSubsystem<PhAiServer>();
-  auto local = std::make_shared<ModelRowsProvider>();
-  local->providerName = "rows-local";
-  local->local = true;
-  auto api = std::make_shared<ModelRowsProvider>();
-  api->providerName = "rows-api";
-  server->registerProvider(local);
-  server->registerProvider(api);
+PH_REGISTRATION {
+  PhType<ModelRowsNode>("ModelRowsTestNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhGraphNode>()
+      .method("modelAssetChoices", &ModelRowsNode::modelAssetChoices)
+      .meta(PhMeta::ReadOnly, true)
+      .property("modelAsset", &ModelRowsNode::modelAsset,
+                &ModelRowsNode::setModelAsset)
+      .meta("options_method", "modelAssetChoices")
+      .meta("label", std::string("model"));
+}
 
-  PhLlmNode node;
-  node.setProvider("rows-local");
+// A model asset row says what its empty value runs instead of "None", lists
+// only what fits, and goes by its own label.
+TEST(PhPropertyEdits, AModelAssetRowSaysWhatItsDefaultIs) {
+  ModelRowsNode node;
   for (const QVariantList &rows :
        {phGraphNodeProperties(&node),
         phReflectedPropertiesFor(describeSceneObject(node))}) {
-    EXPECT_FALSE(hasProperty(rows, "model"));
-    EXPECT_FALSE(hasProperty(rows, "modelField"));
     const QVariantMap row = rowNamed(rows, "modelAsset");
     EXPECT_EQ(row.value("typeName").toString(), "ref");
     EXPECT_EQ(row.value("meta").toMap().value("label").toString(), "model");
@@ -1142,14 +1140,4 @@ TEST(PhPropertyEdits, AnAiNodesModelIsTheFieldItsProviderTakes) {
         << row.value("emptyName").toString().toStdString();
     EXPECT_TRUE(row.contains("candidateIds"));
   }
-
-  node.setProvider("rows-api");
-  for (const QVariantList &rows :
-       {phGraphNodeProperties(&node),
-        phReflectedPropertiesFor(describeSceneObject(node))}) {
-    EXPECT_TRUE(hasProperty(rows, "model"));
-    EXPECT_FALSE(hasProperty(rows, "modelAsset"));
-  }
-  server->unregisterProvider("rows-local");
-  server->unregisterProvider("rows-api");
 }

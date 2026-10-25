@@ -1,6 +1,5 @@
 #include "PhApiAgent.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
+#include "PhChatModel.hpp"
 #include "PhKnowledgeBase.hpp"
 #include "PhToolCatalog.hpp"
 #include <atomic>
@@ -9,10 +8,8 @@
 #include <utility>
 
 struct PhApiAgent::Impl {
-  PhAiServer &server;
   PhToolCatalog &catalog;
-  std::string providerName; // empty = default
-  std::string model;
+  std::shared_ptr<PhChatModel> model;
   std::string systemPrompt;
   int maxIterations = 8;
   std::vector<PhAiMessage> history;
@@ -22,7 +19,7 @@ struct PhApiAgent::Impl {
   size_t retrieveTopK = 4;
   std::atomic<bool> cancelled{false};
 
-  Impl(PhAiServer &s, PhToolCatalog &c) : server(s), catalog(c) {}
+  explicit Impl(PhToolCatalog &c) : catalog(c) {}
 
   // Its own tools first: a name it shares with the catalog means its own.
   std::vector<PhAiToolSpec> toolSpecs() const {
@@ -105,15 +102,14 @@ void setToolResultContent(PhAiMessage &message, const nlohmann::json &result) {
 }
 } // namespace
 
-PhApiAgent::PhApiAgent(PhAiServer &server, PhToolCatalog &catalog)
-    : _impl(std::make_unique<Impl>(server, catalog)) {}
+PhApiAgent::PhApiAgent(PhToolCatalog &catalog)
+    : _impl(std::make_unique<Impl>(catalog)) {}
 
 PhApiAgent::~PhApiAgent() = default;
 
-void PhApiAgent::setProvider(const std::string &name) {
-  _impl->providerName = name;
+void PhApiAgent::setChatModel(std::shared_ptr<PhChatModel> model) {
+  _impl->model = std::move(model);
 }
-void PhApiAgent::setModel(const std::string &model) { _impl->model = model; }
 void PhApiAgent::setSystemPrompt(const std::string &prompt) {
   _impl->systemPrompt = prompt;
 }
@@ -133,10 +129,7 @@ void PhApiAgent::setKnowledgeBase(PhKnowledgeBase *knowledge, size_t topK) {
 }
 
 bool PhApiAgent::acceptsDocuments() const {
-  PhAiProvider *provider = _impl->providerName.empty()
-                               ? _impl->server.getDefaultProvider()
-                               : _impl->server.getProvider(_impl->providerName);
-  return provider && provider->supportsDocuments();
+  return _impl->model && _impl->model->supportsDocuments();
 }
 
 void PhApiAgent::cancel() { _impl->cancelled.store(true); }
@@ -170,13 +163,11 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
   };
   _impl->cancelled.store(false);
 
-  PhAiProvider *provider = _impl->providerName.empty()
-                               ? _impl->server.getDefaultProvider()
-                               : _impl->server.getProvider(_impl->providerName);
-  if (!provider) {
+  const std::shared_ptr<PhChatModel> model = _impl->model;
+  if (!model) {
     PhAgentEvent e;
     e.type = PhAgentEvent::Type::Error;
-    e.text = "no AI provider configured";
+    e.text = "no model to run";
     emit(e);
     return;
   }
@@ -232,7 +223,6 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
     if (_impl->cancelled.load())
       return;
     PhAiRequest request;
-    request.model = _impl->model;
     request.messages = _impl->history;
     request.tools = tools;
     std::string system = _impl->systemPrompt;
@@ -247,8 +237,8 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
 
     bool streamed = false;
     PhAiResponse response;
-    if (provider->supportsStreaming()) {
-      response = provider->complete(request, [&](const std::string &delta) {
+    if (model->supportsStreaming()) {
+      response = model->complete(request, [&](const std::string &delta) {
         if (delta.empty() || _impl->cancelled.load())
           return;
         streamed = true;
@@ -258,7 +248,7 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
         emit(d);
       });
     } else {
-      response = provider->complete(request);
+      response = model->complete(request);
     }
 
     if (!response.ok) {

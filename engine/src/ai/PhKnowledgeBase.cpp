@@ -1,14 +1,15 @@
 #include "PhKnowledgeBase.hpp"
-#include "PhAiProvider.hpp"
+#include "PhEmbedder.hpp"
 #include "PhMemoryVectorIndex.hpp"
 
-PhKnowledgeBase::PhKnowledgeBase(PhAiProvider *embedder)
-    : _embedder(embedder), _index(std::make_unique<PhMemoryVectorIndex>()) {}
+PhKnowledgeBase::PhKnowledgeBase(std::shared_ptr<PhEmbedder> embedder)
+    : _embedder(std::move(embedder)),
+      _index(std::make_unique<PhMemoryVectorIndex>()) {}
 
 PhKnowledgeBase::~PhKnowledgeBase() = default;
 
-void PhKnowledgeBase::setEmbedder(PhAiProvider *embedder) {
-  _embedder = embedder;
+void PhKnowledgeBase::setEmbedder(std::shared_ptr<PhEmbedder> embedder) {
+  _embedder = std::move(embedder);
 }
 
 bool PhKnowledgeBase::hasEmbedder() const { return _embedder != nullptr; }

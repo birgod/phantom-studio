@@ -6,30 +6,31 @@
 #include <string>
 #include <vector>
 
-class PhAiProvider;
+class PhEmbedder;
 
-// A retrieval knowledge base for RAG: embeds text through an embedding-capable
-// provider and stores it in a PhVectorIndex for similarity search. This is the
-// bridge that turns a provider's embed() plus a vector index into a retriever an
+// A retrieval knowledge base for RAG: embeds text through a PhEmbedder and
+// stores it in a PhVectorIndex for similarity search. This is the
+// bridge that turns an embedder plus a vector index into a retriever an
 // agent can query (add documents -> retrieve nearest for a query -> feed into
-// the prompt). The embedder is independent of the completion provider, so
+// the prompt). The embedder is independent of the chat model, so
 // retrieval can use a local embedding model while generation uses another. The
 // index defaults to the in-memory builtin; inject another (e.g. a database
 // backend) with setIndex(). Persist / restore via save() / load(). Not
 // thread-safe.
 class PH_API PhKnowledgeBase {
 private:
-  PhAiProvider *_embedder = nullptr;
+  std::shared_ptr<PhEmbedder> _embedder;
   std::unique_ptr<PhVectorIndex> _index;
 
 public:
-  explicit PhKnowledgeBase(PhAiProvider *embedder = nullptr);
+  explicit PhKnowledgeBase(std::shared_ptr<PhEmbedder> embedder = nullptr);
   ~PhKnowledgeBase();
 
   PhKnowledgeBase(const PhKnowledgeBase &) = delete;
   PhKnowledgeBase &operator=(const PhKnowledgeBase &) = delete;
 
-  void setEmbedder(PhAiProvider *embedder);
+  void setEmbedder(std::shared_ptr<PhEmbedder> embedder);
+  const std::shared_ptr<PhEmbedder> &embedder() const { return _embedder; }
   bool hasEmbedder() const;
 
   // Replace the backing index (e.g. with a database-backed one). Never null:

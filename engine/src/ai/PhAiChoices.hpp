@@ -8,10 +8,7 @@
 
 // The choices an AI property offers its dropdown (options_method):
 // "value\tlabel" per line, the empty value first for "the default".
-//
-// The providers that can do what is needed, from PhAiServer -- so one a plugin
-// brings appears, and one that is gone disappears.
-PH_API std::string phAiProviderChoices(PhAiNeed need);
+
 // A provider's models (empty = the default provider's), as far as they are
 // known: asking can take a CLI seconds, so it happens off the calling thread
 // and `whenKnown` is called once it has (PhAiServer::knownModelNames). The

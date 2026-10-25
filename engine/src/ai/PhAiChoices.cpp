@@ -43,20 +43,6 @@ std::string phAiModelLabel(const std::string &model) {
   return model;
 }
 
-std::string phAiProviderChoices(PhAiNeed need) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
-  std::string choices = "\tDefault";
-  if (!server)
-    return choices;
-  if (auto *fallback = server->getDefaultProvider(need))
-    choices += " (" + fallback->displayName() + ")";
-  for (const auto &name : server->getProviderNames())
-    if (auto *provider = server->getProvider(name);
-        provider && provider->can(need))
-      choices += "\n" + name + "\t" + provider->displayName();
-  return choices;
-}
-
 std::string phAiListChoices(const std::vector<std::string> &models,
                             const std::string &current) {
   return modelChoices(models, models.empty() ? std::string() : models.front(),
@@ -71,9 +57,9 @@ std::string phAiModelChoices(const std::string &provider,
     return modelChoices({}, {}, current);
   std::string name = provider;
   if (name.empty())
-    if (auto *fallback = server->getDefaultProvider())
+    if (auto fallback = server->getDefaultProvider())
       name = fallback->name();
-  auto *resolved = server->getProvider(name);
+  auto resolved = server->getProvider(name);
   return modelChoices(server->knownModelNames(name, std::move(whenKnown)),
                       resolved ? resolved->defaultModel() : std::string(),
                       current);

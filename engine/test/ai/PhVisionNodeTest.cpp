@@ -1,11 +1,11 @@
+#include "PhVisionNode.hpp"
 #include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
-#include "PhEngine.hpp"
+#include "PhChatModelNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphScene.hpp"
 #include "PhImage.hpp"
 #include "PhVariant.hpp"
-#include "PhVisionNode.hpp"
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
@@ -27,9 +27,9 @@ public:
     std::string desc = "no-image";
     for (const auto &m : request.messages)
       if (!m.images.empty())
-        desc = "saw " + m.images[0].mimeType + " bytes:" +
-               std::to_string(m.images[0].base64.size()) + " prompt:" +
-               m.content;
+        desc = "saw " + m.images[0].mimeType +
+               " bytes:" + std::to_string(m.images[0].base64.size()) +
+               " prompt:" + m.content;
     r.message.content = desc;
     return r;
   }
@@ -47,12 +47,28 @@ public:
   }
 };
 
-PhAiServer *ensureAiServer() {
-  auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhAiServer>())
-    engine.registerSubsystem(std::make_unique<PhAiServer>());
-  return engine.getSubsystem<PhAiServer>();
-}
+// A provider's model, as a plugin's model node gives it.
+template <typename Provider> class MockModelNode : public PhChatModelNode {
+public:
+  std::shared_ptr<PhChatModel> chatModel(std::string &) const override {
+    return phChatModel(std::make_shared<Provider>(), {});
+  }
+};
+
+// A Vision node in a graph, with a model of `Provider` wired into it.
+template <typename Provider> struct Wired {
+  PhGraphScene scene;
+  PhVisionNode *node = nullptr;
+
+  Wired() {
+    auto made = std::make_shared<PhVisionNode>();
+    node = made.get();
+    scene.addNode(made);
+    auto model = std::make_shared<MockModelNode<Provider>>();
+    scene.addNode(model);
+    scene.connectByPortNames(model.get(), "model", node, "model");
+  }
+};
 
 template <typename Pred> bool driveUntil(PhVisionNode &node, Pred pred) {
   for (int i = 0; i < 200000; ++i) {
@@ -72,13 +88,10 @@ std::shared_ptr<PhImage> makeImage() {
 
 } // namespace
 
-TEST(PhVisionNode, SendsEncodedImageToProvider) {
-  auto *server = ensureAiServer();
-  server->registerProvider(std::make_shared<MockVisionProvider>());
-
+TEST(PhVisionNode, SendsEncodedImageToTheModel) {
   {
-    PhVisionNode node;
-    node.setProvider("mockvision");
+    Wired<MockVisionProvider> graph;
+    PhVisionNode &node = *graph.node;
     node.getInputs()[1]->setValue(PhVariant(std::string("what is this?")));
     node.getInputs()[2]->setValue(PhVariant(makeImage()));
     node.getInputs()[0]->setValue(PhVariant(std::string("go")));
@@ -93,17 +106,12 @@ TEST(PhVisionNode, SendsEncodedImageToProvider) {
     EXPECT_NE(response.find("prompt:what is this?"), std::string::npos);
     EXPECT_EQ(response.find("bytes:0"), std::string::npos); // real payload
   }
-
-  PhEngine::getInstance().finalize();
 }
 
-TEST(PhVisionNode, ErrorsWhenProviderLacksVision) {
-  auto *server = ensureAiServer();
-  server->registerProvider(std::make_shared<MockTextProvider>());
-
+TEST(PhVisionNode, ErrorsWhenTheModelDoesNotSee) {
   {
-    PhVisionNode node;
-    node.setProvider("mocktext");
+    Wired<MockTextProvider> graph;
+    PhVisionNode &node = *graph.node;
     node.getInputs()[1]->setValue(PhVariant(std::string("hi")));
     node.getInputs()[2]->setValue(PhVariant(makeImage()));
     node.getInputs()[0]->setValue(PhVariant(std::string("go")));
@@ -113,8 +121,6 @@ TEST(PhVisionNode, ErrorsWhenProviderLacksVision) {
       error = node.getOutputs()[1]->value().toString();
       return !error.empty();
     }));
-    EXPECT_NE(error.find("does not support vision"), std::string::npos);
+    EXPECT_NE(error.find("does not see images"), std::string::npos) << error;
   }
-
-  PhEngine::getInstance().finalize();
 }
