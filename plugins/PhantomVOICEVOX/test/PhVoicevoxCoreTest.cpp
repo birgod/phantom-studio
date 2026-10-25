@@ -205,11 +205,20 @@ TEST_F(VoicevoxCore, SpeaksAndStreams) {
     int pieces = 0;
     int rate = 0;
     double first = 0;
+    // Played from the first piece on: how far the latest piece missed the
+    // moment it was due (positive is a gap heard).
+    double worstLate = 0;
     started = std::chrono::steady_clock::now();
     const auto response = provider.synthesize(
         request, [&](std::span<const float> samples, int sampleRate) {
+          if (samples.empty())
+            return true; // held back, asking whether to go on
+          const double now = seconds(started);
           if (pieces == 0)
-            first = seconds(started);
+            first = now;
+          else
+            worstLate = std::max(
+                worstLate, now - first - double(heard.size()) / sampleRate);
           heard.insert(heard.end(), samples.begin(), samples.end());
           rate = sampleRate;
           ++pieces;
@@ -218,11 +227,13 @@ TEST_F(VoicevoxCore, SpeaksAndStreams) {
     ASSERT_TRUE(response.ok) << response.errorMessage;
     const double took = seconds(started);
     std::printf("  pitch %+.0f: %.2f s of speech in %d pieces, first after "
-                "%.2f s, all in %.2f s (real-time factor %.2f)\n",
+                "%.2f s, all in %.2f s (real-time factor %.2f), latest "
+                "piece %+.3f s\n",
                 pitch, double(heard.size()) / rate, pieces, first, took,
-                took / (double(heard.size()) / rate));
+                took / (double(heard.size()) / rate), worstLate);
     EXPECT_EQ(rate, 24000);
-    EXPECT_GT(pieces, 2) << "it did not stream";
+    EXPECT_GE(pieces, 2) << "it did not stream";
+    EXPECT_LE(worstLate, 0.0) << "it ran dry";
     EXPECT_GT(heard.size(), size_t(2 * rate)) << "under two seconds";
     float peak = 0;
     for (const float s : heard)
@@ -230,7 +241,7 @@ TEST_F(VoicevoxCore, SpeaksAndStreams) {
     EXPECT_GT(peak, 0.05f) << "silence";
   }
 
-  // Told to stop after the first piece, it stops.
+  // Told to stop at the first chance (held back or not), it stops.
   PhAiSpeechRequest request;
   request.model = model;
   request.voice = voices.front().id;

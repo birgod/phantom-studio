@@ -1,12 +1,14 @@
 add_executable(PhantomVOICEVOXTest
     PhVoicevoxTest.cpp
     PhVoicevoxCoreTest.cpp
+    PhVoicevoxStreamTest.cpp
     ../src/PhVoicevoxCore.cpp
     ../src/PhVoicevoxCoreProvider.cpp
     ../src/PhVoicevoxApiProvider.cpp
     ../src/PhVoicevoxModelResource.cpp
     ../src/PhVoicevoxQuery.cpp
     ../src/PhVoicevoxSettings.cpp
+    ../src/PhVoicevoxStream.cpp
 )
 
 target_include_directories(PhantomVOICEVOXTest PRIVATE ../src)

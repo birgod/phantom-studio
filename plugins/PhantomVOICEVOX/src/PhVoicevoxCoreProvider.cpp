@@ -2,6 +2,7 @@
 #include "PhVoicevoxCore.hpp"
 #include "PhVoicevoxQuery.hpp"
 #include "PhVoicevoxSettings.hpp"
+#include "PhVoicevoxStream.hpp"
 #include <PhAiModelResource.hpp>
 #include <PhLog.hpp>
 #include <PhSettingsServer.hpp>
@@ -24,7 +25,8 @@ constexpr const char *kDictionary = "open_jtalk_dic_utf_8-1.11";
 // context either side of its slice, so small slices cost more in all: on an
 // i7-1260P, 0.3 s slices (the user guide's figure) took 0.46 of real time,
 // 1 s slices 0.34. The first is short, so the sound starts soon (about
-// 0.3 s); the rest are long enough to stay well ahead of the playback.
+// 0.3 s) on an idle machine; on a busy one rendering only just keeps up, and
+// PhVoicevoxStream holds the sound back until it will not run dry.
 constexpr double kFirstSliceSeconds = 0.5;
 constexpr double kSliceSeconds = 1.0;
 
@@ -370,18 +372,18 @@ PhVoicevoxCoreProvider::synthesize(const PhAiSpeechRequest &request,
     return response;
   }
 
-  // A fraction of a second at a time: heard before the rest is made, and a
-  // stop is heeded between pieces.
+  // A fraction of a second at a time: heard before the rest is made (as soon
+  // as it will not run dry), and a stop is heeded between pieces.
   const uintptr_t frames = voicevox_audio_feature_len(feature);
-  const auto framesOf = [](double seconds) {
-    return static_cast<uintptr_t>(std::ceil(seconds * VOICEVOX_FRAME_RATE));
-  };
-  std::vector<float> mono;
+  PhVoicevoxStream stream(double(frames) / VOICEVOX_FRAME_RATE,
+                          kFirstSliceSeconds, kSliceSeconds);
+  std::vector<float> held;
   response.ok = true;
-  for (uintptr_t start = 0, end = 0; start < frames; start = end) {
-    end = std::min(
-        start + framesOf(start == 0 ? kFirstSliceSeconds : kSliceSeconds),
-        frames);
+  for (uintptr_t start = 0; start < frames;) {
+    const uintptr_t end = std::min(static_cast<uintptr_t>(std::ceil(
+                                       stream.nextEnd() * VOICEVOX_FRAME_RATE)),
+                                   frames);
+    const auto began = std::chrono::steady_clock::now();
     VoicevoxAudioFeatureSlice slice{};
     result = voicevox_audio_feature_slice(feature, start, end, false, false,
                                           false, &slice);
@@ -396,18 +398,30 @@ PhVoicevoxCoreProvider::synthesize(const PhAiSpeechRequest &request,
     }
     // 16-bit little-endian PCM, mixed to mono as speech is handed on.
     const size_t count = bytes / 2 / channels;
-    mono.assign(count, 0.0f);
+    const size_t at0 = held.size();
+    held.resize(at0 + count, 0.0f);
     for (size_t f = 0; f < count; ++f)
       for (int c = 0; c < channels; ++c) {
         const size_t at = (f * channels + c) * 2;
         const auto sample = static_cast<int16_t>(uint16_t(pcm[at]) |
                                                  (uint16_t(pcm[at + 1]) << 8));
-        mono[f] += sample / 32768.0f / channels;
+        held[at0 + f] += sample / 32768.0f / channels;
       }
     if (bytes > 0)
       voicevox_bytes_free(pcm);
-    if (onAudio && !mono.empty() && !onAudio(mono, sampleRate))
+    start = end;
+    const bool flowing = stream.rendered(
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - began)
+            .count());
+    if (!onAudio)
+      continue;
+    // Held back, it still asks whether to go on.
+    if (!onAudio(flowing ? std::span<const float>(held)
+                         : std::span<const float>(),
+                 sampleRate))
       break;
+    if (flowing)
+      held.clear();
   }
   voicevox_audio_feature_delete(feature);
   return response;

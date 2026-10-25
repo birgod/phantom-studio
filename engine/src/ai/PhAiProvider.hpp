@@ -118,7 +118,9 @@ public:
   // Text to speech. The sound is handed over as it is made -- mono, at the
   // rate it comes in -- so the first of it can be heard while the rest is
   // still being made; one that makes it whole hands it over once. `onAudio`
-  // returning false means stop. The response says whether it worked.
+  // returning false means stop; called with no samples, it only asks that
+  // (for a provider holding back what it has made). The response says
+  // whether it worked.
   // Providers that report supportsSpeech() override this.
   using SpeechCallback =
       std::function<bool(std::span<const float> samples, int sampleRate)>;
