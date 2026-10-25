@@ -580,8 +580,10 @@ TEST(PhGraphAudioPreviewTest, FoldsEveryBlockInOnce) {
   auto block = monoBlock(1000, 0.5f);
   wave.append(block);
   wave.append(block); // still on the pin next tick: not a second second
+  wave.advance(10.0);
   EXPECT_EQ(wave.peaks().size(), 2u * 10);
   wave.append(monoBlock(550, -0.25f, 1));
+  wave.advance(10.0);
   const auto peaks = wave.peaks();
   ASSERT_EQ(peaks.size(), 2u * 15); // the last 50 frames wait for more
   EXPECT_FLOAT_EQ(peaks.front(), 0.5f);
@@ -590,10 +592,26 @@ TEST(PhGraphAudioPreviewTest, FoldsEveryBlockInOnce) {
   EXPECT_EQ(wave.channels(), 1);
 }
 
+// A whole utterance arrives as one block (what an Audio Out is given): it
+// crosses the strip while it plays, not the moment it lands.
+TEST(PhGraphAudioPreviewTest, DrawsALongBlockAsItPlays) {
+  PhGraphAudioPreview wave;
+  wave.append(monoBlock(8000 * 5, 0.5f));
+  EXPECT_TRUE(wave.peaks().empty());
+  wave.advance(1.0);
+  // A second's worth, a little more while catching up with a long queue.
+  EXPECT_GE(wave.peaks().size(), 2u * 80);
+  EXPECT_LE(wave.peaks().size(), 2u * 81);
+  for (int i = 0; i < 10; ++i)
+    wave.advance(0.5);
+  EXPECT_EQ(wave.peaks().size(), 2u * PhGraphAudioPreview::kColumns);
+}
+
 TEST(PhGraphAudioPreviewTest, KeepsOnlyTheWindow) {
   PhGraphAudioPreview wave;
   wave.append(monoBlock(8000 * 5, 0.1f));
   wave.append(monoBlock(8000, 0.9f, 1));
+  wave.advance(10.0);
   const auto peaks = wave.peaks();
   ASSERT_EQ(peaks.size(), 2u * PhGraphAudioPreview::kColumns);
   // The newest second is the right third of the strip.
@@ -612,7 +630,7 @@ TEST(PhGraphSceneTest, RecordsAudioForOpenPreviewsOnly) {
   EXPECT_EQ(scene.audioPreview(out->getId()), nullptr);
 
   node->setPreviewVisible(true);
-  scene.update(0.016);
+  scene.update(0.1); // the block's own length
   ASSERT_NE(scene.audioPreview(out->getId()), nullptr);
   EXPECT_EQ(scene.audioPreview(out->getId())->peaks().size(), 2u * 8);
 

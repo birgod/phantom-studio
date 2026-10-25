@@ -557,7 +557,7 @@ void PhGraphScene::onSceneUpdate(double deltaTime) {
   _impl->sceneTime += deltaTime;
   _impl->executor.update(*this, PhGraphFrameContext{deltaTime, _impl->sceneTime,
                                                     _impl->frameIndex++});
-  recordAudioPreviews();
+  recordAudioPreviews(deltaTime);
 }
 
 const PhGraphAudioPreview *
@@ -566,9 +566,10 @@ PhGraphScene::audioPreview(const std::string &portId) const {
   return it != _impl->audioPreviews.end() ? &it->second : nullptr;
 }
 
-void PhGraphScene::recordAudioPreviews() {
+void PhGraphScene::recordAudioPreviews(double deltaTime) {
   // A pin whose value is momentarily empty (a microphone with nothing new
-  // this tick) keeps its waveform; only a closed preview loses it.
+  // this tick) keeps its waveform, and goes on drawing what it was given;
+  // only a closed preview loses it.
   std::unordered_set<std::string> open;
   forEachContainer(_impl->container, [&](PhGraphContainer &c) {
     for (auto *node : c.getNodes()) {
@@ -588,6 +589,8 @@ void PhGraphScene::recordAudioPreviews() {
   });
   std::erase_if(_impl->audioPreviews,
                 [&](const auto &entry) { return !open.contains(entry.first); });
+  for (auto &[portId, wave] : _impl->audioPreviews)
+    wave.advance(deltaTime);
 }
 
 PH_REGISTRATION {

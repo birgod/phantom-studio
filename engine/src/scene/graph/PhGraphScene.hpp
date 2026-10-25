@@ -142,7 +142,7 @@ protected:
   void onSceneUpdate(double deltaTime) override;
 
 private:
-  // Fold this tick's audio into the open previews' waveforms, and drop the
-  // waveforms of previews that have closed.
-  void recordAudioPreviews();
+  // Queue this tick's audio for the open previews' waveforms, draw the next
+  // `deltaTime` of each, and drop the waveforms of previews that have closed.
+  void recordAudioPreviews(double deltaTime);
 };
