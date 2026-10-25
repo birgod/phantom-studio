@@ -3,6 +3,7 @@
 #include "PhMath.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
+#include <cmath>
 
 struct PhTimerNode::Impl {
   double intervalSeconds = 1.0;
@@ -11,11 +12,25 @@ struct PhTimerNode::Impl {
   uint64_t tickCount = 0;
   bool pendingTick = false;
   bool completed = false;
+  uint64_t seenRestart = 0;
+
+  // Counting starts over, a one-shot included; a tick that was due goes too.
+  // Asked at the top of a step and again when it runs, so a pulse counts from
+  // the step it arrives in.
+  void takeRestart(const PhGraphPort *restart) {
+    if (!restart || restart->revision() == seenRestart)
+      return;
+    seenRestart = restart->revision();
+    accumulator = 0.0;
+    pendingTick = false;
+    completed = false;
+  }
 };
 
 PhTimerNode::PhTimerNode() : _impl(std::make_unique<Impl>()) {
   setName("Timer");
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  addExecInput("restart");
   addExecOutput("tick");
 }
 
@@ -45,14 +60,14 @@ void PhTimerNode::setRepeat(bool repeat) {
 uint64_t PhTimerNode::tickCount() const { return _impl->tickCount; }
 
 void PhTimerNode::process() {
+  _impl->takeRestart(findInput("restart"));
   if (!_impl->pendingTick)
     return;
 
   ++_impl->tickCount;
   _impl->pendingTick = false;
-  auto outs = getOutputs();
-  if (!outs.empty())
-    outs.front()->setValue(_impl->tickCount);
+  if (auto *tick = findOutput("tick"))
+    tick->setValue(_impl->tickCount);
 }
 
 void PhTimerNode::onStart() {
@@ -60,9 +75,12 @@ void PhTimerNode::onStart() {
   _impl->tickCount = 0;
   _impl->pendingTick = false;
   _impl->completed = false;
+  if (const PhGraphPort *restart = findInput("restart"))
+    _impl->seenRestart = restart->revision();
 }
 
 void PhTimerNode::onUpdate(double deltaTime) {
+  _impl->takeRestart(findInput("restart"));
   if (_impl->completed)
     return;
 
@@ -72,8 +90,10 @@ void PhTimerNode::onUpdate(double deltaTime) {
     return;
 
   _impl->pendingTick = true;
+  // One tick however far behind it is (a long frame, an interval made
+  // shorter): a burst of ticks on consecutive frames is not a rhythm.
   if (interval > 0.0)
-    _impl->accumulator -= interval;
+    _impl->accumulator = std::fmod(_impl->accumulator - interval, interval);
   else
     _impl->accumulator = 0.0;
 

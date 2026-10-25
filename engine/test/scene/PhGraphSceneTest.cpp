@@ -2168,6 +2168,54 @@ TEST(PhGraphDataflowTest, AFiredOneShotTimerRepeatsWhenToldTo) {
   scene.stop();
 }
 
+// Restart counts the interval again from now: an idle timer that someone
+// speaking puts back, or a one-shot used as a delay.
+TEST(PhGraphDataflowTest, ATimerRestartsWhenTold) {
+  PhGraphScene scene;
+  auto timer = std::make_shared<PhTimerNode>();
+  timer->setIntervalSeconds(1.0);
+  timer->setRepeat(false);
+  auto *tp = static_cast<PhTimerNode *>(scene.addNode(timer));
+  auto restart = [&] {
+    auto *port = tp->findInput("restart");
+    port->receivePulse(PhVariant(int64_t(port->value().toInteger() + 1)));
+  };
+
+  scene.start();
+  scene.update(0.75);
+  restart();
+  scene.update(0.5);
+  EXPECT_EQ(tp->tickCount(), 0u) << "counting from the restart";
+  scene.update(0.5);
+  EXPECT_EQ(tp->tickCount(), 1u);
+
+  scene.update(2.0);
+  EXPECT_EQ(tp->tickCount(), 1u) << "a one-shot fires once";
+  restart();
+  scene.update(1.0);
+  EXPECT_EQ(tp->tickCount(), 2u) << "and once more after a restart";
+  scene.stop();
+}
+
+// A shorter interval, or a long frame, makes one tick rather than a burst
+// of them on the frames after.
+TEST(PhGraphDataflowTest, ATimerBehindTicksOnce) {
+  PhGraphScene scene;
+  auto timer = std::make_shared<PhTimerNode>();
+  timer->setIntervalSeconds(10.0);
+  auto *tp = static_cast<PhTimerNode *>(scene.addNode(timer));
+
+  scene.start();
+  scene.update(8.0);
+  tp->setIntervalSeconds(1.0);
+  for (int i = 0; i < 5; ++i)
+    scene.update(0.01);
+  EXPECT_EQ(tp->tickCount(), 1u);
+  scene.update(1.0);
+  EXPECT_EQ(tp->tickCount(), 2u) << "and keeps the new interval after";
+  scene.stop();
+}
+
 TEST(PhGraphDataflowTest, ExecSelfLoopDefersToNextTick) {
   PhGraphScene scene;
   auto timer = std::make_shared<PhTimerNode>();
