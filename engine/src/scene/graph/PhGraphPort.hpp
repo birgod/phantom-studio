@@ -51,6 +51,11 @@ public:
   PhGraphNode *getNode() const;
   void setNode(PhGraphNode *node);
 
+  // The property of its node this input drives (PhGraphNode::exposeProperty),
+  // or empty for a pin of the node's own.
+  const std::string &drivesProperty() const;
+  void setDrivesProperty(const std::string &property);
+
   // Transient dataflow value (carried during process(); not serialized).
   const PhVariant &value() const;
   void setValue(PhVariant value);

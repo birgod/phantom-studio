@@ -29,7 +29,11 @@ public:
   using EntryCallback =
       std::function<void(size_t index, const PhAgentEntry &entry)>;
 
-  static const char *defaultSystemPrompt();
+  // What the editor's agent is told: who it is, and engineToolsGuide(true).
+  static std::string defaultSystemPrompt();
+  // How the engine's tools are found and used -- for a prompt of one's own
+  // that gives an agent them. `edits`: how to change things, too.
+  static std::string engineToolsGuide(bool edits);
 
   explicit PhAgentSession(std::string id = {}); // empty = a fresh id
   ~PhAgentSession();
@@ -51,6 +55,9 @@ public:
   int64_t updatedAt() const;
 
   void setSystemPrompt(const std::string &prompt);
+  // The prompt is all the agent is told, not added to a CLI's own (see
+  // PhAgentBackend::setReplacesBuiltInPrompt). Off by default.
+  void setReplacesBuiltInPrompt(bool replaces);
   void setMaxIterations(int iterations);
   void setApprovalCallback(PhAgentBackend::ApprovalCallback callback);
   // What the agent can call (default: the catalog). Applied on the next turn.

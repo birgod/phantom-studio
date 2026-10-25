@@ -59,6 +59,7 @@
 #include <PhOnceNode.hpp>
 #include <PhProcessNode.hpp>
 #include <PhPropertyEditSession.hpp>
+#include <PhPropertyPinCommand.hpp>
 #include <PhRandomNode.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhRemoveGroupSlotCommand.hpp>
@@ -549,7 +550,8 @@ TEST(PhGraphArchiveTest, NodeLayoutRoundTrips) {
   a->setPreviewPort("out");
 
   PhGraphScene loaded;
-  ASSERT_TRUE(PhGraphArchive::loadScene(loaded, PhGraphArchive::saveScene(scene)));
+  ASSERT_TRUE(
+      PhGraphArchive::loadScene(loaded, PhGraphArchive::saveScene(scene)));
   auto *la = loaded.findNode(a->getId());
   auto *lb = loaded.findNode(b->getId());
   ASSERT_NE(la, nullptr);
@@ -2186,12 +2188,12 @@ TEST(PhGraphDataflowTest, APulseReachesEveryFrameNodesInItsOwnStep) {
   auto *after = static_cast<EveryFramePulseNode *>(
       scene.addNode(std::make_shared<EveryFramePulseNode>()));
   // before runs ahead of the source, after behind it.
-  ASSERT_NE(scene.connect(before->findOutput("order"),
-                          source->findInput("after")),
-            nullptr);
-  ASSERT_NE(scene.connect(source->findOutput("order"),
-                          after->findInput("after")),
-            nullptr);
+  ASSERT_NE(
+      scene.connect(before->findOutput("order"), source->findInput("after")),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(source->findOutput("order"), after->findInput("after")),
+      nullptr);
   ASSERT_NE(scene.connect(source->findOutput("out"), before->findInput("in")),
             nullptr);
   ASSERT_NE(scene.connect(source->findOutput("out"), after->findInput("in")),
@@ -2886,4 +2888,88 @@ TEST(PhGraphTriggerStateTest, DetectsExecPulseEdges) {
   trigger.reset();
   EXPECT_FALSE(trigger.observed());
   EXPECT_TRUE(trigger.detect(PhVariant(std::string("go"))));
+}
+
+// A pin drives its property while something is wired into it: a text by
+// itself, a number, an enum by its name. Unwired, what was set by hand stays.
+TEST(PhGraphSceneTest, APinDrivesItsProperty) {
+  PhGraphScene scene;
+  auto agentOwned = std::make_shared<PhAgentNode>();
+  auto *agent = agentOwned.get();
+  scene.addNode(agentOwned);
+  auto text = std::make_shared<PhTextNode>();
+  text->setText("あなたは猫のミミです。");
+  scene.addNode(text);
+  auto mode = std::make_shared<PhTextNode>();
+  mode->setText("OnChange");
+  scene.addNode(mode);
+  auto value = std::make_shared<PhValueNode>();
+  value->setValue(2.5);
+  scene.addNode(value);
+
+  ASSERT_TRUE(agent->exposeProperty("instructions"));
+  ASSERT_TRUE(agent->exposeProperty("mode"));
+  PhGraphPort *interval = agent->exposeProperty("interval");
+  ASSERT_TRUE(interval);
+  EXPECT_EQ(interval->dataType(), "number");
+  EXPECT_EQ(interval->drivesProperty(), "interval");
+  EXPECT_FALSE(agent->exposeProperty("instructions")); // already has its pin
+  EXPECT_FALSE(agent->canExposeProperty("no such property"));
+  ASSERT_TRUE(
+      scene.connectByPortNames(text.get(), "out", agent, "instructions"));
+  ASSERT_TRUE(scene.connectByPortNames(mode.get(), "out", agent, "mode"));
+  ASSERT_TRUE(scene.connectByPortNames(value.get(), "out", agent, "interval"));
+  scene.start();
+  scene.process();
+  EXPECT_EQ(agent->instructions(), "あなたは猫のミミです。");
+  EXPECT_EQ(agent->mode(), PhAgentRunMode::OnChange);
+  EXPECT_DOUBLE_EQ(agent->interval(), 2.5);
+
+  for (auto *connection : scene.connectionsForNode(text.get()))
+    scene.removeConnection(connection);
+  agent->setInstructions("by hand");
+  text->setText("not wired");
+  scene.process();
+  EXPECT_EQ(agent->instructions(), "by hand");
+  scene.stop();
+
+  // The pin is a port like any other: it is saved, and drives on loading.
+  auto loaded = std::dynamic_pointer_cast<PhAgentNode>(
+      PhGraphArchive::createNode(PhGraphArchive::saveNode(*agent)));
+  ASSERT_TRUE(loaded);
+  ASSERT_TRUE(loaded->propertyPin("interval"));
+  EXPECT_EQ(loaded->propertyPin("interval")->getId(), interval->getId());
+}
+
+// Taking a pin away keeps it and its wire; undo puts back the same pin,
+// connected as it was.
+TEST(PhGraphSceneTest, APropertyPinCommandUndoesWithItsWire) {
+  PhGraphScene scene;
+  auto agentOwned = std::make_shared<PhAgentNode>();
+  auto *agent = agentOwned.get();
+  scene.addNode(agentOwned);
+  auto text = std::make_shared<PhTextNode>();
+  scene.addNode(text);
+
+  PhPropertyPinCommand expose(agent, "instructions", true);
+  expose.execute();
+  PhGraphPort *pin = agent->propertyPin("instructions");
+  ASSERT_TRUE(pin);
+  const std::string pinId = pin->getId();
+  ASSERT_TRUE(
+      scene.connectByPortNames(text.get(), "out", agent, "instructions"));
+
+  PhPropertyPinCommand remove(agent, "instructions", false);
+  remove.execute();
+  EXPECT_FALSE(agent->propertyPin("instructions"));
+  EXPECT_TRUE(scene.connectionsForNode(text.get()).empty());
+
+  remove.undo();
+  ASSERT_TRUE(agent->propertyPin("instructions"));
+  EXPECT_EQ(agent->propertyPin("instructions")->getId(), pinId);
+  EXPECT_EQ(scene.connectionsForNode(text.get()).size(), 1u);
+
+  remove.execute();
+  expose.undo(); // already gone: nothing to take
+  EXPECT_FALSE(agent->propertyPin("instructions"));
 }

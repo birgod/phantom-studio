@@ -203,7 +203,8 @@ TEST_F(AgentGraph, RunsOnTriggerAndSaysWhatItDid) {
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
   EXPECT_EQ(output(agent, "response").toString(), "agent done");
   EXPECT_FALSE(output(agent, "failed").isValid());
-  EXPECT_EQ(lastUserText(provider->asked().front()), "set it up");
+  EXPECT_NE(lastUserText(provider->asked().front()).find("set it up"),
+            std::string::npos);
 }
 
 TEST_F(AgentGraph, AFailedRunFiresFailedAndSaysWhy) {
@@ -287,6 +288,69 @@ TEST_F(AgentGraph, CallsAPieceOfGraphAndHearsItsAnswer) {
       << output(agent, "error").toString();
   EXPECT_EQ(output(agent, "response").toString(), "\"hello\"");
   EXPECT_TRUE(offers(provider->asked().front(), "echo"));
+}
+
+namespace {
+std::string systemText(const PhAiRequest &request) {
+  for (const auto &m : request.messages)
+    if (m.role == PhAiRole::System)
+      return m.content;
+  return {};
+}
+} // namespace
+
+// Who it is comes first; how it is run follows, and asks for no report.
+TEST_F(AgentGraph, ItIsWhoItsInstructionsSay) {
+  provider->replies = {[](const PhAiRequest &) { return say("にゃ"); }};
+  agent->setInstructions("あなたは猫のミミです。");
+  startGraph();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  const std::string system = systemText(provider->asked().front());
+  EXPECT_EQ(system.rfind("あなたは猫のミミです。", 0), 0u) << system;
+  EXPECT_EQ(system.find("summary"), std::string::npos) << system;
+  EXPECT_NE(system.find("not change them"), std::string::npos); // ReadOnly
+}
+
+// Going on with a conversation, it is told when its setup changed -- or it
+// keeps to what it said under the old one ("I may not edit").
+TEST_F(AgentGraph, AChangedSetupIsToldInTheConversation) {
+  provider->replies = {[](const PhAiRequest &) { return say("ok"); }};
+  startGraph();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  agent->setToolAccess(PhAgentToolAccess::Full);
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 2; }));
+  const PhAiRequest second = provider->asked().back();
+  EXPECT_NE(lastUserText(second).find("instructions changed"),
+            std::string::npos);
+  EXPECT_NE(systemText(second).find("You may change the scenes"),
+            std::string::npos);
+  EXPECT_NE(systemText(second).find("command_execute"), std::string::npos);
+}
+
+// On its own it is told the time, the words only when they are new, and --
+// starting afresh each run -- what it said lately.
+TEST_F(AgentGraph, AnIntervalIsToldTheTimeAndOnlyWhatIsNew) {
+  int replies = 0;
+  provider->replies = {[&](const PhAiRequest &) {
+    return say("reply " + std::to_string(++replies));
+  }};
+  agent->setMode(PhAgentRunMode::Interval);
+  agent->setInterval(0.1);
+  startGraph();
+  agent->findInput("prompt")->setValue(PhVariant(std::string("hello")));
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") >= 2; }));
+  const auto asked = provider->asked();
+  const std::string first = lastUserText(asked[0]);
+  const std::string second = lastUserText(asked[1]);
+  EXPECT_NE(first.find("Now: "), std::string::npos) << first;
+  EXPECT_NE(first.find("hello"), std::string::npos) << first;
+  EXPECT_EQ(second.find("hello"), std::string::npos) << second;
+  EXPECT_NE(second.find("No new message."), std::string::npos) << second;
+  EXPECT_NE(second.find("since your last run"), std::string::npos) << second;
+  EXPECT_NE(second.find("reply 1"), std::string::npos) << second;
 }
 
 TEST_F(AgentGraph, ReadOnlyAccessRefusesEdits) {

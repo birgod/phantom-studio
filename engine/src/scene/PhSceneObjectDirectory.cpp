@@ -354,7 +354,8 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
                              .name = port->getName(),
                              .direction = port->direction(),
                              .kind = port->kind(),
-                             .dataType = port->dataType()});
+                             .dataType = port->dataType(),
+                             .drivesProperty = port->drivesProperty()});
   }
   return entry;
 }
@@ -400,7 +401,8 @@ PH_REGISTRATION {
       .property("name", &PhSceneObjectPort::name)
       .property("direction", &PhSceneObjectPort::direction)
       .property("kind", &PhSceneObjectPort::kind)
-      .property("dataType", &PhSceneObjectPort::dataType);
+      .property("dataType", &PhSceneObjectPort::dataType)
+      .property("drivesProperty", &PhSceneObjectPort::drivesProperty);
 
   PhType<PhSceneObjectDirectoryEntry>("SceneObjectDirectoryEntry")
       .module("Scene")

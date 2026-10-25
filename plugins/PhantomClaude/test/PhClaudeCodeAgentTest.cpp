@@ -171,6 +171,28 @@ TEST(PhClaudeCodeAgent, ResumesTheSavedConversation) {
             args.end());
 }
 
+// Added to Claude Code's own prompt for the panel; in its place for an agent
+// that is someone else (a graph's character).
+TEST(PhClaudeCodeAgent, ReplacesItsOwnPromptWhenTold) {
+  const std::string program = writeStreamingClaude();
+  PhClaudeCodeAgent agent;
+  agent.setProgram(program);
+  agent.setSystemPrompt("You are Mimi.");
+  agent.runTurn("hi", nullptr);
+  auto args = readLines(program + ".args");
+  auto has = [&](const std::string &flag) {
+    return std::find(args.begin(), args.end(), flag) != args.end();
+  };
+  EXPECT_TRUE(has("--append-system-prompt"));
+  EXPECT_FALSE(has("--system-prompt"));
+
+  agent.setReplacesBuiltInPrompt(true);
+  agent.runTurn("hi again", nullptr);
+  args = readLines(program + ".args");
+  EXPECT_TRUE(has("--system-prompt"));
+  EXPECT_FALSE(has("--append-system-prompt"));
+}
+
 TEST(PhClaudeCodeAgent, CancelEndsTheTurnWithoutAnError) {
   PhClaudeCodeAgent agent;
   agent.setProgram(writeSilentClaude());

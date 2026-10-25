@@ -47,6 +47,7 @@
 #include <PhPreviewServer.hpp>
 #include <PhPropertyClipboard.hpp>
 #include <PhPropertyInfo.hpp>
+#include <PhPropertyPinCommand.hpp>
 #include <PhQuaternion.hpp>
 #include <PhRemoveComponentCommand.hpp>
 #include <PhResource.hpp>
@@ -6996,6 +6997,40 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
                   return phPastedPropertyValue(object, property, clipboard);
                 });
   });
+  // A graph node's property can be driven from a pin.
+  if (auto runtime = target == "object" ? runtimeForSceneId(_sceneId) : nullptr;
+      runtime && !_objectId.empty()) {
+    const std::string objectId = _objectId;
+    bool pinned = false;
+    bool pinnable = false;
+    runtime->runTaskSync([&](PhScene &scene) {
+      if (auto *node = dynamic_cast<PhGraphNode *>(
+              findSceneObjectById(scene, objectId))) {
+        pinned = node->propertyPin(property) != nullptr;
+        pinnable = !node->isLockedInHierarchy() &&
+                   (pinned || node->canExposeProperty(property));
+      }
+    });
+    if (pinnable) {
+      menu->addSeparator();
+      add(pinned ? tr("Remove the Pin") : tr("Drive From a Pin"), true,
+          [=, this] {
+            runtime->runTaskSync([=, cs = _cs](PhScene &scene) {
+              auto *node = dynamic_cast<PhGraphNode *>(
+                  findSceneObjectById(scene, objectId));
+              if (!node)
+                return;
+              auto command = std::make_unique<PhPropertyPinCommand>(
+                  node, property, !pinned);
+              if (cs)
+                cs->execute(std::move(command));
+              else
+                command->execute();
+            });
+            refreshObjectSnapshot(true);
+          });
+    }
+  }
   menu->popup(QCursor::pos());
 }
 

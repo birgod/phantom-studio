@@ -31,6 +31,7 @@ struct PhGraphPort::Impl {
   PhGraphPortKind kind = PhGraphPortKind::Data;
   std::string dataType = "any";
   bool allowsMultiple = false;
+  std::string drivesProperty;
   PhVariant value;
   uint64_t revision = 0;
 };
@@ -111,6 +112,13 @@ void PhGraphPort::receivePulse(PhVariant value) {
 }
 uint64_t PhGraphPort::revision() const { return _impl->revision; }
 
+const std::string &PhGraphPort::drivesProperty() const {
+  return _impl->drivesProperty;
+}
+void PhGraphPort::setDrivesProperty(const std::string &property) {
+  _impl->drivesProperty = property;
+}
+
 PH_REGISTRATION {
   PhType<PhGraphPort>("GraphPort")
       .module("SceneGraph")
@@ -135,6 +143,10 @@ PH_REGISTRATION {
           "allowsMultiple",
           [](const PhGraphPort &p) { return p.allowsMultipleConnections(); },
           [](PhGraphPort &p, bool v) { p.setAllowsMultipleConnections(v); })
+      .property(
+          "drivesProperty",
+          [](const PhGraphPort &p) { return p.drivesProperty(); },
+          [](PhGraphPort &p, const std::string &v) { p.setDrivesProperty(v); })
       .readonly_property("node", &PhGraphPort::getNode)
       .property("value", &PhGraphPort::value, &PhGraphPort::setValue)
       .readonly_property("revision",

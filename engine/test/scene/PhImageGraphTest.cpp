@@ -20,12 +20,16 @@
 
 namespace {
 
+// One file per test: ctest runs the tests side by side, and one removing a
+// shared file pulled the image out from under another.
 std::string writeTempImage(int w, int h) {
   PhImage img(w, h, PhPixelFormat::RGBA8);
   img.fill(12, 34, 56, 255);
-  const auto path =
-      (std::filesystem::temp_directory_path() / "ph_image_graph_test.png")
-          .string();
+  const std::string test =
+      ::testing::UnitTest::GetInstance()->current_test_info()->name();
+  const auto path = (std::filesystem::temp_directory_path() /
+                     ("ph_image_graph_" + test + ".png"))
+                        .string();
   EXPECT_TRUE(img.save(path.c_str()));
   return path;
 }

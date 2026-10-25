@@ -28,6 +28,7 @@ struct PH_API PhSceneObjectPort {
   PhGraphPortDirection direction{};
   PhGraphPortKind kind{};
   std::string dataType;
+  std::string drivesProperty; // the property this input drives, if any
 };
 
 struct PH_API PhSceneObjectDirectoryEntry {

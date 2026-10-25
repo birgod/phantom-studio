@@ -4,6 +4,7 @@
 #include "PhGraphScene.hpp"
 #include "PhGroupNode.hpp"
 #include "PhMath.hpp"
+#include "PhPropertyEditSession.hpp"
 #include "PhReflection.hpp"
 #include "PhScriptClass.hpp"
 #include "PhScriptHook.hpp"
@@ -71,6 +72,8 @@ struct PhGraphNode::Impl {
   // Ports the bound script class asked for, by id. Kept so dropping the script
   // takes its ports with it and leaves a native node's own alone.
   std::vector<std::string> scriptPortIds;
+  // What each property pin last wrote, by the pin's revision.
+  std::map<const PhGraphPort *, uint64_t> appliedPins;
 };
 
 PhGraphNode::PhGraphNode() : PhGraphNode("Node") {}
@@ -195,6 +198,7 @@ void PhGraphNode::addPort(std::shared_ptr<PhGraphPort> port) {
 }
 
 void PhGraphNode::removePort(PhGraphPort *port) {
+  _impl->appliedPins.erase(port);
   _impl->ports.erase(
       std::remove_if(_impl->ports.begin(), _impl->ports.end(),
                      [port](const auto &p) { return p.get() == port; }),
@@ -212,6 +216,7 @@ bool PhGraphNode::removePortByName(const std::string &name) {
 std::shared_ptr<PhGraphPort> PhGraphNode::detachPort(PhGraphPort *port) {
   for (auto it = _impl->ports.begin(); it != _impl->ports.end(); ++it)
     if (it->get() == port) {
+      _impl->appliedPins.erase(port);
       auto owned = std::move(*it);
       _impl->ports.erase(it);
       owned->setNode(nullptr);
@@ -446,6 +451,65 @@ PhGraphNode *PhGraphNode::wiredInto(const std::string &input) const {
   return nullptr;
 }
 
+namespace {
+// A property of `node` that can be written, and its type.
+PhPropertyInfo *writableProperty(const PhGraphNode &node,
+                                 const std::string &name) {
+  PhTypeInfo *type = node.getTypeInfo();
+  void *object = const_cast<PhGraphNode *>(&node);
+  PhPropertyInfo *property =
+      type ? type->findProperty(name, object, &object) : nullptr;
+  return property && !property->isReadOnly() ? property : nullptr;
+}
+} // namespace
+
+bool PhGraphNode::canExposeProperty(const std::string &property) const {
+  return writableProperty(*this, property) && !findPortByName(property);
+}
+
+PhGraphPort *PhGraphNode::exposeProperty(const std::string &property) {
+  PhPropertyInfo *info = writableProperty(*this, property);
+  if (!info || findPortByName(property))
+    return nullptr;
+  // A reference arrives as an id and an enum as its name, so their pins take
+  // anything; the rest are what their type says.
+  const bool byText =
+      info->hasMetadata(PhMeta::RefType) || info->hasMetadata(PhMeta::Enum);
+  PhGraphPort *pin =
+      addInput(property, byText ? "any" : portDataTypeOf(info->getType()));
+  pin->setDrivesProperty(property);
+  return pin;
+}
+
+PhGraphPort *PhGraphNode::propertyPin(const std::string &property) const {
+  for (const auto &p : _impl->ports)
+    if (p->isInput() && p->drivesProperty() == property)
+      return p.get();
+  return nullptr;
+}
+
+void PhGraphNode::applyPropertyPins() {
+  PhGraphContainer *container = nullptr;
+  for (const auto &p : _impl->ports) {
+    if (p->drivesProperty().empty() || !p->isInput())
+      continue;
+    if (!container && !(container = owningContainer()))
+      return;
+    uint64_t &applied = _impl->appliedPins[p.get()];
+    if (applied == p->revision() || !p->value().isValid())
+      continue;
+    // Only while wired: a pin's value is saved with the graph, and a pin
+    // that was unwired must not go on overriding what is set by hand.
+    bool wired = false;
+    for (const auto *connection : container->connectionsForNode(this))
+      wired = wired || connection->toPort() == p.get();
+    if (!wired)
+      continue;
+    applied = p->revision();
+    PhPropertyEditSession::applyDirect(this, p->drivesProperty(), p->value());
+  }
+}
+
 bool PhGraphNode::needsGraphTick() const { return false; }
 
 PH_REGISTRATION {
@@ -475,8 +539,7 @@ PH_REGISTRATION {
           [](const PhGraphNode &n) { return n.previewVisible(); },
           [](PhGraphNode &n, bool v) { n.setPreviewVisible(v); })
       .property(
-          "previewPort",
-          [](const PhGraphNode &n) { return n.previewPort(); },
+          "previewPort", [](const PhGraphNode &n) { return n.previewPort(); },
           [](PhGraphNode &n, const std::string &v) { n.setPreviewPort(v); })
       .property(
           "executionPolicy",

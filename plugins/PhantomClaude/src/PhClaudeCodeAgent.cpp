@@ -133,13 +133,15 @@ void PhClaudeCodeAgent::restoreState(const Json &state) {
 
 bool PhClaudeCodeAgent::ensureProcess() {
   if (processRunning() && _launchedModel == model() &&
-      _launchedSystemPrompt == systemPrompt())
+      _launchedSystemPrompt == systemPrompt() &&
+      _launchedReplacing == replacesBuiltInPrompt())
     return true;
   // Model and prompt are fixed at launch; --resume carries the conversation
   // into a process that has the new ones.
   stopProcess();
   _launchedModel = model();
   _launchedSystemPrompt = systemPrompt();
+  _launchedReplacing = replacesBuiltInPrompt();
 
   std::vector<std::string> args{"-p",          "--input-format",
                                 "stream-json", "--output-format",
@@ -184,7 +186,9 @@ bool PhClaudeCodeAgent::ensureProcess() {
   if (!model().empty())
     args.insert(args.end(), {"--model", model()});
   if (!systemPrompt().empty())
-    args.insert(args.end(), {"--append-system-prompt", systemPrompt()});
+    args.insert(args.end(), {replacesBuiltInPrompt() ? "--system-prompt"
+                                                     : "--append-system-prompt",
+                             systemPrompt()});
   if (!_sessionId.empty())
     args.insert(args.end(), {"--resume", _sessionId});
 

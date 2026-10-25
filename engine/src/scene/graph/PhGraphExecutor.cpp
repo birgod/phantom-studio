@@ -248,6 +248,9 @@ struct PhGraphExecutor::Impl {
         input->setValue(it->second->value());
       }
     }
+    // A property driven by a pin is current before the node reads it, however
+    // it runs -- a model node is never run, only read.
+    node.applyPropertyPins();
   }
 
   bool consumeInputChanges(PhGraphNode &node, PhGraphPortKind kind) {

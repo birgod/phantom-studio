@@ -143,4 +143,23 @@ public:
   PhGraphContainer *owningContainer() const;
   // The node wired into the input `input`, or null when nothing is.
   PhGraphNode *wiredInto(const std::string &input) const;
+
+  // A property driven from the graph, the way a node's parameter is driven in
+  // TouchDesigner: an input pin of the property's name, and while something
+  // is wired into it, what arrives is written into the property -- read the
+  // way Set Property reads it (an enum by name, a reference by id, a number
+  // or a truth value from text). A long text made in a Text node, a value
+  // worked out elsewhere. Unwired, the property is what was set by hand.
+  //
+  // Null when it is no writable property of this node, or a pin already has
+  // the name. The pin is a port like any other: it is saved, and dropping it
+  // (removePort / detachPort) stops the driving.
+  PhGraphPort *exposeProperty(const std::string &property);
+  // The pin that drives `property`, or null.
+  PhGraphPort *propertyPin(const std::string &property) const;
+  // Whether `property` can be given a pin: writable, and no pin of its name.
+  bool canExposeProperty(const std::string &property) const;
+  // Writes into the driven properties what has newly arrived on their wired
+  // pins. The executor calls it each time it brings the node its inputs.
+  void applyPropertyPins();
 };

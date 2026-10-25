@@ -60,6 +60,7 @@ struct PhAgentSession::Impl {
   PhAgentTranscript transcript;
 
   std::string systemPrompt = defaultSystemPrompt();
+  bool replacesBuiltInPrompt = false;
   int maxIterations = 8;
   PhAgentBackend::ApprovalCallback approval;
   PhAgentTools tools;
@@ -141,25 +142,37 @@ struct PhAgentSession::Impl {
     }
     backend->setChatModel(chat);
     backend->setSystemPrompt(systemPrompt);
+    backend->setReplacesBuiltInPrompt(replacesBuiltInPrompt);
     backend->setApprovalCallback(approval);
     backend->setTools(tools);
     return {};
   }
 };
 
-const char *PhAgentSession::defaultSystemPrompt() {
+std::string PhAgentSession::engineToolsGuide(bool edits) {
+  std::string guide =
+      "The engine's tools reach the open scenes. Find them with object_call "
+      "{ subsystem: \"SceneServer\", method: \"getSceneInfos\" } and their "
+      "objects with getObjectDirectory before working on one by id; see a "
+      "scene with SceneServer.capture. Engine services (assets, plugins, "
+      "physics backends, undo) are subsystems: object_describe { subsystem } "
+      "shows what one offers.";
+  if (edits)
+    guide += " Change things with object_set, or with command_execute "
+             "{ type, kwargs } (engine_list_types { base: \"Command\" } lists "
+             "the commands; each can be undone). When the tools do not cover "
+             "something, write Python and run it with "
+             "ScriptingServer.runString.";
+  return guide;
+}
+
+std::string PhAgentSession::defaultSystemPrompt() {
   return "You are an assistant embedded in Phantom Studio, a 3D/2D/node-graph "
          "editor. Use the provided tools to inspect and edit the user's open "
-         "scenes. Find the open scenes with object_call { subsystem: "
-         "\"SceneServer\", method: \"getSceneInfos\" } and their objects with "
-         "getObjectDirectory before editing by id; see a scene with "
-         "SceneServer."
-         "capture. Engine services (assets, "
-         "plugins, physics backends, undo) are subsystems: object_describe "
-         "{ subsystem } shows what one offers. When the tools do not cover "
-         "something, write Python and run it with ScriptingServer.runString. "
-         "When you mention an object, "
-         "include its id so the user can jump to it. Keep replies short.";
+         "scenes. " +
+         engineToolsGuide(true) +
+         " When you mention an object, include its id so the user can jump "
+         "to it. Keep replies short.";
 }
 
 PhAgentSession::PhAgentSession(std::string id)
@@ -209,6 +222,10 @@ int64_t PhAgentSession::updatedAt() const {
 void PhAgentSession::setSystemPrompt(const std::string &prompt) {
   std::lock_guard lock(_impl->mutex);
   _impl->systemPrompt = prompt;
+}
+void PhAgentSession::setReplacesBuiltInPrompt(bool replaces) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->replacesBuiltInPrompt = replaces;
 }
 void PhAgentSession::setMaxIterations(int iterations) {
   std::lock_guard lock(_impl->mutex);

@@ -34,6 +34,7 @@ private:
 
   std::string _launchedModel;
   std::string _launchedSystemPrompt;
+  bool _launchedReplacing = false;
   std::string _mcpConfigPath;
   std::string _sessionId; // --resume
   std::unordered_map<std::string, std::string> _toolNames;

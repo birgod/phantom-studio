@@ -263,7 +263,9 @@ TEST(PhAgentSession, RunsTheAgentTheProviderCreates) {
     void setChatModel(std::shared_ptr<PhChatModel> m) override {
       *model = m->model();
     }
+    bool *replaces = nullptr;
     void setSystemPrompt(const std::string &) override {}
+    void setReplacesBuiltInPrompt(bool value) override { *replaces = value; }
     void setApprovalCallback(ApprovalCallback) override {}
     void setTools(PhAgentTools) override {}
     void runTurn(const PhAgentTurn &turn,
@@ -281,12 +283,15 @@ TEST(PhAgentSession, RunsTheAgentTheProviderCreates) {
   public:
     PhAgentEnvironment seen;
     std::string model;
+    bool replaces = true;
     std::string name() const override { return "own"; }
     PhAiResponse complete(const PhAiRequest &) override { return {}; }
     std::unique_ptr<PhAgentBackend>
     createAgent(const PhAgentEnvironment &environment) override {
       seen = environment;
-      return std::make_unique<OwnAgent>(&model);
+      auto agent = std::make_unique<OwnAgent>(&model);
+      agent->replaces = &replaces;
+      return agent;
     }
   };
 
@@ -304,6 +309,7 @@ TEST(PhAgentSession, RunsTheAgentTheProviderCreates) {
   EXPECT_EQ(entries[1].text, "own: hi");
   EXPECT_EQ(f.provider->calls, 0); // the engine's loop never ran
   EXPECT_EQ(provider->model, "big");
+  EXPECT_FALSE(provider->replaces); // the panel adds to a CLI's own prompt
   EXPECT_EQ(provider->seen.mcp, &f.mcp);
   EXPECT_EQ(provider->seen.workingDirectory, "/project");
   EXPECT_TRUE(session->remembersHistory());

@@ -45,6 +45,9 @@ public:
   void setSystemPrompt(const std::string &prompt) override {
     _systemPrompt = prompt;
   }
+  void setReplacesBuiltInPrompt(bool replaces) override {
+    _replacesBuiltInPrompt = replaces;
+  }
   void setApprovalCallback(ApprovalCallback callback) override {
     _approval = std::move(callback);
   }
@@ -80,6 +83,7 @@ protected:
   const std::string &workingDirectory() const { return _workingDirectory; }
   const std::string &model() const { return _model; }
   const std::string &systemPrompt() const { return _systemPrompt; }
+  bool replacesBuiltInPrompt() const { return _replacesBuiltInPrompt; }
   const ApprovalCallback &approval() const { return _approval; }
   const PhAgentTools &tools() const { return _tools; }
   // Whether this call runs without asking: a read, or a tool of its own that
@@ -137,6 +141,7 @@ private:
   std::string _workingDirectory;
   std::string _model;
   std::string _systemPrompt;
+  bool _replacesBuiltInPrompt = false;
   ApprovalCallback _approval;
   PhAgentTools _tools;
   std::string _mcpAgent;

@@ -84,6 +84,10 @@ public:
   // The model it runs on, as set up now (its settings may have changed).
   virtual void setChatModel(std::shared_ptr<PhChatModel> model) = 0;
   virtual void setSystemPrompt(const std::string &prompt) = 0;
+  // Whether that prompt is all it is told, rather than added to a CLI's own
+  // (Claude Code's is a coding assistant's). A graph's agent that is someone
+  // else -- a character -- replaces it. An agent without one ignores this.
+  virtual void setReplacesBuiltInPrompt(bool replaces) { (void)replaces; }
   // Unset runs every tool without asking.
   virtual void setApprovalCallback(ApprovalCallback callback) = 0;
   virtual void setTools(PhAgentTools tools) = 0;

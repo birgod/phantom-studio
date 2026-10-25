@@ -55,7 +55,7 @@ public:
   PhAgentNode();
   ~PhAgentNode() override;
 
-  // Added to what the node tells the model itself (what it is, how to act).
+  // Who it is: comes first in what the model is told, before how it is run.
   const std::string &instructions() const;
   void setInstructions(const std::string &instructions);
   PhAgentRunMode mode() const;

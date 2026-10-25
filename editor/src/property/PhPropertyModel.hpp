@@ -491,7 +491,8 @@ public:
   // Transform, Paste Transform -- the latter two on the selection.
   Q_INVOKABLE void showTransformMenu(bool is2d);
   // A row's menu, from a right-click on its label: Reset to Default, Copy
-  // Value, Paste Value. `target` says whose row it is: "node" (a transform
+  // Value, Paste Value -- and for a graph node, Drive From a Pin / Remove the
+  // Pin. `target` says whose row it is: "node" (a transform
   // row), "component" (the card at `index`), "object" (a graph node) or
   // "resource". `editable` is false for a row that cannot be written.
   Q_INVOKABLE void showPropertyMenu(const QString &target, int index, bool is2d,

@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <format>
 #include <mutex>
 
@@ -30,13 +31,20 @@ double now() {
       .count();
 }
 
-// What the node tells the model before the person's instructions: what it is
-// and how it acts. Only what it actually has is mentioned.
-std::string systemPromptFor(bool observes, bool acts, bool hasTools,
+// What the model is told: who it is first -- the person's instructions, the
+// character it plays -- then how it is run. Only what it actually has is
+// mentioned.
+std::string systemPromptFor(const std::string &instructions, bool observes,
+                            bool acts, bool hasTools,
                             PhAgentToolAccess access) {
   std::string prompt =
-      "You are an agent running on your own inside a Phantom Studio node "
-      "graph. There is no one to ask, so decide and act.";
+      instructions.empty()
+          ? "You are an agent running on your own inside a Phantom Studio "
+            "node graph."
+          : instructions;
+  prompt += "\n\nHow you are run: your messages come from a Phantom Studio "
+            "node graph, and what you reply is passed on as your response. No "
+            "one approves what you do.";
   if (observes)
     prompt += " Each run shows you what you observe now; read_observations "
               "reads it again mid-run.";
@@ -47,15 +55,51 @@ std::string systemPromptFor(bool observes, bool acts, bool hasTools,
   if (hasTools)
     prompt += " The other tools you have are pieces of the graph; call them "
               "as their descriptions say.";
-  if (access != PhAgentToolAccess::None) {
-    prompt += " The engine's tools reach the open scenes: find them with "
-              "object_call { subsystem: \"SceneServer\", method: "
-              "\"getSceneInfos\" } and their objects with getObjectDirectory.";
-    if (access == PhAgentToolAccess::ReadOnly)
-      prompt += " You may look at the scenes but not edit them.";
+  switch (access) {
+  case PhAgentToolAccess::None:
+    break;
+  case PhAgentToolAccess::ReadOnly:
+    prompt += " " + PhAgentSession::engineToolsGuide(false) +
+              " You may look at the scenes but not change them.";
+    break;
+  case PhAgentToolAccess::Full:
+    prompt += " " + PhAgentSession::engineToolsGuide(true) +
+              " You may change the scenes.";
+    break;
   }
-  prompt += " End every run with a one-line summary of what you did.";
   return prompt;
+}
+
+// The local time, as a person reads it.
+std::string localTime() {
+  const auto now = std::chrono::system_clock::now();
+  try {
+    return std::format("{:%Y-%m-%d %H:%M:%S}",
+                       std::chrono::current_zone()->to_local(
+                           std::chrono::floor<std::chrono::seconds>(now)));
+  } catch (const std::exception &) {
+    return std::format("{:%Y-%m-%d %H:%M:%S} UTC",
+                       std::chrono::floor<std::chrono::seconds>(now));
+  }
+}
+
+// At most `bytes` of `text`, cut before a character that would not fit whole.
+std::string shortened(const std::string &text, size_t bytes) {
+  if (text.size() <= bytes)
+    return text;
+  size_t cut = bytes;
+  while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80)
+    --cut;
+  return text.substr(0, cut) + "…";
+}
+
+// How long ago, as a person says it.
+std::string ago(double seconds) {
+  if (seconds < 90)
+    return std::format("{:.0f} s", seconds);
+  if (seconds < 90 * 60)
+    return std::format("{:.0f} min", seconds / 60);
+  return std::format("{:.1f} h", seconds / 3600);
 }
 
 // The observation's value as the agent reads it. A picture travels on its own.
@@ -108,9 +152,13 @@ struct PhAgentNode::Impl {
   uint64_t donePulse = 0;
   uint64_t failedPulse = 0;
 
-  // When it ran, and what it had seen.
+  // When it ran, and what it had seen and been told.
   double lastStart = -1;
   std::vector<uint64_t> seenRevisions;
+  uint64_t seenPrompt = 0;
+  std::string lastSystem; // of the conversation going on
+  // What it said lately, (when, what), for a run that starts afresh.
+  std::deque<std::pair<std::string, std::string>> recentReplies;
   PhGraphTriggerState stopTrigger;
   std::atomic<bool> stopRequested{false};
   std::atomic<bool> timedOut{false};
@@ -243,6 +291,9 @@ void PhAgentNode::onAsyncReset() {
   _impl->error.clear();
   _impl->lastStart = -1;
   _impl->seenRevisions.clear();
+  _impl->seenPrompt = 0;
+  _impl->lastSystem.clear();
+  _impl->recentReplies.clear();
   _impl->stopTrigger.reset();
   std::lock_guard lock(_impl->sessionMutex);
   _impl->session.reset(); // a new play starts a new conversation
@@ -278,7 +329,9 @@ bool PhAgentNode::prepareJob() {
 
   // Whether it is time: a trigger always is.
   const PhGraphPort *triggerPort = findInput("trigger");
-  bool due = detectTrigger(triggerPort ? triggerPort->value() : PhVariant());
+  const bool triggered =
+      detectTrigger(triggerPort ? triggerPort->value() : PhVariant());
+  bool due = triggered;
   const double t = now();
   const bool rested =
       _impl->lastStart < 0 || t - _impl->lastStart >= _impl->interval;
@@ -298,13 +351,43 @@ bool PhAgentNode::prepareJob() {
   }
   if (!due)
     return false;
+  const double since = _impl->lastStart < 0 ? -1 : t - _impl->lastStart;
   _impl->lastStart = t;
   _impl->seenRevisions = revisions;
 
   // What it sees now, by name. Read straight from the nodes: this is the
   // graph thread, and their states are only filled in when they run.
-  const PhGraphPort *promptPort = findInput("prompt");
-  std::string text = promptPort ? promptPort->value().toString() : "";
+  // A trigger is the event, so it carries the message as it is. A run that
+  // comes by itself (Interval, OnChange) is told only what is new: the same
+  // words again would read as someone repeating themselves.
+  std::string said;
+  if (const PhGraphPort *promptPort = findInput("prompt")) {
+    const bool fresh = promptPort->revision() != _impl->seenPrompt;
+    _impl->seenPrompt = promptPort->revision();
+    if (triggered || fresh)
+      said = promptPort->value().toString();
+  }
+
+  // When it is, and -- since nothing else would tell it -- what it said
+  // lately when it starts afresh, and that its setup changed when it goes on.
+  const bool keeps = _impl->keepsConversation();
+  const std::string system = systemPromptFor(
+      _impl->instructions, !links.observations.empty(), !links.actions.empty(),
+      !links.tools.empty(), _impl->toolAccess);
+  std::string context = "Now: " + localTime();
+  if (since >= 0)
+    context += " (" + ago(since) + " since your last run)";
+  if (!keeps && !_impl->recentReplies.empty()) {
+    context += "\nYour last replies, oldest first:";
+    for (const auto &[when, reply] : _impl->recentReplies)
+      context += "\n- [" + when + "] " + reply;
+  }
+  if (keeps && !_impl->lastSystem.empty() && system != _impl->lastSystem)
+    context += "\nYour instructions changed since your last run: do as they "
+               "say now, whatever was said before.";
+  _impl->lastSystem = keeps ? system : std::string();
+  std::string text = "<context>\n" + context + "\n</context>\n\n" +
+                     (said.empty() ? std::string("No new message.") : said);
   std::vector<PhAgentAttachment> attachments;
   if (!links.observations.empty()) {
     std::string observed;
@@ -328,11 +411,8 @@ bool PhAgentNode::prepareJob() {
         observed += ": " + observedValue(value).dump() + "\n";
       }
     }
-    text += (text.empty() ? "" : "\n\n") + std::string("<observations>\n") +
-            observed + "</observations>";
+    text += "\n\n<observations>\n" + observed + "</observations>";
   }
-  if (text.empty())
-    text = "Run.";
 
   // What it can call: the wired pieces, and the engine's tools as allowed.
   PhAgentTools tools;
@@ -438,11 +518,7 @@ bool PhAgentNode::prepareJob() {
     _impl->jobError = _impl->jobModel->displayName() + " cannot use tools";
     _impl->jobModel.reset();
   }
-  _impl->jobSystem =
-      systemPromptFor(!links.observations.empty(), !links.actions.empty(),
-                      !links.tools.empty(), _impl->toolAccess);
-  if (!_impl->instructions.empty())
-    _impl->jobSystem += "\n\n" + _impl->instructions;
+  _impl->jobSystem = system;
   _impl->jobMaxIterations = _impl->maxIterations;
   _impl->jobFresh = !_impl->keepsConversation();
   _impl->jobAccess = _impl->toolAccess;
@@ -471,6 +547,8 @@ void PhAgentNode::runJob() {
   }
   session->setChatModel(std::move(model));
   session->setSystemPrompt(_impl->jobSystem);
+  // It is whoever the instructions say, not a CLI's coding assistant.
+  session->setReplacesBuiltInPrompt(true);
   session->setMaxIterations(_impl->jobMaxIterations);
   session->setTools(_impl->jobTools);
   // There is no one to ask: what the access allows runs, the rest is refused.
@@ -497,6 +575,12 @@ void PhAgentNode::publishResult() {
     _impl->resultError = "stopped";
   _impl->response = _impl->resultText;
   _impl->error = _impl->resultError;
+  if (_impl->error.empty() && !_impl->response.empty()) {
+    _impl->recentReplies.emplace_back(localTime(),
+                                      shortened(_impl->response, 400));
+    while (_impl->recentReplies.size() > 3)
+      _impl->recentReplies.pop_front();
+  }
   ++_impl->donePulse;
   if (_impl->error.empty())
     return;
@@ -569,8 +653,9 @@ PH_REGISTRATION {
           [](PhAgentNode &n, const std::string &v) { n.setInstructions(v); })
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
-            "What it is for and how to go about it. Added to what the node "
-            "tells the model about its observations, outputs and tools.")
+            "Who it is and what it is for -- a character to play, a job to "
+            "do. It comes first; what the node adds after it only says how "
+            "it is run (its observations, outputs and tools).")
       .property(
           "mode",
           [](const PhAgentNode &n) { return static_cast<int>(n.mode()); },
