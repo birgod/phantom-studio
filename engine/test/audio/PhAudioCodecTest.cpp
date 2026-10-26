@@ -135,8 +135,8 @@ TEST(PhWavCodec, IsFoundByItsBytesOrItsExtension) {
   EXPECT_EQ(PhAudioCodecFor(reinterpret_cast<const uint8_t *>(json.data()),
                             json.size(), "wav"),
             nullptr);
-  EXPECT_NE(std::ranges::find(PhCodecExtensions("AudioCodecInterface"), "wav"),
-            PhCodecExtensions("AudioCodecInterface").end());
+  const auto extensions = PhCodecExtensions("AudioCodecInterface");
+  EXPECT_NE(std::ranges::find(extensions, "wav"), extensions.end());
 }
 
 // A WAV at the mixer's rate arrives sample for sample, at its own width.
