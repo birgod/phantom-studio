@@ -23,22 +23,68 @@ PhCodecRegistry<PhVideoCodecInterface> &PhVideoCodecs() {
   return registry;
 }
 
-Ph3dCodecInterface *Ph3dCodecForExtension(std::string_view extension) {
+PhCodecRegistry<PhAudioCodecInterface> &PhAudioCodecs() {
+  static PhCodecRegistry<PhAudioCodecInterface> registry("AudioCodecInterface");
+  return registry;
+}
+
+namespace {
+std::string extensionKey(std::string_view extension) {
   if (extension.starts_with('.'))
     extension.remove_prefix(1);
   std::string key(extension);
   std::ranges::transform(key, key.begin(),
                          [](unsigned char c) { return std::tolower(c); });
+  return key;
+}
+} // namespace
+
+Ph3dCodecInterface *Ph3dCodecForExtension(std::string_view extension) {
+  const std::string key = extensionKey(extension);
   return Ph3dCodecs().findIf([&key](const Ph3dCodecInterface &codec) {
     return std::ranges::find(codec.extensions(), key) !=
            codec.extensions().end();
   });
 }
 
+PhAudioCodecInterface *PhAudioCodecFor(const uint8_t *header, size_t headerSize,
+                                       std::string_view extension) {
+  const std::string key = extensionKey(extension);
+  const char *ext = key.empty() ? nullptr : key.c_str();
+  headerSize = std::min<size_t>(header ? headerSize : 0, 16);
+  return PhAudioCodecs().findIf([&](const PhAudioCodecInterface &codec) {
+    return codec.canDecode(header, headerSize, ext);
+  });
+}
+
+bool PhDecodeAudio(const uint8_t *data, size_t size, PhAudioDecodeResult &out,
+                   std::string_view extension, std::string *error) {
+  out = {};
+  auto *codec = PhAudioCodecFor(data, size, extension);
+  if (!codec) {
+    if (error)
+      *error = "no audio codec reads this format";
+    return false;
+  }
+  return codec->decode(data, size, out, error);
+}
+
+bool PhEncodeAudio(const PhAudioEncodeInput &in, std::string_view extension,
+                   PhByteArray &out) {
+  const std::string key = extensionKey(extension);
+  auto *codec = PhAudioCodecs().findIf(
+      [&](const PhAudioCodecInterface &c) { return c.canEncode(key.c_str()); });
+  return codec && codec->encode(in, out);
+}
+
 std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
   std::vector<std::string> extensions;
   if (interfaceName == "Ph3dCodecInterface")
     for (const auto &codec : Ph3dCodecs().all())
+      extensions.insert(extensions.end(), codec->extensions().begin(),
+                        codec->extensions().end());
+  else if (interfaceName == "AudioCodecInterface")
+    for (const auto &codec : PhAudioCodecs().all())
       extensions.insert(extensions.end(), codec->extensions().begin(),
                         codec->extensions().end());
   std::ranges::sort(extensions);
@@ -52,4 +98,5 @@ void PhRefreshCodecs() {
   Ph3dCodecs().refresh();
   PhPointCloudCodecs().refresh();
   PhVideoCodecs().refresh();
+  PhAudioCodecs().refresh();
 }

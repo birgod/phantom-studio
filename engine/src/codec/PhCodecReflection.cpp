@@ -1,4 +1,5 @@
 #include "Ph3dCodec.hpp"
+#include "PhAudioCodec.hpp"
 #include "PhImageCodec.hpp"
 #include "PhPointCloudCodec.hpp"
 #include "PhVideoCodec.hpp"
@@ -20,4 +21,7 @@ PH_REGISTRATION {
   PhType<PhVideoCodecInterface>("VideoCodecInterface")
       .module("Codec")
       .type_meta(PhMeta::Description, "Compressed video stream decode codec");
+  PhType<PhAudioCodecInterface>("AudioCodecInterface")
+      .module("Codec")
+      .type_meta(PhMeta::Description, "Audio file decode/encode codec");
 }

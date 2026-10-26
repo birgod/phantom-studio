@@ -12,10 +12,10 @@
 #include <string_view>
 #include <vector>
 
-// One registry shape for every codec domain (image, 3D, point cloud). The
-// domains keep their own interfaces -- a decode result is genuinely different
-// per domain -- but the machinery around them is shared instead of copied three
-// times.
+// One registry shape for every codec domain (image, 3D, point cloud, video,
+// audio). The domains keep their own interfaces -- a decode result is genuinely
+// different per domain -- but the machinery around them is shared instead of
+// copied per domain.
 //
 // Codecs are discovered through reflection: any constructible type deriving
 // from `Codec`'s reflected base is instantiated automatically, so adding a

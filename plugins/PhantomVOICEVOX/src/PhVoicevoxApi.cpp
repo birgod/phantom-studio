@@ -1,9 +1,9 @@
 #include "PhVoicevoxApi.hpp"
 #include "PhVoicevoxQuery.hpp"
 #include "PhVoicevoxSettings.hpp"
+#include <PhCodecs.hpp>
 #include <PhHttpClient.hpp>
 #include <PhSettingsServer.hpp>
-#include <PhWav.hpp>
 #include <cstdio>
 
 using Json = nlohmann::json;
@@ -116,9 +116,10 @@ PhAiResponse PhVoicevoxApi::synthesize(
     response.errorMessage = failure(url, wav);
     return response;
   }
-  PhWavAudio audio;
+  PhAudioDecodeResult audio;
   std::string why;
-  if (!phDecodeWav(wav.body, audio, &why)) {
+  if (!PhDecodeAudio(reinterpret_cast<const uint8_t *>(wav.body.data()),
+                     wav.body.size(), audio, "wav", &why)) {
     response.errorMessage =
         "VOICEVOX engine sent audio that cannot be read: " + why;
     return response;

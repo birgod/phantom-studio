@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Ph3dCodec.hpp"
+#include "PhAudioCodec.hpp"
 #include "PhCodecRegistry.hpp"
 #include "PhImageCodec.hpp"
 #include "PhPointCloudCodec.hpp"
@@ -17,16 +18,36 @@ PH_API PhCodecRegistry<PhImageCodecInterface> &PhImageCodecs();
 PH_API PhCodecRegistry<Ph3dCodecInterface> &Ph3dCodecs();
 PH_API PhCodecRegistry<PhPointCloudCodecInterface> &PhPointCloudCodecs();
 PH_API PhCodecRegistry<PhVideoCodecInterface> &PhVideoCodecs();
+PH_API PhCodecRegistry<PhAudioCodecInterface> &PhAudioCodecs();
 
 // The 3D codec that opens this extension (with or without the dot, any case),
 // or null.
 PH_API Ph3dCodecInterface *Ph3dCodecForExtension(std::string_view extension);
 
+// The audio codec that reads these bytes, judged by up to 16 leading bytes and
+// the extension (with or without the dot, any case); either may be absent. Null
+// when none does -- the media backend's turn, or raw PCM.
+PH_API PhAudioCodecInterface *PhAudioCodecFor(const uint8_t *header,
+                                              size_t headerSize,
+                                              std::string_view extension = {});
+
+// Decodes with PhAudioCodecFor's codec. False with the reason in `error`.
+PH_API bool PhDecodeAudio(const uint8_t *data, size_t size,
+                          PhAudioDecodeResult &out,
+                          std::string_view extension = {},
+                          std::string *error = nullptr);
+
+// Encodes into the format the extension names ("wav"). False when no codec
+// writes it.
+PH_API bool PhEncodeAudio(const PhAudioEncodeInput &in,
+                          std::string_view extension, PhByteArray &out);
+
 // Every extension some codec of a domain opens, sorted and unique. The domain
 // is named by its interface's reflected name ("Ph3dCodecInterface"), which is
 // how a resource type's PhMeta::CodecExtensions points at it. Empty for a
 // domain whose codecs do not declare extensions.
-PH_API std::vector<std::string> PhCodecExtensions(std::string_view interfaceName);
+PH_API std::vector<std::string>
+PhCodecExtensions(std::string_view interfaceName);
 
 // Drop every discovered codec, in all domains, so the next lookup rediscovers.
 // Called before a plugin module is unmapped: a discovered codec is an instance

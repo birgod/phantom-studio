@@ -1,7 +1,5 @@
 #include "PhResample.hpp"
-#include "PhWav.hpp"
 #include <cmath>
-#include <cstring>
 #include <gtest/gtest.h>
 #include <numbers>
 #include <vector>
@@ -50,23 +48,6 @@ TEST(PhResample, GoesUpAndKeepsTheSameRateAsItIs) {
   const auto same = phResampleMono(source.data(), source.size(), 16000, 16000);
   EXPECT_EQ(same, source);
   EXPECT_TRUE(phResampleMono(nullptr, 0, 48000, 16000).empty());
-}
-
-TEST(PhWav, WritesA16BitPcmFile) {
-  const float samples[] = {0.0f, 1.0f, -1.0f, 2.0f};
-  const std::string wav = phEncodeWav(samples, 2, 2, 8000);
-  ASSERT_EQ(wav.size(), 44u + 8u);
-  EXPECT_EQ(wav.substr(0, 4), "RIFF");
-  EXPECT_EQ(wav.substr(8, 8), "WAVEfmt ");
-  int16_t data[4];
-  std::memcpy(data, wav.data() + 44, sizeof(data));
-  EXPECT_EQ(data[0], 0);
-  EXPECT_EQ(data[1], 32767);
-  EXPECT_EQ(data[2], -32767);
-  EXPECT_EQ(data[3], 32767); // clipped
-  uint32_t rate;
-  std::memcpy(&rate, wav.data() + 24, sizeof(rate));
-  EXPECT_EQ(rate, 8000u);
 }
 
 // Block by block it is the same filter as all at once: the samples agree

@@ -6,6 +6,7 @@
 #include <PhAiServer.hpp>
 #include <PhApiAgent.hpp>
 #include <PhChatModel.hpp>
+#include <PhCodecs.hpp>
 #include <PhEndpoint.hpp>
 #include <PhEngine.hpp>
 #include <PhHttpServer.hpp>
@@ -13,11 +14,18 @@
 #include <PhReflection.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhToolCatalog.hpp>
-#include <PhWav.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
 namespace {
+// A WAV file of interleaved samples, in a string.
+std::string wavBytes(const float *samples, size_t frames, int channels,
+                     int rate) {
+  PhByteArray bytes;
+  PhEncodeAudio({samples, frames, channels, rate}, "wav", bytes);
+  return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+}
+
 using Json = nlohmann::json;
 
 Json textItem(const std::string &text) {
@@ -291,7 +299,7 @@ TEST(PhOpenAIProtocol, SendsSpeechAsAFormWithTheRecordingInIt) {
   EXPECT_TRUE(has("name=\"language\"\r\n\r\nja\r\n"));
   EXPECT_TRUE(has("name=\"prompt\"\r\n\r\nPhantom Studio\r\n"));
   // The recording goes up as a WAV file, its bytes as they are.
-  const std::string wav = phEncodeWav(samples.data(), 2, 1, 16000);
+  const std::string wav = wavBytes(samples.data(), 2, 1, 16000);
   EXPECT_TRUE(has("filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n" +
                   wav + "\r\n--XYZ--\r\n"));
 

@@ -59,6 +59,27 @@ std::vector<float> phResampleMono(const float *samples, size_t frames,
   return out;
 }
 
+std::vector<float> phResample(const float *samples, size_t frames, int channels,
+                              int fromRate, int toRate) {
+  if (channels <= 1)
+    return phResampleMono(samples, frames, fromRate, toRate);
+  if (!samples || frames == 0)
+    return {};
+  std::vector<float> out;
+  std::vector<float> channel(frames);
+  for (int c = 0; c < channels; ++c) {
+    for (size_t f = 0; f < frames; ++f)
+      channel[f] = samples[f * channels + c];
+    const auto resampled =
+        phResampleMono(channel.data(), frames, fromRate, toRate);
+    if (out.empty())
+      out.resize(resampled.size() * channels);
+    for (size_t f = 0; f < resampled.size(); ++f)
+      out[f * channels + c] = resampled[f];
+  }
+  return out;
+}
+
 PhStreamResampler::PhStreamResampler(int fromRate, int toRate)
     : _from(std::max(1, fromRate)), _to(std::max(1, toRate)) {
   const Kernel kernel = kernelFor(_from, _to);

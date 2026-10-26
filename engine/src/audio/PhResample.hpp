@@ -12,6 +12,10 @@
 PH_API std::vector<float> phResampleMono(const float *samples, size_t frames,
                                          int fromRate, int toRate);
 
+// A whole interleaved recording, each channel through the same filter.
+PH_API std::vector<float> phResample(const float *samples, size_t frames,
+                                     int channels, int fromRate, int toRate);
+
 // A stream, a block at a time: the same filter, carried across the blocks.
 // Output sample n is input position n * fromRate / toRate, so the two can be
 // lined up by counting; it arrives half a kernel (about a millisecond) late.

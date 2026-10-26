@@ -2,11 +2,19 @@
 #include "PhGeminiProvider.hpp"
 #include "PhGeminiSpeechNodes.hpp"
 #include <PhBase64.hpp>
-#include <PhWav.hpp>
+#include <PhCodecs.hpp>
 #include <cstdint>
 #include <gtest/gtest.h>
 
 namespace {
+// A WAV file of interleaved samples, in a string.
+std::string wavBytes(const float *samples, size_t frames, int channels,
+                     int rate) {
+  PhByteArray bytes;
+  PhEncodeAudio({samples, frames, channels, rate}, "wav", bytes);
+  return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+}
+
 using Json = nlohmann::json;
 
 Json toolResponse() {
@@ -243,8 +251,7 @@ TEST(PhGeminiProtocolTest, ReadsTheAudioOfTheAnswer) {
   int rate = 0;
   std::string error;
   ASSERT_TRUE(PhGeminiProtocol::readSpeech(
-      speechReply(phEncodeWav(stereo.data(), 2, 2, 24000)), samples, rate,
-      error))
+      speechReply(wavBytes(stereo.data(), 2, 2, 24000)), samples, rate, error))
       << error;
   EXPECT_EQ(rate, 24000);
   ASSERT_EQ(samples.size(), 2u);

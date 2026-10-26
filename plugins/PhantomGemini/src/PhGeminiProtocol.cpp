@@ -1,6 +1,7 @@
 #include "PhGeminiProtocol.hpp"
 #include <PhBase64.hpp>
-#include <PhWav.hpp>
+#include <PhCodecs.hpp>
+#include <PhPcm16Decoder.hpp>
 #include <algorithm>
 #include <cstdlib>
 #include <unordered_map>
@@ -177,10 +178,10 @@ std::pair<std::string, nlohmann::json> PhGeminiProtocol::buildTranscription(
     instruction += " Words you may hear: " + request.prompt + ".";
   const std::string model =
       request.model.empty() ? defaultModel : request.model;
-  const std::string bytes =
-      phEncodeWav(samples.data(), samples.size(), 1, std::max(1, sampleRate));
-  const std::string wav = phBase64Encode(
-      reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size());
+  PhByteArray bytes;
+  PhEncodeAudio({samples.data(), samples.size(), 1, std::max(1, sampleRate)},
+                "wav", bytes);
+  const std::string wav = phBase64Encode(bytes.data(), bytes.size());
   nlohmann::json body = {
       {"contents",
        nlohmann::json::array(
@@ -273,9 +274,10 @@ bool PhGeminiProtocol::readSpeech(const Json &response,
     error = "the audio is not base64";
     return false;
   }
-  PhWavAudio wav;
-  if (bytes->compare(0, 4, "RIFF") == 0) {
-    if (!phDecodeWav(*bytes, wav, &error))
+  const auto *data = reinterpret_cast<const uint8_t *>(bytes->data());
+  PhAudioDecodeResult wav;
+  if (PhAudioCodecFor(data, bytes->size())) {
+    if (!PhDecodeAudio(data, bytes->size(), wav, {}, &error))
       return false;
   } else {
     // Raw 16-bit PCM, at the rate its type names ("audio/l16;rate=24000").

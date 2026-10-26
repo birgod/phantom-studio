@@ -100,11 +100,11 @@ set_target_properties(PhSpeechSegmenterTest PROPERTIES
 )
 ph_gtest_discover_tests(PhSpeechSegmenterTest)
 
-add_executable(PhWavTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWavTest.cpp)
-target_link_libraries(PhWavTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-set_target_properties(PhWavTest PROPERTIES
+add_executable(PhAudioCodecTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAudioCodecTest.cpp)
+target_link_libraries(PhAudioCodecTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhAudioCodecTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
-ph_gtest_discover_tests(PhWavTest)
+ph_gtest_discover_tests(PhAudioCodecTest)

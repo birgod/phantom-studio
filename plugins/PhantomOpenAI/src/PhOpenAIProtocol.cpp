@@ -1,5 +1,5 @@
 #include "PhOpenAIProtocol.hpp"
-#include <PhWav.hpp>
+#include <PhCodecs.hpp>
 #include <algorithm>
 #include <cctype>
 #include <utility>
@@ -184,8 +184,10 @@ std::optional<PhOpenAIProtocol::Form> PhOpenAIProtocol::buildTranscription(
     const Transcription &request, const std::string &boundary) {
   if (samples.empty() || sampleRate <= 0)
     return std::nullopt;
-  const std::string audio =
-      phEncodeWav(samples.data(), samples.size(), 1, sampleRate);
+  PhByteArray wav;
+  PhEncodeAudio({samples.data(), samples.size(), 1, sampleRate}, "wav", wav);
+  const std::string audio(reinterpret_cast<const char *>(wav.data()),
+                          wav.size());
   std::string body;
   auto field = [&](const std::string &name, const std::string &value) {
     body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" +

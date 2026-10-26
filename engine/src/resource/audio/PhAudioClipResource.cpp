@@ -1,11 +1,46 @@
 #include "PhAudioClipResource.hpp"
 #include "PhAudioClip.hpp"
+#include "PhAudioServer.hpp"
+#include "PhCodecs.hpp"
 #include "PhEngine.hpp"
+#include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhMediaDecoder.hpp"
 #include "PhReflection.hpp"
-#include "PhAudioServer.hpp"
+#include "PhResample.hpp"
+#include <string_view>
 #include <vector>
+
+namespace {
+// A format an audio codec reads is read by the engine itself: sample-exact, and
+// with no media backend. Kept at the file's width (the voice maps channels) but
+// brought to the mixer's rate, which the voice does not convert.
+std::shared_ptr<PhAudioClip> decodeWithCodec(const std::string &path,
+                                             int sampleRate) {
+  const size_t dot = path.find_last_of("./\\");
+  const std::string_view extension =
+      dot != std::string::npos && path[dot] == '.'
+          ? std::string_view(path).substr(dot + 1)
+          : std::string_view();
+  if (!PhAudioCodecFor(nullptr, 0, extension))
+    return nullptr;
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly))
+    return nullptr;
+  const std::vector<uint8_t> bytes = file.readAllBytes();
+  PhAudioDecodeResult decoded;
+  // One the codec cannot read (ADPCM in a WAV) may still be the backend's.
+  if (!PhDecodeAudio(bytes.data(), bytes.size(), decoded, extension))
+    return nullptr;
+  auto pcm = std::make_shared<std::vector<float>>(
+      decoded.sampleRate == sampleRate
+          ? std::move(decoded.samples)
+          : phResample(decoded.samples.data(), decoded.frameCount(),
+                       decoded.channels, decoded.sampleRate, sampleRate));
+  return std::make_shared<PhAudioClip>(std::move(pcm), decoded.channels,
+                                       sampleRate);
+}
+} // namespace
 
 struct PhAudioClipResource::Impl {
   std::string sourcePath;
@@ -52,6 +87,11 @@ void PhAudioClipResource::onLoad() {
   auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
   const PhAudioFormat format = server ? server->format() : PhAudioFormat{};
 
+  if (auto clip = decodeWithCodec(_impl->sourcePath, format.sampleRate)) {
+    setClip(std::move(clip));
+    return;
+  }
+
   PhMediaDecoder decoder;
   if (!decoder.open(_impl->sourcePath, /*video*/ false, /*audio*/ true,
                     format.sampleRate, format.channels))
@@ -93,7 +133,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Media")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta(PhMeta::Extensions, "wav mp3 ogg flac aac m4a")
+      // What the media backend opens, plus whatever the audio codecs read.
+      .type_meta(PhMeta::Extensions, "mp3 ogg flac aac m4a")
+      .type_meta(PhMeta::CodecExtensions, "AudioCodecInterface")
       .type_meta(PhMeta::AssetPreview, "audio")
       .property("sourcePath", &PhAudioClipResource::getSourcePath,
                 &PhAudioClipResource::setSourcePath)

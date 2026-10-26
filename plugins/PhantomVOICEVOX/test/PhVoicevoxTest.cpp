@@ -4,6 +4,7 @@
 #include "PhVoicevoxSpeakers.hpp"
 #include "PhVoicevoxVoiceNodes.hpp"
 #include <PhAudioBuffer.hpp>
+#include <PhCodecs.hpp>
 #include <PhEndpoint.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphPort.hpp>
@@ -12,7 +13,6 @@
 #include <PhIpAddress.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhTextToSpeechNode.hpp>
-#include <PhWav.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -26,6 +26,14 @@
 using Json = nlohmann::json;
 
 namespace {
+// A WAV file of interleaved samples, in a string.
+std::string wavBytes(const float *samples, size_t frames, int channels,
+                     int rate) {
+  PhByteArray bytes;
+  PhEncodeAudio({samples, frames, channels, rate}, "wav", bytes);
+  return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+}
+
 const Json kSpeakers = Json::parse(R"([
   {"name": "ずんだもん", "speaker_uuid": "388f",
    "styles": [{"name": "ノーマル", "id": 3, "type": "talk"},
@@ -88,7 +96,7 @@ public:
         samples[2 * f] = 0.5f;
         samples[2 * f + 1] = 0.25f;
       }
-      reply.set(200, phEncodeWav(samples.data(), 2400, 2, 24000), "audio/wav");
+      reply.set(200, wavBytes(samples.data(), 2400, 2, 24000), "audio/wav");
     });
     server.post("/initialize_speaker", [this](const PhHttpServer::Request &r,
                                               PhHttpServer::Reply &reply) {

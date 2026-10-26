@@ -344,6 +344,7 @@ target_include_directories(PhEngine
     PRIVATE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/image/impl>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/3d/impl>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/audio/impl>
 )
 
 # libjpeg-turbo target name depends on whether it was built as shared or static
