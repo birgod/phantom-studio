@@ -19,5 +19,5 @@ public:
   // (voicevox_core/), a folder with the library, or the library itself.
   std::string onnxruntime;
   Acceleration acceleration = Acceleration::Auto;
-  int cpuThreads = 0; // 0 = as many as suit the machine
+  int cpuThreads = 0; // 0 = PhThread::backgroundComputeThreads()
 };

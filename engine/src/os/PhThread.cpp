@@ -1,5 +1,6 @@
 #include "PhThread.hpp"
 
+#include <algorithm>
 #include <string>
 #include <thread>
 
@@ -149,6 +150,21 @@ void setCurrentThreadPunctual() {
 
 uint32_t hardwareConcurrency() {
   return static_cast<uint32_t>(std::thread::hardware_concurrency());
+}
+
+// ⚠️ An inference library left to choose takes the whole machine, and its
+// threads spin while they wait for each other. Two at once -- a transcription
+// while the last answer is still being voiced -- is then more threads than
+// cores, and a preempted thread holds up all the others spinning on it.
+// Measured on 16 threads (i7-1260P), three scene-like threads stepping at
+// 60fps beside Whisper (8 threads) and VOICEVOX (its own choice): the scenes
+// ran at 28 to 53fps, and the transcription itself took 7s instead of 1.5s.
+// At 4 threads each the scenes held 60fps and transcribing took about 2s.
+// Never fewer than 2 where there are 2: one thread makes a small machine's
+// transcription slower than speech.
+uint32_t backgroundComputeThreads() {
+  const uint32_t threads = hardwareConcurrency();
+  return std::max(1u, std::clamp(threads / 4, std::min(threads, 2u), 8u));
 }
 
 // ⚠️ Two things Windows does to a process it judges to be in the background,

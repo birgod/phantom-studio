@@ -11,5 +11,5 @@ public:
   std::string modelPath;
   // Silero, for telling speech from the rest (Silero Detector nodes).
   std::string vadModelPath;
-  int threads = 0; // 0 = as many as help
+  int threads = 0; // 0 = PhThread::backgroundComputeThreads()
 };

@@ -6,6 +6,7 @@
 #include <PhAiModelResource.hpp>
 #include <PhLog.hpp>
 #include <PhSettingsServer.hpp>
+#include <PhThread.hpp>
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -214,8 +215,10 @@ struct PhVoicevoxCoreRuntime::Impl {
         : now.acceleration == PhVoicevoxSettings::Acceleration::Gpu
             ? VOICEVOX_ACCELERATION_MODE_GPU
             : VOICEVOX_ACCELERATION_MODE_AUTO;
-    options.cpu_num_threads =
-        static_cast<uint16_t>(std::clamp(now.cpuThreads, 0, 1024));
+    // Its own choice is the whole machine, which the scenes are using too.
+    options.cpu_num_threads = static_cast<uint16_t>(
+        now.cpuThreads > 0 ? std::min(now.cpuThreads, 1024)
+                           : int(PhThread::backgroundComputeThreads()));
     const VoicevoxResultCode result =
         voicevox_synthesizer_new(onnxruntime, openJtalk, options, &synthesizer);
     if (result != VOICEVOX_RESULT_OK) {

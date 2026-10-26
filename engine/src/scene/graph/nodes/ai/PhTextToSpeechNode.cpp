@@ -3,6 +3,7 @@
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include "PhSpeechText.hpp"
+#include "PhThread.hpp"
 #include "PhVoiceNode.hpp"
 #include <atomic>
 #include <deque>
@@ -129,8 +130,13 @@ void PhTextToSpeechNode::onStart() {
     return;
   if (_impl->warming.valid())
     _impl->warming.wait();
-  _impl->warming = std::async(std::launch::async,
-                              [voice = std::move(voice)] { voice->prepare(); });
+  // Behind the scenes as the speaking is (PhAsyncGraphNode): a library's
+  // threads started here take this one's priority.
+  _impl->warming = std::async(std::launch::async, [voice = std::move(voice)] {
+    PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
+    voice->prepare();
+    PhThread::setCurrentThreadPriority(PhThread::Priority::Normal);
+  });
 }
 
 void PhTextToSpeechNode::onStop() {

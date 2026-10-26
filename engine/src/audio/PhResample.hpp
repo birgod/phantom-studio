@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 // Mono PCM at another rate. A windowed-sinc low-pass at the lower of the two
@@ -30,11 +31,14 @@ public:
   void reset();
 
 private:
+  struct Filter;
+
   int _from;
   int _to;
-  double _step;
-  double _cutoff;
-  double _half;
+  std::shared_ptr<const Filter> _filter;
   std::vector<float> _input; // what the kernel still needs
-  double _position = 0;      // of the next output, in _input
+  // The next output's position in _input: a whole sample, and how far past
+  // it in steps of the ratio's phases.
+  long long _whole = 0;
+  int _phase = 0;
 };

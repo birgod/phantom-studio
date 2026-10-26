@@ -2,6 +2,7 @@
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include "PhScriptHook.hpp"
+#include "PhThread.hpp"
 #include <chrono>
 
 PhAsyncGraphNode::~PhAsyncGraphNode() { waitForJob(); }
@@ -26,7 +27,19 @@ void PhAsyncGraphNode::process() {
   // Launch a new job only while idle.
   if (prepareJob()) {
     _hasDeferredTrigger = false;
-    _pending = std::async(std::launch::async, [this] { runJob(); });
+    _pending = std::async(std::launch::async, [this] {
+      // A step has a deadline; a job only has to finish. The threads an
+      // inference library starts from here, and a process (a CLI agent),
+      // inherit the priority on Linux. Put back after: std::async may run
+      // on a pooled thread (MSVC).
+      PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
+      struct Restore {
+        ~Restore() {
+          PhThread::setCurrentThreadPriority(PhThread::Priority::Normal);
+        }
+      } restore;
+      runJob();
+    });
   } else if (_hasDeferredTrigger) {
     _hasDeferredTrigger = false;
   }

@@ -7,12 +7,12 @@
 #include <PhEngine.hpp>
 #include <PhResample.hpp>
 #include <PhSettingsServer.hpp>
+#include <PhThread.hpp>
 #include <PhVoiceDetector.hpp>
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
-#include <thread>
 #include <whisper.h>
 
 namespace {
@@ -67,8 +67,8 @@ int threadCount() {
   if (const auto *settings = PhSettingsServer::section<PhWhisperSettings>();
       settings && settings->threads > 0)
     return settings->threads;
-  // Past a handful the encoder stops getting faster.
-  return std::clamp(int(std::thread::hardware_concurrency()), 1, 8);
+  // Not the whole machine: the scenes keep stepping meanwhile.
+  return static_cast<int>(PhThread::backgroundComputeThreads());
 }
 } // namespace
 

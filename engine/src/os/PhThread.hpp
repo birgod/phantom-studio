@@ -23,6 +23,10 @@ PH_API void setCurrentThreadPriority(Priority priority);
 // behind whatever else of ordinary priority is running (see the definition).
 PH_API void setCurrentThreadPunctual();
 PH_API uint32_t hardwareConcurrency();
+// How many threads one heavy computation in the background -- an inference: a
+// transcription, a voice -- should spread over, when no one has said: a
+// quarter of the machine, so two at once still leave the scenes their cores.
+PH_API uint32_t backgroundComputeThreads();
 
 // Ask the OS not to throttle this process for looking idle: no visible window,
 // none in front. A show is exactly that -- the editor in the tray, an output

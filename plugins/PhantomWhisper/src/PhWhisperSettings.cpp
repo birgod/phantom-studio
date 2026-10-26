@@ -29,5 +29,6 @@ PH_REGISTRATION {
       .property("threads", &PhWhisperSettings::threads)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
-            "CPU threads to transcribe with. 0 picks for this machine.");
+            "CPU threads to transcribe with. 0: a quarter of this machine's, "
+            "so the scenes keep their frame rate.");
 }

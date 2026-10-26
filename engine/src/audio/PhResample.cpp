@@ -2,49 +2,112 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <numeric>
 
 namespace {
 // Zero crossings of the sinc on each side, at the output's bandwidth.
 constexpr double kZeroCrossings = 16;
 // Of the lower Nyquist: a little below it, where the window rolls off.
 constexpr double kPassband = 0.95;
+// Past this many weights the table is not worth its memory, and a rate pair
+// that needs it (one with no common factor to speak of) is worked out per
+// output instead.
+constexpr size_t kMostWeights = size_t(1) << 18;
 
-struct Kernel {
-  double step;
-  double cutoff; // cycles per input sample
-  double half;   // half-width, in input samples
-};
+// One change of rate. Output n is at input position n * down / up, the
+// ratio in lowest terms, so it falls on one of `up` phases between two input
+// samples -- and a phase's weights are the same each time it comes round.
+// Worked out per output, a sin and a cos per tap cost 22ms for each second of
+// a voice going into an Audio Out, on the graph's thread; worked out once per
+// phase, they are a table read.
+class Filter {
+public:
+  Filter(int fromRate, int toRate) {
+    const int common = std::gcd(fromRate, toRate);
+    _up = toRate / common;
+    _down = fromRate / common;
+    const double scale = std::min(1.0, double(toRate) / fromRate);
+    _cutoff = 0.5 * scale * kPassband;
+    _half = kZeroCrossings / scale;
+    // Every phase's taps lie in [ceil(-half), floor(1 + half)) of its whole
+    // sample; outside its own reach a phase's weight is 0.
+    _firstTap = static_cast<int>(std::ceil(-_half));
+    _width = static_cast<int>(std::floor(1 + _half)) - _firstTap;
+    if (size_t(_up) * size_t(_width) > kMostWeights)
+      return;
+    _weights.resize(size_t(_up) * size_t(_width));
+    for (int phase = 0; phase < _up; ++phase) {
+      float *weights = _weights.data() + size_t(phase) * size_t(_width);
+      double sum = 0;
+      for (int i = 0; i < _width; ++i) {
+        const double x = double(phase) / _up - (_firstTap + i);
+        weights[i] = std::abs(x) <= _half ? static_cast<float>(weight(x)) : 0;
+        sum += weights[i];
+      }
+      for (int i = 0; i < _width; ++i)
+        weights[i] = static_cast<float>(weights[i] / sum);
+    }
+  }
 
-Kernel kernelFor(int fromRate, int toRate) {
-  const double scale = std::min(1.0, double(toRate) / fromRate);
-  return {double(fromRate) / toRate, 0.5 * scale * kPassband,
-          kZeroCrossings / scale};
-}
+  int up() const { return _up; }
+  int down() const { return _down; }
+  double half() const { return _half; }
 
-// The filtered value at input position t, from the taps that exist --
-// normalized by them, so the ends keep their level.
-float sampleAt(const float *samples, size_t frames, double t,
-               const Kernel &kernel) {
-  const auto first =
-      static_cast<long long>(std::max(0.0, std::ceil(t - kernel.half)));
-  const auto last = static_cast<long long>(
-      std::min(double(frames) - 1, std::floor(t + kernel.half)));
-  double sum = 0;
-  double weight = 0;
-  for (long long k = first; k <= last; ++k) {
-    const double x = t - double(k);
-    const double arg = 2 * kernel.cutoff * x;
+  // The filtered value at whole + phase / up.
+  float at(const float *samples, size_t frames, long long whole,
+           int phase) const {
+    const long long from = whole + _firstTap;
+    if (!_weights.empty() && from >= 0 &&
+        from + _width <= static_cast<long long>(frames)) {
+      const float *weights = _weights.data() + size_t(phase) * size_t(_width);
+      const float *taps = samples + from;
+      float sum = 0;
+      for (int i = 0; i < _width; ++i)
+        sum += taps[i] * weights[i];
+      return sum;
+    }
+    return direct(samples, frames, double(whole) + double(phase) / _up);
+  }
+
+private:
+  int _up = 1;
+  int _down = 1;
+  double _cutoff = 0;          // cycles per input sample
+  double _half = 0;            // half-width, in input samples
+  int _firstTap = 0;           // of a phase, from its whole sample
+  int _width = 0;              // taps a phase has room for
+  std::vector<float> _weights; // _up rows of _width, each summing to 1
+
+  double weight(double x) const {
+    const double arg = 2 * _cutoff * x;
     const double sinc =
         arg == 0 ? 1.0
                  : std::sin(std::numbers::pi * arg) / (std::numbers::pi * arg);
-    const double w =
-        sinc * 0.5 * (1 + std::cos(std::numbers::pi * x / kernel.half));
-    sum += samples[k] * w;
-    weight += w;
+    return sinc * 0.5 * (1 + std::cos(std::numbers::pi * x / _half));
   }
-  return weight != 0 ? static_cast<float>(sum / weight) : 0.0f;
-}
+
+  // From the taps that exist -- normalized by them, so the ends keep their
+  // level. What the table cannot answer: the ends, and a table not made.
+  float direct(const float *samples, size_t frames, double t) const {
+    const auto first =
+        static_cast<long long>(std::max(0.0, std::ceil(t - _half)));
+    const auto last = static_cast<long long>(
+        std::min(double(frames) - 1, std::floor(t + _half)));
+    double sum = 0;
+    double total = 0;
+    for (long long k = first; k <= last; ++k) {
+      const double w = weight(t - double(k));
+      sum += samples[k] * w;
+      total += w;
+    }
+    return total != 0 ? static_cast<float>(sum / total) : 0.0f;
+  }
+};
 } // namespace
+
+struct PhStreamResampler::Filter : ::Filter {
+  using ::Filter::Filter;
+};
 
 std::vector<float> phResampleMono(const float *samples, size_t frames,
                                   int fromRate, int toRate) {
@@ -52,10 +115,16 @@ std::vector<float> phResampleMono(const float *samples, size_t frames,
     return {};
   if (fromRate == toRate)
     return std::vector<float>(samples, samples + frames);
-  const Kernel kernel = kernelFor(fromRate, toRate);
-  std::vector<float> out(static_cast<size_t>(std::floor(frames / kernel.step)));
-  for (size_t n = 0; n < out.size(); ++n)
-    out[n] = sampleAt(samples, frames, n * kernel.step, kernel);
+  const Filter filter(fromRate, toRate);
+  std::vector<float> out(frames * size_t(filter.up()) / size_t(filter.down()));
+  long long whole = 0;
+  int phase = 0;
+  for (float &sample : out) {
+    sample = filter.at(samples, frames, whole, phase);
+    phase += filter.down();
+    whole += phase / filter.up();
+    phase %= filter.up();
+  }
   return out;
 }
 
@@ -81,12 +150,8 @@ std::vector<float> phResample(const float *samples, size_t frames, int channels,
 }
 
 PhStreamResampler::PhStreamResampler(int fromRate, int toRate)
-    : _from(std::max(1, fromRate)), _to(std::max(1, toRate)) {
-  const Kernel kernel = kernelFor(_from, _to);
-  _step = kernel.step;
-  _cutoff = kernel.cutoff;
-  _half = kernel.half;
-}
+    : _from(std::max(1, fromRate)), _to(std::max(1, toRate)),
+      _filter(std::make_shared<const Filter>(_from, _to)) {}
 
 void PhStreamResampler::push(const float *samples, size_t frames,
                              std::vector<float> &out) {
@@ -97,21 +162,28 @@ void PhStreamResampler::push(const float *samples, size_t frames,
     return;
   }
   _input.insert(_input.end(), samples, samples + frames);
-  const Kernel kernel{_step, _cutoff, _half};
+  const Filter &filter = *_filter;
+  const auto position = [&] {
+    return double(_whole) + double(_phase) / filter.up();
+  };
   // An output waits until every tap to its right has arrived.
-  while (_position + _half < double(_input.size())) {
-    out.push_back(sampleAt(_input.data(), _input.size(), _position, kernel));
-    _position += _step;
+  while (position() + filter.half() < double(_input.size())) {
+    out.push_back(filter.at(_input.data(), _input.size(), _whole, _phase));
+    _phase += filter.down();
+    _whole += _phase / filter.up();
+    _phase %= filter.up();
   }
   // Keep what the next output's left taps reach back to.
-  const auto drop = static_cast<long long>(std::floor(_position - _half)) - 1;
+  const auto drop =
+      static_cast<long long>(std::floor(position() - filter.half())) - 1;
   if (drop > 0) {
     _input.erase(_input.begin(), _input.begin() + drop);
-    _position -= double(drop);
+    _whole -= drop;
   }
 }
 
 void PhStreamResampler::reset() {
   _input.clear();
-  _position = 0;
+  _whole = 0;
+  _phase = 0;
 }

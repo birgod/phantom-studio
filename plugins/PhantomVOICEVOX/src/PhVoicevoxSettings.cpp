@@ -44,5 +44,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 64)
       .meta(PhMeta::Description,
-            "VOICEVOX CORE: threads on the CPU; 0 lets it choose.");
+            "VOICEVOX CORE: threads on the CPU. 0: a quarter of this "
+            "machine's, so the scenes keep their frame rate.");
 }

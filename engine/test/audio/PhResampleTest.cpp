@@ -2,6 +2,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -64,4 +65,23 @@ TEST(PhStreamResampler, AgreesWithTheWholeRecording) {
   ASSERT_GT(streamed.size(), whole.size() - 20);
   for (size_t i = 100; i < streamed.size(); ++i)
     ASSERT_NEAR(streamed[i], whole[i], 1e-4) << i;
+}
+
+// A ratio of many phases (44.1 kHz to 48 kHz has 160 of them) keeps its level
+// both ways, and streams the same as all at once.
+TEST(PhStreamResampler, AgreesAcrossARatioOfManyPhases) {
+  for (const auto &[from, to] : {std::pair{44100, 48000}, {48000, 44100}}) {
+    const auto source = tone(1000, from, 0.5);
+    const auto whole = phResampleMono(source.data(), source.size(), from, to);
+    EXPECT_EQ(whole.size(), source.size() * to / from);
+    EXPECT_NEAR(rms(whole), 0.5 / std::sqrt(2.0), 0.01);
+    PhStreamResampler stream(from, to);
+    std::vector<float> streamed;
+    for (size_t at = 0; at < source.size(); at += 480)
+      stream.push(source.data() + at, std::min<size_t>(480, source.size() - at),
+                  streamed);
+    ASSERT_GT(streamed.size(), whole.size() - 20);
+    for (size_t i = 100; i < streamed.size(); ++i)
+      ASSERT_NEAR(streamed[i], whole[i], 1e-4) << from << " " << i;
+  }
 }
