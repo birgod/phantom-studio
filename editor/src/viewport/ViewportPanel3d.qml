@@ -11,6 +11,7 @@ Rectangle {
     // findChild, and this panel now holds two PhSceneView items.
     PhScene3dView { id: scene3dView; objectName: "sceneView"; anchors.fill: parent }
     PhMarqueeRect { area: scene3dView.marqueeRect }
+    ViewportCaptureFrame { view: scene3dView }
 
     // Assets dropped here land where the cursor points into the scene: on the
     // surface under it, else on the ground. While the drag is over the view
@@ -220,6 +221,8 @@ Rectangle {
         anchors.margins: 6
         spacing: 6
         z: 1
+
+        ViewportCaptureButton { view: scene3dView }
 
         // Shading mode: one button per mode, exclusive. The current one stays
         // lit, so the view's state is readable without hovering for a tooltip.

@@ -39,6 +39,7 @@ public:
   bool open() override;
   void close() override;
   bool closeRequested() const override;
+  uint32_t windowId() const override;
   void present(PhLayerCompositor &compositor,
                const std::vector<PhCompositeLayer> &layers) override;
   bool lastPresentDelivered() const override;

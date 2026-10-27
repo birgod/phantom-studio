@@ -4,6 +4,7 @@
 #include "PhColor.hpp"
 #include "PhEdgeBlend.hpp"
 #include <memory>
+#include <optional>
 #include <vector>
 
 class PhGpuCommandBuffer;
@@ -16,6 +17,12 @@ struct PhCompositeLayer {
   float srcX = 0.0f, srcY = 0.0f, srcW = 1.0f, srcH = 1.0f;
   float dstX = 0.0f, dstY = 0.0f, dstW = 1.0f, dstH = 1.0f;
   PhEdgeBlend blend; // soft-edge blend, applied per layer
+};
+
+// Where a layer lands in a target, in target pixels: its dst cell, with the
+// cropped source aspect-fit inside it.
+struct PhCompositePlacement {
+  float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
 };
 
 // Composites several cropped, placed, edge-blended layers into one colour
@@ -44,6 +51,14 @@ public:
   bool render(PhGpuCommandBuffer &commandBuffer, PhGpuTexture &target,
               const std::vector<PhCompositeLayer> &layers,
               const PhColor &clearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+
+  // Where `layer`, whose source is sourceWidth x sourceHeight, is drawn in a
+  // target of targetWidth x targetHeight. What render() draws into, and what
+  // turns a point on the target back into a point of the source (a click on
+  // an output window). Nothing when the layer would draw nothing.
+  static std::optional<PhCompositePlacement>
+  placement(const PhCompositeLayer &layer, float sourceWidth,
+            float sourceHeight, float targetWidth, float targetHeight);
 
   // Release GPU resources. Must run before the device (or a claimed window)
   // goes away.

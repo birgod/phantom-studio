@@ -41,8 +41,8 @@ public:
   void onSceneEvent(const PhEventEnvelope &envelope) override {
     std::lock_guard lock(mutex);
     sequences.push_back(envelope.sequence);
-    if (const auto *key = std::get_if<PhKeyEvent>(&envelope.event))
-      keys.push_back(key->keycode);
+    if (const auto *move = std::get_if<PhMouseMoveEvent>(&envelope.event))
+      keys.push_back(static_cast<uint32_t>(move->x));
     eventThread = std::this_thread::get_id();
     eventCv.notify_all();
   }
@@ -117,11 +117,11 @@ PhEventEnvelope keyEvent(uint64_t sequence, uint32_t keycode) {
           },
       .sequence = sequence,
       .event =
-          PhKeyEvent{
-              .keycode = keycode,
-              .scancode = keycode,
-              .action = PhKeyEvent::Action::Press,
-              .modifiers = PhModNone,
+          PhMouseMoveEvent{
+              .x = static_cast<float>(keycode),
+              .y = 0.0f,
+              .dx = 0.0f,
+              .dy = 0.0f,
           },
   };
 }
@@ -1090,8 +1090,8 @@ TEST(PhEventServerTest, PostEventTargetsOnlyTheOwningMailbox) {
 
   server.registerQueue(&firstOwner, &firstQueue);
   server.registerQueue(&secondOwner, &secondQueue);
-  server.subscribe<PhKeyEvent>(
-      [&subscriberCalls](const PhKeyEvent &) { ++subscriberCalls; });
+  server.subscribe<PhMouseMoveEvent>(
+      [&subscriberCalls](const PhMouseMoveEvent &) { ++subscriberCalls; });
 
   server.postEvent(&firstOwner, keyEvent(0, 5));
 
@@ -1152,101 +1152,6 @@ TEST(PhEventServerTest, ReplacingOwnerMailboxKeepsNewRegistration) {
 
   EXPECT_EQ(oldCount, 0);
   EXPECT_EQ(newCount, 1);
-}
-
-// Dispatched rather than pushed through SDL_PushEvent: SDL is linked statically,
-// so on Windows this test's SDL is not the one the engine polls.
-TEST(PhEventServerTest, PollInputDevicesOnlySkipsUiSdlEvents) {
-  PhEventServer server;
-  PhObject owner;
-  PhEventQueue queue;
-  server.registerQueue(&owner, &queue);
-
-  SDL_Event key{};
-  key.type = SDL_EVENT_KEY_DOWN;
-  key.key.timestamp = 11;
-  key.key.key = SDLK_A;
-  key.key.scancode = SDL_SCANCODE_A;
-  server.dispatchSdlEvent(key, PhEventPollMode::InputDevicesOnly);
-
-  SDL_Event axis{};
-  axis.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
-  axis.gaxis.timestamp = 12;
-  axis.gaxis.which = 42;
-  axis.gaxis.axis = 1;
-  axis.gaxis.value = 32767;
-  server.dispatchSdlEvent(axis, PhEventPollMode::InputDevicesOnly);
-
-  SDL_Event joyAxis{};
-  joyAxis.type = SDL_EVENT_JOYSTICK_AXIS_MOTION;
-  joyAxis.jaxis.timestamp = 13;
-  joyAxis.jaxis.which = 7;
-  joyAxis.jaxis.axis = 2;
-  joyAxis.jaxis.value = -32768;
-  server.dispatchSdlEvent(joyAxis, PhEventPollMode::InputDevicesOnly);
-
-  SDL_Event joyHat{};
-  joyHat.type = SDL_EVENT_JOYSTICK_HAT_MOTION;
-  joyHat.jhat.timestamp = 14;
-  joyHat.jhat.which = 7;
-  joyHat.jhat.hat = 1;
-  joyHat.jhat.value = SDL_HAT_RIGHTUP;
-  server.dispatchSdlEvent(joyHat, PhEventPollMode::InputDevicesOnly);
-
-  SDL_Event joyButton{};
-  joyButton.type = SDL_EVENT_JOYSTICK_BUTTON_DOWN;
-  joyButton.jbutton.timestamp = 15;
-  joyButton.jbutton.which = 7;
-  joyButton.jbutton.button = 3;
-  joyButton.jbutton.down = true;
-  server.dispatchSdlEvent(joyButton, PhEventPollMode::InputDevicesOnly);
-
-  SDL_Event joyDevice{};
-  joyDevice.type = SDL_EVENT_JOYSTICK_ADDED;
-  joyDevice.jdevice.timestamp = 16;
-  joyDevice.jdevice.which = 7;
-  server.dispatchSdlEvent(joyDevice, PhEventPollMode::InputDevicesOnly);
-
-  std::vector<PhEventEnvelope> events;
-  queue.drain(
-      [&events](const PhEventEnvelope &event) { events.push_back(event); });
-
-  ASSERT_EQ(events.size(), 5);
-  for (const auto &event : events)
-    EXPECT_EQ(event.source, PhEventSource::SDL);
-
-  ASSERT_TRUE(std::holds_alternative<PhInputAxisEvent>(events[0].event));
-  const auto &gamepadAxis = std::get<PhInputAxisEvent>(events[0].event);
-  EXPECT_EQ(gamepadAxis.deviceType, PhInputDeviceType::Gamepad);
-  EXPECT_EQ(gamepadAxis.deviceId, 42u);
-  EXPECT_EQ(gamepadAxis.axis, 1);
-  EXPECT_FLOAT_EQ(gamepadAxis.value, 1.0f);
-
-  ASSERT_TRUE(std::holds_alternative<PhInputAxisEvent>(events[1].event));
-  const auto &joystickAxis = std::get<PhInputAxisEvent>(events[1].event);
-  EXPECT_EQ(joystickAxis.deviceType, PhInputDeviceType::Joystick);
-  EXPECT_EQ(joystickAxis.deviceId, 7u);
-  EXPECT_EQ(joystickAxis.axis, 2);
-  EXPECT_FLOAT_EQ(joystickAxis.value, -1.0f);
-
-  ASSERT_TRUE(std::holds_alternative<PhInputHatEvent>(events[2].event));
-  const auto &joystickHat = std::get<PhInputHatEvent>(events[2].event);
-  EXPECT_EQ(joystickHat.deviceId, 7u);
-  EXPECT_EQ(joystickHat.hat, 1);
-  EXPECT_EQ(joystickHat.value, SDL_HAT_RIGHTUP);
-
-  ASSERT_TRUE(std::holds_alternative<PhInputButtonEvent>(events[3].event));
-  const auto &joystickButton = std::get<PhInputButtonEvent>(events[3].event);
-  EXPECT_EQ(joystickButton.deviceType, PhInputDeviceType::Joystick);
-  EXPECT_EQ(joystickButton.deviceId, 7u);
-  EXPECT_EQ(joystickButton.button, 3);
-  EXPECT_TRUE(joystickButton.pressed);
-
-  ASSERT_TRUE(std::holds_alternative<PhInputDeviceEvent>(events[4].event));
-  const auto &joystickDevice = std::get<PhInputDeviceEvent>(events[4].event);
-  EXPECT_EQ(joystickDevice.deviceType, PhInputDeviceType::Joystick);
-  EXPECT_EQ(joystickDevice.deviceId, 7u);
-  EXPECT_EQ(joystickDevice.action, PhInputDeviceEvent::Action::Added);
 }
 
 // ============================================================================

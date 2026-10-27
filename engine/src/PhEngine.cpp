@@ -11,6 +11,7 @@
 #include "PhFilePath.hpp"
 #include "PhFontSystem.hpp"
 #include "PhGpuServer.hpp"
+#include "PhInputServer.hpp"
 #include "PhLog.hpp"
 #include "PhMcpServer.hpp"
 #include "PhMlServer.hpp"
@@ -99,6 +100,7 @@ struct PhEngine::Impl {
     // other subsystem may read its settings while initializing.
     addIfExists(std::type_index(typeid(PhSettingsServer)));
     addIfExists(std::type_index(typeid(PhEventServer)));
+    addIfExists(std::type_index(typeid(PhInputServer)));
     addIfExists(std::type_index(typeid(PhCommandServer)));
     addIfExists(std::type_index(typeid(PhNetworkServer)));
     addIfExists(std::type_index(typeid(PhSerialServer)));
@@ -173,6 +175,12 @@ bool PhEngine::initialize() {
   // that going fullscreen added. Windows only.
   SDL_SetHint(SDL_HINT_WINDOWS_ERASE_BACKGROUND_MODE, "always");
 
+  // Gamepads keep reporting while no window of SDL's has focus. Its default
+  // drops their events whenever it has a window and that window is not in
+  // front -- and an output window is never what has focus: with one open,
+  // every pad went silent the moment the editor was clicked.
+  SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA | SDL_INIT_GAMEPAD)) {
     PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());
     PhLog::finalize();
@@ -181,6 +189,7 @@ bool PhEngine::initialize() {
 
   registerSubsystem(std::make_unique<PhSettingsServer>());
   registerSubsystem(std::make_unique<PhEventServer>());
+  registerSubsystem(std::make_unique<PhInputServer>());
   registerSubsystem(std::make_unique<PhCommandServer>());
   registerSubsystem(std::make_unique<PhNetworkServer>());
   registerSubsystem(std::make_unique<PhSerialServer>());
@@ -343,11 +352,11 @@ void PhEngine::stop() {
   PH_LOG_INFO("PhEngine stopped");
 }
 
-void PhEngine::update(PhEventPollMode eventPollMode) {
+void PhEngine::update() {
   if (!_impl || !_impl->initialized)
     return;
-  if (auto *es = getSubsystem<PhEventServer>())
-    es->pollEvents(eventPollMode);
+  if (auto *is = getSubsystem<PhInputServer>())
+    is->update();
   if (auto *rs = getSubsystem<PhResourceServer>())
     rs->processRuntimeSafePoint();
   if (auto *ss = getSubsystem<PhSceneServer>())

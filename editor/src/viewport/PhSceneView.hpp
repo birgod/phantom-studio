@@ -5,6 +5,7 @@
 #include "PhSharedFrameSurface.hpp"
 #include <PhCursor.hpp>
 #include <PhDropServer.hpp>
+#include <PhInputServer.hpp>
 #include <PhObjectPreset.hpp>
 #include <PhScene.hpp>
 #include <PhSceneRuntime.hpp>
@@ -28,6 +29,12 @@ class PH_EDITOR_API PhSceneView : public QQuickItem {
   // The selection rectangle being dragged out, in item coordinates; empty
   // while there is none.
   Q_PROPERTY(QRectF marqueeRect READ marqueeRect NOTIFY marqueeRectChanged)
+  // The scene has the keyboard and mouse: they go to its input (View scope,
+  // what a Keyboard or Mouse node set to View hears) instead of to the
+  // editing tools and shortcuts. Shift+Esc, or focus going elsewhere, gives
+  // them back.
+  Q_PROPERTY(bool inputCaptured READ inputCaptured WRITE setInputCaptured NOTIFY
+                 inputCapturedChanged)
 
 public:
   explicit PhSceneView(QQuickItem *parent = nullptr);
@@ -48,6 +55,8 @@ public:
   // rate when threaded, or the engine tick rate when non-threaded).
   float sceneFps() const;
   QRectF marqueeRect() const { return _marqueeRect; }
+  bool inputCaptured() const { return _inputCaptured; }
+  void setInputCaptured(bool captured);
 
   // Navigation by dragging from an overlay button, for pointers that have no
   // middle button or wheel to speak of (a remote desktop, a pen). The press
@@ -95,6 +104,7 @@ public:
 signals:
   void sceneFpsChanged();
   void marqueeRectChanged();
+  void inputCapturedChanged();
 
 protected:
   bool isTextureProvider() const override { return true; }
@@ -109,6 +119,9 @@ protected:
   void hoverMoveEvent(QHoverEvent *e) override;
   void hoverLeaveEvent(QHoverEvent *e) override;
   void wheelEvent(QWheelEvent *e) override;
+  void keyPressEvent(QKeyEvent *e) override;
+  void keyReleaseEvent(QKeyEvent *e) override;
+  void focusOutEvent(QFocusEvent *e) override;
   // Catches touchpad pinch (QNativeGestureEvent / ZoomNativeGesture) and feeds
   // it to the scene as a zoom scroll event.
   bool event(QEvent *e) override;
@@ -222,6 +235,14 @@ private slots:
   void invalidateSceneGraph();
 
 private:
+  // While the input is captured: what the pointer did, in this view's
+  // pixels, for the scene's input.
+  void submitCapturedPointer(PhPointerRecord::Kind kind, Qt::MouseButton button,
+                             const QPointF &position, float dx = 0.0f,
+                             float dy = 0.0f);
+  bool _inputCaptured = false;
+  std::optional<QPointF> _capturedPointer;
+
   void postViewportEvent(PhEvent event,
                          std::function<void(bool)> completion = {});
   // Hover and drag moves both arrive at the mouse poll rate, far above the

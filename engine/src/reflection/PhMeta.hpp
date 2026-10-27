@@ -143,6 +143,11 @@ inline constexpr std::string_view SettingsPage = "settingsPage";
 // Property-level. A credential: masked in the panel, withheld from the generic
 // tools, and never written into a committed (Project scope) file.
 inline constexpr std::string_view Secret = "secret";
+// Property-level. Changed only by the person at this machine: shown to remote
+// callers (MCP tools, JSON-RPC) but refused when they write it. For switches
+// that widen what the engine can see -- global input reads every key typed
+// on the machine, so an agent must not be able to turn it on for itself.
+inline constexpr std::string_view LocalOnly = "localOnly";
 
 // Method-level. This method returns whatever type its first parameter names,
 // among the ones deriving from the type named here ("Subsystem"). The engine

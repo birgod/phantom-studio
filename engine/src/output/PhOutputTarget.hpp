@@ -112,6 +112,10 @@ public:
   // True once the target wants to be torn down (e.g. its window was closed).
   virtual bool closeRequested() const { return false; }
 
+  // The SDL window it shows in, for one that is a window: what a key or a
+  // click on that window is matched to. 0 for a stream or a card.
+  virtual uint32_t windowId() const { return 0; }
+
   // Short human-readable description of where this goes (for editor lists).
   virtual std::string describe() const { return "Output"; }
 };

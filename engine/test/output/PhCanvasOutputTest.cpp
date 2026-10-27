@@ -61,7 +61,7 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
   ASSERT_NE(rightId, 0u);
 
   for (int frame = 0; frame < 180; ++frame) {
-    PhEngine::getInstance().update(PhEventPollMode::InputDevicesOnly);
+    PhEngine::getInstance().update();
     SDL_Delay(16);
   }
 

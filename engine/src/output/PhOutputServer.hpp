@@ -5,6 +5,7 @@
 #include "PhSubsystem.hpp"
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -92,6 +93,15 @@ struct PH_API PhOutputStats {
 // present() is called on the main thread for reconciliation and window
 // targets. Targets that opt out of the main-thread requirement are driven by a
 // dedicated worker so editor/UI load cannot reduce their input cadence.
+// Where a point on an output window lands: the canvas drawn there and the
+// point in that canvas's pixels (origin top left).
+struct PhOutputPointerHit {
+  std::string sceneId;
+  std::string canvasId;
+  float x = 0.0f;
+  float y = 0.0f;
+};
+
 class PH_API PhOutputServer : public PhSubsystem {
 private:
   struct Impl;
@@ -142,6 +152,12 @@ public:
   // right are left running, so this is also what binds them when an output
   // scene is opened and retires them when it is closed.
   void syncOutputs();
+
+  // A point on an output window (its logical pixels, as SDL reports them),
+  // back through the composite: the topmost canvas drawn under it. Nothing
+  // off every canvas, or for a window that is no output's. Main thread.
+  std::optional<PhOutputPointerHit> locateWindowPoint(uint32_t windowId,
+                                                      float x, float y) const;
 
   // Reconcile outputs and present main-thread targets. Worker-capable targets
   // are presented independently by the server's presentation thread.

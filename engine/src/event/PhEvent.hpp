@@ -9,6 +9,7 @@ enum PhModifiers : uint32_t {
   PhModShift = 1 << 0,
   PhModCtrl = 1 << 1,
   PhModAlt = 1 << 2,
+  PhModMeta = 1 << 3,
 };
 
 struct PhMouseButtonEvent {
@@ -46,76 +47,18 @@ struct PhViewportResizeEvent {
   uint32_t height;
 };
 
-struct PhKeyEvent {
-  enum class Action { Press, Release, Repeat };
-  uint32_t keycode;
-  uint32_t scancode;
-  Action action;
-  uint32_t modifiers;
-};
-
-struct PhQuitEvent {};
-
-enum class PhInputDeviceType {
-  Joystick,
-  Gamepad,
-};
-
-struct PhInputAxisEvent {
-  PhInputDeviceType deviceType;
-  uint32_t deviceId;
-  uint8_t axis;
-  float value;
-};
-
-struct PhInputButtonEvent {
-  PhInputDeviceType deviceType;
-  uint32_t deviceId;
-  uint8_t button;
-  bool pressed;
-};
-
-struct PhInputHatEvent {
-  uint32_t deviceId;
-  uint8_t hat;
-  uint8_t value;
-};
-
-struct PhInputDeviceEvent {
-  enum class Action { Added, Removed, Remapped };
-
-  PhInputDeviceType deviceType;
-  uint32_t deviceId;
-  Action action;
-};
-
-struct PhInputSensorEvent {
-  uint32_t deviceId;
-  int32_t sensorType;
-  float x;
-  float y;
-  float z;
-  uint64_t sensorTimestamp;
-};
-
-using PhEvent =
-    std::variant<PhMouseButtonEvent, PhMouseMoveEvent, PhMouseScrollEvent,
-                 PhViewportResizeEvent, PhKeyEvent, PhQuitEvent,
-                 PhInputAxisEvent, PhInputButtonEvent, PhInputHatEvent,
-                 PhInputDeviceEvent, PhInputSensorEvent>;
+// What an editor view hands its scene: the pointer over it and its size --
+// what the editing tools (gizmos, the camera controller) need. Keys and
+// gamepads are input state, kept by PhInputServer.
+using PhEvent = std::variant<PhMouseButtonEvent, PhMouseMoveEvent,
+                             PhMouseScrollEvent, PhViewportResizeEvent>;
 
 enum class PhEventSource {
   Unknown,
   Engine,
-  SDL,
   Qt,
   Network,
   Script,
-};
-
-enum class PhEventPollMode {
-  All,
-  InputDevicesOnly,
 };
 
 enum class PhEventTargetKind {

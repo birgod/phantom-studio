@@ -1,5 +1,6 @@
 #include "PhEditor.hpp"
 #include "PhEditorSettings.hpp"
+#include "PhInputForwarder.hpp"
 #include "PhMainWindow.hpp"
 #include "PhUserDialog.hpp"
 #include "common/PhDragItem.hpp"
@@ -266,10 +267,13 @@ bool PhEditor::initialize() {
 
   _engineUpdateTimer = std::make_unique<QTimer>();
   _engineUpdateTimer->setTimerType(Qt::PreciseTimer);
-  QObject::connect(_engineUpdateTimer.get(), &QTimer::timeout, this, [] {
-    PhEngine::getInstance().update(PhEventPollMode::InputDevicesOnly);
-  });
+  QObject::connect(_engineUpdateTimer.get(), &QTimer::timeout, this,
+                   [] { PhEngine::getInstance().update(); });
   _engineUpdateTimer->start(1);
+
+  // What is typed and clicked at the editor, for the scenes that listen to
+  // the application (Keyboard / Mouse nodes in Application scope).
+  _inputForwarder = std::make_unique<PhInputForwarder>();
 
   _initialized = true;
   return true;
@@ -283,6 +287,7 @@ void PhEditor::finalize() {
     _engineUpdateTimer->stop();
     _engineUpdateTimer.reset();
   }
+  _inputForwarder.reset();
 
   setHost(nullptr);
   _mainWindow.reset();

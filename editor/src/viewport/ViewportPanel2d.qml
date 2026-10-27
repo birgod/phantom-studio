@@ -15,6 +15,9 @@ Rectangle {
         ViewportEditKeys { id: editKeys; view: scene2dView }
 
         Keys.onPressed: (event) => {
+            // Taken by the scene: every key is its input, none an edit.
+            if (scene2dView.inputCaptured)
+                return
             // Esc or Enter finishes cropping, as clicking off the picture does.
             if (scene2dView.toolMode === PhScene2dView.Crop
                     && (event.key === Qt.Key_Escape || event.key === Qt.Key_Return
@@ -191,6 +194,8 @@ Rectangle {
         anchors.margins: 6
         spacing: 4
 
+        ViewportCaptureButton { view: scene2dView }
+
         // The scene holds the switch, so it means the same thing to a move, a
         // resize, a warp point and a shape point. Ctrl (Alt while editing a
         // shape) stays the way to skip it for one drag without touching this.
@@ -207,6 +212,8 @@ Rectangle {
             onTapped: scene2dView.resetView()
         }
     }
+
+    ViewportCaptureFrame { view: scene2dView }
 
     // Navigation tools: a block of their own down the right edge, clear of
     // the view controls above. Press and drag off the button: up / down

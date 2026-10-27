@@ -19,6 +19,7 @@
 #include "PhSettingsServer.hpp"
 #include "PhTextureResource.hpp"
 #include "PhThread.hpp"
+#include <SDL3/SDL.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -181,6 +182,16 @@ struct TargetEntry {
   // Last rate handed to the target, so it is told when it changes and not once
   // per frame.
   PhFrameRatio frameRate{0, 1};
+  // Where the last composite put each canvas, for a click on the window to be
+  // traced back (locateWindowPoint). The layers without their textures.
+  struct Placed {
+    PhCompositeLayer layer;
+    float sourceWidth = 0.0f;
+    float sourceHeight = 0.0f;
+    std::string sceneId;
+    std::string canvasId;
+  };
+  std::vector<Placed> placed;
 };
 
 std::shared_ptr<PhSceneRuntime> runtimeFor(const std::string &sceneId) {
@@ -705,6 +716,44 @@ void PhOutputServer::present() {
   presentTargets(false);
 }
 
+std::optional<PhOutputPointerHit>
+PhOutputServer::locateWindowPoint(uint32_t windowId, float x, float y) const {
+  SDL_Window *window = windowId ? SDL_GetWindowFromID(windowId) : nullptr;
+  int width = 0, height = 0;
+  if (!window || !SDL_GetWindowSize(window, &width, &height) || width <= 0 ||
+      height <= 0)
+    return std::nullopt;
+  std::lock_guard lock(_impl->mutex);
+  for (const auto &entry : _impl->targets) {
+    if (!entry.target || entry.target->windowId() != windowId)
+      continue;
+    // Drawn in order, so the last one under the point is the one seen.
+    for (auto it = entry.placed.rbegin(); it != entry.placed.rend(); ++it) {
+      // Proportions are the same in logical and in drawable pixels, so the
+      // composite's own placement answers in the window's units.
+      const auto placed = PhLayerCompositor::placement(
+          it->layer, it->sourceWidth, it->sourceHeight,
+          static_cast<float>(width), static_cast<float>(height));
+      if (!placed || x < placed->x || y < placed->y ||
+          x >= placed->x + placed->w || y >= placed->y + placed->h)
+        continue;
+      const PhCompositeLayer &l = it->layer;
+      const float cropX = l.srcW > 0.0f ? l.srcX : 0.0f;
+      const float cropY = l.srcH > 0.0f ? l.srcY : 0.0f;
+      const float cropW = l.srcW > 0.0f ? l.srcW : 1.0f;
+      const float cropH = l.srcH > 0.0f ? l.srcH : 1.0f;
+      PhOutputPointerHit hit;
+      hit.sceneId = it->sceneId;
+      hit.canvasId = it->canvasId;
+      hit.x = (cropX + (x - placed->x) / placed->w * cropW) * it->sourceWidth;
+      hit.y = (cropY + (y - placed->y) / placed->h * cropH) * it->sourceHeight;
+      return hit;
+    }
+    return std::nullopt;
+  }
+  return std::nullopt;
+}
+
 void PhOutputServer::presentTargets(bool workerThread) {
   // Presents a selfSynchronized target owes, run once the server lock is let
   // go: the main thread takes that lock for everything it does with outputs,
@@ -785,6 +834,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
     // Frames reach this target as fast as its fastest source publishes them,
     // which is the rate it should be declaring downstream.
     PhFrameRatio frameRate{0, 1};
+    entry.placed.clear();
     for (auto &o : _impl->outputs) {
       if (o.targetId != entry.key)
         continue;
@@ -820,6 +870,14 @@ void PhOutputServer::presentTargets(bool workerThread) {
       layer.dstH = o.layout.dstH;
       layer.blend = o.layout.blend;
       layers.push_back(layer);
+      TargetEntry::Placed placed;
+      placed.layer = layer;
+      placed.layer.texture = nullptr;
+      placed.sourceWidth = static_cast<float>(frame->texture->width());
+      placed.sourceHeight = static_cast<float>(frame->texture->height());
+      placed.sceneId = o.sceneId;
+      placed.canvasId = o.canvasId;
+      entry.placed.push_back(std::move(placed));
     }
     if (frameRate.numerator > 0 &&
         (frameRate.numerator != entry.frameRate.numerator ||

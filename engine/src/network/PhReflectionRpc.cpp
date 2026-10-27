@@ -1174,6 +1174,10 @@ Json PhReflectionRpc::setProperty(const Json &params) {
     throw Error{PhJsonRpcPeer::kInvalidParams,
                 name + " is a secret and cannot be set from outside",
                 {}};
+  if (property->metaBool(PhMeta::LocalOnly))
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                name + " can only be changed at this machine",
+                {}};
   const PhVariant value = fromJson(params.at("value"), *property, owner);
   if (target.settings) {
     // A section is written through its server: that is what notifies whoever

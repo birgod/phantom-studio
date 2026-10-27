@@ -199,6 +199,8 @@ void PhCompositeWindow::close() {
   _impl->window.destroy();
 }
 
+uint32_t PhCompositeWindow::windowId() const { return _impl->watch.windowId; }
+
 bool PhCompositeWindow::closeRequested() const {
   return _impl->watch.requested.load(std::memory_order_relaxed);
 }

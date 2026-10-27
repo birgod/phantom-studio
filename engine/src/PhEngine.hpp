@@ -60,7 +60,7 @@ public:
   // Runtime control
   bool start();
   void stop();
-  void update(PhEventPollMode eventPollMode = PhEventPollMode::All);
+  void update();
 
   // Project load / save (reads/writes phantom.toml)
   bool load(const std::string &phantomTomlPath);

@@ -115,6 +115,7 @@ void PhSceneView::pollRuntimeFrame() {
 // by the time the base destructor runs (pure virtual call). The QSG node tree
 // is owned by Qt and torn down on the render thread, so no cleanup is needed.
 PhSceneView::~PhSceneView() {
+  setInputCaptured(false);
   // An override cursor outlives whoever set it.
   if (_navDragging)
     QGuiApplication::restoreOverrideCursor();
@@ -431,7 +432,98 @@ void PhSceneView::armMarquee(const QPointF &origin) {
   _marqueeOrigin = origin;
 }
 
+namespace {
+
+PhInputServer *inputServer() {
+  return PhEngine::getInstance().getSubsystem<PhInputServer>();
+}
+
+} // namespace
+
+void PhSceneView::setInputCaptured(bool captured) {
+  if (_inputCaptured == captured)
+    return;
+  _inputCaptured = captured;
+  _capturedPointer.reset();
+  if (captured) {
+    forceActiveFocus();
+  } else if (auto *server = inputServer()) {
+    // What was held in the view is let go there: its releases will not come
+    // here any more.
+    server->releaseKeys(PhInputScope::View);
+    server->releasePointer(PhInputScope::View);
+  }
+  emit inputCapturedChanged();
+}
+
+void PhSceneView::submitCapturedPointer(PhPointerRecord::Kind kind,
+                                        Qt::MouseButton button,
+                                        const QPointF &position, float dx,
+                                        float dy) {
+  auto *server = inputServer();
+  if (!server)
+    return;
+  PhPointerRecord record;
+  record.kind = kind;
+  record.button = PhInputTranslator::toPhMouseButton(button);
+  record.hasPosition = true;
+  record.x = static_cast<float>(position.x());
+  record.y = static_cast<float>(position.y());
+  record.dx = dx;
+  record.dy = dy;
+  if (kind == PhPointerRecord::Kind::Move && _capturedPointer) {
+    record.dx = static_cast<float>(position.x() - _capturedPointer->x());
+    record.dy = static_cast<float>(position.y() - _capturedPointer->y());
+  }
+  if (kind != PhPointerRecord::Kind::Wheel)
+    _capturedPointer = position;
+  server->submitPointer(PhInputScope::View, record, _sceneId);
+}
+
+void PhSceneView::keyPressEvent(QKeyEvent *e) {
+  if (!_inputCaptured) {
+    e->ignore();
+    return;
+  }
+  e->accept();
+  if (e->key() == Qt::Key_Escape && (e->modifiers() & Qt::ShiftModifier)) {
+    setInputCaptured(false);
+    return;
+  }
+  const PhKey key = PhInputTranslator::toPhKey(e);
+  if (auto *server = inputServer(); server && key != PhKey::None)
+    server->submitKey(PhInputScope::View, key,
+                      e->isAutoRepeat() ? PhKeyRecord::Action::Repeat
+                                        : PhKeyRecord::Action::Press);
+}
+
+void PhSceneView::keyReleaseEvent(QKeyEvent *e) {
+  if (!_inputCaptured) {
+    e->ignore();
+    return;
+  }
+  e->accept();
+  if (e->isAutoRepeat())
+    return;
+  const PhKey key = PhInputTranslator::toPhKey(e);
+  if (auto *server = inputServer(); server && key != PhKey::None)
+    server->submitKey(PhInputScope::View, key, PhKeyRecord::Action::Release);
+}
+
+void PhSceneView::focusOutEvent(QFocusEvent *e) {
+  // Focus somewhere else is the input somewhere else.
+  setInputCaptured(false);
+  QQuickItem::focusOutEvent(e);
+}
+
 void PhSceneView::mousePressEvent(QMouseEvent *e) {
+  if (_inputCaptured) {
+    submitCapturedPointer(PhPointerRecord::Kind::Press, e->button(),
+                          e->position());
+    grabMouse();
+    e->accept();
+    return;
+  }
   if (e->button() == Qt::LeftButton) {
     _leftDown = true;
     _marqueeArmed = false;
@@ -458,6 +550,12 @@ void PhSceneView::mousePressEvent(QMouseEvent *e) {
 }
 
 void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
+  if (_inputCaptured) {
+    submitCapturedPointer(PhPointerRecord::Kind::Move, Qt::NoButton,
+                          e->position());
+    e->accept();
+    return;
+  }
   if (_marqueeArmed) {
     // A press that wobbles is still a click.
     const QPointF travel = e->position() - _marqueeOrigin;
@@ -475,6 +573,14 @@ void PhSceneView::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
+  if (_inputCaptured) {
+    submitCapturedPointer(PhPointerRecord::Kind::Release, e->button(),
+                          e->position());
+    if (e->buttons() == Qt::NoButton)
+      ungrabMouse();
+    e->accept();
+    return;
+  }
   if (e->button() == Qt::LeftButton) {
     _leftDown = false;
     _marqueeArmed = false;
@@ -575,6 +681,11 @@ void PhSceneView::hoverLeaveEvent(QHoverEvent *) {
 }
 
 void PhSceneView::hoverMoveEvent(QHoverEvent *e) {
+  if (_inputCaptured) {
+    submitCapturedPointer(PhPointerRecord::Kind::Move, Qt::NoButton,
+                          e->position());
+    return;
+  }
   postPointerMove(static_cast<float>(e->position().x()),
                   static_cast<float>(e->position().y()),
                   PhInputTranslator::toPhModifiers(e->modifiers()),
@@ -659,6 +770,15 @@ void PhSceneView::postPointerMove(float x, float y, uint32_t modifiers,
 }
 
 void PhSceneView::wheelEvent(QWheelEvent *e) {
+  if (_inputCaptured) {
+    // In notches, as everywhere else wheels are counted.
+    submitCapturedPointer(PhPointerRecord::Kind::Wheel, Qt::NoButton,
+                          e->position(),
+                          static_cast<float>(e->angleDelta().x()) / 120.0f,
+                          static_cast<float>(e->angleDelta().y()) / 120.0f);
+    e->accept();
+    return;
+  }
   flushPendingPointerMove();
   if (hasScene()) {
     postViewportEvent(PhInputTranslator::toPhMouseScrollEvent(e),
@@ -708,6 +828,12 @@ void PhSceneView::endNavDrag() {
 }
 
 bool PhSceneView::event(QEvent *e) {
+  // Taken, a key is the scene's: the editor's shortcuts (Delete, Ctrl+D, the
+  // menu's) must not act on it first.
+  if (e->type() == QEvent::ShortcutOverride && _inputCaptured) {
+    e->accept();
+    return true;
+  }
   if (e->type() == QEvent::NativeGesture) {
     auto *g = static_cast<QNativeGestureEvent *>(e);
     const Qt::NativeGestureType type = g->gestureType();

@@ -27,25 +27,6 @@ struct BlendUniform {
   float gammas[4]; // L, R, T, B
 };
 
-// Aspect-fit a source rect of aspect sw:sh into the cell [cellX,cellY,cellW,
-// cellH], returning the letterboxed viewport rect.
-PhGpuViewport fitViewport(int sw, int sh, int cellX, int cellY, int cellW,
-                          int cellH) {
-  const float srcAspect = static_cast<float>(sw) / static_cast<float>(sh);
-  const float cellAspect =
-      static_cast<float>(cellW) / static_cast<float>(cellH);
-  int w = cellW, h = cellH;
-  if (srcAspect > cellAspect)
-    h = static_cast<int>(static_cast<float>(cellW) / srcAspect);
-  else
-    w = static_cast<int>(static_cast<float>(cellH) * srcAspect);
-  PhGpuViewport vp;
-  vp.x = static_cast<float>(cellX + (cellW - w) / 2);
-  vp.y = static_cast<float>(cellY + (cellH - h) / 2);
-  vp.w = static_cast<float>(w);
-  vp.h = static_cast<float>(h);
-  return vp;
-}
 
 } // namespace
 
@@ -186,6 +167,47 @@ void PhLayerCompositor::invalidate() {
   _impl->sampler.reset();
 }
 
+std::optional<PhCompositePlacement>
+PhLayerCompositor::placement(const PhCompositeLayer &l, float sourceWidth,
+                             float sourceHeight, float targetWidth,
+                             float targetHeight) {
+  // Normalized crop; <= 0 width/height means the whole source.
+  const float scaleX = l.srcW > 0.0f ? l.srcW : 1.0f;
+  const float scaleY = l.srcH > 0.0f ? l.srcH : 1.0f;
+  const int cw = static_cast<int>(scaleX * sourceWidth);
+  const int ch = static_cast<int>(scaleY * sourceHeight);
+
+  // Normalized placement -> destination pixel cell in the target.
+  const int tw = static_cast<int>(targetWidth);
+  const int th = static_cast<int>(targetHeight);
+  const int cellX = static_cast<int>(l.dstX * targetWidth);
+  const int cellY = static_cast<int>(l.dstY * targetHeight);
+  int cellW = static_cast<int>(l.dstW * targetWidth);
+  int cellH = static_cast<int>(l.dstH * targetHeight);
+  if (cellW <= 0)
+    cellW = tw - cellX;
+  if (cellH <= 0)
+    cellH = th - cellY;
+  if (cw <= 0 || ch <= 0 || cellW <= 0 || cellH <= 0)
+    return std::nullopt;
+
+  // Aspect-fit the cropped source into the cell, letterboxed.
+  const float srcAspect = static_cast<float>(cw) / static_cast<float>(ch);
+  const float cellAspect =
+      static_cast<float>(cellW) / static_cast<float>(cellH);
+  int w = cellW, h = cellH;
+  if (srcAspect > cellAspect)
+    h = static_cast<int>(static_cast<float>(cellW) / srcAspect);
+  else
+    w = static_cast<int>(static_cast<float>(cellH) * srcAspect);
+  PhCompositePlacement placed;
+  placed.x = static_cast<float>(cellX + (cellW - w) / 2);
+  placed.y = static_cast<float>(cellY + (cellH - h) / 2);
+  placed.w = static_cast<float>(w);
+  placed.h = static_cast<float>(h);
+  return placed;
+}
+
 bool PhLayerCompositor::render(PhGpuCommandBuffer &commandBuffer,
                                PhGpuTexture &target,
                                const std::vector<PhCompositeLayer> &layers,
@@ -223,9 +245,12 @@ bool PhLayerCompositor::render(PhGpuCommandBuffer &commandBuffer,
   for (const auto &l : layers) {
     if (!l.texture || !l.texture->isValid())
       continue;
-    const int srcW = static_cast<int>(l.texture->width());
-    const int srcH = static_cast<int>(l.texture->height());
-
+    const auto placed =
+        placement(l, static_cast<float>(l.texture->width()),
+                  static_cast<float>(l.texture->height()),
+                  static_cast<float>(tw), static_cast<float>(th));
+    if (!placed)
+      continue;
     // Normalized crop (offset, scale); <= 0 width/height means whole source.
     float offX = l.srcX, offY = l.srcY, scaleX = l.srcW, scaleY = l.srcH;
     if (scaleX <= 0.0f) {
@@ -236,22 +261,12 @@ bool PhLayerCompositor::render(PhGpuCommandBuffer &commandBuffer,
       offY = 0.0f;
       scaleY = 1.0f;
     }
-    const int cw = static_cast<int>(scaleX * srcW);
-    const int ch = static_cast<int>(scaleY * srcH);
 
-    // Normalized placement -> destination pixel cell in the target.
-    int cellX = static_cast<int>(l.dstX * tw);
-    int cellY = static_cast<int>(l.dstY * th);
-    int cellW = static_cast<int>(l.dstW * tw);
-    int cellH = static_cast<int>(l.dstH * th);
-    if (cellW <= 0)
-      cellW = tw - cellX;
-    if (cellH <= 0)
-      cellH = th - cellY;
-    if (cw <= 0 || ch <= 0 || cellW <= 0 || cellH <= 0)
-      continue;
-
-    PhGpuViewport vp = fitViewport(cw, ch, cellX, cellY, cellW, cellH);
+    PhGpuViewport vp;
+    vp.x = placed->x;
+    vp.y = placed->y;
+    vp.w = placed->w;
+    vp.h = placed->h;
     commandBuffer.setViewport(vp);
     commandBuffer.setScissor(PhGpuScissor{
         static_cast<int32_t>(vp.x), static_cast<int32_t>(vp.y),
