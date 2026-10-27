@@ -47,7 +47,6 @@ SUBMODULE_COMPONENTS = {
     "QFlexDock": "Editor",
     "SDL_shadercross": "Engine",
     "libavbridge": "Engine",
-    "libtess2": "Engine",
 }
 
 

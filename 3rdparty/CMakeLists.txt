@@ -11,25 +11,6 @@ set(QFLEXDOCK_BUILD_QUICK OFF CACHE BOOL "The editor makes its own QQuickWidgets
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/QFlexDock)
 set_target_properties(QFlexDock PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-# Add libtess2 (non-zero winding polygon tessellation, used for font meshes)
-add_library(libtess2 STATIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/libtess2/Source/bucketalloc.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/libtess2/Source/dict.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/libtess2/Source/geom.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/libtess2/Source/mesh.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/libtess2/Source/priorityq.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/libtess2/Source/sweep.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/libtess2/Source/tess.c
-)
-target_include_directories(libtess2 PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/libtess2/Include
-)
-set_target_properties(libtess2 PROPERTIES
-    C_STANDARD 99
-    C_STANDARD_REQUIRED ON
-    POSITION_INDEPENDENT_CODE ON
-)
-
 # Add libavbridge (media decode/encode through platform/runtime backends).
 # Keep libavbridge inside PhEngine. Media codec plugins register through the
 # engine API so they all reach this one static instance and its codec registry.
