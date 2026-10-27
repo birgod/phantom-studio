@@ -15,10 +15,9 @@ target_compile_definitions(PhantomLogicalAccessTest PRIVATE
 
 target_link_libraries(PhantomLogicalAccessTest PRIVATE
     PhEngine
-    logicalaccess
-    llacommon
-    mifarecards
-    mifareultralightcards
+    logicalaccess::core
+    logicalaccess::mifarecards
+    logicalaccess::mifareultralightcards
     GTest::gtest
     GTest::gtest_main
 )

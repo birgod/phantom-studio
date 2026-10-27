@@ -13,9 +13,6 @@
 [submodule "plugins/PhantomHap/3rdparty/hap"]
 	path = plugins/PhantomHap/3rdparty/hap
 	url = https://github.com/Vidvox/hap.git
-[submodule "plugins/PhantomLogicalAccess/3rdparty/liblogicalaccess"]
-	path = plugins/PhantomLogicalAccess/3rdparty/liblogicalaccess
-	url = https://github.com/liblogicalaccess/liblogicalaccess.git
 [submodule "3rdparty/QFlexDock"]
 	path = 3rdparty/QFlexDock
 	url = https://github.com/buresu/QFlexDock.git

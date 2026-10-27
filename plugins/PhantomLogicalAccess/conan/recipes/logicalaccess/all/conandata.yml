@@ -1,0 +1,4 @@
+sources:
+  "3.8.1":
+    url: "https://github.com/liblogicalaccess/liblogicalaccess/archive/refs/tags/3.8.1.tar.gz"
+    sha256: "5d7b1951aaa121694918edbe069af32c298e73e5300d4d5de627c2e77cf38d35"
