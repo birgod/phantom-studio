@@ -481,6 +481,13 @@ enum class PhPhysicsDeformableElastic2d {
   Both,
 };
 
+// The cross-section a 1D deformable bends with: a circle of its radius, or a
+// box of sectionSize half-extents (the weaker axis governs).
+enum class PhPhysicsDeformableSection {
+  Circle,
+  Box,
+};
+
 enum class PhPhysicsDeformableDof {
   Vertex,
   Radial,
@@ -579,6 +586,8 @@ struct PH_API PhPhysicsDeformableDesc {
   // edges or within elements.
   float vertexDamping = 0.0f;
   PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
+  PhPhysicsDeformableSection section = PhPhysicsDeformableSection::Circle;
+  PhVector2f sectionSize = PhVector2f::Zero();
 };
 
 // A surface sampled at discrete taxels. Positions and frames are local to the

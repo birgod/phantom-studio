@@ -505,6 +505,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, deformable.thickness);
     appendTopologyValue(out, deformable.elasticDamping);
     appendTopologyValue(out, deformable.elastic2d);
+    appendTopologyValue(out, deformable.section);
+    appendTopologyValue(out, deformable.sectionSize.x());
+    appendTopologyValue(out, deformable.sectionSize.y());
     appendTopologyVector(out, deformable.worldTransform.position());
     appendTopologyRotation(out, deformable.worldTransform.rotation());
     appendTopologyVector(out, deformable.worldTransform.scale());
@@ -1565,7 +1568,12 @@ struct PhMujocoWorld::Impl {
                 << "\" poisson=\"" << deformable.poisson << "\" thickness=\""
                 << deformable.thickness << "\" damping=\""
                 << deformable.elasticDamping << "\" elastic2d=\""
-                << elastic2dName(deformable.elastic2d) << "\"/>\n";
+                << elastic2dName(deformable.elastic2d);
+            if (deformable.section == PhPhysicsDeformableSection::Box)
+              xml << "\" section=\"box\" sectionsize=\""
+                  << deformable.sectionSize.x() << ' '
+                  << deformable.sectionSize.y();
+            xml << "\"/>\n";
           }
         };
 

@@ -121,10 +121,23 @@ PH_DEFORMABLE_VALUE_ACCESSORS(float, ElasticDamping, elasticDamping)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, VertexDamping, vertexDamping)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableElastic2d, Elastic2d,
                               elastic2d)
+PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableSection, Section, section)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableDof, Dof, dof)
 PH_DEFORMABLE_VALUE_ACCESSORS(bool, Planar, planar)
 
 #undef PH_DEFORMABLE_VALUE_ACCESSORS
+
+PhVector2f PhDeformableComponent3d::getSectionSize() const {
+  return _impl->desc.sectionSize;
+}
+
+void PhDeformableComponent3d::setSectionSize(const PhVector2f &size) {
+  const PhVector2f clamped(std::max(size.x(), 0.0f), std::max(size.y(), 0.0f));
+  if (_impl->desc.sectionSize == clamped)
+    return;
+  _impl->desc.sectionSize = clamped;
+  notifyPropertyChanged("sectionSize");
+}
 
 PhVector3i PhDeformableComponent3d::getCellCount() const {
   return _impl->desc.cellCount;
@@ -594,6 +607,10 @@ PH_REGISTRATION {
       .value("Bend", PhPhysicsDeformableElastic2d::Bend)
       .value("Stretch", PhPhysicsDeformableElastic2d::Stretch)
       .value("Both", PhPhysicsDeformableElastic2d::Both);
+  PhEnum<PhPhysicsDeformableSection>("PhysicsDeformableSection")
+      .module("Scene3d")
+      .value("Circle", PhPhysicsDeformableSection::Circle)
+      .value("Box", PhPhysicsDeformableSection::Box);
   PhEnum<PhPhysicsDeformableDof>("PhysicsDeformableDof")
       .module("Scene3d")
       .value("Vertex", PhPhysicsDeformableDof::Vertex)
@@ -758,5 +775,9 @@ PH_REGISTRATION {
       .property("vertexDamping", &PhDeformableComponent3d::getVertexDamping,
                 &PhDeformableComponent3d::setVertexDamping)
       .property("elastic2d", &PhDeformableComponent3d::getElastic2d,
-                &PhDeformableComponent3d::setElastic2d);
+                &PhDeformableComponent3d::setElastic2d)
+      .property("section", &PhDeformableComponent3d::getSection,
+                &PhDeformableComponent3d::setSection)
+      .property("sectionSize", &PhDeformableComponent3d::getSectionSize,
+                &PhDeformableComponent3d::setSectionSize);
 }

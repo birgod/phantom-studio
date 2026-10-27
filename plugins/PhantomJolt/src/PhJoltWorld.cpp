@@ -900,7 +900,8 @@ struct PhJoltWorld::Impl {
           neighbours[a].push_back(b);
           neighbours[b].push_back(a);
         }
-        size_t collisionFaces = 0;
+        // A face where the rod bends lets rays find it. A straight rod has
+        // none, and still collides through its vertices.
         for (uint32_t center = 0;
              valid && center < static_cast<uint32_t>(neighbours.size());
              ++center) {
@@ -917,11 +918,9 @@ struct PhJoltWorld::Impl {
             if (first.cross(second).squaredNorm() <= 1.0e-12f)
               continue;
             shared->AddFace({adjacent[0], center, adjacent[i]});
-            ++collisionFaces;
             break;
           }
         }
-        valid = valid && collisionFaces > 0;
       } else {
         for (size_t i = 0; i < surfaceElements.size(); i += 3) {
           const uint32_t a = surfaceElements[i];

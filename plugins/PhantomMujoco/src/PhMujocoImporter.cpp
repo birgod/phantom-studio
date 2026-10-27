@@ -49,6 +49,7 @@
 #include <mutex>
 #include <numbers>
 #include <pugixml.hpp>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -232,6 +233,8 @@ struct AuthoredFlexSettings {
   float thickness = 0.0f;
   float damping = 0.0f;
   PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
+  PhPhysicsDeformableSection section = PhPhysicsDeformableSection::Circle;
+  PhVector2f sectionSize = PhVector2f::Zero();
 };
 
 struct CompoundMassProperties {
@@ -478,6 +481,11 @@ void collectAuthoredFlexSettings(
     settings.damping = elasticity.attribute("damping").as_float();
     settings.elastic2d =
         elastic2dFromName(elasticity.attribute("elastic2d").as_string());
+    if (std::string_view(elasticity.attribute("section").as_string()) == "box")
+      settings.section = PhPhysicsDeformableSection::Box;
+    std::istringstream sectionSize(
+        elasticity.attribute("sectionsize").as_string());
+    sectionSize >> settings.sectionSize.x() >> settings.sectionSize.y();
   }
   for (const auto &entry : document.select_nodes("//include")) {
     const std::string file = entry.node().attribute("file").as_string();
@@ -3119,6 +3127,8 @@ PhNode3d *importMujocoScene(const std::string &path,
         deformable->setThickness(authored->second.thickness);
         deformable->setElasticDamping(authored->second.damping);
         deformable->setElastic2d(authored->second.elastic2d);
+        deformable->setSection(authored->second.section);
+        deformable->setSectionSize(authored->second.sectionSize);
       }
     }
     auto *deformableComponent = deformable.get();

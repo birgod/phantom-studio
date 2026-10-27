@@ -111,6 +111,10 @@ public:
   void setVertexDamping(float damping);
   PhPhysicsDeformableElastic2d getElastic2d() const;
   void setElastic2d(PhPhysicsDeformableElastic2d mode);
+  PhPhysicsDeformableSection getSection() const;
+  void setSection(PhPhysicsDeformableSection section);
+  PhVector2f getSectionSize() const;
+  void setSectionSize(const PhVector2f &size);
 
   PhPhysicsDeformableDesc buildPhysicsDesc() const;
   void applyWorldVertices(const std::vector<PhVector3f> &vertices);
