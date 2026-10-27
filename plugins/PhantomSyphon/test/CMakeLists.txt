@@ -20,7 +20,7 @@ target_include_directories(PhantomSyphonTest PRIVATE
 
 target_link_libraries(PhantomSyphonTest PRIVATE
     PhEngine
-    PhSyphonCore
+    syphon::syphon
     GTest::gtest
     GTest::gtest_main
 )

@@ -10,6 +10,3 @@
 [submodule "3rdparty/QFlexDock"]
 	path = 3rdparty/QFlexDock
 	url = https://github.com/buresu/QFlexDock.git
-[submodule "plugins/PhantomSyphon/3rdparty/Syphon-Framework"]
-	path = plugins/PhantomSyphon/3rdparty/Syphon-Framework
-	url = https://github.com/Syphon/Syphon-Framework.git

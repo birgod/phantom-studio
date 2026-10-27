@@ -1,0 +1,5 @@
+sources:
+  # Last release (5) is from 2020: main as of f476167 (2026-09-21).
+  "cci.20260921":
+    url: "https://github.com/Syphon/Syphon-Framework/archive/f4761677a45b8034a3c2069ec0f3d2553da81fba.tar.gz"
+    sha256: "a3766088c46588c42b087f4e5ff7ae7bb0f83292af59a0aeb8bba69eba5311c5"
