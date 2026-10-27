@@ -10,9 +10,6 @@
 [submodule "3rdparty/libavbridge"]
 	path = 3rdparty/libavbridge
 	url = https://github.com/buresu/libavbridge.git
-[submodule "plugins/PhantomHap/3rdparty/hap"]
-	path = plugins/PhantomHap/3rdparty/hap
-	url = https://github.com/Vidvox/hap.git
 [submodule "3rdparty/QFlexDock"]
 	path = 3rdparty/QFlexDock
 	url = https://github.com/buresu/QFlexDock.git

@@ -10,7 +10,7 @@ target_include_directories(PhantomHapTest PRIVATE
 
 target_link_libraries(PhantomHapTest PRIVATE
     PhEngine
-    hap
+    hap::hap
     GTest::gtest
     GTest::gtest_main
 )

@@ -1,0 +1,5 @@
+sources:
+  # No releases: master as of d847f6b (2024-07-25).
+  "cci.20240725":
+    url: "https://github.com/Vidvox/hap/archive/d847f6bbd3be88575dd4ef33a877243780e3be76.tar.gz"
+    sha256: "651e2fd0dfbc3f22f7c64ecdcf6d24c4685a7275529873a3768674e8867ff8b0"
