@@ -46,11 +46,8 @@ PACKAGE_FOLDER = re.compile(
 SUBMODULE_COMPONENTS = {
     "QFlexDock": "Editor",
     "SDL_shadercross": "Engine",
-    "c-periphery": "CPeriphery",
-    "hap": "Hap",
     "libavbridge": "Engine",
     "libtess2": "Engine",
-    "ufbx": "Engine",
 }
 
 

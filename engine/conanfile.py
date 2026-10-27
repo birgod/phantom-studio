@@ -25,6 +25,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("mbedtls/3.6.7")
         self.requires("cpp-httplib/0.62.0")
         self.requires("miniaudio/0.11.25")
+        self.requires("ufbx/0.23.1")
         if not self.options.use_system_sdl:
             self.requires("sdl/3.4.18")
 

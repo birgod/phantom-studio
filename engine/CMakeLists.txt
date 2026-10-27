@@ -33,6 +33,7 @@ find_package(spdlog REQUIRED CONFIG)
 find_package(MbedTLS REQUIRED CONFIG)
 find_package(httplib REQUIRED CONFIG)
 find_package(miniaudio REQUIRED CONFIG)
+find_package(ufbx REQUIRED CONFIG)
 
 # Shader compiler selection. Shaders are authored in HLSL (the SDL GPU canonical
 # form). Windows (DXIL) and Linux (SPIR-V) only need the standalone `dxc` CLI, so
@@ -374,7 +375,7 @@ target_link_libraries(PhEngine
         ${JPEG_TARGET}
         PNG::PNG
         TinyGLTF::TinyGLTF
-        ufbx
+        ufbx::ufbx
         libtess2
         Freetype::Freetype
         Fontconfig::Fontconfig

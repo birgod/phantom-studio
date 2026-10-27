@@ -11,20 +11,6 @@ set(QFLEXDOCK_BUILD_QUICK OFF CACHE BOOL "The editor makes its own QQuickWidgets
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/QFlexDock)
 set_target_properties(QFlexDock PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-# Add ufbx library
-add_library(ufbx STATIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/ufbx/ufbx.c
-)
-target_include_directories(ufbx PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/ufbx
-)
-# Set C99 standard for ufbx and enable PIC
-set_target_properties(ufbx PROPERTIES
-    C_STANDARD 99
-    C_STANDARD_REQUIRED ON
-    POSITION_INDEPENDENT_CODE ON
-)
-
 # Add libtess2 (non-zero winding polygon tessellation, used for font meshes)
 add_library(libtess2 STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/libtess2/Source/bucketalloc.c
