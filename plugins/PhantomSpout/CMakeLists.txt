@@ -10,50 +10,33 @@ if(NOT WIN32)
     return()
 endif()
 
-set(SPOUT2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/Spout2/SPOUTSDK")
-if(NOT EXISTS "${SPOUT2_DIR}/SpoutDirectX/SpoutDX/SpoutDX.cpp")
-    message(STATUS "PhantomSpout: Spout2 submodule missing, skipping "
-                   "(git submodule update --init plugins/PhantomSpout/3rdparty/Spout2)")
-    return()
+if(PH_USE_CONAN)
+    ph_conan_install()
 endif()
 
-# SpoutDX and the part of SpoutGL it is built on, as the SDK's own
-# SpoutDX_static lists them -- but not through the SDK's CMakeLists, which
-# switches the whole build to the static CRT (/MT) with add_compile_options.
-# The OpenGL half of SpoutGL is not needed: everything here is Direct3D 11.
-add_library(PhSpoutDX STATIC
-    ${SPOUT2_DIR}/SpoutDirectX/SpoutDX/SpoutDX.cpp
-    ${SPOUT2_DIR}/SpoutGL/SpoutCopy.cpp
-    ${SPOUT2_DIR}/SpoutGL/SpoutDirectX.cpp
-    ${SPOUT2_DIR}/SpoutGL/SpoutFrameCount.cpp
-    ${SPOUT2_DIR}/SpoutGL/SpoutSenderNames.cpp
-    ${SPOUT2_DIR}/SpoutGL/SpoutSharedMemory.cpp
-    ${SPOUT2_DIR}/SpoutGL/SpoutUtils.cpp
-)
-target_include_directories(PhSpoutDX PUBLIC
-    ${SPOUT2_DIR}/SpoutDirectX/SpoutDX
-    ${SPOUT2_DIR}/SpoutGL
-)
-set_target_properties(PhSpoutDX PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(PhSpoutDX PUBLIC
-    d3d11 dxgi winmm advapi32 comctl32 shell32 version psapi)
-if(MSVC)
-    # Third-party code: its warnings are not ours to fix.
-    target_compile_options(PhSpoutDX PRIVATE /W0)
-endif()
+# SpoutDX (BSD-2-Clause), static and absorbed into the plugin's DLL.
+find_package(spout2 CONFIG REQUIRED)
 
-ph_add_plugin(Spout LINK PhSpoutDX)
+ph_add_plugin(Spout LINK Spout2::SpoutDX)
 
 # Spout's headers pull in windows.h; keep its min/max macros away from the
 # standard library in this plugin's own sources.
 target_compile_definitions(PhantomSpout PRIVATE NOMINMAX)
 
-# The licence of the SDK compiled into the plugin travels with it.
+# The licence of the SDK compiled into the plugin travels with it. Linked
+# statically, it is not among the libraries the bundler vendors (and takes the
+# licences of), so it is copied by hand. Conan names its folders per
+# configuration; the plugin needs only one.
+foreach(CONFIG RELEASE RELWITHDEBINFO MINSIZEREL DEBUG)
+    if(NOT SPOUT2_PACKAGE_DIR AND spout2_PACKAGE_FOLDER_${CONFIG})
+        set(SPOUT2_PACKAGE_DIR "${spout2_PACKAGE_FOLDER_${CONFIG}}")
+    endif()
+endforeach()
 add_custom_command(TARGET PhantomSpout POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "${PH_PLUGIN_DIR}/Spout/licenses/third_party/spout2"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/Spout2/LICENSE"
+        "${SPOUT2_PACKAGE_DIR}/licenses/LICENSE"
         "${PH_PLUGIN_DIR}/Spout/licenses/third_party/spout2/LICENSE"
     VERBATIM
 )

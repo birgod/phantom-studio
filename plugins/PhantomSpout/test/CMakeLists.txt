@@ -14,7 +14,7 @@ target_compile_definitions(PhantomSpoutTest PRIVATE NOMINMAX)
 
 target_link_libraries(PhantomSpoutTest PRIVATE
     PhEngine
-    PhSpoutDX
+    Spout2::SpoutDX
     GTest::gtest
     GTest::gtest_main
 )
