@@ -1,0 +1,4 @@
+sources:
+  "2.5.1":
+    url: "https://github.com/vsergeev/c-periphery/archive/refs/tags/v2.5.1.tar.gz"
+    sha256: "46b9b043161e1555e95c5b1f7ca0497081a9dda94e9eac7b1373fc47a051b684"

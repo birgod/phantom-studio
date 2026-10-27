@@ -5,14 +5,16 @@ from conan.tools.cmake import CMakeDeps, CMakeToolchain
 class PhantomCPeripheryConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
-    # No external packages: c-periphery is vendored as a submodule and compiled
-    # into the plugin. Kept for consistency with the other plugins' tooling.
+    # Statically linked into the plugin. The recipe is the plugin's own
+    # (conan/recipes/c-periphery): conan-center does not carry it.
+    default_options = {
+        "c-periphery/*:shared": False,
+        "c-periphery/*:fPIC": True,
+    }
+
+    def requirements(self):
+        self.requires("c-periphery/2.5.1")
 
     def generate(self):
         CMakeDeps(self).generate()
         CMakeToolchain(self).generate()
-
-    def deploy(self):
-        self.copy("*.so*", dst="bin", keep_path=False)
-        self.copy("*.dll", dst="bin", keep_path=False)
-        self.copy("*.dylib*", dst="bin", keep_path=False)
