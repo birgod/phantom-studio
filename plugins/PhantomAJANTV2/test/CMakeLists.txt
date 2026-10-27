@@ -11,7 +11,7 @@ target_include_directories(PhantomAJANTV2Test PRIVATE
 
 target_link_libraries(PhantomAJANTV2Test PRIVATE
     PhEngine
-    ajantv2
+    AJA::ajantv2
     libyuv::libyuv
     GTest::gtest
     GTest::gtest_main)

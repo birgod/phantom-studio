@@ -1,0 +1,4 @@
+sources:
+  "18.0.0":
+    url: "https://github.com/aja-video/libajantv2/archive/refs/tags/ntv2_18_0_0.tar.gz"
+    sha256: "46ea35f131ac795107d953d86de63fe3a490594b8abb109ad2d1efcb2eeaf1fa"
