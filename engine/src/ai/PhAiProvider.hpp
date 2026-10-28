@@ -20,6 +20,9 @@ struct PhAgentEnvironment {
   PhMcpServer *mcp = nullptr; // where the engine's tools are; may be null
   std::string workingDirectory;
   int maxIterations = 8; // tool rounds per turn, for loops the engine runs
+  // Pictures a conversation the engine keeps holds on to, the latest ones;
+  // 0 = all. A CLI keeps its own conversation and is not told.
+  int keptImages = 0;
 };
 
 // An AI service, implemented by plugins and registered with PhAiServer under

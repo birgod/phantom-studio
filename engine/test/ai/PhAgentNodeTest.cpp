@@ -1,16 +1,19 @@
 #include "PhAgentNode.hpp"
 #include "PhAgentActionNode.hpp"
+#include "PhAgentLinks.hpp"
 #include "PhAgentObservationNode.hpp"
 #include "PhAgentToolNode.hpp"
 #include "PhAiProvider.hpp"
 #include "PhAiServer.hpp"
 #include "PhAiTypes.hpp"
 #include "PhAudioBuffer.hpp"
+#include "PhBase64.hpp"
 #include "PhChatModelNode.hpp"
 #include "PhEnergyDetectorNode.hpp"
 #include "PhEngine.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
+#include "PhImage.hpp"
 #include "PhMcpServer.hpp"
 #include "PhSpeechToTextNode.hpp"
 #include "PhToolCatalog.hpp"
@@ -45,8 +48,11 @@ public:
   std::mutex mutex;
   std::vector<PhAiRequest> requests;
 
+  bool vision = true;
+
   std::string name() const override { return providerName; }
   bool supportsTools() const override { return true; }
+  bool supportsVision() const override { return vision; }
   PhAiResponse complete(const PhAiRequest &request) override {
     size_t index;
     {
@@ -89,6 +95,32 @@ const PhAiMessage *lastToolResult(const PhAiRequest &request) {
     if (it->role == PhAiRole::Tool)
       return &*it;
   return nullptr;
+}
+
+// Every picture a request carries, in its user messages and tool results.
+size_t picturesIn(const PhAiRequest &request) {
+  size_t count = 0;
+  for (const auto &message : request.messages)
+    count += message.images.size();
+  return count;
+}
+
+// A camera frame, as a Camera Sensor node puts it on its pin.
+PhVariant frame(int width, int height) {
+  auto image = std::make_shared<PhImage>(width, height, PhImage::Format::RGBA8);
+  return PhVariant(image);
+}
+
+// The size a picture was sent at.
+std::pair<int, int> sentSize(const PhAiImage &picture) {
+  const auto bytes = phBase64Decode(picture.base64);
+  if (!bytes)
+    return {0, 0};
+  PhImage decoded;
+  if (!decoded.load(reinterpret_cast<const uint8_t *>(bytes->data()),
+                    bytes->size()))
+    return {0, 0};
+  return {decoded.width(), decoded.height()};
 }
 
 // The scripted provider's model, as a plugin's model node gives it.
@@ -797,4 +829,165 @@ TEST_F(AgentGraph, SpeechToTextWithoutATranscriberSaysSo) {
   ASSERT_TRUE(runUntil([&] { return pulses(ears, "failed") == 1; }));
   EXPECT_NE(output(ears, "error").toString().find("no transcriber"),
             std::string::npos);
+}
+
+// A camera on an Observation: the picture goes along as a picture, at the size
+// the Observation asks for, and the message says what it was.
+TEST_F(AgentGraph, ACameraIsShownAsAPictureAtTheSizeAsked) {
+  auto *camera = add<PhAgentObservationNode>();
+  camera->setName("camera");
+  camera->setMaxImageSize(640);
+  wire(agent, "agent", camera, "agent");
+  camera->findInput("value")->setValue(frame(1920, 1080));
+  provider->replies = {[](const PhAiRequest &) { return say("seen"); }};
+  startGraph();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  EXPECT_TRUE(output(agent, "error").toString().empty())
+      << output(agent, "error").toString();
+
+  const auto request = provider->asked().front();
+  ASSERT_EQ(picturesIn(request), 1u) << lastUserText(request);
+  const PhAiImage &picture = request.messages.back().images.front();
+  EXPECT_EQ(picture.mimeType, "image/jpeg");
+  EXPECT_EQ(sentSize(picture), std::make_pair(640, 360));
+  const std::string seen = lastUserText(request);
+  EXPECT_NE(seen.find("camera: the attached picture camera.jpg (640x360, "
+                      "scaled from 1920x1080)"),
+            std::string::npos)
+      << seen;
+}
+
+// OnRequest: the run's message only names the picture; the agent looks when
+// it wants to, at just the ones it names.
+TEST_F(AgentGraph, APictureOnRequestIsSeenOnlyWhenAskedFor) {
+  auto *front = add<PhAgentObservationNode>();
+  front->setName("front");
+  front->setShown(PhAgentObservationShown::OnRequest);
+  auto *back = add<PhAgentObservationNode>();
+  back->setName("back");
+  back->setShown(PhAgentObservationShown::OnRequest);
+  wire(agent, "agent", front, "agent");
+  wire(agent, "agent", back, "agent");
+  front->findInput("value")->setValue(frame(320, 240));
+  back->findInput("value")->setValue(frame(320, 240));
+  provider->replies = {[](const PhAiRequest &) {
+                         return callTool(
+                             "read_observations",
+                             Json{{"names", Json::array({"front"})}});
+                       },
+                       [](const PhAiRequest &) { return say("looked"); }};
+  agent->setToolAccess(PhAgentToolAccess::None);
+  startGraph();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+
+  const auto asked = provider->asked();
+  ASSERT_EQ(asked.size(), 2u);
+  EXPECT_EQ(picturesIn(asked[0]), 0u);
+  EXPECT_NE(lastUserText(asked[0]).find("front: a picture (320x240), not "
+                                        "attached"),
+            std::string::npos)
+      << lastUserText(asked[0]);
+  const PhAiMessage *result = lastToolResult(asked[1]);
+  ASSERT_NE(result, nullptr);
+  EXPECT_EQ(result->images.size(), 1u) << result->content;
+  EXPECT_NE(result->content.find("\"front\""), std::string::npos);
+  EXPECT_EQ(result->content.find("\"back\""), std::string::npos);
+}
+
+// A model that does not see is not quietly shown nothing.
+TEST_F(AgentGraph, AModelThatCannotSeeFailsWhenShownAPicture) {
+  provider->vision = false;
+  auto *camera = add<PhAgentObservationNode>();
+  camera->setName("camera");
+  wire(agent, "agent", camera, "agent");
+  camera->findInput("value")->setValue(frame(64, 64));
+  provider->replies = {[](const PhAiRequest &) { return say("blind"); }};
+  startGraph();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "failed") == 1; }));
+  EXPECT_NE(output(agent, "error").toString().find("does not see images"),
+            std::string::npos);
+  EXPECT_TRUE(provider->asked().empty());
+}
+
+// A conversation that goes on keeps only the latest pictures: every run would
+// otherwise send every frame it was ever shown.
+TEST_F(AgentGraph, AConversationKeepsOnlyTheLatestPictures) {
+  auto *camera = add<PhAgentObservationNode>();
+  camera->setName("camera");
+  wire(agent, "agent", camera, "agent");
+  agent->setKeptImages(2);
+  provider->replies = {[](const PhAiRequest &) { return say("seen"); }};
+  startGraph();
+  for (int run = 1; run <= 4; ++run) {
+    camera->findInput("value")->setValue(frame(32 + run, 32));
+    fire();
+    ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == run; }));
+  }
+  const auto last = provider->asked().back();
+  EXPECT_EQ(picturesIn(last), 2u);
+  // The run before the last two says it was shown a picture no longer kept.
+  size_t notes = 0;
+  for (const auto &message : last.messages)
+    if (message.content.find("earlier picture no longer kept") !=
+        std::string::npos)
+      ++notes;
+  EXPECT_EQ(notes, 2u);
+  EXPECT_EQ(last.messages.back().images.size(), 1u); // what it sees now
+}
+
+// A camera changes every frame; with wakesAgent off it does not run an
+// OnChange agent, the sensor next to it does.
+TEST_F(AgentGraph, ACameraThatDoesNotWakeLeavesOnChangeToTheSensors) {
+  auto *camera = add<PhAgentObservationNode>();
+  camera->setName("camera");
+  camera->setWakesAgent(false);
+  auto *distance = add<PhAgentObservationNode>();
+  distance->setName("distance");
+  wire(agent, "agent", camera, "agent");
+  wire(agent, "agent", distance, "agent");
+  provider->replies = {[](const PhAiRequest &) { return say("seen"); }};
+  agent->setMode(PhAgentRunMode::OnChange);
+  agent->setInterval(0.1);
+  distance->findInput("value")->setValue(PhVariant(1.0));
+  camera->findInput("value")->setValue(frame(16, 16));
+  startGraph();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+
+  // New frames keep coming: nothing runs.
+  const auto quietUntil =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+  while (std::chrono::steady_clock::now() < quietUntil) {
+    camera->findInput("value")->setValue(frame(16, 16));
+    scene.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_EQ(pulses(agent, "done"), 1);
+
+  distance->findInput("value")->setValue(PhVariant(0.2));
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 2; }));
+}
+
+// A value that has not changed for a while says so: a camera that froze, a
+// sensor that stopped reporting.
+TEST_F(AgentGraph, AValueThatStoppedChangingSaysForHowLong) {
+  auto *distance = add<PhAgentObservationNode>();
+  distance->setName("distance");
+  wire(agent, "agent", distance, "agent");
+  distance->findInput("value")->setValue(PhVariant(1.5));
+  provider->replies = {[](const PhAiRequest &) { return say("seen"); }};
+  startGraph();
+  const auto until =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(2600);
+  while (std::chrono::steady_clock::now() < until) {
+    scene.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  const std::string seen = lastUserText(provider->asked().front());
+  EXPECT_NE(seen.find("distance: 1.5 (unchanged for "), std::string::npos)
+      << seen;
 }

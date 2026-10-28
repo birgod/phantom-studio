@@ -124,3 +124,23 @@ TEST(PhVisionNode, ErrorsWhenTheModelDoesNotSee) {
     EXPECT_NE(error.find("does not see images"), std::string::npos) << error;
   }
 }
+
+// A camera's frame is RGBA8 and JPEG has no alpha: it is sent as its RGB, not
+// refused.
+TEST(PhVisionNode, SendsACameraFrameAsJpeg) {
+  Wired<MockVisionProvider> graph;
+  PhVisionNode &node = *graph.node;
+  node.setFormat(PhVisionNode::Format::Jpeg);
+  node.getInputs()[1]->setValue(PhVariant(std::string("what is this?")));
+  node.getInputs()[2]->setValue(PhVariant(makeImage()));
+  node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+
+  std::string response, error;
+  ASSERT_TRUE(driveUntil(node, [&] {
+    response = node.getOutputs()[0]->value().toString();
+    error = node.getOutputs()[1]->value().toString();
+    return !response.empty() || !error.empty();
+  }));
+  EXPECT_TRUE(error.empty()) << error;
+  EXPECT_NE(response.find("saw image/jpeg"), std::string::npos) << response;
+}

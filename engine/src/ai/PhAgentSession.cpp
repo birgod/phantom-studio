@@ -62,6 +62,7 @@ struct PhAgentSession::Impl {
   std::string systemPrompt = defaultSystemPrompt();
   bool replacesBuiltInAgent = false;
   int maxIterations = 8;
+  int keptImages = 0;
   PhAgentBackend::ApprovalCallback approval;
   PhAgentTools tools;
   PhAiServer *ai = nullptr;
@@ -124,6 +125,7 @@ struct PhAgentSession::Impl {
       environment.mcp = mcpServer();
       environment.workingDirectory = workingDirectory;
       environment.maxIterations = maxIterations;
+      environment.keptImages = keptImages;
       auto created = chat->createAgent(environment);
       if (!created)
         return chat->displayName() + " cannot run as an agent here";
@@ -230,6 +232,10 @@ void PhAgentSession::setReplacesBuiltInAgent(bool replaces) {
 void PhAgentSession::setMaxIterations(int iterations) {
   std::lock_guard lock(_impl->mutex);
   _impl->maxIterations = iterations;
+}
+void PhAgentSession::setKeptImages(int count) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->keptImages = count;
 }
 void PhAgentSession::setApprovalCallback(
     PhAgentBackend::ApprovalCallback callback) {

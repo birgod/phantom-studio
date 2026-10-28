@@ -59,12 +59,21 @@ inline nlohmann::json phAgentValueSchema(PhAgentValueType type) {
   return nlohmann::json::object();
 }
 
+// When an observation is put in front of the agent.
+enum class PhAgentObservationShown {
+  EveryRun,  // in every run's message
+  OnRequest, // named there; read with read_observations when it wants it
+};
+
 // A sensor reading, a camera frame, a string: what the agent is shown.
 struct PhAgentObservationState {
   std::mutex mutex;
   std::string key;
   std::string description;
   PhVariant value;
+  PhAgentObservationShown shown = PhAgentObservationShown::EveryRun;
+  int maxImageSize = 0; // longest side of a picture; 0 = what a model takes
+  double changedAt = 0; // steady seconds the value last changed
 };
 
 // An output the agent drives. The agent writes `pending`; the Action node

@@ -4,6 +4,7 @@
 #include "PhChatModelNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
+#include "PhImageOps.hpp"
 #include "PhReflection.hpp"
 #include <cstdint>
 
@@ -98,9 +99,18 @@ void PhVisionNode::runJob() {
     return;
   }
 
+  // What the format can hold: JPEG has no alpha (a camera's RGBA8 frame), and
+  // neither takes a video's YUV or block-compressed frame as it is.
+  const bool jpeg = _impl->jobFormat == Format::Jpeg;
+  const PhPixelFormat format = _impl->jobImage->format();
+  std::shared_ptr<PhImage> converted;
+  if (PhImageOps::needsExpansion(format) ||
+      (jpeg && phChannelCount(format) == 4))
+    converted = PhImageOps::convert(
+        *_impl->jobImage, jpeg ? PhPixelFormat::RGB8 : PhPixelFormat::RGBA8);
+  const PhImage &source = converted ? *converted : *_impl->jobImage;
   PhByteArray encoded;
-  if (!_impl->jobImage->encode(extFor(_impl->jobFormat), encoded) ||
-      encoded.empty()) {
+  if (!source.encode(extFor(_impl->jobFormat), encoded) || encoded.empty()) {
     _impl->resultError = "failed to encode image";
     return;
   }

@@ -68,6 +68,9 @@ public:
   void setToolAccess(PhAgentToolAccess access);
   int maxIterations() const;
   void setMaxIterations(int maxIterations);
+  // Pictures a conversation that goes on keeps (the latest); 0 = all.
+  int keptImages() const;
+  void setKeptImages(int count);
   double timeout() const; // seconds a run may take; 0 = no limit
   void setTimeout(double seconds);
   PhAgentFailureAction onFailure() const;

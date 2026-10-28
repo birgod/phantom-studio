@@ -34,6 +34,7 @@ public:
   std::string name() const override { return "claude-code"; }
   std::string displayName() const override { return "Claude Code"; }
   bool supportsTools() const override { return true; }
+  bool supportsVision() const override { return true; } // stream-json images
   bool supportsStreaming() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;

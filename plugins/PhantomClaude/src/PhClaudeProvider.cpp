@@ -2,6 +2,7 @@
 #include "PhClaudeCodeAgent.hpp"
 #include "PhClaudeCodeSignIn.hpp"
 #include "PhClaudeSettings.hpp"
+#include <PhAgentAttachment.hpp>
 #include <PhHttpClient.hpp>
 #include <PhSettingsServer.hpp>
 #include <cstdlib>
@@ -130,11 +131,26 @@ Json buildMessages(const PhAiRequest &request, std::string &system) {
   return messages;
 }
 
-std::string lastUserText(const PhAiRequest &request) {
-  for (auto it = request.messages.rbegin(); it != request.messages.rend(); ++it)
-    if (it->role == PhAiRole::User)
-      return it->content;
-  return {};
+// The last thing the person said, as one Claude Code turn: its text, and its
+// pictures as pictures (what a Vision node asks about).
+PhAgentTurn lastUserTurn(const PhAiRequest &request) {
+  PhAgentTurn turn;
+  for (auto it = request.messages.rbegin(); it != request.messages.rend();
+       ++it) {
+    if (it->role != PhAiRole::User)
+      continue;
+    turn.message = it->content;
+    for (size_t i = 0; i < it->images.size(); ++i) {
+      PhAgentAttachment picture;
+      picture.kind = PhAgentAttachment::Kind::Image;
+      picture.name = "image" + std::to_string(i + 1);
+      picture.mimeType = it->images[i].mimeType;
+      picture.base64 = it->images[i].base64;
+      turn.attachments.push_back(std::move(picture));
+    }
+    break;
+  }
+  return turn;
 }
 
 } // namespace
@@ -296,5 +312,5 @@ PhAiResponse PhClaudeCodeProvider::complete(const PhAiRequest &request,
                                             const TokenCallback &onToken) {
   PhClaudeCodeAgent agent;
   agent.setModel(request.model);
-  return agent.completeTurn({lastUserText(request), {}}, onToken);
+  return agent.completeTurn(lastUserTurn(request), onToken);
 }

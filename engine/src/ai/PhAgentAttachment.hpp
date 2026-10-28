@@ -24,6 +24,8 @@ struct PH_API PhAgentAttachment {
   std::string assetId;  // Asset
   std::string path;     // where it came from, when it came from a file
   size_t bytes = 0;     // of the original
+  int width = 0;        // Image: as sent
+  int height = 0;
   bool truncated = false;
 
   // Reads a file as an image or as text; returns nothing and says why for
@@ -32,10 +34,13 @@ struct PH_API PhAgentAttachment {
   static std::optional<PhAgentAttachment> fromFile(const std::string &path,
                                                    std::string &error);
   // A picture made in the engine (a camera frame), scaled to what a model
-  // takes whole. JPEG, which is what a photograph wants and what keeps a
+  // takes whole -- or to `longestSide`, when that is smaller (0 = as large as
+  // a model takes). JPEG, which is what a photograph wants and what keeps a
   // frame sent every few seconds small.
-  static std::optional<PhAgentAttachment>
-  fromImage(const PhImage &image, const std::string &name, std::string &error);
+  static std::optional<PhAgentAttachment> fromImage(const PhImage &image,
+                                                    const std::string &name,
+                                                    std::string &error,
+                                                    int longestSide = 0);
   static PhAgentAttachment fromAsset(const std::string &assetId,
                                      const std::string &name);
 

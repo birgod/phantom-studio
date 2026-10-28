@@ -59,20 +59,34 @@ const char *phAgentAttachmentKindName(PhAgentAttachment::Kind kind) {
 
 std::optional<PhAgentAttachment>
 PhAgentAttachment::fromImage(const PhImage &image, const std::string &name,
-                             std::string &error) {
+                             std::string &error, int longestSide) {
   if (image.width() <= 0 || image.height() <= 0) {
     error = name + " has no picture";
     return std::nullopt;
   }
-  std::shared_ptr<PhImage> scaled;
-  if (const int longest = std::max(image.width(), image.height());
-      longest > kLongestSide) {
-    const float scale = static_cast<float>(kLongestSide) / longest;
-    scaled = PhImageOps::resize(
-        image, std::max(1, static_cast<int>(image.width() * scale)),
-        std::max(1, static_cast<int>(image.height() * scale)));
+  // JPEG takes gray or RGB: a camera's RGBA8 frame loses its (opaque) alpha,
+  // and a video's YUV or block-compressed frame is expanded.
+  std::shared_ptr<PhImage> rgb;
+  if (image.format() != PhPixelFormat::RGB8 &&
+      image.format() != PhPixelFormat::R8) {
+    rgb = PhImageOps::convert(image, PhPixelFormat::RGB8);
+    if (!rgb || !rgb->isValid()) {
+      error = name + " is not a picture a model can be shown";
+      return std::nullopt;
+    }
   }
-  const PhImage &source = scaled ? *scaled : image;
+  const PhImage &opaque = rgb ? *rgb : image;
+  const int limit =
+      longestSide > 0 ? std::min(longestSide, kLongestSide) : kLongestSide;
+  std::shared_ptr<PhImage> scaled;
+  if (const int longest = std::max(opaque.width(), opaque.height());
+      longest > limit) {
+    const float scale = static_cast<float>(limit) / longest;
+    scaled = PhImageOps::resize(
+        opaque, std::max(1, static_cast<int>(opaque.width() * scale)),
+        std::max(1, static_cast<int>(opaque.height() * scale)));
+  }
+  const PhImage &source = scaled ? *scaled : opaque;
   PhByteArray jpeg;
   if (!source.encode("jpg", jpeg) || jpeg.empty()) {
     error = "could not encode " + name;
@@ -84,6 +98,8 @@ PhAgentAttachment::fromImage(const PhImage &image, const std::string &name,
   attachment.mimeType = "image/jpeg";
   attachment.base64 = phBase64Encode(jpeg.data(), jpeg.size());
   attachment.bytes = jpeg.size();
+  attachment.width = source.width();
+  attachment.height = source.height();
   attachment.truncated = scaled != nullptr;
   return attachment;
 }

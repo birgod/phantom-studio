@@ -8,6 +8,7 @@ PhChatModel::createAgent(const PhAgentEnvironment &environment) {
     return nullptr;
   auto agent = std::make_unique<PhApiAgent>(environment.mcp->catalog());
   agent->setMaxIterations(environment.maxIterations);
+  agent->setKeptImages(environment.keptImages);
   return agent;
 }
 

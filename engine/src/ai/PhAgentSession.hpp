@@ -59,6 +59,9 @@ public:
   // PhAgentBackend::setReplacesBuiltInAgent). Off by default.
   void setReplacesBuiltInAgent(bool replaces);
   void setMaxIterations(int iterations);
+  // Pictures the conversation holds on to (PhAgentEnvironment::keptImages).
+  // Both apply when the backend is created.
+  void setKeptImages(int count);
   void setApprovalCallback(PhAgentBackend::ApprovalCallback callback);
   // What the agent can call (default: the catalog). Applied on the next turn.
   void setTools(PhAgentTools tools);

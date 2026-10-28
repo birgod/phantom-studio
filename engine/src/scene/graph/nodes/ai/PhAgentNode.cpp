@@ -108,6 +108,39 @@ Json observedValue(const PhVariant &value) {
     return nullptr;
   return PhReflectionRpc::toJson(value);
 }
+
+// An observation as one run sees it, copied out of its state.
+struct Observed {
+  std::string key;
+  std::string description;
+  PhVariant value;
+  PhAgentObservationShown shown = PhAgentObservationShown::EveryRun;
+  int maxImageSize = 0;
+  double changedAt = 0;
+};
+
+Observed observedOf(PhAgentObservationState &state) {
+  std::lock_guard lock(state.mutex);
+  return {state.key,   state.description,  state.value,
+          state.shown, state.maxImageSize, state.changedAt};
+}
+
+// "640x480", or what it was sent at and what it was.
+std::string pictureSize(const PhImage &image,
+                        const PhAgentAttachment *picture = nullptr) {
+  std::string size = std::format("{}x{}", image.width(), image.height());
+  if (picture && picture->truncated)
+    size = std::format("{}x{}, scaled from {}", picture->width, picture->height,
+                       size);
+  return size;
+}
+
+// How long a value has stayed as it is, when that tells something: a camera
+// that froze, a sensor that stopped reporting.
+double unchangedFor(const Observed &observed, double t) {
+  return observed.changedAt > 0 ? t - observed.changedAt : 0;
+}
+constexpr double kStaleAfter = 2; // seconds
 } // namespace
 
 struct PhAgentNode::Impl {
@@ -118,6 +151,7 @@ struct PhAgentNode::Impl {
   PhAgentMemory memory = PhAgentMemory::Auto;
   PhAgentToolAccess toolAccess = PhAgentToolAccess::ReadOnly;
   int maxIterations = 8;
+  int keptImages = 4;
   double timeout = 120;
   PhAgentFailureAction onFailure = PhAgentFailureAction::Hold;
 
@@ -130,14 +164,17 @@ struct PhAgentNode::Impl {
     std::vector<std::shared_ptr<PhAgentToolState>> tools;
   };
 
-  // The run's snapshot (graph thread -> worker).
+  // The run's snapshot (graph thread -> worker). The observations are put in
+  // its message on the worker: a picture is scaled and encoded there, not on
+  // the graph's step.
   std::string jobText;
-  std::vector<PhAgentAttachment> jobAttachments;
+  std::vector<Observed> jobObservations;
   PhAgentTools jobTools;
   std::shared_ptr<PhChatModel> jobModel;
   std::string jobError; // why there is no model
   std::string jobSystem;
   int jobMaxIterations = 8;
+  int jobKeptImages = 4;
   bool jobFresh = false; // starts a new conversation
   PhAgentToolAccess jobAccess = PhAgentToolAccess::ReadOnly;
   Links jobLinks;
@@ -275,6 +312,15 @@ void PhAgentNode::setMaxIterations(int maxIterations) {
   notifyPropertyChanged("maxIterations");
 }
 
+int PhAgentNode::keptImages() const { return _impl->keptImages; }
+void PhAgentNode::setKeptImages(int count) {
+  count = std::max(0, count);
+  if (_impl->keptImages == count)
+    return;
+  _impl->keptImages = count;
+  notifyPropertyChanged("keptImages");
+}
+
 double PhAgentNode::timeout() const { return _impl->timeout; }
 void PhAgentNode::setTimeout(double seconds) {
   seconds = std::max(0.0, seconds);
@@ -349,7 +395,8 @@ bool PhAgentNode::prepareJob() {
       _impl->lastStart < 0 || t - _impl->lastStart >= _impl->interval;
   std::vector<uint64_t> revisions;
   for (const auto &[node, state] : links.observations)
-    revisions.push_back(node->revision());
+    if (node->wakesAgent())
+      revisions.push_back(node->revision());
   switch (_impl->mode) {
   case PhAgentRunMode::Trigger:
     break;
@@ -367,8 +414,6 @@ bool PhAgentNode::prepareJob() {
   _impl->lastStart = t;
   _impl->seenRevisions = revisions;
 
-  // What it sees now, by name. Read straight from the nodes: this is the
-  // graph thread, and their states are only filled in when they run.
   // It is told only what is new, whatever started the run: the same words
   // again would read as someone repeating themselves (a timer's tick is not
   // the last thing said, said again).
@@ -398,30 +443,12 @@ bool PhAgentNode::prepareJob() {
   _impl->lastSystem = keeps ? system : std::string();
   std::string text = "<context>\n" + context + "\n</context>\n\n" +
                      (said.empty() ? std::string("No new message.") : said);
-  std::vector<PhAgentAttachment> attachments;
-  if (!links.observations.empty()) {
-    std::string observed;
-    for (const auto &[node, state] : links.observations) {
-      const std::string key = phAgentKey(node->getName());
-      const PhGraphPort *valuePort = node->findInput("value");
-      const PhVariant value = valuePort ? valuePort->value() : PhVariant();
-      observed += "- " + key;
-      if (!node->description().empty())
-        observed += " (" + node->description() + ")";
-      if (auto image = value.getAs<PhImage>()) {
-        std::string error;
-        if (auto picture =
-                PhAgentAttachment::fromImage(*image, key + ".jpg", error)) {
-          attachments.push_back(std::move(*picture));
-          observed += ": the attached picture " + key + ".jpg\n";
-        } else {
-          observed += ": no picture (" + error + ")\n";
-        }
-      } else {
-        observed += ": " + observedValue(value).dump() + "\n";
-      }
-    }
-    text += "\n\n<observations>\n" + observed + "</observations>";
+  // What it sees now: the states were synced as the links were collected.
+  std::vector<Observed> observations;
+  bool seesPicture = false;
+  for (const auto &[node, state] : links.observations) {
+    observations.push_back(observedOf(*state));
+    seesPicture = seesPicture || observations.back().value.getAs<PhImage>();
   }
 
   // What it can call: the wired pieces, and the engine's tools as allowed.
@@ -433,29 +460,57 @@ bool PhAgentNode::prepareJob() {
       states.push_back(state);
     PhToolCatalog::Tool read;
     read.name = "read_observations";
-    read.description = "What you observe now, by name; pictures as images.";
-    read.inputSchema = {{"type", "object"}, {"properties", Json::object()}};
+    read.description =
+        "What you observe now, by name; pictures as images. `names` picks "
+        "which (all when left out): ask only for the pictures you need.";
+    read.inputSchema = {
+        {"type", "object"},
+        {"properties",
+         {{"names", {{"type", "array"}, {"items", {{"type", "string"}}}}}}}};
     read.readOnly = true;
-    read.handler = [states](const Json &) {
+    read.handler = [states](const Json &args) {
+      std::vector<std::string> names;
+      if (args.is_object() && args.contains("names") &&
+          args["names"].is_array())
+        for (const auto &name : args["names"])
+          if (name.is_string())
+            names.push_back(name.get<std::string>());
+      const double t = now();
       Json values = Json::object();
+      Json stale = Json::object();
       Json content = Json::array();
       for (const auto &state : states) {
-        std::lock_guard lock(state->mutex);
-        if (auto image = state->value.getAs<PhImage>()) {
+        const Observed observed = observedOf(*state);
+        if (!names.empty() &&
+            std::find(names.begin(), names.end(), observed.key) == names.end())
+          continue;
+        if (const double s = unchangedFor(observed, t); s >= kStaleAfter)
+          stale[observed.key] = std::round(s * 10) / 10;
+        if (auto image = observed.value.getAs<PhImage>()) {
           std::string error;
-          if (auto picture = PhAgentAttachment::fromImage(
-                  *image, state->key + ".jpg", error)) {
-            values[state->key] = "picture " + std::to_string(content.size());
+          if (auto picture =
+                  PhAgentAttachment::fromImage(*image, observed.key + ".jpg",
+                                               error, observed.maxImageSize)) {
+            values[observed.key] =
+                std::format("picture {} ({})", content.size(),
+                            pictureSize(*image, &*picture));
             content.push_back({{"type", "image"},
                                {"mimeType", picture->mimeType},
                                {"data", picture->base64}});
-            continue;
+          } else {
+            values[observed.key] = "no picture (" + error + ")";
           }
+          continue;
         }
-        values[state->key] = observedValue(state->value);
+        values[observed.key] = observedValue(observed.value);
       }
+      if (!names.empty() && values.empty())
+        throw std::runtime_error("nothing observed by those names");
+      Json answer = {{"values", values}};
+      if (!stale.empty())
+        answer["unchangedForSeconds"] = stale;
       content.insert(content.begin(),
-                     {{"type", "text"}, {"text", values.dump()}});
+                     Json{{"type", "text"}, {"text", answer.dump()}});
       return Json{{"content", content}};
     };
     tools.own.push_back(std::move(read));
@@ -521,15 +576,22 @@ bool PhAgentNode::prepareJob() {
   }
 
   _impl->jobText = std::move(text);
-  _impl->jobAttachments = std::move(attachments);
+  _impl->jobObservations = std::move(observations);
   _impl->jobTools = std::move(tools);
   _impl->jobModel = phTakeChatModel(*this, _impl->jobError);
   if (_impl->jobModel && !_impl->jobModel->supportsTools()) {
     _impl->jobError = _impl->jobModel->displayName() + " cannot use tools";
     _impl->jobModel.reset();
   }
+  // A camera it cannot see is not quietly left out of what it is shown.
+  if (_impl->jobModel && seesPicture && !_impl->jobModel->supportsVision()) {
+    _impl->jobError = _impl->jobModel->displayName() +
+                      " does not see images; an observation is a picture";
+    _impl->jobModel.reset();
+  }
   _impl->jobSystem = system;
   _impl->jobMaxIterations = _impl->maxIterations;
+  _impl->jobKeptImages = _impl->keptImages;
   _impl->jobFresh = !_impl->keepsConversation();
   _impl->jobAccess = _impl->toolAccess;
   _impl->jobLinks = std::move(links);
@@ -560,6 +622,7 @@ void PhAgentNode::runJob() {
   // It is whoever the instructions say, not a CLI's coding assistant.
   session->setReplacesBuiltInAgent(true);
   session->setMaxIterations(_impl->jobMaxIterations);
+  session->setKeptImages(_impl->jobKeptImages);
   session->setTools(_impl->jobTools);
   // There is no one to ask: what the access allows runs, the rest is refused.
   if (_impl->jobAccess == PhAgentToolAccess::Full)
@@ -569,7 +632,44 @@ void PhAgentNode::runJob() {
   if (_impl->stopRequested.load())
     return;
 
-  session->send(_impl->jobText, nullptr, _impl->jobAttachments,
+  // What it sees now, by name.
+  std::string text = std::move(_impl->jobText);
+  std::vector<PhAgentAttachment> attachments;
+  if (!_impl->jobObservations.empty()) {
+    const double t = now();
+    std::string observed;
+    for (const Observed &o : _impl->jobObservations) {
+      observed += "- " + o.key;
+      if (!o.description.empty())
+        observed += " (" + o.description + ")";
+      const bool onRequest = o.shown == PhAgentObservationShown::OnRequest;
+      if (auto image = o.value.getAs<PhImage>()) {
+        std::string error;
+        if (onRequest) {
+          observed += ": a picture (" + pictureSize(*image) +
+                      "), not attached; read_observations shows it";
+        } else if (auto picture = PhAgentAttachment::fromImage(
+                       *image, o.key + ".jpg", error, o.maxImageSize)) {
+          observed += ": the attached picture " + o.key + ".jpg (" +
+                      pictureSize(*image, &*picture) + ")";
+          attachments.push_back(std::move(*picture));
+        } else {
+          observed += ": no picture (" + error + ")";
+        }
+      } else if (onRequest) {
+        observed += ": not shown; read_observations reads it";
+      } else {
+        observed += ": " + observedValue(o.value).dump();
+      }
+      if (const double s = unchangedFor(o, t); s >= kStaleAfter)
+        observed += " (unchanged for " + ago(s) + ")";
+      observed += "\n";
+    }
+    text += "\n\n<observations>\n" + observed + "</observations>";
+  }
+  _impl->jobObservations.clear();
+
+  session->send(text, nullptr, attachments,
                 [&](size_t, const PhAgentEntry &entry) {
                   if (entry.kind == PhAgentEntry::Kind::Assistant)
                     _impl->resultText = entry.text;
@@ -712,6 +812,15 @@ PH_REGISTRATION {
           [](const PhAgentNode &n) { return n.maxIterations(); },
           [](PhAgentNode &n, int v) { n.setMaxIterations(v); })
       .meta(PhMeta::Min, 1)
+      .property(
+          "keptImages", [](const PhAgentNode &n) { return n.keptImages(); },
+          [](PhAgentNode &n, int v) { n.setKeptImages(v); })
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "Pictures a conversation that goes on keeps, the latest ones; "
+            "older ones are replaced by a note so each run does not send "
+            "every frame it was ever shown. 0: all. A CLI agent (Claude "
+            "Code) keeps its own conversation.")
       .property(
           "timeout", [](const PhAgentNode &n) { return n.timeout(); },
           [](PhAgentNode &n, double v) { n.setTimeout(v); })

@@ -2,7 +2,9 @@
 #include "PhChatModel.hpp"
 #include "PhKnowledgeBase.hpp"
 #include "PhToolCatalog.hpp"
+#include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -12,6 +14,7 @@ struct PhApiAgent::Impl {
   std::shared_ptr<PhChatModel> model;
   std::string systemPrompt;
   int maxIterations = 8;
+  int keptImages = 0;
   std::vector<PhAiMessage> history;
   ApprovalCallback approval;
   PhAgentTools tools;
@@ -62,6 +65,36 @@ struct PhApiAgent::Impl {
     if (!tools.catalog)
       throw std::out_of_range("unknown tool: " + name);
     return catalog.call(name, args);
+  }
+
+  // Pictures past the latest keptImages leave the history, newest kept, and
+  // the message they were in says so. The latest message with pictures keeps
+  // them all: they are what it is being shown now.
+  void forgetOldImages() {
+    if (keptImages <= 0)
+      return;
+    size_t kept = 0;
+    const size_t limit = static_cast<size_t>(keptImages);
+    for (auto it = history.rbegin(); it != history.rend(); ++it) {
+      std::vector<PhAiImage> &images = it->images;
+      if (images.empty())
+        continue;
+      const size_t room = kept == 0      ? images.size()
+                          : kept < limit ? limit - kept
+                                         : 0;
+      if (images.size() <= room) {
+        kept += images.size();
+        continue;
+      }
+      const size_t dropped = images.size() - room;
+      images.erase(images.begin(),
+                   images.begin() + static_cast<std::ptrdiff_t>(dropped));
+      kept += room;
+      it->content += (it->content.empty() ? "" : "\n") + std::string("[") +
+                     std::to_string(dropped) +
+                     (dropped == 1 ? " earlier picture" : " earlier pictures") +
+                     " no longer kept]";
+    }
   }
 
   // Every tool call needs an answer in the history, or the provider rejects
@@ -122,6 +155,9 @@ void PhApiAgent::setApprovalCallback(ApprovalCallback callback) {
 }
 void PhApiAgent::setTools(PhAgentTools tools) {
   _impl->tools = std::move(tools);
+}
+void PhApiAgent::setKeptImages(int count) {
+  _impl->keptImages = std::max(0, count);
 }
 void PhApiAgent::setKnowledgeBase(PhKnowledgeBase *knowledge, size_t topK) {
   _impl->knowledge = knowledge;
@@ -222,6 +258,7 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
   for (int iter = 0; iter < _impl->maxIterations; ++iter) {
     if (_impl->cancelled.load())
       return;
+    _impl->forgetOldImages();
     PhAiRequest request;
     request.messages = _impl->history;
     request.tools = tools;

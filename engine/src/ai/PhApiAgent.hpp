@@ -26,6 +26,11 @@ public:
   PhApiAgent &operator=(const PhApiAgent &) = delete;
 
   void setMaxIterations(int iterations);
+  // Keeps only the latest `count` pictures in the history -- an agent shown a
+  // camera every run would otherwise send every frame it was ever shown again
+  // with each request. Older ones are replaced by a note. 0 (default) keeps
+  // all.
+  void setKeptImages(int count);
 
   // Attach a retrieval knowledge base (RAG). When set, each turn embeds the
   // user message, retrieves the top-k nearest documents, and injects them into
