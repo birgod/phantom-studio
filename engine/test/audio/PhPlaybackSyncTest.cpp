@@ -575,7 +575,7 @@ TEST_F(PhPlaybackSyncTest, OnePulseStartsAClipAndAMediaTextureTogether) {
   auto movie = std::make_shared<PhMovieResource>();
   movie->setSourcePath(path);
   auto texture = std::make_shared<PhMediaTextureResource>();
-  texture->setSource(std::static_pointer_cast<PhMediaResource>(movie));
+  texture->setSource(std::static_pointer_cast<PhResource>(movie));
   texture->enable();
   texture->update(); // what drawing it does: opens the movie
   ASSERT_NE(texture->transport(), nullptr) << "a texture in use has a playhead";

@@ -591,7 +591,8 @@ TEST(PhMediaPlayback, ASourceIsMediaOrADeviceWithAPicture) {
 
   // Anything else set as the source is no source.
   PhMediaPlayback playback;
-  EXPECT_FALSE(playback.setSource(std::make_shared<PhSensorTestResource>()));
+  EXPECT_FALSE(playback.setSource(std::static_pointer_cast<PhResource>(
+      std::make_shared<PhSensorTestResource>())));
   EXPECT_FALSE(playback.getSource());
 }
 

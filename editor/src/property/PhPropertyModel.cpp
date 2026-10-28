@@ -36,6 +36,7 @@
 #include <PhMatrix.hpp>
 #include <PhMediaDecoder.hpp>
 #include <PhMediaPlayback.hpp>
+#include <PhVideoFrame.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeta.hpp>
 #include <PhMoveComponentCommand.hpp>
