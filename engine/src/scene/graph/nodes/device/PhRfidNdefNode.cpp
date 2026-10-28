@@ -208,12 +208,12 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhRfidAccessNode>()
-      .type_meta(PhMeta::Category, "RFID");
+      .type_meta(PhMeta::Category, "Device");
   PhType<PhRfidNdefWriteNode>("RfidNdefWriteNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhRfidAccessNode>()
-      .type_meta(PhMeta::Category, "RFID")
+      .type_meta(PhMeta::Category, "Device")
       .property(
           "language", [](const PhRfidNdefWriteNode &n) { return n.language(); },
           [](PhRfidNdefWriteNode &n, const std::string &v) {

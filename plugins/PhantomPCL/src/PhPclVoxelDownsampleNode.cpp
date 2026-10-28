@@ -58,7 +58,7 @@ PH_REGISTRATION {
   PhType<PhPclVoxelDownsampleNode>("PclVoxelDownsampleNode").module("PCL")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "PCL")
+      .type_meta(PhMeta::Category, "CV")
       .property("leafSize", &PhPclVoxelDownsampleNode::leafSize,
                 &PhPclVoxelDownsampleNode::setLeafSize);
 }

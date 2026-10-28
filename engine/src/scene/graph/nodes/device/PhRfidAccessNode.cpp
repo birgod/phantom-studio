@@ -90,7 +90,7 @@ PH_REGISTRATION {
   PhType<PhRfidAccessNode>("RfidAccessNode")
       .module("SceneGraph")
       .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "RFID")
+      .type_meta(PhMeta::Category, "Device")
       .property("device", &PhRfidAccessNode::device,
                 &PhRfidAccessNode::setDevice)
       .meta(PhMeta::Description, "The reader: an RFID reader device asset.")

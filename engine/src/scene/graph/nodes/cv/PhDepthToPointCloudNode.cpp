@@ -100,7 +100,7 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Sensor")
+      .type_meta(PhMeta::Category, "CV")
       .property(
           "stride", [](const PhDepthToPointCloudNode &n) { return n.stride(); },
           [](PhDepthToPointCloudNode &n, int v) { n.setStride(v); })

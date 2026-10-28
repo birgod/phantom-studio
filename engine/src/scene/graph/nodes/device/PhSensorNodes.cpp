@@ -255,30 +255,30 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Sensor");
+      .type_meta(PhMeta::Category, "Device");
   PhType<PhDepthSensorNode>("DepthSensorNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Sensor");
+      .type_meta(PhMeta::Category, "Device");
   PhType<PhImuSensorNode>("ImuSensorNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Sensor");
+      .type_meta(PhMeta::Category, "Device");
   PhType<PhRangeSensorNode>("RangeSensorNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Sensor");
+      .type_meta(PhMeta::Category, "Device");
   PhType<PhLaserScanSensorNode>("LaserScanSensorNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Sensor");
+      .type_meta(PhMeta::Category, "Device");
   PhType<PhPointCloudSensorNode>("PointCloudSensorNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Sensor");
+      .type_meta(PhMeta::Category, "Device");
 }

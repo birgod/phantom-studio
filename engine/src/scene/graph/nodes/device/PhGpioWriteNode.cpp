@@ -87,7 +87,7 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhPinNode>()
-      .type_meta(PhMeta::Category, "Peripheral")
+      .type_meta(PhMeta::Category, "Device")
       .method("getPinListStr", static_cast<std::string (PhGpioWriteNode::*)()
                                                const>(&PhGpioWriteNode::getPinListStr))
       .property(

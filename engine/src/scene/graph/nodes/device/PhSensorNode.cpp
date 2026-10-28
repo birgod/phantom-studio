@@ -82,7 +82,7 @@ PH_REGISTRATION {
   PhType<PhSensorNode>("SensorNode")
       .module("SceneGraph")
       .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Sensor")
+      .type_meta(PhMeta::Category, "Device")
       .property("device", &PhSensorNode::device, &PhSensorNode::setDevice)
       .method("getSensorListStr", &PhSensorNode::getSensorListStr)
       .property(

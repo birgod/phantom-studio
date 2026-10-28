@@ -75,7 +75,7 @@ PH_REGISTRATION {
   PhType<PhCvDepthMaskNode>("CvDepthMaskNode").module("OpenCV")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "OpenCV")
+      .type_meta(PhMeta::Category, "CV")
       .property("minDepth", &PhCvDepthMaskNode::minDepth,
                 &PhCvDepthMaskNode::setMinDepth)
       .property("maxDepth", &PhCvDepthMaskNode::maxDepth,

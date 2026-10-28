@@ -57,7 +57,7 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Sensor")
+      .type_meta(PhMeta::Category, "CV")
       .property(
           "minDepth", [](const PhDepthColorizeNode &n) { return n.minDepth(); },
           [](PhDepthColorizeNode &n, float v) { n.setMinDepth(v); })

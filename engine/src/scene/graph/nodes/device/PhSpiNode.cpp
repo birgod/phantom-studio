@@ -122,7 +122,7 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhPinNode>()
-      .type_meta(PhMeta::Category, "Peripheral")
+      .type_meta(PhMeta::Category, "Device")
       .property(
           "bus", [](const PhSpiNode &n) { return n.bus(); },
           [](PhSpiNode &n, int v) { n.setBus(v); })

@@ -97,7 +97,7 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Actuator")
+      .type_meta(PhMeta::Category, "Device")
       .property("device", &PhActuatorNode::device, &PhActuatorNode::setDevice)
       .meta(PhMeta::Description, "The device asset whose actuator to command.")
       .method("getActuatorListStr", &PhActuatorNode::getActuatorListStr)

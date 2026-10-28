@@ -57,7 +57,7 @@ PH_REGISTRATION {
   PhType<PhPinNode>("PinNode")
       .module("SceneGraph")
       .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Peripheral")
+      .type_meta(PhMeta::Category, "Device")
       .property("device", &PhPinNode::device, &PhPinNode::setDevice)
       .meta(PhMeta::Description,
             "The pin header: a device asset that offers pins.");

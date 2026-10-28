@@ -52,7 +52,7 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Sensor")
+      .type_meta(PhMeta::Category, "CV")
       .property("pointCloud", &PhPointCloudToResourceNode::pointCloud,
                 &PhPointCloudToResourceNode::setPointCloud);
 }
