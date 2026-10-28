@@ -8,10 +8,11 @@
 #include <string>
 
 class PhImage;
-class PhMediaResource;
+class PhResource;
 
 /**
- * @brief Texture that shows a media input: a movie, a camera, a stream, a card
+ * @brief Texture that shows a media input: a movie, a stream, a card, or the
+ * picture of a device (a webcam, a depth camera)
  *
  * There is one of these rather than one per kind of input because a texture
  * only ever does two things with a source -- ask for the current frame and put
@@ -45,9 +46,16 @@ public:
   PhMediaTextureResource(PhMediaTextureResource &&) = delete;
   PhMediaTextureResource &operator=(PhMediaTextureResource &&) = delete;
 
-  // The input to show (refType): serialized by id, edited as an object ref.
-  void setSource(PhSharedRef<PhMediaResource> source);
-  PhSharedRef<PhMediaResource> getSource() const;
+  // The input to show, a media asset or a device (PhMediaPlayback::setSource):
+  // serialized by id, edited as an object ref.
+  void setSource(PhSharedRef<PhResource> source);
+  PhSharedRef<PhResource> getSource() const;
+  // Which of the device's sensors, when the source is a device.
+  void setSensor(const std::string &name);
+  const std::string &getSensor() const;
+  std::string getSourceChoices() const;
+  std::string getSensorChoices() const;
+  bool hasDeviceSource() const;
 
   // Authoring transport. Applied to the source when one opens and kept here
   // afterwards, so a live input accepts them and simply has nowhere to use

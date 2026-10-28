@@ -8,7 +8,7 @@
 // A ROS 2 device as a project asset (New Asset > Device > ROS Device): the
 // nodes that drive it, run inside Phantom Studio, and the topics they publish,
 // as sensors. Everything that reads a sensor -- graph nodes, the 3D Sensor
-// component, Sensor Video in 2D -- works with it unchanged, so a ROS camera
+// component, a Media Player in 2D -- works with it unchanged, so a ROS camera
 // driver is used exactly as a RealSense is.
 //
 // Nodes are composable nodes from the installation's packages (what `ros2

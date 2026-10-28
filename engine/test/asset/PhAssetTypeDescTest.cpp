@@ -21,7 +21,6 @@ TEST(PhAssetTypeDescTest, KindsMatchTheDeclaredMetadata) {
   EXPECT_EQ(PhAssetTypes::describe("FontResource").kind, "font");
   EXPECT_EQ(PhAssetTypes::describe("Material3dResource").kind, "material");
   EXPECT_EQ(PhAssetTypes::describe("MovieResource").kind, "media");
-  EXPECT_EQ(PhAssetTypes::describe("WebCamResource").kind, "media");
   EXPECT_EQ(PhAssetTypes::describe("ScriptResource").kind, "script");
   EXPECT_EQ(PhAssetTypes::describe("Mesh3dResource").kind, "mesh3d");
   EXPECT_EQ(PhAssetTypes::describe("SceneContainer3dResource").kind, "scene3d");
@@ -51,7 +50,8 @@ TEST(PhAssetTypeDescTest, PreviewSurfacePrefersTheDerivedDeclaration) {
   EXPECT_EQ(PhAssetTypes::describe("ImageTextureResource").preview, "image");
   EXPECT_EQ(PhAssetTypes::describe("MediaTextureResource").preview, "texture");
   // Every media input inherits the live surface from PhMediaResource; a movie
-  // overrides it because it has a poster frame and a playhead to offer.
+  // overrides it because it has a poster frame and a playhead to offer. A
+  // device with a picture declares the same live surface.
   EXPECT_EQ(PhAssetTypes::describe("MediaResource").preview, "media");
   EXPECT_EQ(PhAssetTypes::describe("WebCamResource").preview, "media");
   EXPECT_EQ(PhAssetTypes::describe("MovieResource").preview, "video");

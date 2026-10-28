@@ -359,6 +359,17 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
   // "<scene>:<kind>:<id>", and an id has no colon in it.
   QString objectId;
   const PhDragItem item = PhDragItem::parse(dragged);
+  // An asset from the browser stands for its id (a sub-asset's, with one).
+  if (item.isValid() && item.kind == PhDragItem::Kind::Asset) {
+    auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    const PhAsset *asset =
+        assets ? assets->getByPath(item.path.toStdString()) : nullptr;
+    if (!asset)
+      return {};
+    const QString id = QString::fromStdString(
+        PhSubAsset::makeId(asset->id, item.fragment.toStdString()));
+    return choices.contains(id) ? id : QString();
+  }
   if (item.isValid() && item.kind == PhDragItem::Kind::Object)
     objectId = item.objectId;
   else if (!dragged.startsWith('{'))

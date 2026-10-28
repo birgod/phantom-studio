@@ -3,13 +3,13 @@
 #include <PhDeviceResource.hpp>
 #include <PhGraphPort.hpp>
 #include <PhImage.hpp>
-#include <PhMediaResource.hpp>
+#include <PhMediaPlayback.hpp>
 #include <PhMediaSource.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhSensorComponent3d.hpp>
 #include <PhSensorNodes.hpp>
 #include <PhSensorOps.hpp>
-#include <PhSensorVideoResource.hpp>
+#include <PhSensorPictureSource.hpp>
 #include <PhSensors.hpp>
 #include <PhTensor.hpp>
 #include <PhTensorOps.hpp>
@@ -17,7 +17,7 @@
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
-#include <PhVideoCameraResource.hpp>
+#include <PhWebCamResource.hpp>
 #include <chrono>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -99,59 +99,6 @@ asDevice(const std::shared_ptr<TestDevice> &device) {
   return device;
 }
 
-// A live video input -- what a webcam asset is -- driven by hand.
-class TestVideo : public PhMediaResource {
-public:
-  class Capture : public PhMediaSource {
-  public:
-    bool open() override { return true; }
-    void close() override {}
-    bool isOpen() const override { return true; }
-    uint64_t frameCount() const override {
-      std::lock_guard<std::mutex> lock(_mutex);
-      return _count;
-    }
-    PhVideoFrame acquireFrame() override {
-      std::lock_guard<std::mutex> lock(_mutex);
-      return _frame;
-    }
-    // A new RGBA8 frame, as a camera publishes one.
-    std::shared_ptr<const PhImage> push(int width, int height) {
-      auto image =
-          std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
-      image->fill(1, 2, 3, 255);
-      std::lock_guard<std::mutex> lock(_mutex);
-      _frame = phVideoFrameFromImage(image);
-      ++_count;
-      return image;
-    }
-
-  private:
-    mutable std::mutex _mutex;
-    PhVideoFrame _frame;
-    uint64_t _count = 0;
-  };
-
-  std::shared_ptr<Capture> capture = std::make_shared<Capture>();
-  bool active = false;
-
-  std::shared_ptr<PhMediaSource> openSource() override {
-    return active ? capture : nullptr;
-  }
-  bool isPositioned() const override { return false; }
-
-  // Another camera chosen: a new capture, announced the way a webcam asset
-  // announces it.
-  void swapCapture() {
-    capture = std::make_shared<Capture>();
-    notifyPropertyChanged("deviceName");
-  }
-
-protected:
-  void onEnable() override { active = true; }
-  void onDisable() override { active = false; }
-};
-
 // A kind the engine does not ship, defined the way a plugin defines one: a
 // sample type with its name, and the views that suit it.
 struct TestThermalFrame {
@@ -192,14 +139,8 @@ public:
   }
 };
 
-template <typename Pred> bool waitFor(Pred pred) {
-  for (int i = 0; i < 400; ++i) {
-    if (pred())
-      return true;
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
-  return pred();
-}
+// A resource that is neither media nor a device.
+class PhSensorTestResource : public PhResource {};
 
 } // namespace
 
@@ -586,98 +527,101 @@ TEST(PhDepthColorizeNode, ProducesAViewableImage) {
   EXPECT_EQ(image->format(), PhPixelFormat::RGBA8);
 }
 
-// ── Sensor video (2D) ────────────────────────────────────────────────────
+// ── A device's picture (what a Media Player shows) ───────────────────────
 
-TEST(PhSensorVideoResource, IsALiveMediaInputOverTheDevice) {
+TEST(PhSensorPictureSource, ShowsTheNamedSensorAsRGBA) {
   auto device = std::make_shared<TestDevice>();
-  PhSensorVideoResource video;
-  video.setDevice(asDevice(device));
-  EXPECT_FALSE(video.isPositioned());
-  EXPECT_EQ(video.getSensorListStr(), "Color\nInfrared 1\nDepth");
+  EXPECT_EQ(PhSensorPictureSource::pictureSensorList(*device),
+            "Color\nInfrared 1\nDepth");
 
-  EXPECT_EQ(video.openSource(), nullptr); // nothing until in use
-  video.enable();
-  EXPECT_TRUE(device->isStreaming()); // using the picture uses the device
-  auto source = video.openSource();
-  ASSERT_TRUE(source);
-  EXPECT_TRUE(source->isLive());
-
-  EXPECT_FALSE(source->acquireFrame().isValid());
+  PhSensorPictureSource source(asDevice(device), ""); // the first: Color
+  EXPECT_TRUE(source.isLive());
+  EXPECT_FALSE(source.acquireFrame().isValid());
   device->publishColor();
-  PhVideoFrame frame = source->acquireFrame();
+  PhVideoFrame frame = source.acquireFrame();
   ASSERT_TRUE(frame.isValid());
   EXPECT_EQ(frame.format, PhPixelFormat::RGBA8); // what media sources promise
-  EXPECT_EQ(source->frameCount(), 1u);
-  source->acquireFrame(); // same sensor frame: not a new one
-  EXPECT_EQ(source->frameCount(), 1u);
+  EXPECT_EQ(source.frameCount(), 1u);
+  source.acquireFrame(); // same sensor frame: not a new one
+  EXPECT_EQ(source.frameCount(), 1u);
 
   // Depth is shown as colour.
-  video.setSensor("Depth");
+  PhSensorPictureSource depth(asDevice(device), "Depth");
   device->publishDepth(1.0f);
-  frame = source->acquireFrame();
+  frame = depth.acquireFrame();
   ASSERT_TRUE(frame.isValid());
   EXPECT_EQ(frame.format, PhPixelFormat::RGBA8);
   EXPECT_EQ(frame.width, 4);
-  EXPECT_EQ(source->frameCount(), 2u);
+}
 
-  video.disable();
+TEST(PhMediaPlayback, TakesADeviceAsItsSource) {
+  auto device = std::make_shared<TestDevice>();
+  PhMediaPlayback playback;
+  ASSERT_TRUE(playback.setSource(std::static_pointer_cast<PhResource>(device)));
+  EXPECT_TRUE(playback.isDeviceSource());
+  EXPECT_FALSE(playback.isPositioned());
+  EXPECT_EQ(playback.sensorChoices(), "Color\nInfrared 1\nDepth");
+
+  playback.setActive(true);
+  EXPECT_TRUE(device->isStreaming()); // showing the picture uses the device
+  device->publishColor();
+  PhVideoFrame frame = playback.acquire();
+  ASSERT_TRUE(frame.isValid());
+  EXPECT_EQ(frame.width, 4);
+  EXPECT_EQ(playback.frameCount(), 1u);
+  EXPECT_EQ(playback.transport(), nullptr); // live: nothing to position
+
+  ASSERT_TRUE(playback.setSensor("Depth"));
+  device->publishDepth(1.0f);
+  frame = playback.acquire();
+  ASSERT_TRUE(frame.isValid());
+  EXPECT_EQ(frame.format, PhPixelFormat::RGBA8);
+
+  playback.setActive(false);
   EXPECT_FALSE(device->isStreaming());
 }
 
-// ── Video camera (a video input as a Camera sensor) ──────────────────────
+TEST(PhMediaPlayback, ASourceIsMediaOrADeviceWithAPicture) {
+  EXPECT_TRUE(PhMediaPlayback::isSourceType("MovieResource"));
+  EXPECT_TRUE(PhMediaPlayback::isSourceType("WebCamResource"));
+  // Devices that measure nothing to look at are not offered.
+  EXPECT_FALSE(PhMediaPlayback::isSourceType("GamepadResource"));
+  EXPECT_FALSE(PhMediaPlayback::isSourceType("DeviceResource"));
+  EXPECT_FALSE(PhMediaPlayback::isSourceType("ImageTextureResource"));
 
-TEST(PhVideoCameraResource, IsACameraOverAVideoInput) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("VideoCameraResource");
-  ASSERT_NE(type, nullptr);
-  EXPECT_GT(type->getConstructorCount(), 0u); // New Asset offers it
-
-  auto video = std::make_shared<TestVideo>();
-  PhVideoCameraResource camera;
-  camera.setVideo(std::static_pointer_cast<PhMediaResource>(video));
-  auto color = camera.find<PhCameraSensor>("Color");
-  ASSERT_TRUE(color);
-
-  camera.enable();
-  EXPECT_TRUE(video->active); // using the camera uses the video
-  auto pushed = video->capture->push(64, 48);
-  ASSERT_TRUE(waitFor([&] { return color->frameCount() >= 1; }));
-  EXPECT_TRUE(waitFor([&] { return camera.isStreaming(); }));
-
-  auto frame = color->latest();
-  ASSERT_TRUE(frame);
-  EXPECT_EQ(frame->image, pushed); // the capture's own pixels, not a copy
-  // A 70 degree pinhole, centred in whole-coordinate pixel centres.
-  EXPECT_NEAR(frame->intrinsics.fx,
-              32.0f / std::tan(35.0f * 3.14159265f / 180.0f), 1e-3f);
-  EXPECT_FLOAT_EQ(frame->intrinsics.fy, frame->intrinsics.fx);
-  EXPECT_FLOAT_EQ(frame->intrinsics.cx, 31.5f);
-  EXPECT_FLOAT_EQ(frame->intrinsics.cy, 23.5f);
-  EXPECT_EQ(frame->intrinsics.distortion, PhSensorDistortion::None);
-
-  // Nothing new, nothing published.
-  std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  EXPECT_EQ(color->frameCount(), 1u);
-
-  camera.disable();
-  EXPECT_FALSE(video->active);
-  EXPECT_FALSE(camera.isStreaming());
+  // Anything else set as the source is no source.
+  PhMediaPlayback playback;
+  EXPECT_FALSE(playback.setSource(std::make_shared<PhSensorTestResource>()));
+  EXPECT_FALSE(playback.getSource());
 }
 
-TEST(PhVideoCameraResource, ACalibrationReplacesTheFieldOfView) {
-  auto video = std::make_shared<TestVideo>();
-  PhVideoCameraResource camera;
-  camera.setVideo(std::static_pointer_cast<PhMediaResource>(video));
-  camera.setFx(100.0f);
-  camera.setFy(101.0f);
-  camera.setCx(30.0f);
-  camera.setK1(0.1f);
-  camera.setP2(-0.01f);
-  auto color = camera.find<PhCameraSensor>();
+// ── Webcam ───────────────────────────────────────────────────────────────
 
-  camera.enable();
-  video->capture->push(64, 48);
-  ASSERT_TRUE(waitFor([&] { return color->frameCount() >= 1; }));
-  const PhSensorIntrinsics k = color->latest()->intrinsics;
+TEST(PhWebCamResource, IsACameraDevice) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("WebCamResource");
+  ASSERT_NE(type, nullptr);
+  EXPECT_GT(type->getConstructorCount(), 0u); // New Asset offers it
+  EXPECT_TRUE(PhTypeChain::derivesFrom("WebCamResource", "DeviceResource"));
+
+  PhWebCamResource webcam;
+  ASSERT_TRUE(webcam.find<PhCameraSensor>("Color"));
+  // A 70 degree pinhole, centred in whole-coordinate pixel centres.
+  const PhSensorIntrinsics k = webcam.intrinsicsFor(64, 48);
+  EXPECT_NEAR(k.fx, 32.0f / std::tan(35.0f * 3.14159265f / 180.0f), 1e-3f);
+  EXPECT_FLOAT_EQ(k.fy, k.fx);
+  EXPECT_FLOAT_EQ(k.cx, 31.5f);
+  EXPECT_FLOAT_EQ(k.cy, 23.5f);
+  EXPECT_EQ(k.distortion, PhSensorDistortion::None);
+}
+
+TEST(PhWebCamResource, ACalibrationReplacesTheFieldOfView) {
+  PhWebCamResource webcam;
+  webcam.setFx(100.0f);
+  webcam.setFy(101.0f);
+  webcam.setCx(30.0f);
+  webcam.setK1(0.1f);
+  webcam.setP2(-0.01f);
+  const PhSensorIntrinsics k = webcam.intrinsicsFor(64, 48);
   EXPECT_FLOAT_EQ(k.fx, 100.0f);
   EXPECT_FLOAT_EQ(k.fy, 101.0f);
   EXPECT_FLOAT_EQ(k.cx, 30.0f);
@@ -685,55 +629,6 @@ TEST(PhVideoCameraResource, ACalibrationReplacesTheFieldOfView) {
   EXPECT_EQ(k.distortion, PhSensorDistortion::BrownConrady);
   EXPECT_FLOAT_EQ(k.coeffs[0], 0.1f);
   EXPECT_FLOAT_EQ(k.coeffs[3], -0.01f);
-  camera.disable();
-}
-
-// A webcam asset switched to another camera swaps its capture; the camera
-// device follows it rather than watching the one nobody chose any more.
-TEST(PhVideoCameraResource, FollowsTheVideoWhenItSwapsItsCapture) {
-  auto video = std::make_shared<TestVideo>();
-  PhVideoCameraResource camera;
-  camera.setVideo(std::static_pointer_cast<PhMediaResource>(video));
-  auto color = camera.find<PhCameraSensor>();
-  camera.enable();
-
-  video->capture->push(8, 8);
-  ASSERT_TRUE(waitFor([&] { return color->frameCount() >= 1; }));
-
-  video->swapCapture();
-  auto pushed = video->capture->push(16, 8);
-  ASSERT_TRUE(waitFor([&] { return color->frameCount() >= 2; }));
-  EXPECT_EQ(color->latest()->image, pushed);
-  EXPECT_EQ(color->latest()->intrinsics.width, 16);
-
-  // And to another asset entirely.
-  auto other = std::make_shared<TestVideo>();
-  camera.setVideo(std::static_pointer_cast<PhMediaResource>(other));
-  EXPECT_FALSE(video->active);
-  EXPECT_TRUE(other->active);
-  pushed = other->capture->push(4, 4);
-  ASSERT_TRUE(waitFor([&] { return color->frameCount() >= 3; }));
-  EXPECT_EQ(color->latest()->image, pushed);
-  camera.disable();
-}
-
-// The point of it: the Camera Sensor node takes a webcam like any camera.
-TEST(PhVideoCameraResource, FeedsTheCameraSensorNode) {
-  auto video = std::make_shared<TestVideo>();
-  auto camera = std::make_shared<PhVideoCameraResource>();
-  camera->setVideo(std::static_pointer_cast<PhMediaResource>(video));
-
-  PhCameraSensorNode node;
-  node.setDevice(std::static_pointer_cast<PhDeviceResource>(camera));
-  node.load();
-  EXPECT_TRUE(video->active);
-  video->capture->push(8, 4);
-  auto color = camera->find<PhCameraSensor>();
-  ASSERT_TRUE(waitFor([&] { return color->frameCount() >= 1; }));
-  node.process();
-  EXPECT_TRUE(node.getOutputs()[0]->value().isValid());
-  node.unload();
-  EXPECT_FALSE(video->active);
 }
 
 // ── Sensor component (3D) ────────────────────────────────────────────────
@@ -829,7 +724,7 @@ TEST(PhPointCloudSensorNode, PutsTheCloudOutInSceneAxes) {
 }
 
 // The point of kinds being open: one the engine has never heard of is shown
-// by Sensor Video and the 3D view all the same.
+// by a Media Player and the 3D view all the same.
 TEST(PhSensorKinds, APluginKindIsShownWithoutTheEngineKnowingIt) {
   auto device = std::make_shared<AnyDevice>();
   auto thermal = std::make_shared<PhSensorOf<TestThermalFrame>>("Thermal");
@@ -839,21 +734,17 @@ TEST(PhSensorKinds, APluginKindIsShownWithoutTheEngineKnowingIt) {
   EXPECT_EQ(device->find<PhSensorOf<TestSonarFrame>>(), sonar);
   EXPECT_EQ(device->find<PhCameraSensor>(), nullptr);
 
-  PhSensorVideoResource video;
-  video.setDevice(std::static_pointer_cast<PhDeviceResource>(device));
-  EXPECT_EQ(video.getSensorListStr(), "Thermal"); // the sonar has no picture
-  video.enable();
-  auto source = video.openSource();
-  ASSERT_TRUE(source);
+  // The sonar has no picture.
+  EXPECT_EQ(PhSensorPictureSource::pictureSensorList(*device), "Thermal");
+  PhSensorPictureSource source(device, "");
   TestThermalFrame heat;
   auto image = std::make_shared<PhImage>(3, 2, PhPixelFormat::RGBA8);
   image->fill(200, 40, 0, 255);
   heat.image = image;
   thermal->publish(heat);
-  PhVideoFrame frame = source->acquireFrame();
+  PhVideoFrame frame = source.acquireFrame();
   ASSERT_TRUE(frame.isValid());
   EXPECT_EQ(frame.width, 3);
-  video.disable();
 
   PhSensorComponent3d component;
   component.setDevice(std::static_pointer_cast<PhDeviceResource>(device));

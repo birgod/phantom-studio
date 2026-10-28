@@ -3,7 +3,6 @@
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
 #include "PhMediaPlayback.hpp"
-#include "PhMediaResource.hpp"
 #include "PhReflection.hpp"
 #include "PhTextureCrop2d.hpp"
 #include "PhVideoFrame.hpp"
@@ -25,13 +24,34 @@ PhMediaPlayerComponent2d::PhMediaPlayerComponent2d()
 
 PhMediaPlayerComponent2d::~PhMediaPlayerComponent2d() = default;
 
-void PhMediaPlayerComponent2d::setSource(PhSharedRef<PhMediaResource> source) {
+void PhMediaPlayerComponent2d::setSource(PhSharedRef<PhResource> source) {
   if (_impl->playback.setSource(std::move(source)))
     notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhMediaResource> PhMediaPlayerComponent2d::getSource() const {
+PhSharedRef<PhResource> PhMediaPlayerComponent2d::getSource() const {
   return _impl->playback.getSource();
+}
+
+void PhMediaPlayerComponent2d::setSensor(const std::string &name) {
+  if (_impl->playback.setSensor(name))
+    notifyPropertyChanged("sensor");
+}
+
+const std::string &PhMediaPlayerComponent2d::getSensor() const {
+  return _impl->playback.sensor();
+}
+
+std::string PhMediaPlayerComponent2d::getSourceChoices() const {
+  return PhMediaPlayback::sourceChoices();
+}
+
+std::string PhMediaPlayerComponent2d::getSensorChoices() const {
+  return _impl->playback.sensorChoices();
+}
+
+bool PhMediaPlayerComponent2d::hasDeviceSource() const {
+  return _impl->playback.isDeviceSource();
 }
 
 void PhMediaPlayerComponent2d::setLoop(bool loop) {
@@ -89,8 +109,7 @@ double PhMediaPlayerComponent2d::duration() const {
 }
 
 bool PhMediaPlayerComponent2d::hasPositionedSource() const {
-  const PhSharedRef<PhMediaResource> source = _impl->playback.getSource();
-  return source && source->isPositioned();
+  return _impl->playback.isPositioned();
 }
 
 void PhMediaPlayerComponent2d::play() { _impl->playback.play(); }
@@ -167,8 +186,7 @@ bool PhMediaPlayerComponent2d::flipHorizontal() const { return _impl->flipH; }
 bool PhMediaPlayerComponent2d::flipVertical() const { return _impl->flipV; }
 
 bool PhMediaPlayerComponent2d::hasLiveContent() const {
-  const PhSharedRef<PhMediaResource> source = _impl->playback.getSource();
-  return source && !source->isPositioned();
+  return _impl->playback.getSource() && !_impl->playback.isPositioned();
 }
 
 void PhMediaPlayerComponent2d::onUpdateContent() {
@@ -213,8 +231,30 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCompanions, "RendererComponent2d")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
+      .method("getSourceChoices", &PhMediaPlayerComponent2d::getSourceChoices)
+      .meta(PhMeta::ReadOnly, true)
+      .method("getSensorChoices", &PhMediaPlayerComponent2d::getSensorChoices)
+      .meta(PhMeta::ReadOnly, true)
       .property("source", &PhMediaPlayerComponent2d::getSource,
                 &PhMediaPlayerComponent2d::setSource)
+      .meta("options_method", "getSourceChoices")
+      .meta(PhMeta::Description,
+            "What to show: a movie, a stream, a capture card, or a device "
+            "with a picture (a webcam, a depth camera).")
+      .readonly_property("hasDeviceSource",
+                         &PhMediaPlayerComponent2d::hasDeviceSource)
+      .meta(PhMeta::EditorVisible, false)
+      .property(
+          "sensor",
+          [](const PhMediaPlayerComponent2d &m) { return m.getSensor(); },
+          [](PhMediaPlayerComponent2d &m, const std::string &v) {
+            m.setSensor(v);
+          })
+      .meta("options_method", "getSensorChoices")
+      .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
+      .meta(PhMeta::Description,
+            "Which of the device's sensors. Empty is the first with a "
+            "picture.")
       // What EditorVisibleWhen below asks. Not a row of its own -- it says
       // something about the source, which already has one.
       .readonly_property("hasPositionedSource",

@@ -7,7 +7,6 @@
 #include "PhImageTextureResource.hpp"
 #include "PhMaterial3dResource.hpp"
 #include "PhMediaPlayback.hpp"
-#include "PhMediaResource.hpp"
 #include "PhMesh3d.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhNode3d.hpp"
@@ -35,13 +34,34 @@ PhMediaPlayerComponent3d::PhMediaPlayerComponent3d()
 
 PhMediaPlayerComponent3d::~PhMediaPlayerComponent3d() = default;
 
-void PhMediaPlayerComponent3d::setSource(PhSharedRef<PhMediaResource> source) {
+void PhMediaPlayerComponent3d::setSource(PhSharedRef<PhResource> source) {
   if (_impl->playback.setSource(std::move(source)))
     notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhMediaResource> PhMediaPlayerComponent3d::getSource() const {
+PhSharedRef<PhResource> PhMediaPlayerComponent3d::getSource() const {
   return _impl->playback.getSource();
+}
+
+void PhMediaPlayerComponent3d::setSensor(const std::string &name) {
+  if (_impl->playback.setSensor(name))
+    notifyPropertyChanged("sensor");
+}
+
+const std::string &PhMediaPlayerComponent3d::getSensor() const {
+  return _impl->playback.sensor();
+}
+
+std::string PhMediaPlayerComponent3d::getSourceChoices() const {
+  return PhMediaPlayback::sourceChoices();
+}
+
+std::string PhMediaPlayerComponent3d::getSensorChoices() const {
+  return _impl->playback.sensorChoices();
+}
+
+bool PhMediaPlayerComponent3d::hasDeviceSource() const {
+  return _impl->playback.isDeviceSource();
 }
 
 void PhMediaPlayerComponent3d::setLoop(bool loop) {
@@ -99,8 +119,7 @@ double PhMediaPlayerComponent3d::duration() const {
 }
 
 bool PhMediaPlayerComponent3d::hasPositionedSource() const {
-  const PhSharedRef<PhMediaResource> source = _impl->playback.getSource();
-  return source && source->isPositioned();
+  return _impl->playback.isPositioned();
 }
 
 void PhMediaPlayerComponent3d::play() { _impl->playback.play(); }
@@ -223,8 +242,30 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Media Player")
       .type_meta(PhMeta::PresetCategory, "3D")
+      .method("getSourceChoices", &PhMediaPlayerComponent3d::getSourceChoices)
+      .meta(PhMeta::ReadOnly, true)
+      .method("getSensorChoices", &PhMediaPlayerComponent3d::getSensorChoices)
+      .meta(PhMeta::ReadOnly, true)
       .property("source", &PhMediaPlayerComponent3d::getSource,
                 &PhMediaPlayerComponent3d::setSource)
+      .meta("options_method", "getSourceChoices")
+      .meta(PhMeta::Description,
+            "What to show: a movie, a stream, a capture card, or a device "
+            "with a picture (a webcam, a depth camera).")
+      .readonly_property("hasDeviceSource",
+                         &PhMediaPlayerComponent3d::hasDeviceSource)
+      .meta(PhMeta::EditorVisible, false)
+      .property(
+          "sensor",
+          [](const PhMediaPlayerComponent3d &m) { return m.getSensor(); },
+          [](PhMediaPlayerComponent3d &m, const std::string &v) {
+            m.setSensor(v);
+          })
+      .meta("options_method", "getSensorChoices")
+      .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
+      .meta(PhMeta::Description,
+            "Which of the device's sensors. Empty is the first with a "
+            "picture.")
       // What EditorVisibleWhen below asks. Not a row of its own -- it says
       // something about the source, which already has one.
       .readonly_property("hasPositionedSource",

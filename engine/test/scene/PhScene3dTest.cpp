@@ -2017,7 +2017,7 @@ TEST(PhScene3dContentTest, FramesAreTakenOncePerStepNotOncePerView) {
   ASSERT_NE(media, nullptr);
 
   auto resource = std::make_shared<CountingMediaResource>();
-  media->setSource(std::static_pointer_cast<PhMediaResource>(resource));
+  media->setSource(std::static_pointer_cast<PhResource>(resource));
   media->load();
 
   scene.updateContent();
@@ -2043,7 +2043,7 @@ TEST(PhScene3dContentTest, AMediaPlayerWithASourceReportsLiveContent) {
   EXPECT_FALSE(scene.hasLiveContent());
 
   auto resource = std::make_shared<CountingMediaResource>();
-  media->setSource(std::static_pointer_cast<PhMediaResource>(resource));
+  media->setSource(std::static_pointer_cast<PhResource>(resource));
   EXPECT_TRUE(scene.hasLiveContent());
 }
 

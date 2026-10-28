@@ -6,13 +6,18 @@
 #include <string>
 
 class PhImage;
-class PhMediaResource;
 class PhMediaSource;
+class PhResource;
 class PhTransport;
 class PhVideoFrame;
 
 /**
  * @brief A media input, held open and read: the part every consumer repeats
+ *
+ * The input is a media asset (a movie, a stream, a card) or a device with a
+ * picture (a webcam, a depth camera): either is a "source" to whoever shows
+ * it, and only this tells them apart. A device is read through one of its
+ * sensors (PhSensorPictureSource), chosen by name.
  *
  * A media texture, a 2D player component and a 3D player component all do the
  * same four things with a media input — hold the asset reference, open a source
@@ -42,10 +47,32 @@ public:
   PhMediaPlayback(const PhMediaPlayback &) = delete;
   PhMediaPlayback &operator=(const PhMediaPlayback &) = delete;
 
-  // The asset to read from. Returns whether it changed, so the owner can notify
-  // its property without repeating the comparison.
-  bool setSource(PhSharedRef<PhMediaResource> source);
-  PhSharedRef<PhMediaResource> getSource() const;
+  // The asset to read from: a PhMediaResource or a PhDeviceResource; anything
+  // else is no source. Returns whether it changed, so the owner can notify its
+  // property without repeating the comparison.
+  bool setSource(PhSharedRef<PhResource> source);
+  PhSharedRef<PhResource> getSource() const;
+
+  // Which of a device's sensors with a picture, by name; empty is the first.
+  // Ignored for a media asset.
+  bool setSensor(const std::string &name);
+  const std::string &sensor() const;
+  // The device's sensors with a picture, one per line (options_method); empty
+  // for a media asset.
+  std::string sensorChoices() const;
+
+  // Whether the source is a device (what shows the sensor row) and whether it
+  // has a position (a movie: what shows the transport rows). Neither needs the
+  // source open.
+  bool isDeviceSource() const;
+  bool isPositioned() const;
+
+  // Whether an asset of this type can be a source: a media input, or a device
+  // whose preview is a live picture (PhMeta::AssetPreview "media").
+  static bool isSourceType(const std::string &typeName);
+  // The project's assets that can be a source -- media inputs and devices that
+  // show a picture -- as "id\tname" lines (options_method for the reference).
+  static std::string sourceChoices();
 
   // Follows the owner's lifecycle: takes the resource's enable claim (which is
   // what starts a live input) and opens what this owns (a movie's playhead).

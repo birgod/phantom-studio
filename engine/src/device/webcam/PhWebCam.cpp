@@ -12,6 +12,7 @@
 #include <libyuv/convert_from_argb.h>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -166,11 +167,13 @@ struct PhWebCam::Impl {
 
   std::jthread captureThread;
 
-  std::mutex frameMutex;
-  // The published frame and its counter. Buffers are recycled: a camera
-  // produces one every 16ms for as long as it is open.
-  PhVideoFrame latest;
-  uint64_t frameCount = 0;
+  // Held while listeners are called, so removing one waits for it.
+  std::mutex listenerMutex;
+  std::vector<std::pair<uint64_t, FrameListener>> listeners;
+  uint64_t nextListener = 1;
+
+  // Buffers are recycled: a camera produces one every 16ms for as long as it
+  // is open.
   PhVideoFramePool pool;
   std::vector<uint8_t> rgbaBuffer;
 
@@ -321,17 +324,17 @@ bool PhWebCam::isCapturing() const { return _impl->capturing.load(); }
 
 bool PhWebCam::hasPermission() const { return _impl->permissionGranted.load(); }
 
-uint64_t PhWebCam::frameCount() const {
-  std::lock_guard lock(_impl->frameMutex);
-  return _impl->frameCount;
+uint64_t PhWebCam::addFrameListener(FrameListener listener) {
+  std::lock_guard lock(_impl->listenerMutex);
+  const uint64_t id = _impl->nextListener++;
+  _impl->listeners.emplace_back(id, std::move(listener));
+  return id;
 }
 
-PhVideoFrame PhWebCam::acquireFrame() {
-  // No copy: the frame is shared, and the capture loop publishes a new one from
-  // the pool rather than overwriting what a consumer is holding. This used to
-  // copy the whole image on every call -- and it is called once a frame.
-  std::lock_guard lock(_impl->frameMutex);
-  return _impl->latest;
+void PhWebCam::removeFrameListener(uint64_t id) {
+  std::lock_guard lock(_impl->listenerMutex);
+  std::erase_if(_impl->listeners,
+                [id](const auto &entry) { return entry.first == id; });
 }
 
 void PhWebCam::captureLoop(std::stop_token stopToken) {
@@ -361,18 +364,16 @@ void PhWebCam::captureLoop(std::stop_token stopToken) {
     }
     SDL_ReleaseCameraFrame(camera, frame);
 
-    PhVideoFrame published =
-        _impl->pool.acquire(w, h, PhPixelFormat::RGBA8);
-    if (!published.isValid())
+    std::shared_ptr<PhImage> image =
+        _impl->pool.acquireImage(w, h, PhPixelFormat::RGBA8);
+    if (!image)
       continue;
-    // Filling it before publishing is the one moment this frame is not shared.
-    std::memcpy(const_cast<uint8_t *>(published.planeData[0]),
-                _impl->rgbaBuffer.data(), _impl->rgbaBuffer.size());
+    // Filling it before handing it on is the one moment it is not shared.
+    std::memcpy(image->data(), _impl->rgbaBuffer.data(),
+                _impl->rgbaBuffer.size());
 
-    {
-      std::lock_guard lock(_impl->frameMutex);
-      _impl->latest = std::move(published);
-      ++_impl->frameCount;
-    }
+    std::lock_guard lock(_impl->listenerMutex);
+    for (const auto &[id, listener] : _impl->listeners)
+      listener(image, timestampNS);
   }
 }

@@ -13,7 +13,6 @@
 #include <PhTickNode.hpp>
 #include <PhValueNode.hpp>
 #include <PhVideoFrameNode.hpp>
-#include <PhWebCamImageNode.hpp>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
@@ -159,17 +158,6 @@ TEST(PhImageGraphTest, VideoFrameNodeNoPlayerIsSafe) {
   EXPECT_FALSE(preview->hasImage());
   EXPECT_FALSE(video->getOutputs()[1]->value().toBool());   // playing
   EXPECT_EQ(video->getOutputs()[2]->value().toDouble(), 0); // position
-}
-
-TEST(PhImageGraphTest, WebCamImageNodeNoCameraIsSafe) {
-  PhGraphScene scene;
-  auto *cam = static_cast<PhWebCamImageNode *>(
-      scene.addNode(std::make_shared<PhWebCamImageNode>()));
-  EXPECT_EQ(cam->executionPolicy(), PhGraphExecutionPolicy::EveryFrame);
-  scene.process();
-
-  EXPECT_EQ(cam->getOutputs()[0]->value().getAs<PhImage>(), nullptr);
-  EXPECT_FALSE(cam->getOutputs()[1]->value().toBool()); // capturing
 }
 
 TEST(PhImageGraphTest, ToBase64Encodes) {

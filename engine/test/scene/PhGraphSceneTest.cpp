@@ -89,7 +89,6 @@
 #include <PhVec3Node.hpp>
 #include <PhVector.hpp>
 #include <PhVideoFrameNode.hpp>
-#include <PhWebCamImageNode.hpp>
 #include <PhWebSocketClientNode.hpp>
 #include <PhWebSocketServerNode.hpp>
 #include <algorithm>
@@ -1312,7 +1311,6 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhTimerNode>(P::EveryFrame, "TimerNode");
   expectNodePolicy<PhUdpReceiveNode>(P::EveryFrame, "UdpReceiveNode");
   expectNodePolicy<PhVideoFrameNode>(P::EveryFrame, "VideoFrameNode");
-  expectNodePolicy<PhWebCamImageNode>(P::EveryFrame, "WebCamImageNode");
 }
 
 TEST(PhGraphDataflowTest, MathOperations) {

@@ -12,8 +12,8 @@
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
 #include "PhMaterial3dResource.hpp"
+#include "PhMediaPlayback.hpp"
 #include "PhMediaPlayerComponent2d.hpp"
-#include "PhMediaResource.hpp"
 #include "PhMediaTextureResource.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
@@ -240,7 +240,7 @@ std::optional<PhVector2f> sizeOf(int width, int height) {
   return PhVector2f(static_cast<float>(width), static_cast<float>(height));
 }
 
-std::optional<PhVector2f> mediaSize(const PhMediaResource *media) {
+std::optional<PhVector2f> mediaSize(const PhResource *media) {
   // Only a file knows its frame size before it is opened; a camera or a stream
   // finds out from its first frame.
   if (const auto *movie = dynamic_cast<const PhMovieResource *>(media))
@@ -297,10 +297,12 @@ PhNode2d *layerFor(PhDropServer &server, const PhDropPayload &payload) {
     sprite->setTexture(PhSharedRef<PhTextureResource>(std::move(texture)));
     return newLayer(name, std::move(sprite), size);
   }
-  if (auto media = std::dynamic_pointer_cast<PhMediaResource>(resource)) {
-    const auto size = mediaSize(media.get());
+  // A media input or a device with a picture: both are a player's source.
+  if (auto *type = resource->getTypeInfo();
+      type && PhMediaPlayback::isSourceType(type->getName())) {
+    const auto size = mediaSize(resource.get());
     auto player = std::make_shared<PhMediaPlayerComponent2d>();
-    player->setSource(PhSharedRef<PhMediaResource>(std::move(media)));
+    player->setSource(PhSharedRef<PhResource>(std::move(resource)));
     return newLayer(name, std::move(player), size);
   }
   return nullptr;
@@ -485,7 +487,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
     return endsWith(payload.path, ".prefab") ||
            _impl->factories2d.find(payload.typeName) != nullptr ||
            PhTypeChain::derivesFrom(payload.typeName, "TextureResource") ||
-           PhTypeChain::derivesFrom(payload.typeName, "MediaResource");
+           PhMediaPlayback::isSourceType(payload.typeName);
 
   case PhDropTarget::Scene3d:
     return endsWith(payload.path, ".prefab") ||

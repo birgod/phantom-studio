@@ -9,7 +9,7 @@
 
 // One NDI source being received: the capture core, not a resource.
 //
-// The same split as the webcam: this owns the connection and a thread, and the
+// The same split as the webcam's capture: this owns the connection and a thread, and the
 // resource classes above decide whose lifecycle it follows. A receiver is worth
 // sharing -- two textures showing one stream must not open it twice, because
 // each connection is a second copy over the network.

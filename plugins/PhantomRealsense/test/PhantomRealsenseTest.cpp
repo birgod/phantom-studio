@@ -1,10 +1,10 @@
 #include <PhImage.hpp>
+#include <PhMediaPlayback.hpp>
 #include <PhMediaSource.hpp>
 #include <PhRealsenseDeviceResource.hpp>
 #include <PhRealsenseRegistration.hpp>
 #include <PhSensorComponent3d.hpp>
 #include <PhSensorOps.hpp>
-#include <PhSensorVideoResource.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -100,9 +100,8 @@ TEST_F(RealsenseTest, RegistersColourAsLibrealsenseDoesFaster) {
     auto t0 = std::chrono::steady_clock::now();
     rs2::frameset aligned = align.process(set);
     auto t1 = std::chrono::steady_clock::now();
-    ASSERT_TRUE(registration->process(set.get_depth_frame(),
-                                      set.get_color_frame(), scale, metres,
-                                      ours));
+    ASSERT_TRUE(registration->process(
+        set.get_depth_frame(), set.get_color_frame(), scale, metres, ours));
     auto t2 = std::chrono::steady_clock::now();
     alignMs += std::chrono::duration<double, std::milli>(t1 - t0).count();
     oursMs += std::chrono::duration<double, std::milli>(t2 - t1).count();
@@ -120,8 +119,7 @@ TEST_F(RealsenseTest, RegistersColourAsLibrealsenseDoesFaster) {
       if (validA && validB) {
         ++both;
         close += std::abs(pa[0] - pb[0]) <= 40 &&
-                 std::abs(pa[1] - pb[1]) <= 40 &&
-                 std::abs(pa[2] - pb[2]) <= 40;
+                 std::abs(pa[1] - pb[1]) <= 40 && std::abs(pa[2] - pb[2]) <= 40;
       }
     }
   }
@@ -177,7 +175,8 @@ TEST_F(RealsenseTest, StreamsDepthInMetresWithRegisteredColour) {
   for (size_t i = 0; i < count; ++i)
     if (values[i] > 0.0f)
       valid.push_back(values[i]);
-  ASSERT_GT(valid.size(), count / 10) << "almost no depth: is the lens covered?";
+  ASSERT_GT(valid.size(), count / 10)
+      << "almost no depth: is the lens covered?";
   std::nth_element(valid.begin(), valid.begin() + valid.size() / 2,
                    valid.end());
   const float median = valid[valid.size() / 2];
@@ -228,7 +227,8 @@ TEST_F(RealsenseTest, AlignsDepthOntoTheColourGrid) {
 TEST_F(RealsenseTest, OffersTheModesTheCameraHas) {
   const std::string depthModes = device->getDepthModeListStr();
   const std::string colorModes = device->getColorModeListStr();
-  std::cout << "depth modes:\n" << depthModes << "\ncolour modes:\n"
+  std::cout << "depth modes:\n"
+            << depthModes << "\ncolour modes:\n"
             << colorModes << "\n";
   // The camera's own default first, stored as empty.
   EXPECT_EQ(depthModes.rfind("\tCamera default", 0), 0u);
@@ -332,22 +332,21 @@ TEST_F(RealsenseTest, ChangesSettingsWhileStreaming) {
 }
 
 // The engine's consumers, against the real camera.
-TEST_F(RealsenseTest, FeedsSensorVideoAndTheSensorComponent) {
-  PhSensorVideoResource video;
-  video.setDevice(std::shared_ptr<PhDeviceResource>(device));
-  video.enable(); // the video in use is the camera in use
-  auto source = video.openSource();
-  ASSERT_TRUE(source);
+TEST_F(RealsenseTest, FeedsAMediaPlayerAndTheSensorComponent) {
+  // What a Media Player or a Media Texture holds.
+  PhMediaPlayback playback;
+  playback.setSource(std::shared_ptr<PhResource>(device));
+  playback.setActive(true); // the picture in use is the camera in use
   ASSERT_TRUE(frameAfter(device->find<PhCameraSensor>(), 10));
-  PhVideoFrame picture = source->acquireFrame();
+  PhVideoFrame picture = playback.acquire();
   ASSERT_TRUE(picture.isValid());
   EXPECT_EQ(picture.format, PhPixelFormat::RGBA8);
   snapshot(picture.image, "realsense_video_color.png");
 
-  video.setSensor("Depth");
+  playback.setSensor("Depth");
   ASSERT_TRUE(frameAfter(device->find<PhDepthSensor>(),
                          device->find<PhDepthSensor>()->frameCount()));
-  picture = source->acquireFrame();
+  picture = playback.acquire();
   ASSERT_TRUE(picture.isValid());
   snapshot(picture.image, "realsense_video_depth.png");
 
@@ -360,5 +359,5 @@ TEST_F(RealsenseTest, FeedsSensorVideoAndTheSensorComponent) {
   std::cout << "3D view: " << component.getPointCount() << " points\n";
   component.unload();
 
-  video.disable();
+  playback.setActive(false);
 }

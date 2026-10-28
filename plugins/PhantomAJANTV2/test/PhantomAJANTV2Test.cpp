@@ -297,7 +297,7 @@ TEST_F(PhantomAJANTV2Test, HdmiInputReachesMediaPlayer2d) {
 
   auto resource = std::make_shared<OpenCaptureResource>(capture);
   PhMediaPlayerComponent2d player;
-  player.setSource(std::static_pointer_cast<PhMediaResource>(resource));
+  player.setSource(std::static_pointer_cast<PhResource>(resource));
   player.load();
 
   std::shared_ptr<const PhImage> image;

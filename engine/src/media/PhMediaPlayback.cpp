@@ -1,13 +1,24 @@
 #include "PhMediaPlayback.hpp"
+#include "PhAssetServer.hpp"
+#include "PhAssetTypeDesc.hpp"
+#include "PhDeviceResource.hpp"
+#include "PhEngine.hpp"
 #include "PhMediaResource.hpp"
 #include "PhMediaSource.hpp"
 #include "PhResourceRef.hpp"
+#include "PhSensorPictureSource.hpp"
 #include "PhTransport.hpp"
+#include "PhTypeChain.hpp"
 #include "PhVideoFrame.hpp"
 
 struct PhMediaPlayback::Impl {
-  PhResourceRef<PhMediaResource> source;
+  PhResourceRef<PhResource> source;
+  std::string sensor;
   std::shared_ptr<PhMediaSource> opened;
+  // What `opened` reads when the source is a device, so a frame does not
+  // rebuild it.
+  PhDeviceResource *openedDevice = nullptr;
+  std::string openedSensor;
 
   bool loop = false;
   bool autoPlay = false;
@@ -31,6 +42,14 @@ struct PhMediaPlayback::Impl {
     if (opened && !opened->isLive())
       opened->close();
     opened.reset();
+    openedDevice = nullptr;
+  }
+
+  PhMediaResource *media() const {
+    return dynamic_cast<PhMediaResource *>(source.get());
+  }
+  PhDeviceResource *device() const {
+    return dynamic_cast<PhDeviceResource *>(source.get());
   }
 
   void adopt(std::shared_ptr<PhMediaSource> next) {
@@ -66,8 +85,24 @@ struct PhMediaPlayback::Impl {
   }
 
   void ensureSource() {
-    auto *resource = source.get();
-    if (!resource || !source.isActive()) {
+    if (!source.isActive()) {
+      release();
+      return;
+    }
+    if (auto *device = this->device()) {
+      // The device's sensors are looked up by the source on every frame, so
+      // it only has to be rebuilt for another device or another name.
+      if (opened && openedDevice == device && openedSensor == sensor)
+        return;
+      release();
+      adopt(std::make_shared<PhSensorPictureSource>(
+          std::static_pointer_cast<PhDeviceResource>(source.shared()), sensor));
+      openedDevice = device;
+      openedSensor = sensor;
+      return;
+    }
+    auto *resource = media();
+    if (!resource) {
       release();
       return;
     }
@@ -89,17 +124,70 @@ PhMediaPlayback::PhMediaPlayback() : _impl(std::make_unique<Impl>()) {}
 
 PhMediaPlayback::~PhMediaPlayback() { _impl->release(); }
 
-bool PhMediaPlayback::setSource(PhSharedRef<PhMediaResource> source) {
-  if (_impl->source.shared() == source.shared())
+bool PhMediaPlayback::setSource(PhSharedRef<PhResource> source) {
+  std::shared_ptr<PhResource> resource = source.shared();
+  if (!dynamic_cast<PhMediaResource *>(resource.get()) &&
+      !dynamic_cast<PhDeviceResource *>(resource.get()))
+    resource.reset();
+  if (_impl->source.shared() == resource)
     return false;
   _impl->release();
-  _impl->source.set(source.shared());
+  _impl->source.set(std::move(resource));
   _impl->ensureSource();
   return true;
 }
 
-PhSharedRef<PhMediaResource> PhMediaPlayback::getSource() const {
+PhSharedRef<PhResource> PhMediaPlayback::getSource() const {
   return _impl->source.shared();
+}
+
+bool PhMediaPlayback::setSensor(const std::string &name) {
+  if (_impl->sensor == name)
+    return false;
+  _impl->sensor = name;
+  _impl->ensureSource();
+  return true;
+}
+
+const std::string &PhMediaPlayback::sensor() const { return _impl->sensor; }
+
+std::string PhMediaPlayback::sensorChoices() const {
+  auto *device = _impl->device();
+  return device ? PhSensorPictureSource::pictureSensorList(*device)
+                : std::string();
+}
+
+bool PhMediaPlayback::isDeviceSource() const {
+  return _impl->device() != nullptr;
+}
+
+bool PhMediaPlayback::isPositioned() const {
+  auto *media = _impl->media();
+  return media && media->isPositioned();
+}
+
+bool PhMediaPlayback::isSourceType(const std::string &typeName) {
+  if (PhTypeChain::derivesFrom(typeName, "MediaResource"))
+    return true;
+  // A device that shows a picture says so the way it asks for a live preview.
+  return PhTypeChain::derivesFrom(typeName, "DeviceResource") &&
+         PhAssetTypes::describe(typeName).preview == "media";
+}
+
+std::string PhMediaPlayback::sourceChoices() {
+  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  if (!assets)
+    return {};
+  std::string choices;
+  for (const PhAsset *asset : assets->allAssets()) {
+    if (!asset || !asset->isValid() || !isSourceType(asset->typeName))
+      continue;
+    if (!choices.empty())
+      choices += '\n';
+    choices += asset->id + '\t' +
+               (asset->originalName.empty() ? asset->id : asset->originalName);
+  }
+  return choices;
 }
 
 void PhMediaPlayback::setActive(bool active) {

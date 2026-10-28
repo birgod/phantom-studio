@@ -2,7 +2,6 @@
 #include "PhImage.hpp"
 #include "PhImageOps.hpp"
 #include "PhMediaPlayback.hpp"
-#include "PhMediaResource.hpp"
 #include "PhReflection.hpp"
 #include "PhVideoFrame.hpp"
 
@@ -31,7 +30,7 @@ PhMediaTextureResource::PhMediaTextureResource()
 
 PhMediaTextureResource::~PhMediaTextureResource() = default;
 
-void PhMediaTextureResource::setSource(PhSharedRef<PhMediaResource> source) {
+void PhMediaTextureResource::setSource(PhSharedRef<PhResource> source) {
   if (!_impl->playback.setSource(std::move(source)))
     return;
   _impl->uploaded.reset();
@@ -40,8 +39,33 @@ void PhMediaTextureResource::setSource(PhSharedRef<PhMediaResource> source) {
   notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhMediaResource> PhMediaTextureResource::getSource() const {
+PhSharedRef<PhResource> PhMediaTextureResource::getSource() const {
   return _impl->playback.getSource();
+}
+
+void PhMediaTextureResource::setSensor(const std::string &name) {
+  if (!_impl->playback.setSensor(name))
+    return;
+  _impl->uploaded.reset();
+  _impl->uploadedCount = 0;
+  _impl->hasDecompressed = false;
+  notifyPropertyChanged("sensor");
+}
+
+const std::string &PhMediaTextureResource::getSensor() const {
+  return _impl->playback.sensor();
+}
+
+std::string PhMediaTextureResource::getSourceChoices() const {
+  return PhMediaPlayback::sourceChoices();
+}
+
+std::string PhMediaTextureResource::getSensorChoices() const {
+  return _impl->playback.sensorChoices();
+}
+
+bool PhMediaTextureResource::hasDeviceSource() const {
+  return _impl->playback.isDeviceSource();
 }
 
 void PhMediaTextureResource::setLoop(bool loop) {
@@ -164,8 +188,30 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhTextureResource>()
+      .method("getSourceChoices", &PhMediaTextureResource::getSourceChoices)
+      .meta(PhMeta::ReadOnly, true)
+      .method("getSensorChoices", &PhMediaTextureResource::getSensorChoices)
+      .meta(PhMeta::ReadOnly, true)
       .property("source", &PhMediaTextureResource::getSource,
                 &PhMediaTextureResource::setSource)
+      .meta("options_method", "getSourceChoices")
+      .meta(PhMeta::Description,
+            "What to show: a movie, a stream, a capture card, or a device "
+            "with a picture (a webcam, a depth camera).")
+      .readonly_property("hasDeviceSource",
+                         &PhMediaTextureResource::hasDeviceSource)
+      .meta(PhMeta::EditorVisible, false)
+      .property(
+          "sensor",
+          [](const PhMediaTextureResource &t) { return t.getSensor(); },
+          [](PhMediaTextureResource &t, const std::string &v) {
+            t.setSensor(v);
+          })
+      .meta("options_method", "getSensorChoices")
+      .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
+      .meta(PhMeta::Description,
+            "Which of the device's sensors. Empty is the first with a "
+            "picture.")
       .property("loop", &PhMediaTextureResource::getLoop,
                 &PhMediaTextureResource::setLoop)
       .property("autoPlay", &PhMediaTextureResource::getAutoPlay,

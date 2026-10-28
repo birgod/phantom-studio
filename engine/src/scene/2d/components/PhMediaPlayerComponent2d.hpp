@@ -9,15 +9,16 @@
 #include <memory>
 #include <string>
 
-class PhMediaResource;
+class PhResource;
 class PhTextureResource;
 class PhTransport;
 
 /**
  * @brief Scene media player: shows a media input's frames as a 2D source
  *
- * Places any media input — a movie, a camera, a stream, a card — in a 2D scene
- * and exposes its current frame. A pure content source (PhImageSource2d): it
+ * Places any media input — a movie, a stream, a card — or the picture of a
+ * device — a webcam, a depth camera — in a 2D scene and exposes its current
+ * frame. A pure content source (PhImageSource2d): it
  * uploads that frame to a texture but does not draw — add a renderer
  * (PhImageRenderer2d / warp / mask) on the same node to show it.
  *
@@ -41,8 +42,15 @@ public:
   PhMediaPlayerComponent2d &
   operator=(const PhMediaPlayerComponent2d &) = delete;
 
-  void setSource(PhSharedRef<PhMediaResource> source);
-  PhSharedRef<PhMediaResource> getSource() const;
+  // A media asset or a device (PhMediaPlayback::setSource).
+  void setSource(PhSharedRef<PhResource> source);
+  PhSharedRef<PhResource> getSource() const;
+  // Which of the device's sensors, when the source is a device.
+  void setSensor(const std::string &name);
+  const std::string &getSensor() const;
+  std::string getSourceChoices() const;
+  std::string getSensorChoices() const;
+  bool hasDeviceSource() const;
 
   void setLoop(bool loop);
   bool getLoop() const;

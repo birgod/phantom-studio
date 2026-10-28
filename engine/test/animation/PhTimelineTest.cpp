@@ -499,7 +499,7 @@ TEST(PhTimelineComponent3dTest, ConductsPlacedMediaTransport) {
   // what a timeline conducts -- no decoding is involved in this test.
   auto movie = std::make_shared<PhMovieResource>();
   movie->setSourcePath("conducted-by-a-timeline.mp4");
-  media->setSource(std::static_pointer_cast<PhMediaResource>(movie));
+  media->setSource(std::static_pointer_cast<PhResource>(movie));
   media->load();
   ASSERT_NE(media->transport(), nullptr);
   EXPECT_EQ(media->transport()->playbackState(), PhPlaybackState::Stopped);

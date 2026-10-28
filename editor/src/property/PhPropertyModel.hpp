@@ -36,8 +36,7 @@ class PhMediaDecoder;
 class PhAudioPlayer;
 class PhTextureResource;
 class PhLiveTextureFeed;
-class PhMediaResource;
-class PhMediaSource;
+class PhMediaPlayback;
 class PhCommand;
 class QTimer;
 
@@ -865,10 +864,9 @@ private:
   PhLiveTextureFeed *_textureFeed = nullptr;
   const void *_lastTextureFrame = nullptr;
   QTimer *_textureTimer = nullptr;
-  // Live media preview: any media input (camera / stream / card), read through
-  // the source it opens rather than through a type-specific accessor.
-  std::shared_ptr<PhMediaResource> _previewMedia;
-  std::shared_ptr<PhMediaSource> _previewMediaSource;
+  // Live media preview: any media input (stream / card) or device with a
+  // picture (webcam / depth camera), read the way a Media Player reads it.
+  std::unique_ptr<PhMediaPlayback> _previewMedia;
   bool _mediaThumbnailStored = false;
   QTimer *_mediaTimer = nullptr;
   std::string _nodeId;

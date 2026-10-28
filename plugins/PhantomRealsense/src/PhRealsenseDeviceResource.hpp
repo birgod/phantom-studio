@@ -7,7 +7,7 @@
 // An Intel RealSense camera as a project asset (New Asset > Device >
 // Realsense Device). Its settings are this camera's, as properties; what it
 // measures goes out through the engine's sensor interfaces, so everything that
-// reads a sensor -- graph nodes, the 3D Sensor component, Sensor Video in 2D --
+// reads a sensor -- graph nodes, the 3D Sensor component, a Media Player --
 // works with it unchanged.
 //
 // Sensors, as enabled:

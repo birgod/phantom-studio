@@ -18,7 +18,7 @@ class PhAudioBuffer;
  * machine said nothing about is the default recording device.
  *
  * The device is listened to only while the resource is enabled
- * (reference-counted by consumers, like PhWebCamResource), and it is shared:
+ * (reference-counted by consumers, like a device), and it is shared:
  * two inputs that are two channels of one interface are one stream.
  *
  * Graph-side seam mirrors PhMediaPlayer::acquireAudioBuffer(): the graph

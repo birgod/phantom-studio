@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-class PhMediaResource;
+class PhResource;
 class PhTransport;
 
 /**
@@ -36,8 +36,15 @@ public:
   PhMediaPlayerComponent3d &
   operator=(const PhMediaPlayerComponent3d &) = delete;
 
-  void setSource(PhSharedRef<PhMediaResource> source);
-  PhSharedRef<PhMediaResource> getSource() const;
+  // A media asset or a device (PhMediaPlayback::setSource).
+  void setSource(PhSharedRef<PhResource> source);
+  PhSharedRef<PhResource> getSource() const;
+  // Which of the device's sensors, when the source is a device.
+  void setSensor(const std::string &name);
+  const std::string &getSensor() const;
+  std::string getSourceChoices() const;
+  std::string getSensorChoices() const;
+  bool hasDeviceSource() const;
 
   void setLoop(bool loop);
   bool getLoop() const;

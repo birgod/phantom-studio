@@ -664,6 +664,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
+      // A picture to preview live, and so a source for a Media Player.
+      .type_meta(PhMeta::AssetPreview, "media")
       .readonly_property("status", &R::getStatus)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,

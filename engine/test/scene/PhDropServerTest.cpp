@@ -107,8 +107,11 @@ TEST(PhDropServerTest, Scene2dAcceptsTexturesAndMedia) {
                       assetPayload("/p/tex.asset", "ImageTextureResource")));
   EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
                               assetPayload("/p/clip.asset", "MovieResource")));
+  // A device with a picture is shown the way a media input is.
   EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
                               assetPayload("/p/cam.asset", "WebCamResource")));
+  EXPECT_FALSE(drops.canAccept(
+      PhDropTarget::Scene2d, assetPayload("/p/pad.asset", "GamepadResource")));
   EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
                               assetPayload("/p/thing.prefab", "")));
   EXPECT_FALSE(drops.canAccept(

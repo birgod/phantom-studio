@@ -10,9 +10,9 @@
 #include <vector>
 
 // A device as a project asset: one physical (or simulated) piece of hardware,
-// referenced from anywhere in the project the way a texture or a webcam is --
-// a graph node, a 3D component, a video for a 2D scene -- and shared by all of
-// them. It runs while anything that uses it is active (the resource's enable
+// referenced from anywhere in the project the way a texture is -- a graph
+// node, a 3D component, a Media Player for a picture it has -- and shared by
+// all of them. It runs while anything that uses it is active (the resource's enable
 // count) and stops with the last.
 //
 // What a device offers comes in three shapes:

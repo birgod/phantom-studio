@@ -50,8 +50,7 @@ std::string PhSensorNode::getSensorListStr() const {
   return device ? device->getSensorListStr(_impl->kind) : std::string();
 }
 
-// The device streams while a loaded graph uses it, as a webcam does for the
-// WebCam Image node.
+// The device streams while a loaded graph uses it.
 void PhSensorNode::onLoad() { _impl->device.setActive(true); }
 void PhSensorNode::onUnload() { _impl->device.setActive(false); }
 

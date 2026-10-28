@@ -7,7 +7,7 @@
 
 // A DeckLink input as a project resource.
 //
-// The same two levels as the webcam and the NDI input: a media resource that
+// The same two levels as the NDI input: a media resource that
 // owns the capture, and texture/graph consumers that reference it.
 class PhDeckLinkInputResource : public PhMediaResource {
 public:

@@ -9,7 +9,7 @@ class PhMicrophoneResource;
 
 // Source node: taps a referenced microphone / audio input device and emits the
 // captured audio as graph-rate PhAudioBuffer blocks. Activates the device while
-// the graph is live (like PhWebCamImageNode for cameras).
+// the graph is live (like the sensor nodes for cameras).
 class PH_API PhMicrophoneNode : public PhGraphNode {
 private:
   struct Impl;

@@ -19,7 +19,6 @@
 #include <PhLookupNode.hpp>
 #include <PhMediaPlayerComponent2d.hpp>
 #include <PhMediaPlayerComponent3d.hpp>
-#include <PhMediaResource.hpp>
 #include <PhMovieResource.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
@@ -84,7 +83,8 @@ bool hasProperty(const QVariantList &rows, const QString &name) {
 }
 
 template <typename Player>
-void expectMediaTransportRows(Player &player, bool visible) {
+void expectMediaTransportRows(Player &player, bool visible,
+                              bool sensorRow = false) {
   PhTypeInfo *type = PhTypeRegistry::getType<Player>();
   ASSERT_NE(type, nullptr);
 
@@ -96,8 +96,11 @@ void expectMediaTransportRows(Player &player, bool visible) {
       "loop", "volume", "mute", "playing", "playOnStart", "duration"};
   // Never a row of its own -- it exists to be named by the six above.
   EXPECT_FALSE(hasProperty(rows.front(), "hasPositionedSource"));
+  EXPECT_FALSE(hasProperty(rows.front(), "hasDeviceSource"));
   for (const QVariantList &rowSet : rows) {
     EXPECT_TRUE(hasProperty(rowSet, "source"));
+    // Which of a device's sensors: only for a device.
+    EXPECT_EQ(hasProperty(rowSet, "sensor"), sensorRow);
     for (const char *name : transportProperties)
       EXPECT_EQ(hasProperty(rowSet, name), visible) << name;
   }
@@ -511,18 +514,19 @@ TEST_F(PhPropertyEditsTest,
   expectMediaTransportRows(player3d, false);
 
   auto movie = std::make_shared<PhMovieResource>();
-  auto movieSource = std::static_pointer_cast<PhMediaResource>(movie);
+  auto movieSource = std::static_pointer_cast<PhResource>(movie);
   player2d.setSource(movieSource);
   player3d.setSource(movieSource);
   expectMediaTransportRows(player2d, true);
   expectMediaTransportRows(player3d, true);
 
+  // A device is a source too, read through one of its sensors.
   auto webcam = std::make_shared<PhWebCamResource>();
-  auto liveSource = std::static_pointer_cast<PhMediaResource>(webcam);
+  auto liveSource = std::static_pointer_cast<PhResource>(webcam);
   player2d.setSource(liveSource);
   player3d.setSource(liveSource);
-  expectMediaTransportRows(player2d, false);
-  expectMediaTransportRows(player3d, false);
+  expectMediaTransportRows(player2d, false, true);
+  expectMediaTransportRows(player3d, false, true);
 
   const QVariantList rows = phReflectedPropertiesFor(
       &player2d, PhTypeRegistry::getType<PhMediaPlayerComponent2d>());

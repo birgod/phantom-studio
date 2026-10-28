@@ -932,7 +932,7 @@ TEST(PhScene2dArchiveTest, MediaPlayerPropertiesPersistTogether) {
   PhNode2d node("Media");
   auto media = std::make_shared<PhMediaPlayerComponent2d>();
   auto source = std::make_shared<EmptyMediaResource>();
-  media->setSource(std::static_pointer_cast<PhMediaResource>(source));
+  media->setSource(std::static_pointer_cast<PhResource>(source));
   media->setLoop(true);
   media->setVolume(0.35f);
   media->setMute(true);
@@ -987,7 +987,7 @@ TEST(PhScene2dContentTest, AMediaPlayerReportsLiveBeforeItsFirstFrame) {
   EXPECT_FALSE(scene.hasLiveContent());
 
   auto source = std::make_shared<EmptyMediaResource>();
-  media->setSource(std::static_pointer_cast<PhMediaResource>(source));
+  media->setSource(std::static_pointer_cast<PhResource>(source));
 
   // This must be true before a frame is pushed to the texture. Otherwise a
   // stopped scene never calls onUpdateContent(), so that first frame can never

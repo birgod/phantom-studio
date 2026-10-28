@@ -1114,6 +1114,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
+      // A picture to preview live, and so a source for a Media Player.
+      .type_meta(PhMeta::AssetPreview, "media")
       .method("getDeviceListStr", &PhRealsenseDeviceResource::getDeviceListStr)
       .property(
           "serial",

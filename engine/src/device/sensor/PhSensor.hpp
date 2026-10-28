@@ -29,7 +29,7 @@ class PhPointCloud;
 // it. What lets everything that does not know a kind still use it are the
 // views at the end of this file: a picture to look at, points in space, a
 // camera model, a beam. A kind answers those that suit it, and the 3D Sensor
-// component and Sensor Video show whatever answers, so a new kind needs no
+// component and a Media Player show whatever answers, so a new kind needs no
 // change to either.
 //
 // The kinds here:
@@ -231,7 +231,7 @@ struct PhTagFrame {
 // overload and answers through PhSensor's matching virtual, and a kind with no
 // overload simply has no such view.
 //
-//   phSensorPicture     something to look at, RGBA8 (Sensor Video, previews)
+//   phSensorPicture     something to look at, RGBA8 (Media Player, previews)
 //   phSensorPoints      points in the sensor's own frame (the 3D view)
 //   phSensorIntrinsics  the pinhole the sample was taken through (frustums)
 //   phSensorBeam        the length of a single beam along +z (range gizmos)

@@ -35,8 +35,7 @@
 #include <PhMath.hpp>
 #include <PhMatrix.hpp>
 #include <PhMediaDecoder.hpp>
-#include <PhMediaResource.hpp>
-#include <PhMediaSource.hpp>
+#include <PhMediaPlayback.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeta.hpp>
 #include <PhMoveComponentCommand.hpp>
@@ -1775,14 +1774,17 @@ void PhPropertyModel::updatePreview() {
       }
     }
     if (kind == QStringLiteral("media")) {
-      // Any media input, not a camera in particular: enabling it is what starts
-      // whatever it is, and the frames come back through its source.
-      if (auto media = std::dynamic_pointer_cast<PhMediaResource>(_resource)) {
-        if (_previewMedia != media) {
+      // Any media input or device with a picture, not a camera in particular:
+      // holding it is what starts whatever it is, and the frames come back
+      // through the same playback a Media Player uses.
+      if (_resource && (!_previewMedia ||
+                        _previewMedia->getSource().get() != _resource.get())) {
+        auto playback = std::make_unique<PhMediaPlayback>();
+        if (playback->setSource(_resource)) {
           resetInteractivePreview();
-          _previewMedia = media;
+          _previewMedia = std::move(playback);
           _mediaThumbnailStored = false;
-          media->enable();
+          _previewMedia->setActive(true);
           if (!_mediaTimer) {
             _mediaTimer = new QTimer(this);
             _mediaTimer->setInterval(33);
@@ -1791,6 +1793,8 @@ void PhPropertyModel::updatePreview() {
           }
           _mediaTimer->start();
         }
+      }
+      if (_previewMedia) {
         if (assetPath != _previewAssetPath || kind != _previewKind ||
             info != _previewInfo) {
           _previewAssetPath = assetPath;
@@ -1907,13 +1911,8 @@ void PhPropertyModel::resetInteractivePreview() {
   _lastTextureFrame = nullptr;
   if (_textureTimer)
     _textureTimer->stop();
-  if (_previewMedia) {
-    // The source goes first: a movie's playhead is ours to close, and letting
-    // the resource go while still holding what it opened outlives its claim.
-    _previewMediaSource.reset();
-    _previewMedia->disable();
-    _previewMedia.reset();
-  }
+  // Closes what it opened and lets go of the resource's claim.
+  _previewMedia.reset();
   _mediaThumbnailStored = false;
   if (_mediaTimer)
     _mediaTimer->stop();
@@ -1957,22 +1956,11 @@ void PhPropertyModel::stepTexturePreview() {
 void PhPropertyModel::stepMediaPreview() {
   if (!_previewMedia)
     return;
-  // A live input is asked again every step: the resource swaps its capture
-  // underneath when the device or the stream name changes, and holding the old
-  // one would keep showing something nobody selected any more (the same rule
-  // the media texture follows). Enabling the resource is what started it, so
-  // there is nothing to open here -- a positioned source needs a playhead
-  // driven, which is why a movie declares the "video" surface instead.
-  if (!_previewMediaSource || _previewMediaSource->isLive()) {
-    if (auto source = _previewMedia->openSource();
-        source != _previewMediaSource)
-      _previewMediaSource = std::move(source);
-  }
-  if (!_previewMediaSource)
-    return;
-  // The source publishes pooled frames: this holds the frame's own view of its
-  // pixels, which keeps that buffer out of circulation while it is shown.
-  const PhVideoFrame captured = _previewMediaSource->acquireFrame();
+  // The playback asks a live input again every step (a swapped device), and
+  // a positioned source needs a playhead driven, which is why a movie declares
+  // the "video" surface instead. The frame is pooled: holding the frame's own
+  // view of its pixels keeps that buffer out of circulation while it is shown.
+  const PhVideoFrame captured = _previewMedia->acquire();
   if (!captured.isValid() || !captured.image)
     return;
   auto frame = captured.image;

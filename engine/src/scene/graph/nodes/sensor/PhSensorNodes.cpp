@@ -9,7 +9,7 @@
 namespace {
 
 // PhVariant cannot hold a const shared_ptr (it erases the type through void),
-// so the const stops here -- see PhWebCamImageNode. Samples are immutable by
+// so the const stops here -- see PhTextureSourceNode. Samples are immutable by
 // convention past this point, as images on pins already are.
 template <typename T> PhVariant pin(const std::shared_ptr<const T> &value) {
   return value ? PhVariant(std::const_pointer_cast<T>(value)) : PhVariant();
