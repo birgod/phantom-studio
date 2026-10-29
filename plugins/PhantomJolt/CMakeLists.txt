@@ -13,13 +13,13 @@ find_package(Jolt CONFIG REQUIRED)
 ph_add_plugin(Jolt
     LINK Jolt::Jolt)
 
-# Jolt's headers use SSE4.2 intrinsics by default, and the package exports no
-# compile options for them, so a consumer has to ask for the same instruction
-# set the library itself was built against. Public so tests inherit it.
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
-    if(MSVC)
-        target_compile_options(PhantomJolt PUBLIC /arch:SSE4.2)
-    else()
-        target_compile_options(PhantomJolt PUBLIC -msse4.2 -mpopcnt)
-    endif()
+# The Jolt package hands GCC/Clang consumers -mavx2, under which Eigen aligns a
+# Matrix4f to 32 bytes; the engine is built without it and aligns to 16. The
+# engine's types (the physics snapshot) must have one layout on both sides, so
+# this module keeps the engine's. Public so tests inherit it.
+target_compile_definitions(PhantomJolt PUBLIC EIGEN_MAX_ALIGN_BYTES=16)
+
+# MSVC gets no flags from the package; Jolt's headers use SSE4.2 intrinsics.
+if(MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+    target_compile_options(PhantomJolt PUBLIC /arch:SSE4.2)
 endif()

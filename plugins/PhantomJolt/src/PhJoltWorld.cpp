@@ -561,7 +561,7 @@ struct PhJoltWorld::Impl {
     settings.mBaumgarte = 0.1f;
     settings.mSpeculativeContactDistance = 0.0005f;
     settings.mPenetrationSlop = 0.00005f;
-    settings.mManifoldToleranceSq = 1.0e-8f;
+    settings.mManifoldTolerance = 1.0e-4f;
     settings.mMaxPenetrationDistance = 0.002f;
     settings.mContactPointPreserveLambdaMaxDistSq = 2.5e-7f;
     settings.mNumVelocitySteps = 20;
@@ -1130,7 +1130,6 @@ struct PhJoltWorld::Impl {
       const float collisionRadius = std::max(
           deformable.dimension == 3 ? 0.005f : 0.0f,
           deformable.radius + deformable.contactMargin - deformable.contactGap);
-      shared->mVertexRadius = collisionRadius;
       shared->Optimize();
 
       const JPH::ObjectLayer objectLayer = objectPairFilter.registerPolicy(
@@ -1138,6 +1137,7 @@ struct PhJoltWorld::Impl {
       JPH::SoftBodyCreationSettings settings(
           shared, toJoltPosition(deformable.worldTransform.position()),
           toJolt(deformable.worldTransform.rotation()), objectLayer);
+      settings.mVertexRadius = collisionRadius;
       settings.mNumIterations =
           deformable.dimension == 3 && deformable.vertices.size() >= 256 &&
                   deformable.equality != PhPhysicsDeformableEquality::None

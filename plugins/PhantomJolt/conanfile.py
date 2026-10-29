@@ -6,7 +6,7 @@ class PhantomJoltConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
     def requirements(self):
-        self.requires("joltphysics/5.2.0")
+        self.requires("joltphysics/5.6.0")
 
     def generate(self):
         CMakeDeps(self).generate()
