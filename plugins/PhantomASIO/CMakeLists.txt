@@ -2,8 +2,6 @@ cmake_minimum_required(VERSION 3.16)
 
 project(PhantomASIO CXX)
 
-list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
-
 ph_plugin_begin(ASIO)
 
 # ASIO is a Windows driver model, so there is no plugin to build anywhere
@@ -18,13 +16,17 @@ if(NOT WIN32)
     return()
 endif()
 
-find_package(AsioSdk)
-
-if(NOT AsioSdk_FOUND)
-    message(STATUS "PhantomASIO: ASIO SDK not found, skipping (set ASIO_SDK_DIR)")
-    return()
+if(PH_USE_CONAN)
+    ph_conan_install()
 endif()
 
+# Steinberg's ASIO SDK, of which nothing is vendored and nothing is compiled:
+# the SDK may not be redistributed under Steinberg's own licence, and its other
+# licence is GPLv3, which this repository is not under. The plugin reads three
+# headers -- the driver interface and the types it speaks -- and talks to the
+# driver through them. Which of the SDK's two licences a build is made under is
+# the builder's decision, and has to be made before the plugin is shipped.
+find_package(asiosdk CONFIG REQUIRED)
+
 ph_add_plugin(ASIO
-    LINK    ole32 advapi32 user32
-    INCLUDE ${ASIOSDK_INCLUDE_DIR})
+    LINK ole32 advapi32 user32 asiosdk::asiosdk)
