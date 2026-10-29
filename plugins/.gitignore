@@ -62,6 +62,8 @@
 !PhantomRfidChip/**
 !PhantomRealsense/
 !PhantomRealsense/**
+!PhantomRSLidar/
+!PhantomRSLidar/**
 !PhantomFtdi/
 !PhantomFtdi/**
 

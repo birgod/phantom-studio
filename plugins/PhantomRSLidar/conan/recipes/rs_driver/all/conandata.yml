@@ -1,0 +1,4 @@
+sources:
+  "1.5.20":
+    url: "https://github.com/RoboSense-LiDAR/rs_driver/archive/refs/tags/v1.5.20.tar.gz"
+    sha256: "27fd3c5fa65e67b1817fc666a3c0a98e6c6b1145531fe1def83d9a296aa8c908"

@@ -64,6 +64,17 @@ inline PhMatrix4f phSensorOpticalToScene() {
   return m;
 }
 
+// Scanner (x forward, y left, z up) -> optical (x right, y down, z forward):
+// the pose a scanner mounted at its device's origin takes (PhSensor::toDevice).
+inline PhMatrix4f phSensorScannerToOptical() {
+  PhMatrix4f m = PhMatrix4f::Zero();
+  m(0, 1) = -1.0f; // right = -left
+  m(1, 2) = -1.0f; // down = -up
+  m(2, 0) = 1.0f;  // forward
+  m(3, 3) = 1.0f;
+  return m;
+}
+
 // How an image sensor's lens bends rays. The models OpenCV and the ROS
 // camera_info share, so coefficients pass through unchanged.
 enum class PhSensorDistortion : uint8_t {
