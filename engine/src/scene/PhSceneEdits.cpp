@@ -14,6 +14,7 @@
 #include "PhGraphScene.hpp"
 #include "PhGroupNode.hpp"
 #include "PhInsertNodeCommand.hpp"
+#include "PhLog.hpp"
 #include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
@@ -275,15 +276,22 @@ std::string phInsertDroppedNode3d(PhScene &scene, PhCommandServer *commands,
   const bool bringsWorld =
       node->getComponentInChildren<PhPhysicsWorldComponent3d>() != nullptr;
   std::string id = node->getId();
-  const std::string label = "Add " + node->getName();
+  const std::string name = node->getName();
+  const std::string label = "Add " + name;
   if (commands)
     commands->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
         parent, std::move(node), label, index));
   else
     parent->insertChild(node.release(), index);
   if (hasPhysics && !bringsWorld && scene3d.getPhysicsWorlds().empty())
-    if (auto *worldNode = scene3d.createNode("Physics World"))
+    if (auto *worldNode = scene3d.createNode("Physics World")) {
       worldNode->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());
+      // Said, not done quietly: a node the user did not ask for has appeared,
+      // and the world's settings (gravity, backend) are now theirs to check.
+      PH_LOG_WARN("'{}' has physics but the scene had no physics world, so "
+                  "'Physics World' was added to the scene",
+                  name);
+    }
   return id;
 }
 

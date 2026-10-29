@@ -13,6 +13,8 @@
 #include <PhRigidBodyComponent3d.hpp>
 #include <PhRosAxes.hpp>
 #include <PhRosTfComponent3d.hpp>
+#include <PhScene3d.hpp>
+#include <PhUrdfImportCommand.hpp>
 #include <PhUrdfImporter.hpp>
 #include <PhUrdfModel.hpp>
 #include <PhUrdfPaths.hpp>
@@ -532,6 +534,36 @@ TEST(UrdfPhysics, AFreeBaseFalls) {
       findDescendant(root.get(), "base")->getComponent<PhRigidBodyComponent3d>();
   ASSERT_TRUE(body);
   EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+}
+
+TEST(UrdfImportCommand, BringsAWorldTheSceneLacksAndTakesItBack) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  PhScene3d scene;
+  PhNode3d *root = scene.getRootNode();
+  ASSERT_TRUE(root);
+  const size_t before = root->getChildCount();
+
+  PhUrdfImportCommand command(root, urdf.string());
+  command.execute();
+  ASSERT_TRUE(command.importedNode());
+  EXPECT_EQ(command.importedNode()->getName(), "arm");
+  EXPECT_EQ(scene.getPhysicsWorlds().size(), 1u)
+      << "a robot dropped into a scene without a world would not simulate";
+
+  command.undo();
+  EXPECT_EQ(root->getChildCount(), before);
+  EXPECT_TRUE(scene.getPhysicsWorlds().empty());
+
+  command.execute(); // redo
+  EXPECT_EQ(scene.getPhysicsWorlds().size(), 1u);
+  EXPECT_EQ(root->getChildCount(), before + 2);
+
+  // A scene that has a world keeps just that one.
+  PhUrdfImportCommand second(root, urdf.string());
+  second.execute();
+  EXPECT_EQ(scene.getPhysicsWorlds().size(), 1u);
 }
 
 TEST(Urdf, AMissingMeshLeavesTheRestOfTheRobot) {
