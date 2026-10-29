@@ -13,6 +13,12 @@
 #include <utility>
 #include <vector>
 
+// Codec specific, except for what a caller may know about a file that the file
+// itself does not say. A format that states its axes and unit (glTF, FBX,
+// Collada) is believed instead; one that does not (OBJ, STL) is read as told:
+//   upAxis     "y" or "z", the file's up (right handed either way)
+//   unitScale  metres per file unit
+// A URDF's meshes, say, are metres with z up, whatever their format.
 using Ph3dDecodeParams = std::unordered_map<std::string, PhVariant>;
 
 struct Ph3dDecodeVertex {

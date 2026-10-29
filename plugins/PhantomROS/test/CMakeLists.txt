@@ -3,6 +3,7 @@ file(GLOB PH_ROS_PLUGIN_SOURCES CONFIGURE_DEPENDS
 
 add_executable(PhantomROSTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomROSTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomROSUrdfTest.cpp
     ${PH_ROS_PLUGIN_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/../bridge/PhRosConvert.cpp
 )

@@ -382,15 +382,17 @@ struct PhInputServer::Impl {
         if (!pad.info.hasLight ||
             !SDL_SetGamepadLED(pad.handle, channel(pad.light[0]),
                                channel(pad.light[1]), channel(pad.light[2]))) {
+          // Outside the macro's arguments: a directive inside them is not
+          // portable, and MSVC refuses it.
+#ifdef __linux__
+          constexpr const char *hint = " (on Linux that needs read-write "
+                                       "access to its /dev/hidraw device)";
+#else
+          constexpr const char *hint = "";
+#endif
           if (!pad.lightRefusalLogged)
             PH_LOG_WARN("Gamepad '{}' cannot set its light{}", pad.info.name,
-#ifdef __linux__
-                        " (on Linux that needs read-write access to its "
-                        "/dev/hidraw device)"
-#else
-                        ""
-#endif
-            );
+                        hint);
           pad.lightRefusalLogged = true;
         }
       }

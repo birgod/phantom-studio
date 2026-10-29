@@ -98,10 +98,17 @@ class MujocoConan(ConanFile):
             else:
                 plugin_build_folder = os.path.join(self.build_folder, "lib")
                 plugin_pattern = "lib{}.so"
+            # A multi-config generator (Visual Studio) puts them a folder down,
+            # in one named for the build type.
+            plugin_build_folders = [
+                os.path.join(plugin_build_folder, str(self.settings.build_type)),
+                plugin_build_folder,
+            ]
             for plugin in ("actuator", "elasticity", "sensor", "sdf_plugin"):
                 # A plugin renamed or dropped upstream would otherwise go
                 # missing in silence, and every model using it with it.
-                if not copy(self, plugin_pattern.format(plugin), src=plugin_build_folder, dst=plugin_folder):
+                if not any(copy(self, plugin_pattern.format(plugin), src=folder, dst=plugin_folder)
+                           for folder in plugin_build_folders):
                     raise ConanException(f"MuJoCo plugin '{plugin}' was not built")
         rmdir(self, os.path.join(self.package_folder, "lib", "cmake"))
         rmdir(self, os.path.join(self.package_folder, "share"))

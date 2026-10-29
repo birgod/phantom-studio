@@ -1,0 +1,4 @@
+sources:
+  6.0.5:
+    sha256: edf3749559c2b7d1f758ffb66fc5bec62186221e623b7f2e8969f17ee46ecb6f
+    url: https://github.com/assimp/assimp/archive/refs/tags/v6.0.5.tar.gz

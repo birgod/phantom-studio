@@ -1,0 +1,551 @@
+#include <PhColliderComponent3d.hpp>
+#include <PhCollisionShapeResource.hpp>
+#include <PhJointComponent3d.hpp>
+#include <PhJointCouplingComponent3d.hpp>
+#include <PhMaterial3dResource.hpp>
+#include <PhMesh3d.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPbrMaterial3dResource.hpp>
+#include <PhQuaternion.hpp>
+#include <PhRigidBodyComponent3d.hpp>
+#include <PhRosAxes.hpp>
+#include <PhRosTfComponent3d.hpp>
+#include <PhUrdfImporter.hpp>
+#include <PhUrdfModel.hpp>
+#include <PhUrdfPaths.hpp>
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <memory>
+#include <numbers>
+#include <string>
+
+// URDF is read without ROS: these run on any machine the plugin builds on.
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr float kHalfPi = std::numbers::pi_v<float> / 2.0f;
+
+// A folder of files for one test, gone afterwards.
+class TempTree {
+public:
+  TempTree() {
+    _root = fs::temp_directory_path() /
+            ("phantom_urdf_" +
+             std::string(
+                 testing::UnitTest::GetInstance()->current_test_info()->name()));
+    fs::remove_all(_root);
+    fs::create_directories(_root);
+  }
+  ~TempTree() {
+    std::error_code ec;
+    fs::remove_all(_root, ec);
+  }
+  fs::path write(const fs::path &relative, const std::string &text) const {
+    const fs::path path = _root / relative;
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << text;
+    return path;
+  }
+  const fs::path &root() const { return _root; }
+
+private:
+  fs::path _root;
+};
+
+std::string packageXml(const std::string &name) {
+  return "<?xml version=\"1.0\"?>\n<package format=\"3\"><name>" + name +
+         "</name><version>0.0.0</version></package>\n";
+}
+
+// One triangle at the link's unit axes: forward, left, up.
+constexpr const char *kAxesObj = "v 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\n";
+
+PhNode3d *findDescendant(PhNode3d *node, const std::string &name) {
+  if (!node)
+    return nullptr;
+  if (node->getName() == name)
+    return node;
+  for (auto *child : node->getChildren())
+    if (auto *found = findDescendant(child, name))
+      return found;
+  return nullptr;
+}
+
+std::vector<PhVector3f> positionsOf(const PhMesh3d &mesh) {
+  std::vector<PhVector3f> positions;
+  const auto *vertices =
+      reinterpret_cast<const PhMesh3d::Vertex *>(mesh.getVertexData().data());
+  for (uint32_t i = 0; i < mesh.getVertexCount(); ++i)
+    positions.push_back(vertices[i].position);
+  return positions;
+}
+
+bool containsPoint(const std::vector<PhVector3f> &points,
+                   const PhVector3f &point) {
+  for (const auto &p : points)
+    if (p.isApprox(point, 1e-5f))
+      return true;
+  return false;
+}
+
+} // namespace
+
+TEST(Urdf, ParsesLinksJointsAndMaterials) {
+  const std::string xml = R"(<?xml version="1.0"?>
+<robot name="arm">
+  <material name="blue"><color rgba="0 0 1 1"/></material>
+  <link name="base">
+    <inertial>
+      <origin xyz="0 0 0.1" rpy="0 0 0"/>
+      <mass value="2.5"/>
+      <inertia ixx="1" ixy="0.1" ixz="0" iyy="2" iyz="0" izz="3"/>
+    </inertial>
+    <visual><geometry><box size="1 2 3"/></geometry><material name="blue"/></visual>
+    <visual>
+      <geometry><cylinder radius="0.5" length="2"/></geometry>
+      <material name="red"><color rgba="1 0 0 0.5"/></material>
+    </visual>
+    <collision><geometry><sphere radius="0.25"/></geometry></collision>
+  </link>
+  <link name="upper"/>
+  <link name="finger"/>
+  <joint name="shoulder" type="revolute">
+    <parent link="base"/><child link="upper"/>
+    <origin xyz="0 0 1" rpy="0 0 1.5707963"/>
+    <axis xyz="0 0 2"/>
+    <limit lower="-1" upper="1" effort="10" velocity="2"/>
+    <dynamics damping="0.3" friction="0.1"/>
+  </joint>
+  <joint name="grip" type="prismatic">
+    <parent link="upper"/><child link="finger"/>
+    <mimic joint="shoulder" multiplier="0.5" offset="0.1"/>
+  </joint>
+  <transmission name="ignored"/>
+</robot>)";
+  PhUrdfRobot robot;
+  std::string error;
+  ASSERT_TRUE(parseUrdf(xml, robot, &error)) << error;
+
+  EXPECT_EQ(robot.name, "arm");
+  ASSERT_EQ(robot.links.size(), 3u);
+  ASSERT_EQ(robot.joints.size(), 2u);
+  const auto roots = robot.rootLinks();
+  ASSERT_EQ(roots.size(), 1u);
+  EXPECT_EQ(roots[0]->name, "base");
+
+  const PhUrdfLink &base = robot.links[0];
+  ASSERT_TRUE(base.inertial);
+  EXPECT_FLOAT_EQ(base.inertial->mass, 2.5f);
+  EXPECT_FLOAT_EQ(base.inertial->ixy, 0.1f);
+  EXPECT_FLOAT_EQ(base.inertial->origin.xyz.z(), 0.1f);
+  ASSERT_EQ(base.visuals.size(), 2u);
+  EXPECT_EQ(base.visuals[0].geometry.type, PhUrdfGeometry::Type::Box);
+  EXPECT_TRUE(base.visuals[0].geometry.size.isApprox(PhVector3f(1, 2, 3)));
+  EXPECT_EQ(base.visuals[0].material, "blue");
+  EXPECT_EQ(base.visuals[1].material, "red")
+      << "a material defined inline is named as written";
+  ASSERT_TRUE(robot.materials.contains("red"));
+  EXPECT_FLOAT_EQ(robot.materials.at("red").color->a, 0.5f);
+  ASSERT_EQ(base.collisions.size(), 1u);
+  EXPECT_FLOAT_EQ(base.collisions[0].geometry.radius, 0.25f);
+
+  const PhUrdfJoint &shoulder = robot.joints[0];
+  EXPECT_EQ(shoulder.type, PhUrdfJoint::Type::Revolute);
+  EXPECT_TRUE(shoulder.axis.isApprox(PhVector3f(0, 0, 1)))
+      << "the axis comes out unit length";
+  EXPECT_TRUE(shoulder.hasLimit);
+  EXPECT_FLOAT_EQ(shoulder.lower, -1.0f);
+  EXPECT_FLOAT_EQ(shoulder.velocity, 2.0f);
+  EXPECT_FLOAT_EQ(shoulder.damping, 0.3f);
+  EXPECT_NEAR(shoulder.origin.rpy.z(), kHalfPi, 1e-6f);
+
+  const PhUrdfJoint &grip = robot.joints[1];
+  EXPECT_EQ(grip.type, PhUrdfJoint::Type::Prismatic);
+  EXPECT_TRUE(grip.axis.isApprox(PhVector3f(1, 0, 0))) << "URDF's default";
+  EXPECT_EQ(grip.mimic, "shoulder");
+  EXPECT_FLOAT_EQ(grip.mimicMultiplier, 0.5f);
+  EXPECT_FLOAT_EQ(grip.mimicOffset, 0.1f);
+  EXPECT_EQ(robot.parentJoint("finger"), &grip);
+}
+
+TEST(Urdf, RefusesWhatIsNotARobot) {
+  PhUrdfRobot robot;
+  std::string error;
+  EXPECT_FALSE(parseUrdf("<mujoco/>", robot, &error));
+  EXPECT_FALSE(parseUrdf("not xml at all <", robot, &error));
+  EXPECT_FALSE(parseUrdf(R"(<robot name="r"><link name="a"/>
+      <joint name="j" type="fixed"><parent link="a"/><child link="b"/></joint>
+      </robot>)",
+                         robot, &error))
+      << "a joint to a link that is not there";
+  EXPECT_NE(error.find("'b'"), std::string::npos) << error;
+  EXPECT_FALSE(parseUrdf(R"(<robot name="r" xmlns:xacro="http://ros.org/wiki/xacro">
+      <xacro:property name="w" value="1"/><link name="a"/></robot>)",
+                         robot, &error))
+      << "unexpanded xacro";
+  EXPECT_NE(error.find("xacro"), std::string::npos) << error;
+}
+
+TEST(Urdf, KnowsAUrdfByItsRootElement) {
+  TempTree tree;
+  EXPECT_TRUE(looksLikeUrdf(
+      tree.write("a.urdf", "<?xml version=\"1.0\"?>\n<!-- arm -->\n"
+                           "<robot name=\"a\"><link name=\"l\"/></robot>")
+          .string()));
+  EXPECT_FALSE(looksLikeUrdf(
+      tree.write("b.xml", "<!-- <robot> --><mujoco><robot/></mujoco>")
+          .string()));
+  EXPECT_FALSE(looksLikeUrdf(
+      tree.write("c.xml", "<robotics/>").string()));
+}
+
+TEST(Urdf, FindsPackagesAroundTheUrdf) {
+  TempTree tree;
+  // A workspace: the description package and a sibling holding the meshes.
+  tree.write("ws/src/arm_description/package.xml",
+             packageXml("arm_description"));
+  const fs::path urdf =
+      tree.write("ws/src/arm_description/urdf/arm.urdf", "<robot/>");
+  tree.write("ws/src/arm_meshes_pkg/package.xml", packageXml("arm_meshes"));
+  const fs::path mesh = tree.write("ws/src/arm_meshes_pkg/meshes/base.stl", "");
+  const fs::path own =
+      tree.write("ws/src/arm_description/meshes/link.stl", "");
+  // A folder named as the package, with no package.xml: copied out by hand.
+  const fs::path loose = tree.write("ws/src/loose/meshes/x.stl", "");
+
+  PhUrdfPaths paths(urdf.string());
+  paths.setSearchPaths({(tree.root() / "ws" / "src").string()});
+  EXPECT_EQ(fs::path(paths.resolve("package://arm_description/meshes/link.stl")),
+            own);
+  EXPECT_EQ(fs::path(paths.resolve("package://arm_meshes/meshes/base.stl")),
+            mesh)
+      << "found by its package.xml's name, not its folder's";
+  EXPECT_EQ(fs::path(paths.resolve("package://loose/meshes/x.stl")), loose);
+  EXPECT_EQ(fs::path(paths.resolve("../meshes/link.stl")), own);
+  EXPECT_EQ(fs::path(paths.resolve("file://" + own.generic_string())), own);
+  EXPECT_TRUE(paths.resolve("package://nowhere/meshes/x.stl").empty());
+  EXPECT_TRUE(paths.resolve("package://arm_description/meshes/none.stl").empty());
+}
+
+// The scene's axes are TF's: a link's forward is +z, its left -x, its up +y,
+// so a node built from a joint sits where PhRosTfComponent3d would put it.
+TEST(Urdf, LinksSitWhereTfWouldPutThem) {
+  TempTree tree;
+  const fs::path urdf = tree.write("arm.urdf", R"(<robot name="arm">
+  <link name="base"/>
+  <link name="upper"/>
+  <joint name="shoulder" type="revolute">
+    <parent link="base"/><child link="upper"/>
+    <origin xyz="2 1 0.5" rpy="0.3 -0.2 1.5707963"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+</robot>)");
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  EXPECT_EQ(root->getName(), "arm");
+  PhNode3d *base = findDescendant(root.get(), "base");
+  PhNode3d *upper = findDescendant(root.get(), "upper");
+  ASSERT_TRUE(base && upper);
+  EXPECT_EQ(upper->getParent(), base);
+
+  PhMatrix4f pose = PhMatrix4f::Identity();
+  pose.toEigen().block<3, 3>(0, 0) =
+      PhQuaternionf::fromEuler(0.3f, -0.2f, kHalfPi)
+          .toRotationMatrix()
+          .toEigen();
+  pose(0, 3) = 2.0f;
+  pose(1, 3) = 1.0f;
+  pose(2, 3) = 0.5f;
+  const PhMatrix4f expected = PhRosTfComponent3d::rosToScene(pose);
+  const PhVector3f position = upper->transform().position();
+  EXPECT_TRUE(position.isApprox(PhVector3f(-1.0f, 0.5f, 2.0f), 1e-5f));
+  EXPECT_TRUE(upper->transform().rotation().toRotationMatrix().isApprox(
+      expected.block<3, 3>(0, 0), 1e-5f));
+}
+
+TEST(Urdf, MeshesTurnIntoTheScenesAxesAndScale) {
+  TempTree tree;
+  tree.write("bot/package.xml", packageXml("bot"));
+  tree.write("bot/meshes/axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("bot/urdf/bot.urdf", R"(<robot name="bot">
+  <material name="green"><color rgba="0 1 0 1"/></material>
+  <link name="base">
+    <visual>
+      <geometry><mesh filename="package://bot/meshes/axes.obj" scale="2 3 4"/></geometry>
+      <material name="green"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 1"/>
+      <geometry><mesh filename="package://bot/meshes/axes.obj" scale="2 3 4"/></geometry>
+    </visual>
+    <visual name="block">
+      <geometry><box size="1 2 3"/></geometry>
+    </visual>
+  </link>
+</robot>)");
+
+  auto visuals = std::make_shared<PhUrdfContainer3dResource>();
+  ASSERT_TRUE(visuals->loadSource(urdf.string()));
+  const auto mesh = visuals->getMesh(
+      PhUrdfContainer3dResource::visualMeshId("base", 0));
+  ASSERT_TRUE(mesh && mesh->getMesh());
+  const auto positions = positionsOf(*mesh->getMesh());
+  // Forward 2 m, left 3 m, up 4 m.
+  EXPECT_TRUE(containsPoint(positions, {0, 0, 2}));
+  EXPECT_TRUE(containsPoint(positions, {-3, 0, 0}));
+  EXPECT_TRUE(containsPoint(positions, {0, 4, 0}));
+  EXPECT_EQ(visuals->getMesh(PhUrdfContainer3dResource::visualMeshId("base", 1)),
+            mesh)
+      << "the same file at the same scale is one mesh";
+
+  const auto material = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      visuals->getMaterial(
+          PhUrdfContainer3dResource::visualMaterialId("base", 0, 0)));
+  ASSERT_TRUE(material);
+  EXPECT_FLOAT_EQ(material->getBaseColor().g, 1.0f)
+      << "an OBJ with no materials of its own is painted the URDF's";
+
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string(), visuals.get()));
+  ASSERT_TRUE(root);
+  PhNode3d *base = findDescendant(root.get(), "base");
+  ASSERT_TRUE(base);
+  const auto children = base->getChildren();
+  ASSERT_EQ(children.size(), 3u);
+  EXPECT_TRUE(children[1]->transform().position().isApprox(PhVector3f(0, 1, 0)))
+      << "a visual's origin is in the link's frame: up is +y";
+  auto *meshComponent = children[0]->getComponent<PhMeshComponent3d>();
+  ASSERT_TRUE(meshComponent);
+  EXPECT_EQ(meshComponent->getMesh().get(), mesh.get())
+      << "the subtree references the published mesh";
+  auto *renderer = children[0]->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_TRUE(renderer);
+  ASSERT_EQ(renderer->getMaterials().size(), 1u);
+  EXPECT_EQ(renderer->getMaterials()[0], material);
+
+  EXPECT_EQ(children[2]->getName(), "block");
+  auto *box = children[2]->getComponent<PhMeshComponent3d>();
+  ASSERT_TRUE(box && box->getMesh());
+  const auto &bounds = box->getMesh()->getMesh()->getLocalBounds();
+  // 1 m deep (forward, z), 2 m wide (x), 3 m tall (y).
+  EXPECT_NEAR(bounds.max.x() - bounds.min.x(), 2.0f, 1e-4f);
+  EXPECT_NEAR(bounds.max.y() - bounds.min.y(), 3.0f, 1e-4f);
+  EXPECT_NEAR(bounds.max.z() - bounds.min.z(), 1.0f, 1e-4f);
+}
+
+// An arm on a table: a fixed base, a shoulder, a tool welded to the upper arm
+// and two fingers, one mimicking the other.
+constexpr const char *kArmUrdf = R"(<robot name="arm">
+  <link name="base">
+    <inertial><mass value="5"/><inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1"/></inertial>
+    <collision><geometry><box size="1 2 3"/></geometry></collision>
+  </link>
+  <link name="upper">
+    <inertial>
+      <origin xyz="0 0 0.5"/>
+      <mass value="2"/>
+      <inertia ixx="1" ixy="0" ixz="0" iyy="2" iyz="0" izz="3"/>
+    </inertial>
+    <collision>
+      <origin xyz="0 0 0.5"/>
+      <geometry><cylinder radius="0.1" length="1"/></geometry>
+    </collision>
+    <collision><geometry><mesh filename="axes.obj"/></geometry></collision>
+  </link>
+  <link name="tool">
+    <inertial>
+      <origin xyz="0 0 1"/>
+      <mass value="2"/>
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
+    </inertial>
+  </link>
+  <link name="finger_l"/>
+  <link name="finger_r"/>
+  <joint name="shoulder" type="revolute">
+    <parent link="base"/><child link="upper"/>
+    <origin xyz="0 0 0.2"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.5" upper="1.5" effort="50" velocity="1"/>
+    <dynamics damping="0.7" friction="0.2"/>
+  </joint>
+  <joint name="tool_mount" type="fixed">
+    <parent link="upper"/><child link="tool"/>
+    <origin xyz="0 0 1"/>
+  </joint>
+  <joint name="finger_l_joint" type="prismatic">
+    <parent link="tool"/><child link="finger_l"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="0.05" effort="5" velocity="0.1"/>
+  </joint>
+  <joint name="finger_r_joint" type="prismatic">
+    <parent link="tool"/><child link="finger_r"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.05" upper="0" effort="5" velocity="0.1"/>
+    <mimic joint="finger_l_joint" multiplier="-1" offset="0"/>
+  </joint>
+</robot>)";
+
+TEST(UrdfPhysics, LinksThatMoveGetBodiesAndJoints) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  PhNode3d *base = findDescendant(root.get(), "base");
+  PhNode3d *upper = findDescendant(root.get(), "upper");
+  PhNode3d *tool = findDescendant(root.get(), "tool");
+  PhNode3d *fingerL = findDescendant(root.get(), "finger_l");
+  PhNode3d *fingerR = findDescendant(root.get(), "finger_r");
+  ASSERT_TRUE(base && upper && tool && fingerL && fingerR);
+
+  auto *baseBody = base->getComponent<PhRigidBodyComponent3d>();
+  auto *upperBody = upper->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_TRUE(baseBody && upperBody);
+  EXPECT_EQ(baseBody->getMotionType(), PhPhysicsBodyMotion::Static)
+      << "the base is pinned where it is dropped";
+  EXPECT_EQ(upperBody->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_EQ(tool->getComponent<PhRigidBodyComponent3d>(), nullptr)
+      << "a welded link rides on its parent's body";
+  EXPECT_EQ(tool->getComponent<PhJointComponent3d>(), nullptr);
+
+  auto *shoulder = upper->getComponent<PhJointComponent3d>();
+  ASSERT_TRUE(shoulder);
+  EXPECT_EQ(shoulder->getName(), "shoulder");
+  EXPECT_EQ(shoulder->getJointType(), PhPhysicsJointType::Hinge);
+  EXPECT_EQ(shoulder->getConnectedBody().get(), baseBody);
+  EXPECT_TRUE(shoulder->getAnchor().isApprox(PhVector3f::Zero()));
+  // ROS's +y (left) is the scene's -x; the hinge's sense turns with the
+  // mirror, so its axis comes out +x.
+  EXPECT_TRUE(shoulder->getAxis().isApprox(PhVector3f(1, 0, 0)));
+  EXPECT_FLOAT_EQ(shoulder->getLowerLimit(), -1.5f);
+  EXPECT_FLOAT_EQ(shoulder->getUpperLimit(), 1.5f);
+  EXPECT_FLOAT_EQ(shoulder->getDamping(), 0.7f);
+  EXPECT_FLOAT_EQ(shoulder->getFrictionLoss(), 0.2f);
+
+  auto *left = fingerL->getComponent<PhJointComponent3d>();
+  auto *right = fingerR->getComponent<PhJointComponent3d>();
+  ASSERT_TRUE(left && right);
+  EXPECT_EQ(left->getJointType(), PhPhysicsJointType::Slider);
+  EXPECT_TRUE(left->getAxis().isApprox(PhVector3f(0, 0, 1)))
+      << "a slide along ROS's forward is along the scene's +z";
+  EXPECT_EQ(left->getConnectedBody().get(), upperBody)
+      << "a joint on a welded link holds to the body it rides on";
+
+  auto *coupling = root->getComponent<PhJointCouplingComponent3d>();
+  ASSERT_TRUE(coupling);
+  EXPECT_EQ(coupling->getJointA().get(), right) << "the follower";
+  EXPECT_EQ(coupling->getJointB().get(), left) << "the one it follows";
+  EXPECT_FLOAT_EQ(coupling->getPolycoef()[0], 0.0f);
+  EXPECT_FLOAT_EQ(coupling->getPolycoef()[1], -1.0f);
+
+  const auto &exclusions = upperBody->getCollisionExclusions();
+  EXPECT_NE(std::find(exclusions.begin(), exclusions.end(), baseBody->getId()),
+            exclusions.end())
+      << "neighbours do not collide where they meet";
+}
+
+TEST(UrdfPhysics, AWeldedLinksMassJoinsItsBody) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  auto *body =
+      findDescendant(root.get(), "upper")->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_TRUE(body);
+
+  // 2 kg 0.5 m up and the tool's 2 kg 2 m up: 4 kg at 1.25 m, up being +y.
+  EXPECT_FLOAT_EQ(body->getMass(), 4.0f);
+  EXPECT_TRUE(body->getCenterOfMass().isApprox(PhVector3f(0, 1.25f, 0), 1e-5f));
+
+  // The tensor the body holds, back in the scene's axes, is the parts' moved
+  // to the shared centre: each 0.75 m from it along y adds 2*0.75^2 about x
+  // and z.
+  const PhMatrix3f rotation = body->getInertiaRotation().toRotationMatrix();
+  const PhVector3f diagonal = body->getInertiaDiagonal();
+  Eigen::Matrix3f held = rotation.toEigen() *
+                         diagonal.toEigen().asDiagonal() *
+                         rotation.toEigen().transpose();
+  const float shift = 2.0f * 2.0f * 0.75f * 0.75f;
+  // ROS (ixx, iyy, izz) = (1, 2, 3) is scene x <- iyy, y <- izz, z <- ixx.
+  Eigen::Matrix3f expected = Eigen::Matrix3f::Zero();
+  expected(0, 0) = 2.0f + shift;
+  expected(1, 1) = 3.0f;
+  expected(2, 2) = 1.0f + shift;
+  EXPECT_TRUE(held.isApprox(expected, 1e-4f)) << held;
+}
+
+TEST(UrdfPhysics, CollidersSitOnTheirLinks) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+
+  // The base's own, not its child link's of the same name.
+  auto *baseCollision =
+      findDescendant(root.get(), "base")->findChild("collision_0");
+  ASSERT_TRUE(baseCollision);
+  auto *box = baseCollision->getComponent<PhColliderComponent3d>();
+  ASSERT_TRUE(box && box->getShape());
+  EXPECT_EQ(box->getShape()->getShapeType(), PhCollisionShapeType::Box);
+  EXPECT_TRUE(box->getShape()->getHalfExtents().isApprox(
+      PhVector3f(1.0f, 1.5f, 0.5f)));
+
+  PhNode3d *upper = findDescendant(root.get(), "upper");
+  auto *cylinderNode = upper->findChild("collision_0");
+  ASSERT_TRUE(cylinderNode);
+  EXPECT_TRUE(
+      cylinderNode->transform().position().isApprox(PhVector3f(0, 0.5f, 0)));
+  auto *cylinder = cylinderNode->getComponent<PhColliderComponent3d>();
+  ASSERT_TRUE(cylinder && cylinder->getShape());
+  EXPECT_EQ(cylinder->getShape()->getShapeType(),
+            PhCollisionShapeType::Cylinder);
+  EXPECT_FLOAT_EQ(cylinder->getShape()->getHeight(), 1.0f);
+
+  auto *meshNode = upper->findChild("collision_1");
+  ASSERT_TRUE(meshNode);
+  auto *hull = meshNode->getComponent<PhColliderComponent3d>();
+  ASSERT_TRUE(hull && hull->getShape());
+  EXPECT_EQ(hull->getShape()->getShapeType(), PhCollisionShapeType::ConvexHull)
+      << "a moving body's mesh collides as its hull";
+  EXPECT_TRUE(hull->getShape()->getMesh());
+}
+
+TEST(UrdfPhysics, AFreeBaseFalls) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  PhUrdfPhysicsOptions options;
+  options.fixedBase = false;
+  std::unique_ptr<PhNode3d> root(
+      importUrdfScene(urdf.string(), nullptr, options));
+  ASSERT_TRUE(root);
+  auto *body =
+      findDescendant(root.get(), "base")->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_TRUE(body);
+  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+}
+
+TEST(Urdf, AMissingMeshLeavesTheRestOfTheRobot) {
+  TempTree tree;
+  const fs::path urdf = tree.write("bot.urdf", R"(<robot name="bot">
+  <link name="base">
+    <visual><geometry><mesh filename="package://gone/meshes/x.stl"/></geometry></visual>
+    <visual><geometry><sphere radius="0.5"/></geometry></visual>
+  </link>
+</robot>)");
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  PhNode3d *base = findDescendant(root.get(), "base");
+  ASSERT_TRUE(base);
+  ASSERT_EQ(base->getChildren().size(), 1u);
+  EXPECT_EQ(base->getChildren()[0]->getName(), "visual_1");
+}

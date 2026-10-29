@@ -14,15 +14,19 @@
 namespace {
 
 // What a format leaves unsaid. STL is the language of CAD and 3D printing:
-// millimetres, Z up.
+// millimetres, Z up. Collada says both itself (<unit>, <up_axis>), and assimp
+// applies them, turning a Z-up file Y up; a caller's upAxis and unitScale are
+// only for a format that does not say (Ph3dDecodeParams).
 struct FormatDefaults {
   const char *extension;
   double unitScale;
   bool zUp;
+  bool describesItself;
 };
 
 constexpr FormatDefaults Formats[] = {
-    {"stl", 0.001, true},
+    {"stl", 0.001, true, false},
+    {"dae", 1.0, false, true},
 };
 
 const FormatDefaults *formatFor(std::string extension) {
@@ -116,9 +120,14 @@ bool PhAssimpCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   }
 
   double unitScale = format->unitScale;
-  if (const auto it = params.find("unitScale");
-      it != params.end() && it->second.toDouble() > 0.0)
-    unitScale = it->second.toDouble();
+  bool zUp = format->zUp;
+  if (!format->describesItself) {
+    if (const auto it = params.find("unitScale");
+        it != params.end() && it->second.toDouble() > 0.0)
+      unitScale = it->second.toDouble();
+    if (const auto it = params.find("upAxis"); it != params.end())
+      zUp = it->second.toString() == "z";
+  }
   bool recenter = false;
   if (const auto it = params.find("recenter"); it != params.end())
     recenter = it->second.toBool();
@@ -128,8 +137,8 @@ bool PhAssimpCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
   // Z-up files turn so their up is Y; ph3dMirrorDepth at the end takes the
   // right-handed result into the engine's frame.
-  const auto orient = [format](const aiVector3D &v) {
-    return format->zUp ? PhVector3f(v.x, v.z, -v.y) : PhVector3f(v.x, v.y, v.z);
+  const auto orient = [zUp](const aiVector3D &v) {
+    return zUp ? PhVector3f(v.x, v.z, -v.y) : PhVector3f(v.x, v.y, v.z);
   };
 
   float lo[3] = {std::numeric_limits<float>::max(),

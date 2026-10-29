@@ -9,7 +9,8 @@
 class PhJointComponent3d;
 
 // A bilateral equality coupling two joint coordinates by a polynomial:
-// qpos[jointB] = polycoef(qpos[jointA]). It expresses a parallel linkage or a
+// qpos[jointA] = polycoef(qpos[jointB]) -- A follows B, as MuJoCo's joint1
+// follows joint2 and every backend reads it. It expresses a parallel linkage or a
 // mechanical gearing between degrees of freedom -- MuJoCo's <equality><joint>.
 // With no second joint it constrains the first alone to the constant term.
 // Lives on the model root, like a tendon, since it is not owned by one body.
@@ -32,8 +33,8 @@ public:
   PhRef<PhJointComponent3d> getJointB() const;
   void setJointB(PhRef<PhJointComponent3d> joint);
 
-  // Polynomial coefficients c0..c4 of qpos[B] = c0 + c1*x + c2*x^2 + ..., where
-  // x is qpos[A] measured from A's reference. Only c0/c1 are portable to
+  // Polynomial coefficients c0..c4 of qpos[A] = c0 + c1*x + c2*x^2 + ..., where
+  // x is qpos[B] measured from B's reference. Only c0/c1 are portable to
   // non-native backends; higher terms are honoured by MuJoCo alone.
   const std::array<float, 5> &getPolycoef() const;
   void setPolycoef(const std::array<float, 5> &polycoef);

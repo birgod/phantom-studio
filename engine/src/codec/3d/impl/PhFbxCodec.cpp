@@ -197,7 +197,7 @@ const std::vector<std::string> &PhFbxCodec::extensions() const {
 }
 
 bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
-                        const Ph3dDecodeParams & /*params*/) const {
+                        const Ph3dDecodeParams &params) const {
   ufbx_load_opts opts = {};
   // OBJ keeps its materials in a sidecar .mtl, and ufbx will not open it
   // unless asked. Without this an OBJ's materials arrive named and otherwise
@@ -209,11 +209,18 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // Whatever axes and units the file was saved in, into right handed, Y up and
   // metres; ph3dMirrorDepth takes it the rest of the way. The rotation lands
   // in the node transforms, which are baked into the vertices below. OBJ says
-  // nothing about either, so it is read as already being there.
+  // nothing about either, so it is read as already being there unless the
+  // caller knows better (Ph3dDecodeParams).
   opts.target_axes = ufbx_axes_right_handed_y_up;
   opts.target_unit_meters = 1.0f;
   opts.space_conversion = UFBX_SPACE_CONVERSION_MODIFY_GEOMETRY;
   opts.obj_axes = ufbx_axes_right_handed_y_up;
+  if (const auto it = params.find("upAxis");
+      it != params.end() && it->second.toString() == "z")
+    opts.obj_axes = ufbx_axes_right_handed_z_up;
+  if (const auto it = params.find("unitScale");
+      it != params.end() && it->second.toDouble() > 0.0)
+    opts.obj_unit_meters = static_cast<ufbx_real>(it->second.toDouble());
   ufbx_error error;
   ufbx_scene *scene = ufbx_load_file(filepath.c_str(), &opts, &error);
 

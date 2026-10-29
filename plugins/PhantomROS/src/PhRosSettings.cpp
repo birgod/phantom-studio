@@ -24,5 +24,10 @@ PH_REGISTRATION {
             "unset).")
       .property("nodeName", &PhRosSettings::nodeName)
       .meta(PhMeta::Description,
-            "The name Phantom Studio's own node has in the ROS graph.");
+            "The name Phantom Studio's own node has in the ROS graph.")
+      .property("packagePaths", &PhRosSettings::packagePaths)
+      .meta(PhMeta::Description,
+            "Folders a URDF's package:// meshes are also looked for in, "
+            "separated by ';' (a workspace's src, say). Without them a package "
+            "is found beside the URDF or in the ROS installation.");
 }

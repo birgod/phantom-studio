@@ -16,4 +16,7 @@ public:
   int domainId = -1;
   // Phantom Studio's own node in the graph.
   std::string nodeName = "phantom_studio";
+  // Where else a URDF's package:// names are looked for, ';' between
+  // folders: a workspace's src, a folder of description packages.
+  std::string packagePaths;
 };

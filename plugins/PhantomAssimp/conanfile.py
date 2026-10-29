@@ -3,8 +3,12 @@ from conan.tools.cmake import CMakeDeps, CMakeToolchain
 
 # Formats this plugin imports. Everything else stays out of the build: glTF,
 # FBX and OBJ are the engine's own, PLY is the point cloud resource's, DXF is
-# PhantomDime's, and assimp's "STEP" importer only reads IFC.
-ENABLED_IMPORTERS = {"with_stl"}
+# PhantomDime's, and assimp's "STEP" importer only reads IFC. Collada is here
+# for robots: URDF meshes are STL or DAE more often than anything else.
+#
+# assimp comes from conan/recipes: conancenter's recipe as is, except that it
+# can build with glTF off (see the "Phantom Studio" note in it).
+ENABLED_IMPORTERS = {"with_stl", "with_collada"}
 
 ASSIMP_FORMAT_OPTIONS = [
     "with_3d", "with_3ds", "with_3ds_exporter", "with_3mf",

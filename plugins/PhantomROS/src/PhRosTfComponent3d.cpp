@@ -1,4 +1,5 @@
 #include "PhRosTfComponent3d.hpp"
+#include "PhRosAxes.hpp"
 #include "PhRosBackend.hpp"
 #include "PhRosRuntime.hpp"
 #include <PhNode3d.hpp>
@@ -8,19 +9,6 @@
 #include <mutex>
 
 namespace {
-
-// Scene axes from ROS's: scene x (right) is ROS -y (left), scene y (up) ROS
-// z, scene z (forward) ROS x. A mirror -- the two disagree on handedness --
-// so it is applied on both sides of a pose rather than to it alone, which
-// leaves a proper rotation.
-PhMatrix4f sceneFromRos() {
-  PhMatrix4f m = PhMatrix4f::Zero();
-  m(0, 1) = -1.0f;
-  m(1, 2) = 1.0f;
-  m(2, 0) = 1.0f;
-  m(3, 3) = 1.0f;
-  return m;
-}
 
 std::string frameListStr(const std::string &chosen) {
   std::string list = "\t(none)";
@@ -88,8 +76,7 @@ std::string PhRosTfComponent3d::getStatus() const {
 }
 
 PhMatrix4f PhRosTfComponent3d::rosToScene(const PhMatrix4f &rosPose) {
-  const PhMatrix4f axes = sceneFromRos();
-  return axes * rosPose * axes.transpose();
+  return PhRosAxes::pose(rosPose);
 }
 
 bool PhRosTfComponent3d::hasLiveContent() const {

@@ -11,8 +11,11 @@ endif()
 find_package(mujoco CONFIG REQUIRED)
 find_package(pugixml CONFIG REQUIRED)
 
+# mujoco is a shared library: on Windows its DLL is vendored from the package's
+# bin, which nothing else would point the bundling step at.
 ph_add_plugin(Mujoco
-    LINK mujoco::mujoco pugixml::pugixml)
+    LINK mujoco::mujoco pugixml::pugixml
+    RUNTIME_DIRS ${mujoco_BIN_DIRS_RELEASE})
 
 # MuJoCo's SDF, elasticity, actuator and sensor plugins are runtime-loaded
 # modules rather than link dependencies. Ship them inside this plugin bundle so
