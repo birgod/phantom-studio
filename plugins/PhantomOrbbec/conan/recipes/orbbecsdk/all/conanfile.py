@@ -1,0 +1,82 @@
+import os
+
+from conan import ConanFile
+from conan.errors import ConanInvalidConfiguration
+from conan.tools.files import copy, get, save
+
+required_conan_version = ">=2.1"
+
+
+# Orbbec's prebuilt SDK, as each release publishes it. Not on conan-center.
+# The library is open source (MIT) but builds a dozen vendored dependencies;
+# its extensions -- the Femto depth engine, private filters, the frame
+# processor -- are binaries only, under Orbbec's own licence (free with Orbbec
+# hardware, redistributable bundled with a product; see LICENSE.txt). The SDK
+# loads them at run time from "extensions/" beside its own library, so they are
+# packaged there, and EXTENSIONS_DIR says where for whoever bundles them.
+class OrbbecSdkConan(ConanFile):
+    name = "orbbecsdk"
+    description = "Orbbec SDK v2: Orbbec depth cameras (prebuilt)"
+    topics = ("orbbec", "depth-camera", "rgbd", "tof")
+    url = "https://github.com/orbbec/OrbbecSDK_v2"
+    homepage = "https://github.com/orbbec/OrbbecSDK_v2"
+    license = "MIT", "LicenseRef-Orbbec-Extension"
+    package_type = "shared-library"
+    settings = "os", "arch", "compiler", "build_type"
+
+    def _source(self):
+        return (
+            self.conan_data["sources"][self.version]
+            .get(str(self.settings.os), {})
+            .get(str(self.settings.arch))
+        )
+
+    def validate(self):
+        if not self._source():
+            raise ConanInvalidConfiguration(
+                f"Orbbec SDK {self.version} has no release for "
+                f"{self.settings.os}/{self.settings.arch}"
+            )
+
+    def package_id(self):
+        # A binary download: the compiler and build type change nothing.
+        del self.info.settings.compiler
+        del self.info.settings.build_type
+
+    def build(self):
+        get(self, **self._source(), strip_root=True)
+
+    def package(self):
+        src = self.build_folder
+        dst = self.package_folder
+        licenses = os.path.join(dst, "licenses")
+        copy(self, "LICENSE.txt", src, licenses)
+        copy(self, "*", os.path.join(src, "licenses"), licenses)
+        copy(self, "*.h", os.path.join(src, "include"), os.path.join(dst, "include"))
+        copy(self, "*.hpp", os.path.join(src, "include"), os.path.join(dst, "include"))
+        # Linux's udev rules, so a user can reach the camera without root.
+        copy(self, "*.rules", os.path.join(src, "shared"), os.path.join(dst, "res"))
+        lib = os.path.join(src, "lib")
+        if self.settings.os == "Windows":
+            runtime = "bin"
+            copy(self, "OrbbecSDK.lib", lib, os.path.join(dst, "lib"))
+            copy(self, "OrbbecSDK.dll", os.path.join(src, "bin"), os.path.join(dst, "bin"))
+            copy(self, "*.dll", os.path.join(src, "bin", "extensions"),
+                 os.path.join(dst, "bin", "extensions"))
+        else:
+            runtime = "lib"
+            copy(self, "libOrbbecSDK*", lib, os.path.join(dst, "lib"))
+            copy(self, "*", os.path.join(lib, "extensions"),
+                 os.path.join(dst, "lib", "extensions"))
+        save(self, os.path.join(dst, "lib", "cmake", "orbbecsdk-extensions.cmake"),
+             "set(ORBBECSDK_EXTENSIONS_DIR "
+             f"\"${{CMAKE_CURRENT_LIST_DIR}}/../../{runtime}/extensions\")\n"
+             "set(ORBBECSDK_UDEV_RULES "
+             "\"${CMAKE_CURRENT_LIST_DIR}/../../res/99-obsensor-libusb.rules\")\n")
+
+    def package_info(self):
+        self.cpp_info.set_property("cmake_file_name", "orbbecsdk")
+        self.cpp_info.set_property("cmake_target_name", "orbbecsdk::orbbecsdk")
+        self.cpp_info.set_property("cmake_build_modules",
+                                   [os.path.join("lib", "cmake", "orbbecsdk-extensions.cmake")])
+        self.cpp_info.libs = ["OrbbecSDK"]

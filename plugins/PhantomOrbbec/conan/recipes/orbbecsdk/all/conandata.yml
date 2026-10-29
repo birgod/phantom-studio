@@ -1,0 +1,21 @@
+sources:
+  "2.10.6":
+    Linux:
+      x86_64:
+        url: "https://github.com/orbbec/OrbbecSDK_v2/releases/download/v2.10.6/OrbbecSDK_v2.10.6_202609291004_575347c_linux_x86_64.tar.gz"
+        sha256: "23ec9f7023881cc9061bf0b4ba65735fb16c10e168fd5d62b1548c847e7ddb46"
+      armv8:
+        url: "https://github.com/orbbec/OrbbecSDK_v2/releases/download/v2.10.6/OrbbecSDK_v2.10.6_202609291004_575347c_linux_arm64.tar.gz"
+        sha256: "00fafc2b566ca98feb3ef0242143d830209b09bac5d41c557cf6ec40452c8df9"
+    # One universal archive for both.
+    Macos:
+      armv8:
+        url: "https://github.com/orbbec/OrbbecSDK_v2/releases/download/v2.10.6/OrbbecSDK_v2.10.6_202609291804_575347c_macOS.tar.gz"
+        sha256: "e6616702332d201b6b467b5b5d522b833e51eea783ad35aae7de37acd522447b"
+      x86_64:
+        url: "https://github.com/orbbec/OrbbecSDK_v2/releases/download/v2.10.6/OrbbecSDK_v2.10.6_202609291804_575347c_macOS.tar.gz"
+        sha256: "e6616702332d201b6b467b5b5d522b833e51eea783ad35aae7de37acd522447b"
+    Windows:
+      x86_64:
+        url: "https://github.com/orbbec/OrbbecSDK_v2/releases/download/v2.10.6/OrbbecSDK_v2.10.6_202609291804_575347c_win_x64.zip"
+        sha256: "61888798641df8cd2eccfe9df2a36c2b5417c0725dc88d19134877522c283975"
