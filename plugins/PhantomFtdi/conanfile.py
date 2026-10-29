@@ -24,7 +24,7 @@ class PhantomFtdiConan(ConanFile):
         # both plugins load into one process under the same soname
         # (libusb-1.0.so.0) -- whichever is mapped first serves both. Pinning
         # them to one version makes that harmless instead of arbitrary.
-        self.requires("libusb/1.0.29", override=True)
+        self.requires("libusb/1.0.30", override=True)
 
     def generate(self):
         CMakeDeps(self).generate()

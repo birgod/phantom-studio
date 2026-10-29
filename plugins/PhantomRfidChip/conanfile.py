@@ -9,7 +9,7 @@ class PhantomRfidChipConan(ConanFile):
     # here, and the SPI / UART transports come from the engine's own pin
     # header devices (PhPinAccess) and PhSerialServer.
     def requirements(self):
-        self.requires("libusb/1.0.29")
+        self.requires("libusb/1.0.30")
 
     def generate(self):
         CMakeDeps(self).generate()
