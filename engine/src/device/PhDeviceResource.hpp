@@ -92,6 +92,12 @@ public:
   std::vector<std::string> getServiceNames() const;
 
   // ── State ──────────────────────────────────────────────────────────────
+  // Whether a scene, not hardware, carries out this device's commands and
+  // measures what they did: a simulated robot (PhRobotComponent3d). Such a
+  // device has no driver of its own, so the scene reports its feedback; a
+  // real one's measurements are never written over.
+  virtual bool isSimulated() const { return false; }
+
   // Whether the device is running. False while it is not in use, and while it
   // is in use but cannot run (unplugged, held by another program) -- the plugin
   // keeps trying in that case and says so in the log.

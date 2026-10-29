@@ -3,6 +3,7 @@
 #include "PhUrdfImporter.hpp"
 #include "PhUrdfModel.hpp"
 
+#include <PhActuatorComponent3d.hpp>
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
 #include <PhJointComponent3d.hpp>
@@ -12,6 +13,7 @@
 #include <PhNode3d.hpp>
 #include <PhRef.hpp>
 #include <PhRigidBodyComponent3d.hpp>
+#include <PhRobotComponent3d.hpp>
 
 #include <Eigen/Eigenvalues>
 #include <Eigen/Geometry>
@@ -227,15 +229,65 @@ void addUrdfPhysics(const PhUrdfRobot &robot, PhNode3d &root,
     joint->setDamping(urdfJoint.damping);
     joint->setFrictionLoss(urdfJoint.friction);
     jointByName[urdfJoint.name] = joint.get();
-    links.at(urdfJoint.child)->addComponent(std::move(joint));
+    PhNode3d *childNode = links.at(urdfJoint.child);
+    PhJointComponent3d *added = joint.get();
+    // A mimic joint is moved by its coupling; a servo of its own would fight
+    // that.
+    const bool hasServo = options.servos && urdfJoint.mimic.empty();
+    if (hasServo)
+      joint->setArmature(options.servoArmature);
+    childNode->addComponent(std::move(joint));
+    if (hasServo) {
+      auto servo = std::make_shared<PhActuatorComponent3d>();
+      servo->setName(urdfJoint.name);
+      servo->setTargetJoint(PhRef<PhJointComponent3d>(added));
+      servo->setActuatorType(PhPhysicsActuatorType::Position);
+      servo->setGain(options.servoGain);
+      servo->setDamping(options.servoDamping);
+      // What the URDF does say: how far it may go, and how hard it pushes.
+      if (urdfJoint.type != Type::Continuous && urdfJoint.hasLimit &&
+          urdfJoint.upper > urdfJoint.lower) {
+        servo->setControlMin(urdfJoint.lower);
+        servo->setControlMax(urdfJoint.upper);
+      }
+      if (urdfJoint.effort > 0.0f) {
+        servo->setForceMin(-urdfJoint.effort);
+        servo->setForceMax(urdfJoint.effort);
+      }
+      childNode->addComponent(std::move(servo));
+    }
 
     // Neighbours overlap where they meet, as a CAD model's parts do: they
     // would push each other apart from the first step.
-    auto *child = bodyOf.at(urdfJoint.child);
-    auto exclusions = child->getCollisionExclusions();
-    exclusions.push_back(bodyOf.at(ownerOf.at(urdfJoint.parent).link)->getId());
-    child->setCollisionExclusions(std::move(exclusions));
+    if (options.selfCollision) {
+      auto *child = bodyOf.at(urdfJoint.child);
+      auto exclusions = child->getCollisionExclusions();
+      exclusions.push_back(
+          bodyOf.at(ownerOf.at(urdfJoint.parent).link)->getId());
+      child->setCollisionExclusions(std::move(exclusions));
+    }
   }
+
+  // Without self-collision, every body leaves every other alone; the robot
+  // still meets the floor and whatever else is in the scene.
+  if (!options.selfCollision) {
+    std::vector<PhRigidBodyComponent3d *> bodies;
+    for (const PhUrdfLink &link : robot.links)
+      if (const auto it = bodyOf.find(link.name);
+          it != bodyOf.end() && ownerOf.at(link.name).link == link.name)
+        bodies.push_back(it->second);
+    for (size_t a = 0; a < bodies.size(); ++a) {
+      std::vector<std::string> exclusions = bodies[a]->getCollisionExclusions();
+      for (size_t b = a + 1; b < bodies.size(); ++b)
+        exclusions.push_back(bodies[b]->getId());
+      bodies[a]->setCollisionExclusions(std::move(exclusions));
+    }
+  }
+
+  // Where a device takes the servos over: set its device and the robot moves
+  // as that device is told.
+  if (options.servos)
+    root.addComponent(std::make_shared<PhRobotComponent3d>());
 
   // <mimic>: the coupling's first joint follows its second.
   for (const PhUrdfJoint &urdfJoint : robot.joints) {

@@ -1,3 +1,4 @@
+#include <PhActuatorComponent3d.hpp>
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
 #include <PhJointComponent3d.hpp>
@@ -11,14 +12,17 @@
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhQuaternion.hpp>
 #include <PhRigidBodyComponent3d.hpp>
+#include <PhRobotComponent3d.hpp>
 #include <PhRosAxes.hpp>
 #include <PhRosTfComponent3d.hpp>
 #include <PhScene3d.hpp>
+#include <PhUrdfDeviceResource.hpp>
 #include <PhUrdfImportCommand.hpp>
 #include <PhUrdfImporter.hpp>
 #include <PhUrdfModel.hpp>
 #include <PhUrdfPaths.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -79,6 +83,16 @@ PhNode3d *findDescendant(PhNode3d *node, const std::string &name) {
     if (auto *found = findDescendant(child, name))
       return found;
   return nullptr;
+}
+
+// Exclusions are stated on either body of a pair.
+bool excluded(const PhRigidBodyComponent3d &a, const PhRigidBodyComponent3d &b) {
+  const auto names = [](const PhRigidBodyComponent3d &from,
+                        const PhRigidBodyComponent3d &to) {
+    const auto &list = from.getCollisionExclusions();
+    return std::find(list.begin(), list.end(), to.getId()) != list.end();
+  };
+  return names(a, b) || names(b, a);
 }
 
 std::vector<PhVector3f> positionsOf(const PhMesh3d &mesh) {
@@ -447,10 +461,37 @@ TEST(UrdfPhysics, LinksThatMoveGetBodiesAndJoints) {
   EXPECT_FLOAT_EQ(coupling->getPolycoef()[0], 0.0f);
   EXPECT_FLOAT_EQ(coupling->getPolycoef()[1], -1.0f);
 
-  const auto &exclusions = upperBody->getCollisionExclusions();
-  EXPECT_NE(std::find(exclusions.begin(), exclusions.end(), baseBody->getId()),
-            exclusions.end())
+  EXPECT_TRUE(excluded(*baseBody, *upperBody))
       << "neighbours do not collide where they meet";
+}
+
+TEST(UrdfPhysics, LinksLeaveEachOtherAloneUnlessAskedNotTo) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  const auto bodies = [](PhNode3d *root) {
+    return std::array{
+        findDescendant(root, "base")->getComponent<PhRigidBodyComponent3d>(),
+        findDescendant(root, "upper")->getComponent<PhRigidBodyComponent3d>(),
+        findDescendant(root, "finger_l")
+            ->getComponent<PhRigidBodyComponent3d>()};
+  };
+
+  std::unique_ptr<PhNode3d> loose(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(loose);
+  const auto [base, upper, finger] = bodies(loose.get());
+  EXPECT_TRUE(excluded(*base, *finger))
+      << "a folded arm's hulls would hold each other still";
+
+  PhUrdfPhysicsOptions options;
+  options.selfCollision = true;
+  std::unique_ptr<PhNode3d> solid(
+      importUrdfScene(urdf.string(), nullptr, options));
+  ASSERT_TRUE(solid);
+  const auto [sBase, sUpper, sFinger] = bodies(solid.get());
+  EXPECT_TRUE(excluded(*sBase, *sUpper)) << "neighbours still never meet";
+  EXPECT_TRUE(excluded(*sUpper, *sFinger));
+  EXPECT_FALSE(excluded(*sBase, *sFinger));
 }
 
 TEST(UrdfPhysics, AWeldedLinksMassJoinsItsBody) {
@@ -533,6 +574,146 @@ TEST(UrdfPhysics, AFreeBaseFalls) {
   auto *body =
       findDescendant(root.get(), "base")->getComponent<PhRigidBodyComponent3d>();
   ASSERT_TRUE(body);
+  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+}
+
+TEST(UrdfPhysics, EveryJointThatMovesGetsAServo) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  EXPECT_TRUE(root->getComponent<PhRobotComponent3d>());
+
+  PhNode3d *upper = findDescendant(root.get(), "upper");
+  auto *servo = upper->getComponent<PhActuatorComponent3d>();
+  ASSERT_TRUE(servo);
+  EXPECT_EQ(servo->getName(), "shoulder");
+  EXPECT_EQ(servo->getTargetJoint().get(),
+            upper->getComponent<PhJointComponent3d>());
+  EXPECT_EQ(servo->getActuatorType(), PhPhysicsActuatorType::Position);
+  EXPECT_FLOAT_EQ(servo->getControlMin(), -1.5f);
+  EXPECT_FLOAT_EQ(servo->getControlMax(), 1.5f);
+  EXPECT_FLOAT_EQ(servo->getForceMax(), 50.0f) << "the URDF's effort";
+  EXPECT_GT(upper->getComponent<PhJointComponent3d>()->getArmature(), 0.0f);
+
+  EXPECT_TRUE(findDescendant(root.get(), "finger_l")
+                  ->getComponent<PhActuatorComponent3d>());
+  EXPECT_FALSE(findDescendant(root.get(), "finger_r")
+                   ->getComponent<PhActuatorComponent3d>())
+      << "a mimic joint is moved by its coupling";
+}
+
+TEST(UrdfDevice, OffersAnActuatorPerJointThatMoves) {
+  TempTree tree;
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  PhUrdfDeviceResource device;
+  EXPECT_TRUE(device.isSimulated());
+  device.setRobot(urdf.string());
+  device.setVelocityJoints("shoulder");
+
+  const auto shoulder = device.findActuator("shoulder");
+  ASSERT_TRUE(shoulder);
+  EXPECT_EQ(shoulder->type(), PhActuatorType::Velocity);
+  EXPECT_FLOAT_EQ(shoulder->range().max, 1.0f) << "the URDF's velocity limit";
+  const auto finger = device.findActuator("finger_l_joint");
+  ASSERT_TRUE(finger);
+  EXPECT_EQ(finger->type(), PhActuatorType::Position);
+  EXPECT_EQ(finger->motion(), PhActuatorMotion::Linear);
+  EXPECT_FLOAT_EQ(finger->range().max, 0.05f);
+  EXPECT_FALSE(device.findActuator("finger_r_joint"));
+  EXPECT_FALSE(device.findActuator("tool_mount"));
+}
+
+// The robot answers to its device by joint name: a command becomes its servo's
+// control, and where the joint got to goes back.
+TEST(RobotComponent, DrivesTheServosAndReportsWhereTheJointsAre) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  auto device = std::make_shared<PhUrdfDeviceResource>();
+  device->setRobot(urdf.string());
+  auto *robot = root->getComponent<PhRobotComponent3d>();
+  ASSERT_TRUE(robot);
+  robot->setDevice(PhSharedRef<PhDeviceResource>(device));
+
+  PhNode3d *upper = findDescendant(root.get(), "upper");
+  auto *servo = upper->getComponent<PhActuatorComponent3d>();
+  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->getAxis();
+  const PhQuaternionf zero = upper->transform().rotation();
+
+  robot->start();
+  device->findActuator("shoulder")->command(0.5f);
+  robot->update(0.1);
+  EXPECT_FLOAT_EQ(servo->getControl(), 0.5f);
+
+  // The simulation turned the joint 0.3 rad.
+  upper->transform().setRotation(zero * PhQuaternionf(axis, 0.3f));
+  robot->update(0.1);
+  ASSERT_TRUE(device->findActuator("shoulder")->hasFeedback());
+  EXPECT_NEAR(device->findActuator("shoulder")->feedback(), 0.3f, 1e-4f);
+
+  // Past pi a continuous joint keeps counting.
+  upper->transform().setRotation(zero * PhQuaternionf(axis, 3.0f));
+  robot->update(0.1);
+  upper->transform().setRotation(zero * PhQuaternionf(axis, 3.4f));
+  robot->update(0.1);
+  EXPECT_NEAR(device->findActuator("shoulder")->feedback(), 3.4f, 1e-3f);
+  robot->stop();
+
+  // Told to hold a speed, the servo becomes a velocity servo with its damping
+  // for a gain, and gets its own back afterwards.
+  device->setVelocityJoints("shoulder");
+  upper->transform().setRotation(zero);
+  robot->start();
+  device->findActuator("shoulder")->command(1.0f);
+  robot->update(0.1);
+  EXPECT_EQ(servo->getActuatorType(), PhPhysicsActuatorType::Velocity);
+  EXPECT_FLOAT_EQ(servo->getGain(), 2.0f);
+  EXPECT_FLOAT_EQ(servo->getControl(), 1.0f);
+  upper->transform().setRotation(zero * PhQuaternionf(axis, 0.2f));
+  robot->update(0.1);
+  EXPECT_NEAR(device->findActuator("shoulder")->feedback(), 2.0f, 1e-3f)
+      << "a wheel reports its speed";
+  robot->stop();
+  EXPECT_EQ(servo->getActuatorType(), PhPhysicsActuatorType::Position);
+  EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
+}
+
+// Watching a real robot: its servos' readings pose the model, whose bodies
+// stop falling meanwhile.
+TEST(RobotComponent, FollowsWhereTheDeviceMeasuredTheJoints) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  auto device = std::make_shared<PhUrdfDeviceResource>();
+  device->setRobot(urdf.string());
+  auto *robot = root->getComponent<PhRobotComponent3d>();
+  robot->setDevice(PhSharedRef<PhDeviceResource>(device));
+  robot->setMode(PhRobotMode::Follow);
+
+  PhNode3d *upper = findDescendant(root.get(), "upper");
+  PhNode3d *finger = findDescendant(root.get(), "finger_l");
+  auto *body = upper->getComponent<PhRigidBodyComponent3d>();
+  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->getAxis();
+  const PhQuaternionf zero = upper->transform().rotation();
+  const PhVector3f fingerZero = finger->transform().position();
+
+  robot->start();
+  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Kinematic);
+  device->findActuator("shoulder")->setFeedback(0.7f);
+  device->findActuator("finger_l_joint")->setFeedback(0.02f);
+  robot->update(0.1);
+  EXPECT_TRUE(upper->transform().rotation().toRotationMatrix().isApprox(
+      (zero * PhQuaternionf(axis, 0.7f)).toRotationMatrix(), 1e-5f));
+  EXPECT_TRUE(finger->transform().position().isApprox(
+      fingerZero + PhVector3f(0, 0, 0.02f), 1e-5f))
+      << "the finger slides along ROS's x, the scene's +z";
+  robot->stop();
   EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
 }
 

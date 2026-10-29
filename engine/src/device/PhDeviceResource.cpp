@@ -158,6 +158,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
       .readonly_property("isStreaming", &PhDeviceResource::isStreaming)
+      .readonly_property("isSimulated", &PhDeviceResource::isSimulated)
       .readonly_property("sensorNames", &PhDeviceResource::getSensorNames)
       .meta(PhMeta::Transient, true)
       .readonly_property("actuatorNames", &PhDeviceResource::getActuatorNames)
