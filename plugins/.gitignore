@@ -64,6 +64,8 @@
 !PhantomRealsense/**
 !PhantomRSLidar/
 !PhantomRSLidar/**
+!PhantomOuster/
+!PhantomOuster/**
 !PhantomFtdi/
 !PhantomFtdi/**
 
