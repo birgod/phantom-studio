@@ -2,16 +2,16 @@ import os
 
 from conan import ConanFile
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
-from conan.tools.files import copy
+from conan.tools.files import apply_conandata_patches, copy, export_conandata_patches
 from conan.tools.scm import Git
 
 required_conan_version = ">=2.1"
 
 
 # Local so it can follow upstream: libyuv bumps its version on nearly every
-# commit and conan-center trails it. Built by upstream's own CMake, unpatched;
-# only the library target is built, so the tools and the shared copy it also
-# defines are never compiled.
+# commit and conan-center trails it. Built by upstream's own CMake, patched only
+# where it does not assemble (conandata.yml); only the library target is built,
+# so the tools and the shared copy it also defines are never compiled.
 class LibyuvConan(ConanFile):
     name = "libyuv"
     description = "YUV scaling and conversion"
@@ -30,6 +30,9 @@ class LibyuvConan(ConanFile):
     # object position-independent, so there is no fPIC to choose.
     package_type = "static-library"
 
+    def export_sources(self):
+        export_conandata_patches(self)
+
     def layout(self):
         cmake_layout(self, src_folder="src")
 
@@ -40,6 +43,7 @@ class LibyuvConan(ConanFile):
     def source(self):
         data = self.conan_data["sources"][self.version]
         Git(self).fetch_commit(url=data["url"], commit=data["commit"])
+        apply_conandata_patches(self)
 
     def generate(self):
         tc = CMakeToolchain(self)
