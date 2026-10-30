@@ -102,9 +102,17 @@ public:
   bool hasFeedback() const;
   float feedback() const;
 
+  // Where it is, for an actuator whose feedback is something else: a wheel's
+  // angle, in radians (or metres), counted on past a turn from wherever the
+  // device started. What its feedback is for a Position actuator. Integrating
+  // a measured speed drifts; this does not. False when the device cannot tell.
+  bool hasPosition() const;
+  float position() const;
+
   // ── Driver side ────────────────────────────────────────────────────────
   void setHandler(Handler handler);
   void setFeedback(float value);
+  void setPosition(float value);
   // Forget the target and the feedback: the device stopped, and what it was
   // told before is not what it is doing now.
   void reset();
@@ -126,6 +134,8 @@ private:
   uint64_t _commandCount = 0;
   bool _hasFeedback = false;
   float _feedback = 0.0f;
+  bool _hasPosition = false;
+  float _position = 0.0f;
 };
 
 PH_API const char *phActuatorTypeName(PhActuatorType type);

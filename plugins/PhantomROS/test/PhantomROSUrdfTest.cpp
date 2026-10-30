@@ -717,6 +717,86 @@ TEST(RobotComponent, FollowsWhereTheDeviceMeasuredTheJoints) {
   EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
 }
 
+// Switched while the scene runs: from the zeros the scene started with.
+TEST(RobotComponent, ChangesModeWhileRunning) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  auto device = std::make_shared<PhUrdfDeviceResource>();
+  device->setRobot(urdf.string());
+  auto *robot = root->getComponent<PhRobotComponent3d>();
+  robot->setDevice(PhSharedRef<PhDeviceResource>(device));
+
+  PhNode3d *upper = findDescendant(root.get(), "upper");
+  auto *body = upper->getComponent<PhRigidBodyComponent3d>();
+  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->getAxis();
+  const PhQuaternionf zero = upper->transform().rotation();
+
+  robot->start();
+  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+  robot->setMode(PhRobotMode::Follow);
+  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Kinematic);
+  device->findActuator("shoulder")->setFeedback(0.7f);
+  robot->update(0.1);
+
+  // Back to driving: falling again, and measuring from the same zero.
+  robot->setMode(PhRobotMode::Drive);
+  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_TRUE(upper->transform().rotation().toRotationMatrix().isApprox(
+      zero.toRotationMatrix(), 1e-5f));
+  upper->transform().setRotation(zero * PhQuaternionf(axis, 0.3f));
+  robot->update(0.1);
+  EXPECT_NEAR(device->findActuator("shoulder")->feedback(), 0.3f, 1e-4f);
+  robot->stop();
+}
+
+// A real wheel reports a coarse speed and where it is: followed by how far it
+// moved, from wherever its device counts, and not by integrating the speed.
+TEST(RobotComponent, FollowsAWheelByWhereItIsNotHowFast) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  auto device = std::make_shared<PhUrdfDeviceResource>();
+  device->setRobot(urdf.string());
+  device->setVelocityJoints("shoulder");
+  auto *robot = root->getComponent<PhRobotComponent3d>();
+  robot->setDevice(PhSharedRef<PhDeviceResource>(device));
+  robot->setMode(PhRobotMode::Follow);
+
+  PhNode3d *upper = findDescendant(root.get(), "upper");
+  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->getAxis();
+  const PhQuaternionf zero = upper->transform().rotation();
+  const auto wheel = device->findActuator("shoulder");
+  const auto turnedBy = [&](float angle) {
+    return upper->transform().rotation().toRotationMatrix().isApprox(
+        (zero * PhQuaternionf(axis, angle)).toRotationMatrix(), 1e-4f);
+  };
+
+  robot->start();
+  wheel->setFeedback(9.0f); // a speed that, integrated, would be far off
+  wheel->setPosition(40.0f);
+  robot->update(0.1);
+  EXPECT_TRUE(turnedBy(0.0f)) << "the device's count is not the joint's zero";
+  wheel->setPosition(40.5f);
+  robot->update(0.1);
+  EXPECT_TRUE(turnedBy(0.5f));
+
+  // The device started over: its new count is a new reference, not a jump.
+  wheel->reset();
+  robot->update(0.1);
+  wheel->setFeedback(0.0f);
+  wheel->setPosition(0.0f);
+  robot->update(0.1);
+  wheel->setPosition(0.25f);
+  robot->update(0.1);
+  EXPECT_TRUE(turnedBy(0.75f));
+  robot->stop();
+}
+
 TEST(UrdfImportCommand, BringsAWorldTheSceneLacksAndTakesItBack) {
   TempTree tree;
   tree.write("axes.obj", kAxesObj);

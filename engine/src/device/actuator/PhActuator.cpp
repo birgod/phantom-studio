@@ -99,6 +99,16 @@ float PhActuator::feedback() const {
   return _feedback;
 }
 
+bool PhActuator::hasPosition() const {
+  std::lock_guard<std::mutex> lock(_mutex);
+  return _hasPosition;
+}
+
+float PhActuator::position() const {
+  std::lock_guard<std::mutex> lock(_mutex);
+  return _position;
+}
+
 void PhActuator::setHandler(Handler handler) {
   std::lock_guard<std::mutex> apply(_applyMutex);
   std::lock_guard<std::mutex> lock(_mutex);
@@ -111,12 +121,20 @@ void PhActuator::setFeedback(float value) {
   _hasFeedback = true;
 }
 
+void PhActuator::setPosition(float value) {
+  std::lock_guard<std::mutex> lock(_mutex);
+  _position = value;
+  _hasPosition = true;
+}
+
 void PhActuator::reset() {
   std::lock_guard<std::mutex> lock(_mutex);
   _hasTarget = false;
   _target = 0.0f;
   _hasFeedback = false;
   _feedback = 0.0f;
+  _hasPosition = false;
+  _position = 0.0f;
 }
 
 const char *phActuatorTypeName(PhActuatorType type) {

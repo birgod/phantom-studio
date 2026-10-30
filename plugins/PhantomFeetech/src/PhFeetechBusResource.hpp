@@ -14,7 +14,8 @@ class PhStsTransport;
 // While in use it owns the port and one thread, which at `rate`:
 //   - sends every commanded servo its goal, all in one packet;
 //   - reads where every servo is, all in one exchange, as the actuators'
-//     feedback (a position servo's angle, a wheel's speed).
+//     feedback (a position servo's angle, a wheel's speed) and position (a
+//     wheel's angle too, counted on past a turn).
 // A servo is limp until it is first commanded, so loading a project does not
 // throw an arm to some default; when the last user lets go the wheels stop
 // and every servo goes limp. One that was holding when the bus opened (left on

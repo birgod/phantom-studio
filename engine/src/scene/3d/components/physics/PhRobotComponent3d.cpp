@@ -54,6 +54,10 @@ struct PhRobotComponent3d::Impl {
     // The coordinate, unwrapped: a continuous joint turns past pi.
     float position = 0.0f;
     bool measured = false;
+    // A wheel's angle as its device last reported it (PhActuator::position),
+    // followed by how far it moves: the device's zero is not the joint's.
+    float reported = 0.0f;
+    bool hasReported = false;
     // The simulated actuator as the scene had it, put back on stop: the device
     // may have made it a velocity servo meanwhile.
     PhPhysicsActuatorType kind = PhPhysicsActuatorType::Position;
@@ -165,6 +169,16 @@ struct PhRobotComponent3d::Impl {
         entry.restRotation.rotate(entry.anchor - turn.rotate(entry.anchor)));
   }
 
+  // Every joint back where it was when the scene started, so that starting
+  // over measures from the same zeros.
+  void rest() {
+    for (auto &entry : joints)
+      if (entry.node) {
+        entry.node->transform().setPosition(entry.restPosition);
+        entry.node->transform().setRotation(entry.restRotation);
+      }
+  }
+
   void setStatus(std::string text) {
     std::lock_guard<std::mutex> lock(statusMutex);
     status = std::move(text);
@@ -191,7 +205,16 @@ PhRobotMode PhRobotComponent3d::getMode() const { return _impl->mode; }
 void PhRobotComponent3d::setMode(PhRobotMode mode) {
   if (_impl->mode == mode)
     return;
+  // Running, it changes over at once: the bodies go back to falling (or stop),
+  // the servos get their own kind back, and the joints are taken from here.
+  const bool running = isStarted();
+  if (running) {
+    _impl->rest();
+    onStop();
+  }
   _impl->mode = mode;
+  if (running)
+    onStart();
   notifyPropertyChanged("mode");
 }
 
@@ -272,12 +295,25 @@ void PhRobotComponent3d::onUpdate(double deltaTime) {
       continue;
 
     if (_impl->mode == PhRobotMode::Follow) {
-      if (!actuator->hasFeedback())
-        continue;
-      // A wheel reports its speed, not where it is: turn it by that much.
-      const float value = actuator->type() == PhActuatorType::Velocity
-                              ? entry.position + actuator->feedback() * dt
-                              : actuator->feedback();
+      float value;
+      if (actuator->type() != PhActuatorType::Velocity) {
+        if (!actuator->hasFeedback())
+          continue;
+        value = actuator->feedback();
+      } else if (actuator->hasPosition()) {
+        // A wheel that says where it is: turned as far as it moved.
+        const float at = actuator->position();
+        value = entry.position + (entry.hasReported ? at - entry.reported : 0.0f);
+        entry.reported = at;
+        entry.hasReported = true;
+      } else {
+        // One that reports only its speed: turned by that much, which drifts
+        // as a measured speed is coarse.
+        entry.hasReported = false;
+        if (!actuator->hasFeedback())
+          continue;
+        value = entry.position + actuator->feedback() * dt;
+      }
       entry.position = value;
       entry.measured = true;
       Impl::pose(entry, value);

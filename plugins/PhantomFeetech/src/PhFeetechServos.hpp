@@ -35,6 +35,8 @@ struct PhFeetechServo {
   int stepsFor(float angle) const; // clamped to the turn, 0..4095
   float speedOf(int stepsPerSecond) const;
   int stepsPerSecondFor(float speed) const; // clamped to kMaxSpeed
+  // How far `steps` turns it, past a turn: a wheel counted on.
+  float turnOf(long long steps) const;
 
   // The angles its commands are clamped to: what min / max say, within what
   // the turn reaches from zero.

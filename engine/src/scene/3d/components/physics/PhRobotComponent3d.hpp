@@ -46,6 +46,8 @@ public:
   PhSharedRef<PhDeviceResource> getDevice() const;
   void setDevice(PhSharedRef<PhDeviceResource> device);
 
+  // Changed while the scene runs, it takes effect at once, the joints back at
+  // their zeros first.
   PhRobotMode getMode() const;
   void setMode(PhRobotMode mode);
 

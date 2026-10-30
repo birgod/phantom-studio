@@ -83,6 +83,14 @@ std::vector<std::string> PhDeviceResource::getActuatorNames() const {
   return names;
 }
 
+bool PhDeviceResource::commandActuator(const std::string &name, float value) {
+  const auto actuator = findActuator(name);
+  if (!actuator || name.empty())
+    return false;
+  actuator->command(value);
+  return true;
+}
+
 std::vector<std::shared_ptr<PhDeviceService>>
 PhDeviceResource::getServices() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
@@ -163,6 +171,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient, true)
       .readonly_property("actuatorNames", &PhDeviceResource::getActuatorNames)
       .meta(PhMeta::Transient, true)
+      .method("commandActuator", &PhDeviceResource::commandActuator)
+      .params({"name", "value"})
       .readonly_property("serviceNames", &PhDeviceResource::getServiceNames)
       .meta(PhMeta::Transient, true);
 }

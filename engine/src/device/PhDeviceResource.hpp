@@ -77,6 +77,9 @@ public:
   std::string getActuatorListStr() const;
   // Every actuator as "Type/Name", for scripts and the MCP tools.
   std::vector<std::string> getActuatorNames() const;
+  // Command the actuator called `name` (PhActuator::command), for scripts and
+  // the MCP tools, which hold no actuator. False when there is none.
+  bool commandActuator(const std::string &name, float value);
 
   // ── Services ───────────────────────────────────────────────────────────
   std::vector<std::shared_ptr<PhDeviceService>> getServices() const;

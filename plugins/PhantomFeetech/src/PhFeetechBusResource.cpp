@@ -50,6 +50,9 @@ struct PhFeetechBusResource::Impl {
     bool present = false; // answered when the bus opened
     bool torque = false;  // holding (told to, or found so)
     uint8_t error = 0;    // the last error byte it answered with
+    // A wheel's steps counted on past the turn, from where the bus opened.
+    int lastSteps = -1;
+    long long turned = 0;
   };
 
   PhFeetechBusResource *owner = nullptr;
@@ -230,6 +233,22 @@ struct PhFeetechBusResource::Impl {
       read[s.id] = steps;
       servo.entry.actuator->setFeedback(s.velocity ? s.speedOf(speed)
                                                    : s.angleOf(steps));
+      if (s.velocity) {
+        // Its position goes round 0..4095; between two reads a wheel turns
+        // far less than half of that (3000 steps/s at 100 Hz is 30).
+        if (servo.lastSteps >= 0) {
+          int moved = steps - servo.lastSteps;
+          if (moved > kPhStsStepsPerTurn / 2)
+            moved -= kPhStsStepsPerTurn;
+          else if (moved < -kPhStsStepsPerTurn / 2)
+            moved += kPhStsStepsPerTurn;
+          servo.turned += moved;
+        }
+        servo.lastSteps = steps;
+        servo.entry.actuator->setPosition(s.turnOf(servo.turned));
+      } else {
+        servo.entry.actuator->setPosition(s.angleOf(steps));
+      }
       const uint8_t error = errors[s.id];
       if (error != servo.error && error != 0)
         PH_LOG_WARN("Feetech: servo {} ({}): {}", s.id, s.name,

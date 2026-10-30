@@ -51,6 +51,11 @@ int PhFeetechServo::stepsPerSecondFor(float speed) const {
                     kPhFeetechMaxSpeed);
 }
 
+float PhFeetechServo::turnOf(long long steps) const {
+  const float turn = static_cast<float>(steps / double(kStepsPerRadian));
+  return reversed ? -turn : turn;
+}
+
 float PhFeetechServo::lowest() const {
   const float reach = std::min(angleOf(0), angleOf(kLastStep));
   return min ? std::max(*min, reach) : reach;

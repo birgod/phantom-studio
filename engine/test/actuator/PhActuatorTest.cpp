@@ -238,6 +238,29 @@ TEST(PhActuator, HandsTheDriverWhatWasStored) {
   EXPECT_FALSE(joint.hasFeedback());
 }
 
+// A wheel's feedback is its speed; where it has got to comes separately.
+TEST(PhActuator, AWheelSaysWhereItIsBesidesHowFast) {
+  PhActuator wheel(PhActuatorType::Velocity, "Wheel");
+  EXPECT_FALSE(wheel.hasPosition());
+  wheel.setFeedback(1.5f);
+  wheel.setPosition(12.0f); // past a turn: counted on
+  EXPECT_FLOAT_EQ(wheel.feedback(), 1.5f);
+  ASSERT_TRUE(wheel.hasPosition());
+  EXPECT_FLOAT_EQ(wheel.position(), 12.0f);
+  wheel.reset();
+  EXPECT_FALSE(wheel.hasPosition());
+}
+
+// For a script or the MCP tools, which hold no actuator: by name.
+TEST(PhActuator, ADeviceCommandsOneByName) {
+  PhServoResource servo;
+  const std::string name = servo.actuator()->name();
+  EXPECT_TRUE(servo.commandActuator(name, 0.1f));
+  EXPECT_FLOAT_EQ(servo.actuator()->target(), 0.1f);
+  EXPECT_FALSE(servo.commandActuator("nothing", 0.1f));
+  EXPECT_FALSE(servo.commandActuator("", 0.1f));
+}
+
 // ── On a device ──────────────────────────────────────────────────────────
 
 TEST(PhPinActuators, AreDevicesWithOneActuator) {

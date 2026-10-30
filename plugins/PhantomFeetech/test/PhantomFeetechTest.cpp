@@ -301,6 +301,27 @@ TEST(PhFeetechBusResource, ReadsWhereServosAreAndHoldsOnlyWhenTold) {
   EXPECT_FALSE(elbow->hasTarget());
 }
 
+// A wheel's position goes round 0..4095; where it has got to is counted on.
+TEST(PhFeetechBusResource, AWheelIsCountedOnPastTheTurn) {
+  VirtualBusResource device;
+  device.servos->add(7, 4000);
+  device.setPort("virtual");
+  device.setServos("7 wheel velocity reverse\n");
+  device.enable();
+  auto wheel = device.findActuator("wheel");
+  ASSERT_TRUE(eventually([&] { return wheel->hasPosition(); }));
+  EXPECT_FLOAT_EQ(wheel->position(), 0.0f) << "from where the bus opened";
+  for (const uint16_t steps : {4090, 10, 100}) {
+    device.servos->setReg16(7, PhStsRegister::PresentPosition, steps);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  // 196 steps on, reversed.
+  ASSERT_TRUE(eventually([&] {
+    return std::abs(wheel->position() + 196 * 2 * kPi / 4096) < 1e-4f;
+  })) << wheel->position();
+  device.disable();
+}
+
 // Left holding by another program: it holds where it is, not where it was
 // last sent.
 TEST(PhFeetechBusResource, AServoFoundHoldingHoldsWhereItIs) {
