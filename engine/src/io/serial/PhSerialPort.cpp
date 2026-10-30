@@ -2,11 +2,45 @@
 
 #if defined(_WIN32)
 
+#include <algorithm>
 #include <windows.h>
 
+// Overlapped, so a read waiting for bytes does not hold up a write from
+// another thread (synchronous I/O on one handle is serialised). The wait for
+// bytes is the driver's (COMMTIMEOUTS), not a sleep loop: Sleep(1) lasts a
+// scheduler tick, up to 15.6 ms, which is longer than a servo bus takes to
+// answer.
 struct PhSerialPort::Impl {
   HANDLE handle = INVALID_HANDLE_VALUE;
+  HANDLE readEvent = nullptr;
+  HANDLE writeEvent = nullptr;
+  DWORD readWait = 0; // the read timeout COMMTIMEOUTS is set to, in ms
 };
+
+namespace {
+
+// ReadFile returns what has arrived at once; with nothing there, waits up to
+// `wait` ms for the first byte and returns as soon as it comes.
+bool setReadWait(HANDLE handle, DWORD wait) {
+  COMMTIMEOUTS to = {};
+  to.ReadIntervalTimeout = MAXDWORD;
+  to.ReadTotalTimeoutMultiplier = wait > 0 ? MAXDWORD : 0;
+  to.ReadTotalTimeoutConstant = wait;
+  return SetCommTimeouts(handle, &to) != 0;
+}
+
+// Wait for an overlapped operation. `limit` is a backstop for a driver that
+// ignores COMMTIMEOUTS: the operation is cancelled after it, keeping whatever
+// it transferred.
+bool finish(HANDLE handle, OVERLAPPED &ov, DWORD &transferred, DWORD limit) {
+  if (WaitForSingleObject(ov.hEvent, limit) == WAIT_TIMEOUT)
+    CancelIoEx(handle, &ov);
+  if (GetOverlappedResult(handle, &ov, &transferred, TRUE))
+    return true;
+  return GetLastError() == ERROR_OPERATION_ABORTED;
+}
+
+} // namespace
 
 PhSerialPort::PhSerialPort() : _impl(std::make_unique<Impl>()) {}
 PhSerialPort::~PhSerialPort() { close(); }
@@ -27,7 +61,7 @@ bool PhSerialPort::open(const std::string &path, const PhSerialConfig &config) {
   // \\.\ prefix is required for COM10+.
   std::string full = "\\\\.\\" + path;
   HANDLE h = CreateFileA(full.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                         OPEN_EXISTING, 0, nullptr);
+                         OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
   if (h == INVALID_HANDLE_VALUE)
     return false;
 
@@ -57,15 +91,20 @@ bool PhSerialPort::open(const std::string &path, const PhSerialConfig &config) {
     return false;
   }
 
-  // ReadFile returns immediately with whatever is available; readFor() drives
-  // the timeout via WaitForSingleObject-style polling below.
-  COMMTIMEOUTS to = {};
-  to.ReadIntervalTimeout = MAXDWORD;
-  to.ReadTotalTimeoutConstant = 0;
-  to.ReadTotalTimeoutMultiplier = 0;
-  SetCommTimeouts(h, &to);
+  if (!setReadWait(h, 0)) {
+    CloseHandle(h);
+    return false;
+  }
+  PurgeComm(h, PURGE_RXCLEAR | PURGE_TXCLEAR);
 
   _impl->handle = h;
+  _impl->readEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+  _impl->writeEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+  _impl->readWait = 0;
+  if (!_impl->readEvent || !_impl->writeEvent) {
+    close();
+    return false;
+  }
   return true;
 }
 
@@ -78,39 +117,61 @@ void PhSerialPort::close() {
     CloseHandle(_impl->handle);
     _impl->handle = INVALID_HANDLE_VALUE;
   }
+  for (HANDLE *event : {&_impl->readEvent, &_impl->writeEvent})
+    if (*event) {
+      CloseHandle(*event);
+      *event = nullptr;
+    }
 }
 
 long PhSerialPort::readFor(std::string &out, std::chrono::milliseconds timeout) {
   if (!isOpen())
     return -1;
-  const auto deadline = std::chrono::steady_clock::now() + timeout;
-  char buffer[4096];
-  for (;;) {
-    DWORD read = 0;
-    if (!ReadFile(_impl->handle, buffer, sizeof(buffer), &read, nullptr))
+  const DWORD wait = static_cast<DWORD>(
+      std::clamp<long long>(timeout.count(), 0, 24 * 60 * 60 * 1000));
+  if (wait != _impl->readWait) {
+    if (!setReadWait(_impl->handle, wait))
       return -1;
-    if (read > 0) {
-      out.assign(buffer, read);
-      return static_cast<long>(read);
-    }
-    if (std::chrono::steady_clock::now() >= deadline)
-      return 0;
-    Sleep(1);
+    _impl->readWait = wait;
   }
+  char buffer[4096];
+  DWORD read = 0;
+  OVERLAPPED ov = {};
+  ov.hEvent = _impl->readEvent;
+  if (!ReadFile(_impl->handle, buffer, sizeof(buffer), &read, &ov)) {
+    if (GetLastError() != ERROR_IO_PENDING ||
+        !finish(_impl->handle, ov, read, wait + 1000))
+      return -1;
+  }
+  if (read == 0)
+    return 0;
+  out.assign(buffer, read);
+  return static_cast<long>(read);
 }
 
 long PhSerialPort::write(const void *data, size_t size) {
   if (!isOpen())
     return -1;
   DWORD written = 0;
+  OVERLAPPED ov = {};
+  ov.hEvent = _impl->writeEvent;
   if (!WriteFile(_impl->handle, data, static_cast<DWORD>(size), &written,
-                 nullptr))
-    return -1;
+                 &ov)) {
+    if (GetLastError() != ERROR_IO_PENDING ||
+        !finish(_impl->handle, ov, written, INFINITE))
+      return -1;
+  }
   return static_cast<long>(written);
+}
+
+void PhSerialPort::discardInput() {
+  if (isOpen())
+    PurgeComm(_impl->handle, PURGE_RXCLEAR);
 }
 
 #else // POSIX
 
+#include <cctype>
 #include <cerrno>
 #include <cstring>
 #include <dirent.h>
@@ -118,6 +179,10 @@ long PhSerialPort::write(const void *data, size_t size) {
 #include <poll.h>
 #include <termios.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <linux/serial.h>
+#include <sys/ioctl.h>
+#endif
 
 namespace {
 // Map a numeric baud to a termios constant. Returns false for unsupported rates.
@@ -134,6 +199,20 @@ bool baudConstant(int baud, speed_t &out) {
 #endif
 #ifdef B921600
   case 921600: out = B921600; return true;
+#endif
+  // Serial bus servos (Feetech STS, Dynamixel) talk at 1 Mbps and above.
+  // Linux has constants for these; macOS does not, and refuses them.
+#ifdef B500000
+  case 500000: out = B500000; return true;
+#endif
+#ifdef B1000000
+  case 1000000: out = B1000000; return true;
+#endif
+#ifdef B2000000
+  case 2000000: out = B2000000; return true;
+#endif
+#ifdef B3000000
+  case 3000000: out = B3000000; return true;
 #endif
   default: return false;
   }
@@ -154,10 +233,14 @@ std::vector<std::string> PhSerialPort::listPorts() {
     return ports;
   while (dirent *entry = ::readdir(dir)) {
     std::string name = entry->d_name;
-    // Linux: ttyUSB*/ttyACM*/ttyS*; macOS: cu.*/tty.*
+    // Linux: ttyUSB*/ttyACM*/ttyS*, and a Raspberry Pi's header UART
+    // (ttyAMA*, and serial0/serial1 pointing at whichever it is -- not the
+    // /dev/serial directory of by-id links); macOS: cu.*/tty.*
+    const bool piAlias = name.size() > 6 && name.rfind("serial", 0) == 0 &&
+                         std::isdigit(static_cast<unsigned char>(name[6]));
     if (name.rfind("ttyUSB", 0) == 0 || name.rfind("ttyACM", 0) == 0 ||
-        name.rfind("ttyS", 0) == 0 || name.rfind("cu.", 0) == 0 ||
-        name.rfind("tty.", 0) == 0)
+        name.rfind("ttyS", 0) == 0 || name.rfind("ttyAMA", 0) == 0 ||
+        piAlias || name.rfind("cu.", 0) == 0 || name.rfind("tty.", 0) == 0)
       ports.push_back("/dev/" + name);
   }
   ::closedir(dir);
@@ -229,6 +312,17 @@ bool PhSerialPort::open(const std::string &path, const PhSerialConfig &config) {
   }
   ::tcflush(fd, TCIOFLUSH);
 
+#if defined(__linux__)
+  // A USB serial adapter holds what it receives for its latency timer (16 ms
+  // on an FTDI) before passing it on; low latency asks the driver for 1 ms.
+  // Best effort: a port that does not support it is used as it is.
+  serial_struct serial = {};
+  if (::ioctl(fd, TIOCGSERIAL, &serial) == 0) {
+    serial.flags |= ASYNC_LOW_LATENCY;
+    ::ioctl(fd, TIOCSSERIAL, &serial);
+  }
+#endif
+
   _impl->fd = fd;
   return true;
 }
@@ -267,6 +361,11 @@ long PhSerialPort::write(const void *data, size_t size) {
     return -1;
   ssize_t n = ::write(_impl->fd, data, size);
   return n < 0 ? -1 : static_cast<long>(n);
+}
+
+void PhSerialPort::discardInput() {
+  if (isOpen())
+    ::tcflush(_impl->fd, TCIFLUSH);
 }
 
 #endif

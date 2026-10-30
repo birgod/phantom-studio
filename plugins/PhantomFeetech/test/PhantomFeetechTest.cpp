@@ -1,0 +1,354 @@
+#include "PhFeetechBusResource.hpp"
+#include "PhFeetechServos.hpp"
+#include "PhStsBus.hpp"
+#include "PhStsVirtualServos.hpp"
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <gtest/gtest.h>
+#include <numbers>
+#include <thread>
+
+namespace {
+
+constexpr float kPi = std::numbers::pi_v<float>;
+
+std::string bytes(std::initializer_list<int> values) {
+  std::string out;
+  for (const int v : values)
+    out += static_cast<char>(v);
+  return out;
+}
+
+bool eventually(const std::function<bool()> &condition) {
+  const auto end =
+      std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  while (std::chrono::steady_clock::now() < end) {
+    if (condition())
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return condition();
+}
+
+} // namespace
+
+// ── Protocol ─────────────────────────────────────────────────────────────
+
+// As Feetech's manual spells them out.
+TEST(PhStsProtocol, PacketsAreFramedAndSummed) {
+  EXPECT_EQ(phStsPacket(1, PhStsInstruction::Ping),
+            bytes({0xFF, 0xFF, 0x01, 0x02, 0x01, 0xFB}));
+  const uint8_t read[] = {PhStsRegister::PresentPosition, 2};
+  EXPECT_EQ(phStsPacket(1, PhStsInstruction::Read, read),
+            bytes({0xFF, 0xFF, 0x01, 0x04, 0x02, 0x38, 0x02, 0xBE}));
+  EXPECT_EQ(phStsSyncWrite(PhStsRegister::GoalPosition, 2,
+                           {{1, {0x00, 0x08}}, {2, {0xFF, 0x0F}}}),
+            bytes({0xFF, 0xFF, 0xFE, 0x0A, 0x83, 0x2A, 0x02, 0x01, 0x00, 0x08,
+                   0x02, 0xFF, 0x0F, 0x2F}));
+}
+
+// Whatever the reads cut it into, with noise and a damaged packet around it.
+TEST(PhStsProtocol, StatusPacketsComeOutOfAStream) {
+  const std::string good = bytes({0xFF, 0xFF, 0x03, 0x04, 0x00, 0x00, 0x08,
+                                  0xF0}); // id 3: position 2048
+  std::string damaged = good;
+  damaged[6] = 0x09;
+  const std::string stream = bytes({0x12, 0xFF}) + damaged + good;
+
+  std::string buffer;
+  PhStsStatus status;
+  int corrupt = 0;
+  bool got = false;
+  for (const char c : stream) {
+    buffer += c;
+    if (phStsTakeStatus(buffer, status, &corrupt)) {
+      EXPECT_FALSE(got) << "one packet only";
+      got = true;
+    }
+  }
+  ASSERT_TRUE(got);
+  EXPECT_EQ(status.id, 3);
+  EXPECT_EQ(status.error, 0);
+  ASSERT_EQ(status.parameters.size(), 2u);
+  EXPECT_EQ(phStsWord(status.parameters[0], status.parameters[1]), 2048);
+  EXPECT_EQ(corrupt, 1);
+  EXPECT_TRUE(buffer.empty());
+}
+
+TEST(PhStsProtocol, SignedValuesAreMagnitudeAndSignBit) {
+  EXPECT_EQ(phStsEncodeSigned(-100, 15), 0x8064);
+  EXPECT_EQ(phStsDecodeSigned(0x8064, 15), -100);
+  EXPECT_EQ(phStsDecodeSigned(0x0064, 15), 100);
+  EXPECT_EQ(phStsEncodeSigned(5000, 10), 1023) << "clamped to the magnitude";
+  EXPECT_EQ(phStsErrorText(PhStsError::Load | PhStsError::Temperature),
+            "overheated, overload");
+}
+
+// ── Servo list ───────────────────────────────────────────────────────────
+
+TEST(PhFeetechServos, ParsesTheListAndSaysWhatItSkipped) {
+  std::vector<std::string> errors;
+  const auto servos = phFeetechParseServos(
+      "# LeKiwi\n"
+      "1 arm_shoulder_pan\n"
+      "2 arm_shoulder_lift reverse zero=1980 min=-1.5 max=1.5  # calibrated\n"
+      "\n"
+      "7 base_left_wheel velocity\n"
+      "7 twice\n"
+      "300 too_big\n"
+      "8 base_back_wheel sideways\n",
+      &errors);
+  ASSERT_EQ(servos.size(), 3u);
+  EXPECT_EQ(servos[0].name, "arm_shoulder_pan");
+  EXPECT_EQ(servos[0].zero, 2048);
+  EXPECT_TRUE(servos[1].reversed);
+  EXPECT_EQ(servos[1].zero, 1980);
+  EXPECT_FLOAT_EQ(*servos[1].min, -1.5f);
+  EXPECT_TRUE(servos[2].velocity);
+  EXPECT_EQ(errors.size(), 3u);
+}
+
+TEST(PhFeetechServos, AnglesAreRadiansFromZeroTheServosWayRound) {
+  PhFeetechServo servo;
+  servo.zero = 1000;
+  EXPECT_FLOAT_EQ(servo.angleOf(1000), 0.0f);
+  EXPECT_NEAR(servo.angleOf(1000 + 1024), kPi / 2, 1e-5f);
+  EXPECT_EQ(servo.stepsFor(kPi / 2), 2024);
+  EXPECT_EQ(servo.stepsFor(-kPi), 0) << "clamped to the turn";
+  servo.reversed = true;
+  EXPECT_NEAR(servo.angleOf(1000 + 1024), -kPi / 2, 1e-5f);
+  EXPECT_EQ(servo.stepsFor(-kPi / 2), 2024);
+  EXPECT_EQ(servo.stepsPerSecondFor(100.0f), -kPhFeetechMaxSpeed);
+  // The reach from this zero: 1000 steps down, 3095 up -- reversed.
+  EXPECT_NEAR(servo.highest(), 1000 * 2 * kPi / 4096, 1e-4f);
+  EXPECT_NEAR(servo.lowest(), -3095 * 2 * kPi / 4096, 1e-4f);
+  servo.max = 0.5f;
+  EXPECT_FLOAT_EQ(servo.highest(), 0.5f);
+}
+
+TEST(PhFeetechServos, ZerosAreWrittenIntoTheListAsItWas) {
+  const std::string list = "# arm\n"
+                           "1 pan zero=10  # old\n"
+                           "2 lift reverse\n"
+                           "7 wheel velocity\n";
+  EXPECT_EQ(phFeetechSetZeros(list, {{1, 2000}, {2, 2100}}),
+            "# arm\n"
+            "1 pan zero=2000  # old\n"
+            "2 lift reverse zero=2100\n"
+            "7 wheel velocity\n");
+}
+
+// ── Bus ──────────────────────────────────────────────────────────────────
+
+class PhStsBusTest : public ::testing::Test {
+protected:
+  std::shared_ptr<PhStsVirtualServos> servos =
+      std::make_shared<PhStsVirtualServos>();
+  PhStsVirtualTransport transport{servos};
+  PhStsBus bus{transport};
+};
+
+TEST_F(PhStsBusTest, AsksAndIsAnswered) {
+  servos->add(1, 1234);
+  EXPECT_EQ(bus.ping(1), PhStsBus::Result::Ok);
+  EXPECT_EQ(bus.ping(2), PhStsBus::Result::NoReply);
+  uint16_t value = 0;
+  ASSERT_EQ(bus.read16(1, PhStsRegister::ModelNumber, value),
+            PhStsBus::Result::Ok);
+  EXPECT_EQ(value, PhStsVirtualServos::kModel);
+  ASSERT_EQ(bus.read16(1, PhStsRegister::PresentPosition, value),
+            PhStsBus::Result::Ok);
+  EXPECT_EQ(value, 1234);
+  EXPECT_EQ(bus.write8(1, PhStsRegister::Acceleration, 50),
+            PhStsBus::Result::Ok);
+  EXPECT_EQ(servos->reg(1, PhStsRegister::Acceleration), 50);
+}
+
+// An adapter that hears itself: the echo is not the answer.
+TEST_F(PhStsBusTest, AnEchoIsNotTakenForTheAnswer) {
+  servos->add(1, 1234);
+  servos->setEcho(true);
+  uint16_t value = 0;
+  ASSERT_EQ(bus.read16(1, PhStsRegister::PresentPosition, value),
+            PhStsBus::Result::Ok);
+  EXPECT_EQ(value, 1234);
+  EXPECT_EQ(bus.ping(1), PhStsBus::Result::Ok);
+  std::map<uint8_t, std::vector<uint8_t>> data;
+  const uint8_t ids[] = {1};
+  EXPECT_EQ(bus.syncRead(PhStsRegister::PresentPosition, 2, ids, data),
+            PhStsBus::Result::Ok);
+}
+
+TEST_F(PhStsBusTest, EepromIsWrittenUnlockedAndLockedAgain) {
+  servos->add(1);
+  EXPECT_EQ(bus.write8(1, PhStsRegister::OperatingMode, 1),
+            PhStsBus::Result::Ok);
+  EXPECT_EQ(servos->reg(1, PhStsRegister::OperatingMode), 0)
+      << "locked: not stored";
+  EXPECT_EQ(bus.writeEeprom8(1, PhStsRegister::OperatingMode, 1),
+            PhStsBus::Result::Ok);
+  EXPECT_EQ(servos->reg(1, PhStsRegister::OperatingMode), 1);
+  EXPECT_EQ(servos->reg(1, PhStsRegister::Lock), 1);
+
+  // A new id answers as itself, locked again under it.
+  EXPECT_EQ(bus.writeEeprom8(1, PhStsRegister::Id, 7), PhStsBus::Result::Ok);
+  EXPECT_FALSE(servos->has(1));
+  EXPECT_EQ(bus.ping(7), PhStsBus::Result::Ok);
+  EXPECT_EQ(servos->reg(7, PhStsRegister::Lock), 1);
+}
+
+TEST_F(PhStsBusTest, SyncReadSaysWhoDidNotAnswer) {
+  servos->add(1, 100);
+  servos->add(2, 200);
+  servos->add(3, 300);
+  servos->setSilent(2, true);
+  const uint8_t ids[] = {1, 2, 3};
+  std::map<uint8_t, std::vector<uint8_t>> data;
+  EXPECT_EQ(bus.syncRead(PhStsRegister::PresentPosition, 2, ids, data),
+            PhStsBus::Result::NoReply);
+  ASSERT_EQ(data.size(), 2u);
+  EXPECT_EQ(phStsWord(data[3][0], data[3][1]), 300);
+  servos->setSilent(2, false);
+  EXPECT_EQ(bus.syncRead(PhStsRegister::PresentPosition, 2, ids, data),
+            PhStsBus::Result::Ok);
+  EXPECT_EQ(phStsWord(data[2][0], data[2][1]), 200);
+}
+
+// ── Device ───────────────────────────────────────────────────────────────
+
+namespace {
+
+class VirtualBusResource : public PhFeetechBusResource {
+public:
+  std::shared_ptr<PhStsVirtualServos> servos =
+      std::make_shared<PhStsVirtualServos>();
+  ~VirtualBusResource() override { stopDriver(); }
+
+protected:
+  std::unique_ptr<PhStsTransport> openTransport(const std::string &,
+                                                int) override {
+    if (servos->unplugged())
+      return nullptr;
+    return std::make_unique<PhStsVirtualTransport>(servos);
+  }
+};
+
+constexpr const char *kArmAndWheel = "1 shoulder zero=1000\n"
+                                     "2 elbow reverse\n"
+                                     "7 wheel velocity\n";
+
+} // namespace
+
+TEST(PhFeetechBusResource, OffersAnActuatorPerServoNamedAsListed) {
+  VirtualBusResource device;
+  device.setServos(kArmAndWheel);
+  const auto actuators = device.getActuators();
+  ASSERT_EQ(actuators.size(), 3u);
+  EXPECT_EQ(actuators[0]->name(), "shoulder");
+  EXPECT_EQ(actuators[0]->type(), PhActuatorType::Position);
+  EXPECT_EQ(actuators[2]->type(), PhActuatorType::Velocity);
+  // A new calibration keeps the actuator, for whoever holds it.
+  device.setServos("1 shoulder zero=2000\n2 elbow reverse\n7 wheel velocity\n");
+  EXPECT_EQ(device.getActuators()[0], actuators[0]);
+}
+
+TEST(PhFeetechBusResource, ReadsWhereServosAreAndHoldsOnlyWhenTold) {
+  VirtualBusResource device;
+  device.servos->add(1, 1000 + 512); // 45 degrees past its zero
+  device.servos->add(2, 2048);
+  device.servos->add(7);
+  device.setPort("virtual");
+  device.setServos(kArmAndWheel);
+  device.enable();
+
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }));
+  auto shoulder = device.findActuator("shoulder");
+  auto elbow = device.findActuator("elbow");
+  auto wheel = device.findActuator("wheel");
+  ASSERT_TRUE(eventually([&] { return shoulder->hasFeedback(); }));
+  EXPECT_NEAR(shoulder->feedback(), kPi / 4, 1e-3f);
+
+  // Set up as listed: the wheel turns, nobody waits before answering.
+  EXPECT_EQ(device.servos->reg(7, PhStsRegister::OperatingMode),
+            static_cast<uint8_t>(PhStsMode::Velocity));
+  EXPECT_EQ(device.servos->reg(1, PhStsRegister::ReturnDelay), 0);
+  // Limp until commanded.
+  EXPECT_EQ(device.servos->reg(1, PhStsRegister::TorqueEnable), 0);
+
+  elbow->command(kPi / 2); // reversed: a quarter turn down from 2048
+  wheel->command(-1.0f);
+  ASSERT_TRUE(eventually([&] {
+    return device.servos->reg(2, PhStsRegister::TorqueEnable) == 1 &&
+           device.servos->reg16(2, PhStsRegister::PresentPosition) == 1024;
+  }));
+  EXPECT_EQ(device.servos->reg(1, PhStsRegister::TorqueEnable), 0)
+      << "never commanded";
+  ASSERT_TRUE(eventually([&] {
+    return std::abs(elbow->feedback() - kPi / 2) < 1e-3f &&
+           std::abs(wheel->feedback() + 1.0f) < 2e-3f;
+  }));
+  EXPECT_EQ(phStsDecodeSigned(
+                device.servos->reg16(7, PhStsRegister::GoalVelocity), 15),
+            -652); // 1 rad/s is 651.9 steps/s
+
+  // Let go: the wheel stops, everything limp.
+  device.disable();
+  EXPECT_FALSE(device.isStreaming());
+  EXPECT_EQ(device.servos->reg16(7, PhStsRegister::GoalVelocity), 0);
+  EXPECT_EQ(device.servos->reg(2, PhStsRegister::TorqueEnable), 0);
+  EXPECT_EQ(device.servos->reg(7, PhStsRegister::TorqueEnable), 0);
+  EXPECT_FALSE(elbow->hasTarget());
+}
+
+// Left holding by another program: it holds where it is, not where it was
+// last sent.
+TEST(PhFeetechBusResource, AServoFoundHoldingHoldsWhereItIs) {
+  VirtualBusResource device;
+  device.servos->add(1, 1500);
+  device.servos->setReg(1, PhStsRegister::TorqueEnable, 1);
+  device.servos->setReg16(1, PhStsRegister::GoalPosition, 3000);
+  device.setPort("virtual");
+  device.setServos("1 shoulder\n");
+  device.enable();
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }));
+  EXPECT_EQ(device.servos->reg16(1, PhStsRegister::GoalPosition), 1500);
+  device.disable();
+}
+
+TEST(PhFeetechBusResource, SaysWhatIsMissingAndComesBackAfterAnUnplug) {
+  VirtualBusResource device;
+  device.servos->add(1);
+  device.setPort("virtual");
+  device.setServos("1 shoulder\n2 elbow\n");
+  device.enable();
+  ASSERT_TRUE(eventually([&] {
+    return device.getStatus().find("not found: 2") != std::string::npos;
+  })) << device.getStatus();
+
+  device.servos->setUnplugged(true);
+  ASSERT_TRUE(eventually([&] { return !device.isStreaming(); }));
+  device.servos->setUnplugged(false);
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }))
+      << device.getStatus();
+  device.disable();
+}
+
+TEST(PhFeetechBusResource, CaptureZeroMakesWhereTheServosAreZero) {
+  VirtualBusResource device;
+  device.servos->add(1, 1800);
+  device.servos->add(7, 100);
+  device.setPort("virtual");
+  device.setServos("1 shoulder  # arm\n7 wheel velocity\n");
+  EXPECT_FALSE(device.captureZero()) << "not running";
+  device.enable();
+  auto shoulder = device.findActuator("shoulder");
+  ASSERT_TRUE(eventually([&] { return shoulder->hasFeedback(); }));
+  ASSERT_TRUE(device.captureZero());
+  EXPECT_EQ(device.getServos(),
+            "1 shoulder zero=1800  # arm\n7 wheel velocity\n");
+  ASSERT_TRUE(eventually([&] {
+    return shoulder->hasFeedback() && std::abs(shoulder->feedback()) < 1e-4f;
+  }));
+  device.disable();
+}

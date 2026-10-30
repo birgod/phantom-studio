@@ -28,6 +28,8 @@
 !PhantomDime/**
 !PhantomDotNet/
 !PhantomDotNet/**
+!PhantomFeetech/
+!PhantomFeetech/**
 !PhantomFtdi/
 !PhantomFtdi/**
 !PhantomGemini/

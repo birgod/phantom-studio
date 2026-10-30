@@ -29,13 +29,21 @@ public:
   bool isOpen() const;
   void close();
 
-  // Blocking up to `timeout`. Returns bytes read (>0), 0 on timeout, -1 on
-  // error/closed. `out` is resized to the number of bytes read.
+  // Blocking up to `timeout`, returning as soon as anything has arrived.
+  // Returns bytes read (>0), 0 on timeout, -1 on error/closed. `out` is
+  // resized to the number of bytes read.
+  //
+  // One thread reads while another writes (PhSerialServer does): neither
+  // waits for the other.
   long readFor(std::string &out, std::chrono::milliseconds timeout);
 
   // Returns bytes written, or -1 on error.
   long write(const void *data, size_t size);
   long write(const std::string &data) { return write(data.data(), data.size()); }
+
+  // Throw away whatever has arrived and not been read: a request/response
+  // protocol does before asking, so a stale reply is not taken for the answer.
+  void discardInput();
 
 private:
   struct Impl;

@@ -1,0 +1,237 @@
+#pragma once
+
+#include "PhStsBus.hpp"
+#include <array>
+#include <condition_variable>
+#include <map>
+#include <mutex>
+#include <set>
+
+// Servos that are not there, answering as STS3215s would: a control table
+// each, instructions parsed off the wire, status packets back. A servo
+// holding (torque on) is wherever it was last told to be, at once.
+//
+// Shared between the test and the driver thread (through a transport made on
+// it), so everything is behind one lock.
+class PhStsVirtualServos {
+public:
+  static constexpr uint16_t kModel = 777; // an STS3215
+
+  void add(uint8_t id, uint16_t position = 2048) {
+    std::lock_guard<std::mutex> lock(_mutex);
+    auto &regs = _servos[id];
+    regs.fill(0);
+    put16(regs, PhStsRegister::ModelNumber, kModel);
+    regs[PhStsRegister::Id] = id;
+    regs[PhStsRegister::ReturnDelay] = 250;
+    regs[PhStsRegister::Lock] = 1;
+    put16(regs, PhStsRegister::PresentPosition, position);
+  }
+
+  uint8_t reg(uint8_t id, uint8_t address) const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    return _servos.at(id)[address];
+  }
+  uint16_t reg16(uint8_t id, uint8_t address) const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    const auto &regs = _servos.at(id);
+    return phStsWord(regs[address], regs[address + 1]);
+  }
+  void setReg(uint8_t id, uint8_t address, uint8_t value) {
+    std::lock_guard<std::mutex> lock(_mutex);
+    _servos.at(id)[address] = value;
+  }
+  void setReg16(uint8_t id, uint8_t address, uint16_t value) {
+    std::lock_guard<std::mutex> lock(_mutex);
+    put16(_servos.at(id), address, value);
+  }
+  bool has(uint8_t id) const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    return _servos.contains(id);
+  }
+
+  // How the line behaves.
+  void setEcho(bool echo) { std::lock_guard<std::mutex> l(_mutex); _echo = echo; }
+  void setSilent(uint8_t id, bool silent) {
+    std::lock_guard<std::mutex> lock(_mutex);
+    if (silent)
+      _silent.insert(id);
+    else
+      _silent.erase(id);
+  }
+  void setUnplugged(bool unplugged) {
+    {
+      std::lock_guard<std::mutex> lock(_mutex);
+      _unplugged = unplugged;
+    }
+    _arrived.notify_all();
+  }
+  bool unplugged() const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    return _unplugged;
+  }
+  // Packets a sync write carried, by start address: to see what was sent.
+  int syncWrites(uint8_t address) const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    const auto it = _syncWrites.find(address);
+    return it == _syncWrites.end() ? 0 : it->second;
+  }
+
+  // ── The wire ───────────────────────────────────────────────────────────
+  bool write(const std::string &bytes) {
+    std::lock_guard<std::mutex> lock(_mutex);
+    if (_unplugged)
+      return false;
+    if (_echo)
+      _line += bytes;
+    std::string pending = bytes;
+    PhStsStatus packet; // an instruction reads as one: instruction for error
+    while (phStsTakeStatus(pending, packet))
+      handle(packet);
+    _arrived.notify_all();
+    return true;
+  }
+
+  long read(std::string &into, std::chrono::milliseconds timeout) {
+    std::unique_lock<std::mutex> lock(_mutex);
+    _arrived.wait_for(lock, timeout,
+                      [&] { return !_line.empty() || _unplugged; });
+    if (_unplugged)
+      return -1;
+    const long n = static_cast<long>(_line.size());
+    into += _line;
+    _line.clear();
+    return n;
+  }
+
+  void discardInput() {
+    std::lock_guard<std::mutex> lock(_mutex);
+    _line.clear();
+  }
+
+private:
+  using Table = std::array<uint8_t, 256>;
+
+  static void put16(Table &regs, uint8_t address, uint16_t value) {
+    regs[address] = static_cast<uint8_t>(value & 0xFF);
+    regs[address + 1] = static_cast<uint8_t>(value >> 8);
+  }
+
+  void answer(uint8_t id, std::vector<uint8_t> parameters = {}) {
+    if (_silent.contains(id))
+      return;
+    // A status packet is an instruction packet with the error byte (0) in the
+    // instruction's place.
+    _line += phStsPacket(id, static_cast<PhStsInstruction>(0), parameters);
+  }
+
+  // Store, as a servo would: EEPROM only while unlocked; a goal is where a
+  // holding servo is at once, when it is told one (or told to hold).
+  void store(Table &regs, uint8_t address, std::span<const uint8_t> data) {
+    for (size_t i = 0; i < data.size(); ++i) {
+      const size_t at = address + i;
+      if (at < PhStsRegister::TorqueEnable && regs[PhStsRegister::Lock] != 0)
+        continue;
+      regs[at] = data[i];
+    }
+    if (address >= PhStsRegister::TorqueEnable &&
+        address <= PhStsRegister::GoalVelocity + 1)
+      settle(regs);
+  }
+
+  static void settle(Table &regs) {
+    if (!regs[PhStsRegister::TorqueEnable])
+      return;
+    if (regs[PhStsRegister::OperatingMode] ==
+        static_cast<uint8_t>(PhStsMode::Velocity)) {
+      regs[PhStsRegister::PresentVelocity] = regs[PhStsRegister::GoalVelocity];
+      regs[PhStsRegister::PresentVelocity + 1] =
+          regs[PhStsRegister::GoalVelocity + 1];
+    } else {
+      regs[PhStsRegister::PresentPosition] = regs[PhStsRegister::GoalPosition];
+      regs[PhStsRegister::PresentPosition + 1] =
+          regs[PhStsRegister::GoalPosition + 1];
+    }
+  }
+
+  void handle(const PhStsStatus &packet) {
+    const auto instruction = static_cast<PhStsInstruction>(packet.error);
+    const auto &p = packet.parameters;
+    if (instruction == PhStsInstruction::SyncWrite && p.size() >= 2) {
+      const uint8_t address = p[0], length = p[1];
+      ++_syncWrites[address];
+      for (size_t i = 2; i + length < p.size(); i += length + 1) {
+        const auto it = _servos.find(p[i]);
+        if (it != _servos.end())
+          store(it->second, address, {p.data() + i + 1, length});
+      }
+      return;
+    }
+    if (instruction == PhStsInstruction::SyncRead && p.size() >= 2) {
+      for (size_t i = 2; i < p.size(); ++i) {
+        const auto it = _servos.find(p[i]);
+        if (it != _servos.end())
+          answer(p[i], {it->second.begin() + p[0],
+                        it->second.begin() + p[0] + p[1]});
+      }
+      return;
+    }
+    // Addressed to one: it answers by the id it has after the instruction.
+    auto it = _servos.find(packet.id);
+    if (it == _servos.end())
+      return;
+    Table &regs = it->second;
+    switch (instruction) {
+    case PhStsInstruction::Ping:
+      answer(packet.id);
+      break;
+    case PhStsInstruction::Read:
+      if (p.size() == 2)
+        answer(packet.id, {regs.begin() + p[0], regs.begin() + p[0] + p[1]});
+      break;
+    case PhStsInstruction::Write: {
+      if (p.empty())
+        break;
+      store(regs, p[0], {p.data() + 1, p.size() - 1});
+      const uint8_t now = regs[PhStsRegister::Id];
+      if (now != packet.id) {
+        Table moved = regs;
+        _servos.erase(it);
+        _servos[now] = moved;
+      }
+      answer(now);
+      break;
+    }
+    default:
+      break;
+    }
+  }
+
+  mutable std::mutex _mutex;
+  std::condition_variable _arrived;
+  std::map<uint8_t, Table> _servos;
+  std::string _line; // what the host has to read
+  bool _echo = false;
+  bool _unplugged = false;
+  std::set<uint8_t> _silent;
+  std::map<uint8_t, int> _syncWrites;
+};
+
+// A transport onto virtual servos; many can be made on one set, as a port is
+// opened again.
+class PhStsVirtualTransport : public PhStsTransport {
+public:
+  explicit PhStsVirtualTransport(std::shared_ptr<PhStsVirtualServos> servos)
+      : _servos(std::move(servos)) {}
+
+  bool write(const std::string &bytes) override {
+    return _servos->write(bytes);
+  }
+  long read(std::string &into, std::chrono::milliseconds timeout) override {
+    return _servos->read(into, timeout);
+  }
+  void discardInput() override { _servos->discardInput(); }
+
+private:
+  std::shared_ptr<PhStsVirtualServos> _servos;
+};

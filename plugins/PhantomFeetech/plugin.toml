@@ -1,0 +1,10 @@
+[plugin]
+id = "Feetech"
+name = "Feetech Servo"
+version = "0.1.0"
+module = "Feetech"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Feetech serial bus servos (STS3215 and kin) as a device: an actuator per servo, named as a robot's joints."
+category = "Hardware"
+default_enabled = true
