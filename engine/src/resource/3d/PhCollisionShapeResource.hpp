@@ -5,7 +5,9 @@
 #include "PhRef.hpp"
 #include "PhResource.hpp"
 #include "PhVector.hpp"
+#include <memory>
 
+class PhMesh3d;
 class PhMesh3dResource;
 
 class PH_API PhCollisionShapeResource : public PhResource {
@@ -35,4 +37,16 @@ public:
 
   PhSharedRef<PhMesh3dResource> getMesh() const;
   void setMesh(PhSharedRef<PhMesh3dResource> mesh);
+
+  // How far a mesh shape may stray from its mesh, in metres, to collide with
+  // far fewer triangles (phSimplifyCollisionMesh). 0 keeps every one. A part
+  // modelled for its looks -- a CAD export, a scan -- has more than any solver
+  // wants: half a millimetre is invisible on a robot and takes it from
+  // hundreds of thousands to a few thousand.
+  float getSimplifyError() const;
+  void setSimplifyError(float metres);
+
+  // The geometry a backend collides with: the mesh, simplified as above.
+  // Made once per mesh and kept. Null for a shape without a mesh.
+  std::shared_ptr<const PhMesh3d> getCollisionMesh() const;
 };

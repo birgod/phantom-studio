@@ -331,6 +331,7 @@ void addUrdfPhysics(const PhUrdfRobot &robot, PhNode3d &root,
           shared->setShapeType(moving ? PhCollisionShapeType::ConvexHull
                                       : PhCollisionShapeType::TriangleMesh);
           shared->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+          shared->setSimplifyError(options.collisionSimplifyError);
         }
         shape = shared;
       } else {

@@ -54,6 +54,18 @@ ph_gtest_discover_tests(PhPointCloudTest)
 ph_gtest_discover_tests(PhPrimitiveMesh3dTest)
 ph_gtest_discover_tests(PhPrimitiveMeshResourceTest)
 
+add_executable(PhMeshSimplifyTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshSimplifyTest.cpp)
+
+target_link_libraries(PhMeshSimplifyTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMeshSimplifyTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMeshSimplifyTest)
+
 add_executable(PhModelMaterialImportTest ${CMAKE_CURRENT_SOURCE_DIR}/PhModelMaterialImportTest.cpp)
 
 target_link_libraries(PhModelMaterialImportTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

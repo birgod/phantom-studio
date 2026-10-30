@@ -206,7 +206,9 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
               shapeDesc.height = shape->getHeight();
               if (auto mesh = shape->getMesh(); mesh.get()) {
                 shapeDesc.meshId = mesh->getId();
-                shapeDesc.mesh = mesh->getMesh();
+                // What it collides with, which for a detailed mesh is a
+                // simplified one (PhCollisionShapeResource::simplifyError).
+                shapeDesc.mesh = shape->getCollisionMesh();
               }
               snapshot.shapes.push_back(std::move(shapeDesc));
             }

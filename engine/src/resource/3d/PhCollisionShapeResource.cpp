@@ -1,7 +1,11 @@
 #include "PhCollisionShapeResource.hpp"
+#include "PhLog.hpp"
+#include "PhMesh3d.hpp"
 #include "PhMesh3dResource.hpp"
+#include "PhMeshSimplify.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
+#include <mutex>
 
 struct PhCollisionShapeResource::Impl {
   PhCollisionShapeType shapeType = PhCollisionShapeType::Box;
@@ -9,6 +13,14 @@ struct PhCollisionShapeResource::Impl {
   float radius = 0.5f;
   float height = 1.0f;
   PhSharedRef<PhMesh3dResource> mesh;
+  float simplifyError = 0.0f;
+
+  // The simplified mesh and what it was made from. Snapshots are built on
+  // each scene's own thread, and a shape may be shared between scenes.
+  mutable std::mutex collisionMutex;
+  mutable std::weak_ptr<const PhMesh3d> collisionSource;
+  mutable float collisionError = 0.0f;
+  mutable std::shared_ptr<const PhMesh3d> collisionMesh;
 };
 
 PhCollisionShapeResource::PhCollisionShapeResource()
@@ -75,6 +87,47 @@ void PhCollisionShapeResource::setMesh(PhSharedRef<PhMesh3dResource> mesh) {
   notifyPropertyChanged("mesh");
 }
 
+float PhCollisionShapeResource::getSimplifyError() const {
+  return _impl->simplifyError;
+}
+
+void PhCollisionShapeResource::setSimplifyError(float metres) {
+  metres = std::max(0.0f, metres);
+  if (_impl->simplifyError == metres)
+    return;
+  _impl->simplifyError = metres;
+  markDirty();
+  notifyPropertyChanged("simplifyError");
+}
+
+std::shared_ptr<const PhMesh3d>
+PhCollisionShapeResource::getCollisionMesh() const {
+  auto *resource = _impl->mesh.get();
+  std::shared_ptr<const PhMesh3d> source =
+      resource ? resource->getMesh() : nullptr;
+  const float error = _impl->simplifyError;
+  if (!source || error <= 0.0f)
+    return source;
+
+  std::lock_guard<std::mutex> lock(_impl->collisionMutex);
+  if (_impl->collisionMesh && _impl->collisionError == error &&
+      _impl->collisionSource.lock() == source)
+    return _impl->collisionMesh;
+  auto simplified = phSimplifyCollisionMesh(source, error);
+  if (simplified != source)
+    PH_LOG_INFO("Collision shape '{}': {} triangles collide as {} (within "
+                "{} mm)",
+                getName().empty() ? getId() : getName(),
+                (source->getIndexCount() ? source->getIndexCount()
+                                         : source->getVertexCount()) /
+                    3,
+                simplified->getIndexCount() / 3, error * 1000.0f);
+  _impl->collisionSource = source;
+  _impl->collisionError = error;
+  _impl->collisionMesh = std::move(simplified);
+  return _impl->collisionMesh;
+}
+
 PH_REGISTRATION {
   PhEnum<PhCollisionShapeType>("CollisionShapeType")
       .module("Resource")
@@ -102,5 +155,13 @@ PH_REGISTRATION {
       .property("height", &PhCollisionShapeResource::getHeight,
                 &PhCollisionShapeResource::setHeight)
       .property("mesh", &PhCollisionShapeResource::getMesh,
-                &PhCollisionShapeResource::setMesh);
+                &PhCollisionShapeResource::setMesh)
+      .property("simplifyError", &PhCollisionShapeResource::getSimplifyError,
+                &PhCollisionShapeResource::setSimplifyError)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.0001)
+      .meta(PhMeta::Decimals, 4)
+      .meta(PhMeta::Description,
+            "How far a mesh shape may stray from its mesh, in metres, to "
+            "collide with far fewer triangles. 0 keeps every one.");
 }

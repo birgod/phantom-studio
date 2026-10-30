@@ -14,6 +14,7 @@
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
+#include <PhMeshSimplify.hpp>
 #include <PhNode3d.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhPrimitiveMesh3d.hpp>
@@ -108,9 +109,11 @@ std::shared_ptr<PhPbrMaterial3dResource> toMaterial(
 // Reads a mesh file into the link's frame, scaled as the URDF says. A URDF's
 // meshes are in metres with z up, so that is what is asked of a codec for a
 // format that does not say (STL, OBJ); one that does (Collada) is believed.
-// `onTexture` publishes each of the file's textures as it is made.
+// `onTexture` publishes each of the file's textures as it is made. Simplified
+// within `simplifyError` (metres) to draw; 0 keeps every triangle.
 bool decodeMeshFile(
-    const std::string &file, const PhVector3f &scale, DecodedMesh &out,
+    const std::string &file, const PhVector3f &scale, float simplifyError,
+    DecodedMesh &out,
     const std::function<void(int, const std::shared_ptr<PhTextureResource> &)>
         &onTexture) {
   const std::string extension =
@@ -207,8 +210,14 @@ bool decodeMeshFile(
       PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
                   indexCount * sizeof(uint32_t)),
       indexCount);
+  const uint32_t before = meshData->getIndexCount() / 3;
+  auto drawn = phSimplifyRenderMesh(meshData, simplifyError);
+  if (drawn != meshData)
+    PH_LOG_INFO("URDF: '{}' draws with {} of its {} triangles (within {} mm)",
+                PhFilePath::toUtf8(PhFilePath::fromUtf8(file).filename()),
+                drawn->getIndexCount() / 3, before, simplifyError * 1000.0f);
   out.mesh = std::make_shared<PhMesh3dResource>();
-  out.mesh->setMesh(std::move(meshData));
+  out.mesh->setMesh(std::move(drawn));
   return true;
 }
 
@@ -269,6 +278,14 @@ std::string PhUrdfContainer3dResource::visualMaterialId(const std::string &link,
 std::string PhUrdfContainer3dResource::collisionMeshId(const std::string &link,
                                                        int index) {
   return "collision/" + link + "/" + std::to_string(index);
+}
+
+void PhUrdfContainer3dResource::setVisualSimplifyError(float metres) {
+  metres = std::max(0.0f, metres);
+  if (_visualSimplifyError == metres)
+    return;
+  _visualSimplifyError = metres;
+  notifyPropertyChanged("visualSimplifyError");
 }
 
 bool PhUrdfContainer3dResource::loadSource(const std::string &path) {
@@ -376,7 +393,8 @@ bool PhUrdfContainer3dResource::loadSource(const std::string &path) {
             addTexture(prefix + "texture/" + std::to_string(index), fileName,
                        t);
           };
-      if (!decodeMeshFile(file, geometry.scale, decoded, publishTexture))
+      if (!decodeMeshFile(file, geometry.scale, _visualSimplifyError, decoded,
+                          publishTexture))
         return nullptr;
       mesh = std::move(decoded.mesh);
       for (size_t s = 0; s < decoded.slotMaterials.size(); ++s) {
@@ -440,7 +458,17 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhSceneContainer3dResource>()
       .type_meta(PhMeta::Extensions, "urdf")
-      .type_meta(PhMeta::Preload, false);
+      .type_meta(PhMeta::Preload, false)
+      .property("visualSimplifyError",
+                &PhUrdfContainer3dResource::getVisualSimplifyError,
+                &PhUrdfContainer3dResource::setVisualSimplifyError)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.0001)
+      .meta(PhMeta::Decimals, 4)
+      .meta(PhMeta::Description,
+            "How far a visual mesh may stray from its file, in metres, to draw "
+            "with fewer triangles. 0 keeps every one. Applies when the URDF "
+            "is next loaded.");
 }
 
 PhNode3d *importUrdfScene(const std::string &path,

@@ -25,6 +25,11 @@ struct PhUrdfPhysicsOptions {
   // a folded arm's links would hold each other still. Neighbours never do.
   bool selfCollision = false;
 
+  // How far a collision mesh may stray from the URDF's, in metres, to collide
+  // with a few thousand triangles rather than a CAD export's hundreds of
+  // thousands (PhCollisionShapeResource::simplifyError). 0 keeps them all.
+  float collisionSimplifyError = 0.0005f;
+
   // A servo on every joint that moves, as a robot's joints mostly are: a
   // position actuator named as the joint, which a device drives through the
   // robot's PhRobotComponent3d. URDF does not say how strong they are, so

@@ -26,6 +26,16 @@ public:
                                       int slot);
   // The `index`th collision mesh of `link`, for one that is a mesh file.
   static std::string collisionMeshId(const std::string &link, int index);
+
+  // How far a visual mesh may stray from its file, in metres, to draw with
+  // fewer triangles (phSimplifyRenderMesh). A robot's meshes are CAD exports,
+  // far finer than a screen shows -- and a Raspberry Pi has to draw them.
+  // 0 keeps every triangle. Read when the URDF is loaded.
+  float getVisualSimplifyError() const { return _visualSimplifyError; }
+  void setVisualSimplifyError(float metres);
+
+private:
+  float _visualSimplifyError = 0.0002f;
 };
 
 // Import a URDF robot as a scene subtree: a node per link, named as the link

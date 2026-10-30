@@ -35,6 +35,7 @@ find_package(httplib REQUIRED CONFIG)
 find_package(miniaudio REQUIRED CONFIG)
 find_package(ufbx REQUIRED CONFIG)
 find_package(libtess2 REQUIRED CONFIG)
+find_package(meshoptimizer REQUIRED CONFIG)
 
 # Shader compiler selection. Shaders are authored in HLSL (the SDL GPU canonical
 # form). Windows (DXIL) and Linux (SPIR-V) only need the standalone `dxc` CLI, so
@@ -378,6 +379,7 @@ target_link_libraries(PhEngine
         TinyGLTF::TinyGLTF
         ufbx::ufbx
         libtess2::libtess2
+        meshoptimizer::meshoptimizer
         Freetype::Freetype
         Fontconfig::Fontconfig
         avbridge

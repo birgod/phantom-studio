@@ -1378,6 +1378,7 @@ struct PhMujocoWorld::Impl {
     // from the vertices, which is what makes a mesh collider follow the actual
     // geometry instead of a bounding box.
     meshNamesByShapeId.clear();
+    meshDataByName.clear();
     tactileMeshNamesBySensorId.clear();
     tactileGeomNamesBySensorId.clear();
     tactileSensorNamesById.clear();
@@ -1404,29 +1405,42 @@ struct PhMujocoWorld::Impl {
         continue;
       const std::string meshName =
           safeName("mesh", static_cast<int>(meshNamesByShapeId.size()));
-      assets << "    <mesh name=\"" << xmlEscape(meshName) << "\" vertex=\"";
+      MeshData &mesh = meshDataByName[meshName];
       const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
           shape.mesh->getVertexData().data());
       const uint32_t count = shape.mesh->getVertexCount();
-      assets << std::setprecision(9);
+      mesh.vertices.reserve(static_cast<size_t>(count) * 3);
       for (uint32_t i = 0; i < count; ++i) {
-        if (i)
-          assets << ' ';
-        assets << vec3(toMujoco(vertices[i].position));
+        const PhVector3f p = toMujoco(vertices[i].position);
+        mesh.vertices.insert(mesh.vertices.end(), {p.x(), p.y(), p.z()});
       }
-      assets << '"';
       // A hull needs only the points. A surface is its faces, without which
       // MuJoCo would take the distance to the hull instead.
       if (shape.type == PhCollisionShapeType::TriangleMesh &&
           shape.mesh->getIndexCount() >= 3) {
         const auto *data = reinterpret_cast<const uint32_t *>(
             shape.mesh->getIndexData().data());
-        const auto indices = rewound(
-            std::vector<uint32_t>(data, data + shape.mesh->getIndexCount()), 3);
-        assets << " face=\"";
-        for (size_t i = 0; i < indices.size(); ++i)
-          assets << (i ? " " : "") << indices[i];
+        for (const uint32_t index : rewound(
+                 std::vector<uint32_t>(data, data + shape.mesh->getIndexCount()),
+                 3))
+          mesh.faces.push_back(static_cast<int>(index));
+      }
+      // The numbers go to the spec as they are (attachMeshData): written out
+      // as text and read back, a detailed mesh cost MuJoCo more than its
+      // whole simulation. Only a dump of the model spells them out, so it
+      // still loads on its own.
+      assets << "    <mesh name=\"" << xmlEscape(meshName) << '"';
+      if (dumpingXml()) {
+        assets << " vertex=\"" << std::setprecision(9);
+        for (size_t i = 0; i < mesh.vertices.size(); ++i)
+          assets << (i ? " " : "") << mesh.vertices[i];
         assets << '"';
+        if (!mesh.faces.empty()) {
+          assets << " face=\"";
+          for (size_t i = 0; i < mesh.faces.size(); ++i)
+            assets << (i ? " " : "") << mesh.faces[i];
+          assets << '"';
+        }
       }
       assets << "/>\n";
       meshNamesByShapeId[shapeId] = meshName;
@@ -2448,6 +2462,10 @@ struct PhMujocoWorld::Impl {
       PH_LOG_ERROR("MuJoCo rejected the physics world: {}", error);
       return;
     }
+    if (!attachMeshData(spec)) {
+      mj_deleteSpec(spec);
+      return;
+    }
 
     // A world MuJoCo refuses simulates nothing, and nothing else says why.
     model = mj_compile(spec, nullptr);
@@ -2581,6 +2599,38 @@ struct PhMujocoWorld::Impl {
   mjData *data = nullptr;
   std::unordered_map<std::string, PhCollisionShapeDesc> shapesById;
   std::unordered_map<std::string, std::string> meshNamesByShapeId;
+  // A collision mesh's numbers, in MuJoCo's frame, handed to the spec by
+  // name once the model's XML is parsed (see attachMeshData).
+  struct MeshData {
+    std::vector<float> vertices;
+    std::vector<int> faces;
+  };
+  std::unordered_map<std::string, MeshData> meshDataByName;
+
+  static bool dumpingXml() {
+    return std::getenv("PH_MUJOCO_DUMP_XML") ||
+           std::getenv("PH_MUJOCO_DUMP_XML_TO");
+  }
+
+  // Fill in the collision meshes the XML names but does not spell out.
+  bool attachMeshData(mjSpec *spec) {
+    if (dumpingXml())
+      return true;
+    for (const auto &[name, mesh] : meshDataByName) {
+      mjsMesh *element =
+          mjs_asMesh(mjs_findElement(spec, mjOBJ_MESH, name.c_str()));
+      if (!element) {
+        PH_LOG_ERROR("MuJoCo world: mesh '{}' is missing from its model", name);
+        return false;
+      }
+      mjs_setFloat(element->uservert, mesh.vertices.data(),
+                   static_cast<int>(mesh.vertices.size()));
+      if (!mesh.faces.empty())
+        mjs_setInt(element->userface, mesh.faces.data(),
+                   static_cast<int>(mesh.faces.size()));
+    }
+    return true;
+  }
   std::unordered_map<const PhMujocoPluginSettingsResource *, std::string>
       pluginNames;
   std::unordered_map<const PhMujocoPluginSettingsResource *, std::string>
