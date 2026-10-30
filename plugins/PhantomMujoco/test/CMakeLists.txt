@@ -2,10 +2,16 @@
 # links. Every test reads its models from here.
 set(PH_MUJOCO_MODEL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/model")
 
+file(GLOB PH_MUJOCO_PLUGIN_SOURCES CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/../src/*.cpp)
+
+# The plugin's sources rather than its module: a plugin module on Windows
+# exports nothing to link against.
 add_executable(PhantomMujocoTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoImportTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoModelTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoWorldTest.cpp
+    ${PH_MUJOCO_PLUGIN_SOURCES}
 )
 
 target_compile_definitions(PhantomMujocoTest PRIVATE
@@ -17,12 +23,16 @@ target_include_directories(PhantomMujocoTest PRIVATE
 )
 
 target_link_libraries(PhantomMujocoTest PRIVATE
-    PhantomMujoco
     PhEngine
     mujoco::mujoco
+    pugixml::pugixml
     GTest::gtest
     GTest::gtest_main
 )
+
+# Built with it, so the test cannot pass against code the module does not
+# contain.
+add_dependencies(PhantomMujocoTest PhantomMujoco)
 
 if(TARGET PhantomBullet)
     target_include_directories(PhantomMujocoTest PRIVATE

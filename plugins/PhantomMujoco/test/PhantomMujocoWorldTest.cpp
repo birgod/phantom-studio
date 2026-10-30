@@ -367,6 +367,105 @@ TEST(PhantomMujocoWorldTest, SyncsKinematicBodyAsMocapBody) {
   EXPECT_NEAR(result.closest.distance, 1.5f, 0.01f);
 }
 
+namespace {
+
+// A second box hinged to the first, with a servo on the hinge: a robot's link,
+// as PhRobotComponent3d leaves it when it follows one.
+void addHingedBox(PhPhysicsSceneSnapshot &snapshot, PhPhysicsBodyMotion motion) {
+  PhPhysicsColliderDesc collider = snapshot.colliders[0];
+  collider.colliderId = "link-collider";
+  collider.nodeId = "link-node";
+  collider.bodyId = "link";
+  snapshot.colliders.push_back(collider);
+
+  PhPhysicsBodyDesc link = snapshot.bodies[0];
+  link.bodyId = "link";
+  link.nodeId = "link-node";
+  link.motion = motion;
+  link.worldTransform.setPosition({0.0f, 4.0f, 0.0f});
+  snapshot.bodies.push_back(link);
+
+  PhPhysicsJointDesc hinge;
+  hinge.jointId = "hinge";
+  hinge.bodyId = "link";
+  hinge.connectedBodyId = "body";
+  hinge.type = PhPhysicsJointType::Hinge;
+  hinge.axis = {1.0f, 0.0f, 0.0f};
+  snapshot.joints.push_back(hinge);
+
+  PhPhysicsActuatorDesc servo;
+  servo.actuatorId = "servo";
+  servo.targetId = "hinge";
+  servo.type = PhPhysicsActuatorType::Position;
+  servo.gain = 50.0f;
+  snapshot.actuators.push_back(servo);
+}
+
+} // namespace
+
+// MuJoCo refuses a mocap body anywhere but directly under the world, so a
+// jointed link posed from outside must not be nested under its parent.
+TEST(PhantomMujocoWorldTest, AKinematicLinkOfARobotStandsOnItsOwn) {
+  PhMujocoProvider provider;
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.bodies[0].motion = PhPhysicsBodyMotion::Static;
+  addHingedBox(snapshot, PhPhysicsBodyMotion::Kinematic);
+
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+
+  snapshot.bodies[1].worldTransform.setPosition({2.0f, 3.0f, 0.0f});
+  world->syncFromScene(snapshot);
+
+  PhPhysicsRaycastQuery query;
+  query.origin = {2.0f, 8.0f, 0.0f};
+  query.direction = {0.0f, -1.0f, 0.0f};
+  query.distance = 10.0f;
+  const auto result = world->raycast(query);
+  ASSERT_TRUE(result.hit) << "the link stands where its node says";
+  EXPECT_EQ(result.closest.bodyId, "link");
+  EXPECT_NEAR(result.closest.distance, 4.5f, 0.01f);
+
+  // Back to being simulated: it hangs off its parent again.
+  snapshot.bodies[1].motion = PhPhysicsBodyMotion::Dynamic;
+  world->syncFromScene(snapshot);
+  PhPhysicsWriteBack out;
+  world->step(1.0 / 60.0);
+  world->writeBack(out);
+  EXPECT_FALSE(out.bodies.empty()) << "it compiled";
+}
+
+// A world MuJoCo refuses is not compiled again until the scene changes: that
+// would tie up a core for good, and flood the log.
+TEST(PhantomMujocoWorldTest, ARefusedWorldIsNotCompiledAgainEveryFrame) {
+  PhMujocoProvider provider;
+  auto snapshot = makeFallingBoxSnapshot();
+  // A plane on a body that moves: MuJoCo will not have it.
+  snapshot.shapes[0].type = PhCollisionShapeType::Plane;
+
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  PhPhysicsWriteBack refused;
+  world->writeBack(refused);
+  ASSERT_TRUE(refused.bodies.empty()) << "this scene was meant to be refused";
+
+  const auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < 1000; ++i)
+    world->syncFromScene(snapshot);
+  const std::chrono::duration<double> spent =
+      std::chrono::steady_clock::now() - start;
+  EXPECT_LT(spent.count(), 0.5) << "1000 compiles would take far longer";
+
+  // The scene fixed, it is tried again and comes up.
+  snapshot.shapes[0].type = PhCollisionShapeType::Box;
+  world->syncFromScene(snapshot);
+  PhPhysicsWriteBack out;
+  world->writeBack(out);
+  EXPECT_EQ(out.bodies.size(), 1u);
+}
+
 // Backend-specific tuning reaches the backend without the engine knowing what
 // any of it means, and a world carrying someone else's settings is ignored
 // rather than misread.

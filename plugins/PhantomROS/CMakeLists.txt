@@ -34,10 +34,14 @@ if(NOT PH_ROS_ROOT OR NOT EXISTS "${PH_ROS_ROOT}/share/rclcpp")
     endforeach()
 endif()
 
+# Without one the plugin is still built, all but the bridge below: importing a
+# URDF needs no ROS, and a Raspberry Pi OS has none to install.
 if(NOT PH_ROS_ROOT OR NOT EXISTS "${PH_ROS_ROOT}/share/rclcpp")
     message(WARNING
-        "PhantomROS: no ROS 2 installation found -- set PH_ROS_ROOT to its "
-        "prefix (the folder holding local_setup.bat / setup.bash). Skipping.")
+        "PhantomROS: no ROS 2 installation found -- URDF robots import, ROS "
+        "nodes do not run. Set PH_ROS_ROOT to its prefix (the folder holding "
+        "local_setup.bat / setup.bash) to build them.")
+    ph_add_plugin(ROS NO_VENDOR_DEPS)
     return()
 endif()
 file(TO_CMAKE_PATH "${PH_ROS_ROOT}" PH_ROS_ROOT_CMAKE)

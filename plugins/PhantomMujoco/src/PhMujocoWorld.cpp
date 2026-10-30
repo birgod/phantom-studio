@@ -1185,6 +1185,12 @@ struct PhMujocoWorld::Impl {
     for (const auto &j : snapshot.joints) {
       if (!bodyById.count(j.bodyId))
         continue;
+      // A body posed from outside has no joint to obey, and MuJoCo holds it (a
+      // mocap body) only directly under the world: a robot being followed
+      // comes apart here into its links, each where its node puts it. What
+      // named these joints -- servos, couplings -- is left out with them.
+      if (bodyById[j.bodyId]->motion == PhPhysicsBodyMotion::Kinematic)
+        continue;
       auto &treeJoints = jointsByChild[j.bodyId];
       if (!treeJoints.empty() &&
           treeJoints.front()->connectedBodyId != j.connectedBodyId) {
@@ -2562,8 +2568,12 @@ struct PhMujocoWorld::Impl {
     mj_forward(model, data);
   }
 
+  // Whether the world was last built from this topology -- even if MuJoCo
+  // refused it: the same scene would be refused again, and compiling it every
+  // frame only ties up a core and floods the log. It is tried again when the
+  // scene changes.
   bool topologyMatches(const PhPhysicsSceneSnapshot &snapshot) const {
-    return model && data && topology == topologyOf(snapshot);
+    return topology == topologyOf(snapshot);
   }
 
   void collectContacts() {
