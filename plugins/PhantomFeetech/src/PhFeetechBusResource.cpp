@@ -177,7 +177,7 @@ struct PhFeetechBusResource::Impl {
 
   // One cycle: goals out, positions in. False when the bus is gone.
   bool cycle(PhStsBus &bus, std::vector<Live> &live, int &silent,
-             const std::string &where, float hz) {
+             const std::string &where, double measured) {
     std::vector<std::pair<uint8_t, std::vector<uint8_t>>> positions,
         velocities, holding;
     std::vector<uint8_t> ids;
@@ -241,8 +241,10 @@ struct PhFeetechBusResource::Impl {
     for (const Live &servo : live)
       if (!servo.present)
         absent.push_back(servo.entry.servo.id);
-    std::string text = std::format("{}: {} of {} servos answering at {:g} Hz",
-                                   where, read.size(), live.size(), hz);
+    std::string text = std::format("{}: {} of {} servos answering", where,
+                                   read.size(), live.size());
+    if (measured > 0.0)
+      text += std::format(", {:.0f} cycles/s", measured);
     if (!absent.empty())
       text += "; not found: " + listOf(absent);
     if (!quiet.empty())
@@ -264,6 +266,11 @@ struct PhFeetechBusResource::Impl {
     bool failing = false;
     int silent = 0;
     auto nextAttempt = Clock::time_point{};
+    // The rate the bus actually keeps, over the last second or so: what
+    // `rate` asks for is not what a slow adapter or a busy Pi delivers.
+    int cycles = 0;
+    double measured = 0.0;
+    auto counting = Clock::now();
 
     const auto close = [&] {
       if (bus)
@@ -343,11 +350,21 @@ struct PhFeetechBusResource::Impl {
         failing = false;
         openedRevision = wanted;
         silent = 0;
+        cycles = 0;
+        measured = 0.0;
+        counting = Clock::now();
         owner->setStreaming(true);
       }
 
       const auto began = Clock::now();
-      if (!cycle(*bus, live, silent, where, hz)) {
+      if (const std::chrono::duration<double> span = began - counting;
+          span.count() >= 1.0) {
+        measured = cycles / span.count();
+        cycles = 0;
+        counting = began;
+      }
+      ++cycles;
+      if (!cycle(*bus, live, silent, where, measured)) {
         PH_LOG_WARN("Feetech: lost the bus on {} -- retrying every second",
                     where);
         close();

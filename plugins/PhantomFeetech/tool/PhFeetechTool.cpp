@@ -74,8 +74,8 @@ int scan(PhStsBus &bus) {
     if (bus.read(static_cast<uint8_t>(id), PhStsRegister::PresentPosition, 8,
                  state, &error) == Result::Ok) {
       const int position = phStsDecodeSigned(phStsWord(state[0], state[1]), 15);
-      std::printf("id %3d  model %u  %s  position %4d  %.1f V  %d C  torque "
-                  "%s  delay %d us%s%s\n",
+      std::printf("id %3d  model %u  %s mode  at step %4d  %.1f V  %d C  "
+                  "torque %s  delay %d us%s%s\n",
                   id, model, mode == 1 ? "velocity" : "position", position,
                   state[6] / 10.0, state[7], torque ? "on" : "off", delay * 2,
                   error ? "  ! " : "", phStsErrorText(error).c_str());

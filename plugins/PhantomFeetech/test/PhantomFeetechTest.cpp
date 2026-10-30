@@ -334,6 +334,48 @@ TEST(PhFeetechBusResource, SaysWhatIsMissingAndComesBackAfterAnUnplug) {
   device.disable();
 }
 
+// ── Hardware ─────────────────────────────────────────────────────────────
+
+// LeKiwi's three wheel servos (ids 7-9) on a real bus, when PH_FEETECH_PORT
+// names it -- otherwise skipped. They turn: lift the robot off the ground.
+//
+//   set PH_FEETECH_PORT=COM4
+//   PhantomFeetechTest --gtest_filter=PhFeetechHardware.*
+TEST(PhFeetechHardware, WheelsTurnAtTheCommandedSpeedAndStop) {
+  const char *port = std::getenv("PH_FEETECH_PORT");
+  if (!port)
+    GTEST_SKIP() << "PH_FEETECH_PORT names no bus";
+  PhFeetechBusResource device;
+  device.setPort(port);
+  device.setServos("7 base_left_wheel velocity\n"
+                   "8 base_back_wheel velocity\n"
+                   "9 base_right_wheel velocity\n");
+  device.enable();
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }))
+      << device.getStatus();
+  const auto wheels = device.getActuators();
+  ASSERT_EQ(wheels.size(), 3u);
+
+  const auto turnAt = [&](float speed) {
+    for (const auto &wheel : wheels)
+      wheel->command(speed);
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    std::printf("  commanded %+.2f rad/s:", speed);
+    for (const auto &wheel : wheels) {
+      std::printf("  %s %+.3f", wheel->name().c_str(), wheel->feedback());
+      EXPECT_NEAR(wheel->feedback(), speed, 0.2f + std::abs(speed) * 0.2f)
+          << wheel->name();
+    }
+    std::printf("\n  %s\n", device.getStatus().c_str());
+  };
+  turnAt(1.0f);
+  turnAt(-1.0f);
+  turnAt(0.0f);
+
+  device.disable();
+  EXPECT_FALSE(device.isStreaming());
+}
+
 TEST(PhFeetechBusResource, CaptureZeroMakesWhereTheServosAreZero) {
   VirtualBusResource device;
   device.servos->add(1, 1800);
