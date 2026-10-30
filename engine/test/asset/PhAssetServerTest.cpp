@@ -1266,6 +1266,40 @@ TEST(PhAssetSaveStateTest, AnInstanceAssetNeedsSavingUntilItIsSaved) {
   rs.finalize();
 }
 
+// Another project opened (PhEngine::load): the last one's assets are not this
+// one's to save. Kept, an edited instance asset's data (assets://Box.res) was
+// written into the new project's folder.
+TEST(PhAssetSaveStateTest, TheLastProjectsAssetsAreNotSavedIntoTheNext) {
+  PhResourceServer rs;
+  rs.initialize();
+  PhAssetServer as;
+  as.setResourceServer(&rs);
+  as.initialize();
+  MountedPlugin plugin(as);
+  TempProject first;
+  PhFilePath::setAssetsRoot(first.assets.string());
+
+  const std::string box = (first.assets / "Box.asset").string();
+  ASSERT_TRUE(as.createAsset("BoxMesh3dResource", box));
+  auto res = std::dynamic_pointer_cast<PhBoxMesh3dResource>(as.openAsset(box));
+  ASSERT_NE(res, nullptr);
+  res->setSize({2.0f, 3.0f, 4.0f});
+  ASSERT_TRUE(as.isAssetModified(box));
+
+  TempProject second;
+  PhFilePath::setAssetsRoot(second.assets.string());
+  as.unloadProjectAssets();
+  as.scanDirectory(second.assets.string());
+
+  EXPECT_EQ(as.getByPath(box), nullptr);
+  EXPECT_TRUE(as.getModifiedAssets().empty());
+  as.saveAssets();
+  EXPECT_TRUE(fs::is_empty(second.assets)) << "nothing of the first here";
+  EXPECT_NE(as.getById("sample-asset-id"), nullptr) << "a plugin's stay";
+  res.reset();
+  rs.finalize();
+}
+
 // An imported one is saved as overrides: it needs saving while what was done
 // to it differs from what its .asset keeps -- taking an edit back included.
 TEST(PhAssetSaveStateTest, AnImportedAssetNeedsSavingUntilItsOverridesAre) {

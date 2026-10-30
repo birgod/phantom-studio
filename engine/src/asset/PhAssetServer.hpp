@@ -57,6 +57,12 @@ public:
   // Recursively scan a directory and load all .asset files found.
   int scanDirectory(const std::string &rootPath);
 
+  // Unregister every asset but the plugins' -- the project's -- along with
+  // what is known of their edits. PhEngine::load calls this before scanning
+  // the next project: kept, the last one's assets would still be saved, and an
+  // instance asset's data (assets://...) would land in the new project.
+  void unloadProjectAssets();
+
   // Mount a plugin's asset directory read-only and register what is in it.
   // Called by PhPluginServer for a plugin whose manifest declares [assets].
   int mountPluginAssets(const std::string &pluginId, const std::string &root);

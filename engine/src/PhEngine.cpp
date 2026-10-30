@@ -435,6 +435,9 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
     settings->loadScope(PhSettingsScope::Project);
 
   if (auto *as = getSubsystem<PhAssetServer>()) {
+    // The project open until now goes first, or it would be saved into this
+    // one.
+    as->unloadProjectAssets();
     as->scanDirectory(assetsRoot);
     if (auto *rs = getSubsystem<PhResourceServer>())
       as->preloadAll();

@@ -364,6 +364,20 @@ int PhAssetServer::scanDirectory(const std::string &rootPath) {
   return count;
 }
 
+void PhAssetServer::unloadProjectAssets() {
+  std::vector<std::pair<std::string, std::string>> owned; // path, id
+  for (const auto &[path, asset] : _byPath)
+    if (!mountFor(path))
+      owned.emplace_back(path, asset.id);
+  for (const auto &[path, id] : owned) {
+    unloadAsset(path);
+    std::lock_guard lock(_baselineMutex);
+    _baselines.erase(id);
+  }
+  // Whoever shows what needs saving hears that these no longer do.
+  _modifiedCheckOwed = true;
+}
+
 int PhAssetServer::mountPluginAssets(const std::string &pluginId,
                                      const std::string &root) {
   const std::string canonical = canonicalPath(root);
