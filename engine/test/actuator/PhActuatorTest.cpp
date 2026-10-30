@@ -2,7 +2,10 @@
 #include "PhActuatorArrayNode.hpp"
 #include "PhActuatorGlyph.hpp"
 #include "PhActuatorNode.hpp"
+#include "PhOmniBaseNode.hpp"
 #include "PhSensorComponent3d.hpp"
+#include "PhSplitVec2Node.hpp"
+#include "PhVector.hpp"
 #include "PhTensor.hpp"
 #include "PhGraphPort.hpp"
 #include "PhPinAccess.hpp"
@@ -647,4 +650,89 @@ TEST(PhActuatorArrayNode, ANaNOrAMissingElementMovesNothing) {
   EXPECT_FLOAT_EQ(arm->gripper->target(), 0.4f);
   EXPECT_FLOAT_EQ(arm->wheel->target(), 0.2f);
   node.unload();
+}
+
+// ── An omni-wheeled base ─────────────────────────────────────────────────
+
+namespace {
+
+std::vector<float> wheelsFor(PhOmniBaseNode &node, float forward, float left,
+                             float turn) {
+  node.getInputs()[0]->setValue(PhVariant(static_cast<double>(forward)));
+  node.getInputs()[1]->setValue(PhVariant(static_cast<double>(left)));
+  node.getInputs()[2]->setValue(PhVariant(static_cast<double>(turn)));
+  node.process();
+  return valuesOf(node.getOutputs()[0]->value());
+}
+
+void expectNear(const std::vector<float> &actual,
+                const std::vector<float> &expected, float tolerance = 1e-4f) {
+  ASSERT_EQ(actual.size(), expected.size());
+  for (size_t i = 0; i < actual.size(); ++i)
+    EXPECT_NEAR(actual[i], expected[i], tolerance) << "wheel " << i;
+}
+
+} // namespace
+
+// LeKiwi's, as LeRobot turns a body velocity into wheel speeds: left, back
+// and right at 150, -90 and 30 degrees; 5 cm wheels 12.5 cm out.
+TEST(PhOmniBaseNode, TurnsHowTheBaseMovesIntoEachWheelsSpeed) {
+  PhOmniBaseNode node;
+  const float c = std::cos(30.0f * kPi / 180.0f) / 0.05f; // 17.32 per m/s
+  // Forward: the side wheels turn against each other, the back one not.
+  expectNear(wheelsFor(node, 0.1f, 0.0f, 0.0f), {-0.1f * c, 0.0f, 0.1f * c});
+  // To the left: the back wheel drives it, the others half as much.
+  expectNear(wheelsFor(node, 0.0f, 0.1f, 0.0f), {1.0f, -2.0f, 1.0f});
+  // Turning: all alike.
+  const float spin = 0.125f * 0.5f / 0.05f;
+  expectNear(wheelsFor(node, 0.0f, 0.0f, 0.5f), {spin, spin, spin});
+  EXPECT_FLOAT_EQ(node.getOutputs()[1]->value().toReal(), 1.0f);
+}
+
+// Asked for more than a wheel can do, the base goes slower the same way.
+TEST(PhOmniBaseNode, AWheelPastItsLimitSlowsThemAllAlike) {
+  PhOmniBaseNode node;
+  node.setMaxWheelSpeed(4.0f);
+  const auto wheels = wheelsFor(node, 1.0f, 0.0f, 0.0f); // 17.3 rad/s asked
+  ASSERT_EQ(wheels.size(), 3u);
+  EXPECT_NEAR(wheels[0], -4.0f, 1e-4f);
+  EXPECT_NEAR(wheels[2], 4.0f, 1e-4f);
+  EXPECT_NEAR(node.getOutputs()[1]->value().toReal(), 4.0f / 17.3205f, 1e-4f);
+}
+
+// A stick's [-1, 1] in, and how the base moved back out in the same terms:
+// what its wheels report gives back what it was told.
+TEST(PhOmniBaseNode, SpeaksAStickAndMeasuresWhatTheWheelsDid) {
+  PhOmniBaseNode node;
+  node.setNormalized(true);
+  node.setMaxSpeed(0.2f);
+  node.setMaxTurn(1.0f);
+  const auto wheels = wheelsFor(node, 0.5f, -0.25f, 0.4f);
+  PhOmniBaseNode plain;
+  expectNear(wheels, wheelsFor(plain, 0.1f, -0.05f, 0.4f));
+
+  node.getInputs()[3]->setValue(PhVariant(tensorOf(wheels)));
+  node.process();
+  EXPECT_NEAR(node.getOutputs()[2]->value().toReal(), 0.5f, 1e-4f);
+  EXPECT_NEAR(node.getOutputs()[3]->value().toReal(), -0.25f, 1e-4f);
+  EXPECT_NEAR(node.getOutputs()[4]->value().toReal(), 0.4f, 1e-4f);
+}
+
+TEST(PhOmniBaseNode, AnyNumberOfWheels) {
+  PhOmniBaseNode node;
+  node.setWheelAngles("90 -90"); // two, driving the base sideways
+  node.setBaseRadius(0.1f);
+  expectNear(wheelsFor(node, 0.0f, 0.05f, 0.0f), {1.0f, -1.0f});
+  node.setWheelAngles("");
+  node.process();
+  EXPECT_FALSE(node.getOutputs()[0]->value().isValid()) << "no wheels";
+}
+
+TEST(PhSplitVec2Node, TakesAStickApart) {
+  PhSplitVec2Node node;
+  node.getInputs()[0]->setValue(
+      PhVariant(std::make_shared<PhVector2f>(0.25f, -0.75f)));
+  node.process();
+  EXPECT_FLOAT_EQ(node.getOutputs()[0]->value().toReal(), 0.25f);
+  EXPECT_FLOAT_EQ(node.getOutputs()[1]->value().toReal(), -0.75f);
 }
