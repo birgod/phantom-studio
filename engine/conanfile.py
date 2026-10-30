@@ -27,7 +27,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("miniaudio/0.11.25")
         self.requires("ufbx/0.23.1")
         self.requires("libtess2/cci.20251015")
-        self.requires("meshoptimizer/1.0")
+        self.requires("meshoptimizer/1.3")
         if not self.options.use_system_sdl:
             self.requires("sdl/3.4.18")
 
