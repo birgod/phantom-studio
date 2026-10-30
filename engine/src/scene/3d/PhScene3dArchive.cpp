@@ -136,6 +136,14 @@ PhArchive saveNodeImpl(const PhNode3d &node, const PhArchiveRefResolver &refs) {
 
   PhArchive n =
       PhReflectionArchive::save(const_cast<PhNode3d *>(&node), nodeType, &refs);
+  if (const PhTransformf *pose = node.savedPose()) {
+    PhNode3d posed;
+    posed.transform() = *pose;
+    PhArchive written = PhReflectionArchive::save(
+        &posed, PhTypeRegistry::getType<PhNode3d>(), &refs);
+    n["position"] = written["position"];
+    n["rotation"] = written["rotation"];
+  }
 
   PhArchive comps = PhArchive::array();
   for (auto *c : node.getAllComponents()) {

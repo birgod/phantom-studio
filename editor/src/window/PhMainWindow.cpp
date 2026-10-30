@@ -1888,10 +1888,10 @@ void PhMainWindow::openProject() {
   loadProject(tomlPath);
 }
 
-void PhMainWindow::saveProject() {
+bool PhMainWindow::saveProject() {
   if (_phantomTomlPath.isEmpty()) {
     saveProjectAs();
-    return;
+    return !_phantomTomlPath.isEmpty();
   }
 
   auto &engine = PhEngine::getInstance();
@@ -1900,9 +1900,11 @@ void PhMainWindow::saveProject() {
   auto *as = engine.getSubsystem<PhAssetServer>();
   if (as)
     as->saveAssets();
+  QStringList failedScenes;
   if (auto *ss = engine.getSubsystem<PhSceneServer>())
     for (const auto &[assetPath, entry] : _sceneEntries)
-      ss->saveSceneAsset(assetPath.toStdString());
+      if (!ss->saveSceneAsset(assetPath.toStdString()))
+        failedScenes << QFileInfo(assetPath).completeBaseName();
 
   saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 
@@ -1910,6 +1912,11 @@ void PhMainWindow::saveProject() {
     QMessageBox::warning(
         this, tr("Save Failed"),
         tr("Failed to save project:\n%1").arg(_phantomTomlPath));
+  if (!failedScenes.isEmpty())
+    QMessageBox::warning(this, tr("Save Failed"),
+                         tr("Failed to save scenes:\n%1")
+                             .arg(failedScenes.join(QStringLiteral("\n"))));
+  return ok && failedScenes.isEmpty();
 }
 
 void PhMainWindow::saveProjectAs() {
@@ -2219,11 +2226,8 @@ bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
   auto &engine = PhEngine::getInstance();
   auto *ss = engine.getSubsystem<PhSceneServer>();
   auto *as = engine.getSubsystem<PhAssetServer>();
-  const auto unsaved = [&] {
+  const auto unsavedFiles = [&] {
     QStringList names;
-    if (ss)
-      for (const auto &path : ss->getModifiedScenes())
-        names << QFileInfo(QString::fromStdString(path)).completeBaseName();
     if (as)
       for (const auto &path : as->getModifiedAssets())
         names << QFileInfo(QString::fromStdString(path)).completeBaseName();
@@ -2232,7 +2236,10 @@ bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
         names << entry.model->title();
     return names;
   };
-  const QStringList names = unsaved();
+  QStringList names = unsavedFiles();
+  if (ss)
+    for (const auto &path : ss->getModifiedScenes())
+      names << QFileInfo(QString::fromStdString(path)).completeBaseName();
   if (names.isEmpty())
     return true;
 
@@ -2254,13 +2261,14 @@ bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
   if (answer == QMessageBox::Discard)
     return true;
 
-  saveProject();
+  const bool saved = saveProject();
   for (const auto &[_, entry] : _textEntries)
     if (entry.model->dirty())
       entry.model->save();
   // A save that failed has already said so; staying keeps what it could not
-  // write.
-  return unsaved().isEmpty();
+  // write. The scenes are not asked again: one that is running may have moved
+  // on already (a body falling), and no save would ever satisfy the question.
+  return saved && unsavedFiles().isEmpty();
 }
 
 // Hand a file to the editor the user configured. False when none is set, which

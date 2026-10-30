@@ -18,6 +18,7 @@
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhProjection3d.hpp>
 #include <PhProjectorComponent3d.hpp>
+#include <PhRigidBodyComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneObjectDirectory.hpp>
@@ -1597,6 +1598,44 @@ TEST(PhScene3dTest, PhysicsWriteBackPreservesParentLink) {
     EXPECT_NEAR(world.y(), 2.0f, 1e-4f);
     EXPECT_NEAR(world.z(), 3.0f, 1e-4f);
   }
+}
+
+// A kinematic body goes where its node says: the pose back from the backend,
+// rounded, must not walk the node away (and leave the scene forever unsaved).
+TEST(PhScene3dTest, PhysicsWriteBackLeavesAKinematicBodysNodeAlone) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Link");
+  node->setId("link");
+  node->transform().setPosition({1.0f, 2.0f, 3.0f});
+  auto body = std::make_shared<PhRigidBodyComponent3d>();
+  body->setMotionType(PhPhysicsBodyMotion::Dynamic);
+  node->addComponent(body);
+
+  PhPhysicsWriteBack writeBack;
+  PhPhysicsBodyWriteBack update;
+  update.nodeId = "link";
+  update.hasTransform = true;
+  update.transformIsWorld = true;
+  update.worldTransform.setPosition({1.0f, 2.5f, 3.0f});
+  update.hasVelocity = true;
+  update.linearVelocity = {0.0f, 1.0f, 0.0f};
+  writeBack.bodies.push_back(update);
+
+  body->setPosedFromOutside(true);
+  scene.applyPhysicsWriteBack(writeBack);
+  EXPECT_FLOAT_EQ(node->transform().position().y(), 2.0f);
+  EXPECT_FLOAT_EQ(body->getLinearVelocity().y(), 0.0f) << "a speed is saved too";
+  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic)
+      << "posed from outside for now, not authored so";
+
+  body->setPosedFromOutside(false);
+  body->setMotionType(PhPhysicsBodyMotion::Kinematic);
+  scene.applyPhysicsWriteBack(writeBack);
+  EXPECT_FLOAT_EQ(node->transform().position().y(), 2.0f);
+
+  body->setMotionType(PhPhysicsBodyMotion::Dynamic);
+  scene.applyPhysicsWriteBack(writeBack);
+  EXPECT_FLOAT_EQ(node->transform().position().y(), 2.5f) << "simulated";
 }
 
 TEST(PhScene3dTest, PhysicsWriteBackAppliesArticulatedBodiesParentFirst) {

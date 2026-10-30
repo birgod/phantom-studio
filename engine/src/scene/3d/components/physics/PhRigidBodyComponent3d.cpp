@@ -7,6 +7,7 @@ struct PhRigidBodyComponent3d::Impl {
   float mass = 1.0f;
   PhVector3f linearVelocity{0.0f, 0.0f, 0.0f};
   PhVector3f angularVelocity{0.0f, 0.0f, 0.0f};
+  bool posedFromOutside = false;
   float gravityScale = 1.0f;
   float linearDamping = 0.0f;
   float angularDamping = 0.0f;
@@ -47,6 +48,19 @@ void PhRigidBodyComponent3d::setMotionType(PhPhysicsBodyMotion motionType) {
     return;
   _impl->motionType = motionType;
   notifyPropertyChanged("motionType");
+}
+
+bool PhRigidBodyComponent3d::isPosedFromOutside() const {
+  return _impl->posedFromOutside;
+}
+
+void PhRigidBodyComponent3d::setPosedFromOutside(bool posed) {
+  _impl->posedFromOutside = posed;
+}
+
+PhPhysicsBodyMotion PhRigidBodyComponent3d::getEffectiveMotionType() const {
+  return _impl->posedFromOutside ? PhPhysicsBodyMotion::Kinematic
+                                 : _impl->motionType;
 }
 
 float PhRigidBodyComponent3d::getMass() const { return _impl->mass; }

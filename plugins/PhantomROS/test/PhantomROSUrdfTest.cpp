@@ -16,6 +16,7 @@
 #include <PhRosAxes.hpp>
 #include <PhRosTfComponent3d.hpp>
 #include <PhScene3d.hpp>
+#include <PhScene3dArchive.hpp>
 #include <PhUrdfDeviceResource.hpp>
 #include <PhUrdfImportCommand.hpp>
 #include <PhUrdfImporter.hpp>
@@ -704,7 +705,7 @@ TEST(RobotComponent, FollowsWhereTheDeviceMeasuredTheJoints) {
   const PhVector3f fingerZero = finger->transform().position();
 
   robot->start();
-  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Kinematic);
+  EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Kinematic);
   device->findActuator("shoulder")->setFeedback(0.7f);
   device->findActuator("finger_l_joint")->setFeedback(0.02f);
   robot->update(0.1);
@@ -714,7 +715,38 @@ TEST(RobotComponent, FollowsWhereTheDeviceMeasuredTheJoints) {
       fingerZero + PhVector3f(0, 0, 0.02f), 1e-5f))
       << "the finger slides along ROS's x, the scene's +z";
   robot->stop();
-  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Dynamic);
+}
+
+// What the servos say while it runs is not the scene: saved then, a robot is
+// what it was authored as, or its pose would become the next run's zero and
+// the scene would stay unsaved for as long as a wheel jitters.
+TEST(RobotComponent, FollowingLeavesNothingToSave) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  auto device = std::make_shared<PhUrdfDeviceResource>();
+  device->setRobot(urdf.string());
+  auto *robot = root->getComponent<PhRobotComponent3d>();
+  robot->setDevice(PhSharedRef<PhDeviceResource>(device));
+  robot->setMode(PhRobotMode::Follow);
+  const PhArchive before = PhScene3dArchive::saveNode(*root);
+
+  robot->start();
+  device->findActuator("shoulder")->setFeedback(0.7f);
+  robot->update(0.1);
+  PhNode3d *upper = findDescendant(root.get(), "upper");
+  const PhQuaternionf posed = upper->transform().rotation();
+  EXPECT_TRUE(PhScene3dArchive::saveNode(*root) == before);
+  EXPECT_TRUE(upper->transform().rotation().toRotationMatrix().isApprox(
+      posed.toRotationMatrix()))
+      << "saving does not move it";
+  EXPECT_EQ(upper->getComponent<PhRigidBodyComponent3d>()->getMotionType(),
+            PhPhysicsBodyMotion::Dynamic);
+  robot->stop();
+  EXPECT_EQ(upper->savedPose(), nullptr);
 }
 
 // Switched while the scene runs: from the zeros the scene started with.
@@ -737,13 +769,13 @@ TEST(RobotComponent, ChangesModeWhileRunning) {
   robot->start();
   EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
   robot->setMode(PhRobotMode::Follow);
-  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Kinematic);
+  EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Kinematic);
   device->findActuator("shoulder")->setFeedback(0.7f);
   robot->update(0.1);
 
   // Back to driving: falling again, and measuring from the same zero.
   robot->setMode(PhRobotMode::Drive);
-  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Dynamic);
   EXPECT_TRUE(upper->transform().rotation().toRotationMatrix().isApprox(
       zero.toRotationMatrix(), 1e-5f));
   upper->transform().setRotation(zero * PhQuaternionf(axis, 0.3f));

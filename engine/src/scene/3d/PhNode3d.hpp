@@ -43,6 +43,14 @@ public:
   PhTransformf &transform();
   const PhTransformf &transform() const;
 
+  // What a save writes in place of where the node is now, while something
+  // running poses it: a robot's joint, whose zero is what the scene holds and
+  // whose angle right now is only what its servo says. Not saved itself; null
+  // when the node is saved as it stands.
+  const PhTransformf *savedPose() const;
+  void setSavedPose(const PhTransformf &pose);
+  void clearSavedPose();
+
   // The Euler angles (degrees, PhQuaternionf::toEulerYXZ order) the rotation
   // was last typed as. Display only, saved with the scene: a rotation has more
   // than one Euler triple, and this says which one to show -- Y 180 stays Y

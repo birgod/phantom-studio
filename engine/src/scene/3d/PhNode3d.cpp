@@ -8,6 +8,7 @@
 #include "PhScene.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <typeindex>
 #include <unordered_map>
 
@@ -18,6 +19,7 @@ struct PhNode3d::Impl {
   std::vector<PhNode3d *> children;
 
   PhTransformf transform;
+  std::optional<PhTransformf> savedPose;
   PhVector3f eulerHint = PhVector3f::Zero();
 
   std::vector<std::shared_ptr<PhComponent3d>> components;
@@ -146,6 +148,16 @@ PhNode3d::~PhNode3d() {
 PhTransformf &PhNode3d::transform() { return _impl->transform; }
 
 const PhTransformf &PhNode3d::transform() const { return _impl->transform; }
+
+const PhTransformf *PhNode3d::savedPose() const {
+  return _impl->savedPose ? &*_impl->savedPose : nullptr;
+}
+
+void PhNode3d::setSavedPose(const PhTransformf &pose) {
+  _impl->savedPose = pose;
+}
+
+void PhNode3d::clearSavedPose() { _impl->savedPose.reset(); }
 
 void PhNode3d::setParent(PhNode3d *parent) {
   if (_impl->parent == parent) {

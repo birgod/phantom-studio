@@ -89,7 +89,8 @@ protected:
 private slots:
   void newProject();
   void openProject();
-  void saveProject();
+  // False when something could not be written, which it has already said.
+  bool saveProject();
   void saveProjectAs();
   void openSceneAsset(const QString &assetPath);
   // Route an asset that declares an editor surface to the document view that

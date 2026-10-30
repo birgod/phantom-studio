@@ -25,6 +25,14 @@ public:
   PhPhysicsBodyMotion getMotionType() const;
   void setMotionType(PhPhysicsBodyMotion motionType);
 
+  // Posed from outside for as long as something running says so (a robot
+  // following its servos), whatever the motion type: kinematic to physics, and
+  // not saved, so the scene's file keeps what the body was authored as.
+  bool isPosedFromOutside() const;
+  void setPosedFromOutside(bool posed);
+  // What physics treats it as: the motion type, or kinematic while so posed.
+  PhPhysicsBodyMotion getEffectiveMotionType() const;
+
   float getMass() const;
   void setMass(float mass);
 

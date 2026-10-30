@@ -66,9 +66,8 @@ struct PhRobotComponent3d::Impl {
     float control = 0.0f;
   };
   std::vector<Joint> joints;
-  // Bodies made kinematic to follow, and what they were.
-  std::vector<std::pair<PhRef<PhRigidBodyComponent3d>, PhPhysicsBodyMotion>>
-      followers;
+  // Bodies posed from outside to follow.
+  std::vector<PhRef<PhRigidBodyComponent3d>> followers;
 
   mutable std::mutex statusMutex;
   std::string status;
@@ -234,6 +233,16 @@ void PhRobotComponent3d::onStart() {
     return;
   _impl->collect(*node);
 
+  // A joint's zero is what the scene holds; its angle while this runs is only
+  // what the device or the simulation says, and saved it would become the next
+  // run's zero.
+  for (const auto &entry : _impl->joints) {
+    PhTransformf rest;
+    rest.setPosition(entry.restPosition);
+    rest.setRotation(entry.restRotation);
+    entry.node->setSavedPose(rest);
+  }
+
   // Posed from outside, the bodies must not also fall: they follow their
   // nodes instead.
   _impl->followers.clear();
@@ -241,9 +250,8 @@ void PhRobotComponent3d::onStart() {
     const std::function<void(PhNode3d &)> walk = [&](PhNode3d &n) {
       for (auto *body : n.getComponents<PhRigidBodyComponent3d>())
         if (body->getMotionType() == PhPhysicsBodyMotion::Dynamic) {
-          _impl->followers.emplace_back(PhRef<PhRigidBodyComponent3d>(body),
-                                        body->getMotionType());
-          body->setMotionType(PhPhysicsBodyMotion::Kinematic);
+          _impl->followers.emplace_back(body);
+          body->setPosedFromOutside(true);
         }
       for (auto *child : n.getChildren())
         walk(*child);
@@ -271,10 +279,13 @@ void PhRobotComponent3d::onStart() {
 
 void PhRobotComponent3d::onStop() {
   _impl->restore();
-  for (auto &[body, motion] : _impl->followers)
+  for (auto &body : _impl->followers)
     if (auto *b = body.get())
-      b->setMotionType(motion);
+      b->setPosedFromOutside(false);
   _impl->followers.clear();
+  for (const auto &entry : _impl->joints)
+    if (entry.node)
+      entry.node->clearSavedPose();
   _impl->joints.clear();
 }
 

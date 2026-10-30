@@ -114,7 +114,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           PhPhysicsBodyDesc desc;
           desc.bodyId = body->getId();
           desc.nodeId = node->getId();
-          desc.motion = body->getMotionType();
+          desc.motion = body->getEffectiveMotionType();
           desc.localTransform = node->transform();
           desc.worldTransform = PhTransformf(node->getWorldMatrix());
           desc.linearVelocity = body->getLinearVelocity();
@@ -465,6 +465,14 @@ void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
     auto *node = dynamic_cast<PhNode3d *>(findObjectById(body.nodeId));
     if (!node)
       continue;
+    auto *rigidBody = node->getComponent<PhRigidBodyComponent3d>();
+    // A kinematic body goes where its node says. The same pose back, through
+    // the backend's arithmetic, would only walk the node away a little each
+    // step, and leave the scene forever unsaved; so would a speed worked out
+    // from it, which is saved too.
+    if (rigidBody &&
+        rigidBody->getEffectiveMotionType() == PhPhysicsBodyMotion::Kinematic)
+      continue;
     if (body.hasTransform) {
       if (body.transformIsWorld) {
         worldPoses.emplace_back(body.nodeId, body.worldTransform);
@@ -473,13 +481,10 @@ void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
         node->transform().setRotation(body.localTransform.rotation());
       }
     }
-    if (body.hasVelocity) {
-      if (auto *rigidBody = node->getComponent<PhRigidBodyComponent3d>()) {
-        if (body.bodyId.empty() || rigidBody->getId() == body.bodyId) {
-          rigidBody->setLinearVelocity(body.linearVelocity);
-          rigidBody->setAngularVelocity(body.angularVelocity);
-        }
-      }
+    if (body.hasVelocity && rigidBody &&
+        (body.bodyId.empty() || rigidBody->getId() == body.bodyId)) {
+      rigidBody->setLinearVelocity(body.linearVelocity);
+      rigidBody->setAngularVelocity(body.angularVelocity);
     }
   }
   setBodyWorldPoses(std::move(worldPoses));
