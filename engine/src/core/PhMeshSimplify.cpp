@@ -261,12 +261,14 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
       // faces against, or across, the surface it stands for. Better a pinhole
       // than a dark patch. A true edge's faces lean at most 60 degrees off
       // what its corners face together (a cube's corner), well inside this.
+      // One left with no area faces nowhere, and draws nothing either.
       constexpr float kFolded = 0.2f;
       const PhVector3f around = facing[pointOf[out[i]]] +
                                 facing[pointOf[out[i + 1]]] +
                                 facing[pointOf[out[i + 2]]];
       const PhVector3f cross = crossOf(&out[i]);
-      if (cross.dot(around) < kFolded * cross.length() * around.length())
+      if (cross.lengthSquared() == 0.0f ||
+          cross.dot(around) < kFolded * cross.length() * around.length())
         continue;
       indices.insert(indices.end(), out.begin() + i, out.begin() + i + 3);
     }
@@ -278,12 +280,15 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
   if (indices.empty() || indices.size() >= originalIndexCount)
     return mesh;
 
-  // Normals again: a corner takes the faces around its vertex that lie within
-  // the crease of its own face, weighted by their area. Which way a face's
-  // winding points is the mesh's own convention (the engine is left handed),
-  // so it is read off the normals the mesh came with rather than assumed.
-  const size_t triangleCount = indices.size() / 3;
-  const auto &at = cornerAt;
+  // Normals again, smooth across edges that bend less than the crease and
+  // sharp across the rest, the faces around a point found by position. Which
+  // way a face's winding points is the mesh's own convention (the engine is
+  // left handed), so it is read off the normals the mesh came with rather
+  // than assumed.
+  std::vector<float> normals(indices.size() * 3);
+  meshopt_generateNormals(normals.data(), indices.data(), indices.size(),
+                          weldedPositions.data(), unique, 12,
+                          creaseDegrees * std::numbers::pi_v<float> / 180.0f);
   const std::vector<uint32_t> original = trianglesOf(*mesh).indices;
   float agreement = 0.0f;
   for (size_t c = 0; c + 2 < original.size(); c += 3) {
@@ -295,29 +300,6 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
                            vertices[original[c + 2]].normal);
   }
   const float winding = agreement < 0.0f ? -1.0f : 1.0f;
-  std::vector<PhVector3f> faceNormals(triangleCount), faceDirections(triangleCount);
-  for (size_t t = 0; t < triangleCount; ++t) {
-    const PhVector3f a = at(indices[t * 3]);
-    faceNormals[t] =
-        (at(indices[t * 3 + 1]) - a).cross(at(indices[t * 3 + 2]) - a) *
-        winding;
-    const float length = faceNormals[t].length();
-    faceDirections[t] =
-        length > 0.0f ? faceNormals[t] / length : PhVector3f::Zero();
-  }
-  std::vector<uint32_t> incidentStart(unique + 1, 0);
-  for (const uint32_t v : indices)
-    ++incidentStart[pointOf[v] + 1];
-  std::partial_sum(incidentStart.begin(), incidentStart.end(),
-                   incidentStart.begin());
-  std::vector<uint32_t> incident(indices.size());
-  {
-    std::vector<uint32_t> fill(incidentStart.begin(), incidentStart.end() - 1);
-    for (size_t c = 0; c < indices.size(); ++c)
-      incident[fill[pointOf[indices[c]]]++] = static_cast<uint32_t>(c / 3);
-  }
-  const float cosCrease =
-      std::cos(creaseDegrees * std::numbers::pi_v<float> / 180.0f);
 
   // One output vertex per welded vertex and normal it is drawn with.
   struct Key {
@@ -338,25 +320,9 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
   std::vector<uint32_t> outIndices(indices.size());
   for (size_t c = 0; c < indices.size(); ++c) {
     const uint32_t v = indices[c];
-    const uint32_t point = pointOf[v];
-    // A sliver -- three corners nearly in a line -- points nowhere in
-    // particular, so its corners go by the faces around them instead.
-    PhVector3f around = PhVector3f::Zero();
-    float largest = 0.0f;
-    for (uint32_t i = incidentStart[point]; i < incidentStart[point + 1]; ++i) {
-      around += faceNormals[incident[i]];
-      largest = std::max(largest, faceNormals[incident[i]].length());
-    }
-    const bool sliver = faceNormals[c / 3].length() < largest * 1e-2f;
-    const PhVector3f own =
-        sliver && around.length() > 0.0f ? around.normalized()
-                                         : faceDirections[c / 3];
-    PhVector3f normal = PhVector3f::Zero();
-    for (uint32_t i = incidentStart[point]; i < incidentStart[point + 1]; ++i)
-      if (faceDirections[incident[i]].dot(own) >= cosCrease)
-        normal += faceNormals[incident[i]];
-    const float length = normal.length();
-    normal = length > 0.0f ? normal / length : own;
+    const PhVector3f normal =
+        PhVector3f(normals[c * 3], normals[c * 3 + 1], normals[c * 3 + 2]) *
+        winding;
     const Key key{v, static_cast<int16_t>(std::lround(normal.x() * 32767.0f)),
                   static_cast<int16_t>(std::lround(normal.y() * 32767.0f)),
                   static_cast<int16_t>(std::lround(normal.z() * 32767.0f))};
@@ -364,7 +330,7 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
         outputOf.try_emplace(key, static_cast<uint32_t>(outVertices.size()));
     if (added)
       outVertices.push_back(
-          {at(v), normal,
+          {cornerAt(v), normal,
            PhColor(weldedColors[v * 4], weldedColors[v * 4 + 1],
                    weldedColors[v * 4 + 2], weldedColors[v * 4 + 3]),
            PhVector2f(weldedUvs[v * 2], weldedUvs[v * 2 + 1])});

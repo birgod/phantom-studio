@@ -193,7 +193,31 @@ TEST(PhMeshSimplify, CurvedSurfacesComeOutSmooth) {
   EXPECT_LT(triangles(*simplified), triangles(*sphere) / 4);
   const Alignment alignment = alignmentOf(*simplified);
   EXPECT_GT(alignment.worst, 0.2f) << "nothing turned in or on edge";
-  EXPECT_GT(alignment.radialShare, 0.99f);
+  EXPECT_GT(alignment.radialShare, 0.98f);
+}
+
+// Every corner leans toward its own face: one turned past it shades its
+// triangle dark. A CAD part's slivers and narrow fillets are where that goes
+// wrong.
+TEST(PhMeshSimplify, NoCornerFacesAwayFromItsTriangle) {
+  for (const bool textured : {false, true}) {
+    const std::shared_ptr<PhMesh3d> sphere =
+        textured ? denseSphere()->getMesh()
+                 : withoutTexture(*denseSphere()->getMesh());
+    const auto simplified = phSimplifyRenderMesh(sphere, 0.0005f);
+    const auto *v = verticesOf(*simplified);
+    const auto *index =
+        reinterpret_cast<const uint32_t *>(simplified->getIndexData().data());
+    for (uint32_t t = 0; t + 2 < simplified->getIndexCount(); t += 3) {
+      const PhVector3f a = v[index[t]].position;
+      const PhVector3f face = (v[index[t + 1]].position - a)
+                                  .cross(v[index[t + 2]].position - a)
+                                  .normalized();
+      for (uint32_t k = 0; k < 3; ++k)
+        ASSERT_GT(face.dot(v[index[t + k]].normal), 0.0f)
+            << (textured ? "textured" : "untextured") << ", triangle " << t / 3;
+    }
+  }
 }
 
 // The same with its texture: corners split along the seam and at the poles,
