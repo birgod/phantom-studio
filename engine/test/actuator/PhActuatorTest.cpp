@@ -700,6 +700,25 @@ TEST(PhOmniBaseNode, AWheelPastItsLimitSlowsThemAllAlike) {
   EXPECT_NEAR(node.getOutputs()[1]->value().toReal(), 4.0f / 17.3205f, 1e-4f);
 }
 
+// Wheels whose positive is the other way: told the opposite, and what they
+// report still reads as the base moving the way it was told.
+TEST(PhOmniBaseNode, ReversedWheelsMoveTheBaseTheSameWay) {
+  PhOmniBaseNode plain;
+  const auto expected = wheelsFor(plain, 0.1f, -0.05f, 0.4f);
+  PhOmniBaseNode node;
+  node.setReverseWheels(true);
+  const auto wheels = wheelsFor(node, 0.1f, -0.05f, 0.4f);
+  ASSERT_EQ(wheels.size(), expected.size());
+  for (size_t i = 0; i < wheels.size(); ++i)
+    EXPECT_NEAR(wheels[i], -expected[i], 1e-4f) << "wheel " << i;
+
+  node.getInputs()[3]->setValue(PhVariant(tensorOf(wheels)));
+  node.process();
+  EXPECT_NEAR(node.getOutputs()[2]->value().toReal(), 0.1f, 1e-4f);
+  EXPECT_NEAR(node.getOutputs()[3]->value().toReal(), -0.05f, 1e-4f);
+  EXPECT_NEAR(node.getOutputs()[4]->value().toReal(), 0.4f, 1e-4f);
+}
+
 // A stick's [-1, 1] in, and how the base moved back out in the same terms:
 // what its wheels report gives back what it was told.
 TEST(PhOmniBaseNode, SpeaksAStickAndMeasuresWhatTheWheelsDid) {

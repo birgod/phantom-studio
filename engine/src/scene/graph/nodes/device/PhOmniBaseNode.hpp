@@ -23,6 +23,10 @@
 // told past `maxWheelSpeed` slows them all alike, so the base keeps its
 // heading and only goes slower.
 //
+// LeRobot speaks the servos' own direction, in which a positive wheel's axis
+// points into the base. LeKiwi's URDF has them pointing out, so wheels named
+// for its joints (their servos `reverse`d) want `reverseWheels`.
+//
 // `normalized` speaks [-1, 1], a stick's: 1 is `maxSpeed` forward or to the
 // left and `maxTurn` turning. Going back, "wheelFeedback" (an Actuator Array's
 // "feedback") gives how the base is actually moving, in the same units.
@@ -45,6 +49,8 @@ public:
   // rad/s.
   float maxWheelSpeed() const;
   void setMaxWheelSpeed(float radiansPerSecond);
+  bool reverseWheels() const;
+  void setReverseWheels(bool reverse);
 
   bool normalized() const;
   void setNormalized(bool normalized);

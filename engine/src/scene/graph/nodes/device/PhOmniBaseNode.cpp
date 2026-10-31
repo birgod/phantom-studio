@@ -57,6 +57,7 @@ struct PhOmniBaseNode::Impl {
   std::vector<float> angles = anglesOf(wheelAngles);
   // 3000 steps/s on a 4096-step servo: what LeRobot lets LeKiwi's wheels do.
   float maxWheelSpeed = 3000.0f * 2.0f * std::numbers::pi_v<float> / 4096.0f;
+  bool reverseWheels = false;
   bool normalized = false;
   float maxSpeed = 0.25f;
   float maxTurn = 90.0f * kDegree;
@@ -67,7 +68,7 @@ struct PhOmniBaseNode::Impl {
     for (size_t i = 0; i < angles.size(); ++i)
       m.row(static_cast<Eigen::Index>(i)) << std::cos(angles[i]),
           std::sin(angles[i]), baseRadius;
-    return m;
+    return reverseWheels ? Eigen::MatrixXf(-m) : m;
   }
   Eigen::Vector3f units() const {
     return normalized ? Eigen::Vector3f(maxSpeed, maxSpeed, maxTurn)
@@ -124,6 +125,14 @@ void PhOmniBaseNode::setMaxWheelSpeed(float radiansPerSecond) {
     return;
   _impl->maxWheelSpeed = radiansPerSecond;
   notifyPropertyChanged("maxWheelSpeed");
+}
+
+bool PhOmniBaseNode::reverseWheels() const { return _impl->reverseWheels; }
+void PhOmniBaseNode::setReverseWheels(bool reverse) {
+  if (_impl->reverseWheels == reverse)
+    return;
+  _impl->reverseWheels = reverse;
+  notifyPropertyChanged("reverseWheels");
 }
 
 bool PhOmniBaseNode::normalized() const { return _impl->normalized; }
@@ -229,6 +238,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The fastest a wheel is told to turn, in rad/s: past it, every "
             "wheel slows alike.")
+      .property("reverseWheels", &PhOmniBaseNode::reverseWheels,
+                &PhOmniBaseNode::setReverseWheels)
+      .meta(PhMeta::Description,
+            "A wheel turning positively pushes the base the opposite way: for "
+            "joints whose axes point out of the base, as LeKiwi's URDF has "
+            "them.")
       .property("normalized", &PhOmniBaseNode::normalized,
                 &PhOmniBaseNode::setNormalized)
       .meta(PhMeta::Description,
