@@ -112,6 +112,23 @@ PhKinematicModel::forward(const std::vector<double> &coordinates) const {
   return frames;
 }
 
+bool PhKinematicModel::operator==(const PhKinematicModel &other) const {
+  const auto samePose = [](const PhKinematicPose &a, const PhKinematicPose &b) {
+    return a.position.toEigen() == b.position.toEigen() &&
+           a.rotation.toEigen().coeffs() == b.rotation.toEigen().coeffs();
+  };
+  return std::ranges::equal(
+      joints, other.joints,
+      [&](const PhKinematicJoint &a, const PhKinematicJoint &b) {
+        return a.name == b.name && a.link == b.link && a.id == b.id &&
+               a.type == b.type && a.parent == b.parent &&
+               samePose(a.origin, b.origin) &&
+               a.axis.toEigen() == b.axis.toEigen() &&
+               a.anchor.toEigen() == b.anchor.toEigen() && a.lower == b.lower &&
+               a.upper == b.upper;
+      });
+}
+
 PH_REGISTRATION {
   PhEnum<PhKinematicJointType>("KinematicJointType")
       .module("Kinematics")

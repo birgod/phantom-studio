@@ -81,4 +81,7 @@ struct PH_API PhKinematicModel {
   // `coordinates` are zero.
   std::vector<PhKinematicPose>
   forward(const std::vector<double> &coordinates) const;
+
+  // Exactly the same tree: what a solver made for one can solve the other.
+  bool operator==(const PhKinematicModel &other) const;
 };

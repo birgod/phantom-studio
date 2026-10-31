@@ -1,12 +1,15 @@
+#include "PhCreateIkTargetCommand.hpp"
 #include "PhEngine.hpp"
 #include "PhForwardKinematicsNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhInverseKinematicsComponent3d.hpp"
 #include "PhInverseKinematicsNode.hpp"
 #include "PhJointComponent3d.hpp"
 #include "PhKinematicModel.hpp"
 #include "PhKinematics3d.hpp"
 #include "PhKinematicsServer.hpp"
 #include "PhNode3d.hpp"
+#include "PhReflectedCommand.hpp"
 #include "PhTensor.hpp"
 #include "PhVariant.hpp"
 #include <cmath>
@@ -256,7 +259,8 @@ namespace {
 
 // The planar arm as a scene builds it: nodes, and hinges on them.
 struct SceneArm {
-  PhNode3d root{"Arm"};
+  PhNode3d world{"World"};
+  PhNode3d *root = world.createChild("Arm");
   PhNode3d *upper = nullptr;
   PhNode3d *fore = nullptr;
   PhNode3d *tip = nullptr;
@@ -270,8 +274,8 @@ struct SceneArm {
   }
 
   SceneArm() {
-    root.transform().setPosition(PhVector3f(5.0f, 0.0f, 0.0f));
-    upper = root.createChild("Upper");
+    root->transform().setPosition(PhVector3f(5.0f, 0.0f, 0.0f));
+    upper = root->createChild("Upper");
     hinge(*upper, "shoulder");
     fore = upper->createChild("Fore");
     fore->transform().setPosition(PhVector3f(0.3f, 0.0f, 0.0f));
@@ -290,7 +294,7 @@ PhVector3d worldOf(const PhNode3d &node) {
 
 TEST(PhKinematics3d, AModelOfANodeTreePosesItAsTheNodesWould) {
   SceneArm arm;
-  const PhKinematicModel model = phKinematicModelOf(arm.root);
+  const PhKinematicModel model = phKinematicModelOf(*arm.root);
   ASSERT_EQ(model.joints.size(), 4u);
   ASSERT_EQ(model.coordinateCount(), 2);
   EXPECT_EQ(model.findJoint("elbow"), 2);
@@ -317,7 +321,7 @@ TEST(PhKinematics3d, AModelOfANodeTreePosesItAsTheNodesWould) {
 
   // While a robot poses them, its nodes' zeros are where they are saved.
   arm.fore->setSavedPose(PhTransformf(foreRest, foreRot));
-  const PhKinematicModel again = phKinematicModelOf(arm.root);
+  const PhKinematicModel again = phKinematicModelOf(*arm.root);
   EXPECT_LT(distance(again.joints[2].origin.position, PhVector3d(0.3, 0, 0)),
             1e-6);
 }
@@ -326,7 +330,7 @@ TEST(PhInverseKinematicsNode, CommandsTheJointsThatReachTheTarget) {
   ensureServer();
   SceneArm arm;
   PhInverseKinematicsNode ik;
-  ik.setRobot(arm.root.getId());
+  ik.setRobot(arm.root->getId());
   ik.setTip(arm.tip->getId());
   ik.setJoints("elbow, shoulder");
   ik.start();
@@ -348,7 +352,7 @@ TEST(PhInverseKinematicsNode, CommandsTheJointsThatReachTheTarget) {
 
   // And back: where those coordinates put the tip.
   PhForwardKinematicsNode fk;
-  fk.setRobot(arm.root.getId());
+  fk.setRobot(arm.root->getId());
   fk.setTip(arm.tip->getId());
   fk.setJoints("elbow, shoulder");
   fk.start();
@@ -369,7 +373,7 @@ TEST(PhInverseKinematicsNode, SaysWhatIsMissing) {
             std::string::npos);
 
   SceneArm arm;
-  ik.setRobot(arm.root.getId());
+  ik.setRobot(arm.root->getId());
   ik.process();
   EXPECT_NE(ik.findOutput("error")->value().toString().find("tip"),
             std::string::npos);
@@ -379,4 +383,116 @@ TEST(PhInverseKinematicsNode, SaysWhatIsMissing) {
   ik.process();
   EXPECT_NE(ik.findOutput("error")->value().toString().find("No robot"),
             std::string::npos);
+}
+
+namespace {
+
+// The arm with an IK component on it and a target beside it, loaded as a scene
+// loads them: what runs in the editor while nothing plays.
+struct IkArm : SceneArm {
+  PhNode3d *target = world.createChild("Target");
+  PhInverseKinematicsComponent3d *ik = nullptr;
+
+  IkArm() {
+    auto component = std::make_shared<PhInverseKinematicsComponent3d>();
+    ik = component.get();
+    root->addComponent(component);
+    ik->setTip(PhRef<PhNode3d>(tip));
+    ik->setTarget(PhRef<PhNode3d>(target));
+    world.load();
+  }
+  ~IkArm() { world.unload(); }
+
+  void aimAt(const PhVector3d &inArm) {
+    target->transform().setPosition(PhVector3f(
+        5.0f + static_cast<float>(inArm.x()), static_cast<float>(inArm.y()),
+        static_cast<float>(inArm.z())));
+    ik->updateContent();
+  }
+};
+
+} // namespace
+
+TEST(PhInverseKinematicsComponent3d, PosesTheArmOntoTheTargetAndKeepsItsZero) {
+  IkArm arm;
+  const PhVector3d goal = planarTip(0.5, -0.8);
+  arm.aimAt(goal);
+  EXPECT_TRUE(arm.ik->isReached()) << arm.ik->getStatus();
+  EXPECT_LT(distance(worldOf(*arm.tip), goal + PhVector3d(5.0, 0.0, 0.0)),
+            2e-3);
+  const auto coordinates = arm.ik->getCoordinates();
+  ASSERT_EQ(coordinates.size(), 2u);
+  EXPECT_TRUE(coordinates.contains("shoulder"));
+  EXPECT_TRUE(coordinates.contains("elbow"));
+
+  // What a save writes is the zero, not the pose shown.
+  ASSERT_NE(arm.fore->savedPose(), nullptr);
+  EXPECT_LT((arm.fore->savedPose()->position() - PhVector3f(0.3f, 0, 0)).norm(),
+            1e-6f);
+  EXPECT_LT(arm.fore->savedPose()->rotation().angle(), 1e-6f);
+
+  // Following the target as it moves.
+  const PhVector3d next = planarTip(0.9, -0.6);
+  arm.aimAt(next);
+  EXPECT_LT(distance(worldOf(*arm.tip), next + PhVector3d(5.0, 0.0, 0.0)),
+            2e-3);
+}
+
+TEST(PhInverseKinematicsComponent3d, SwitchedOffPutsTheJointsBack) {
+  IkArm arm;
+  arm.aimAt(planarTip(0.5, -0.8));
+  ASSERT_NE(arm.fore->savedPose(), nullptr);
+  arm.ik->setEnabled(false);
+  EXPECT_EQ(arm.fore->savedPose(), nullptr);
+  EXPECT_EQ(arm.upper->savedPose(), nullptr);
+  EXPECT_LT(distance(worldOf(*arm.tip), PhVector3d(5.55, 0.0, 0.0)), 1e-6);
+}
+
+TEST(PhInverseKinematicsComponent3d, SaysHowFarATargetOutOfReachIs) {
+  IkArm arm;
+  arm.aimAt(PhVector3d(0.0, 1.0, 0.0));
+  EXPECT_FALSE(arm.ik->isReached());
+  EXPECT_NE(arm.ik->getStatus().find("450"), std::string::npos)
+      << arm.ik->getStatus();
+}
+
+TEST(PhCreateIkTargetCommand, PutsATargetOnTheTipAndTakesItBack) {
+  IkArm arm;
+  arm.ik->setTarget(PhRef<PhNode3d>());
+  PhCreateIkTargetCommand command(arm.ik);
+  command.execute();
+  PhNode3d *made = command.createdNode();
+  ASSERT_NE(made, nullptr);
+  EXPECT_EQ(made->getParent(), &arm.world); // beside the robot, not in it
+  EXPECT_EQ(arm.ik->getTarget().get(), made);
+  EXPECT_LT(distance(worldOf(*made), worldOf(*arm.tip)), 1e-6);
+
+  command.undo();
+  EXPECT_EQ(arm.ik->getTarget().get(), nullptr);
+  EXPECT_EQ(made->getParent(), nullptr);
+  command.execute();
+  EXPECT_EQ(arm.ik->getTarget().get(), made);
+  EXPECT_EQ(made->getParent(), &arm.world);
+}
+
+TEST(PhCreateIkTargetCommand, IsMadeByNameAsTheCardMenuMakesIt) {
+  IkArm arm;
+  arm.ik->setTarget(PhRef<PhNode3d>());
+  std::string why;
+  auto command = phCreateCommand(
+      "CreateIkTargetCommand",
+      {{"args", nlohmann::json::array({arm.ik->getId()})}}, &why);
+  ASSERT_NE(command, nullptr) << why;
+  command->execute();
+  EXPECT_NE(arm.ik->getTarget().get(), nullptr);
+  // A second one does not take the first one's name.
+  auto again = phCreateCommand(
+      "CreateIkTargetCommand",
+      {{"args", nlohmann::json::array({arm.ik->getId()})}}, &why);
+  ASSERT_NE(again, nullptr) << why;
+  again->execute();
+  EXPECT_EQ(arm.ik->getTarget().get()->getName(), "Tip Target (1)");
+  EXPECT_EQ(command->getName(), "Create IK Target");
+  EXPECT_EQ(phCreateCommand("NoSuchCommand", nlohmann::json::object(), &why),
+            nullptr);
 }

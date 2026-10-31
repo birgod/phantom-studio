@@ -474,6 +474,9 @@ public:
   Q_INVOKABLE void pasteComponentAsNew(bool is2d);
   // The clipboard's values onto this component and its counterparts.
   Q_INVOKABLE void pasteComponentValues(int index, bool is2d);
+  // A command the component's type offers (PhMeta::ComponentCommands), built
+  // from it alone, here and on the same type of every other selected node.
+  void setComponentCommand(int index, bool is2d, const std::string &command);
   // A copy right after it, on the active node.
   Q_INVOKABLE void duplicateComponent(int index, bool is2d);
   // Reorders the active node: the component at `index` goes in front of the

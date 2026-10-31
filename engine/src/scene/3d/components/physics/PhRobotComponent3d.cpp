@@ -72,8 +72,10 @@ struct PhRobotComponent3d::Impl {
           continue;
         entry.joint = joint;
         entry.node = &node;
-        entry.restPosition = node.transform().position();
-        entry.restRotation = node.transform().rotation();
+        // Its zero is where it is saved: IK may be posing it in the editor.
+        const PhTransformf &zero = phZeroTransformOf(node);
+        entry.restPosition = zero.position();
+        entry.restRotation = zero.rotation();
         joints.push_back(std::move(entry));
       }
       for (auto *actuator : node.getComponents<PhActuatorComponent3d>())

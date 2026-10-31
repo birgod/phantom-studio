@@ -1,5 +1,4 @@
 #include "PhToolCatalog.hpp"
-#include "PhBaseClassInfo.hpp"
 #include "PhCommand.hpp"
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
@@ -7,6 +6,7 @@
 #include "PhObjectRegistry.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhReflectedCommand.hpp"
 #include "PhReflectionRpc.hpp"
 #include "PhScene.hpp"
 #include "PhSceneObject.hpp"
@@ -155,33 +155,6 @@ std::vector<std::string> referencedIds(const PhToolCatalog::Json &args) {
   walk(walk, args);
   return ids;
 }
-
-// The command inside a reflected instance: the registered base-class cast is
-// what turns the concrete type back into the one the history understands.
-PhCommand *commandOf(PhTypeInfo &type, void *instance) {
-  if (!instance)
-    return nullptr;
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Command");
-  for (size_t i = 0; i < type.getBaseClassCount(); ++i) {
-    const PhBaseClassInfo *info = type.getBaseClassAt(i);
-    if (info && info->getType() == base)
-      return static_cast<PhCommand *>(info->cast(instance));
-  }
-  return nullptr;
-}
-
-// Keeps the reflected instance alive for as long as the history holds the step.
-class PhSharedCommand : public PhCommand {
-public:
-  explicit PhSharedCommand(std::shared_ptr<PhCommand> command)
-      : _command(std::move(command)) {}
-  void execute() override { _command->execute(); }
-  void undo() override { _command->undo(); }
-  std::string getName() const override { return _command->getName(); }
-
-private:
-  std::shared_ptr<PhCommand> _command;
-};
 
 PhSceneServer *sceneServer() {
   return PhEngine::getInstance().getSubsystem<PhSceneServer>();
@@ -587,21 +560,15 @@ void PhToolCatalog::installCommandTools() {
              error = e.message;
              return;
            }
-           auto instance = created.getObjectRef();
-           PhCommand *command = commandOf(*type, instance.get());
+           auto command = phAdoptCommand(*type, created);
            if (!command) {
              error = "could not create " + typeName;
              return;
            }
-           // The reflected instance owns itself; the history holds it through
-           // an alias so undo still has a command to call.
-           auto owned =
-               std::shared_ptr<PhCommand>(std::move(instance), command);
            if (commands)
-             commands->execute(
-                 std::make_unique<PhSharedCommand>(std::move(owned)));
+             commands->execute(std::move(command));
            else
-             owned->execute();
+             command->execute();
          };
          if (runtime)
            runtime->runTaskSync([&](PhScene &) { run(); });

@@ -5,6 +5,7 @@
 #include "PhQuaternion.hpp"
 #include "PhTransform.hpp"
 #include "PhVector.hpp"
+#include <vector>
 
 class PhNode3d;
 class PhJointComponent3d;
@@ -22,6 +23,24 @@ class PhJointComponent3d;
 // kinematics: offsets are taken as the parent's scale makes them, and a scaled
 // link turns as a rigid one.
 PH_API PhKinematicModel phKinematicModelOf(const PhNode3d &root);
+
+// The same, with the node each link was built from (owned by the scene: valid
+// on its thread, for as long as the tree is unchanged). `skip` and what is
+// under it are left out: an IK target parented to its own robot is not a link.
+struct PH_API PhKinematicTree3d {
+  PhKinematicModel model;
+  std::vector<PhNode3d *> nodes;
+};
+PH_API PhKinematicTree3d phKinematicTreeOf(PhNode3d &root,
+                                           const PhNode3d *skip = nullptr);
+
+// Where a node's joint has its zero: where the node is saved.
+PH_API const PhTransformf &phZeroTransformOf(const PhNode3d &node);
+
+// Where `node` is in `frame`'s frame as a kinematic model has it (the frame's
+// own scale left out), from where both are now.
+PH_API PhKinematicPose phPoseInFrameOf(const PhNode3d &frame,
+                                       const PhNode3d &node);
 
 // The joint a joint component makes -- its kind, axis, anchor and limits -- or
 // a fixed one for a kind kinematics does not move. Origin and parent are left

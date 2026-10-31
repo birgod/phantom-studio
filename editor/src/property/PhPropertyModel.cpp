@@ -36,7 +36,6 @@
 #include <PhMatrix.hpp>
 #include <PhMediaDecoder.hpp>
 #include <PhMediaPlayback.hpp>
-#include <PhVideoFrame.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeta.hpp>
 #include <PhMoveComponentCommand.hpp>
@@ -49,6 +48,7 @@
 #include <PhPropertyInfo.hpp>
 #include <PhPropertyPinCommand.hpp>
 #include <PhQuaternion.hpp>
+#include <PhReflectedCommand.hpp>
 #include <PhRemoveComponentCommand.hpp>
 #include <PhResource.hpp>
 #include <PhResourceServer.hpp>
@@ -69,6 +69,7 @@
 #include <PhTypeTraits.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
+#include <PhVideoFrame.hpp>
 #include <QAction>
 #include <QClipboard>
 #include <QCoreApplication>
@@ -6594,6 +6595,22 @@ void PhPropertyModel::resetComponent(int index, bool is2d) {
     setComponentValues<PhNode3d>(index, make);
 }
 
+void PhPropertyModel::setComponentCommand(int index, bool is2d,
+                                          const std::string &command) {
+  auto make = [command](PhObject *component) -> std::unique_ptr<PhCommand> {
+    std::string why;
+    auto made = phCreateCommand(
+        command, {{"args", nlohmann::json::array({component->getId()})}}, &why);
+    if (!made)
+      PH_LOG_WARN("{}: {}", command, why);
+    return made;
+  };
+  if (is2d)
+    setComponentValues<PhNode2d>(index, make);
+  else
+    setComponentValues<PhNode3d>(index, make);
+}
+
 void PhPropertyModel::pasteComponentValues(int index, bool is2d) {
   auto make = [copy = clipboardText().toStdString()](
                   PhObject *component) -> std::unique_ptr<PhCommand> {
@@ -6786,6 +6803,23 @@ void PhPropertyModel::showComponentMenu(int index, bool is2d) {
 
   add(tr("Reset"), !locked && card.value("canReset").toBool(),
       [this, index, is2d] { resetComponent(index, is2d); });
+  // What the type says can be done to one of it (PhMeta::ComponentCommands).
+  if (const PhTypeInfo *type =
+          PhTypeRegistry::getTypeByName(typeName.toStdString());
+      type && type->hasMetadata(PhMeta::ComponentCommands)) {
+    menu->addSeparator();
+    std::istringstream words(type->metaString(PhMeta::ComponentCommands));
+    for (std::string command; words >> command;) {
+      const PhTypeInfo *commandType = PhTypeRegistry::getTypeByName(command);
+      const std::string label = commandType && commandType->hasMetadata("label")
+                                    ? commandType->metaString("label")
+                                    : command;
+      add(QString::fromStdString(label), !locked && commandType,
+          [this, index, is2d, command] {
+            setComponentCommand(index, is2d, command);
+          });
+    }
+  }
   menu->addSeparator();
   add(tr("Move Up"), !locked && position > 0,
       [this, index, is2d] { moveComponentBy(index, -1, is2d); });

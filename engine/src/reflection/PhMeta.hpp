@@ -124,6 +124,11 @@ inline constexpr std::string_view RequiresComponents = "requiresComponents";
 // the viewport. The editor attaches it in Edit mode instead of hard-coding a
 // tool per component type.
 inline constexpr std::string_view EditComponent = "editComponent";
+// Space-separated reflected commands that act on one component of this type,
+// each constructed from it alone ({"component"}). The component's card menu
+// offers them, so an action belongs to the type and is undone like any edit;
+// an agent runs the same command through command_execute.
+inline constexpr std::string_view ComponentCommands = "componentCommands";
 // An overlay the editor attaches by itself (gizmo, shape editor). Reflected so
 // it can be created by name, but never offered in Add Component.
 inline constexpr std::string_view EditorOnly = "editorOnly";

@@ -21,12 +21,20 @@ PhQuaternionf toFloat(const PhQuaterniond &q) {
   return PhQuaternionf(Eigen::Quaternionf(q.toEigen().cast<float>()));
 }
 
-const PhTransformf &zeroOf(const PhNode3d &node) {
+} // namespace
+
+const PhTransformf &phZeroTransformOf(const PhNode3d &node) {
   const PhTransformf *saved = node.savedPose();
   return saved ? *saved : node.transform();
 }
 
-} // namespace
+PhKinematicPose phPoseInFrameOf(const PhNode3d &frame, const PhNode3d &node) {
+  const PhTransformf from(frame.getWorldMatrix());
+  const PhTransformf to(node.getWorldMatrix());
+  const PhQuaterniond back = toDouble(from.rotation()).inverse();
+  return {back.rotate(toDouble(to.position()) - toDouble(from.position())),
+          (back * toDouble(to.rotation())).normalized()};
+}
 
 PhKinematicJoint phKinematicJointOf(const PhJointComponent3d &joint) {
   PhKinematicJoint out;
@@ -50,11 +58,11 @@ PhKinematicJoint phKinematicJointOf(const PhJointComponent3d &joint) {
   return out;
 }
 
-PhKinematicModel phKinematicModelOf(const PhNode3d &root) {
-  PhKinematicModel model;
-  const std::function<void(const PhNode3d &, int, const PhVector3f &)> walk =
-      [&](const PhNode3d &node, int parent, const PhVector3f &parentScale) {
-        if (node.hasFlag(PhNodeFlag::EditorOnly))
+PhKinematicTree3d phKinematicTreeOf(PhNode3d &root, const PhNode3d *skip) {
+  PhKinematicTree3d tree;
+  const std::function<void(PhNode3d &, int, const PhVector3f &)> walk =
+      [&](PhNode3d &node, int parent, const PhVector3f &parentScale) {
+        if (&node == skip || node.hasFlag(PhNodeFlag::EditorOnly))
           return;
         PhKinematicJoint link;
         for (auto *joint : node.getComponents<PhJointComponent3d>()) {
@@ -67,19 +75,25 @@ PhKinematicModel phKinematicModelOf(const PhNode3d &root) {
         link.link = node.getName();
         link.id = node.getId();
         link.parent = parent;
-        const PhTransformf &zero = zeroOf(node);
+        const PhTransformf &zero = phZeroTransformOf(node);
         if (parent >= 0) {
           link.origin.position = toDouble(PhVector3f(
               Eigen::Vector3f(parentScale.cwiseProduct(zero.position()))));
           link.origin.rotation = toDouble(zero.rotation());
         }
-        const int self = static_cast<int>(model.joints.size());
-        model.joints.push_back(std::move(link));
+        const int self = static_cast<int>(tree.model.joints.size());
+        tree.model.joints.push_back(std::move(link));
+        tree.nodes.push_back(&node);
         for (auto *child : node.getChildren())
           walk(*child, self, zero.scale());
       };
   walk(root, -1, PhVector3f::Ones());
-  return model;
+  return tree;
+}
+
+PhKinematicModel phKinematicModelOf(const PhNode3d &root) {
+  // Walked, not changed: the nodes are only read.
+  return phKinematicTreeOf(const_cast<PhNode3d &>(root)).model;
 }
 
 void phPoseJointNode(PhNode3d &node, const PhVector3f &restPosition,
