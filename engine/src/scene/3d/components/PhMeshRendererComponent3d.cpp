@@ -355,7 +355,7 @@ struct PhMeshRendererComponent3d::Impl {
     if (!node)
       return nullptr;
     auto *meshComp = node->getComponent<PhMeshComponent3d>();
-    return meshComp ? meshComp->getMesh().get() : nullptr;
+    return meshComp ? meshComp->getDrawnMesh() : nullptr;
   }
 };
 
@@ -363,6 +363,8 @@ struct PhMeshRenderBatch3d::Impl {
   struct Key {
     PhMesh3dResource *mesh = nullptr;
     PhSurfaceMaterial3dResource *material = nullptr;
+    // Mirrored instances cull the other faces, so they cannot share a draw.
+    bool mirrored = false;
 
     bool operator==(const Key &) const = default;
   };
@@ -372,7 +374,7 @@ struct PhMeshRenderBatch3d::Impl {
       size_t result = std::hash<PhMesh3dResource *>{}(key.mesh);
       result ^= std::hash<PhSurfaceMaterial3dResource *>{}(key.material) +
                 0x9e3779b9 + (result << 6) + (result >> 2);
-      return result;
+      return result ^ static_cast<size_t>(key.mirrored);
     }
   };
 
@@ -406,13 +408,14 @@ bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
       (subMeshes.size() == 1 && subMeshes.front().materialSlotIndex != 0))
     return false;
 
-  const Impl::Key key{mesh, material};
+  auto *node = renderer.getNode();
+  const PhMatrix4f world =
+      node ? node->getWorldMatrix() : PhMatrix4f::Identity();
+  const Impl::Key key{mesh, material, world.determinant() < 0.0f};
   auto [group, inserted] = _impl->groupByKey.emplace(key, _impl->groups.size());
   if (inserted)
     _impl->groups.push_back({key, {}});
-  auto *node = renderer.getNode();
-  _impl->groups[group->second].modelMatrices.push_back(
-      node ? node->getWorldMatrix() : PhMatrix4f::Identity());
+  _impl->groups[group->second].modelMatrices.push_back(world);
   return true;
 }
 
@@ -437,6 +440,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
     context.commandBuffer.bindVertexBuffer(0, *vertexBuffer, 0);
     context.commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
     materialContext.topology = mesh->getTopology();
+    materialContext.mirrored = group.key.mirrored;
     const auto &subMeshes = mesh->getSubMeshes();
     const uint32_t indexCount = subMeshes.empty()
                                     ? mesh->getIndexCount()
@@ -541,6 +545,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.shadingMode = context.shadingMode;
   ctx.topology = mesh->getTopology();
   ctx.sampleCount = context.sampleCount;
+  ctx.mirrored = modelMatrix.determinant() < 0.0f;
 
   auto *vb = mesh->getVertexBuffer();
   auto *ib = mesh->getIndexBuffer();

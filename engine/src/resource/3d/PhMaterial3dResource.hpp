@@ -31,6 +31,10 @@ struct PhMaterialRenderContext {
   // Samples per pixel of the pass (PhRender3dContext::sampleCount), likewise
   // part of the pipeline.
   PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
+  // The model matrix mirrors (its determinant is negative: a negative scale),
+  // which turns every triangle's winding over. Part of the pipeline: the
+  // faces that are culled are the other ones.
+  bool mirrored = false;
 };
 
 class PH_API PhMaterial3dResource : public PhResource {

@@ -4,9 +4,12 @@
 
 #include <PhByteArray.hpp>
 #include <PhColor.hpp>
+#include <PhMatrix.hpp>
+#include <PhQuaternion.hpp>
 #include <PhTextureSampling.hpp>
 #include <PhVariant.hpp>
 #include <PhVector.hpp>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -36,6 +39,10 @@ struct Ph3dDecodeMesh {
   Ph3dDecodeTopology topology = Ph3dDecodeTopology::Triangles;
   std::vector<Ph3dDecodeVertex> vertices;
   std::vector<uint32_t> indices;
+  // A skinned mesh's influences, one entry per vertex (empty when it is not
+  // skinned): four joints, indices into its skin's joints, and their weights.
+  std::vector<std::array<uint16_t, 4>> joints;
+  std::vector<PhVector4f> weights;
 };
 
 struct Ph3dDecodeTexture {
@@ -106,6 +113,46 @@ struct Ph3dDecodePrimitive {
   int material = -1;
 };
 
+// One node of the file's hierarchy, where it is relative to its parent.
+struct Ph3dDecodeNode {
+  std::string name;
+  int parent = -1; // index in Ph3dDecodeResult::nodes; -1 for a root
+  PhVector3f position = PhVector3f::Zero();
+  PhQuaternionf rotation = PhQuaternionf::Identity();
+  PhVector3f scale = PhVector3f::Ones();
+  // Primitives drawn here, in the node's space. One primitive may be drawn by
+  // several nodes.
+  std::vector<int> primitives;
+  int skin = -1; // index in Ph3dDecodeResult::skins
+};
+
+// What deforms a skinned mesh: the nodes that are its joints, and where each
+// was when the mesh was bound to it (the inverse of its model-space matrix).
+struct Ph3dDecodeSkin {
+  std::string name;
+  std::vector<int> joints; // node indices
+  std::vector<PhMatrix4f> inverseBindMatrices;
+};
+
+// One animated property of one node.
+struct Ph3dDecodeChannel {
+  enum class Property : uint8_t { Position, Rotation, Scale };
+  enum class Interpolation : uint8_t { Step, Linear, CubicSpline };
+  int node = -1;
+  Property property = Property::Position;
+  Interpolation interpolation = Interpolation::Linear;
+  std::vector<float> times; // seconds
+  // Per key, 3 values (position, scale) or 4 (rotation, x y z w); for a cubic
+  // spline, an in-tangent, the value and an out-tangent, in that order, each
+  // already per second.
+  std::vector<float> values;
+};
+
+struct Ph3dDecodeAnimation {
+  std::string name;
+  std::vector<Ph3dDecodeChannel> channels;
+};
+
 struct Ph3dDecodeResult {
   // Shared tables. A file's materials and textures belong to the file, not to
   // whichever primitive happened to mention them first -- keeping them here is
@@ -113,6 +160,12 @@ struct Ph3dDecodeResult {
   std::vector<Ph3dDecodeTexture> textures;
   std::vector<Ph3dDecodeMaterial> materials;
   std::vector<Ph3dDecodePrimitive> primitives;
+  // The file's hierarchy. Empty when a codec has none to give: its primitives
+  // are then already in model space. With nodes, a primitive is in the space
+  // of each node that draws it.
+  std::vector<Ph3dDecodeNode> nodes;
+  std::vector<Ph3dDecodeSkin> skins;
+  std::vector<Ph3dDecodeAnimation> animations;
 };
 
 // Turns a mesh's triangles over. A mirroring transform reverses the winding,
@@ -122,8 +175,13 @@ inline void ph3dRewind(Ph3dDecodeMesh &mesh) {
     return;
   // Without indices the vertices themselves are the triangle list.
   if (mesh.indices.empty())
-    for (size_t i = 0; i + 2 < mesh.vertices.size(); i += 3)
+    for (size_t i = 0; i + 2 < mesh.vertices.size(); i += 3) {
       std::swap(mesh.vertices[i + 1], mesh.vertices[i + 2]);
+      if (i + 2 < mesh.joints.size()) {
+        std::swap(mesh.joints[i + 1], mesh.joints[i + 2]);
+        std::swap(mesh.weights[i + 1], mesh.weights[i + 2]);
+      }
+    }
   else
     for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
       std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
@@ -137,6 +195,10 @@ inline void ph3dRewind(Ph3dDecodeMesh &mesh) {
 // together: the engine's Front, Top and Right show what the authoring tool's
 // views of the same name showed, and a model that faced its front view faces
 // the engine's.
+//
+// Everything placed in space goes through the same mirror S = diag(1, 1, -1):
+// a point or a translation is S p, a rotation S R S (a quaternion keeps w and
+// z and negates x and y), a matrix S M S. Scale is unchanged.
 inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
   for (auto &primitive : result.primitives) {
     Ph3dDecodeMesh &mesh = primitive.mesh;
@@ -146,6 +208,34 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
     }
     ph3dRewind(mesh);
   }
+  const auto mirrorRotation = [](float *xyzw) {
+    xyzw[0] = -xyzw[0];
+    xyzw[1] = -xyzw[1];
+  };
+  for (auto &node : result.nodes) {
+    node.position.z() = -node.position.z();
+    node.rotation = PhQuaternionf(node.rotation.w(), -node.rotation.x(),
+                                  -node.rotation.y(), node.rotation.z());
+  }
+  for (auto &skin : result.skins)
+    for (auto &matrix : skin.inverseBindMatrices)
+      for (int i = 0; i < 4; ++i) {
+        matrix.toEigen()(2, i) = -matrix.toEigen()(2, i);
+        matrix.toEigen()(i, 2) = -matrix.toEigen()(i, 2);
+      }
+  for (auto &animation : result.animations)
+    for (auto &channel : animation.channels) {
+      using Property = Ph3dDecodeChannel::Property;
+      if (channel.property == Property::Scale)
+        continue;
+      const size_t width = channel.property == Property::Rotation ? 4 : 3;
+      for (size_t at = 0; at + width <= channel.values.size(); at += width) {
+        if (channel.property == Property::Rotation)
+          mirrorRotation(&channel.values[at]);
+        else
+          channel.values[at + 2] = -channel.values[at + 2];
+      }
+    }
 }
 
 class PH_API Ph3dCodecInterface {

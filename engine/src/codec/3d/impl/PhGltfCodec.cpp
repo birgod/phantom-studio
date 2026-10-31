@@ -3,6 +3,7 @@
 #include "PhCodecs.hpp"
 #include "PhFilePath.hpp"
 #include "PhLog.hpp"
+#include "PhTransform.hpp"
 #include <PhReflection.hpp>
 #include <algorithm>
 #include <array>
@@ -560,6 +561,27 @@ decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
             : PhVector2f(0.0f, 0.0f);
   }
 
+  // Skinned: four influences per vertex. Weights are normalised, as the spec
+  // asks of a writer and not every writer manages.
+  const auto joints =
+      readAttribute(model, attributeIndex(primitive, "JOINTS_0"));
+  const auto weights =
+      readAttribute(model, attributeIndex(primitive, "WEIGHTS_0"));
+  if (joints && weights && joints->count >= vertexCount &&
+      weights->count >= vertexCount) {
+    mesh.joints.resize(vertexCount);
+    mesh.weights.resize(vertexCount);
+    for (uint32_t i = 0; i < vertexCount; ++i) {
+      PhVector4f w(weights->at(i, 0, 0), weights->at(i, 1, 0),
+                   weights->at(i, 2, 0), weights->at(i, 3, 0));
+      const float sum = w.x() + w.y() + w.z() + w.w();
+      mesh.weights[i] =
+          sum > 0.0f ? PhVector4f(w / sum) : PhVector4f(1.0f, 0, 0, 0);
+      for (int c = 0; c < 4; ++c)
+        mesh.joints[i][c] = static_cast<uint16_t>(joints->at(i, c, 0));
+    }
+  }
+
   std::vector<uint32_t> indices;
   if (primitive.indices >= 0) {
     const auto &accessor = model.accessors[primitive.indices];
@@ -619,33 +641,70 @@ Eigen::Matrix4d localMatrix(const tg3_node &node) {
   return result;
 }
 
-// A primitive moved from its mesh's space to where its node puts it. Normals
-// take the inverse transpose, and a mirroring transform rewinds.
-Ph3dDecodePrimitive placed(Ph3dDecodePrimitive primitive,
-                           const Eigen::Matrix4d &toWorld) {
-  if (toWorld.isIdentity())
-    return primitive;
-  const Eigen::Matrix3d linear = toWorld.topLeftCorner<3, 3>();
-  const Eigen::Matrix3d normalMatrix = linear.inverse().transpose();
-  for (auto &vertex : primitive.mesh.vertices) {
-    const Eigen::Vector4d p =
-        toWorld * Eigen::Vector4d(vertex.position.x(), vertex.position.y(),
-                                  vertex.position.z(), 1.0);
-    vertex.position =
-        PhVector3f(static_cast<float>(p.x()), static_cast<float>(p.y()),
-                   static_cast<float>(p.z()));
-    Eigen::Vector3d n =
-        normalMatrix * Eigen::Vector3d(vertex.normal.x(), vertex.normal.y(),
-                                       vertex.normal.z());
-    if (n.squaredNorm() > 1e-24)
-      n.normalize();
-    vertex.normal =
-        PhVector3f(static_cast<float>(n.x()), static_cast<float>(n.y()),
-                   static_cast<float>(n.z()));
+// A node's transform as position, rotation and scale. A matrix is decomposed
+// (the spec allows no shear in one).
+void decomposeInto(const tg3_node &node, Ph3dDecodeNode &out) {
+  if (!node.has_matrix) {
+    out.position = PhVector3f(static_cast<float>(node.translation[0]),
+                              static_cast<float>(node.translation[1]),
+                              static_cast<float>(node.translation[2]));
+    out.rotation = PhQuaternionf(static_cast<float>(node.rotation[3]),
+                                 static_cast<float>(node.rotation[0]),
+                                 static_cast<float>(node.rotation[1]),
+                                 static_cast<float>(node.rotation[2]))
+                       .normalized();
+    out.scale = PhVector3f(static_cast<float>(node.scale[0]),
+                           static_cast<float>(node.scale[1]),
+                           static_cast<float>(node.scale[2]));
+    return;
   }
-  if (linear.determinant() < 0.0)
-    ph3dRewind(primitive.mesh);
-  return primitive;
+  const PhTransformf pose(
+      PhMatrix4f(Eigen::Matrix4f(localMatrix(node).cast<float>())));
+  out.position = pose.position();
+  out.rotation = pose.rotation();
+  out.scale = pose.scale();
+}
+
+// The keys of one animated property, as the decode result carries them.
+std::optional<Ph3dDecodeChannel>
+readChannel(const tg3_model &model, const tg3_animation &animation,
+            const tg3_animation_channel &source, int node) {
+  using Property = Ph3dDecodeChannel::Property;
+  using Interpolation = Ph3dDecodeChannel::Interpolation;
+  if (source.sampler < 0 ||
+      source.sampler >= static_cast<int32_t>(animation.samplers_count))
+    return std::nullopt;
+  Ph3dDecodeChannel channel;
+  channel.node = node;
+  const std::string_view path = view(source.target.path);
+  if (path == "translation")
+    channel.property = Property::Position;
+  else if (path == "rotation")
+    channel.property = Property::Rotation;
+  else if (path == "scale")
+    channel.property = Property::Scale;
+  else
+    return std::nullopt; // morph weights: no morph targets yet
+  const auto &sampler = animation.samplers[source.sampler];
+  const std::string_view interpolation = view(sampler.interpolation);
+  channel.interpolation = interpolation == "STEP" ? Interpolation::Step
+                          : interpolation == "CUBICSPLINE"
+                              ? Interpolation::CubicSpline
+                              : Interpolation::Linear;
+  const auto times = readAttribute(model, sampler.input);
+  const auto values = readAttribute(model, sampler.output);
+  const int width = channel.property == Property::Rotation ? 4 : 3;
+  const size_t perKey =
+      channel.interpolation == Interpolation::CubicSpline ? 3 : 1;
+  if (!times || !values || values->components != width ||
+      values->count < times->count * perKey)
+    return std::nullopt;
+  channel.times = times->values;
+  channel.values.assign(
+      values->values.begin(),
+      values->values.begin() +
+          static_cast<std::ptrdiff_t>(times->count * perKey * width));
+  return channel;
 }
 
 } // namespace
@@ -701,9 +760,7 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
                   "it will be missing",
                   filepath, name);
 
-  out.textures.clear();
-  out.materials.clear();
-  out.primitives.clear();
+  out = {};
 
   // The file's materials, translated once. glTF already shares them by index,
   // so following that keeps one material one asset however many primitives
@@ -713,22 +770,21 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   for (uint32_t i = 0; i < model.materials_count; ++i)
     out.materials.push_back(translateMaterial(model.materials[i], decoding));
 
-  // Each mesh decoded once, in its own space; the nodes place it below.
-  std::vector<std::vector<Ph3dDecodePrimitive>> meshPrimitives(
-      model.meshes_count);
+  // Each mesh decoded once, in its own space; every node that draws it says so.
+  std::vector<std::vector<int>> meshPrimitives(model.meshes_count);
   for (uint32_t meshIndex = 0; meshIndex < model.meshes_count; ++meshIndex) {
     const auto &mesh = model.meshes[meshIndex];
     for (uint32_t i = 0; i < mesh.primitives_count; ++i)
       if (auto primitive = decodePrimitive(model, mesh.primitives[i])) {
         primitive->mesh.name = sourceMeshName(mesh, {}, filepath);
-        meshPrimitives[meshIndex].push_back(std::move(*primitive));
+        meshPrimitives[meshIndex].push_back(
+            static_cast<int>(out.primitives.size()));
+        out.primitives.push_back(std::move(*primitive));
       }
   }
 
-  // Where the scene's nodes put each mesh. The result has no hierarchy, so
-  // the transforms are baked in -- without them a model built from placed
-  // parts landed with every part at the origin. A mesh used by two nodes is
-  // there twice.
+  // The scene's hierarchy, as it is: transforms stay on the nodes, so a part
+  // moves as one, a skeleton can bend and an animation has something to turn.
   std::vector<int32_t> roots;
   const int32_t sceneIndex = model.default_scene >= 0 ? model.default_scene : 0;
   if (sceneIndex < static_cast<int32_t>(model.scenes_count)) {
@@ -744,33 +800,95 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       if (!parented[i])
         roots.push_back(static_cast<int32_t>(i));
   }
-  std::vector<bool> visited(model.nodes_count, false);
-  std::function<void(int32_t, const Eigen::Matrix4d &)> place =
-      [&](int32_t index, const Eigen::Matrix4d &parentToWorld) {
-        if (visited[index])
-          return; // a cycle the spec forbids
-        visited[index] = true;
-        const auto &node = model.nodes[index];
-        const Eigen::Matrix4d toWorld = parentToWorld * localMatrix(node);
-        if (node.mesh >= 0)
-          for (const auto &primitive : meshPrimitives[node.mesh]) {
-            Ph3dDecodePrimitive instance = placed(primitive, toWorld);
-            instance.mesh.name = sourceMeshName(model.meshes[node.mesh],
-                                                view(node.name), filepath);
-            out.primitives.push_back(std::move(instance));
-          }
-        for (uint32_t c = 0; c < node.children_count; ++c)
-          place(node.children[c], toWorld);
-        visited[index] = false;
-      };
+  // File node index -> result node index; -1 for one the scene does not use.
+  std::vector<int> nodeOf(model.nodes_count, -1);
+  std::function<void(int32_t, int)> add = [&](int32_t index, int parent) {
+    if (index < 0 || index >= static_cast<int32_t>(model.nodes_count) ||
+        nodeOf[index] >= 0)
+      return; // out of range, or a cycle the spec forbids
+    const auto &source = model.nodes[index];
+    Ph3dDecodeNode node;
+    node.name = std::string(view(source.name));
+    node.parent = parent;
+    decomposeInto(source, node);
+    if (source.mesh >= 0 &&
+        source.mesh < static_cast<int32_t>(model.meshes_count))
+      node.primitives = meshPrimitives[source.mesh];
+    node.skin = source.skin;
+    const int self = static_cast<int>(out.nodes.size());
+    nodeOf[index] = self;
+    out.nodes.push_back(std::move(node));
+    for (uint32_t c = 0; c < source.children_count; ++c)
+      add(source.children[c], self);
+  };
   for (int32_t root : roots)
-    place(root, Eigen::Matrix4d::Identity());
+    add(root, -1);
 
-  // A file whose meshes no node places still has something to show.
-  if (out.primitives.empty())
-    for (auto &primitives : meshPrimitives)
-      for (auto &primitive : primitives)
-        out.primitives.push_back(std::move(primitive));
+  // Skins name their joints by file node; a skin with a joint outside the
+  // scene cannot pose, and its meshes are drawn unskinned.
+  std::vector<int> skinOf(model.skins_count, -1);
+  for (uint32_t i = 0; i < model.skins_count; ++i) {
+    const auto &source = model.skins[i];
+    Ph3dDecodeSkin skin;
+    skin.name = std::string(view(source.name));
+    bool whole = true;
+    for (uint32_t j = 0; j < source.joints_count; ++j) {
+      const int32_t joint = source.joints[j];
+      const int node =
+          joint >= 0 && joint < static_cast<int32_t>(model.nodes_count)
+              ? nodeOf[joint]
+              : -1;
+      whole = whole && node >= 0;
+      skin.joints.push_back(node);
+    }
+    const auto matrices = readAttribute(model, source.inverse_bind_matrices);
+    for (uint32_t j = 0; j < source.joints_count; ++j) {
+      PhMatrix4f matrix = PhMatrix4f::Identity();
+      if (matrices && matrices->components == 16 && j < matrices->count)
+        for (int e = 0; e < 16; ++e)
+          matrix.toEigen()(e % 4, e / 4) = matrices->at(j, e, 0); // columns
+      skin.inverseBindMatrices.push_back(matrix);
+    }
+    if (!whole) {
+      PH_LOG_WARN("glTF '{}': skin {} has a joint outside the scene; its "
+                  "meshes are drawn unskinned",
+                  filepath, i);
+      continue;
+    }
+    skinOf[i] = static_cast<int>(out.skins.size());
+    out.skins.push_back(std::move(skin));
+  }
+  for (auto &node : out.nodes)
+    node.skin = node.skin >= 0 && node.skin < static_cast<int>(skinOf.size())
+                    ? skinOf[node.skin]
+                    : -1;
+
+  for (uint32_t i = 0; i < model.animations_count; ++i) {
+    const auto &source = model.animations[i];
+    Ph3dDecodeAnimation animation;
+    animation.name = std::string(view(source.name));
+    for (uint32_t c = 0; c < source.channels_count; ++c) {
+      const auto &channel = source.channels[c];
+      const int32_t target = channel.target.node;
+      if (target < 0 || target >= static_cast<int32_t>(model.nodes_count) ||
+          nodeOf[target] < 0)
+        continue;
+      if (auto read = readChannel(model, source, channel, nodeOf[target]))
+        animation.channels.push_back(std::move(*read));
+    }
+    if (!animation.channels.empty())
+      out.animations.push_back(std::move(animation));
+  }
+
+  // A file whose meshes no node places still has something to show: no
+  // hierarchy, and every primitive in model space.
+  if (std::ranges::none_of(out.nodes, [](const Ph3dDecodeNode &node) {
+        return !node.primitives.empty();
+      })) {
+    out.nodes.clear();
+    out.skins.clear();
+    out.animations.clear();
+  }
 
   ph3dMirrorDepth(out); // glTF is right handed, Y up
   return true;

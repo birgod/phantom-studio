@@ -12,9 +12,29 @@ void PhAnimationBinding::setObjectId(std::string id) {
   _resolved.reset();
 }
 
-void PhAnimationBinding::resolve(PhScene *scene) {
+std::string_view PhAnimationBinding::nodePath() const {
+  const size_t colon = _path.rfind(':');
+  return colon == std::string::npos ? std::string_view{}
+                                    : std::string_view(_path).substr(0, colon);
+}
+
+std::string_view PhAnimationBinding::property() const {
+  const size_t colon = _path.rfind(':');
+  return colon == std::string::npos ? std::string_view(_path)
+                                    : std::string_view(_path).substr(colon + 1);
+}
+
+void PhAnimationBinding::resolve(PhScene *scene,
+                                 const PhAnimationNodeFinder &findNode) {
   if (_resolved.isValid())
     return;
+  if (_objectId.empty() && findNode && _path.find(':') != std::string::npos) {
+    if (auto *obj = findNode(std::string(nodePath())))
+      _resolved = obj->makeWeakRef<PhObject>();
+    else
+      _resolved.reset();
+    return;
+  }
   if (!scene || _objectId.empty()) {
     _resolved.reset();
     return;
@@ -27,7 +47,7 @@ void PhAnimationBinding::resolve(PhScene *scene) {
 
 void PhAnimationBinding::apply(const PhVariant &value) const {
   if (auto *obj = _resolved.get())
-    PhPropertyEditSession::applyDirect(obj, _path, value);
+    PhPropertyEditSession::applyDirect(obj, std::string(property()), value);
 }
 
 PH_REGISTRATION {

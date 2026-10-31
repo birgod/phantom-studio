@@ -72,14 +72,16 @@ void PhAnimationPlayer::advance(double deltaTime) {
   }
 }
 
-void PhAnimationPlayer::resolve(PhScene *scene) {
+void PhAnimationPlayer::resolve(PhScene *scene,
+                                const PhAnimationNodeFinder &findNode) {
   syncBindings();
   for (auto &b : _bindings)
-    b.resolve(scene);
+    b.resolve(scene, findNode);
 }
 
-void PhAnimationPlayer::evaluate(PhScene *scene) {
-  resolve(scene);
+void PhAnimationPlayer::evaluate(PhScene *scene,
+                                 const PhAnimationNodeFinder &findNode) {
+  resolve(scene, findNode);
   for (const auto &sample : activeClip().sampleAll(_time)) {
     if (!sample.value.isValid())
       continue;

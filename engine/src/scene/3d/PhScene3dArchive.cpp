@@ -1,4 +1,6 @@
 #include "PhScene3dArchive.hpp"
+#include "PhAnimationClipResource.hpp"
+#include "PhAnimationComponent3d.hpp"
 #include "PhArchiveFile.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
@@ -21,11 +23,14 @@
 #include "PhScene3d.hpp"
 #include "PhSceneContainer3dResource.hpp"
 #include "PhSceneIdRemap.hpp"
+#include "PhSkin3dResource.hpp"
+#include "PhSkinComponent3d.hpp"
 #include "PhTransform.hpp"
 #include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <functional>
 #include <map>
 #include <unordered_set>
 
@@ -305,10 +310,18 @@ namespace {
 // ids). Split mirrors Unity's MeshFilter/MeshRenderer.
 void addPrimitiveComponents(PhNode3d &node,
                             const PhSceneContainer3dResource &container,
-                            const PhSceneContainer3dResource::Primitive &prim) {
+                            const PhSceneContainer3dResource::Primitive &prim,
+                            const std::string &skinId) {
   auto mesh = std::make_shared<PhMeshComponent3d>();
   mesh->setMesh(PhSharedRef<PhMesh3dResource>(container.getMesh(prim.meshId)));
   node.addComponent(std::move(mesh));
+
+  // Its skeleton is the model's root, set once the whole model is built.
+  if (auto skin = container.getSkin(skinId)) {
+    auto skinComponent = std::make_shared<PhSkinComponent3d>();
+    skinComponent->setSkin(PhSharedRef<PhSkin3dResource>(std::move(skin)));
+    node.addComponent(std::move(skinComponent));
+  }
 
   auto mr = std::make_shared<PhMeshRendererComponent3d>();
   std::vector<std::shared_ptr<PhMaterial3dResource>> materials;
@@ -327,14 +340,14 @@ PhNode3d *buildContainerNode(const PhSceneContainer3dResource &container,
   // primitive its own child node (one mesh per node).
   if (cnode.primitiveIds.size() == 1 && cnode.childIds.empty()) {
     if (const auto *prim = container.getPrimitive(cnode.primitiveIds[0]))
-      addPrimitiveComponents(*node, container, *prim);
+      addPrimitiveComponents(*node, container, *prim, cnode.skinId);
   } else {
     for (const auto &primId : cnode.primitiveIds) {
       const auto *prim = container.getPrimitive(primId);
       if (!prim)
         continue;
       auto *child = new PhNode3d(prim->id);
-      addPrimitiveComponents(*child, container, *prim);
+      addPrimitiveComponents(*child, container, *prim, cnode.skinId);
       node->addChild(child);
     }
   }
@@ -344,6 +357,28 @@ PhNode3d *buildContainerNode(const PhSceneContainer3dResource &container,
       node->addChild(buildContainerNode(container, *child));
 
   return node;
+}
+
+// What makes a model move once it is built: its skins bend under its root, and
+// its first animation plays there (the others are the container's to choose).
+PhNode3d *rigContainerNode(const PhSceneContainer3dResource &container,
+                           PhNode3d *root) {
+  if (!root)
+    return nullptr;
+  const std::function<void(PhNode3d &)> walk = [&](PhNode3d &node) {
+    for (auto *skin : node.getComponents<PhSkinComponent3d>())
+      skin->setSkeleton(PhRef<PhNode3d>(root));
+    for (auto *child : node.getChildren())
+      walk(*child);
+  };
+  walk(*root);
+  if (!container.getAnimations().empty()) {
+    auto animation = std::make_shared<PhAnimationComponent3d>();
+    animation->setClipResource(PhSharedRef<PhAnimationClipResource>(
+        container.getAnimations().front().clip));
+    root->addComponent(std::move(animation));
+  }
+  return root;
 }
 
 } // namespace
@@ -375,13 +410,14 @@ PhNode3d *PhScene3dArchive::instantiateContainer(
     return nullptr;
 
   if (roots.size() == 1)
-    return buildContainerNode(container, *roots[0]);
+    return rigContainerNode(container,
+                            buildContainerNode(container, *roots[0]));
 
   // Multiple roots: wrap them under one node.
   auto *wrapper = new PhNode3d("Model");
   for (const auto *root : roots)
     wrapper->addChild(buildContainerNode(container, *root));
-  return wrapper;
+  return rigContainerNode(container, wrapper);
 }
 
 PhArchive PhScene3dArchive::saveNode(const PhNode3d &node) {

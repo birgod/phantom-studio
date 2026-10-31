@@ -1,3 +1,4 @@
+#include <Eigen/Dense>
 #include <Ph3dCodec.hpp>
 #include <PhCodecRegistry.hpp>
 #include <PhCodecs.hpp>
@@ -224,25 +225,61 @@ TEST(PhModelHandedness, ObjComesInFacingTheFrontViewUnmirrored) {
 TEST(PhModelHandedness, FbxIsReadInItsOwnAxesUnitsAndPlacement) {
   FileFixture fixture;
   Ph3dDecodeResult result;
-  ASSERT_TRUE(
-      decode(fixture.write("tri.fbx", kFbxTriangleZUp), "fbx", result));
+  ASSERT_TRUE(decode(fixture.write("tri.fbx", kFbxTriangleZUp), "fbx", result));
   expectFacesTheFrontView(result, 2.0f);
 }
 
+namespace {
+
+// A primitive moved to where a node of the hierarchy puts it, as the scene
+// will draw it: through every node up to the root. A mirroring node turns the
+// winding over, as the renderer does by culling the other faces.
+Ph3dDecodeMesh placedBy(const Ph3dDecodeResult &result, int node) {
+  Eigen::Matrix4f world = Eigen::Matrix4f::Identity();
+  for (int at = node; at >= 0; at = result.nodes[at].parent) {
+    const Ph3dDecodeNode &n = result.nodes[at];
+    Eigen::Matrix4f local = Eigen::Matrix4f::Identity();
+    local.topLeftCorner<3, 3>() = n.rotation.toEigen().toRotationMatrix() *
+                                  n.scale.toEigen().asDiagonal();
+    local.topRightCorner<3, 1>() = n.position.toEigen();
+    world = local * world;
+  }
+  Ph3dDecodeMesh mesh =
+      result.primitives.at(result.nodes[node].primitives.at(0)).mesh;
+  const Eigen::Matrix3f normals =
+      world.topLeftCorner<3, 3>().inverse().transpose();
+  for (auto &vertex : mesh.vertices) {
+    const Eigen::Vector4f p =
+        world * Eigen::Vector4f(vertex.position.x(), vertex.position.y(),
+                                vertex.position.z(), 1.0f);
+    vertex.position = PhVector3f(p.x(), p.y(), p.z());
+    vertex.normal = PhVector3f(
+        Eigen::Vector3f((normals * vertex.normal.toEigen()).normalized()));
+  }
+  if (world.topLeftCorner<3, 3>().determinant() < 0.0f)
+    ph3dRewind(mesh);
+  return mesh;
+}
+
+} // namespace
+
+// The hierarchy comes in as it is: one primitive, drawn by two nodes under a
+// parent 2 m up, the second mirrored about x = 3. Placed where they put it,
+// both face the Front view and are wound out.
 TEST(PhModelHandedness, GltfIsPlacedByItsNodes) {
   FileFixture fixture;
   Ph3dDecodeResult result;
-  ASSERT_TRUE(decode(fixture.write("placed.gltf", kGltfPlacedTriangles),
-                     "gltf", result));
-  ASSERT_EQ(result.primitives.size(), 2u);
+  ASSERT_TRUE(decode(fixture.write("placed.gltf", kGltfPlacedTriangles), "gltf",
+                     result));
+  ASSERT_EQ(result.primitives.size(), 1u); // shared, not copied per node
+  ASSERT_EQ(result.nodes.size(), 3u);
+  EXPECT_EQ(result.nodes[1].primitives, result.nodes[2].primitives);
 
   // As authored, 2 m up: the same as the unplaced triangle, lifted.
-  Ph3dDecodeResult first;
-  first.primitives.push_back(result.primitives[0]);
-  expectFacesTheFrontView(first, 2.0f);
+  expectFacesFrontAndOut(placedBy(result, 1), 2.0f);
 
   // Mirrored about x = 3: still facing the Front view and wound out.
-  const Ph3dDecodeMesh &mirrored = result.primitives[1].mesh;
+  const Ph3dDecodeMesh mirrored = placedBy(result, 2);
   expectFacesFrontAndOut(mirrored, 2.0f);
   for (const auto &vertex : mirrored.vertices) {
     EXPECT_GE(vertex.position.x(), 2.0f - 1e-5f);

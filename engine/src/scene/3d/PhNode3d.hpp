@@ -69,6 +69,11 @@ public:
   PhNode3d *getChild(size_t index) const;
   size_t getChildCount() const;
   std::vector<PhNode3d *> getChildren() const;
+  // The node `path` names below this one: child names joined by '/'
+  // ("Armature/Hips/Spine"); empty is this node. Where siblings share a name,
+  // the first. How a skin finds its joints and an animation its targets, so
+  // that both serve every copy of a model. Null when there is no such node.
+  PhNode3d *findByPath(const std::string &path) const;
 
   // Name of the component already here that a new one of `typeName` would
   // conflict with, or empty when it may be added. See PhComponentRules.hpp.

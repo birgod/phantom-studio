@@ -68,6 +68,8 @@ protected:
 
 private:
   PhScene *scene() const;
+  // Path-addressed tracks name nodes below this component's node.
+  PhAnimationNodeFinder nodeFinder() const;
   // Point the player at the resource's clip when one is set.
   void syncClipOverride();
 

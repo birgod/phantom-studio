@@ -18,9 +18,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
-#include <string_view>
 #include <map>
 #include <string>
+#include <string_view>
 #include <tuple>
 
 // Vertex uniform block, matching surface.vert.hlsl TransformBlock.
@@ -49,10 +49,10 @@ struct SurfacePipelineEntry {
 };
 
 // Key: (fragment shader, doubleSided, transparent, sampleCount, instanced,
-// wireframe, topology). The shading mode is folded in as the shader name plus
-// the fill mode, which is all of it that reaches the pipeline.
+// wireframe, topology, mirrored). The shading mode is folded in as the shader
+// name plus the fill mode, which is all of it that reaches the pipeline.
 using SurfacePipelineKey = std::tuple<std::string, bool, bool, PhGpuSampleCount,
-                                      bool, bool, PhMesh3d::Topology>;
+                                      bool, bool, PhMesh3d::Topology, bool>;
 
 struct SurfacePipelineCache {
   std::map<SurfacePipelineKey, SurfacePipelineEntry> pipelines;
@@ -97,6 +97,7 @@ struct PhSurfaceMaterial3dResource::Impl {
   PhShadingMode pipelineMode = PhShadingMode::Full;
   PhMesh3d::Topology pipelineTopology = PhMesh3d::Topology::Triangles;
   PhGpuSampleCount pipelineSampleCount = PhGpuSampleCount::Count1;
+  bool pipelineMirrored = false;
 };
 
 // Fragment uniform block for the unlit shader, which is what wireframe draws
@@ -180,7 +181,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   const PhShadingMode mode = ctx.shadingMode;
   const bool sameState = _impl->pipelineMode == mode &&
                          _impl->pipelineTopology == ctx.topology &&
-                         _impl->pipelineSampleCount == ctx.sampleCount;
+                         _impl->pipelineSampleCount == ctx.sampleCount &&
+                         _impl->pipelineMirrored == ctx.mirrored;
   PhGpuPipeline *&activePipeline =
       instanced ? _impl->instancedPipeline : _impl->pipeline;
   if (activePipeline && activePipeline->isValid() && sameState)
@@ -192,6 +194,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->pipelineMode = mode;
   _impl->pipelineTopology = ctx.topology;
   _impl->pipelineSampleCount = ctx.sampleCount;
+  _impl->pipelineMirrored = ctx.mirrored;
 
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
@@ -213,13 +216,10 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->fallbackTex = cache.fallbackTex.get();
 
   const bool wireframe = mode == PhShadingMode::Wireframe;
-  const SurfacePipelineKey key{shaderNameFor(ctx),
-                               _impl->doubleSided,
-                               _impl->transparent,
-                               ctx.sampleCount,
-                               instanced,
-                               wireframe,
-                               ctx.topology};
+  const SurfacePipelineKey key{shaderNameFor(ctx), _impl->doubleSided,
+                               _impl->transparent, ctx.sampleCount,
+                               instanced,          wireframe,
+                               ctx.topology,       ctx.mirrored};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     const std::string vertPath = instanced
@@ -282,8 +282,9 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     desc.sampleCount = std::get<3>(key);
     desc.fillMode =
         std::get<5>(key) ? PhGpuFillMode::Line : PhGpuFillMode::Fill;
-    desc.cullMode =
-        std::get<1>(key) ? PhGpuCullMode::None : PhGpuCullMode::Back;
+    desc.cullMode = std::get<1>(key)   ? PhGpuCullMode::None
+                    : std::get<7>(key) ? PhGpuCullMode::Front
+                                       : PhGpuCullMode::Back;
     desc.depthTestEnable = true;
     // Transparent surfaces test depth (so they hide behind opaque geometry) but
     // do not write it, so overlapping alpha layers all composite instead of one

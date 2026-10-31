@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <typeindex>
 #include <unordered_map>
 
@@ -264,6 +265,24 @@ size_t PhNode3d::getChildCount() const { return _impl->children.size(); }
 
 std::vector<PhNode3d *> PhNode3d::getChildren() const {
   return _impl->children;
+}
+
+PhNode3d *PhNode3d::findByPath(const std::string &fullPath) const {
+  std::string_view path = fullPath;
+  const PhNode3d *node = this;
+  while (!path.empty() && node) {
+    const size_t slash = path.find('/');
+    const std::string_view name = path.substr(0, slash);
+    path = slash == std::string_view::npos ? std::string_view{}
+                                           : path.substr(slash + 1);
+    const PhNode3d *next = nullptr;
+    for (size_t i = 0; i < node->getChildCount() && !next; ++i)
+      if (PhNode3d *child = node->getChild(i);
+          child && child->getName() == name)
+        next = child;
+    node = next;
+  }
+  return const_cast<PhNode3d *>(node);
 }
 
 std::string PhNode3d::componentConflict(const std::string &typeName) const {
@@ -885,6 +904,12 @@ PH_REGISTRATION {
       .defaults({"Node"})
       .method("getParent", &PhNode3d::getParent)
       .method("getChildren", &PhNode3d::getChildren)
+      .method("findByPath", &PhNode3d::findByPath)
+      .params({"path"})
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The node below this one named by child names joined by '/' "
+            "(\"Armature/Hips\"); empty is this node.")
       .method("getChild", &PhNode3d::getChild)
       .params({"index"})
       .method("getChildCount", &PhNode3d::getChildCount)

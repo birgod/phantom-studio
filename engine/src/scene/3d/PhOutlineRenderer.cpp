@@ -37,7 +37,7 @@ void collectDraws(PhNode3d *node, std::vector<MeshDraw> &out) {
   for (auto *meshComp : node->getComponents<PhMeshComponent3d>()) {
     if (!meshComp || !meshComp->isEnabled())
       continue;
-    PhMesh3dResource *mesh = meshComp->getMesh().get();
+    PhMesh3dResource *mesh = meshComp->getDrawnMesh();
     if (!mesh || !mesh->getVertexBuffer() || !mesh->getIndexBuffer())
       continue;
     out.push_back({node->getWorldMatrix(), mesh});

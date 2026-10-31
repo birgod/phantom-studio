@@ -1,0 +1,56 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhComponent3d.hpp"
+#include "PhRef.hpp"
+#include <memory>
+#include <string>
+
+class PhMesh3dResource;
+class PhNode3d;
+class PhSkin3dResource;
+
+// Bends this node's mesh (PhMeshComponent3d) with a skeleton: each vertex
+// follows the joints its influences name, weighted (linear blend skinning).
+// The joints are ordinary nodes found by path under `skeleton` -- move one with
+// the gizmo, an animation or IK, and the mesh follows.
+//
+// The mesh component keeps the mesh it was given; what is drawn, shadowed,
+// picked and outlined is the deformed copy (PhMeshComponent3d::getDrawnMesh).
+// Saved is the skin and the skeleton, never a deformed vertex.
+//
+// Deformed on the CPU, once per step after everything that moves joints and
+// before anything is drawn (PhScene3d::updateContent), and only when a joint
+// moved. Every pass that reads a mesh reads it unchanged; a GPU path can come
+// later behind the same data.
+class PH_API PhSkinComponent3d : public PhComponent3d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhSkinComponent3d();
+  ~PhSkinComponent3d() override;
+
+  PhSkinComponent3d(const PhSkinComponent3d &) = delete;
+  PhSkinComponent3d &operator=(const PhSkinComponent3d &) = delete;
+
+  PhSharedRef<PhSkin3dResource> getSkin() const;
+  void setSkin(PhSharedRef<PhSkin3dResource> skin);
+  // The node the skin's joint paths are under: the model's root.
+  PhRef<PhNode3d> getSkeleton() const;
+  void setSkeleton(PhRef<PhNode3d> skeleton);
+
+  // The mesh as the joints bend it; null until it has been, or when it cannot
+  // be (no skin or skeleton, a joint missing, a mesh without influences).
+  PhMesh3dResource *getSkinnedMesh() const;
+  // Brings the deformed mesh up to where the joints are. Done by the scene.
+  void deform();
+
+  // Why the mesh is not bent, or that it is.
+  std::string getStatus() const;
+
+protected:
+  void onLoad() override;
+  void onUnload() override;
+};

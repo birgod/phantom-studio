@@ -49,7 +49,13 @@ void PhAnimationComponent3d::setTargetId(const std::string &objectId) {
 
 void PhAnimationComponent3d::evaluateNow() {
   if (auto *s = scene())
-    _player.evaluate(s);
+    _player.evaluate(s, nodeFinder());
+}
+
+PhAnimationNodeFinder PhAnimationComponent3d::nodeFinder() const {
+  return [node = getNode()](const std::string &path) -> PhObject * {
+    return node ? node->findByPath(path) : nullptr;
+  };
 }
 
 void PhAnimationComponent3d::onLoad() { _clipRef.setActive(true); }
@@ -59,7 +65,7 @@ void PhAnimationComponent3d::onUnload() { _clipRef.setActive(false); }
 void PhAnimationComponent3d::onStart() {
   syncClipOverride();
   if (auto *s = scene())
-    _player.resolve(s);
+    _player.resolve(s, nodeFinder());
   if (_autoPlay)
     _player.play();
 }
@@ -69,7 +75,7 @@ void PhAnimationComponent3d::onUpdate(double deltaTime) {
   if (!s)
     return;
   _player.advance(deltaTime);
-  _player.evaluate(s);
+  _player.evaluate(s, nodeFinder());
 }
 
 PH_REGISTRATION {

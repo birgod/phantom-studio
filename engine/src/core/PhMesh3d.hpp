@@ -5,14 +5,16 @@
 #include "PhByteArray.hpp"
 #include "PhColor.hpp"
 #include "PhVector.hpp"
+#include <array>
 #include <cstdint>
 #include <vector>
 
 // CPU-side mesh geometry: interleaved vertices, 32-bit indices and sub-mesh
-// ranges, read as triangles or as line segments. GPU-free, so it can be generated, processed and passed
-// between graph nodes / plugins as shared_ptr<const PhMesh3d>. The GPU upload
-// and resource lifecycle live in PhMesh3dResource, mirroring the
-// PhImage / PhImageTextureResource and PhPointCloud / PhPointCloudResource split.
+// ranges, read as triangles or as line segments. GPU-free, so it can be
+// generated, processed and passed between graph nodes / plugins as
+// shared_ptr<const PhMesh3d>. The GPU upload and resource lifecycle live in
+// PhMesh3dResource, mirroring the PhImage / PhImageTextureResource and
+// PhPointCloud / PhPointCloudResource split.
 class PH_API PhMesh3d {
 public:
   // Interleaved vertex layout, uploaded to the GPU as-is.
@@ -38,6 +40,14 @@ public:
   // projection; everything that reads a mesh as surfaces has to ask first.
   enum class Topology : uint8_t { Triangles, Lines };
 
+  // How a skinned mesh's vertex follows its skin's joints (PhSkinComponent3d):
+  // four joints, indices into the skin, and their weights, summing to one.
+  // Not part of the GPU layout -- skinning deforms the vertices themselves.
+  struct Influence {
+    std::array<uint16_t, 4> joints{0, 0, 0, 0};
+    PhVector4f weights{1.0f, 0.0f, 0.0f, 0.0f};
+  };
+
 private:
   PhByteArray _vertexData;
   PhByteArray _indexData;
@@ -45,6 +55,7 @@ private:
   uint32_t _indexCount = 0;
   Topology _topology = Topology::Triangles;
   std::vector<PhSubMesh3d> _subMeshes;
+  std::vector<Influence> _influences;
 
   mutable PhAABB _localBounds;
   mutable bool _localBoundsValid = false;
@@ -67,6 +78,15 @@ public:
 
   Topology getTopology() const { return _topology; }
   void setTopology(Topology topology) { _topology = topology; }
+
+  // One per vertex, or none when the mesh is not skinned.
+  void setInfluences(std::vector<Influence> influences) {
+    _influences = std::move(influences);
+  }
+  const std::vector<Influence> &getInfluences() const { return _influences; }
+  bool isSkinned() const {
+    return !_influences.empty() && _influences.size() == _vertexCount;
+  }
 
   void addSubMesh(PhSubMesh3d subMesh);
   const std::vector<PhSubMesh3d> &getSubMeshes() const { return _subMeshes; }

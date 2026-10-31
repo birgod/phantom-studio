@@ -1,4 +1,5 @@
 #include "PhSceneContainer3dResource.hpp"
+#include "PhAnimationClipResource.hpp"
 #include "PhCodecs.hpp"
 #include "PhFilePath.hpp"
 #include "PhImage.hpp"
@@ -8,10 +9,13 @@
 #include "PhMesh3dResource.hpp"
 #include "PhPbrMaterial3dResource.hpp"
 #include "PhReflection.hpp"
+#include "PhSkin3dResource.hpp"
 #include "PhTextureResource.hpp"
 #include "PhUnlitMaterial3dResource.hpp"
+#include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <set>
 #include <unordered_map>
 
 struct PhSceneContainer3dResource::Impl {
@@ -25,6 +29,8 @@ struct PhSceneContainer3dResource::Impl {
       textureById;
   std::vector<CameraEntry> cameras;
   std::vector<LightEntry> lights;
+  std::vector<SkinEntry> skins;
+  std::vector<AnimationEntry> animations;
   std::vector<Primitive> primitives;
   std::vector<Node> nodes;
   bool loaded = false;
@@ -105,6 +111,44 @@ bool PhSceneContainer3dResource::addPrimitive(Primitive primitive) {
   markDirty();
   incrementVersion();
   return true;
+}
+
+bool PhSceneContainer3dResource::addSkin(
+    const std::string &id, const std::string &name,
+    std::shared_ptr<PhSkin3dResource> skin) {
+  if (id.empty() || !skin)
+    return false;
+  _impl->skins.push_back({id, name, skin});
+  addResource("skin:" + id, name, "Skin3dResource", std::move(skin));
+  return true;
+}
+
+bool PhSceneContainer3dResource::addAnimation(
+    const std::string &id, const std::string &name,
+    std::shared_ptr<PhAnimationClipResource> clip) {
+  if (id.empty() || !clip)
+    return false;
+  _impl->animations.push_back({id, name, clip});
+  addResource("anim:" + id, name, "AnimationClipResource", std::move(clip));
+  return true;
+}
+
+std::shared_ptr<PhSkin3dResource>
+PhSceneContainer3dResource::getSkin(const std::string &id) const {
+  for (const auto &entry : _impl->skins)
+    if (entry.id == id)
+      return entry.skin;
+  return nullptr;
+}
+
+const std::vector<PhSceneContainer3dResource::SkinEntry> &
+PhSceneContainer3dResource::getSkins() const {
+  return _impl->skins;
+}
+
+const std::vector<PhSceneContainer3dResource::AnimationEntry> &
+PhSceneContainer3dResource::getAnimations() const {
+  return _impl->animations;
 }
 
 bool PhSceneContainer3dResource::addNode(Node node) {
@@ -298,6 +342,8 @@ void PhSceneContainer3dResource::clearSceneContents() {
   _impl->textureById.clear();
   _impl->cameras.clear();
   _impl->lights.clear();
+  _impl->skins.clear();
+  _impl->animations.clear();
   _impl->primitives.clear();
   _impl->nodes.clear();
   _impl->loaded = false;
@@ -427,6 +473,14 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
                            vertexCount * sizeof(PhMesh3d::Vertex));
     meshData->setVertexData(std::move(vertexData), vertexCount);
+    if (primitiveData.mesh.joints.size() == vertexCount &&
+        primitiveData.mesh.weights.size() == vertexCount) {
+      std::vector<PhMesh3d::Influence> influences(vertexCount);
+      for (uint32_t i = 0; i < vertexCount; ++i)
+        influences[i] = {primitiveData.mesh.joints[i],
+                         primitiveData.mesh.weights[i]};
+      meshData->setInfluences(std::move(influences));
+    }
 
     uint32_t indexCount =
         static_cast<uint32_t>(primitiveData.mesh.indices.size());
@@ -476,14 +530,177 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
   Node rootNode;
   rootNode.id = "nodes/root";
   rootNode.name = "Root";
-  for (const auto &primitive : _impl->primitives) {
-    rootNode.primitiveIds.push_back(primitive.id);
+  if (result.nodes.empty()) {
+    // No hierarchy: everything is already in model space.
+    for (const auto &primitive : _impl->primitives)
+      rootNode.primitiveIds.push_back(primitive.id);
+    addNode(std::move(rootNode));
+  } else {
+    addHierarchy(std::move(rootNode), result);
   }
-  addNode(std::move(rootNode));
 
   _impl->loaded = true;
   prepareGpuResources();
   return true;
+}
+
+namespace {
+
+// A key per interpolation, as the engine's channels take them.
+PhKeyInterp keyInterpOf(Ph3dDecodeChannel::Interpolation interpolation) {
+  switch (interpolation) {
+  case Ph3dDecodeChannel::Interpolation::Step:
+    return PhKeyInterp::Constant;
+  case Ph3dDecodeChannel::Interpolation::CubicSpline:
+    return PhKeyInterp::Bezier;
+  default:
+    return PhKeyInterp::Linear;
+  }
+}
+
+// One decoded channel as a track: x y z for a position or a scale, w x y z
+// for a rotation (which interpolates by slerp, so its tangents are not used).
+PhAnimationTrack trackOf(const Ph3dDecodeChannel &channel,
+                         const std::string &path) {
+  using Property = Ph3dDecodeChannel::Property;
+  const bool rotation = channel.property == Property::Rotation;
+  const bool cubic =
+      channel.interpolation == Ph3dDecodeChannel::Interpolation::CubicSpline;
+  const size_t width = rotation ? 4 : 3;
+  const size_t perKey = cubic ? 3 : 1;
+  PhAnimationTrack track(path, rotation ? "Quaternionf" : "Vector3f");
+  track.ensureChannels(width);
+  const PhKeyInterp interp = rotation && cubic
+                                 ? PhKeyInterp::Linear
+                                 : keyInterpOf(channel.interpolation);
+  // Where component c of the value lives among the decoded floats (x y z w).
+  const auto component = [&](size_t c) { return rotation ? (c + 3) % 4 : c; };
+  for (size_t k = 0; k < channel.times.size(); ++k) {
+    const size_t base = k * perKey * width;
+    const size_t value = base + (cubic ? width : 0);
+    if (value + width > channel.values.size())
+      break;
+    for (size_t c = 0; c < width; ++c) {
+      PhKeyframe key(channel.times[k], channel.values[value + component(c)],
+                     interp);
+      if (cubic && !rotation) {
+        key.inTangent = channel.values[base + component(c)];
+        key.outTangent = channel.values[base + 2 * width + component(c)];
+      }
+      track.channel(c).insertKey(key);
+    }
+  }
+  return track;
+}
+
+} // namespace
+
+void PhSceneContainer3dResource::addHierarchy(Node root,
+                                              const Ph3dDecodeResult &result) {
+  const size_t count = result.nodes.size();
+  std::vector<std::vector<int>> children(count);
+  std::vector<int> roots;
+  for (size_t i = 0; i < count; ++i) {
+    const int parent = result.nodes[i].parent;
+    if (parent >= 0 && parent < static_cast<int>(count))
+      children[parent].push_back(static_cast<int>(i));
+    else
+      roots.push_back(static_cast<int>(i));
+  }
+
+  // Names a path can find: one for every node, none shared among siblings,
+  // and without the characters a path is made of.
+  std::vector<std::string> names(count);
+  const auto nameSiblings = [&](const std::vector<int> &siblings) {
+    std::set<std::string> taken;
+    for (int i : siblings) {
+      std::string base = result.nodes[i].name.empty()
+                             ? "Node " + std::to_string(i)
+                             : result.nodes[i].name;
+      std::ranges::replace(base, '/', '_');
+      std::ranges::replace(base, ':', '_');
+      std::string name = base;
+      for (int n = 1; taken.contains(name); ++n)
+        name = base + " (" + std::to_string(n) + ")";
+      taken.insert(name);
+      names[i] = std::move(name);
+    }
+  };
+  nameSiblings(roots);
+  for (const auto &siblings : children)
+    nameSiblings(siblings);
+  // A parent always comes before its children, so one pass makes the paths.
+  std::vector<std::string> paths(count);
+  for (size_t i = 0; i < count; ++i) {
+    const int parent = result.nodes[i].parent;
+    paths[i] = parent >= 0 && parent < static_cast<int>(i)
+                   ? paths[parent] + "/" + names[i]
+                   : names[i];
+  }
+
+  const auto nodeId = [](int i) { return "nodes/" + std::to_string(i); };
+  for (int i : roots)
+    root.childIds.push_back(nodeId(i));
+  addNode(std::move(root));
+  for (size_t i = 0; i < count; ++i) {
+    const Ph3dDecodeNode &source = result.nodes[i];
+    Node node;
+    node.id = nodeId(static_cast<int>(i));
+    node.name = names[i];
+    node.transform.setPosition(source.position);
+    node.transform.setRotation(source.rotation);
+    node.transform.setScale(source.scale);
+    for (int primitive : source.primitives)
+      node.primitiveIds.push_back("primitives/" + std::to_string(primitive));
+    if (source.skin >= 0 && source.skin < static_cast<int>(result.skins.size()))
+      node.skinId = "skins/" + std::to_string(source.skin);
+    for (int child : children[i])
+      node.childIds.push_back(nodeId(child));
+    addNode(std::move(node));
+  }
+
+  for (size_t s = 0; s < result.skins.size(); ++s) {
+    const Ph3dDecodeSkin &source = result.skins[s];
+    std::vector<PhSkin3dResource::Joint> joints;
+    for (size_t j = 0; j < source.joints.size(); ++j) {
+      const int node = source.joints[j];
+      joints.push_back(
+          {node >= 0 && node < static_cast<int>(count) ? paths[node] : "",
+           j < source.inverseBindMatrices.size() ? source.inverseBindMatrices[j]
+                                                 : PhMatrix4f::Identity()});
+    }
+    auto skin = std::make_shared<PhSkin3dResource>();
+    skin->setJoints(std::move(joints));
+    const std::string index = std::to_string(s);
+    addSkin("skins/" + index,
+            source.name.empty() ? "Skin " + index : source.name,
+            std::move(skin));
+  }
+
+  for (size_t a = 0; a < result.animations.size(); ++a) {
+    const Ph3dDecodeAnimation &source = result.animations[a];
+    PhAnimationClip clip;
+    std::vector<PhAnimationTrack> tracks;
+    for (const auto &channel : source.channels) {
+      if (channel.node < 0 || channel.node >= static_cast<int>(count))
+        continue;
+      static constexpr const char *kProperty[] = {"position", "rotation",
+                                                  "scale"};
+      tracks.push_back(
+          trackOf(channel, paths[channel.node] + ":" +
+                               kProperty[static_cast<int>(channel.property)]));
+    }
+    clip.setTracks(std::move(tracks));
+    // A take from a file is a cycle more often than not: shown looping, it
+    // can be seen whole.
+    clip.setLoop(true);
+    auto resource = std::make_shared<PhAnimationClipResource>();
+    resource->setClip(std::move(clip));
+    const std::string index = std::to_string(a);
+    addAnimation("animations/" + index,
+                 source.name.empty() ? "Animation " + index : source.name,
+                 std::move(resource));
+  }
 }
 
 bool PhSceneContainer3dResource::loadSource(const std::string &path) {

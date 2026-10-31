@@ -2,17 +2,28 @@
 
 #include "PhApi.hpp"
 #include "PhRef.hpp"
+#include <functional>
 #include <string>
+#include <string_view>
 
 class PhObject;
 class PhScene;
 class PhVariant;
 
+// Finds the node a path names relative to whoever plays the animation (child
+// names joined by '/'); null when there is none.
+using PhAnimationNodeFinder = std::function<PhObject *(const std::string &)>;
+
 // Binds one animated property path to a concrete scene object by id. Bindings
-// live on the player (scene side), never in the clip/sequence, so a source stays
-// object-agnostic and reusable. Self-describing (carries its own path) so it
-// works uniformly whether the source is a clip or a sequence. Resolution is lazy
-// and weak: a deleted target becomes invalid and its samples are skipped.
+// live on the player (scene side), never in the clip/sequence, so a source
+// stays object-agnostic and reusable. Self-describing (carries its own path) so
+// it works uniformly whether the source is a clip or a sequence. Resolution is
+// lazy and weak: a deleted target becomes invalid and its samples are skipped.
+//
+// A path may also name its node, relative to the player's host, before a colon:
+// "Armature/Hips:rotation" (Godot's NodePath). Such a binding needs no object
+// id -- the host finds the node -- which is what lets an imported clip play on
+// every copy of its model. An object id, when set, still wins.
 class PH_API PhAnimationBinding {
 public:
   PhAnimationBinding() = default;
@@ -25,7 +36,11 @@ public:
   const std::string &objectId() const { return _objectId; }
   void setObjectId(std::string id);
 
-  void resolve(PhScene *scene);
+  // The node part of the path ("" when it names none) and the property.
+  std::string_view nodePath() const;
+  std::string_view property() const;
+
+  void resolve(PhScene *scene, const PhAnimationNodeFinder &findNode = {});
   void invalidate() { _resolved.reset(); }
   bool valid() const { return _resolved.isValid(); }
   PhObject *object() const { return _resolved.get(); }

@@ -9,6 +9,7 @@ void PhMesh3d::clear() {
   _indexCount = 0;
   _topology = Topology::Triangles;
   _subMeshes.clear();
+  _influences.clear();
   _localBoundsValid = false;
 }
 

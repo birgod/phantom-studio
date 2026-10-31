@@ -50,8 +50,10 @@ public:
   double duration() const { return activeClip().effectiveDuration(); }
 
   void advance(double deltaTime);
-  void resolve(PhScene *scene);
-  void evaluate(PhScene *scene);
+  // `findNode` finds the nodes path-addressed tracks name, relative to the
+  // host (see PhAnimationBinding).
+  void resolve(PhScene *scene, const PhAnimationNodeFinder &findNode = {});
+  void evaluate(PhScene *scene, const PhAnimationNodeFinder &findNode = {});
 
 private:
   PhAnimationBinding *findBinding(const std::string &path);
@@ -61,7 +63,7 @@ private:
 
   PhAnimationClip _clip;
   const PhAnimationClip *_clipOverride = nullptr; // non-owning
-  std::vector<PhAnimationBinding> _bindings; // keyed by path
+  std::vector<PhAnimationBinding> _bindings;      // keyed by path
   std::string _defaultTarget;
   double _time = 0.0;
   double _speed = 1.0;

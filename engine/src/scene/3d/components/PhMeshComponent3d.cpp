@@ -4,6 +4,7 @@
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include "PhSkinComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -96,7 +97,8 @@ float pickLines(const PhMesh3dResource &mesh, const PhMatrix4f &world,
 
   const uint32_t vcount = mesh.getVertexCount();
   const uint32_t icount = mesh.getIndexCount();
-  const auto *vertices = reinterpret_cast<const PhMesh3dResource::Vertex *>(vbytes);
+  const auto *vertices =
+      reinterpret_cast<const PhMesh3dResource::Vertex *>(vbytes);
   const auto *indices = reinterpret_cast<const uint32_t *>(ibytes);
   const PhMatrix4f mvp = context.viewProjection * world;
 
@@ -131,10 +133,11 @@ float pickLines(const PhMesh3dResource &mesh, const PhMatrix4f &world,
       continue;
     const PhVector2f ab = b.screen - a.screen;
     const float lengthSq = ab.squaredNorm();
-    const float s = lengthSq > 0.0f
-                        ? std::clamp((context.cursor - a.screen).dot(ab) / lengthSq,
-                                     0.0f, 1.0f)
-                        : 0.0f;
+    const float s =
+        lengthSq > 0.0f
+            ? std::clamp((context.cursor - a.screen).dot(ab) / lengthSq, 0.0f,
+                         1.0f)
+            : 0.0f;
     if ((a.screen + ab * s - context.cursor).norm() > radiusPx)
       continue;
     // Screen-space parameter, not exact under perspective, but only the depth
@@ -226,10 +229,19 @@ PhSharedRef<PhMesh3dResource> PhMeshComponent3d::getMesh() const {
   return _impl->mesh.shared();
 }
 
+PhMesh3dResource *PhMeshComponent3d::getDrawnMesh() const {
+  if (auto *node = getNode())
+    if (auto *skin = node->getComponent<PhSkinComponent3d>();
+        skin && skin->isEnabled())
+      if (PhMesh3dResource *bent = skin->getSkinnedMesh())
+        return bent;
+  return _impl->mesh.get();
+}
+
 float PhMeshComponent3d::pick(const PhPickContext &context) const {
   if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
     return -1.0f;
-  PhMesh3dResource *mesh = _impl->mesh.get();
+  PhMesh3dResource *mesh = getDrawnMesh();
   if (!mesh)
     return -1.0f;
   if (mesh->getTopology() == PhMesh3d::Topology::Lines)
@@ -241,7 +253,7 @@ PhMeshComponent3d::SurfaceHit
 PhMeshComponent3d::pickSurface(const PhPickContext &context) const {
   if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
     return {};
-  PhMesh3dResource *mesh = _impl->mesh.get();
+  PhMesh3dResource *mesh = getDrawnMesh();
   if (!mesh || mesh->getTopology() == PhMesh3d::Topology::Lines)
     return {};
   const PhAABB &bounds = mesh->getLocalBounds();
@@ -268,7 +280,7 @@ PhMeshComponent3d::pickSurface(const PhPickContext &context) const {
 bool PhMeshComponent3d::pickRect(const PhRectPickContext &context) const {
   if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
     return false;
-  PhMesh3dResource *mesh = _impl->mesh.get();
+  PhMesh3dResource *mesh = getDrawnMesh();
   if (!mesh)
     return false;
   const PhRectPickContext local =

@@ -11,6 +11,7 @@
 #include "PhReflection.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhScene3dImpl.hpp"
+#include "PhSkinComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -308,9 +309,25 @@ void updateNodeContent(PhNode3d *node) {
     updateNodeContent(node->getChild(i));
 }
 
+// Skins bend their meshes to where the joints are now: after every content
+// update, so after animation (update) and IK (content) have moved the joints,
+// and before anything is drawn.
+void deformNodeMeshes(PhNode3d *node) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  for (auto *skin : node->getComponents<PhSkinComponent3d>())
+    if (skin && skin->isEnabled())
+      skin->deform();
+  for (size_t i = 0; i < node->getChildCount(); ++i)
+    deformNodeMeshes(node->getChild(i));
+}
+
 } // namespace
 
-void PhScene3d::updateContent() { updateNodeContent(getRootNode()); }
+void PhScene3d::updateContent() {
+  updateNodeContent(getRootNode());
+  deformNodeMeshes(getRootNode());
+}
 
 bool PhScene3d::saveToFile(const std::string &path) const {
   return PhScene3dArchive::saveToFile(*this, path);
@@ -449,7 +466,7 @@ PhVector3f PhScene3d::placementPoint(float screenX, float screenY,
       auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
       if (!mesh || !mesh->isEnabled())
         continue;
-      const auto resource = mesh->getMesh();
+      const auto *resource = mesh->getDrawnMesh();
       if (!resource || resource->getTopology() == PhMesh3d::Topology::Lines)
         continue;
       const float t = mesh->pick(ctx);
@@ -473,11 +490,9 @@ PhVector3f PhScene3d::placementPoint(float screenX, float screenY,
   return ctx.rayOrigin + ctx.rayDirection * std::max(fallbackDistance, 0.0f);
 }
 
-PhScene3d::MaterialSlotHit
-PhScene3d::pickMaterialSlot(float screenX, float screenY,
-                            const PhCameraComponent3d &camera,
-                            uint32_t viewportWidth, uint32_t viewportHeight,
-                            uint32_t excludeFlags) {
+PhScene3d::MaterialSlotHit PhScene3d::pickMaterialSlot(
+    float screenX, float screenY, const PhCameraComponent3d &camera,
+    uint32_t viewportWidth, uint32_t viewportHeight, uint32_t excludeFlags) {
   PhPickContext ctx;
   if (!makePickContext(screenX, screenY, camera, viewportWidth, viewportHeight,
                        ctx))

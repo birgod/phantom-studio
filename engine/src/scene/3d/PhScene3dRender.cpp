@@ -1,7 +1,6 @@
 #include "PhCameraComponent3d.hpp"
 #include "PhCameraFeed.hpp"
 #include "PhCubeFace.hpp"
-#include "PhSceneBoard.hpp"
 #include "PhEnvironmentComponent3d.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuTexture.hpp"
@@ -18,6 +17,7 @@
 #include "PhRenderTextureResource.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dImpl.hpp"
+#include "PhSceneBoard.hpp"
 #include "PhTransformGizmoComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
@@ -281,8 +281,7 @@ void expandBounds(const PhNode3d *node, PhAABB &out) {
   for (auto *mesh : node->getComponents<PhMeshComponent3d>()) {
     if (!mesh || !mesh->isEnabled())
       continue;
-    auto resource = mesh->getMesh();
-    auto *data = resource.get();
+    auto *data = mesh->getDrawnMesh();
     if (!data)
       continue;
     const PhAABB &local = data->getLocalBounds();
@@ -897,16 +896,11 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                                    viewProjection, cameraPos, sampleCount);
 
     PhMeshRenderBatch3d meshBatch;
-    PhRender3dContext context{commandBuffer,
-                              viewProjection,
-                              cameraPos,
-                              PhRender3dMode::Runtime,
-                              targetWidth,
-                              targetHeight,
-                              &projectors,
-                              &lighting,
-                              PhShadingMode::Full,
-                              PhRender3dPass::Opaque,
+    PhRender3dContext context{commandBuffer,       viewProjection,
+                              cameraPos,           PhRender3dMode::Runtime,
+                              targetWidth,         targetHeight,
+                              &projectors,         &lighting,
+                              PhShadingMode::Full, PhRender3dPass::Opaque,
                               &meshBatch};
     context.sampleCount = sampleCount;
     renderNode(getRootNode(), context);

@@ -7,10 +7,12 @@
 #include <string>
 #include <vector>
 
+class PhAnimationClipResource;
 class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhMaterial3dResource;
 class PhMesh3dResource;
+class PhSkin3dResource;
 class PhTextureResource;
 
 /**
@@ -52,6 +54,18 @@ public:
     std::shared_ptr<PhLightComponent3d> light;
   };
 
+  struct SkinEntry {
+    std::string id;
+    std::string name;
+    std::shared_ptr<PhSkin3dResource> skin;
+  };
+
+  struct AnimationEntry {
+    std::string id;
+    std::string name;
+    std::shared_ptr<PhAnimationClipResource> clip;
+  };
+
   struct Primitive {
     std::string id;
     std::string meshId;
@@ -65,6 +79,9 @@ public:
     std::vector<std::string> primitiveIds;
     std::string cameraId;
     std::string lightId;
+    // The skin that deforms this node's primitives; their joints are named by
+    // path under the container's single root.
+    std::string skinId;
     std::vector<std::string> childIds;
   };
 
@@ -92,6 +109,10 @@ public:
                  std::shared_ptr<PhCameraComponent3d> camera);
   bool addLight(const std::string &id, const std::string &name,
                 std::shared_ptr<PhLightComponent3d> light);
+  bool addSkin(const std::string &id, const std::string &name,
+               std::shared_ptr<PhSkin3dResource> skin);
+  bool addAnimation(const std::string &id, const std::string &name,
+                    std::shared_ptr<PhAnimationClipResource> clip);
   bool addPrimitive(Primitive primitive);
   bool addNode(Node node);
 
@@ -103,6 +124,7 @@ public:
   std::shared_ptr<PhMaterial3dResource>
   getMaterial(const std::string &id) const;
   std::shared_ptr<PhTextureResource> getTexture(const std::string &id) const;
+  std::shared_ptr<PhSkin3dResource> getSkin(const std::string &id) const;
   const Primitive *getPrimitive(const std::string &id) const;
   const Node *getNode(const std::string &id) const;
 
@@ -111,6 +133,8 @@ public:
   const std::vector<TextureEntry> &getTextures() const;
   const std::vector<CameraEntry> &getCameras() const;
   const std::vector<LightEntry> &getLights() const;
+  const std::vector<SkinEntry> &getSkins() const;
+  const std::vector<AnimationEntry> &getAnimations() const;
   const std::vector<Primitive> &getPrimitives() const;
   const std::vector<Node> &getNodes() const;
 
@@ -143,4 +167,7 @@ protected:
 
 private:
   bool applyDecodeResult(Ph3dDecodeResult &&result);
+  // The file's nodes under `root`, and its skins and animations, which name
+  // the nodes by path under it.
+  void addHierarchy(Node root, const Ph3dDecodeResult &result);
 };
