@@ -387,7 +387,7 @@ target_link_libraries(PhEngine
         miniaudio::miniaudio
         MbedTLS::mbedtls
         MbedTLS::mbedx509
-        MbedTLS::mbedcrypto
+        MbedTLS::tfpsacrypto
         $<$<BOOL:${PH_LIBDECOR_LIBRARY}>:${PH_LIBDECOR_LIBRARY}>
         $<$<PLATFORM_ID:Windows>:ws2_32>
         $<$<PLATFORM_ID:Windows>:dxgi>

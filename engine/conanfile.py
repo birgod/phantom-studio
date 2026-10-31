@@ -23,8 +23,8 @@ class PhantomEngineConan(ConanFile):
         self.requires("freetype/2.15.0")
         self.requires("fontconfig/2.17.1")
         self.requires("spdlog/1.17.0")
-        self.requires("mbedtls/3.6.7")
-        self.requires("cpp-httplib/0.62.0")
+        self.requires("mbedtls/4.2.0")
+        self.requires("cpp-httplib/0.64.0")
         self.requires("miniaudio/0.11.26")
         self.requires("ufbx/0.23.1")
         self.requires("libtess2/cci.20251015")
@@ -35,7 +35,6 @@ class PhantomEngineConan(ConanFile):
     def configure(self):
         self.options["libyuv"].with_jpeg = "libjpeg-turbo"
         self.options["spdlog"].use_std_fmt = True
-        self.options["cpp-httplib"].with_mbedtls = True
         if not self.options.use_system_sdl:
             self.options["sdl"].audio = False
             self.options["sdl"].opengl = False

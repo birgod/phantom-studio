@@ -1,15 +1,14 @@
 #include "PhWebSocket.hpp"
+#include "PhBase64.hpp"
 #include "PhEndpoint.hpp"
 #include "PhIpAddress.hpp"
 #include "PhString.hpp"
 #include "PhTcpSocket.hpp"
+#include "PhTls.hpp"
 
-#include <mbedtls/base64.h>
-#include <mbedtls/ctr_drbg.h>
-#include <mbedtls/entropy.h>
-#include <mbedtls/sha1.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
+#include <psa/crypto.h>
 
 #include <cstring>
 #include <mutex>
@@ -75,23 +74,17 @@ bool parseUrl(const std::string &url, WsUrl &out) {
   return !out.host.empty();
 }
 
-std::string base64(const uint8_t *data, size_t size) {
-  size_t needed = 0;
-  mbedtls_base64_encode(nullptr, 0, &needed, data, size);
-  std::string out(needed, '\0');
-  size_t written = 0;
-  if (mbedtls_base64_encode(reinterpret_cast<uint8_t *>(out.data()), out.size(),
-                            &written, data, size) != 0) {
-    return {};
-  }
-  out.resize(written);
-  return out;
-}
-
+// The accept key of the handshake. Empty if PSA cannot hash, which no key
+// matches.
 std::string sha1Base64(const std::string &in) {
-  uint8_t md[20] = {};
-  mbedtls_sha1(reinterpret_cast<const uint8_t *>(in.data()), in.size(), md);
-  return base64(md, sizeof(md));
+  uint8_t md[PSA_HASH_LENGTH(PSA_ALG_SHA_1)] = {};
+  size_t length = 0;
+  if (!phTlsInitialize() ||
+      psa_hash_compute(PSA_ALG_SHA_1,
+                       reinterpret_cast<const uint8_t *>(in.data()), in.size(),
+                       md, sizeof(md), &length) != PSA_SUCCESS)
+    return {};
+  return phBase64Encode(md, length);
 }
 
 std::string extractHeader(const std::string &raw, std::string_view headerName) {
@@ -123,12 +116,7 @@ struct PhWebSocket::Impl {
   mbedtls_ssl_config conf;
   mbedtls_x509_crt cacert;
 
-  // RNG for the handshake key and per-frame masking key.
-  mbedtls_entropy_context entropy;
-  mbedtls_ctr_drbg_context drbg;
-  bool rngReady = false;
-
-  std::mutex writeMutex; // serialize all outbound frames (and masking RNG)
+  std::mutex writeMutex; // serialize all outbound frames
 
   bool isClient = true;
   bool connected = false;
@@ -137,19 +125,10 @@ struct PhWebSocket::Impl {
 
   ~Impl() { teardown(); }
 
-  bool initRng() {
-    if (rngReady) {
-      return true;
-    }
-    mbedtls_entropy_init(&entropy);
-    mbedtls_ctr_drbg_init(&drbg);
-    rngReady = mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy,
-                                     nullptr, 0) == 0;
-    return rngReady;
-  }
-
-  void randomBytes(uint8_t *out, size_t len) {
-    mbedtls_ctr_drbg_random(&drbg, out, len);
+  // The handshake key and the per-frame masking key, from PSA's generator
+  // (which TLS draws from too).
+  static void randomBytes(uint8_t *out, size_t len) {
+    psa_generate_random(out, len);
   }
 
   void teardown() {
@@ -159,11 +138,6 @@ struct PhWebSocket::Impl {
       mbedtls_ssl_config_free(&conf);
       mbedtls_x509_crt_free(&cacert);
       tls = false;
-    }
-    if (rngReady) {
-      mbedtls_ctr_drbg_free(&drbg);
-      mbedtls_entropy_free(&entropy);
-      rngReady = false;
     }
     socket.reset();
     connected = false;
@@ -214,7 +188,6 @@ struct PhWebSocket::Impl {
     } else {
       mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);
     }
-    mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &drbg);
     if (mbedtls_ssl_setup(&ssl, &conf) != 0) {
       return false;
     }
@@ -228,15 +201,32 @@ struct PhWebSocket::Impl {
         return false;
       }
     }
-    if (verifyPeer && mbedtls_ssl_get_verify_result(&ssl) != 0) {
+    // Only a verification asked for (a CA to check against) has a result to
+    // hold to. Without one the result still records that nothing was
+    // verified, which Mbed TLS 4 reports as a failure.
+    if (verifyPeer && !caCertPath.empty() &&
+        mbedtls_ssl_get_verify_result(&ssl) != 0) {
       return false;
     }
     return true;
   }
 
+  // TLS 1.3 carries messages besides data after the handshake (a session
+  // ticket may come at any time), and Mbed TLS answers a read or write that
+  // handled one with WANT_READ / WANT_WRITE or RECEIVED_NEW_SESSION_TICKET,
+  // even on a blocking socket. None of them is data or the end of it: go on.
+  // The socket blocks, so a retry waits for the next record rather than spins.
+  static bool again(int r) {
+    return r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE ||
+           r == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET;
+  }
+
   long readRaw(void *buf, size_t n) {
     if (tls) {
-      const int r = mbedtls_ssl_read(&ssl, static_cast<unsigned char *>(buf), n);
+      int r;
+      do {
+        r = mbedtls_ssl_read(&ssl, static_cast<unsigned char *>(buf), n);
+      } while (again(r));
       return r > 0 ? r : -1;
     }
     return socket ? socket->receive(buf, n) : -1;
@@ -244,8 +234,10 @@ struct PhWebSocket::Impl {
 
   long writeRaw(const void *buf, size_t n) {
     if (tls) {
-      const int r =
-          mbedtls_ssl_write(&ssl, static_cast<const unsigned char *>(buf), n);
+      int r;
+      do {
+        r = mbedtls_ssl_write(&ssl, static_cast<const unsigned char *>(buf), n);
+      } while (again(r));
       return r > 0 ? r : -1;
     }
     return socket ? socket->send(buf, n) : -1;
@@ -296,11 +288,12 @@ struct PhWebSocket::Impl {
   bool clientHandshake(const WsUrl &u, const PhWebSocket::Headers &headers) {
     uint8_t raw[16];
     randomBytes(raw, sizeof(raw));
-    const std::string key = base64(raw, sizeof(raw));
+    const std::string key = phBase64Encode(raw, sizeof(raw));
 
     std::string req = "GET " + u.path + " HTTP/1.1\r\n";
     req += "Host: " + u.host;
-    const bool defaultPort = (u.tls && u.port == 443) || (!u.tls && u.port == 80);
+    const bool defaultPort =
+        (u.tls && u.port == 443) || (!u.tls && u.port == 80);
     if (!defaultPort) {
       req += ":" + std::to_string(u.port);
     }
@@ -321,7 +314,8 @@ struct PhWebSocket::Impl {
     if (resp.find(" 101 ") == std::string::npos) {
       return false;
     }
-    return extractHeader(resp, "sec-websocket-accept") == sha1Base64(key + kWsGuid);
+    return extractHeader(resp, "sec-websocket-accept") ==
+           sha1Base64(key + kWsGuid);
   }
 
   bool serverHandshake() {
@@ -417,8 +411,8 @@ struct PhWebSocket::Impl {
     }
     if (masked) {
       for (uint64_t i = 0; i < len; ++i) {
-        out.payload[i] = static_cast<char>(static_cast<uint8_t>(out.payload[i]) ^
-                                           key[i & 3]);
+        out.payload[i] = static_cast<char>(
+            static_cast<uint8_t>(out.payload[i]) ^ key[i & 3]);
       }
     }
     return true;
@@ -451,7 +445,7 @@ bool PhWebSocket::connect(const std::string &url, const Headers &headers) {
   if (!parseUrl(url, u)) {
     return false;
   }
-  if (!_impl->initRng()) {
+  if (!phTlsInitialize()) {
     return false;
   }
 
@@ -482,7 +476,7 @@ bool PhWebSocket::connect(const std::string &url, const Headers &headers) {
 }
 
 bool PhWebSocket::accept(std::unique_ptr<PhTcpSocket> socket) {
-  if (!_impl->initRng()) {
+  if (!phTlsInitialize()) {
     return false;
   }
   _impl->socket = std::move(socket);
