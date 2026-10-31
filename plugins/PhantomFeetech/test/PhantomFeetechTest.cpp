@@ -2,12 +2,21 @@
 #include "PhFeetechServos.hpp"
 #include "PhStsBus.hpp"
 #include "PhStsVirtualServos.hpp"
+#include <PhProcess.hpp>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
 #include <gtest/gtest.h>
 #include <numbers>
 #include <thread>
+
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -223,6 +232,8 @@ class VirtualBusResource : public PhFeetechBusResource {
 public:
   std::shared_ptr<PhStsVirtualServos> servos =
       std::make_shared<PhStsVirtualServos>();
+  std::atomic<int> guards{0};
+  std::atomic<int> guardedServos{0};
   ~VirtualBusResource() override { stopDriver(); }
 
 protected:
@@ -232,6 +243,13 @@ protected:
       return nullptr;
     return std::make_unique<PhStsVirtualTransport>(servos);
   }
+  std::unique_ptr<PhProcess>
+  startGuard(const std::string &, int,
+             const std::vector<PhFeetechServo> &list) override {
+    ++guards;
+    guardedServos = static_cast<int>(list.size());
+    return nullptr;
+  }
 };
 
 constexpr const char *kArmAndWheel = "1 shoulder zero=1000\n"
@@ -239,6 +257,53 @@ constexpr const char *kArmAndWheel = "1 shoulder zero=1000\n"
                                      "7 wheel velocity\n";
 
 } // namespace
+
+// Only what answered, as soon as the bus is up.
+TEST(PhFeetechBusResource, GuardsTheServosThatAnswered) {
+  VirtualBusResource device;
+  device.servos->add(1);
+  device.servos->add(7);
+  device.setPort("virtual");
+  device.setServos(kArmAndWheel); // lists 2 as well
+  device.enable();
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }));
+  EXPECT_EQ(device.guards, 1);
+  EXPECT_EQ(device.guardedServos, 2);
+  device.disable();
+}
+
+// The program itself. Its port does not exist here, so what shows is whether
+// it went for it.
+TEST(PhFeetechGuard, WaitsForAsLongAsTheProcessLives) {
+  PhProcess guard;
+#if defined(_WIN32)
+  const auto self = static_cast<unsigned long>(GetCurrentProcessId());
+#else
+  const auto self = static_cast<unsigned long>(getpid());
+#endif
+  ASSERT_TRUE(guard.start(PH_FEETECH_GUARD,
+                          {std::to_string(self), "no-such-port", "1000000",
+                           "w7"}));
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  EXPECT_TRUE(guard.isRunning());
+}
+
+TEST(PhFeetechGuard, GoesForThePortOnceTheProcessIsGone) {
+  PhProcess guard;
+  ASSERT_TRUE(guard.start(PH_FEETECH_GUARD,
+                          {"0", "no-such-port", "1000000", "w7", "1"}));
+  int code = -1;
+  ASSERT_TRUE(guard.waitForFinished(std::chrono::seconds(6), code));
+  EXPECT_EQ(code, 1); // tried for a while, and the port was not there
+}
+
+TEST(PhFeetechGuard, RefusesWhatItCannotRead) {
+  PhProcess guard;
+  ASSERT_TRUE(guard.start(PH_FEETECH_GUARD, {"0", "port", "1000000", "wheel"}));
+  int code = -1;
+  ASSERT_TRUE(guard.waitForFinished(std::chrono::seconds(3), code));
+  EXPECT_EQ(code, 2);
+}
 
 TEST(PhFeetechBusResource, OffersAnActuatorPerServoNamedAsListed) {
   VirtualBusResource device;

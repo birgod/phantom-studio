@@ -13,7 +13,11 @@ target_link_libraries(PhantomFeetechTest PRIVATE
     PhEngine
     GTest::gtest
     GTest::gtest_main
+    ${CMAKE_DL_LIBS}
 )
+
+target_compile_definitions(PhantomFeetechTest PRIVATE
+    PH_FEETECH_GUARD="$<TARGET_FILE:PhFeetechGuard>")
 
 set_target_properties(PhantomFeetechTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

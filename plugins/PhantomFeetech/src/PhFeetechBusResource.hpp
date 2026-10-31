@@ -3,8 +3,11 @@
 #include <PhDeviceResource.hpp>
 #include <memory>
 #include <string>
+#include <vector>
 
+class PhProcess;
 class PhStsTransport;
+struct PhFeetechServo;
 
 // A bus of Feetech serial servos (STS3215 and its kin) as a device: an
 // actuator for each servo in its list, named as the list says -- a robot's
@@ -25,6 +28,12 @@ class PhStsTransport;
 // its answer delay to none (both EEPROM, written only when they differ). A
 // port that will not open, or a bus where nothing answers, is tried again
 // every second, logged once.
+//
+// A wheel keeps its last goal for as long as it has power, so while the bus is
+// open a small program waits beside it (tool/PhFeetechGuard.cpp): should this
+// process die without closing the bus, that stops the wheels. The Pi or its USB
+// going down still leaves them turning, and a process that hangs without dying
+// is not noticed; only the servos' power stops those.
 class PhFeetechBusResource : public PhDeviceResource {
 public:
   // The driver thread and its state. Public so stopAll() can walk them;
@@ -72,6 +81,13 @@ protected:
   // opened now. Virtual so a test can put a virtual bus there.
   virtual std::unique_ptr<PhStsTransport> openTransport(const std::string &port,
                                                         int baud);
+
+  // Start what stops `servos` should this process die, once the bus is up; it
+  // is ended when the bus closes. Null when it cannot be started. Virtual so a
+  // test's virtual bus goes without.
+  virtual std::unique_ptr<PhProcess>
+  startGuard(const std::string &port, int baud,
+             const std::vector<PhFeetechServo> &servos);
 
   // Stop the thread now. A derived type's destructor calls this first, since
   // the thread calls openTransport().

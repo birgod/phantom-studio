@@ -2,10 +2,12 @@
 #include "PhFeetechServos.hpp"
 #include "PhStsBus.hpp"
 #include <PhLog.hpp>
+#include <PhProcess.hpp>
 #include <PhReflection.hpp>
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
 #include <format>
 #include <map>
 #include <mutex>
@@ -13,9 +15,50 @@
 #include <thread>
 #include <vector>
 
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
+
 namespace {
 
+namespace fs = std::filesystem;
+
 using Clock = std::chrono::steady_clock;
+
+#if defined(_WIN32)
+constexpr const char *kGuardProgram = "PhFeetechGuard.exe";
+#else
+constexpr const char *kGuardProgram = "PhFeetechGuard";
+#endif
+
+// Where this module is, so the guard is found beside it.
+fs::path moduleDir() {
+#if defined(_WIN32)
+  HMODULE self = nullptr;
+  GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                         GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                     reinterpret_cast<LPCWSTR>(&moduleDir), &self);
+  wchar_t path[MAX_PATH * 4];
+  const DWORD length = GetModuleFileNameW(self, path, MAX_PATH * 4);
+  return fs::path(std::wstring(path, length)).parent_path();
+#else
+  Dl_info info{};
+  dladdr(reinterpret_cast<void *>(&moduleDir), &info);
+  return fs::path(info.dli_fname ? info.dli_fname : "").parent_path();
+#endif
+}
+
+unsigned long thisProcess() {
+#if defined(_WIN32)
+  return GetCurrentProcessId();
+#else
+  return static_cast<unsigned long>(getpid());
+#endif
+}
 
 // How long a bus that would not open waits before it is tried again.
 constexpr auto kRetryInterval = std::chrono::seconds(1);
@@ -161,21 +204,16 @@ struct PhFeetechBusResource::Impl {
     }
   }
 
-  // Wheels stopped, everything limp. Sent twice: nothing answers a broadcast,
-  // so a packet lost on the wire would go unnoticed.
   void shutdown(PhStsBus &bus, const std::vector<Live> &live) {
-    std::vector<std::pair<uint8_t, std::vector<uint8_t>>> stopped, limp;
+    std::vector<uint8_t> wheels, all;
     for (const Live &servo : live) {
       if (!servo.present)
         continue;
       if (servo.entry.servo.velocity)
-        stopped.push_back({servo.entry.servo.id, word(0)});
-      limp.push_back({servo.entry.servo.id, {0}});
+        wheels.push_back(servo.entry.servo.id);
+      all.push_back(servo.entry.servo.id);
     }
-    for (int i = 0; i < 2; ++i) {
-      bus.syncWrite(PhStsRegister::GoalVelocity, 2, stopped);
-      bus.syncWrite(PhStsRegister::TorqueEnable, 1, limp);
-    }
+    bus.stopAndLimp(wheels, all);
   }
 
   // One cycle: goals out, positions in. False when the bus is gone.
@@ -280,6 +318,7 @@ struct PhFeetechBusResource::Impl {
   void runLoop(std::stop_token stop) {
     std::unique_ptr<PhStsTransport> transport;
     std::unique_ptr<PhStsBus> bus;
+    std::unique_ptr<PhProcess> guard;
     std::vector<Live> live;
     uint64_t openedRevision = 0;
     bool failing = false;
@@ -294,6 +333,7 @@ struct PhFeetechBusResource::Impl {
     const auto close = [&] {
       if (bus)
         shutdown(*bus, live);
+      guard.reset();
       bus.reset();
       transport.reset();
       // What they were told is not what they are doing now: limp.
@@ -372,6 +412,11 @@ struct PhFeetechBusResource::Impl {
         cycles = 0;
         measured = 0.0;
         counting = Clock::now();
+        std::vector<PhFeetechServo> present;
+        for (const Live &servo : live)
+          if (servo.present)
+            present.push_back(servo.entry.servo);
+        guard = owner->startGuard(where, bps, present);
         owner->setStreaming(true);
       }
 
@@ -528,6 +573,25 @@ PhFeetechBusResource::openTransport(const std::string &port, int baud) {
   if (!serial->open(port, baud))
     return nullptr;
   return serial;
+}
+
+std::unique_ptr<PhProcess>
+PhFeetechBusResource::startGuard(const std::string &port, int baud,
+                                 const std::vector<PhFeetechServo> &servos) {
+  const fs::path program = moduleDir() / kGuardProgram;
+  std::vector<std::string> args{std::to_string(thisProcess()), port,
+                                std::to_string(baud)};
+  for (const PhFeetechServo &servo : servos)
+    args.push_back((servo.velocity ? "w" : "") + std::to_string(servo.id));
+  std::error_code missing;
+  auto guard = std::make_unique<PhProcess>();
+  if (!fs::exists(program, missing) || !guard->start(program.string(), args)) {
+    PH_LOG_WARN("Feetech: {} will not start: if this program dies, wheels keep "
+                "turning until their power is cut",
+                program.string());
+    return nullptr;
+  }
+  return guard;
 }
 
 void PhFeetechBusResource::stopDriver() { _impl->stop(); }

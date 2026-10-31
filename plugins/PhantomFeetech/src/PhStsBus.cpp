@@ -170,6 +170,21 @@ bool PhStsBus::syncWrite(
   return send(phStsSyncWrite(address, length, data));
 }
 
+bool PhStsBus::stopAndLimp(const std::vector<uint8_t> &wheels,
+                           const std::vector<uint8_t> &servos) {
+  std::vector<std::pair<uint8_t, std::vector<uint8_t>>> stopped, limp;
+  for (const uint8_t id : wheels)
+    stopped.push_back({id, phStsBytes(phStsEncodeSigned(0, 15))});
+  for (const uint8_t id : servos)
+    limp.push_back({id, {0}});
+  bool sent = true;
+  for (int i = 0; i < 2; ++i) {
+    sent = syncWrite(PhStsRegister::GoalVelocity, 2, stopped) && sent;
+    sent = syncWrite(PhStsRegister::TorqueEnable, 1, limp) && sent;
+  }
+  return sent;
+}
+
 PhStsBus::Result
 PhStsBus::syncRead(uint8_t address, uint8_t length,
                    std::span<const uint8_t> ids,
