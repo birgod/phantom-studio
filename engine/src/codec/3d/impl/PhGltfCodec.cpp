@@ -1,92 +1,294 @@
 #include "impl/PhGltfCodec.hpp"
+#include "PhBase64.hpp"
 #include "PhCodecs.hpp"
 #include "PhFilePath.hpp"
+#include "PhLog.hpp"
 #include <PhReflection.hpp>
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 #include <Eigen/Dense>
 
-#define TINYGLTF_IMPLEMENTATION
-#define TINYGLTF_NO_INCLUDE_STB_IMAGE
-#define TINYGLTF_NO_INCLUDE_STB_IMAGE_WRITE
-#include <tiny_gltf.h>
+#include <tiny_gltf_v3.h>
 
 namespace {
 
-bool loadImageData(tinygltf::Image *image, const int /*image_idx*/,
-                   std::string *err, std::string * /*warn*/, int /*req_width*/,
-                   int /*req_height*/, const unsigned char *bytes, int size,
-                   void * /*user_data*/) {
-  constexpr size_t headerBytes = 16;
-  const auto headerSize = std::min(static_cast<size_t>(size), headerBytes);
-  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
-    return c.canDecode(reinterpret_cast<const uint8_t *>(bytes), headerSize,
-                       nullptr);
-  });
-  if (!codec) {
-    if (err) {
-      *err = "No image codec found for embedded texture";
-    }
-    return false;
-  }
+namespace fs = std::filesystem;
 
-  PhImageDecodeResult result;
-  if (!codec->decode(reinterpret_cast<const uint8_t *>(bytes),
-                     static_cast<size_t>(size), result)) {
-    if (err) {
-      *err = "Failed to decode embedded image";
-    }
-    return false;
-  }
-
-  image->width = result.width;
-  image->height = result.height;
-  image->component = result.channels;
-  image->bits = 8;
-  image->pixel_type = TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE;
-  image->image.resize(result.data.size());
-  std::memcpy(image->image.data(), result.data.data(), result.data.size());
-  return true;
+std::string_view view(tg3_str s) {
+  return s.data ? std::string_view(s.data, s.len) : std::string_view();
 }
 
-} // namespace
+std::vector<uint8_t> readFile(const fs::path &path) {
+  std::ifstream in(path, std::ios::binary | std::ios::ate);
+  if (!in)
+    return {};
+  std::vector<uint8_t> bytes(static_cast<size_t>(in.tellg()));
+  in.seekg(0);
+  if (!in.read(reinterpret_cast<char *>(bytes.data()),
+               static_cast<std::streamsize>(bytes.size())))
+    return {};
+  return bytes;
+}
 
-namespace {
+// URIs in glTF are percent-encoded ("my%20model.bin"); tinygltf v3 hands them
+// over as written.
+std::string percentDecode(std::string_view uri) {
+  std::string out;
+  out.reserve(uri.size());
+  for (size_t i = 0; i < uri.size(); ++i) {
+    if (uri[i] == '%' && i + 2 < uri.size() &&
+        std::isxdigit(static_cast<unsigned char>(uri[i + 1])) &&
+        std::isxdigit(static_cast<unsigned char>(uri[i + 2]))) {
+      out += static_cast<char>(
+          std::stoi(std::string(uri.substr(i + 1, 2)), nullptr, 16));
+      i += 2;
+    } else {
+      out += uri[i];
+    }
+  }
+  return out;
+}
+
+// External buffers, read by tinygltf through us: its own reader is fopen, which
+// cannot open a UTF-8 path on Windows. It is given no base directory, so the
+// path it asks for is the URI itself.
+int32_t readExternal(uint8_t **outData, uint64_t *outSize, const char *path,
+                     uint32_t pathLength, void *userData) {
+  const auto &dir = *static_cast<const fs::path *>(userData);
+  const std::vector<uint8_t> bytes =
+      readFile(dir / PhFilePath::fromUtf8(percentDecode({path, pathLength})));
+  if (bytes.empty())
+    return 0;
+  *outData = static_cast<uint8_t *>(std::malloc(bytes.size()));
+  if (!*outData)
+    return 0;
+  std::memcpy(*outData, bytes.data(), bytes.size());
+  *outSize = bytes.size();
+  return 1;
+}
+
+void freeExternal(uint8_t *data, uint64_t /*size*/, void * /*userData*/) {
+  std::free(data);
+}
+
+// tinygltf v3 reads images no further than their URI or buffer view: the bytes
+// are ours to find and decode.
+std::vector<uint8_t> imageBytes(const tg3_model &model, const tg3_image &image,
+                                const fs::path &dir) {
+  if (image.buffer_view >= 0) {
+    const auto &bufferView = model.buffer_views[image.buffer_view];
+    const auto &buffer = model.buffers[bufferView.buffer];
+    if (bufferView.byte_offset + bufferView.byte_length > buffer.data.count)
+      return {};
+    const uint8_t *begin = buffer.data.data + bufferView.byte_offset;
+    return {begin, begin + bufferView.byte_length};
+  }
+  const std::string_view uri = view(image.uri);
+  if (uri.empty())
+    return {};
+  if (uri.starts_with("data:")) {
+    const size_t comma = uri.find(',');
+    if (comma == std::string_view::npos ||
+        uri.substr(0, comma).find(";base64") == std::string_view::npos)
+      return {};
+    const auto decoded = phBase64Decode(uri.substr(comma + 1));
+    if (!decoded)
+      return {};
+    return {decoded->begin(), decoded->end()};
+  }
+  // Read here rather than by tinygltf, which refuses a URI with ".." in it: a
+  // model on disk pointing at a shared textures folder beside it is ordinary.
+  return readFile(dir / PhFilePath::fromUtf8(percentDecode(uri)));
+}
+
+bool decodeImage(const std::vector<uint8_t> &bytes,
+                 PhImageDecodeResult &result) {
+  if (bytes.empty())
+    return false;
+  constexpr size_t headerBytes = 16;
+  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
+    return c.canDecode(bytes.data(), std::min(bytes.size(), headerBytes),
+                       nullptr);
+  });
+  return codec && codec->decode(bytes.data(), bytes.size(), result);
+}
+
+// One component of an accessor as a float: normalized integers to [0, 1] (or
+// [-1, 1]) as glTF defines them, other integers as their value (quantized
+// geometry, KHR_mesh_quantization).
+float readComponent(const uint8_t *at, int32_t componentType, bool normalized) {
+  auto as = [&]<typename T>(T, float range) {
+    T value;
+    std::memcpy(&value, at, sizeof(T));
+    const float f = static_cast<float>(value);
+    return normalized ? std::max(f / range, -1.0f) : f;
+  };
+  switch (componentType) {
+  case TG3_COMPONENT_TYPE_BYTE:
+    return as(int8_t{}, 127.0f);
+  case TG3_COMPONENT_TYPE_UNSIGNED_BYTE:
+    return as(uint8_t{}, 255.0f);
+  case TG3_COMPONENT_TYPE_SHORT:
+    return as(int16_t{}, 32767.0f);
+  case TG3_COMPONENT_TYPE_UNSIGNED_SHORT:
+    return as(uint16_t{}, 65535.0f);
+  case TG3_COMPONENT_TYPE_UNSIGNED_INT:
+    return as(uint32_t{}, 4294967295.0f);
+  case TG3_COMPONENT_TYPE_FLOAT: {
+    float value;
+    std::memcpy(&value, at, sizeof(float));
+    return value;
+  }
+  default:
+    return 0.0f;
+  }
+}
+
+// An index (of an element, a vertex) as stored, without going through a float.
+uint32_t readIndex(const uint8_t *at, int32_t componentType) {
+  switch (componentType) {
+  case TG3_COMPONENT_TYPE_UNSIGNED_BYTE:
+    return *at;
+  case TG3_COMPONENT_TYPE_UNSIGNED_SHORT: {
+    uint16_t value;
+    std::memcpy(&value, at, sizeof(value));
+    return value;
+  }
+  case TG3_COMPONENT_TYPE_UNSIGNED_INT: {
+    uint32_t value;
+    std::memcpy(&value, at, sizeof(value));
+    return value;
+  }
+  default:
+    return 0;
+  }
+}
+
+// An accessor's elements, `components` floats each, whatever its component
+// type and however its buffer view is strided, with sparse substitutions
+// applied. Empty if any of it lies outside its buffer.
+struct Attribute {
+  std::vector<float> values;
+  int components = 0;
+  size_t count = 0;
+
+  float at(size_t element, int component, float fallback) const {
+    return component < components ? values[element * components + component]
+                                  : fallback;
+  }
+};
+
+const uint8_t *viewBytes(const tg3_model &model, int32_t bufferViewIndex,
+                         uint64_t offset, uint64_t span) {
+  if (bufferViewIndex < 0)
+    return nullptr;
+  const auto &bufferView = model.buffer_views[bufferViewIndex];
+  const auto &buffer = model.buffers[bufferView.buffer];
+  const uint64_t begin = bufferView.byte_offset + offset;
+  if (offset + span > bufferView.byte_length ||
+      begin + span > buffer.data.count)
+    return nullptr;
+  return buffer.data.data + begin;
+}
+
+std::optional<Attribute> readAttribute(const tg3_model &model,
+                                       int32_t accessorIndex) {
+  if (accessorIndex < 0)
+    return std::nullopt;
+  const auto &accessor = model.accessors[accessorIndex];
+  const int components = tg3_num_components(accessor.type);
+  const int componentSize = tg3_component_size(accessor.component_type);
+  if (components <= 0 || componentSize <= 0)
+    return std::nullopt;
+  const size_t elementSize = static_cast<size_t>(components * componentSize);
+  const bool normalized = accessor.normalized != 0;
+
+  Attribute attribute;
+  attribute.components = components;
+  attribute.count = static_cast<size_t>(accessor.count);
+  attribute.values.assign(attribute.count * components, 0.0f);
+
+  // Without a buffer view the elements are zero (until sparse says otherwise).
+  if (accessor.buffer_view >= 0 && attribute.count > 0) {
+    const auto &bufferView = model.buffer_views[accessor.buffer_view];
+    const size_t stride =
+        bufferView.byte_stride ? bufferView.byte_stride : elementSize;
+    const uint8_t *data =
+        viewBytes(model, accessor.buffer_view, accessor.byte_offset,
+                  (attribute.count - 1) * stride + elementSize);
+    if (!data)
+      return std::nullopt;
+    for (size_t i = 0; i < attribute.count; ++i)
+      for (int c = 0; c < components; ++c)
+        attribute.values[i * components + c] =
+            readComponent(data + i * stride + c * componentSize,
+                          accessor.component_type, normalized);
+  }
+
+  if (accessor.sparse.is_sparse && accessor.sparse.count > 0) {
+    const auto &sparse = accessor.sparse;
+    const size_t count = static_cast<size_t>(sparse.count);
+    const int indexSize = tg3_component_size(sparse.indices.component_type);
+    const uint8_t *indices =
+        viewBytes(model, sparse.indices.buffer_view, sparse.indices.byte_offset,
+                  count * indexSize);
+    const uint8_t *values =
+        viewBytes(model, sparse.values.buffer_view, sparse.values.byte_offset,
+                  count * elementSize);
+    if (!indices || !values || indexSize <= 0)
+      return std::nullopt;
+    for (size_t i = 0; i < count; ++i) {
+      const size_t target =
+          readIndex(indices + i * indexSize, sparse.indices.component_type);
+      if (target >= attribute.count)
+        return std::nullopt;
+      for (int c = 0; c < components; ++c)
+        attribute.values[target * components + c] =
+            readComponent(values + i * elementSize + c * componentSize,
+                          accessor.component_type, normalized);
+    }
+  }
+  return attribute;
+}
+
+// The attribute a primitive names, if it names it.
+int32_t attributeIndex(const tg3_primitive &primitive, std::string_view name) {
+  for (uint32_t i = 0; i < primitive.attributes_count; ++i)
+    if (view(primitive.attributes[i].key) == name)
+      return primitive.attributes[i].value;
+  return -1;
+}
 
 std::string fallbackMeshName(const std::string &filepath) {
   auto name = PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).stem());
   return name.empty() ? filepath : name;
 }
 
-std::string sourceMeshName(const tinygltf::Mesh &mesh,
-                           const std::string &nodeName,
+std::string sourceMeshName(const tg3_mesh &mesh, std::string_view nodeName,
                            const std::string &filepath) {
-  if (!mesh.name.empty()) {
-    return mesh.name;
-  }
-  return nodeName.empty() ? fallbackMeshName(filepath) : nodeName;
-}
-
-std::string sourceTextureName(const tinygltf::Texture &texture,
-                              const tinygltf::Image &image) {
-  if (!image.name.empty()) {
-    return image.name;
-  }
-  return texture.name;
+  if (mesh.name.len > 0)
+    return std::string(view(mesh.name));
+  return nodeName.empty() ? fallbackMeshName(filepath) : std::string(nodeName);
 }
 
 PhTextureWrap gltfWrap(int mode) {
   switch (mode) {
-  case TINYGLTF_TEXTURE_WRAP_CLAMP_TO_EDGE:
+  case TG3_TEXTURE_WRAP_CLAMP_TO_EDGE:
     return PhTextureWrap::ClampToEdge;
-  case TINYGLTF_TEXTURE_WRAP_MIRRORED_REPEAT:
+  case TG3_TEXTURE_WRAP_MIRRORED_REPEAT:
     return PhTextureWrap::MirroredRepeat;
   default:
     return PhTextureWrap::Repeat;
@@ -97,95 +299,122 @@ PhTextureWrap gltfWrap(int mode) {
 // level is read, so only the base filter carries over. Unset (-1) is linear.
 PhTextureFilter gltfFilter(int filter) {
   switch (filter) {
-  case TINYGLTF_TEXTURE_FILTER_NEAREST:
-  case TINYGLTF_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST:
-  case TINYGLTF_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR:
+  case TG3_TEXTURE_FILTER_NEAREST:
+  case TG3_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST:
+  case TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR:
     return PhTextureFilter::Nearest;
   default:
     return PhTextureFilter::Linear;
   }
 }
 
-// Copy a glTF texture into the result's shared table, once. glTF already
-// indexes its textures, so the same index always yields the same entry -- the
-// map is what turns "used by five materials" into one copy.
-int takeTexture(const tinygltf::Model &model, int textureIndex,
-                Ph3dDecodeResult &out, std::unordered_map<int, int> &seen) {
-  if (textureIndex < 0 ||
-      textureIndex >= static_cast<int>(model.textures.size()))
-    return -1;
-  if (auto it = seen.find(textureIndex); it != seen.end())
-    return it->second;
+// What a decode reads beyond the model itself: where its files are, and each
+// image decoded at most once (two textures may share one under two samplers).
+struct Decoding {
+  const tg3_model &model;
+  fs::path dir;
+  Ph3dDecodeResult &out;
+  std::unordered_map<int, int> textures;
+  std::unordered_map<int, std::optional<PhImageDecodeResult>> images;
 
-  const auto &texture = model.textures[textureIndex];
-  if (texture.source < 0 ||
-      texture.source >= static_cast<int>(model.images.size()))
-    return -1;
-  const auto &image = model.images[texture.source];
-  if (image.image.empty())
-    return -1;
-
-  Ph3dDecodeTexture entry;
-  entry.name = sourceTextureName(texture, image);
-  entry.width = image.width;
-  entry.height = image.height;
-  entry.channels = image.component;
-  entry.data =
-      PhByteArray(reinterpret_cast<const uint8_t *>(image.image.data()),
-                  image.image.size());
-  // The sampler belongs to the texture, not the image: one image under two
-  // samplers is two textures here too, keyed by the texture index above.
-  if (texture.sampler >= 0 &&
-      texture.sampler < static_cast<int>(model.samplers.size())) {
-    const auto &sampler = model.samplers[texture.sampler];
-    entry.wrapU = gltfWrap(sampler.wrapS);
-    entry.wrapV = gltfWrap(sampler.wrapT);
-    entry.minFilter = gltfFilter(sampler.minFilter);
-    entry.magFilter = gltfFilter(sampler.magFilter);
+  const PhImageDecodeResult *image(int index) {
+    auto [it, inserted] = images.try_emplace(index);
+    if (inserted) {
+      PhImageDecodeResult decoded;
+      if (decodeImage(imageBytes(model, model.images[index], dir), decoded))
+        it->second = std::move(decoded);
+      else
+        PH_LOG_WARN("glTF image {} ('{}') could not be read", index,
+                    view(model.images[index].uri).substr(0, 128));
+    }
+    return it->second ? &*it->second : nullptr;
   }
 
-  const int index = static_cast<int>(out.textures.size());
-  out.textures.push_back(std::move(entry));
-  seen.emplace(textureIndex, index);
-  return index;
-}
+  // A glTF texture copied into the result's shared table, once. glTF already
+  // indexes its textures, so the same index always yields the same entry --
+  // the map is what turns "used by five materials" into one copy.
+  int texture(int index) {
+    // tinygltf checks the indices it knows to be indices, and a material's
+    // texture references are not among them.
+    if (index < 0 || index >= static_cast<int>(model.textures_count))
+      return -1;
+    if (auto it = textures.find(index); it != textures.end())
+      return it->second;
+
+    const auto &texture = model.textures[index];
+    if (texture.source < 0)
+      return -1;
+    const PhImageDecodeResult *pixels = image(texture.source);
+    if (!pixels)
+      return -1;
+
+    Ph3dDecodeTexture entry;
+    const auto &source = model.images[texture.source];
+    entry.name = std::string(source.name.len > 0 ? view(source.name)
+                                                 : view(texture.name));
+    entry.width = pixels->width;
+    entry.height = pixels->height;
+    entry.channels = pixels->channels;
+    entry.data = pixels->data;
+    // The sampler belongs to the texture, not the image: one image under two
+    // samplers is two textures here too, keyed by the texture index above.
+    if (texture.sampler >= 0) {
+      const auto &sampler = model.samplers[texture.sampler];
+      entry.wrapU = gltfWrap(sampler.wrap_s);
+      entry.wrapV = gltfWrap(sampler.wrap_t);
+      entry.minFilter = gltfFilter(sampler.min_filter);
+      entry.magFilter = gltfFilter(sampler.mag_filter);
+    }
+
+    const int result = static_cast<int>(out.textures.size());
+    out.textures.push_back(std::move(entry));
+    textures.emplace(index, result);
+    return result;
+  }
+};
 
 // A number from a glTF extension's JSON, or the fallback when the extension is
 // absent or does not carry it.
-double extensionNumber(const tinygltf::Material &material,
-                       const char *extension, const char *field,
-                       double fallback) {
-  auto ext = material.extensions.find(extension);
-  if (ext == material.extensions.end() || !ext->second.Has(field))
-    return fallback;
-  const auto &value = ext->second.Get(field);
-  return value.IsNumber() ? value.GetNumberAsDouble() : fallback;
+double extensionNumber(const tg3_material &material, std::string_view extension,
+                       std::string_view field, double fallback) {
+  for (uint32_t i = 0; i < material.ext.extensions_count; ++i) {
+    const auto &ext = material.ext.extensions[i];
+    if (view(ext.name) != extension || ext.value.type != TG3_VALUE_OBJECT)
+      continue;
+    for (uint32_t j = 0; j < ext.value.object_count; ++j) {
+      const auto &entry = ext.value.object_data[j];
+      if (view(entry.key) != field)
+        continue;
+      if (entry.value.type == TG3_VALUE_REAL)
+        return entry.value.real_val;
+      if (entry.value.type == TG3_VALUE_INT)
+        return static_cast<double>(entry.value.int_val);
+      return fallback;
+    }
+  }
+  return fallback;
 }
 
-Ph3dDecodeMaterial translateMaterial(const tinygltf::Model &model,
-                                     const tinygltf::Material &material,
-                                     Ph3dDecodeResult &out,
-                                     std::unordered_map<int, int> &seen) {
+Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
+                                     Decoding &decoding) {
   Ph3dDecodeMaterial result;
-  result.name = material.name;
+  result.name = std::string(view(material.name));
 
-  const auto &pbr = material.pbrMetallicRoughness;
-  if (pbr.baseColorFactor.size() == 4)
-    result.baseColor = PhColor(static_cast<float>(pbr.baseColorFactor[0]),
-                               static_cast<float>(pbr.baseColorFactor[1]),
-                               static_cast<float>(pbr.baseColorFactor[2]),
-                               static_cast<float>(pbr.baseColorFactor[3]));
-  result.baseMetalness = static_cast<float>(pbr.metallicFactor);
+  const auto &pbr = material.pbr_metallic_roughness;
+  result.baseColor = PhColor(static_cast<float>(pbr.base_color_factor[0]),
+                             static_cast<float>(pbr.base_color_factor[1]),
+                             static_cast<float>(pbr.base_color_factor[2]),
+                             static_cast<float>(pbr.base_color_factor[3]));
+  result.baseMetalness = static_cast<float>(pbr.metallic_factor);
   // glTF's "roughness" is the specular lobe's, which is what OpenPBR calls
   // specular_roughness. base_diffuse_roughness is a separate parameter glTF
   // has no equivalent for, so it stays at its default.
-  result.specularRoughness = static_cast<float>(pbr.roughnessFactor);
+  result.specularRoughness = static_cast<float>(pbr.roughness_factor);
 
-  if (material.emissiveFactor.size() == 3)
-    result.emissionColor =
-        PhColor(static_cast<float>(material.emissiveFactor[0]),
-                static_cast<float>(material.emissiveFactor[1]),
-                static_cast<float>(material.emissiveFactor[2]), 1.0f);
+  result.emissionColor =
+      PhColor(static_cast<float>(material.emissive_factor[0]),
+              static_cast<float>(material.emissive_factor[1]),
+              static_cast<float>(material.emissive_factor[2]), 1.0f);
   // An emissive glTF material emits at its factor's own magnitude; the
   // strength extension scales that further. Either way a black factor emits
   // nothing, so the luminance follows whether there is any colour at all.
@@ -205,47 +434,188 @@ Ph3dDecodeMaterial translateMaterial(const tinygltf::Model &model,
   result.coatRoughness = static_cast<float>(extensionNumber(
       material, "KHR_materials_clearcoat", "clearcoatRoughnessFactor", 0.1));
 
-  result.doubleSided = material.doubleSided;
+  result.doubleSided = material.double_sided != 0;
   // MASK is a cutout, which the engine also draws in the transparent pass:
   // both need the alpha to survive as far as the blend.
-  result.transparent =
-      material.alphaMode == "BLEND" || material.alphaMode == "MASK";
+  const std::string_view alphaMode = view(material.alpha_mode);
+  result.transparent = alphaMode == "BLEND" || alphaMode == "MASK";
 
-  result.baseColorMap =
-      takeTexture(model, pbr.baseColorTexture.index, out, seen);
+  result.baseColorMap = decoding.texture(pbr.base_color_texture.index);
   result.metalnessRoughnessMap =
-      takeTexture(model, pbr.metallicRoughnessTexture.index, out, seen);
-  result.normalMap =
-      takeTexture(model, material.normalTexture.index, out, seen);
+      decoding.texture(pbr.metallic_roughness_texture.index);
+  result.normalMap = decoding.texture(material.normal_texture.index);
   result.geometryOcclusionMap =
-      takeTexture(model, material.occlusionTexture.index, out, seen);
-  result.emissionColorMap =
-      takeTexture(model, material.emissiveTexture.index, out, seen);
+      decoding.texture(material.occlusion_texture.index);
+  result.emissionColorMap = decoding.texture(material.emissive_texture.index);
+  return result;
+}
+
+// A primitive's indices as the list its topology is drawn from: strips and
+// fans unrolled, loops closed. Without indices the vertices are taken in
+// order.
+std::vector<uint32_t> listIndices(int32_t mode, std::vector<uint32_t> indices,
+                                  uint32_t vertexCount) {
+  if (indices.empty()) {
+    indices.resize(vertexCount);
+    for (uint32_t i = 0; i < vertexCount; ++i)
+      indices[i] = i;
+  }
+  std::vector<uint32_t> list;
+  const size_t n = indices.size();
+  switch (mode) {
+  case TG3_MODE_TRIANGLE_STRIP:
+    for (size_t i = 0; i + 2 < n; ++i)
+      if (i % 2 == 0)
+        list.insert(list.end(), {indices[i], indices[i + 1], indices[i + 2]});
+      else
+        list.insert(list.end(), {indices[i + 1], indices[i], indices[i + 2]});
+    return list;
+  case TG3_MODE_TRIANGLE_FAN:
+    for (size_t i = 1; i + 1 < n; ++i)
+      list.insert(list.end(), {indices[0], indices[i], indices[i + 1]});
+    return list;
+  case TG3_MODE_LINE_STRIP:
+  case TG3_MODE_LINE_LOOP:
+    for (size_t i = 0; i + 1 < n; ++i)
+      list.insert(list.end(), {indices[i], indices[i + 1]});
+    if (mode == TG3_MODE_LINE_LOOP && n > 2)
+      list.insert(list.end(), {indices[n - 1], indices[0]});
+    return list;
+  default:
+    return indices;
+  }
+}
+
+// Smooth normals, for a primitive whose file gave it none.
+void computeNormals(Ph3dDecodeMesh &mesh) {
+  std::vector<std::array<float, 3>> sums(mesh.vertices.size(), {0, 0, 0});
+  for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+    const uint32_t corner[3] = {mesh.indices[i], mesh.indices[i + 1],
+                                mesh.indices[i + 2]};
+    if (corner[0] >= sums.size() || corner[1] >= sums.size() ||
+        corner[2] >= sums.size())
+      continue;
+    const PhVector3f &p0 = mesh.vertices[corner[0]].position;
+    PhVector3f face = (mesh.vertices[corner[1]].position - p0)
+                          .cross(mesh.vertices[corner[2]].position - p0);
+    const float length = face.length();
+    if (length < 1e-7f)
+      continue;
+    face = face / length;
+    for (uint32_t index : corner) {
+      sums[index][0] += face.x();
+      sums[index][1] += face.y();
+      sums[index][2] += face.z();
+    }
+  }
+  for (size_t i = 0; i < sums.size(); ++i) {
+    const auto &s = sums[i];
+    const float length = std::sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+    if (length > 1e-7f)
+      mesh.vertices[i].normal =
+          PhVector3f(s[0] / length, s[1] / length, s[2] / length);
+  }
+}
+
+std::optional<Ph3dDecodePrimitive>
+decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
+  if (primitive.mode == TG3_MODE_POINTS)
+    return std::nullopt; // no point topology to land in
+  const auto positions =
+      readAttribute(model, attributeIndex(primitive, "POSITION"));
+  if (!positions || positions->components < 3)
+    return std::nullopt;
+  const auto normals =
+      readAttribute(model, attributeIndex(primitive, "NORMAL"));
+  const auto texCoords =
+      readAttribute(model, attributeIndex(primitive, "TEXCOORD_0"));
+  const auto colors =
+      readAttribute(model, attributeIndex(primitive, "COLOR_0"));
+
+  Ph3dDecodePrimitive result;
+  if (primitive.material >= 0)
+    result.material = primitive.material;
+  auto &mesh = result.mesh;
+  const uint32_t vertexCount = static_cast<uint32_t>(positions->count);
+  mesh.vertices.resize(vertexCount);
+  for (uint32_t i = 0; i < vertexCount; ++i) {
+    auto &v = mesh.vertices[i];
+    v.position = PhVector3f(positions->at(i, 0, 0), positions->at(i, 1, 0),
+                            positions->at(i, 2, 0));
+    const bool hasNormal = normals && i < normals->count;
+    v.normal = hasNormal
+                   ? PhVector3f(normals->at(i, 0, 0), normals->at(i, 1, 0),
+                                normals->at(i, 2, 0))
+                   : PhVector3f(0.0f, 1.0f, 0.0f);
+    // White when the file has no COLOR_0. The shader multiplies vertex
+    // colour by the material's base colour, so seeding the vertices with the
+    // base colour factor squared it -- a 0.5 material rendered at 0.25.
+    v.color = colors && i < colors->count
+                  ? PhColor(colors->at(i, 0, 1), colors->at(i, 1, 1),
+                            colors->at(i, 2, 1), colors->at(i, 3, 1))
+                  : PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+    v.texCoord =
+        texCoords && i < texCoords->count
+            ? PhVector2f(texCoords->at(i, 0, 0), texCoords->at(i, 1, 0))
+            : PhVector2f(0.0f, 0.0f);
+  }
+
+  std::vector<uint32_t> indices;
+  if (primitive.indices >= 0) {
+    const auto &accessor = model.accessors[primitive.indices];
+    if (accessor.buffer_view < 0)
+      return std::nullopt;
+    const size_t size = tg3_component_size(accessor.component_type);
+    const size_t count = static_cast<size_t>(accessor.count);
+    const size_t stride = std::max<size_t>(
+        size, model.buffer_views[accessor.buffer_view].byte_stride);
+    const uint8_t *data =
+        count ? viewBytes(model, accessor.buffer_view, accessor.byte_offset,
+                          (count - 1) * stride + size)
+              : nullptr;
+    if (count && !data)
+      return std::nullopt;
+    indices.resize(count);
+    for (size_t i = 0; i < count; ++i)
+      indices[i] = readIndex(data + i * stride, accessor.component_type);
+  }
+  const bool lines = primitive.mode == TG3_MODE_LINE ||
+                     primitive.mode == TG3_MODE_LINE_STRIP ||
+                     primitive.mode == TG3_MODE_LINE_LOOP;
+  mesh.topology =
+      lines ? Ph3dDecodeTopology::Lines : Ph3dDecodeTopology::Triangles;
+  // Strips, fans and loops are unrolled into the lists the engine draws; a
+  // plain list keeps its own indices, or none.
+  const bool list =
+      primitive.mode == TG3_MODE_TRIANGLES || primitive.mode == TG3_MODE_LINE;
+  mesh.indices =
+      list ? std::move(indices)
+           : listIndices(primitive.mode, std::move(indices), vertexCount);
+
+  if (!normals && !lines) {
+    if (mesh.indices.empty())
+      mesh.indices = listIndices(TG3_MODE_TRIANGLES, {}, vertexCount);
+    computeNormals(mesh);
+  }
   return result;
 }
 
 // A node's transform relative to its parent: its matrix, or else T * R * S.
-Eigen::Matrix4d localMatrix(const tinygltf::Node &node) {
+Eigen::Matrix4d localMatrix(const tg3_node &node) {
   Eigen::Matrix4d result = Eigen::Matrix4d::Identity();
-  if (node.matrix.size() == 16) {
+  if (node.has_matrix) {
     for (int i = 0; i < 16; ++i)
       result(i % 4, i / 4) = node.matrix[i]; // column major
     return result;
   }
-  if (node.translation.size() == 3)
-    result.topRightCorner<3, 1>() = Eigen::Vector3d(
-        node.translation[0], node.translation[1], node.translation[2]);
-  Eigen::Matrix3d linear = Eigen::Matrix3d::Identity();
-  if (node.rotation.size() == 4)
-    linear = Eigen::Quaterniond(node.rotation[3], node.rotation[0],
-                                node.rotation[1], node.rotation[2])
-                 .normalized()
-                 .toRotationMatrix();
-  if (node.scale.size() == 3)
-    linear = linear * Eigen::Vector3d(node.scale[0], node.scale[1],
-                                      node.scale[2])
-                          .asDiagonal();
-  result.topLeftCorner<3, 3>() = linear;
+  result.topRightCorner<3, 1>() = Eigen::Vector3d(
+      node.translation[0], node.translation[1], node.translation[2]);
+  result.topLeftCorner<3, 3>() =
+      Eigen::Quaterniond(node.rotation[3], node.rotation[0], node.rotation[1],
+                         node.rotation[2])
+          .normalized()
+          .toRotationMatrix() *
+      Eigen::Vector3d(node.scale[0], node.scale[1], node.scale[2]).asDiagonal();
   return result;
 }
 
@@ -261,17 +631,17 @@ Ph3dDecodePrimitive placed(Ph3dDecodePrimitive primitive,
     const Eigen::Vector4d p =
         toWorld * Eigen::Vector4d(vertex.position.x(), vertex.position.y(),
                                   vertex.position.z(), 1.0);
-    vertex.position = PhVector3f(static_cast<float>(p.x()),
-                                 static_cast<float>(p.y()),
-                                 static_cast<float>(p.z()));
+    vertex.position =
+        PhVector3f(static_cast<float>(p.x()), static_cast<float>(p.y()),
+                   static_cast<float>(p.z()));
     Eigen::Vector3d n =
         normalMatrix * Eigen::Vector3d(vertex.normal.x(), vertex.normal.y(),
                                        vertex.normal.z());
     if (n.squaredNorm() > 1e-24)
       n.normalize();
-    vertex.normal = PhVector3f(static_cast<float>(n.x()),
-                               static_cast<float>(n.y()),
-                               static_cast<float>(n.z()));
+    vertex.normal =
+        PhVector3f(static_cast<float>(n.x()), static_cast<float>(n.y()),
+                   static_cast<float>(n.z()));
   }
   if (linear.determinant() < 0.0)
     ph3dRewind(primitive.mesh);
@@ -289,22 +659,47 @@ const std::vector<std::string> &PhGltfCodec::extensions() const {
 
 bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
                          const Ph3dDecodeParams & /*params*/) const {
-  tinygltf::TinyGLTF loader;
-  tinygltf::Model model;
-  std::string err;
-  std::string warn;
-
-  loader.SetImageLoader(loadImageData, nullptr);
-
-  bool ret = false;
-  if (filepath.size() >= 4 && filepath.substr(filepath.size() - 4) == ".glb") {
-    ret = loader.LoadBinaryFromFile(&model, &err, &warn, filepath);
-  } else {
-    ret = loader.LoadASCIIFromFile(&model, &err, &warn, filepath);
-  }
-
-  if (!ret)
+  const fs::path path = PhFilePath::fromUtf8(filepath);
+  const std::vector<uint8_t> bytes = readFile(path);
+  if (bytes.empty())
     return false;
+  fs::path dir = path.parent_path();
+
+  tg3_parse_options options;
+  tg3_parse_options_init(&options);
+  options.fs.read_file = readExternal;
+  options.fs.free_file = freeExternal;
+  options.fs.user_data = &dir;
+  // The GLB's binary chunk is read in place: `bytes` outlives the model.
+  options.borrow_input_buffers = 1;
+
+  tinygltf3::Model owner;
+  tinygltf3::ErrorStack errors;
+  const tg3_error_code code = tg3_parse_auto(
+      owner.get(), errors.get(), bytes.data(), bytes.size(), "", 0, &options);
+  if (code != TG3_OK) {
+    // The messages live in the model's arena, so they are read before it goes.
+    for (uint32_t i = 0; i < errors.count(); ++i)
+      if (const auto *entry = errors.entry(i);
+          entry->severity == TG3_SEVERITY_ERROR)
+        PH_LOG_WARN("glTF '{}': {}", filepath,
+                    entry->message ? entry->message : "unreadable");
+    return false;
+  }
+  const tg3_model &model = *owner.get();
+
+  // An extension the file cannot be read without, which nothing here reads
+  // (Draco or meshopt compression, Basis textures): what arrives is missing
+  // what it encodes, so say so rather than hand back an empty model quietly.
+  static constexpr std::string_view kRead[] = {
+      "KHR_mesh_quantization", "KHR_materials_emissive_strength",
+      "KHR_materials_ior", "KHR_materials_clearcoat"};
+  for (uint32_t i = 0; i < model.extensions_required_count; ++i)
+    if (const auto name = view(model.extensions_required[i]);
+        std::ranges::find(kRead, name) == std::end(kRead))
+      PH_LOG_WARN("glTF '{}' requires {}, which is not supported: parts of "
+                  "it will be missing",
+                  filepath, name);
 
   out.textures.clear();
   out.materials.clear();
@@ -313,199 +708,62 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // The file's materials, translated once. glTF already shares them by index,
   // so following that keeps one material one asset however many primitives
   // point at it.
-  std::unordered_map<int, int> textureIndices;
-  out.materials.reserve(model.materials.size());
-  for (const auto &material : model.materials)
-    out.materials.push_back(
-        translateMaterial(model, material, out, textureIndices));
+  Decoding decoding{model, dir, out, {}, {}};
+  out.materials.reserve(model.materials_count);
+  for (uint32_t i = 0; i < model.materials_count; ++i)
+    out.materials.push_back(translateMaterial(model.materials[i], decoding));
 
   // Each mesh decoded once, in its own space; the nodes place it below.
   std::vector<std::vector<Ph3dDecodePrimitive>> meshPrimitives(
-      model.meshes.size());
-  for (size_t meshIndex = 0; meshIndex < model.meshes.size(); ++meshIndex) {
-    const auto &gltfMesh = model.meshes[meshIndex];
-    for (const auto &primitive : gltfMesh.primitives) {
-      auto posIt = primitive.attributes.find("POSITION");
-      if (posIt == primitive.attributes.end())
-        continue;
-
-      const auto &posAccessor = model.accessors[posIt->second];
-      const auto &posView = model.bufferViews[posAccessor.bufferView];
-      const auto &posBuf = model.buffers[posView.buffer];
-      const float *positions = reinterpret_cast<const float *>(
-          &posBuf.data[posView.byteOffset + posAccessor.byteOffset]);
-
-      const float *normals = nullptr;
-      auto normIt = primitive.attributes.find("NORMAL");
-      if (normIt != primitive.attributes.end()) {
-        const auto &acc = model.accessors[normIt->second];
-        const auto &view = model.bufferViews[acc.bufferView];
-        normals = reinterpret_cast<const float *>(
-            &model.buffers[view.buffer].data[view.byteOffset + acc.byteOffset]);
+      model.meshes_count);
+  for (uint32_t meshIndex = 0; meshIndex < model.meshes_count; ++meshIndex) {
+    const auto &mesh = model.meshes[meshIndex];
+    for (uint32_t i = 0; i < mesh.primitives_count; ++i)
+      if (auto primitive = decodePrimitive(model, mesh.primitives[i])) {
+        primitive->mesh.name = sourceMeshName(mesh, {}, filepath);
+        meshPrimitives[meshIndex].push_back(std::move(*primitive));
       }
-
-      const float *texCoords = nullptr;
-      auto texIt = primitive.attributes.find("TEXCOORD_0");
-      if (texIt != primitive.attributes.end()) {
-        const auto &acc = model.accessors[texIt->second];
-        const auto &view = model.bufferViews[acc.bufferView];
-        texCoords = reinterpret_cast<const float *>(
-            &model.buffers[view.buffer].data[view.byteOffset + acc.byteOffset]);
-      }
-
-      const float *colors = nullptr;
-      auto colorIt = primitive.attributes.find("COLOR_0");
-      if (colorIt != primitive.attributes.end()) {
-        const auto &acc = model.accessors[colorIt->second];
-        const auto &view = model.bufferViews[acc.bufferView];
-        colors = reinterpret_cast<const float *>(
-            &model.buffers[view.buffer].data[view.byteOffset + acc.byteOffset]);
-      }
-
-      Ph3dDecodePrimitive primitiveData;
-      primitiveData.mesh.name = sourceMeshName(gltfMesh, {}, filepath);
-      if (primitive.material >= 0 &&
-          primitive.material < static_cast<int>(out.materials.size()))
-        primitiveData.material = primitive.material;
-
-      uint32_t vertexCount = static_cast<uint32_t>(posAccessor.count);
-      primitiveData.mesh.vertices.resize(vertexCount);
-
-      for (uint32_t i = 0; i < vertexCount; ++i) {
-        auto &v = primitiveData.mesh.vertices[i];
-        v.position = PhVector3f(positions[i * 3 + 0], positions[i * 3 + 1],
-                                positions[i * 3 + 2]);
-        v.normal = normals ? PhVector3f(normals[i * 3 + 0], normals[i * 3 + 1],
-                                        normals[i * 3 + 2])
-                           : PhVector3f(0.0f, 1.0f, 0.0f);
-        // White when the file has no COLOR_0. The shader multiplies vertex
-        // colour by the material's base colour, so seeding the vertices with
-        // the base colour factor squared it -- a 0.5 material rendered at 0.25.
-        v.color = colors ? PhColor(colors[i * 4 + 0], colors[i * 4 + 1],
-                                   colors[i * 4 + 2], colors[i * 4 + 3])
-                         : PhColor(1.0f, 1.0f, 1.0f, 1.0f);
-        v.texCoord =
-            texCoords ? PhVector2f(texCoords[i * 2 + 0], texCoords[i * 2 + 1])
-                      : PhVector2f(0.0f, 0.0f);
-      }
-
-      if (primitive.indices >= 0) {
-        const auto &idxAcc = model.accessors[primitive.indices];
-        const auto &idxView = model.bufferViews[idxAcc.bufferView];
-        const uint8_t *idxData =
-            &model.buffers[idxView.buffer]
-                 .data[idxView.byteOffset + idxAcc.byteOffset];
-        uint32_t indexCount = static_cast<uint32_t>(idxAcc.count);
-        primitiveData.mesh.indices.resize(indexCount);
-
-        if (idxAcc.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
-          const auto *src = reinterpret_cast<const uint32_t *>(idxData);
-          for (uint32_t i = 0; i < indexCount; ++i) {
-            primitiveData.mesh.indices[i] = src[i];
-          }
-        } else if (idxAcc.componentType ==
-                   TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-          const auto *src = reinterpret_cast<const uint16_t *>(idxData);
-          for (uint32_t i = 0; i < indexCount; ++i) {
-            primitiveData.mesh.indices[i] = src[i];
-          }
-        } else if (idxAcc.componentType ==
-                   TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
-          for (uint32_t i = 0; i < indexCount; ++i) {
-            primitiveData.mesh.indices[i] = idxData[i];
-          }
-        }
-      }
-
-      // Recompute smooth normals when NORMAL attribute is absent.
-      if (normals == nullptr && vertexCount >= 3) {
-        std::vector<std::array<float, 3>> accumN(vertexCount,
-                                                 {0.0f, 0.0f, 0.0f});
-
-        auto addFaceNormal = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
-          if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount)
-            return;
-          const PhVector3f &p0 = primitiveData.mesh.vertices[i0].position;
-          const PhVector3f &p1 = primitiveData.mesh.vertices[i1].position;
-          const PhVector3f &p2 = primitiveData.mesh.vertices[i2].position;
-          PhVector3f fn = (p1 - p0).cross(p2 - p0);
-          float len = fn.length();
-          if (len < 1e-7f)
-            return;
-          fn = fn / len;
-          for (uint32_t idx : {i0, i1, i2}) {
-            accumN[idx][0] += fn.x();
-            accumN[idx][1] += fn.y();
-            accumN[idx][2] += fn.z();
-          }
-        };
-
-        if (!primitiveData.mesh.indices.empty()) {
-          for (size_t i = 0; i + 2 < primitiveData.mesh.indices.size(); i += 3)
-            addFaceNormal(primitiveData.mesh.indices[i],
-                          primitiveData.mesh.indices[i + 1],
-                          primitiveData.mesh.indices[i + 2]);
-        } else {
-          for (uint32_t i = 0; i + 2 < vertexCount; i += 3)
-            addFaceNormal(i, i + 1, i + 2);
-        }
-
-        for (uint32_t i = 0; i < vertexCount; ++i) {
-          const auto &a = accumN[i];
-          float l = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-          if (l > 1e-7f)
-            primitiveData.mesh.vertices[i].normal =
-                PhVector3f(a[0] / l, a[1] / l, a[2] / l);
-        }
-      }
-
-      meshPrimitives[meshIndex].push_back(std::move(primitiveData));
-    }
   }
 
   // Where the scene's nodes put each mesh. The result has no hierarchy, so
   // the transforms are baked in -- without them a model built from placed
   // parts landed with every part at the origin. A mesh used by two nodes is
   // there twice.
-  std::vector<int> roots;
-  const int sceneIndex = model.defaultScene >= 0 ? model.defaultScene : 0;
-  if (sceneIndex < static_cast<int>(model.scenes.size())) {
-    roots = model.scenes[static_cast<size_t>(sceneIndex)].nodes;
+  std::vector<int32_t> roots;
+  const int32_t sceneIndex = model.default_scene >= 0 ? model.default_scene : 0;
+  if (sceneIndex < static_cast<int32_t>(model.scenes_count)) {
+    const auto &scene = model.scenes[sceneIndex];
+    roots.assign(scene.nodes, scene.nodes + scene.nodes_count);
   } else {
     // No scene: every node nobody parents is a root.
-    std::vector<bool> parented(model.nodes.size(), false);
-    for (const auto &node : model.nodes)
-      for (int child : node.children)
-        if (child >= 0 && child < static_cast<int>(parented.size()))
-          parented[static_cast<size_t>(child)] = true;
-    for (size_t i = 0; i < parented.size(); ++i)
+    std::vector<bool> parented(model.nodes_count, false);
+    for (uint32_t i = 0; i < model.nodes_count; ++i)
+      for (uint32_t c = 0; c < model.nodes[i].children_count; ++c)
+        parented[model.nodes[i].children[c]] = true;
+    for (uint32_t i = 0; i < model.nodes_count; ++i)
       if (!parented[i])
-        roots.push_back(static_cast<int>(i));
+        roots.push_back(static_cast<int32_t>(i));
   }
-  std::vector<bool> visited(model.nodes.size(), false);
-  std::function<void(int, const Eigen::Matrix4d &)> place =
-      [&](int index, const Eigen::Matrix4d &parentToWorld) {
-        if (index < 0 || index >= static_cast<int>(model.nodes.size()) ||
-            visited[static_cast<size_t>(index)])
-          return; // out of range, or a cycle the spec forbids
-        visited[static_cast<size_t>(index)] = true;
-        const auto &node = model.nodes[static_cast<size_t>(index)];
+  std::vector<bool> visited(model.nodes_count, false);
+  std::function<void(int32_t, const Eigen::Matrix4d &)> place =
+      [&](int32_t index, const Eigen::Matrix4d &parentToWorld) {
+        if (visited[index])
+          return; // a cycle the spec forbids
+        visited[index] = true;
+        const auto &node = model.nodes[index];
         const Eigen::Matrix4d toWorld = parentToWorld * localMatrix(node);
-        if (node.mesh >= 0 &&
-            node.mesh < static_cast<int>(meshPrimitives.size()))
-          for (const auto &primitive :
-               meshPrimitives[static_cast<size_t>(node.mesh)]) {
+        if (node.mesh >= 0)
+          for (const auto &primitive : meshPrimitives[node.mesh]) {
             Ph3dDecodePrimitive instance = placed(primitive, toWorld);
-            instance.mesh.name = sourceMeshName(
-                model.meshes[static_cast<size_t>(node.mesh)], node.name,
-                filepath);
+            instance.mesh.name = sourceMeshName(model.meshes[node.mesh],
+                                                view(node.name), filepath);
             out.primitives.push_back(std::move(instance));
           }
-        for (int child : node.children)
-          place(child, toWorld);
-        visited[static_cast<size_t>(index)] = false;
+        for (uint32_t c = 0; c < node.children_count; ++c)
+          place(node.children[c], toWorld);
+        visited[index] = false;
       };
-  for (int root : roots)
+  for (int32_t root : roots)
     place(root, Eigen::Matrix4d::Identity());
 
   // A file whose meshes no node places still has something to show.

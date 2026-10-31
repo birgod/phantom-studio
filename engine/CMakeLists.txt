@@ -22,7 +22,7 @@ find_package(libjpeg-turbo REQUIRED CONFIG)
 find_package(PNG REQUIRED CONFIG)
 find_package(libyuv REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
-find_package(TinyGLTF REQUIRED CONFIG)
+find_package(tinygltf REQUIRED CONFIG)
 find_package(tomlplusplus REQUIRED CONFIG)
 find_package(nlohmann_json REQUIRED CONFIG)
 find_package(yaml-cpp REQUIRED CONFIG)
@@ -376,7 +376,7 @@ target_link_libraries(PhEngine
         libyuv::libyuv
         ${JPEG_TARGET}
         PNG::PNG
-        TinyGLTF::TinyGLTF
+        tinygltf::tinygltf
         ufbx::ufbx
         libtess2::libtess2
         meshoptimizer::meshoptimizer

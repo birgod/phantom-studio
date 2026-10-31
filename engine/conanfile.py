@@ -15,7 +15,8 @@ class PhantomEngineConan(ConanFile):
         self.requires("libjpeg-turbo/3.2.0")
         self.requires("libpng/1.6.59")
         self.requires("libyuv/1975")
-        self.requires("tinygltf/2.9.7")
+        self.requires("tinygltf/3.0.1")
+        self.requires("nlohmann_json/3.12.0")
         self.requires("tomlplusplus/3.4.0")
         self.requires("yaml-cpp/0.9.0")
         self.requires("pugixml/1.16")
@@ -33,8 +34,6 @@ class PhantomEngineConan(ConanFile):
 
     def configure(self):
         self.options["libyuv"].with_jpeg = "libjpeg-turbo"
-        self.options["tinygltf"].stb_image = False
-        self.options["tinygltf"].stb_image_write = False
         self.options["spdlog"].use_std_fmt = True
         self.options["cpp-httplib"].with_mbedtls = True
         if not self.options.use_system_sdl:
