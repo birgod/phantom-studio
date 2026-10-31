@@ -2,26 +2,17 @@
 #include "PhActuatorComponent3d.hpp"
 #include "PhDeviceResource.hpp"
 #include "PhJointComponent3d.hpp"
+#include "PhKinematics3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhRigidBodyComponent3d.hpp"
-#include <cmath>
 #include <functional>
 #include <mutex>
-#include <numbers>
 #include <vector>
 
 namespace {
-
-constexpr float kPi = std::numbers::pi_v<float>;
-
-// Into (-pi, pi].
-float wrapAngle(float angle) {
-  angle = std::remainder(angle, 2.0f * kPi);
-  return angle <= -kPi ? angle + 2.0f * kPi : angle;
-}
 
 PhPhysicsActuatorType physicsTypeFor(PhActuatorType type) {
   switch (type) {
@@ -48,9 +39,7 @@ struct PhRobotComponent3d::Impl {
     PhNode3d *node = nullptr;
     PhVector3f restPosition = PhVector3f::Zero();
     PhQuaternionf restRotation;
-    PhVector3f axis = PhVector3f::UnitX();
-    PhVector3f anchor = PhVector3f::Zero();
-    bool slider = false;
+    PhKinematicJoint kinematics;
     // The coordinate, unwrapped: a continuous joint turns past pi.
     float position = 0.0f;
     bool measured = false;
@@ -77,20 +66,14 @@ struct PhRobotComponent3d::Impl {
     std::vector<PhActuatorComponent3d *> actuators;
     const std::function<void(PhNode3d &)> walk = [&](PhNode3d &node) {
       for (auto *joint : node.getComponents<PhJointComponent3d>()) {
-        const auto type = joint->getJointType();
-        if (type != PhPhysicsJointType::Hinge &&
-            type != PhPhysicsJointType::Slider)
-          continue;
         Joint entry;
+        entry.kinematics = phKinematicJointOf(*joint);
+        if (!entry.kinematics.moves())
+          continue;
         entry.joint = joint;
         entry.node = &node;
         entry.restPosition = node.transform().position();
         entry.restRotation = node.transform().rotation();
-        const PhVector3f axis = joint->getAxis();
-        entry.axis = axis.lengthSquared() > 0.0f ? axis.normalized()
-                                                 : PhVector3f::UnitX();
-        entry.anchor = joint->getAnchor();
-        entry.slider = type == PhPhysicsJointType::Slider;
         joints.push_back(std::move(entry));
       }
       for (auto *actuator : node.getComponents<PhActuatorComponent3d>())
@@ -139,33 +122,15 @@ struct PhRobotComponent3d::Impl {
 
   // Where the joint is, from how far its node has moved off its zero.
   static float measure(const Joint &entry) {
-    const PhTransformf &now = entry.node->transform();
-    if (entry.slider)
-      return entry.restRotation.rotateInverse(now.position() - entry.restPosition)
-          .dot(entry.axis);
-    // The turn about the axis: the twist part of the rotation off its zero.
-    const PhQuaternionf turn = entry.restRotation.inverse() * now.rotation();
-    const float angle = 2.0f * std::atan2(turn.vec().dot(entry.axis), turn.w());
-    return entry.measured
-               ? entry.position + wrapAngle(angle - wrapAngle(entry.position))
-               : wrapAngle(angle);
+    return static_cast<float>(phMeasureJointNode(
+        *entry.node, entry.restPosition, entry.restRotation, entry.kinematics,
+        entry.measured ? entry.position : 0.0f));
   }
 
   // Put the node where the joint at `value` puts it.
   static void pose(Joint &entry, float value) {
-    PhTransformf &transform = entry.node->transform();
-    if (entry.slider) {
-      transform.setPosition(entry.restPosition +
-                            entry.restRotation.rotate(entry.axis * value));
-      transform.setRotation(entry.restRotation);
-      return;
-    }
-    // About the anchor, which stays where it is.
-    const PhQuaternionf turn(entry.axis, value);
-    transform.setRotation(entry.restRotation * turn);
-    transform.setPosition(
-        entry.restPosition +
-        entry.restRotation.rotate(entry.anchor - turn.rotate(entry.anchor)));
+    phPoseJointNode(*entry.node, entry.restPosition, entry.restRotation,
+                    entry.kinematics, value);
   }
 
   // Every joint back where it was when the scene started, so that starting
@@ -314,7 +279,8 @@ void PhRobotComponent3d::onUpdate(double deltaTime) {
       } else if (actuator->hasPosition()) {
         // A wheel that says where it is: turned as far as it moved.
         const float at = actuator->position();
-        value = entry.position + (entry.hasReported ? at - entry.reported : 0.0f);
+        value =
+            entry.position + (entry.hasReported ? at - entry.reported : 0.0f);
         entry.reported = at;
         entry.hasReported = true;
       } else {

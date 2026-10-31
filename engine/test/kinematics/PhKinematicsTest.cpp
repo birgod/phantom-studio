@@ -1,0 +1,382 @@
+#include "PhEngine.hpp"
+#include "PhForwardKinematicsNode.hpp"
+#include "PhGraphPort.hpp"
+#include "PhInverseKinematicsNode.hpp"
+#include "PhJointComponent3d.hpp"
+#include "PhKinematicModel.hpp"
+#include "PhKinematics3d.hpp"
+#include "PhKinematicsServer.hpp"
+#include "PhNode3d.hpp"
+#include "PhTensor.hpp"
+#include "PhVariant.hpp"
+#include <cmath>
+#include <gtest/gtest.h>
+#include <numbers>
+#include <random>
+
+namespace {
+
+constexpr double kPi = std::numbers::pi;
+
+PhKinematicJoint link(std::string name, int parent, PhVector3d at,
+                      PhKinematicJointType type = PhKinematicJointType::Fixed,
+                      PhVector3d axis = PhVector3d::UnitZ()) {
+  PhKinematicJoint joint;
+  joint.name = name;
+  joint.link = std::move(name);
+  joint.parent = parent;
+  joint.origin.position = at;
+  joint.type = type;
+  joint.axis = axis;
+  return joint;
+}
+
+// Two links in the XY plane, 0.3 and 0.25 long, turning about Z.
+PhKinematicModel planarArm() {
+  PhKinematicModel model;
+  model.joints.push_back(link("base", -1, PhVector3d::Zero()));
+  model.joints.push_back(
+      link("shoulder", 0, PhVector3d::Zero(), PhKinematicJointType::Revolute));
+  model.joints.push_back(link("elbow", 1, PhVector3d(0.3, 0.0, 0.0),
+                              PhKinematicJointType::Revolute));
+  model.joints.push_back(link("tip", 2, PhVector3d(0.25, 0.0, 0.0)));
+  return model;
+}
+
+PhVector3d planarTip(double a, double b) {
+  return PhVector3d(0.3 * std::cos(a) + 0.25 * std::cos(a + b),
+                    0.3 * std::sin(a) + 0.25 * std::sin(a + b), 0.0);
+}
+
+// Six turning joints and a wrist, as an industrial arm has them.
+PhKinematicModel sixAxisArm() {
+  using T = PhKinematicJointType;
+  PhKinematicModel model;
+  model.joints.push_back(link("base", -1, PhVector3d::Zero()));
+  model.joints.push_back(
+      link("j1", 0, PhVector3d::Zero(), T::Revolute, PhVector3d::UnitY()));
+  model.joints.push_back(link("j2", 1, PhVector3d(0.0, 0.1, 0.0), T::Revolute));
+  model.joints.push_back(link("j3", 2, PhVector3d(0.3, 0.0, 0.0), T::Revolute));
+  model.joints.push_back(link("j4", 3, PhVector3d(0.25, 0.0, 0.0), T::Revolute,
+                              PhVector3d::UnitX()));
+  model.joints.push_back(
+      link("j5", 4, PhVector3d(0.05, 0.0, 0.0), T::Revolute));
+  model.joints.push_back(link("j6", 5, PhVector3d(0.05, 0.0, 0.0), T::Revolute,
+                              PhVector3d::UnitX()));
+  model.joints.push_back(link("tool", 6, PhVector3d(0.05, 0.0, 0.0)));
+  return model;
+}
+
+std::unique_ptr<PhKinematicsSolver> solverFor(const PhKinematicModel &model) {
+  return phCreateDlsKinematicsProvider()->createSolver(model);
+}
+
+double distance(const PhVector3d &a, const PhVector3d &b) {
+  return (a - b).norm();
+}
+
+// q and -q are the same rotation: 2 pi apart as angle() reads them.
+double angleBetween(const PhQuaterniond &a, const PhQuaterniond &b) {
+  const double angle = (a.inverse() * b).normalized().angle();
+  return std::min(angle, 2 * kPi - angle);
+}
+
+PhKinematicsServer *ensureServer() {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.getSubsystem<PhKinematicsServer>()) {
+    auto server = std::make_unique<PhKinematicsServer>();
+    server->initialize();
+    engine.registerSubsystem(std::move(server));
+  }
+  return engine.getSubsystem<PhKinematicsServer>();
+}
+
+} // namespace
+
+TEST(PhKinematicModel, ForwardFollowsTheJoints) {
+  const PhKinematicModel model = planarArm();
+  ASSERT_EQ(model.coordinateCount(), 2);
+  for (const auto [a, b] : {std::pair{0.0, 0.0}, {0.4, -1.1}, {-2.0, 2.5}}) {
+    const auto frames = model.forward({a, b});
+    EXPECT_LT(distance(frames[3].position, planarTip(a, b)), 1e-12);
+    EXPECT_NEAR(frames[3].rotation.angle(),
+                std::abs(std::remainder(a + b, 2 * kPi)), 1e-9);
+  }
+}
+
+TEST(PhKinematicModel, AJointReadsBackTheCoordinateThatMovedIt) {
+  PhKinematicJoint joint;
+  joint.type = PhKinematicJointType::Revolute;
+  joint.axis = PhVector3d(0.0, 1.0, 1.0).normalized();
+  joint.anchor = PhVector3d(0.1, -0.2, 0.3);
+  for (const double angle : {0.0, 0.7, -2.9, 3.1})
+    EXPECT_NEAR(joint.coordinateOf(joint.motion(angle)), angle, 1e-12);
+  // About the anchor, which stays put.
+  const PhKinematicPose turned = joint.motion(1.0);
+  EXPECT_LT(distance(turned.position + turned.rotation.rotate(joint.anchor),
+                     joint.anchor),
+            1e-12);
+  // Past pi, the turn nearest the one it came from.
+  EXPECT_NEAR(joint.coordinateOf(joint.motion(3.5), 3.0), 3.5, 1e-12);
+  EXPECT_NEAR(joint.coordinateOf(joint.motion(3.5)), 3.5 - 2 * kPi, 1e-12);
+
+  joint.type = PhKinematicJointType::Prismatic;
+  EXPECT_NEAR(joint.coordinateOf(joint.motion(-0.04)), -0.04, 1e-12);
+}
+
+TEST(PhKinematicsSolver, ReachesAPlaceWithinReach) {
+  const PhKinematicModel model = planarArm();
+  auto solver = solverFor(model);
+  PhIkRequest request;
+  request.targets.push_back({3, planarTip(0.8, -1.3)});
+  const PhIkResult result = solver->solve(request);
+  ASSERT_TRUE(result.reached);
+  EXPECT_LT(distance(model.forward(result.coordinates)[3].position,
+                     planarTip(0.8, -1.3)),
+            1e-4);
+  EXPECT_LE(result.positionError, 1e-4);
+}
+
+TEST(PhKinematicsSolver, KeepsToTheElbowItStartedFrom) {
+  // Two answers reach this place: the elbow bent either way. Starting near
+  // one, the arm must stay on it rather than swing over to the other.
+  const PhKinematicModel model = planarArm();
+  auto solver = solverFor(model);
+  for (const double bend : {-1.2, 1.2}) {
+    PhIkRequest request;
+    request.targets.push_back(
+        {3, planarTip(0.3, bend) + PhVector3d(0.01, 0.01, 0.0)});
+    request.seed = {0.3, bend};
+    const PhIkResult result = solver->solve(request);
+    ASSERT_TRUE(result.reached);
+    EXPECT_GT(result.coordinates[1] * bend, 0.0) << "bend " << bend;
+    EXPECT_NEAR(result.coordinates[1], bend, 0.2);
+  }
+}
+
+TEST(PhKinematicsSolver, StaysWithinLimitsAndSaysWhenItFallsShort) {
+  PhKinematicModel model = planarArm();
+  model.joints[2].lower = -0.5; // the elbow bends no further than this
+  model.joints[2].upper = 0.5;
+  auto solver = solverFor(model);
+  PhIkRequest request;
+  request.targets.push_back({3, planarTip(0.0, -1.5)});
+  const PhIkResult result = solver->solve(request);
+  EXPECT_FALSE(result.reached);
+  EXPECT_GE(result.coordinates[1], -0.5 - 1e-12);
+  EXPECT_LE(result.coordinates[1], 0.5 + 1e-12);
+  // As near as it can: the elbow bent to its limit (either way reaches as
+  // near), the arm turned towards the target.
+  EXPECT_NEAR(std::abs(result.coordinates[1]), 0.5, 1e-3);
+  const double nearest =
+      std::sqrt(0.3 * 0.3 + 0.25 * 0.25 + 2 * 0.3 * 0.25 * std::cos(0.5)) -
+      planarTip(0.0, -1.5).norm();
+  const double left = distance(model.forward(result.coordinates)[3].position,
+                               planarTip(0.0, -1.5));
+  EXPECT_NEAR(result.positionError, left, 1e-9);
+  EXPECT_NEAR(left, nearest, 1e-4);
+}
+
+TEST(PhKinematicsSolver, StretchesTowardsAPlaceOutOfReach) {
+  const PhKinematicModel model = planarArm();
+  auto solver = solverFor(model);
+  PhIkRequest request;
+  request.targets.push_back({3, PhVector3d(0.0, 1.0, 0.0)});
+  request.seed = {0.5, 0.5};
+  const PhIkResult result = solver->solve(request);
+  EXPECT_FALSE(result.reached);
+  EXPECT_NEAR(result.positionError, 1.0 - 0.55, 1e-3);
+  EXPECT_LT(distance(model.forward(result.coordinates)[3].position,
+                     PhVector3d(0.0, 0.55, 0.0)),
+            1e-3);
+}
+
+TEST(PhKinematicsSolver, PlacesASixAxisToolAndTurnsIt) {
+  const PhKinematicModel model = sixAxisArm();
+  auto solver = solverFor(model);
+  std::mt19937 random(7);
+  std::uniform_real_distribution<double> range(-1.2, 1.2);
+  for (int trial = 0; trial < 20; ++trial) {
+    std::vector<double> pose(6);
+    for (double &q : pose)
+      q = range(random);
+    const PhKinematicPose goal = model.forward(pose)[7];
+    PhIkRequest request;
+    request.targets.push_back({7, goal.position, goal.rotation, 1.0, 1.0});
+    const PhIkResult result = solver->solve(request);
+    ASSERT_TRUE(result.reached) << "trial " << trial;
+    const PhKinematicPose got = model.forward(result.coordinates)[7];
+    EXPECT_LT(distance(got.position, goal.position), 1e-4) << "trial " << trial;
+    EXPECT_LT(angleBetween(got.rotation, goal.rotation), 1e-3)
+        << "trial " << trial;
+  }
+}
+
+TEST(PhKinematicsSolver, SlidesAPrismaticJoint) {
+  using T = PhKinematicJointType;
+  PhKinematicModel model;
+  model.joints.push_back(link("base", -1, PhVector3d::Zero()));
+  model.joints.push_back(
+      link("lift", 0, PhVector3d::Zero(), T::Prismatic, PhVector3d::UnitY()));
+  model.joints.push_back(link("reach", 1, PhVector3d::Zero(), T::Prismatic));
+  model.joints[2].axis = PhVector3d::UnitX();
+  model.joints[2].lower = 0.0;
+  model.joints[2].upper = 0.4;
+  auto solver = solverFor(model);
+  PhIkRequest request;
+  request.targets.push_back({2, PhVector3d(0.25, -0.1, 0.0)});
+  const PhIkResult result = solver->solve(request);
+  ASSERT_TRUE(result.reached);
+  EXPECT_NEAR(result.coordinates[0], -0.1, 1e-4);
+  EXPECT_NEAR(result.coordinates[1], 0.25, 1e-4);
+}
+
+TEST(PhKinematicsServer, OffersItsOwnSolverAndThePluginsOnes) {
+  PhKinematicsServer server;
+  server.initialize();
+  ASSERT_EQ(server.getProviderNames(), std::vector<std::string>{"dls"});
+  EXPECT_NE(server.createSolver(planarArm()), nullptr);
+  EXPECT_EQ(server.createSolver(planarArm(), "nonesuch"), nullptr);
+
+  struct Other : PhKinematicsProvider {
+    std::string name() const override { return "other"; }
+    std::unique_ptr<PhKinematicsSolver>
+    createSolver(const PhKinematicModel &) override {
+      return nullptr;
+    }
+  };
+  server.registerProvider(std::make_shared<Other>());
+  EXPECT_EQ(server.getProviderNames(),
+            (std::vector<std::string>{"dls", "other"}));
+  server.unregisterProvider("other");
+  EXPECT_EQ(server.getProviderNames(), std::vector<std::string>{"dls"});
+}
+
+namespace {
+
+// The planar arm as a scene builds it: nodes, and hinges on them.
+struct SceneArm {
+  PhNode3d root{"Arm"};
+  PhNode3d *upper = nullptr;
+  PhNode3d *fore = nullptr;
+  PhNode3d *tip = nullptr;
+
+  static void hinge(PhNode3d &node, const std::string &name) {
+    auto joint = std::make_shared<PhJointComponent3d>();
+    joint->setName(name);
+    joint->setJointType(PhPhysicsJointType::Hinge);
+    joint->setAxis(PhVector3f::UnitZ());
+    node.addComponent(joint);
+  }
+
+  SceneArm() {
+    root.transform().setPosition(PhVector3f(5.0f, 0.0f, 0.0f));
+    upper = root.createChild("Upper");
+    hinge(*upper, "shoulder");
+    fore = upper->createChild("Fore");
+    fore->transform().setPosition(PhVector3f(0.3f, 0.0f, 0.0f));
+    hinge(*fore, "elbow");
+    tip = fore->createChild("Tip");
+    tip->transform().setPosition(PhVector3f(0.25f, 0.0f, 0.0f));
+  }
+};
+
+PhVector3d worldOf(const PhNode3d &node) {
+  const PhMatrix4f m = node.getWorldMatrix();
+  return PhVector3d(m.toEigen()(0, 3), m.toEigen()(1, 3), m.toEigen()(2, 3));
+}
+
+} // namespace
+
+TEST(PhKinematics3d, AModelOfANodeTreePosesItAsTheNodesWould) {
+  SceneArm arm;
+  const PhKinematicModel model = phKinematicModelOf(arm.root);
+  ASSERT_EQ(model.joints.size(), 4u);
+  ASSERT_EQ(model.coordinateCount(), 2);
+  EXPECT_EQ(model.findJoint("elbow"), 2);
+  const int tip = model.findLink(arm.tip->getId());
+  ASSERT_EQ(tip, 3);
+
+  // Posed from the coordinates as a robot poses its nodes, the tip lands where
+  // the model says, in the robot's frame.
+  const std::vector<double> q{0.6, -0.9};
+  const PhVector3f upperRest = arm.upper->transform().position();
+  const PhQuaternionf upperRot = arm.upper->transform().rotation();
+  const PhVector3f foreRest = arm.fore->transform().position();
+  const PhQuaternionf foreRot = arm.fore->transform().rotation();
+  phPoseJointNode(*arm.upper, upperRest, upperRot, model.joints[1], q[0]);
+  phPoseJointNode(*arm.fore, foreRest, foreRot, model.joints[2], q[1]);
+  const PhVector3d expected = planarTip(q[0], q[1]) + PhVector3d(5.0, 0.0, 0.0);
+  EXPECT_LT(distance(worldOf(*arm.tip), expected), 1e-6);
+  EXPECT_LT(distance(model.forward(q)[tip].position, planarTip(q[0], q[1])),
+            1e-6);
+
+  EXPECT_NEAR(
+      phMeasureJointNode(*arm.fore, foreRest, foreRot, model.joints[2], 0.0),
+      q[1], 1e-6);
+
+  // While a robot poses them, its nodes' zeros are where they are saved.
+  arm.fore->setSavedPose(PhTransformf(foreRest, foreRot));
+  const PhKinematicModel again = phKinematicModelOf(arm.root);
+  EXPECT_LT(distance(again.joints[2].origin.position, PhVector3d(0.3, 0, 0)),
+            1e-6);
+}
+
+TEST(PhInverseKinematicsNode, CommandsTheJointsThatReachTheTarget) {
+  ensureServer();
+  SceneArm arm;
+  PhInverseKinematicsNode ik;
+  ik.setRobot(arm.root.getId());
+  ik.setTip(arm.tip->getId());
+  ik.setJoints("elbow, shoulder");
+  ik.start();
+
+  const PhVector3d goal = planarTip(0.2, 1.1);
+  ik.findInput("position")
+      ->setValue(PhVariant(std::make_shared<PhVector3f>(
+          static_cast<float>(goal.x()), static_cast<float>(goal.y()), 0.0f)));
+  ik.process();
+  EXPECT_EQ(ik.findOutput("error")->value().toString(), "");
+  ASSERT_TRUE(ik.findOutput("reached")->value().toBool());
+  const auto joints = ik.findOutput("joints")->value().getAs<PhTensor>();
+  ASSERT_TRUE(joints);
+  ASSERT_EQ(joints->elementCount(), 2);
+  // In the order asked for: elbow first.
+  const PhVector3d got =
+      planarTip(joints->floatData()[1], joints->floatData()[0]);
+  EXPECT_LT(distance(got, goal), 1e-3);
+
+  // And back: where those coordinates put the tip.
+  PhForwardKinematicsNode fk;
+  fk.setRobot(arm.root.getId());
+  fk.setTip(arm.tip->getId());
+  fk.setJoints("elbow, shoulder");
+  fk.start();
+  fk.findInput("joints")->setValue(PhVariant(joints));
+  fk.process();
+  const auto at = fk.findOutput("position")->value().getAs<PhVector3f>();
+  ASSERT_TRUE(at);
+  EXPECT_NEAR(at->x(), goal.x(), 1e-3);
+  EXPECT_NEAR(at->y(), goal.y(), 1e-3);
+}
+
+TEST(PhInverseKinematicsNode, SaysWhatIsMissing) {
+  ensureServer();
+  PhInverseKinematicsNode ik;
+  ik.start();
+  ik.process();
+  EXPECT_NE(ik.findOutput("error")->value().toString().find("robot"),
+            std::string::npos);
+
+  SceneArm arm;
+  ik.setRobot(arm.root.getId());
+  ik.process();
+  EXPECT_NE(ik.findOutput("error")->value().toString().find("tip"),
+            std::string::npos);
+
+  ik.setRobot("no-such-object");
+  ik.process();
+  ik.process();
+  EXPECT_NE(ik.findOutput("error")->value().toString().find("No robot"),
+            std::string::npos);
+}
