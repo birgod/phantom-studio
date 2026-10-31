@@ -810,6 +810,87 @@ TEST(PhOmniBaseNode, AMoveEndsWithTheGraphAndWithAStall) {
   node.unload();
 }
 
+// The ports an Agent Tool and a Tool Result wire to: how a move came out is what
+// goes back to the agent.
+TEST(PhOmniBaseNode, AMoveFromTheGraphSaysHowItEnded) {
+  PhOmniBaseNode node;
+  node.load();
+  node.start();
+  node.process();
+  const auto pulses = [&](const char *output) {
+    return node.findOutput(output)->value().toString();
+  };
+  const auto result = [&] { return pulses("moveResult"); };
+  int pulse = 0;
+  const auto move = [&](float forward, float turn) {
+    node.findInput("moveForward")->setValue(PhVariant(static_cast<double>(forward)));
+    node.findInput("moveTurn")->setValue(PhVariant(static_cast<double>(turn)));
+    node.findInput("move")->setValue(PhVariant(++pulse));
+    node.process();
+  };
+
+  // Refused: it never starts, and says so at once.
+  std::string before = pulses("moveEnded");
+  move(0.6f, 0.0f);
+  EXPECT_FALSE(node.moving());
+  EXPECT_EQ(result().rfind("refused", 0), 0u) << result();
+  EXPECT_NE(pulses("moveEnded"), before);
+
+  // The whole way.
+  move(0.02f, 0.0f);
+  EXPECT_TRUE(node.moving());
+  before = pulses("moveEnded");
+  const auto began = std::chrono::steady_clock::now();
+  while (node.moving() && std::chrono::steady_clock::now() - began <
+                              std::chrono::seconds(2)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    node.process();
+  }
+  EXPECT_EQ(result(), "done");
+  EXPECT_NE(pulses("moveEnded"), before);
+
+  // A pulse already seen does not move it again.
+  node.process();
+  EXPECT_FALSE(node.moving());
+
+  // Stopped from the graph.
+  move(0.5f, 0.0f);
+  EXPECT_TRUE(node.moving());
+  node.findInput("stopMove")->setValue(PhVariant(1));
+  node.process();
+  EXPECT_FALSE(node.moving());
+  EXPECT_EQ(result(), "stopped");
+  node.stop();
+  node.unload();
+}
+
+// A person driving: the move ends, says who, and no new one starts until they
+// have let go for a while.
+TEST(PhOmniBaseNode, AHandEndsAMoveAndHoldsOffTheNext) {
+  PhOmniBaseNode node;
+  node.setNormalized(true);
+  node.setMoveHoldoff(0.2f);
+  ASSERT_TRUE(node.moveBy(0.5f, 0.0f, 0.0f));
+  node.process();
+  EXPECT_TRUE(node.moving());
+  const std::string before = node.findOutput("interrupted")->value().toString();
+
+  wheelsFor(node, 0.0f, 0.0f, 1.0f);
+  EXPECT_FALSE(node.moving());
+  EXPECT_EQ(node.findOutput("moveResult")->value().toString(),
+            "interrupted: a person took the controls");
+  EXPECT_NE(node.findOutput("interrupted")->value().toString(), before);
+
+  wheelsFor(node, 0.0f, 0.0f, 0.0f); // let go
+  EXPECT_FALSE(node.moveBy(0.1f, 0.0f, 0.0f));
+  node.process();
+  EXPECT_EQ(node.findOutput("moveResult")->value().toString(),
+            "refused: a person is at the controls");
+  std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  EXPECT_TRUE(node.moveBy(0.1f, 0.0f, 0.0f));
+  EXPECT_TRUE(node.moving());
+}
+
 // Wheels whose positive is the other way: told the opposite, and what they
 // report still reads as the base moving the way it was told.
 TEST(PhOmniBaseNode, ReversedWheelsMoveTheBaseTheSameWay) {

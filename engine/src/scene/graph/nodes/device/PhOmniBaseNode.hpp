@@ -36,8 +36,15 @@
 // by time, not by what the wheels report, so how far is only as good as their
 // grip. A move past `maxMoveDistance` or `maxMoveTurn` is refused, and any
 // input that is not at rest ends the move and takes over: a hand on the stick
-// outranks it. A move also ends with the graph, and with a stall: it never
-// picks up again later, when nobody expects the base to set off.
+// outranks it, and for `moveHoldoff` seconds after the last touch a new move is
+// refused. A move also ends with the graph, and with a stall: it never picks up
+// again later, when nobody expects the base to set off.
+//
+// From a graph, `move` does the same with "moveForward", "moveLeft" and
+// "moveTurn", and `stopMove` stops. However a move ends, or is refused,
+// `moveEnded` fires with "moveResult" saying how: what a Tool Result hands back
+// to an Agent. `interrupted` fires as well when a hand ended it: wire it to the
+// Agent's `stop`, so the next thing it decides is not to carry on.
 class PH_API PhOmniBaseNode : public PhGraphNode {
 private:
   struct Impl;
@@ -84,7 +91,13 @@ public:
   void setMaxMoveDistance(float metres);
   float maxMoveTurn() const;
   void setMaxMoveTurn(float radians);
+  // Seconds after the last touch of the inputs that a move is refused.
+  float moveHoldoff() const;
+  void setMoveHoldoff(float seconds);
 
   void process() override;
+
+protected:
+  void onStart() override;
   void onStop() override;
 };

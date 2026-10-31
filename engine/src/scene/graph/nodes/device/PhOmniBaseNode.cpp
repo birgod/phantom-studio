@@ -1,5 +1,6 @@
 #include "PhOmniBaseNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhGraphTriggerState.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include "PhTensor.hpp"
@@ -9,8 +10,10 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <mutex>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -73,6 +76,7 @@ struct PhOmniBaseNode::Impl {
   float moveTurnSpeed = 30.0f * kDegree;
   float maxMoveDistance = 0.5f;
   float maxMoveTurn = 180.0f * kDegree;
+  float moveHoldoff = 3.0f;
 
   // The move under way: how the base goes, for how much longer. Guarded, as
   // moveBy() comes from whichever thread decided.
@@ -82,6 +86,21 @@ struct PhOmniBaseNode::Impl {
   Eigen::Vector3f moveTwist = Eigen::Vector3f::Zero();
   double moveLeft = 0.0;
   Clock::time_point moveStepped;
+  bool touched = false; // the inputs have been off rest, last at touchedAt
+  Clock::time_point touchedAt;
+  // How the last move ended, until process() has told the graph.
+  bool endPending = false;
+  bool interruptedPending = false;
+  std::string endResult;
+
+  PhGraphTriggerState moveTrigger;
+  PhGraphTriggerState stopTrigger;
+
+  void ended(std::string result) { // moveMutex held
+    moving = false;
+    endPending = true;
+    endResult = std::move(result);
+  }
 
   // Row i: how far wheel i's rim moves for a unit of forward, left and turn.
   Eigen::MatrixXf rims() const {
@@ -109,6 +128,14 @@ PhOmniBaseNode::PhOmniBaseNode() : _impl(std::make_unique<Impl>()) {
   addOutput("measuredForward", "number");
   addOutput("measuredLeft", "number");
   addOutput("measuredTurn", "number");
+  addExecInput("move");
+  addExecInput("stopMove");
+  addInput("moveForward", "number");
+  addInput("moveLeft", "number");
+  addInput("moveTurn", "number");
+  addOutput("moveResult", "string");
+  addExecOutput("moveEnded");
+  addExecOutput("interrupted");
 }
 
 PhOmniBaseNode::~PhOmniBaseNode() = default;
@@ -184,31 +211,46 @@ bool PhOmniBaseNode::moveBy(float forward, float left, float turn) {
   auto &impl = *_impl;
   const float distance = std::hypot(forward, left);
   const float angle = std::abs(turn);
+  std::lock_guard lock(impl.moveMutex);
   if (!std::isfinite(distance) || !std::isfinite(angle) ||
       distance > impl.maxMoveDistance || angle > impl.maxMoveTurn) {
     PH_LOG_WARN("Omni Base: move of {} m and {} rad refused: past the limit of "
                 "{} m and {} rad",
                 distance, angle, impl.maxMoveDistance, impl.maxMoveTurn);
+    impl.ended(std::format("refused: at most {} m and {} rad at a time",
+                           impl.maxMoveDistance, impl.maxMoveTurn));
+    return false;
+  }
+  if (impl.touched &&
+      std::chrono::duration<float>(Impl::Clock::now() - impl.touchedAt).count() <
+          impl.moveHoldoff) {
+    impl.ended("refused: a person is at the controls");
     return false;
   }
   const float speed = std::min(impl.moveSpeed, impl.maxSpeed);
   const float turnSpeed = std::min(impl.moveTurnSpeed, impl.maxTurn);
-  if ((distance > 0.0f && speed <= 0.0f) || (angle > 0.0f && turnSpeed <= 0.0f))
+  if ((distance > 0.0f && speed <= 0.0f) ||
+      (angle > 0.0f && turnSpeed <= 0.0f)) {
+    impl.ended("refused: the move speed is not set");
     return false;
+  }
   const float seconds = std::max(distance > 0.0f ? distance / speed : 0.0f,
                                  angle > 0.0f ? angle / turnSpeed : 0.0f);
-  std::lock_guard lock(impl.moveMutex);
-  impl.moving = seconds > 0.0f;
+  if (seconds <= 0.0f) {
+    impl.ended("done");
+    return true;
+  }
+  impl.moving = true;
   impl.moveLeft = seconds;
-  if (impl.moving)
-    impl.moveTwist = Eigen::Vector3f(forward, left, turn) / seconds;
+  impl.moveTwist = Eigen::Vector3f(forward, left, turn) / seconds;
   impl.moveStepped = Impl::Clock::now();
   return true;
 }
 
 void PhOmniBaseNode::stopMove() {
   std::lock_guard lock(_impl->moveMutex);
-  _impl->moving = false;
+  if (_impl->moving)
+    _impl->ended("stopped");
 }
 
 bool PhOmniBaseNode::moving() const {
@@ -248,6 +290,14 @@ void PhOmniBaseNode::setMaxMoveTurn(float radians) {
   notifyPropertyChanged("maxMoveTurn");
 }
 
+float PhOmniBaseNode::moveHoldoff() const { return _impl->moveHoldoff; }
+void PhOmniBaseNode::setMoveHoldoff(float seconds) {
+  if (_impl->moveHoldoff == seconds)
+    return;
+  _impl->moveHoldoff = seconds;
+  notifyPropertyChanged("moveHoldoff");
+}
+
 void PhOmniBaseNode::process() {
   auto ins = getInputs();
   auto outs = getOutputs();
@@ -266,10 +316,35 @@ void PhOmniBaseNode::process() {
                               static_cast<float>(ins[1]->value().toReal()),
                               static_cast<float>(ins[2]->value().toReal()));
   Eigen::Vector3f wanted = twist.cwiseProduct(units);
+
+  const auto number = [this](const char *input) {
+    const PhGraphPort *port = findInput(input);
+    return port ? static_cast<float>(port->value().toReal()) : 0.0f;
+  };
+  const auto pulsed = [this](const char *input, PhGraphTriggerState &state) {
+    const PhGraphPort *port = findInput(input);
+    return port && state.detect(port->value());
+  };
+  // A hand first, so a move it arrives with is refused.
+  const bool touched = wanted != Eigen::Vector3f::Zero();
+  if (touched) {
+    std::lock_guard lock(_impl->moveMutex);
+    _impl->touched = true;
+    _impl->touchedAt = Impl::Clock::now();
+  }
+  if (pulsed("stopMove", _impl->stopTrigger))
+    stopMove();
+  if (pulsed("move", _impl->moveTrigger))
+    moveBy(number("moveForward"), number("moveLeft"), number("moveTurn"));
+
   std::unique_lock moveLock(_impl->moveMutex);
-  if (_impl->moving && (wanted != Eigen::Vector3f::Zero() || // a hand on the stick
-                        Impl::Clock::now() - _impl->moveStepped > kMoveStall))
-    _impl->moving = false;
+  if (_impl->moving && touched) {
+    _impl->ended("interrupted: a person took the controls");
+    _impl->interruptedPending = true;
+  } else if (_impl->moving &&
+             Impl::Clock::now() - _impl->moveStepped > kMoveStall) {
+    _impl->ended("interrupted: the graph stalled");
+  }
   const bool moving = _impl->moving;
   if (moving)
     wanted = _impl->moveTwist;
@@ -289,10 +364,15 @@ void PhOmniBaseNode::process() {
     _impl->moveLeft -=
         std::chrono::duration<double>(now - _impl->moveStepped).count() * scale;
     _impl->moveStepped = now;
-    if (_impl->moveLeft <= 0.0)
-      _impl->moving = false;
+    if (_impl->moving && _impl->moveLeft <= 0.0)
+      _impl->ended("done");
     moveLock.unlock();
   }
+  moveLock.lock();
+  const bool ended = std::exchange(_impl->endPending, false);
+  const bool interrupted = std::exchange(_impl->interruptedPending, false);
+  const std::string result = _impl->endResult;
+  moveLock.unlock();
   auto out = PhTensor::zeros({n});
   for (int64_t i = 0; i < n; ++i)
     out->floatData()[i] = wheels[static_cast<Eigen::Index>(i)];
@@ -318,9 +398,33 @@ void PhOmniBaseNode::process() {
   outs[2]->setValue(static_cast<double>(measured.x()));
   outs[3]->setValue(static_cast<double>(measured.y()));
   outs[4]->setValue(static_cast<double>(measured.z()));
+
+  if (auto *port = findOutput("moveResult"))
+    port->setValue(PhVariant(result));
+  if (ended)
+    trigger("moveEnded");
+  if (interrupted)
+    trigger("interrupted");
 }
 
-void PhOmniBaseNode::onStop() { stopMove(); }
+void PhOmniBaseNode::onStart() {
+  PhGraphNode::onStart();
+  // A pulse left on a pin from before is not a request now.
+  if (const PhGraphPort *port = findInput("move"))
+    _impl->moveTrigger.observe(port->value());
+  if (const PhGraphPort *port = findInput("stopMove"))
+    _impl->stopTrigger.observe(port->value());
+}
+
+void PhOmniBaseNode::onStop() {
+  {
+    std::lock_guard lock(_impl->moveMutex);
+    _impl->moving = false;
+    _impl->endPending = false;
+    _impl->interruptedPending = false;
+  }
+  PhGraphNode::onStop();
+}
 
 PH_REGISTRATION {
   PhType<PhOmniBaseNode>("OmniBaseNode")
@@ -384,5 +488,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The farthest one moveBy may go, in metres.")
       .property("maxMoveTurn", &PhOmniBaseNode::maxMoveTurn,
                 &PhOmniBaseNode::setMaxMoveTurn)
-      .meta(PhMeta::Description, "The most one moveBy may turn, in radians.");
+      .meta(PhMeta::Description, "The most one moveBy may turn, in radians.")
+      .property("moveHoldoff", &PhOmniBaseNode::moveHoldoff,
+                &PhOmniBaseNode::setMoveHoldoff)
+      .meta(PhMeta::Description,
+            "Seconds after the inputs were last touched that a move is "
+            "refused: a person is driving.");
 }
