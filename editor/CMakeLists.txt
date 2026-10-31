@@ -1,20 +1,25 @@
 if(PH_USE_CONAN)
     ph_conan_bool(PH_CONAN_USE_SYSTEM_QT ${PH_USE_SYSTEM_QT})
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
-        ph_conan_install(
-            SETTINGS
-                qt/*:compiler.cppstd=gnu${CMAKE_CXX_STANDARD}
-            CONFIGS
-                tools.system.package_manager:mode=install
-                tools.system.package_manager:sudo=True
-            OPTIONS
-                &:use_system_qt=${PH_CONAN_USE_SYSTEM_QT}
-        )
-    else()
-        ph_conan_install(
-            OPTIONS
-                &:use_system_qt=${PH_CONAN_USE_SYSTEM_QT}
-        )
+    ph_conan_install(
+        OPTIONS
+            &:use_system_qt=${PH_CONAN_USE_SYSTEM_QT}
+    )
+    include("${CMAKE_BINARY_DIR}/conan_qt.cmake")
+    if(PH_CONAN_QT_PREFIX)
+        list(PREPEND CMAKE_PREFIX_PATH "${PH_CONAN_QT_PREFIX}")
+    endif()
+    # A found package is cached as <Package>_DIR and found there again, so a
+    # build tree that switches Qt would go on using the one it found first.
+    # The features that Qt caches are that Qt's too.
+    if(NOT "${PH_CONAN_QT_PREFIX}" STREQUAL "${PH_QT_PREFIX_FOUND}")
+        get_cmake_property(cached CACHE_VARIABLES)
+        foreach(variable IN LISTS cached)
+            if(variable MATCHES "^(Qt6.*_DIR|QT_FEATURE_.*)$")
+                unset(${variable} CACHE)
+            endif()
+        endforeach()
+        set(PH_QT_PREFIX_FOUND "${PH_CONAN_QT_PREFIX}" CACHE INTERNAL
+            "The Conan Qt the cached Qt packages were found in")
     endif()
 endif()
 

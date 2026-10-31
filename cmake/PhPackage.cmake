@@ -75,6 +75,11 @@ if(WIN32)
     set(CPACK_NSIS_MANIFEST_DPI_AWARE ON)
     set(CPACK_NSIS_COMPRESSOR "/SOLID lzma")
 elseif(UNIX AND NOT APPLE)
+    if(NOT PH_USE_SYSTEM_QT)
+        message(WARNING
+            "A Linux package does not carry Qt along, and Conan's Qt is not the "
+            "distribution's: configure with PH_USE_SYSTEM_QT=ON to package")
+    endif()
     set(CPACK_GENERATOR "TGZ")
     find_program(PH_DPKG dpkg)
     if(PH_DPKG)
