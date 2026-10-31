@@ -1,11 +1,8 @@
 sources:
-  "0.11.25":
-    url: "https://github.com/mackron/miniaudio/archive/0.11.25.tar.gz"
-    sha256: "b900edcffe979816e2560a0580b9b1216d674b4f17fbadeca8f777a7f8ab0274"
+  "0.11.26":
+    url: "https://github.com/mackron/miniaudio/archive/0.11.26.tar.gz"
+    sha256: "838ba55a21c9142adf7b76bdc4351e5cd8b7ae128f46b25ec25f94ae9969c600"
 patches:
-  "0.11.25":
-    - patch_file: "patches/0.11.25-0001-pulse-s24-32-devices.patch"
-      patch_description: "PulseAudio devices whose own format is 24 bits in 32 (s24-32le: most HDMI outputs, some interfaces) could not be opened. The library asks for float instead, then passes PA_STREAM_FIX_FORMAT, which tells the server to use the device's format after all -- the one it cannot read. Already removed on the dev-0.12 branch; drop this recipe when 0.12 is released."
-      patch_source: "https://github.com/mackron/miniaudio/tree/dev-0.12"
-    - patch_file: "patches/0.11.25-0002-pulse-device-channel-map.patch"
-      patch_description: "A PulseAudio stream as wide as its device is given the device's own channel map. The library replaced it with a default surround layout for that channel count, and the server then moved channels by speaker position: on an eight-output interface, whose channels are named aux0..aux7 and are no speaker at all, outputs 3-6 came out of 1-4 and the rest went nowhere. Stereo was unaffected, the default map for two channels being what a stereo device has. Not fixed upstream as of dev-0.12."
+  "0.11.26":
+    - patch_file: "patches/0.11.26-0001-pulse-device-channel-map.patch"
+      patch_description: "A PulseAudio stream as wide as its device is given the device's own channel map. The library replaced it with a default surround layout for that channel count, and the server then moved channels by speaker position: on an eight-output interface, whose channels are named aux0..aux7 and are no speaker at all, outputs 3-6 came out of 1-4 and the rest went nowhere. Stereo was unaffected, the default map for two channels being what a stereo device has. Not fixed upstream as of 0.11.26."

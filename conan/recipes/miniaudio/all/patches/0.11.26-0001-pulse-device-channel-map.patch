@@ -1,8 +1,8 @@
 diff --git a/miniaudio.h b/miniaudio.h
-index d1ca833..f07d351 100644
+index b8f6137..da71ab8 100644
 --- a/miniaudio.h
 +++ b/miniaudio.h
-@@ -32037,8 +32037,10 @@ static ma_result ma_device_init__pulse(ma_device* pDevice, const ma_device_confi
+@@ -32150,8 +32150,10 @@ static ma_result ma_device_init__pulse(ma_device* pDevice, const ma_device_confi
              ss.channels = 32;
          }
  
@@ -15,7 +15,7 @@ index d1ca833..f07d351 100644
  
          /* Use the requested sample rate if one was specified. */
          if (pDescriptorCapture->sampleRate != 0) {
-@@ -32194,8 +32196,10 @@ static ma_result ma_device_init__pulse(ma_device* pDevice, const ma_device_confi
+@@ -32310,8 +32312,10 @@ static ma_result ma_device_init__pulse(ma_device* pDevice, const ma_device_confi
              ss.channels = 32;
          }
  
