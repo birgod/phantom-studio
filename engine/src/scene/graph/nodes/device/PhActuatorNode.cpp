@@ -72,7 +72,8 @@ void PhActuatorNode::process() {
     const PhVariant &value = ins[0]->value();
     if (value.isValid()) {
       const float wanted = static_cast<float>(value.toReal());
-      if (actuator.get() != _impl->sentTo || wanted != _impl->sent) {
+      if (actuator.get() != _impl->sentTo || wanted != _impl->sent ||
+          actuator->needsRenewing(wanted)) {
         actuator->command(wanted);
         _impl->sentTo = actuator.get();
         _impl->sent = wanted;

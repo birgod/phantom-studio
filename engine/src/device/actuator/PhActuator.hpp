@@ -96,6 +96,13 @@ public:
   float target() const;
   // Rises once per command.
   uint64_t commandCount() const;
+  // Whether a command of `value` goes on moving something after the commander
+  // has gone: a wheel at speed. Whoever holds such a value commands it again
+  // and again, even unchanged, so that a driver can take a command that stopped
+  // coming for a commander that stopped (PhFeetechBusResource::commandTimeout).
+  bool needsRenewing(float value) const {
+    return _type == PhActuatorType::Velocity && value != 0.0f;
+  }
 
   // What the device measured, when it can measure it (a smart servo's
   // position, an encoder's speed). False when it cannot or has not yet.

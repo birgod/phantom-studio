@@ -272,6 +272,44 @@ TEST(PhFeetechBusResource, GuardsTheServosThatAnswered) {
   device.disable();
 }
 
+TEST(PhFeetechBusResource, AWheelNotToldAgainStopsAndATurnedOffTimeoutLetsItRun) {
+  VirtualBusResource device;
+  device.servos->add(7);
+  device.setPort("virtual");
+  device.setServos("7 wheel velocity\n");
+  device.setCommandTimeout(0.1f);
+  device.enable();
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }));
+  auto wheel = device.findActuator("wheel");
+  const auto goal = [&] {
+    return device.servos->reg16(7, PhStsRegister::GoalVelocity);
+  };
+
+  // Renewed, it runs on past the timeout.
+  wheel->command(1.0f);
+  ASSERT_TRUE(eventually([&] { return goal() != 0; }));
+  for (int i = 0; i < 10; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    wheel->command(1.0f);
+    EXPECT_NE(goal(), 0);
+  }
+
+  // Not renewed, it stops, says so, and the target still says what was asked.
+  EXPECT_TRUE(eventually([&] { return goal() == 0; }));
+  EXPECT_FLOAT_EQ(wheel->target(), 1.0f);
+  EXPECT_NE(device.getStatus().find("stopped, no command: 7"),
+            std::string::npos);
+
+  // A new command takes up again.
+  wheel->command(1.0f);
+  EXPECT_TRUE(eventually([&] { return goal() != 0; }));
+
+  device.setCommandTimeout(0.0f);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  EXPECT_NE(goal(), 0);
+  device.disable();
+}
+
 // The program itself. Its port does not exist here, so what shows is whether
 // it went for it.
 TEST(PhFeetechGuard, WaitsForAsLongAsTheProcessLives) {
@@ -443,9 +481,11 @@ TEST(PhFeetechHardware, WheelsTurnAtTheCommandedSpeedAndStop) {
   ASSERT_EQ(wheels.size(), 3u);
 
   const auto turnAt = [&](float speed) {
-    for (const auto &wheel : wheels)
-      wheel->command(speed);
-    std::this_thread::sleep_for(std::chrono::seconds(2));
+    for (int i = 0; i < 20; ++i) {
+      for (const auto &wheel : wheels)
+        wheel->command(speed);
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
     std::printf("  commanded %+.2f rad/s:", speed);
     for (const auto &wheel : wheels) {
       std::printf("  %s %+.3f", wheel->name().c_str(), wheel->feedback());

@@ -1,18 +1,25 @@
 #include "PhOmniBaseNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include "PhTensor.hpp"
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cmath>
+#include <mutex>
 #include <numbers>
 #include <vector>
 
 namespace {
 
 constexpr float kDegree = std::numbers::pi_v<float> / 180.0f;
+
+// This long between frames and a move is over: its wheels will have stopped
+// waiting for their next command.
+constexpr std::chrono::milliseconds kMoveStall{500};
 
 // "150, -90, 30" -> radians. What does not read as a number is skipped.
 std::vector<float> anglesOf(const std::string &text) {
@@ -61,6 +68,20 @@ struct PhOmniBaseNode::Impl {
   bool normalized = false;
   float maxSpeed = 0.25f;
   float maxTurn = 90.0f * kDegree;
+
+  float moveSpeed = 0.1f;
+  float moveTurnSpeed = 30.0f * kDegree;
+  float maxMoveDistance = 0.5f;
+  float maxMoveTurn = 180.0f * kDegree;
+
+  // The move under way: how the base goes, for how much longer. Guarded, as
+  // moveBy() comes from whichever thread decided.
+  using Clock = std::chrono::steady_clock;
+  mutable std::mutex moveMutex;
+  bool moving = false;
+  Eigen::Vector3f moveTwist = Eigen::Vector3f::Zero();
+  double moveLeft = 0.0;
+  Clock::time_point moveStepped;
 
   // Row i: how far wheel i's rim moves for a unit of forward, left and turn.
   Eigen::MatrixXf rims() const {
@@ -159,6 +180,74 @@ void PhOmniBaseNode::setMaxTurn(float radiansPerSecond) {
   notifyPropertyChanged("maxTurn");
 }
 
+bool PhOmniBaseNode::moveBy(float forward, float left, float turn) {
+  auto &impl = *_impl;
+  const float distance = std::hypot(forward, left);
+  const float angle = std::abs(turn);
+  if (!std::isfinite(distance) || !std::isfinite(angle) ||
+      distance > impl.maxMoveDistance || angle > impl.maxMoveTurn) {
+    PH_LOG_WARN("Omni Base: move of {} m and {} rad refused: past the limit of "
+                "{} m and {} rad",
+                distance, angle, impl.maxMoveDistance, impl.maxMoveTurn);
+    return false;
+  }
+  const float speed = std::min(impl.moveSpeed, impl.maxSpeed);
+  const float turnSpeed = std::min(impl.moveTurnSpeed, impl.maxTurn);
+  if ((distance > 0.0f && speed <= 0.0f) || (angle > 0.0f && turnSpeed <= 0.0f))
+    return false;
+  const float seconds = std::max(distance > 0.0f ? distance / speed : 0.0f,
+                                 angle > 0.0f ? angle / turnSpeed : 0.0f);
+  std::lock_guard lock(impl.moveMutex);
+  impl.moving = seconds > 0.0f;
+  impl.moveLeft = seconds;
+  if (impl.moving)
+    impl.moveTwist = Eigen::Vector3f(forward, left, turn) / seconds;
+  impl.moveStepped = Impl::Clock::now();
+  return true;
+}
+
+void PhOmniBaseNode::stopMove() {
+  std::lock_guard lock(_impl->moveMutex);
+  _impl->moving = false;
+}
+
+bool PhOmniBaseNode::moving() const {
+  std::lock_guard lock(_impl->moveMutex);
+  return _impl->moving;
+}
+
+float PhOmniBaseNode::moveSpeed() const { return _impl->moveSpeed; }
+void PhOmniBaseNode::setMoveSpeed(float metresPerSecond) {
+  if (_impl->moveSpeed == metresPerSecond)
+    return;
+  _impl->moveSpeed = metresPerSecond;
+  notifyPropertyChanged("moveSpeed");
+}
+
+float PhOmniBaseNode::moveTurnSpeed() const { return _impl->moveTurnSpeed; }
+void PhOmniBaseNode::setMoveTurnSpeed(float radiansPerSecond) {
+  if (_impl->moveTurnSpeed == radiansPerSecond)
+    return;
+  _impl->moveTurnSpeed = radiansPerSecond;
+  notifyPropertyChanged("moveTurnSpeed");
+}
+
+float PhOmniBaseNode::maxMoveDistance() const { return _impl->maxMoveDistance; }
+void PhOmniBaseNode::setMaxMoveDistance(float metres) {
+  if (_impl->maxMoveDistance == metres)
+    return;
+  _impl->maxMoveDistance = metres;
+  notifyPropertyChanged("maxMoveDistance");
+}
+
+float PhOmniBaseNode::maxMoveTurn() const { return _impl->maxMoveTurn; }
+void PhOmniBaseNode::setMaxMoveTurn(float radians) {
+  if (_impl->maxMoveTurn == radians)
+    return;
+  _impl->maxMoveTurn = radians;
+  notifyPropertyChanged("maxMoveTurn");
+}
+
 void PhOmniBaseNode::process() {
   auto ins = getInputs();
   auto outs = getOutputs();
@@ -176,13 +265,33 @@ void PhOmniBaseNode::process() {
   const Eigen::Vector3f twist(static_cast<float>(ins[0]->value().toReal()),
                               static_cast<float>(ins[1]->value().toReal()),
                               static_cast<float>(ins[2]->value().toReal()));
-  Eigen::VectorXf wheels =
-      rims * twist.cwiseProduct(units) / _impl->wheelRadius;
+  Eigen::Vector3f wanted = twist.cwiseProduct(units);
+  std::unique_lock moveLock(_impl->moveMutex);
+  if (_impl->moving && (wanted != Eigen::Vector3f::Zero() || // a hand on the stick
+                        Impl::Clock::now() - _impl->moveStepped > kMoveStall))
+    _impl->moving = false;
+  const bool moving = _impl->moving;
+  if (moving)
+    wanted = _impl->moveTwist;
+  moveLock.unlock();
+
+  Eigen::VectorXf wheels = rims * wanted / _impl->wheelRadius;
   const float fastest = wheels.cwiseAbs().maxCoeff();
   float scale = 1.0f;
   if (_impl->maxWheelSpeed > 0.0f && fastest > _impl->maxWheelSpeed) {
     scale = _impl->maxWheelSpeed / fastest;
     wheels *= scale;
+  }
+  if (moving) {
+    // Slowed by the wheels' limit, it takes as much longer to go as far.
+    moveLock.lock();
+    const auto now = Impl::Clock::now();
+    _impl->moveLeft -=
+        std::chrono::duration<double>(now - _impl->moveStepped).count() * scale;
+    _impl->moveStepped = now;
+    if (_impl->moveLeft <= 0.0)
+      _impl->moving = false;
+    moveLock.unlock();
   }
   auto out = PhTensor::zeros({n});
   for (int64_t i = 0; i < n; ++i)
@@ -210,6 +319,8 @@ void PhOmniBaseNode::process() {
   outs[3]->setValue(static_cast<double>(measured.y()));
   outs[4]->setValue(static_cast<double>(measured.z()));
 }
+
+void PhOmniBaseNode::onStop() { stopMove(); }
 
 PH_REGISTRATION {
   PhType<PhOmniBaseNode>("OmniBaseNode")
@@ -253,5 +364,25 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "m/s at 1, normalized.")
       .property("maxTurn", &PhOmniBaseNode::maxTurn,
                 &PhOmniBaseNode::setMaxTurn)
-      .meta(PhMeta::Description, "rad/s at 1, normalized.");
+      .meta(PhMeta::Description, "rad/s at 1, normalized.")
+      .method("moveBy", &PhOmniBaseNode::moveBy)
+      .params({"forward", "left", "turn"})
+      .meta(PhMeta::Description,
+            "One short move, in metres forward and to the left and radians "
+            "counterclockwise, then stop. False when past the limits.")
+      .method("stopMove", &PhOmniBaseNode::stopMove)
+      .readonly_property("moving", &PhOmniBaseNode::moving)
+      .meta(PhMeta::Transient, true)
+      .property("moveSpeed", &PhOmniBaseNode::moveSpeed,
+                &PhOmniBaseNode::setMoveSpeed)
+      .meta(PhMeta::Description, "m/s of a moveBy, at most maxSpeed.")
+      .property("moveTurnSpeed", &PhOmniBaseNode::moveTurnSpeed,
+                &PhOmniBaseNode::setMoveTurnSpeed)
+      .meta(PhMeta::Description, "rad/s of a moveBy, at most maxTurn.")
+      .property("maxMoveDistance", &PhOmniBaseNode::maxMoveDistance,
+                &PhOmniBaseNode::setMaxMoveDistance)
+      .meta(PhMeta::Description, "The farthest one moveBy may go, in metres.")
+      .property("maxMoveTurn", &PhOmniBaseNode::maxMoveTurn,
+                &PhOmniBaseNode::setMaxMoveTurn)
+      .meta(PhMeta::Description, "The most one moveBy may turn, in radians.");
 }

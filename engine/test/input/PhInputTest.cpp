@@ -11,8 +11,10 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVector.hpp>
 #include <SDL3/SDL.h>
+#include <chrono>
 #include <gtest/gtest.h>
 #include <memory>
+#include <thread>
 
 namespace {
 
@@ -317,6 +319,46 @@ TEST(PhMouseNode, AViewsPixelsAreNotTheDesktops) {
 }
 
 // ── Gamepads ─────────────────────────────────────────────────────────────────
+
+// Out of range with a stick held: no disconnection for many seconds yet, so the
+// reports stopping is what lets the stick go.
+TEST(PhInputServer, APadThatGoesQuietIsTakenAsAtRest) {
+  PhInputServer input;
+  std::vector<PhGamepadEvent> heard;
+  input.addGamepadListener(
+      [&](const PhGamepadEvent &event) { heard.push_back(event); });
+  const uint32_t pad = input.connectVirtualGamepad("Pad");
+  input.submitVirtualGamepad(pad, axes(1.0f), 0);
+  input.update();
+
+  // Saying nothing is not silence until it has reported its motion.
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  input.update();
+  EXPECT_FLOAT_EQ(input.getGamepadAxis(pad, PhGamepadAxis::LeftX), 1.0f);
+
+  input.submitVirtualGamepadMotion(pad, PhVector3f::Zero(), PhVector3f::Zero());
+  input.update();
+  heard.clear();
+  input.update();
+  EXPECT_TRUE(heard.empty());
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  input.update();
+  ASSERT_EQ(heard.size(), 1u);
+  EXPECT_EQ(heard[0].kind, PhGamepadEvent::Kind::State);
+  EXPECT_FLOAT_EQ(heard[0].axes[0], 0.0f);
+  EXPECT_FLOAT_EQ(input.getGamepadAxis(pad, PhGamepadAxis::LeftX), 0.0f);
+
+  // Told once; and heard from again, the stick is where it was.
+  heard.clear();
+  input.update();
+  EXPECT_TRUE(heard.empty());
+  input.submitVirtualGamepadMotion(pad, PhVector3f::Zero(), PhVector3f::Zero());
+  input.update();
+  ASSERT_GE(heard.size(), 1u);
+  EXPECT_EQ(heard.back().kind, PhGamepadEvent::Kind::State);
+  EXPECT_FLOAT_EQ(heard.back().axes[0], 1.0f);
+  EXPECT_FLOAT_EQ(input.getGamepadAxis(pad, PhGamepadAxis::LeftX), 1.0f);
+}
 
 TEST(PhInputServer, AVirtualPadReachesListenersAsAnSdlOneWould) {
   PhInputServer input;

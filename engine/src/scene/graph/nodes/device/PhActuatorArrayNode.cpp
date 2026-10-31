@@ -71,7 +71,8 @@ struct PhActuatorArrayNode::Impl {
   bool normalized = false;
 
   // What each slot was last sent, to send only what changed: a policy that
-  // holds an output still does not re-command it every frame.
+  // holds an output still does not re-command it every frame. Except a wheel
+  // at speed, which is told again so that it stops when this does.
   struct Sent {
     const PhActuator *to = nullptr;
     float value = 0.0f;
@@ -167,7 +168,8 @@ void PhActuatorArrayNode::process() {
       if (_impl->normalized)
         value = fromNormal(*actuator, value);
       auto &sent = _impl->sent[i];
-      if (sent.to == actuator.get() && sent.value == value)
+      if (sent.to == actuator.get() && sent.value == value &&
+          !actuator->needsRenewing(value))
         continue;
       actuator->command(value);
       sent = {actuator.get(), value};

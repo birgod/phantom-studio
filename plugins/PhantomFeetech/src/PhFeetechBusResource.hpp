@@ -29,11 +29,12 @@ struct PhFeetechServo;
 // port that will not open, or a bus where nothing answers, is tried again
 // every second, logged once.
 //
-// A wheel keeps its last goal for as long as it has power, so while the bus is
-// open a small program waits beside it (tool/PhFeetechGuard.cpp): should this
-// process die without closing the bus, that stops the wheels. The Pi or its USB
-// going down still leaves them turning, and a process that hangs without dying
-// is not noticed; only the servos' power stops those.
+// A wheel keeps its last goal for as long as it has power. So a wheel at speed
+// must be told again within `commandTimeout` or is stopped, which covers a
+// commander that hangs or stops. And while the bus is open a small program
+// waits beside it (tool/PhFeetechGuard.cpp): should this process die without
+// closing the bus, that stops the wheels. The Pi or its USB going down still
+// leaves them turning; only the servos' power stops those.
 class PhFeetechBusResource : public PhDeviceResource {
 public:
   // The driver thread and its state. Public so stopAll() can walk them;
@@ -63,6 +64,11 @@ public:
   // How often goals are sent and positions read, per second.
   float getRate() const;
   void setRate(float hz);
+
+  // Seconds a wheel at speed runs on without a new command before it is
+  // stopped. 0 lets it run on its last one.
+  float getCommandTimeout() const;
+  void setCommandTimeout(float seconds);
 
   // How the bus is doing: what answered, what did not, and why not.
   std::string getStatus() const;

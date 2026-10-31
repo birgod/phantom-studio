@@ -30,6 +30,14 @@
 // `normalized` speaks [-1, 1], a stick's: 1 is `maxSpeed` forward or to the
 // left and `maxTurn` turning. Going back, "wheelFeedback" (an Actuator Array's
 // "feedback") gives how the base is actually moving, in the same units.
+//
+// moveBy() makes one short move on its own, at `moveSpeed` and `moveTurnSpeed`,
+// and then stops: for what decides in steps, as a language model does. It goes
+// by time, not by what the wheels report, so how far is only as good as their
+// grip. A move past `maxMoveDistance` or `maxMoveTurn` is refused, and any
+// input that is not at rest ends the move and takes over: a hand on the stick
+// outranks it. A move also ends with the graph, and with a stall: it never
+// picks up again later, when nobody expects the base to set off.
 class PH_API PhOmniBaseNode : public PhGraphNode {
 private:
   struct Impl;
@@ -60,5 +68,23 @@ public:
   float maxTurn() const;
   void setMaxTurn(float radiansPerSecond);
 
+  // Metres forward and to the left and radians counterclockwise, all done
+  // together, replacing a move under way. False when refused: past the limits,
+  // or not numbers. Safe from any thread.
+  bool moveBy(float forward, float left, float turn);
+  void stopMove();
+  bool moving() const;
+  // m/s and rad/s; never past maxSpeed and maxTurn.
+  float moveSpeed() const;
+  void setMoveSpeed(float metresPerSecond);
+  float moveTurnSpeed() const;
+  void setMoveTurnSpeed(float radiansPerSecond);
+  // The longest one move may be: metres, and radians.
+  float maxMoveDistance() const;
+  void setMaxMoveDistance(float metres);
+  float maxMoveTurn() const;
+  void setMaxMoveTurn(float radians);
+
   void process() override;
+  void onStop() override;
 };

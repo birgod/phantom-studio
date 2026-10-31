@@ -15,6 +15,7 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <chrono>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
@@ -22,6 +23,7 @@
 #include <memory>
 #include <mutex>
 #include <numbers>
+#include <thread>
 
 namespace {
 
@@ -590,6 +592,31 @@ TEST(PhActuatorArrayNode, CommandsEachActuatorFromItsElement) {
   node.unload();
 }
 
+// So that a driver can tell a held speed from a commander that stopped. At
+// rest there is nothing to keep going.
+TEST(PhActuatorArrayNode, AWheelAtSpeedIsToldAgainEveryFrame) {
+  auto arm = std::make_shared<TestArm>();
+  PhActuatorArrayNode node;
+  node.setDevice(asDevice(arm));
+  node.load();
+  node.start();
+
+  node.getInputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, -2.0f})));
+  node.process();
+  node.process();
+  node.process();
+  EXPECT_EQ(arm->wheel->commandCount(), 3u);
+  EXPECT_EQ(arm->shoulder->commandCount(), 1u);
+
+  node.getInputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, 0.0f})));
+  node.process();
+  node.process();
+  EXPECT_EQ(arm->wheel->commandCount(), 4u);
+
+  node.stop();
+  node.unload();
+}
+
 TEST(PhActuatorArrayNode, NamesPickAndOrderTheActuators) {
   auto arm = std::make_shared<TestArm>();
   PhActuatorArrayNode node;
@@ -698,6 +725,89 @@ TEST(PhOmniBaseNode, AWheelPastItsLimitSlowsThemAllAlike) {
   EXPECT_NEAR(wheels[0], -4.0f, 1e-4f);
   EXPECT_NEAR(wheels[2], 4.0f, 1e-4f);
   EXPECT_NEAR(node.getOutputs()[1]->value().toReal(), 4.0f / 17.3205f, 1e-4f);
+}
+
+// 5 cm forward at 0.1 m/s: half a second of what forward is, then nothing.
+TEST(PhOmniBaseNode, MovesByAsFarAsAskedAndStops) {
+  PhOmniBaseNode node;
+  PhOmniBaseNode plain;
+  const auto expected = wheelsFor(plain, 0.1f, 0.0f, 0.0f);
+  ASSERT_TRUE(node.moveBy(0.05f, 0.0f, 0.0f));
+  EXPECT_TRUE(node.moving());
+  node.process();
+  expectNear(valuesOf(node.getOutputs()[0]->value()), expected);
+
+  const auto began = std::chrono::steady_clock::now();
+  while (node.moving() && std::chrono::steady_clock::now() - began <
+                              std::chrono::seconds(2)) {
+    node.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  const std::chrono::duration<float> took =
+      std::chrono::steady_clock::now() - began;
+  EXPECT_NEAR(took.count(), 0.5f, 0.1f);
+  node.process();
+  expectNear(valuesOf(node.getOutputs()[0]->value()), {0.0f, 0.0f, 0.0f});
+}
+
+TEST(PhOmniBaseNode, RefusesAMovePastTheLimits) {
+  PhOmniBaseNode node;
+  EXPECT_FALSE(node.moveBy(0.4f, 0.4f, 0.0f)); // 0.57 m together
+  EXPECT_FALSE(node.moveBy(0.0f, 0.0f, 4.0f));
+  EXPECT_FALSE(node.moveBy(std::nanf(""), 0.0f, 0.0f));
+  EXPECT_FALSE(node.moving());
+  EXPECT_TRUE(node.moveBy(0.3f, 0.4f, 0.0f));
+  EXPECT_TRUE(node.moving());
+  node.stopMove();
+  EXPECT_FALSE(node.moving());
+}
+
+// Never faster than the base is let go: 0.25 m/s by default.
+TEST(PhOmniBaseNode, AMoveKeepsToMaxSpeed) {
+  PhOmniBaseNode node;
+  PhOmniBaseNode plain;
+  const auto expected = wheelsFor(plain, 0.25f, 0.0f, 0.0f);
+  node.setMoveSpeed(5.0f);
+  ASSERT_TRUE(node.moveBy(0.5f, 0.0f, 0.0f));
+  node.process();
+  expectNear(valuesOf(node.getOutputs()[0]->value()), expected);
+}
+
+// A hand on the stick outranks it, and it does not come back afterwards.
+TEST(PhOmniBaseNode, AnInputNotAtRestEndsAMove) {
+  PhOmniBaseNode node;
+  node.setNormalized(true);
+  ASSERT_TRUE(node.moveBy(0.5f, 0.0f, 0.0f));
+  PhOmniBaseNode plain;
+  const auto stick = wheelsFor(plain, 0.0f, 0.25f, 0.0f); // 1 of 0.25 m/s
+  expectNear(wheelsFor(node, 0.0f, 1.0f, 0.0f), stick);
+  EXPECT_FALSE(node.moving());
+  expectNear(wheelsFor(node, 0.0f, 0.0f, 0.0f), {0.0f, 0.0f, 0.0f});
+}
+
+// Nobody expects the base to set off again when the graph comes back.
+TEST(PhOmniBaseNode, AMoveEndsWithTheGraphAndWithAStall) {
+  PhOmniBaseNode node;
+  node.load();
+  node.start();
+  ASSERT_TRUE(node.moveBy(0.5f, 0.0f, 0.0f));
+  node.process();
+  EXPECT_TRUE(node.moving());
+  node.stop();
+  EXPECT_FALSE(node.moving());
+  node.start();
+  node.process();
+  expectNear(valuesOf(node.getOutputs()[0]->value()), {0.0f, 0.0f, 0.0f});
+
+  ASSERT_TRUE(node.moveBy(0.5f, 0.0f, 0.0f));
+  node.process();
+  EXPECT_TRUE(node.moving());
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  node.process();
+  EXPECT_FALSE(node.moving());
+  expectNear(valuesOf(node.getOutputs()[0]->value()), {0.0f, 0.0f, 0.0f});
+  node.stop();
+  node.unload();
 }
 
 // Wheels whose positive is the other way: told the opposite, and what they

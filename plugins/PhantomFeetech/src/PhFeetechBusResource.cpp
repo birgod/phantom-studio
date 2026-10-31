@@ -96,6 +96,10 @@ struct PhFeetechBusResource::Impl {
     // A wheel's steps counted on past the turn, from where the bus opened.
     int lastSteps = -1;
     long long turned = 0;
+    // When a wheel's command last came, and whether it has stopped coming.
+    uint64_t commands = 0;
+    Clock::time_point commandedAt;
+    bool expired = false;
   };
 
   PhFeetechBusResource *owner = nullptr;
@@ -106,6 +110,7 @@ struct PhFeetechBusResource::Impl {
   int baud = 1000000;
   std::string servos;
   float rate = 100.0f;
+  float commandTimeout = 0.5f;
   std::vector<Entry> entries;
   uint64_t revision = 0; // bumped when the bus must be opened again
   std::string status = "Not in use";
@@ -216,12 +221,33 @@ struct PhFeetechBusResource::Impl {
     bus.stopAndLimp(wheels, all);
   }
 
+  // A wheel whose non-zero command has not been renewed in `timeout` seconds
+  // (0: never) has lost whoever was driving it. Its actuator keeps the target;
+  // a new command takes up from there.
+  bool expired(Live &servo, const PhActuator &actuator, float target,
+               float timeout) {
+    const auto now = Clock::now();
+    if (const uint64_t count = actuator.commandCount();
+        count != servo.commands) {
+      servo.commands = count;
+      servo.commandedAt = now;
+      servo.expired = false;
+    }
+    if (servo.expired || timeout <= 0.0f || target == 0.0f ||
+        std::chrono::duration<float>(now - servo.commandedAt).count() < timeout)
+      return servo.expired;
+    servo.expired = true;
+    PH_LOG_WARN("Feetech: servo {} ({}) stopped: no command for {} s",
+                servo.entry.servo.id, servo.entry.servo.name, timeout);
+    return true;
+  }
+
   // One cycle: goals out, positions in. False when the bus is gone.
   bool cycle(PhStsBus &bus, std::vector<Live> &live, int &silent,
-             const std::string &where, double measured) {
+             const std::string &where, double measured, float timeout) {
     std::vector<std::pair<uint8_t, std::vector<uint8_t>>> positions,
         velocities, holding;
-    std::vector<uint8_t> ids;
+    std::vector<uint8_t> ids, stopped;
     for (Live &servo : live) {
       if (!servo.present)
         continue;
@@ -231,9 +257,13 @@ struct PhFeetechBusResource::Impl {
       if (!actuator.hasTarget())
         continue;
       const float target = actuator.target();
-      if (s.velocity)
-        velocities.push_back({s.id, word(s.stepsPerSecondFor(target))});
-      else
+      if (s.velocity) {
+        const bool lost = expired(servo, actuator, target, timeout);
+        if (lost)
+          stopped.push_back(s.id);
+        velocities.push_back(
+            {s.id, word(lost ? 0 : s.stepsPerSecondFor(target))});
+      } else
         positions.push_back({s.id, word(s.stepsFor(target))});
       if (!servo.torque) {
         holding.push_back({s.id, {1}}); // after its goal, so it goes there
@@ -306,6 +336,8 @@ struct PhFeetechBusResource::Impl {
       text += "; not found: " + listOf(absent);
     if (!quiet.empty())
       text += "; not answering: " + listOf(quiet);
+    if (!stopped.empty())
+      text += "; stopped, no command: " + listOf(stopped);
     {
       std::lock_guard<std::mutex> lock(mutex);
       status = std::move(text);
@@ -351,6 +383,7 @@ struct PhFeetechBusResource::Impl {
       std::string where;
       int bps;
       float hz;
+      float timeout;
       uint64_t wanted;
       std::vector<Entry> list;
       {
@@ -358,6 +391,7 @@ struct PhFeetechBusResource::Impl {
         where = port;
         bps = baud;
         hz = std::clamp(rate, 1.0f, 1000.0f);
+        timeout = commandTimeout;
         wanted = revision;
         list = entries;
       }
@@ -428,7 +462,7 @@ struct PhFeetechBusResource::Impl {
         counting = began;
       }
       ++cycles;
-      if (!cycle(*bus, live, silent, where, measured)) {
+      if (!cycle(*bus, live, silent, where, measured, timeout)) {
         PH_LOG_WARN("Feetech: lost the bus on {} -- retrying every second",
                     where);
         close();
@@ -539,6 +573,21 @@ void PhFeetechBusResource::setRate(float hz) {
     _impl->rate = hz;
   }
   notifyPropertyChanged("rate");
+}
+
+float PhFeetechBusResource::getCommandTimeout() const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->commandTimeout;
+}
+
+void PhFeetechBusResource::setCommandTimeout(float seconds) {
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    if (_impl->commandTimeout == seconds)
+      return;
+    _impl->commandTimeout = seconds;
+  }
+  notifyPropertyChanged("commandTimeout");
 }
 
 std::string PhFeetechBusResource::getStatus() const {
@@ -671,6 +720,12 @@ PH_REGISTRATION {
                 &PhFeetechBusResource::setRate)
       .meta(PhMeta::Description,
             "How often goals are sent and positions read, per second.")
+      .property("commandTimeout", &PhFeetechBusResource::getCommandTimeout,
+                &PhFeetechBusResource::setCommandTimeout)
+      .meta(PhMeta::Description,
+            "A wheel at speed whose command has not been renewed for this "
+            "many seconds is stopped: whatever drove it has hung or gone. 0 "
+            "lets it run on its last command.")
       .readonly_property("status", &PhFeetechBusResource::getStatus)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,

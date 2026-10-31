@@ -33,6 +33,11 @@ constexpr float kTriggerRelease = 0.4f;
 // is renewed well before it runs out.
 constexpr uint32_t kRumbleMs = 1000;
 constexpr int64_t kRumbleRenewNs = 500'000'000;
+// A pad reporting its motion reports hundreds of times a second. This long
+// without a word and it has gone quiet: out of range, or its battery dead,
+// which over Bluetooth takes up to 20 s to show as a disconnection -- all that
+// time with a stick held wherever it was last heard.
+constexpr int64_t kPadSilenceNs = 500'000'000;
 
 using Action = PhKeyRecord::Action;
 
@@ -95,6 +100,8 @@ struct PhInputServer::Impl {
 
     int motionWants = 0;
     bool motionOn = false;
+    int64_t heardNs = 0; // the last report, once it has reported its motion
+    bool silent = false; // gone quiet: told as at rest until heard again
     float rumble[2] = {0.0f, 0.0f};
     bool rumbleDirty = false;
     int64_t rumbleSentNs = 0;
@@ -237,9 +244,32 @@ struct PhInputServer::Impl {
     event.kind = kind;
     event.pad = pad.info.id;
     event.timeNs = PhFrameStamp::now();
-    event.axes = pad.axes;
-    event.buttons = pad.buttons;
+    if (!pad.silent) {
+      event.axes = pad.axes;
+      event.buttons = pad.buttons;
+    }
     return event;
+  }
+
+  // Word from a pad. Only motion starts the watch: a pad without it says
+  // nothing while nothing changes, which is not silence.
+  void heard(Pad &pad, bool motion) {
+    if (motion || pad.heardNs != 0)
+      pad.heardNs = PhFrameStamp::now();
+    if (!pad.silent)
+      return;
+    pad.silent = false;
+    pad.stateDirty = true;
+    PH_LOG_INFO("Gamepad {} heard from again", pad.info.name);
+  }
+
+  void watchForSilence(Pad &pad, int64_t now) {
+    if (pad.silent || pad.heardNs == 0 || now - pad.heardNs < kPadSilenceNs)
+      return;
+    pad.silent = true;
+    pad.stateDirty = false;
+    PH_LOG_WARN("Gamepad {} has gone quiet: taken as at rest", pad.info.name);
+    outbox.push_back(stateEvent(pad, PhGamepadEvent::Kind::State));
   }
 
   // An axis moved: the state is told once per batch, unless it pressed or
@@ -361,6 +391,13 @@ struct PhInputServer::Impl {
         SDL_SetGamepadSensorEnabled(pad.handle, SDL_SENSOR_ACCEL, wantMotion);
         SDL_SetGamepadSensorEnabled(pad.handle, SDL_SENSOR_GYRO, wantMotion);
         pad.motionOn = wantMotion;
+        if (!wantMotion) {
+          pad.heardNs = 0; // it stops reporting because it was told to
+          if (pad.silent) {
+            pad.silent = false;
+            pad.stateDirty = true;
+          }
+        }
       }
       const bool rumbling = pad.rumble[0] > 0.0f || pad.rumble[1] > 0.0f;
       if (pad.info.hasRumble &&
@@ -423,6 +460,7 @@ struct PhInputServer::Impl {
       case PhGamepadEvent::Kind::State: {
         std::lock_guard lock(mutex);
         if (Pad *pad = findPad(command.pad)) {
+          heard(*pad, false);
           for (size_t i = 0; i < kPhGamepadAxisCount; ++i)
             setAxis(*pad, static_cast<PhGamepadAxis>(i), command.axes[i]);
           // Triggers that crossed are already in; the rest come as given.
@@ -436,6 +474,11 @@ struct PhInputServer::Impl {
         break;
       }
       case PhGamepadEvent::Kind::Motion: {
+        {
+          std::lock_guard lock(mutex);
+          if (Pad *pad = findPad(command.pad))
+            heard(*pad, true);
+        }
         PhGamepadEvent event;
         event.kind = PhGamepadEvent::Kind::Motion;
         event.pad = command.pad;
@@ -533,8 +576,11 @@ void PhInputServer::update() {
   _impl->runVirtualCommands();
   {
     std::lock_guard lock(_impl->mutex);
-    for (auto &pad : _impl->pads)
+    const int64_t now = PhFrameStamp::now();
+    for (auto &pad : _impl->pads) {
+      _impl->watchForSilence(pad, now);
       _impl->flushState(pad);
+    }
   }
   _impl->dispatch();
   _impl->applyOutputs();
@@ -577,6 +623,7 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
     Impl::Pad *pad = _impl->findPad(e.gaxis.which);
     if (!pad)
       break;
+    _impl->heard(*pad, false);
     switch (e.gaxis.axis) {
     case SDL_GAMEPAD_AXIS_LEFTX:
       _impl->setAxis(*pad, PhGamepadAxis::LeftX, stick(e.gaxis.value));
@@ -607,12 +654,18 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
     Impl::Pad *pad = _impl->findPad(e.gbutton.which);
     if (!pad || e.gbutton.button >= SDL_GAMEPAD_BUTTON_COUNT)
       break;
+    _impl->heard(*pad, false);
     const uint64_t bit = uint64_t{1} << e.gbutton.button;
     _impl->setButtons(*pad, e.gbutton.down ? pad->buttons | bit
                                            : pad->buttons & ~bit);
     break;
   }
   case SDL_EVENT_GAMEPAD_SENSOR_UPDATE: {
+    {
+      std::lock_guard lock(_impl->mutex);
+      if (Impl::Pad *pad = _impl->findPad(e.gsensor.which))
+        _impl->heard(*pad, true);
+    }
     PhGamepadEvent event;
     event.kind = PhGamepadEvent::Kind::Motion;
     event.pad = e.gsensor.which;
@@ -920,14 +973,15 @@ float PhInputServer::getGamepadAxis(uint32_t pad, PhGamepadAxis axis) const {
   const auto i = static_cast<size_t>(axis);
   std::lock_guard lock(_impl->mutex);
   const Impl::Pad *found = _impl->findPad(pad);
-  return found && i < kPhGamepadAxisCount ? found->axes[i] : 0.0f;
+  return found && !found->silent && i < kPhGamepadAxisCount ? found->axes[i]
+                                                            : 0.0f;
 }
 
 bool PhInputServer::isGamepadButtonDown(uint32_t pad,
                                         PhGamepadButton button) const {
   std::lock_guard lock(_impl->mutex);
   const Impl::Pad *found = _impl->findPad(pad);
-  return found && (found->buttons & phGamepadBit(button));
+  return found && !found->silent && (found->buttons & phGamepadBit(button));
 }
 
 std::string PhInputServer::getGamepadListStr() const {
