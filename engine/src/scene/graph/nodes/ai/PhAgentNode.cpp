@@ -245,7 +245,9 @@ struct PhAgentNode::Impl {
 
 PhAgentNode::PhAgentNode() : _impl(std::make_unique<Impl>()) {
   setName("Agent");
-  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  // Not OnExecute: that keeps wired pulses waiting until the run is over, and
+  // `stop` has to land during it.
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addExecInput("trigger"); // first: the async base watches it
   addExecInput("stop");
   addInput("prompt", "string");

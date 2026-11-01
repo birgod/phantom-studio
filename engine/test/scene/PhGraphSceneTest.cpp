@@ -1274,7 +1274,6 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhVec2Node>(P::OnInputChanged, "Vec2Node");
   expectNodePolicy<PhVec3Node>(P::OnInputChanged, "Vec3Node");
 
-  expectNodePolicy<PhAgentNode>(P::OnExecute, "AgentNode");
   expectNodePolicy<PhDebounceNode>(P::OnExecute, "DebounceNode");
   expectNodePolicy<PhDelayNode>(P::OnExecute, "DelayNode");
   expectNodePolicy<PhDoNNode>(P::OnExecute, "DoNNode");
@@ -1302,6 +1301,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
 
   expectNodePolicy<PhManualTriggerNode>(P::Manual, "ManualTriggerNode");
 
+  expectNodePolicy<PhAgentNode>(P::EveryFrame, "AgentNode");
   expectNodePolicy<PhDateTimeNode>(P::EveryFrame, "DateTimeNode");
   expectNodePolicy<PhGetPropertyNode>(P::EveryFrame, "GetPropertyNode");
   expectNodePolicy<PhHttpServerNode>(P::EveryFrame, "HttpServerNode");

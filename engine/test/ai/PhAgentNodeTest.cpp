@@ -34,6 +34,7 @@
 #include <numbers>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -136,6 +137,18 @@ bool offers(const PhAiRequest &request, const std::string &tool) {
   return false;
 }
 
+// Pulses its output from its own process(), as a node does in the middle of the
+// graph's step (fire() below hands a port its pulse from outside any step).
+class PulseNode : public PhGraphNode {
+public:
+  bool due = false;
+  PulseNode() { addExecOutput("out"); }
+  void process() override {
+    if (std::exchange(due, false))
+      trigger("out");
+  }
+};
+
 class AgentGraph : public ::testing::Test {
 protected:
   std::shared_ptr<ScriptedProvider> provider =
@@ -208,6 +221,19 @@ protected:
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
       scene.process();
+      if (done())
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+  }
+
+  // The same, stepping as a running scene does: its policies and wired pulses.
+  bool updateUntil(const std::function<bool()> &done) {
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+      scene.update(0.016);
       if (done())
         return true;
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -537,6 +563,39 @@ TEST_F(AgentGraph, StopEndsARunAndSaysSo) {
   fire("stop");
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "failed") == 1; }));
   EXPECT_EQ(output(agent, "error").toString(), "stopped");
+}
+
+TEST_F(AgentGraph, StopOnAWireEndsARunUnderWay) {
+  auto *start = add<PulseNode>();
+  auto *stop = add<PulseNode>();
+  wire(start, "out", agent, "trigger");
+  wire(stop, "out", agent, "stop");
+  provider->replies = {[](const PhAiRequest &) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    return say("finished anyway");
+  }};
+  startGraph();
+  start->due = true;
+  ASSERT_TRUE(updateUntil([&] { return output(agent, "busy").toBool(); }));
+  stop->due = true;
+  ASSERT_TRUE(updateUntil([&] { return pulses(agent, "failed") == 1; }));
+  EXPECT_EQ(output(agent, "error").toString(), "stopped");
+}
+
+TEST_F(AgentGraph, TriggerOnAWireWaitsForTheRunUnderWay) {
+  auto *pulse = add<PulseNode>();
+  wire(pulse, "out", agent, "trigger");
+  provider->replies = {[](const PhAiRequest &) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    return say("finished");
+  }};
+  startGraph();
+  pulse->due = true;
+  ASSERT_TRUE(updateUntil([&] { return output(agent, "busy").toBool(); }));
+  pulse->due = true;
+  ASSERT_TRUE(updateUntil([&] { return pulses(agent, "done") == 2; }));
+  EXPECT_EQ(pulses(agent, "failed"), 0);
+  EXPECT_EQ(provider->asked().size(), 2u);
 }
 
 // The model node says how the model is asked; the agent knows none of it.
