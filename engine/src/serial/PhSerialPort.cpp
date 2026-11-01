@@ -74,9 +74,15 @@ bool PhSerialPort::open(const std::string &path, const PhSerialConfig &config) {
   dcb.BaudRate = static_cast<DWORD>(config.baud);
   dcb.ByteSize = static_cast<BYTE>(config.dataBits);
   switch (config.parity) {
-  case PhSerialParity::None: dcb.Parity = NOPARITY; break;
-  case PhSerialParity::Even: dcb.Parity = EVENPARITY; break;
-  case PhSerialParity::Odd: dcb.Parity = ODDPARITY; break;
+  case PhSerialParity::None:
+    dcb.Parity = NOPARITY;
+    break;
+  case PhSerialParity::Even:
+    dcb.Parity = EVENPARITY;
+    break;
+  case PhSerialParity::Odd:
+    dcb.Parity = ODDPARITY;
+    break;
   }
   dcb.fParity = config.parity != PhSerialParity::None;
   dcb.StopBits =
@@ -124,7 +130,8 @@ void PhSerialPort::close() {
     }
 }
 
-long PhSerialPort::readFor(std::string &out, std::chrono::milliseconds timeout) {
+long PhSerialPort::readFor(std::string &out,
+                           std::chrono::milliseconds timeout) {
   if (!isOpen())
     return -1;
   const DWORD wait = static_cast<DWORD>(
@@ -185,36 +192,62 @@ void PhSerialPort::discardInput() {
 #endif
 
 namespace {
-// Map a numeric baud to a termios constant. Returns false for unsupported rates.
+// Map a numeric baud to a termios constant. Returns false for unsupported
+// rates.
 bool baudConstant(int baud, speed_t &out) {
   switch (baud) {
-  case 9600: out = B9600; return true;
-  case 19200: out = B19200; return true;
-  case 38400: out = B38400; return true;
-  case 57600: out = B57600; return true;
-  case 115200: out = B115200; return true;
-  case 230400: out = B230400; return true;
+  case 9600:
+    out = B9600;
+    return true;
+  case 19200:
+    out = B19200;
+    return true;
+  case 38400:
+    out = B38400;
+    return true;
+  case 57600:
+    out = B57600;
+    return true;
+  case 115200:
+    out = B115200;
+    return true;
+  case 230400:
+    out = B230400;
+    return true;
 #ifdef B460800
-  case 460800: out = B460800; return true;
+  case 460800:
+    out = B460800;
+    return true;
 #endif
 #ifdef B921600
-  case 921600: out = B921600; return true;
+  case 921600:
+    out = B921600;
+    return true;
 #endif
-  // Serial bus servos (Feetech STS, Dynamixel) talk at 1 Mbps and above.
-  // Linux has constants for these; macOS does not, and refuses them.
+    // Serial bus servos (Feetech STS, Dynamixel) talk at 1 Mbps and above.
+    // Linux has constants for these; macOS does not, and refuses them.
 #ifdef B500000
-  case 500000: out = B500000; return true;
+  case 500000:
+    out = B500000;
+    return true;
 #endif
 #ifdef B1000000
-  case 1000000: out = B1000000; return true;
+  case 1000000:
+    out = B1000000;
+    return true;
 #endif
 #ifdef B2000000
-  case 2000000: out = B2000000; return true;
+  case 2000000:
+    out = B2000000;
+    return true;
 #endif
 #ifdef B3000000
-  case 3000000: out = B3000000; return true;
+  case 3000000:
+    out = B3000000;
+    return true;
 #endif
-  default: return false;
+  default:
+    return false;
   }
 }
 } // namespace
@@ -239,8 +272,8 @@ std::vector<std::string> PhSerialPort::listPorts() {
     const bool piAlias = name.size() > 6 && name.rfind("serial", 0) == 0 &&
                          std::isdigit(static_cast<unsigned char>(name[6]));
     if (name.rfind("ttyUSB", 0) == 0 || name.rfind("ttyACM", 0) == 0 ||
-        name.rfind("ttyS", 0) == 0 || name.rfind("ttyAMA", 0) == 0 ||
-        piAlias || name.rfind("cu.", 0) == 0 || name.rfind("tty.", 0) == 0)
+        name.rfind("ttyS", 0) == 0 || name.rfind("ttyAMA", 0) == 0 || piAlias ||
+        name.rfind("cu.", 0) == 0 || name.rfind("tty.", 0) == 0)
       ports.push_back("/dev/" + name);
   }
   ::closedir(dir);
@@ -270,10 +303,18 @@ bool PhSerialPort::open(const std::string &path, const PhSerialConfig &config) {
 
   tty.c_cflag &= ~CSIZE;
   switch (config.dataBits) {
-  case 5: tty.c_cflag |= CS5; break;
-  case 6: tty.c_cflag |= CS6; break;
-  case 7: tty.c_cflag |= CS7; break;
-  default: tty.c_cflag |= CS8; break;
+  case 5:
+    tty.c_cflag |= CS5;
+    break;
+  case 6:
+    tty.c_cflag |= CS6;
+    break;
+  case 7:
+    tty.c_cflag |= CS7;
+    break;
+  default:
+    tty.c_cflag |= CS8;
+    break;
   }
 
   if (config.parity == PhSerialParity::None) {
@@ -336,7 +377,8 @@ void PhSerialPort::close() {
   }
 }
 
-long PhSerialPort::readFor(std::string &out, std::chrono::milliseconds timeout) {
+long PhSerialPort::readFor(std::string &out,
+                           std::chrono::milliseconds timeout) {
   if (!isOpen())
     return -1;
   pollfd pfd{_impl->fd, POLLIN, 0};

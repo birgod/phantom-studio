@@ -8,31 +8,11 @@ set_target_properties(PhResourceTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-add_executable(PhFontTest ${CMAKE_CURRENT_SOURCE_DIR}/PhFontTest.cpp)
-
-target_link_libraries(PhFontTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-
-set_target_properties(PhFontTest PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-)
-
 add_executable(PhPointCloudTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPointCloudTest.cpp)
 
 target_link_libraries(PhPointCloudTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhPointCloudTest PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-)
-
-add_executable(PhPrimitiveMesh3dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPrimitiveMesh3dTest.cpp)
-
-target_link_libraries(PhPrimitiveMesh3dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-
-set_target_properties(PhPrimitiveMesh3dTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -49,22 +29,8 @@ set_target_properties(PhPrimitiveMeshResourceTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhResourceTest)
-ph_gtest_discover_tests(PhFontTest)
 ph_gtest_discover_tests(PhPointCloudTest)
-ph_gtest_discover_tests(PhPrimitiveMesh3dTest)
 ph_gtest_discover_tests(PhPrimitiveMeshResourceTest)
-
-add_executable(PhMeshSimplifyTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshSimplifyTest.cpp)
-
-target_link_libraries(PhMeshSimplifyTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-
-set_target_properties(PhMeshSimplifyTest PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-)
-
-ph_gtest_discover_tests(PhMeshSimplifyTest)
 
 add_executable(PhModelMaterialImportTest ${CMAKE_CURRENT_SOURCE_DIR}/PhModelMaterialImportTest.cpp)
 
@@ -113,3 +79,15 @@ set_target_properties(PhSkinnedModelTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhSkinnedModelTest)
+
+add_executable(PhCollisionShapeResourceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCollisionShapeResourceTest.cpp)
+
+target_link_libraries(PhCollisionShapeResourceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhCollisionShapeResourceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhCollisionShapeResourceTest)

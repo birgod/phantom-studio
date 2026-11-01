@@ -491,8 +491,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
       meshData->setIndexData(std::move(indexData), indexCount);
     }
 
-    auto mesh = std::make_shared<PhMesh3dResource>();
-    mesh->setMesh(std::move(meshData));
+    auto mesh = std::make_shared<PhMesh3dResource>(std::move(meshData));
     const std::string meshName = primitiveData.mesh.name.empty()
                                      ? "Mesh " + index
                                      : primitiveData.mesh.name;

@@ -1,9 +1,6 @@
-#include <PhCollisionShapeResource.hpp>
 #include <PhMesh3d.hpp>
-#include <PhMesh3dResource.hpp>
 #include <PhMeshSimplify.hpp>
 #include <PhPrimitiveMesh3d.hpp>
-#include <PhRef.hpp>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -14,9 +11,8 @@
 namespace {
 
 // A sphere finer than any solver wants: ~65k triangles.
-std::shared_ptr<PhMesh3dResource> denseSphere() {
-  return std::make_shared<PhMesh3dResource>(
-      PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 256, 128));
+std::shared_ptr<PhMesh3d> denseSphere() {
+  return PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 256, 128);
 }
 
 uint32_t triangles(const PhMesh3d &mesh) { return mesh.getIndexCount() / 3; }
@@ -80,7 +76,7 @@ std::vector<std::array<PhVector3f, 3>> grid(int n) {
 } // namespace
 
 TEST(PhMeshSimplify, KeepsTheShapeWithAFractionOfTheTriangles) {
-  const std::shared_ptr<const PhMesh3d> source = denseSphere()->getMesh();
+  const std::shared_ptr<const PhMesh3d> source = denseSphere();
   constexpr float kError = 0.0005f;
   const auto simplified = phSimplifyCollisionMesh(source, kError);
   ASSERT_TRUE(simplified);
@@ -100,11 +96,10 @@ TEST(PhMeshSimplify, KeepsTheShapeWithAFractionOfTheTriangles) {
 }
 
 TEST(PhMeshSimplify, LeavesAloneWhatThereIsNothingToGainFrom) {
-  const std::shared_ptr<const PhMesh3d> dense = denseSphere()->getMesh();
+  const std::shared_ptr<const PhMesh3d> dense = denseSphere();
   EXPECT_EQ(phSimplifyCollisionMesh(dense, 0.0f), dense) << "error 0 is off";
   const std::shared_ptr<const PhMesh3d> box =
-      std::make_shared<PhMesh3dResource>(PhPrimitiveMesh3d::makeBoxGeometry())
-          ->getMesh();
+      PhPrimitiveMesh3d::makeBoxGeometry();
   EXPECT_EQ(phSimplifyCollisionMesh(box, 0.0005f), box) << "already small";
 }
 
@@ -187,16 +182,17 @@ Alignment alignmentOf(const PhMesh3d &mesh) {
   return out;
 }
 
-// Smooth, and facing out. A UV sphere's poles are where its finest slivers
-// all meet in one point; there alone a few normals lean, never inward.
+// Smooth, and facing out -- even at a UV sphere's poles, where its finest
+// slivers all meet in one point and what the simplifier leaves can stand well
+// off the surface: the normals are the dense surface's, not those slivers'.
 TEST(PhMeshSimplify, CurvedSurfacesComeOutSmooth) {
-  const auto sphere = withoutTexture(*denseSphere()->getMesh());
+  const auto sphere = withoutTexture(*denseSphere());
   const auto simplified = phSimplifyRenderMesh(sphere, 0.0005f);
   ASSERT_NE(simplified, sphere);
   EXPECT_LT(triangles(*simplified), triangles(*sphere) / 4);
   const Alignment alignment = alignmentOf(*simplified);
-  EXPECT_GT(alignment.worst, 0.2f) << "nothing turned in or on edge";
-  EXPECT_GT(alignment.radialShare, 0.98f);
+  EXPECT_GT(alignment.worst, 0.9f) << "nothing leans";
+  EXPECT_GT(alignment.radialShare, 0.995f);
 }
 
 // Every corner leans toward its own face: one turned past it shades its
@@ -205,8 +201,7 @@ TEST(PhMeshSimplify, CurvedSurfacesComeOutSmooth) {
 TEST(PhMeshSimplify, NoCornerFacesAwayFromItsTriangle) {
   for (const bool textured : {false, true}) {
     const std::shared_ptr<PhMesh3d> sphere =
-        textured ? denseSphere()->getMesh()
-                 : withoutTexture(*denseSphere()->getMesh());
+        textured ? denseSphere() : withoutTexture(*denseSphere());
     const auto simplified = phSimplifyRenderMesh(sphere, 0.0005f);
     const auto *v = verticesOf(*simplified);
     const auto *index =
@@ -226,13 +221,13 @@ TEST(PhMeshSimplify, NoCornerFacesAwayFromItsTriangle) {
 // The same with its texture: corners split along the seam and at the poles,
 // each its own coordinate, which the simplifier must leave where they are.
 TEST(PhMeshSimplify, TextureSeamsKeepTheSurfaceFacingOut) {
-  const std::shared_ptr<PhMesh3d> sphere = denseSphere()->getMesh();
+  const std::shared_ptr<PhMesh3d> sphere = denseSphere();
   const auto simplified = phSimplifyRenderMesh(sphere, 0.0005f);
   ASSERT_NE(simplified, sphere);
   EXPECT_LT(triangles(*simplified), triangles(*sphere) / 4);
   const Alignment alignment = alignmentOf(*simplified);
-  EXPECT_GT(alignment.worst, 0.2f);
-  EXPECT_GT(alignment.radialShare, 0.98f);
+  EXPECT_GT(alignment.worst, 0.9f);
+  EXPECT_GT(alignment.radialShare, 0.995f);
 }
 
 TEST(PhMeshSimplify, EachMaterialKeepsItsSlot) {
@@ -256,22 +251,4 @@ TEST(PhMeshSimplify, EachMaterialKeepsItsSlot) {
       nearest = std::min(nearest, std::abs(v[index[i]].position.x() - 0.5f));
     EXPECT_LT(nearest, 1e-5f) << "slot " << sub.materialSlotIndex;
   }
-}
-
-TEST(PhMeshSimplify, AShapeCollidesWithItsSimplifiedMeshOnceMade) {
-  PhCollisionShapeResource shape;
-  shape.setShapeType(PhCollisionShapeType::ConvexHull);
-  auto sphere = denseSphere();
-  shape.setMesh(PhSharedRef<PhMesh3dResource>(sphere));
-  EXPECT_EQ(shape.getCollisionMesh(), sphere->getMesh())
-      << "no error asked for: the mesh as it is";
-
-  shape.setSimplifyError(0.0005f);
-  const auto first = shape.getCollisionMesh();
-  ASSERT_TRUE(first);
-  EXPECT_LT(triangles(*first), triangles(*sphere->getMesh()));
-  EXPECT_EQ(shape.getCollisionMesh(), first) << "made once";
-
-  shape.setSimplifyError(0.005f);
-  EXPECT_NE(shape.getCollisionMesh(), first) << "remade for a new error";
 }

@@ -61,8 +61,7 @@ std::shared_ptr<PhMesh3dResource> square(bool skinned) {
       6);
   if (skinned)
     mesh->setInfluences(std::vector<PhMesh3d::Influence>(4));
-  auto resource = std::make_shared<PhMesh3dResource>();
-  resource->setMesh(std::move(mesh));
+  auto resource = std::make_shared<PhMesh3dResource>(std::move(mesh));
   return resource;
 }
 

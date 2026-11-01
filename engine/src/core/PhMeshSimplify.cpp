@@ -35,8 +35,8 @@ Triangles trianglesOf(const PhMesh3d &mesh) {
   for (const auto &sub : subMeshes) {
     if (sub.firstIndex >= all.size())
       continue;
-    const uint32_t end = std::min<uint32_t>(
-        sub.firstIndex + sub.indexCount, static_cast<uint32_t>(all.size()));
+    const uint32_t end = std::min<uint32_t>(sub.firstIndex + sub.indexCount,
+                                            static_cast<uint32_t>(all.size()));
     const uint32_t first = static_cast<uint32_t>(out.indices.size());
     for (uint32_t i = sub.firstIndex; i + 2 < end; i += 3)
       for (uint32_t k = 0; k < 3; ++k)
@@ -104,10 +104,9 @@ phSimplifyCollisionMesh(const std::shared_ptr<const PhMesh3d> &mesh,
       unique, kStride, 0, error, meshopt_SimplifyErrorAbsolute, &achieved);
   if (count / 3 > maxTriangles) {
     std::vector<uint32_t> coarser(count);
-    const size_t coarse =
-        meshopt_simplifySloppy(coarser.data(), simplified.data(), count,
-                               weldedPositions.data(), unique, kStride,
-                               nullptr, maxTriangles * 3, 1.0f, &achieved);
+    const size_t coarse = meshopt_simplifySloppy(
+        coarser.data(), simplified.data(), count, weldedPositions.data(),
+        unique, kStride, nullptr, maxTriangles * 3, 1.0f, &achieved);
     // Nothing left is no collider: keep what the error allowed instead.
     if (coarse >= 3) {
       simplified = std::move(coarser);
@@ -125,9 +124,10 @@ phSimplifyCollisionMesh(const std::shared_ptr<const PhMesh3d> &mesh,
 
   std::vector<PhMesh3d::Vertex> out(used);
   for (size_t i = 0; i < used; ++i)
-    out[i] = {PhVector3f(compact[i * 3], compact[i * 3 + 1], compact[i * 3 + 2]),
-              PhVector3f::Zero(), PhColor(1.0f, 1.0f, 1.0f, 1.0f),
-              PhVector2f::Zero()};
+    out[i] = {
+        PhVector3f(compact[i * 3], compact[i * 3 + 1], compact[i * 3 + 2]),
+        PhVector3f::Zero(), PhColor(1.0f, 1.0f, 1.0f, 1.0f),
+        PhVector2f::Zero()};
   auto result = std::make_shared<PhMesh3d>();
   result->setVertexData(
       PhByteArray(reinterpret_cast<const uint8_t *>(out.data()),
@@ -173,9 +173,8 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
     colors[i * 4 + 2] = v.color.b;
     colors[i * 4 + 3] = v.color.a;
   }
-  const meshopt_Stream streams[] = {{positions.data(), 12, 12},
-                                    {uvs.data(), 8, 8},
-                                    {colors.data(), 16, 16}};
+  const meshopt_Stream streams[] = {
+      {positions.data(), 12, 12}, {uvs.data(), 8, 8}, {colors.data(), 16, 16}};
   std::vector<unsigned int> remap(vertexCount);
   const size_t unique = meshopt_generateVertexRemapMulti(
       remap.data(), source.indices.data(), source.indices.size(), vertexCount,
@@ -188,8 +187,8 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
                             vertexCount, 12, remap.data());
   meshopt_remapVertexBuffer(weldedUvs.data(), uvs.data(), vertexCount, 8,
                             remap.data());
-  meshopt_remapVertexBuffer(weldedColors.data(), colors.data(), vertexCount,
-                            16, remap.data());
+  meshopt_remapVertexBuffer(weldedColors.data(), colors.data(), vertexCount, 16,
+                            remap.data());
 
   // The faces around a point, wherever its texture is cut: a vertex on a seam
   // or at a pole sees only part of its fan otherwise.
@@ -232,6 +231,25 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
       const PhVector3f cross = crossOf(&source.indices[i]);
       for (uint32_t k = 0; k < 3; ++k)
         facing[pointOf[source.indices[i + k]]] += cross;
+    }
+
+  // And whether it is smooth there: every face around the point within half
+  // the crease of the way they face together (at an edge between two faces
+  // each is half the bend away). Decided on the whole surface, since what the
+  // simplifier leaves at a curved point can be a sliver standing well off it.
+  const float halfCrease =
+      std::cos(creaseDegrees * std::numbers::pi_v<float> / 360.0f);
+  std::vector<char> smoothAt(unique, 1);
+  for (const auto &range : source.ranges)
+    for (uint32_t i = range.firstIndex; i < range.firstIndex + range.indexCount;
+         i += 3) {
+      const PhVector3f cross = crossOf(&source.indices[i]);
+      for (uint32_t k = 0; k < 3; ++k) {
+        const uint32_t point = pointOf[source.indices[i + k]];
+        const PhVector3f &around = facing[point];
+        if (cross.dot(around) < halfCrease * cross.length() * around.length())
+          smoothAt[point] = 0;
+      }
     }
 
   // Each sub-mesh on its own. Where it meets another is a border to it, and
@@ -301,6 +319,19 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
   }
   const float winding = agreement < 0.0f ? -1.0f : 1.0f;
 
+  // Where the surface is smooth, the way it faces is read off all of it: the
+  // simplifier only took points away, so the dense surface around a kept
+  // point is still the truth, and the coarse triangles left there are an
+  // estimate -- at a sphere's pole, slivers leaning up to 60 degrees. Across a
+  // crease the made normal stays.
+  const auto drawnNormal = [&](uint32_t v, const PhVector3f &made) {
+    const uint32_t point = pointOf[v];
+    const PhVector3f &around = facing[point];
+    if (!smoothAt[point] || around.lengthSquared() == 0.0f)
+      return made;
+    return (around * winding).normalized();
+  };
+
   // One output vertex per welded vertex and normal it is drawn with.
   struct Key {
     uint32_t vertex;
@@ -320,9 +351,9 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
   std::vector<uint32_t> outIndices(indices.size());
   for (size_t c = 0; c < indices.size(); ++c) {
     const uint32_t v = indices[c];
-    const PhVector3f normal =
-        PhVector3f(normals[c * 3], normals[c * 3 + 1], normals[c * 3 + 2]) *
-        winding;
+    const PhVector3f normal = drawnNormal(
+        v, PhVector3f(normals[c * 3], normals[c * 3 + 1], normals[c * 3 + 2]) *
+               winding);
     const Key key{v, static_cast<int16_t>(std::lround(normal.x() * 32767.0f)),
                   static_cast<int16_t>(std::lround(normal.y() * 32767.0f)),
                   static_cast<int16_t>(std::lround(normal.z() * 32767.0f))};

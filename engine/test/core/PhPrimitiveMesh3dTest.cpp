@@ -1,5 +1,4 @@
 #include <PhMesh3d.hpp>
-#include <PhMesh3dResource.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <cstring>
 #include <gtest/gtest.h>
@@ -9,7 +8,7 @@
 
 namespace {
 
-void expectNonEmpty(const std::shared_ptr<PhMesh3dResource> &mesh) {
+void expectNonEmpty(const std::shared_ptr<PhMesh3d> &mesh) {
   ASSERT_NE(mesh, nullptr);
   EXPECT_GT(mesh->getVertexCount(), 0u);
   EXPECT_GT(mesh->getIndexCount(), 0u);
@@ -20,28 +19,19 @@ void expectNonEmpty(const std::shared_ptr<PhMesh3dResource> &mesh) {
 } // namespace
 
 TEST(PhPrimitiveMesh3dTest, AllGeneratorsProduceValidMeshes) {
-  expectNonEmpty(
-      std::make_shared<PhMesh3dResource>(PhPrimitiveMesh3d::makeBoxGeometry()));
-  expectNonEmpty(std::make_shared<PhMesh3dResource>(
-      PhPrimitiveMesh3d::makePlaneGeometry()));
-  expectNonEmpty(std::make_shared<PhMesh3dResource>(
-      PhPrimitiveMesh3d::makeSphereGeometry()));
-  expectNonEmpty(std::make_shared<PhMesh3dResource>(
-      PhPrimitiveMesh3d::makeCylinderGeometry()));
-  expectNonEmpty(std::make_shared<PhMesh3dResource>(
-      PhPrimitiveMesh3d::makeConeGeometry()));
-  expectNonEmpty(std::make_shared<PhMesh3dResource>(
-      PhPrimitiveMesh3d::makeTorusGeometry()));
-  expectNonEmpty(std::make_shared<PhMesh3dResource>(
-      PhPrimitiveMesh3d::makeCapsuleGeometry()));
-  expectNonEmpty(std::make_shared<PhMesh3dResource>(
-      PhPrimitiveMesh3d::makeEllipsoidGeometry()));
+  expectNonEmpty(PhPrimitiveMesh3d::makeBoxGeometry());
+  expectNonEmpty(PhPrimitiveMesh3d::makePlaneGeometry());
+  expectNonEmpty(PhPrimitiveMesh3d::makeSphereGeometry());
+  expectNonEmpty(PhPrimitiveMesh3d::makeCylinderGeometry());
+  expectNonEmpty(PhPrimitiveMesh3d::makeConeGeometry());
+  expectNonEmpty(PhPrimitiveMesh3d::makeTorusGeometry());
+  expectNonEmpty(PhPrimitiveMesh3d::makeCapsuleGeometry());
+  expectNonEmpty(PhPrimitiveMesh3d::makeEllipsoidGeometry());
 }
 
 TEST(PhPrimitiveMesh3dTest, CapsuleBoundsSpanCylinderPlusHemispheres) {
   const float radius = 0.3f, height = 1.0f;
-  auto capsule = std::make_shared<PhMesh3dResource>(
-      PhPrimitiveMesh3d::makeCapsuleGeometry(radius, height));
+  auto capsule = PhPrimitiveMesh3d::makeCapsuleGeometry(radius, height);
   const PhAABB &b = capsule->getLocalBounds();
   // Total height = straight section + two hemispherical caps.
   const float expectedHalfY = height * 0.5f + radius;
@@ -52,8 +42,7 @@ TEST(PhPrimitiveMesh3dTest, CapsuleBoundsSpanCylinderPlusHemispheres) {
 }
 
 TEST(PhPrimitiveMesh3dTest, EllipsoidBoundsMatchPerAxisRadii) {
-  auto ellipsoid = std::make_shared<PhMesh3dResource>(
-      PhPrimitiveMesh3d::makeEllipsoidGeometry(0.5f, 0.25f, 0.75f));
+  auto ellipsoid = PhPrimitiveMesh3d::makeEllipsoidGeometry(0.5f, 0.25f, 0.75f);
   const PhAABB &b = ellipsoid->getLocalBounds();
   EXPECT_NEAR(b.max.x(), 0.5f, 1e-3f);
   EXPECT_NEAR(b.max.y(), 0.25f, 1e-3f);
@@ -119,5 +108,51 @@ TEST(PhPrimitiveMesh3dTest, EveryFaceIsWoundOutAndTexturedTheRightWayRound) {
     EXPECT_EQ(inward, 0) << name << ": faces wound inward";
     EXPECT_EQ(mirrored, 0) << name << ": " << mirrored << " of " << checked
                            << " faces show their texture mirrored";
+  }
+}
+
+// Where a round shape closes on itself -- the texture seam (u = 0 and u = 1)
+// and a pole (v = 0 or 1, every column on one point) -- the corners must be
+// the same position to the bit. In float sin(pi) and sin(2 pi) are not 0; left
+// as they come, the bottom pole was a ring of points a hair apart and the seam
+// two columns that never met, and whatever welds by position (the simplifier,
+// a collider) saw the surface torn there.
+TEST(PhPrimitiveMesh3dTest, SeamsAndPolesCloseExactly) {
+  const std::vector<std::pair<std::string, std::shared_ptr<PhMesh3d>>> meshes =
+      {
+          {"sphere", PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 64, 32)},
+          {"ellipsoid", PhPrimitiveMesh3d::makeEllipsoidGeometry()},
+          {"capsule", PhPrimitiveMesh3d::makeCapsuleGeometry()},
+          {"torus", PhPrimitiveMesh3d::makeTorusGeometry()},
+  };
+  for (const auto &[name, mesh] : meshes) {
+    std::vector<PhMesh3d::Vertex> vertices(mesh->getVertexCount());
+    std::memcpy(vertices.data(), mesh->getVertexData().data(),
+                vertices.size() * sizeof(PhMesh3d::Vertex));
+    int seams = 0;
+    for (const auto &a : vertices) {
+      if (a.texCoord.x() != 0.0f)
+        continue;
+      for (const auto &b : vertices)
+        if (b.texCoord.x() == 1.0f && b.texCoord.y() == a.texCoord.y()) {
+          EXPECT_EQ(a.position, b.position)
+              << name << " seam at v " << a.texCoord.y();
+          ++seams;
+        }
+    }
+    EXPECT_GT(seams, 0) << name;
+    if (name == "torus")
+      continue; // no poles
+    for (const float v : {0.0f, 1.0f}) {
+      const PhMesh3d::Vertex *first = nullptr;
+      for (const auto &vertex : vertices)
+        if (vertex.texCoord.y() == v) {
+          if (!first)
+            first = &vertex;
+          EXPECT_EQ(vertex.position, first->position)
+              << name << " pole at v " << v;
+        }
+      EXPECT_NE(first, nullptr) << name;
+    }
   }
 }

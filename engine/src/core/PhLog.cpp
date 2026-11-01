@@ -94,10 +94,9 @@ std::string categoryOf(std::string_view file) {
   if (group.empty())
     return "Engine"; // engine/src itself holds PhEngine, which has no module
 
-  // device/ and io/ are layers, not modules: what is in them is grouped one
-  // folder down (device/rfid is RFID, io/serial is Serial). Their own files
-  // -- the device base -- keep the layer's name.
-  if (group == "device" || group == "io") {
+  // device/ is a layer, not a module: what is in it is grouped one folder down
+  // (device/rfid is RFID). Its own files keep the layer's name.
+  if (group == "device") {
     const std::string_view inner = head(rest.substr(group.size() + 1));
     if (!inner.empty()) {
       rest = rest.substr(group.size() + 1);

@@ -488,8 +488,8 @@ TEST(PhSourceLayoutTest, ResourcesSitUnderResourceAndWrapWhatIsBelow) {
          "resource wraps belongs in its own group):\n  "
       << joined(notResources);
 
-  for (const std::string &below :
-       {"core", "font", "device", "cv", "ml", "video", "codec", "input"}) {
+  for (const std::string &below : {"core", "font", "device", "cv", "ml",
+                                   "video", "codec", "input", "serial"}) {
     const auto up = crossings(below, "resource");
     EXPECT_TRUE(up.empty())
         << below

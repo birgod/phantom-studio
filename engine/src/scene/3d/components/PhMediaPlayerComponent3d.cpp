@@ -155,8 +155,8 @@ bool PhMediaPlayerComponent3d::ensureGpu() {
   // The upright picture surface, shared with everything else that shows one --
   // including the test that reads a rendered pixel back to keep the picture the
   // right way up.
-  _impl->quad = std::make_shared<PhMesh3dResource>();
-  _impl->quad->setMesh(PhPrimitiveMesh3d::makeQuadGeometry());
+  _impl->quad =
+      std::make_shared<PhMesh3dResource>(PhPrimitiveMesh3d::makeQuadGeometry());
   _impl->quad->prepareGpuResources();
 
   _impl->material = std::make_shared<PhUnlitMaterial3dResource>();

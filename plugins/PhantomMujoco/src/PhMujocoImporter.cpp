@@ -1028,8 +1028,7 @@ buildMeshFromModel(const mjModel *m, int meshId, int textureId = -1) {
   sub.indexCount = static_cast<uint32_t>(indices.size());
   mesh->addSubMesh(sub);
 
-  auto resource = std::make_shared<PhMesh3dResource>();
-  resource->setMesh(std::move(mesh));
+  auto resource = std::make_shared<PhMesh3dResource>(std::move(mesh));
   return resource;
 }
 
@@ -1318,8 +1317,7 @@ buildFlexMeshes(const mjModel *model, mjData *data) {
     subMesh.indexCount = static_cast<uint32_t>(indices.size());
     mesh->addSubMesh(subMesh);
 
-    auto resource = std::make_shared<PhMesh3dResource>();
-    resource->setMesh(std::move(mesh));
+    auto resource = std::make_shared<PhMesh3dResource>(std::move(mesh));
     result[static_cast<size_t>(f)] = std::move(resource);
   }
 
@@ -2727,10 +2725,8 @@ PhNode3d *importMujocoScene(const std::string &path,
     // A one-dimensional flex has edges but no render triangles, so MuJoCo's
     // visual scene does not publish a mesh for it. Keep the deformable and let
     // PhDeformableComponent3d build its dynamic cable tube from those edges.
-    if (!mesh) {
+    if (!mesh)
       mesh = std::make_shared<PhMesh3dResource>();
-      mesh->setMesh(std::make_shared<PhMesh3d>());
-    }
 
     const char *flexName = mj_id2name(model, mjOBJ_FLEX, f);
     auto *flexNode = bodyNodes[0]->createChild(

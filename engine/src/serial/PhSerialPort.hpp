@@ -9,9 +9,10 @@
 
 // Minimal, Qt-free serial (UART/COM) device with blocking read/write, for
 // driving hardware (Arduino, GPS, sensors, robots) from headless engine code.
-// Blocking by design: meant to run on a worker thread (PhSerialServer's reader),
-// not the main loop. A serial device is exclusively owned by whoever opens it,
-// so sharing across scenes is the job of PhSerialServer, not this class.
+// Blocking by design: meant to run on a worker thread (PhSerialServer's
+// reader), not the main loop. A serial device is exclusively owned by whoever
+// opens it, so sharing across scenes is the job of PhSerialServer, not this
+// class.
 class PH_API PhSerialPort {
 public:
   PhSerialPort();
@@ -39,7 +40,9 @@ public:
 
   // Returns bytes written, or -1 on error.
   long write(const void *data, size_t size);
-  long write(const std::string &data) { return write(data.data(), data.size()); }
+  long write(const std::string &data) {
+    return write(data.data(), data.size());
+  }
 
   // Throw away whatever has arrived and not been read: a request/response
   // protocol does before asking, so a stale reply is not taken for the answer.

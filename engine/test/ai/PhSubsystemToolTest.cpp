@@ -314,9 +314,9 @@ TEST(PhSubsystemTool, ReadsWhatFlowsThroughAPort) {
 // local coordinates, and the surface under the pixels asked about.
 TEST(PhSubsystemTool, ProjectsAMeshWithItsMapping) {
   SubsystemToolFixture f;
-  auto resource = std::make_shared<PhMesh3dResource>();
   // 2 wide (x), 1 tall (y), 4 deep (z), centered on the origin.
-  resource->setMesh(PhPrimitiveMesh3d::makeBoxGeometry(2.0f, 1.0f, 4.0f));
+  auto resource = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(2.0f, 1.0f, 4.0f));
   const auto project = [&](Json kwargs) {
     return f.catalog.call("object_call", {{"object", resource->getId()},
                                           {"method", "project"},

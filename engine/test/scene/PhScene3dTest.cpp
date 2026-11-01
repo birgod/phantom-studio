@@ -1178,8 +1178,7 @@ std::shared_ptr<PhMesh3dResource> twoPartMesh() {
                     .indexCount = 6,
                     .vertexOffset = 4,
                     .materialSlotIndex = 2});
-  auto resource = std::make_shared<PhMesh3dResource>();
-  resource->setMesh(std::move(mesh));
+  auto resource = std::make_shared<PhMesh3dResource>(std::move(mesh));
   return resource;
 }
 

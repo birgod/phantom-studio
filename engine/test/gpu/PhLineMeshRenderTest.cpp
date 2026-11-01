@@ -53,15 +53,14 @@ std::shared_ptr<PhMesh3dResource> segmentAlongX(float z) {
   const uint32_t indices[] = {0, 1};
   auto mesh = std::make_shared<PhMesh3d>();
   mesh->setTopology(PhMesh3d::Topology::Lines);
-  mesh->setVertexData(PhByteArray(reinterpret_cast<const uint8_t *>(
-                                      vertices.data()),
-                                  vertices.size() * sizeof(PhMesh3d::Vertex)),
-                      static_cast<uint32_t>(vertices.size()));
+  mesh->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  vertices.size() * sizeof(PhMesh3d::Vertex)),
+      static_cast<uint32_t>(vertices.size()));
   mesh->setIndexData(
       PhByteArray(reinterpret_cast<const uint8_t *>(indices), sizeof(indices)),
       2);
-  auto resource = std::make_shared<PhMesh3dResource>();
-  resource->setMesh(std::move(mesh));
+  auto resource = std::make_shared<PhMesh3dResource>(std::move(mesh));
   return resource;
 }
 

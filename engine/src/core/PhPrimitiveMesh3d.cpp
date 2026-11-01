@@ -10,6 +10,22 @@ namespace {
 
 constexpr float kPi = std::numbers::pi_v<float>;
 
+// cos and sin of `num / den` of a full turn, exact at every quarter turn. In
+// float sin(pi) is not 0 nor sin(2 pi): a sphere's bottom pole would be a
+// ring of points a hair apart and its texture seam two columns that never
+// meet, so whatever welds by position (the simplifier, a collider) sees holes.
+struct Turn {
+  float c, s;
+};
+Turn turnAt(int num, int den) {
+  if ((4 * num) % den == 0) {
+    static constexpr Turn kQuarters[] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+    return kQuarters[((4 * num / den) % 4 + 4) % 4];
+  }
+  const float a = 2.0f * kPi * static_cast<float>(num) / den;
+  return {std::cos(a), std::sin(a)};
+}
+
 using Vertex = PhMesh3d::Vertex;
 
 Vertex makeVertex(float px, float py, float pz, float nx, float ny, float nz,
@@ -51,8 +67,7 @@ void appendCap(std::vector<Vertex> &vertices, std::vector<uint32_t> &indices,
   const auto center = static_cast<uint32_t>(vertices.size());
   vertices.push_back(makeVertex(0, y, 0, 0, ny, 0, 0.5f, 0.5f));
   for (int i = 0; i <= segments; ++i) {
-    float a = i * 2.0f * kPi / segments;
-    float c = std::cos(a), s = std::sin(a);
+    const auto [c, s] = turnAt(i, segments);
     // Laid out as the box's top and bottom faces.
     vertices.push_back(makeVertex(c * radius, y, s * radius, 0, ny, 0,
                                   0.5f - c * 0.5f, 0.5f + ny * s * 0.5f));
@@ -141,11 +156,10 @@ std::shared_ptr<PhMesh3d> makeSphereGeometry(float radius, int segments,
   vertices.reserve((rings + 1) * (segments + 1));
 
   for (int r = 0; r <= rings; ++r) {
-    float phi = r * kPi / rings;
-    float y = std::cos(phi), s = std::sin(phi);
+    const auto [y, s] = turnAt(r, 2 * rings);
     for (int i = 0; i <= segments; ++i) {
-      float a = i * 2.0f * kPi / segments;
-      float nx = std::cos(a) * s, nz = std::sin(a) * s;
+      const Turn a = turnAt(i, segments);
+      float nx = a.c * s, nz = a.s * s;
       vertices.push_back(makeVertex(nx * radius, y * radius, nz * radius, nx, y,
                                     nz, static_cast<float>(i) / segments,
                                     static_cast<float>(r) / rings));
@@ -168,8 +182,7 @@ std::shared_ptr<PhMesh3d> makeCylinderGeometry(float radius, float height,
   std::vector<uint32_t> indices;
 
   for (int i = 0; i <= segments; ++i) {
-    float a = i * 2.0f * kPi / segments;
-    float c = std::cos(a), s = std::sin(a);
+    const auto [c, s] = turnAt(i, segments);
     float u = static_cast<float>(i) / segments;
     vertices.push_back(makeVertex(c * radius, -h, s * radius, c, 0, s, u, 1));
     vertices.push_back(makeVertex(c * radius, h, s * radius, c, 0, s, u, 0));
@@ -195,8 +208,7 @@ std::shared_ptr<PhMesh3d> makeConeGeometry(float radius, float height,
   const float ny = radius / len, nr = height / len;
 
   for (int i = 0; i <= segments; ++i) {
-    float a = i * 2.0f * kPi / segments;
-    float c = std::cos(a), s = std::sin(a);
+    const auto [c, s] = turnAt(i, segments);
     float u = static_cast<float>(i) / segments;
     vertices.push_back(
         makeVertex(c * radius, -h, s * radius, c * nr, ny, s * nr, u, 1));
@@ -218,11 +230,9 @@ std::shared_ptr<PhMesh3d> makeTorusGeometry(float radius, float tubeRadius,
   vertices.reserve((segments + 1) * (rings + 1));
 
   for (int i = 0; i <= segments; ++i) {
-    float a = i * 2.0f * kPi / segments;
-    float ca = std::cos(a), sa = std::sin(a);
+    const auto [ca, sa] = turnAt(i, segments);
     for (int r = 0; r <= rings; ++r) {
-      float b = r * 2.0f * kPi / rings;
-      float cb = std::cos(b), sb = std::sin(b);
+      const auto [cb, sb] = turnAt(r, rings);
       float nx = ca * cb, ny = sb, nz = sa * cb;
       vertices.push_back(makeVertex(ca * (radius + cb * tubeRadius),
                                     sb * tubeRadius,
@@ -254,14 +264,11 @@ std::shared_ptr<PhMesh3d> makeCapsuleGeometry(float radius, float height,
   std::vector<Ring> ringList;
   ringList.reserve(2 * (rings + 1));
   for (int j = 0; j <= rings; ++j) {
-    const float phi = (static_cast<float>(j) / rings) * (kPi * 0.5f);
-    const float ny = std::cos(phi), nr = std::sin(phi);
+    const auto [ny, nr] = turnAt(j, 4 * rings);
     ringList.push_back({h + radius * ny, radius * nr, ny, nr, 0.0f});
   }
   for (int j = 0; j <= rings; ++j) {
-    const float phi =
-        kPi * 0.5f + (static_cast<float>(j) / rings) * (kPi * 0.5f);
-    const float ny = std::cos(phi), nr = std::sin(phi);
+    const auto [ny, nr] = turnAt(rings + j, 4 * rings);
     ringList.push_back({-h + radius * ny, radius * nr, ny, nr, 0.0f});
   }
   const auto ringCount = static_cast<int>(ringList.size());
@@ -273,8 +280,7 @@ std::shared_ptr<PhMesh3d> makeCapsuleGeometry(float radius, float height,
   vertices.reserve(ringCount * (segments + 1));
   for (const auto &ring : ringList) {
     for (int i = 0; i <= segments; ++i) {
-      const float a = i * 2.0f * kPi / segments;
-      const float c = std::cos(a), s = std::sin(a);
+      const auto [c, s] = turnAt(i, segments);
       vertices.push_back(makeVertex(c * ring.radius, ring.y, s * ring.radius,
                                     c * ring.nr, ring.ny, s * ring.nr,
                                     static_cast<float>(i) / segments, ring.v));
@@ -298,11 +304,10 @@ std::shared_ptr<PhMesh3d> makeEllipsoidGeometry(float radiusX, float radiusY,
   vertices.reserve((rings + 1) * (segments + 1));
 
   for (int r = 0; r <= rings; ++r) {
-    const float phi = r * kPi / rings;
-    const float uy = std::cos(phi), us = std::sin(phi);
+    const auto [uy, us] = turnAt(r, 2 * rings);
     for (int i = 0; i <= segments; ++i) {
-      const float a = i * 2.0f * kPi / segments;
-      const float ux = std::cos(a) * us, uz = std::sin(a) * us;
+      const Turn a = turnAt(i, segments);
+      const float ux = a.c * us, uz = a.s * us;
       // Ellipsoid surface normal is the gradient (x/rx^2, y/ry^2, z/rz^2).
       float nx = ux / radiusX, ny = uy / radiusY, nz = uz / radiusZ;
       const float inv = 1.0f / std::sqrt(nx * nx + ny * ny + nz * nz + 1e-20f);

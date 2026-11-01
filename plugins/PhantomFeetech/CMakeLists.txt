@@ -29,11 +29,11 @@ add_executable(PhFeetechGuard
     ${CMAKE_CURRENT_SOURCE_DIR}/tool/PhFeetechGuard.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PhStsProtocol.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PhStsBus.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../engine/src/io/serial/PhSerialPort.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../engine/src/serial/PhSerialPort.cpp
 )
 target_include_directories(PhFeetechGuard PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../engine/src/io/serial
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../engine/src/serial
     ${CMAKE_CURRENT_SOURCE_DIR}/../../engine/src/reflection
 )
 get_target_property(PH_FEETECH_BUNDLE_BIN PhantomFeetech RUNTIME_OUTPUT_DIRECTORY)

@@ -219,8 +219,7 @@ bool decodeMeshFile(
     PH_LOG_INFO("URDF: '{}' draws with {} of its {} triangles (within {} mm)",
                 PhFilePath::toUtf8(PhFilePath::fromUtf8(file).filename()),
                 drawn->getIndexCount() / 3, before, simplifyError * 1000.0f);
-  out.mesh = std::make_shared<PhMesh3dResource>();
-  out.mesh->setMesh(std::move(drawn));
+  out.mesh = std::make_shared<PhMesh3dResource>(std::move(drawn));
   return true;
 }
 

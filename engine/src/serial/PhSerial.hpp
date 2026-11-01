@@ -1,7 +1,8 @@
 #pragma once
 
 // Shared serial port value types. Kept header-only so both the raw device
-// (PhSerialPort) and the engine subsystem (PhSerialServer) share one vocabulary.
+// (PhSerialPort) and the engine subsystem (PhSerialServer) share one
+// vocabulary.
 
 enum class PhSerialParity {
   None,

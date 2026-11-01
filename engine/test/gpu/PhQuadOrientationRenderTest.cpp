@@ -92,8 +92,8 @@ struct QuadSceneFixture {
 
   explicit QuadSceneFixture(std::shared_ptr<PhImageTextureResource> texture =
                                 redOverBlueGreenLeft()) {
-    quad = std::make_shared<PhMesh3dResource>();
-    quad->setMesh(PhPrimitiveMesh3d::makeQuadGeometry(2.0f, 2.0f));
+    quad = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeQuadGeometry(2.0f, 2.0f));
     quad->prepareGpuResources();
 
     auto *quadNode = new PhNode3d("Quad");

@@ -58,16 +58,14 @@ TEST(PhLogTest, CategoryFollowsModuleNaming) {
             "RFID");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/device/sensor/PhSensors.cpp"),
             "Sensor");
-  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/device/PhDeviceResource.cpp"),
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/device/PhDeviceService.hpp"),
             "Device");
-  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/io/serial/PhSerialPort.cpp"),
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/serial/PhSerialPort.cpp"),
             "Serial");
-  EXPECT_EQ(
-      PhLog::categoryOf("/r/engine/src/device/pin/PhPinHeaderResource.cpp"),
-      "Pin");
-  EXPECT_EQ(
-      PhLog::categoryOf("/r/engine/src/device/actuator/PhPinActuators.cpp"),
-      "Actuator");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/device/pin/PhPinAccess.cpp"),
+            "Pin");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/device/actuator/PhActuator.cpp"),
+            "Actuator");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/gpu/PhGpuDevice.cpp"), "Gpu");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/scene/PhScene.cpp"), "Scene");
   EXPECT_EQ(PhLog::categoryOf(
