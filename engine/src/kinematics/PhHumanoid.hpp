@@ -144,6 +144,11 @@ struct PhHumanoidRetargetOptions {
   // Move the hips as the source's do, scaled from one figure's leg length to
   // the other's; otherwise they stay where the target has them.
   bool translateHips = true;
+  // Scale how far the hips travel across the floor by the leg lengths, as a
+  // stride is (a taller figure covers more ground). Off, they go where the
+  // source's go: an avatar standing where its performer stands. Their height
+  // is scaled either way, so the feet stay on the floor.
+  bool scaleTravel = true;
 };
 
 // Where a target's bones go to take a source's pose, in the target's frame.

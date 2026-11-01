@@ -82,6 +82,9 @@ public:
   // Its power in milliwatts (0-360 on a D400).
   float getLaserPower() const;
   void setLaserPower(float milliwatts);
+  // Colour at its own frame rate in the dark (see the property).
+  bool getSteadyColorRate() const;
+  void setSteadyColorRate(bool steady);
 
   // Stop every camera this module is driving. Called by the plugin before it
   // is unloaded: the drivers' threads run this module's code.

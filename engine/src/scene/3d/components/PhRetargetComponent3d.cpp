@@ -101,6 +101,7 @@ struct PhRetargetComponent3d::Impl {
   std::string sensor;
   double weight = 1.0;
   bool translateHips = true;
+  bool scaleTravel = true;
 
   PhHumanoidMap3d targetMap;
   PhHumanoidMap3d sourceMap;
@@ -172,6 +173,14 @@ void PhRetargetComponent3d::setTranslateHips(bool translate) {
   notifyPropertyChanged("translateHips");
 }
 
+bool PhRetargetComponent3d::getScaleTravel() const {
+  return _impl->scaleTravel;
+}
+void PhRetargetComponent3d::setScaleTravel(bool scale) {
+  _impl->scaleTravel = scale;
+  notifyPropertyChanged("scaleTravel");
+}
+
 std::string PhRetargetComponent3d::getStatus() const {
   std::lock_guard lock(_impl->statusMutex);
   return _impl->status;
@@ -228,6 +237,7 @@ void PhRetargetComponent3d::onUpdateContent() {
 
   PhHumanoidRetargetOptions options;
   options.translateHips = impl.translateHips;
+  options.scaleTravel = impl.scaleTravel;
   const PhHumanoidRetarget result = phRetargetHumanoid(source, target, options);
 
   // Parents before children: each bone's turn is in the frame its parent has
@@ -325,6 +335,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Move the hips as the source's move, scaled by leg length; off "
             "keeps the figure where it stands (turning only).")
+      .property("scaleTravel", &PhRetargetComponent3d::getScaleTravel,
+                &PhRetargetComponent3d::setScaleTravel)
+      .meta(PhMeta::Description,
+            "Scale how far the hips travel across the floor by leg length, as "
+            "a stride is. Off: the figure goes where the source goes -- an "
+            "avatar standing where its performer stands.")
       .readonly_property("status", &PhRetargetComponent3d::getStatus)
       .meta(PhMeta::Transient, true);
 }

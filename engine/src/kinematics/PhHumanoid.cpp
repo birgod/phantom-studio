@@ -713,7 +713,8 @@ phRetargetHumanoid(const PhHumanoidPose &sourceIn, const PhHumanoidPose &target,
     const Vec3 now = source[Bone::Hips].now.position.toEigen();
     const Vec3 rest = source[Bone::Hips].rest.position.toEigen();
     const Vec3 targetRest = target[Bone::Hips].rest.position.toEigen();
-    const Vec3 moved = turn * (now - rest) * out.scale;
+    const Vec3 moved =
+        turn * (now - rest) * (options.scaleTravel ? out.scale : 1.0);
     const Vec3 across = moved - targetUp.dot(moved) * targetUp;
     const Vec3 restAcross = targetRest - targetUp.dot(targetRest) * targetUp;
     out.hipsPosition = PhVector3d(

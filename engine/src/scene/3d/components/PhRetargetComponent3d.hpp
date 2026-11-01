@@ -45,6 +45,8 @@ public:
   void setWeight(double weight);
   bool getTranslateHips() const;
   void setTranslateHips(bool translate);
+  bool getScaleTravel() const;
+  void setScaleTravel(bool scale);
 
   std::string getStatus() const;
 

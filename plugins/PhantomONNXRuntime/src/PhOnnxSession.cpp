@@ -81,6 +81,23 @@ PhOnnxSession::PhOnnxSession(const PhModelDesc &desc)
   try {
     Ort::SessionOptions options;
     options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+    // What the caller asks of the threads (PhModelDesc::options):
+    //   intraOpThreads  threads one operator is split over (0: all cores)
+    //   interOpThreads  operators run side by side
+    //   allowSpinning   "0": waiting threads sleep rather than spin. A model
+    //                   run beside a scene should not keep idle cores busy.
+    const auto option = [&](const char *key) -> const std::string * {
+      const auto it = desc.options.find(key);
+      return it == desc.options.end() ? nullptr : &it->second;
+    };
+    if (const auto *v = option("intraOpThreads"))
+      options.SetIntraOpNumThreads(std::stoi(*v));
+    if (const auto *v = option("interOpThreads"))
+      options.SetInterOpNumThreads(std::stoi(*v));
+    if (const auto *v = option("allowSpinning")) {
+      options.AddConfigEntry("session.intra_op.allow_spinning", v->c_str());
+      options.AddConfigEntry("session.inter_op.allow_spinning", v->c_str());
+    }
     _impl->session =
         std::make_unique<Ort::Session>(ortEnv(), desc.path.c_str(), options);
 

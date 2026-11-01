@@ -354,6 +354,15 @@ TEST(PhHumanoidRetarget, TheHipsTravelAsFarAsTheLegsAreLong) {
   EXPECT_LT((result.hipsPosition->toEigen() - Vec3(0.6, 1.8, 0.4)).norm(),
             1e-9);
 
+  // Unscaled travel: across as far as the source went, still as high as the
+  // target's legs make it.
+  PhHumanoidRetargetOptions along;
+  along.scaleTravel = false;
+  const auto unscaled = phRetargetHumanoid(source.pose, target.pose, along);
+  ASSERT_TRUE(unscaled.hipsPosition);
+  EXPECT_LT((unscaled.hipsPosition->toEigen() - Vec3(0.3, 1.8, 0.2)).norm(),
+            1e-9);
+
   PhHumanoidRetargetOptions still;
   still.translateHips = false;
   EXPECT_FALSE(

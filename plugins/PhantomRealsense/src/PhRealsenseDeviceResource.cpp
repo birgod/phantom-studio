@@ -100,6 +100,9 @@ struct Config {
 struct Options {
   bool emitterEnabled = true;
   float laserPower = 150.0f;
+  // The colour camera keeps its frame rate in the dark rather than slowing to
+  // expose longer (RS2_OPTION_AUTO_EXPOSURE_PRIORITY off).
+  bool steadyColorRate = true;
 };
 
 // The sensors a config declares, created by the resource on its own thread
@@ -418,6 +421,12 @@ public:
       if (!device)
         return;
       for (auto &&sensor : device->query_sensors()) {
+        // Only the colour sensor has it. Left on, a dim room drops colour to
+        // a third of depth's rate, and every frame set between pairs new depth
+        // with an old picture.
+        if (sensor.supports(RS2_OPTION_AUTO_EXPOSURE_PRIORITY))
+          sensor.set_option(RS2_OPTION_AUTO_EXPOSURE_PRIORITY,
+                            options.steadyColorRate ? 0.0f : 1.0f);
         if (sensor.supports(RS2_OPTION_EMITTER_ENABLED))
           sensor.set_option(RS2_OPTION_EMITTER_ENABLED,
                             options.emitterEnabled ? 1.0f : 0.0f);
@@ -625,10 +634,23 @@ private:
     frame.stamp = stampOf(rawDepth);
     frame.intrinsics = intrinsicsOf(rawDepth);
 
+    // A frame set whose colour is the one the last set had: the colour camera
+    // fell behind (librealsense pairs new depth with the latest picture it
+    // has). That picture does not show what this depth measured, so it is
+    // not put on it -- the depth goes out alone.
+    rs2::video_frame freshColor = set.get_color_frame();
+    if (freshColor) {
+      const unsigned long long number = freshColor.get_frame_number();
+      if (number == _lastRegisteredColor)
+        freshColor = rs2::video_frame(rs2::frame());
+      else
+        _lastRegisteredColor = number;
+    }
+
     // Registered in the pass that converts depth: no second frame set, and
     // less than half of what rs2::align takes for the same picture.
     if (_registration) {
-      if (auto color = set.get_color_frame()) {
+      if (auto color = freshColor) {
         const int w = rawDepth.get_width(), h = rawDepth.get_height();
         auto metres = _depthPool.acquire(w, h, PhPixelFormat::R32F);
         auto registered = _registeredPool.acquire(w, h, PhPixelFormat::RGB8);
@@ -651,7 +673,7 @@ private:
     frame.intrinsics = intrinsicsOf(depth);
     if (_alignToColor)
       frame.color = colorImage; // depth is on the colour grid now
-    else if (_registerColor)
+    else if (_registerColor && freshColor)
       if (auto color = aligned.get_color_frame())
         frame.color = copyImage(color, PhPixelFormat::RGB8, _registeredPool);
     _sensors.depth->publish(std::move(frame));
@@ -690,6 +712,8 @@ private:
   std::optional<PhRealsenseColorRegistration> _registration;
   bool _alignToColor = false;
   bool _registerColor = false;
+  // The colour frame last put on depth, to tell a repeated one.
+  unsigned long long _lastRegisteredColor = ~0ULL;
   bool _hasVideo = false;
   float _depthScale = 0.0f;
 
@@ -1091,6 +1115,22 @@ void PhRealsenseDeviceResource::setEmitterEnabled(bool enabled) {
   notifyPropertyChanged("emitterEnabled");
 }
 
+bool PhRealsenseDeviceResource::getSteadyColorRate() const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->options.steadyColorRate;
+}
+
+void PhRealsenseDeviceResource::setSteadyColorRate(bool steady) {
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    if (_impl->options.steadyColorRate == steady)
+      return;
+    _impl->options.steadyColorRate = steady;
+  }
+  optionsChanged();
+  notifyPropertyChanged("steadyColorRate");
+}
+
 float PhRealsenseDeviceResource::getLaserPower() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->options.laserPower;
@@ -1161,5 +1201,12 @@ PH_REGISTRATION {
       .property("emitterEnabled", &PhRealsenseDeviceResource::getEmitterEnabled,
                 &PhRealsenseDeviceResource::setEmitterEnabled)
       .property("laserPower", &PhRealsenseDeviceResource::getLaserPower,
-                &PhRealsenseDeviceResource::setLaserPower);
+                &PhRealsenseDeviceResource::setLaserPower)
+      .property("steadyColorRate",
+                &PhRealsenseDeviceResource::getSteadyColorRate,
+                &PhRealsenseDeviceResource::setSteadyColorRate)
+      .meta(PhMeta::Description,
+            "Keep the colour camera at its frame rate in a dim room, rather "
+            "than letting it slow down to expose longer. Off, colour can fall "
+            "to a third of depth's rate and lag behind it.");
 }

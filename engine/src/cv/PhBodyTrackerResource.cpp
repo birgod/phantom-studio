@@ -129,6 +129,11 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
         desc.path = path;
         desc.backend = model->backend();
         desc.device = model->device();
+        // Beside a scene, not over it: a share of the cores, and no spinning
+        // while it waits (the editor and the camera need the rest).
+        desc.options["intraOpThreads"] =
+            std::to_string(PhThread::backgroundComputeThreads());
+        desc.options["allowSpinning"] = "0";
         loaded.session = ml->createSession(desc);
         if (loaded.session && !loaded.session->inputSpecs().empty()) {
           const auto &shape = loaded.session->inputSpecs()[0].shape;
@@ -166,6 +171,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
   // last looked.
   std::optional<PhPersonBox> follow;
   int sinceDetected = 0;
+  int64_t colorlessSince = 0;
   constexpr int kDetectEvery = 10;
   bool streaming = false;
 
@@ -214,11 +220,17 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
     const auto frame = depth->latest();
     if (!frame || !frame->depth)
       continue;
+    // A frame now and then without colour is the camera's colour falling
+    // behind (the frame went out alone); only a run of them is a setting.
     if (!frame->color) {
-      idle("The camera's depth frames carry no colour: turn on its "
-           "registerColor.");
+      if (!colorlessSince)
+        colorlessSince = PhFrameStamp::now();
+      if (PhFrameStamp::now() - colorlessSince > 2'000'000'000)
+        idle("The camera's depth frames carry no colour: turn on its "
+             "registerColor.");
       continue;
     }
+    colorlessSince = 0;
 
     // Find the person -- where their keypoints were last frame, the detector
     // only when they were lost or every so often (someone else may have come
