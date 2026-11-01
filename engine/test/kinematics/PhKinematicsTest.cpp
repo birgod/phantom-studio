@@ -8,9 +8,11 @@
 #include "PhKinematicModel.hpp"
 #include "PhKinematics3d.hpp"
 #include "PhKinematicsServer.hpp"
+#include "PhLookAtComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflectedCommand.hpp"
 #include "PhTensor.hpp"
+#include "PhTwoBoneIkComponent3d.hpp"
 #include "PhVariant.hpp"
 #include <cmath>
 #include <gtest/gtest.h>
@@ -495,4 +497,238 @@ TEST(PhCreateIkTargetCommand, IsMadeByNameAsTheCardMenuMakesIt) {
   EXPECT_EQ(command->getName(), "Create IK Target");
   EXPECT_EQ(phCreateCommand("NoSuchCommand", nlohmann::json::object(), &why),
             nullptr);
+}
+
+// --- P3: ball joints, skeletons, two-bone IK, look at ----------------------
+
+namespace {
+
+PhKinematicModel ballArm() {
+  using T = PhKinematicJointType;
+  PhKinematicModel model;
+  model.joints.push_back(link("base", -1, PhVector3d::Zero()));
+  model.joints.push_back(link("shoulder", 0, PhVector3d::Zero(), T::Ball));
+  model.joints.push_back(link("elbow", 1, PhVector3d(0.3, 0.0, 0.0), T::Ball));
+  model.joints.push_back(link("hand", 2, PhVector3d(0.25, 0.0, 0.0)));
+  return model;
+}
+
+// A skeleton's arm: nodes and nothing else, as an imported character has.
+struct Skeleton {
+  PhNode3d world{"World"};
+  PhNode3d *root = world.createChild("Character");
+  PhNode3d *upper = root->createChild("UpperArm");
+  PhNode3d *fore = upper->createChild("ForeArm");
+  PhNode3d *hand = fore->createChild("Hand");
+  PhNode3d *target = world.createChild("Target");
+
+  Skeleton() {
+    root->transform().setPosition(PhVector3f(0.0f, 1.0f, 0.0f));
+    fore->transform().setPosition(PhVector3f(0.3f, 0.0f, 0.0f));
+    hand->transform().setPosition(PhVector3f(0.25f, 0.0f, 0.0f));
+    // Bent a little at the elbow, so it has a way it bends.
+    fore->transform().setRotation(PhQuaternionf(PhVector3f::UnitY(), 0.2f));
+  }
+  void aim(const PhVector3f &at) { target->transform().setPosition(at); }
+};
+
+PhVector3f worldPos(const PhNode3d &node) {
+  const PhMatrix4f m = node.getWorldMatrix();
+  return PhVector3f(m.toEigen()(0, 3), m.toEigen()(1, 3), m.toEigen()(2, 3));
+}
+
+// The same rotation, either sign, to float precision. (angle() is acos of w,
+// which near the identity cannot tell 1e-5 from 7e-4.)
+bool sameRotation(const PhQuaternionf &a, const PhQuaternionf &b) {
+  return std::abs(a.toEigen().dot(b.toEigen())) > 1.0f - 1e-6f;
+}
+
+PhVector3f worldAxis(const PhNode3d &node, const PhVector3f &axis) {
+  return PhTransformf(node.getWorldMatrix()).rotation().rotate(axis);
+}
+
+} // namespace
+
+TEST(PhKinematicModel, ABallJointReadsBackItsTurn) {
+  PhKinematicJoint joint;
+  joint.type = PhKinematicJointType::Ball;
+  joint.anchor = PhVector3d(0.0, 0.1, 0.0);
+  const double turn[3] = {0.3, -0.7, 1.1};
+  double back[3] = {};
+  joint.coordinatesOf(joint.motion(turn), {}, back);
+  for (int i = 0; i < 3; ++i)
+    EXPECT_NEAR(back[i], turn[i], 1e-12);
+  EXPECT_EQ(joint.dof(), 3);
+
+  joint.upper = 0.5; // no further than half a radian
+  double far[3] = {0.0, 2.0, 0.0};
+  joint.clamp(far);
+  EXPECT_NEAR(far[1], 0.5, 1e-12);
+}
+
+TEST(PhKinematicsSolver, BallJointsPlaceAndTurnTheHand) {
+  const PhKinematicModel model = ballArm();
+  ASSERT_EQ(model.coordinateCount(), 6);
+  auto solver = solverFor(model);
+  std::mt19937 random(11);
+  std::uniform_real_distribution<double> range(-0.8, 0.8);
+  for (int trial = 0; trial < 10; ++trial) {
+    std::vector<double> pose(6);
+    for (double &q : pose)
+      q = range(random);
+    const PhKinematicPose goal = model.forward(pose)[3];
+    PhIkRequest request;
+    request.targets.push_back({3, goal.position, goal.rotation, 1.0, 1.0});
+    const PhIkResult result = solver->solve(request);
+    ASSERT_TRUE(result.reached) << "trial " << trial;
+    const PhKinematicPose got = model.forward(result.coordinates)[3];
+    EXPECT_LT(distance(got.position, goal.position), 1e-4);
+    EXPECT_LT(angleBetween(got.rotation, goal.rotation), 1e-3);
+  }
+}
+
+TEST(PhInverseKinematicsComponent3d, TurnsASkeletonsBones) {
+  Skeleton s;
+  auto component = std::make_shared<PhInverseKinematicsComponent3d>();
+  s.root->addComponent(component);
+  component->setTip(PhRef<PhNode3d>(s.hand));
+  component->setTarget(PhRef<PhNode3d>(s.target));
+  component->setBones(2); // forearm and upper arm
+  s.world.load();
+  const PhVector3f goal(0.2f, 1.3f, 0.25f);
+  s.aim(goal);
+  component->updateContent();
+  EXPECT_TRUE(component->isReached()) << component->getStatus();
+  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 2e-3f);
+  // The pose saved is the one the author left.
+  ASSERT_NE(s.upper->savedPose(), nullptr);
+  EXPECT_LT(s.upper->savedPose()->rotation().angle(), 1e-6f);
+  s.world.unload();
+}
+
+namespace {
+
+struct TwoBone : Skeleton {
+  PhTwoBoneIkComponent3d *ik = nullptr;
+  TwoBone() {
+    auto component = std::make_shared<PhTwoBoneIkComponent3d>();
+    ik = component.get();
+    root->addComponent(component);
+    ik->setTip(PhRef<PhNode3d>(hand));
+    ik->setTarget(PhRef<PhNode3d>(target));
+    world.load();
+  }
+  ~TwoBone() { world.unload(); }
+};
+
+} // namespace
+
+TEST(PhTwoBoneIkComponent3d, PutsTheHandOnTheTarget) {
+  TwoBone s;
+  const PhVector3f goal(0.25f, 1.2f, 0.2f);
+  s.aim(goal);
+  s.ik->updateContent();
+  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-4f) << s.ik->getStatus();
+  // The bones keep their lengths.
+  EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f, 1e-5f);
+  EXPECT_NEAR((worldPos(*s.hand) - worldPos(*s.fore)).norm(), 0.25f, 1e-5f);
+}
+
+TEST(PhTwoBoneIkComponent3d, TheElbowPointsAtThePole) {
+  TwoBone s;
+  auto *pole = s.world.createChild("Pole");
+  s.ik->setPole(PhRef<PhNode3d>(pole));
+  s.aim(PhVector3f(0.4f, 1.0f, 0.0f)); // straight out along X, within reach
+  for (const float side : {1.0f, -1.0f}) {
+    pole->transform().setPosition(PhVector3f(0.2f, 1.0f, side));
+    s.ik->updateContent();
+    EXPECT_LT((worldPos(*s.hand) - PhVector3f(0.4f, 1.0f, 0.0f)).norm(), 1e-4f);
+    EXPECT_GT(worldPos(*s.fore).z() * side, 0.05f) << "pole on " << side;
+    EXPECT_NEAR(worldPos(*s.fore).y(), 1.0f, 1e-4f)
+        << "bent in the pole's plane";
+  }
+}
+
+TEST(PhTwoBoneIkComponent3d, PointsStraightAtATargetOutOfReach) {
+  TwoBone s;
+  s.aim(PhVector3f(0.0f, 3.0f, 0.0f));
+  s.ik->updateContent();
+  const PhVector3f shoulder = worldPos(*s.upper);
+  const PhVector3f toHand = worldPos(*s.hand) - shoulder;
+  EXPECT_NEAR(toHand.norm(), 0.55f, 1e-3f);
+  EXPECT_GT(toHand.normalized().dot(PhVector3f::UnitY()), 0.999f);
+}
+
+TEST(PhTwoBoneIkComponent3d, HalfWeightStaysHalfAndFollowsTheAnimationUnderIt) {
+  TwoBone s;
+  s.ik->setWeight(0.5);
+  s.aim(PhVector3f(0.1f, 1.4f, 0.2f));
+  s.ik->updateContent();
+  const PhVector3f once = worldPos(*s.hand);
+  s.ik->updateContent();
+  // Again with nothing changed: the same, not halfway closer again.
+  EXPECT_LT((worldPos(*s.hand) - once).norm(), 1e-6f);
+
+  // An animation turns the upper arm: the pose under the IK is that now, and
+  // what is saved is that too.
+  s.ik->setWeight(1.0);
+  const PhQuaternionf animated(PhVector3f::UnitZ(), -0.6f);
+  s.upper->transform().setRotation(animated);
+  s.ik->updateContent();
+  EXPECT_LT((worldPos(*s.hand) - PhVector3f(0.1f, 1.4f, 0.2f)).norm(), 1e-4f);
+  ASSERT_NE(s.upper->savedPose(), nullptr);
+  EXPECT_TRUE(sameRotation(s.upper->savedPose()->rotation(), animated));
+
+  // Switched off, the arm is the animation's again.
+  s.ik->setEnabled(false);
+  EXPECT_TRUE(sameRotation(s.upper->transform().rotation(), animated));
+  EXPECT_EQ(s.upper->savedPose(), nullptr);
+}
+
+TEST(PhLookAtComponent3d, TurnsTheBonesAxisAtTheTarget) {
+  PhNode3d world{"World"};
+  auto *head = world.createChild("Head");
+  auto *target = world.createChild("Target");
+  head->transform().setPosition(PhVector3f(0.0f, 1.6f, 0.0f));
+  target->transform().setPosition(PhVector3f(2.0f, 1.6f, 0.0f));
+  auto look = std::make_shared<PhLookAtComponent3d>();
+  head->addComponent(look);
+  look->setTarget(PhRef<PhNode3d>(target));
+  world.load();
+
+  look->updateContent();
+  EXPECT_GT(worldAxis(*head, PhVector3f::UnitZ()).dot(PhVector3f::UnitX()),
+            0.9999f);
+
+  look->setMaxAngle(45.0);
+  look->updateContent();
+  EXPECT_NEAR(worldAxis(*head, PhVector3f::UnitZ()).dot(PhVector3f::UnitX()),
+              std::sqrt(0.5f), 1e-4f);
+  world.unload();
+  EXPECT_LT(head->transform().rotation().angle(), 1e-6f) << "released";
+}
+
+TEST(PhCreatePoleTargetCommand, PutsThePoleWhereTheElbowAlreadyPoints) {
+  TwoBone s;
+  s.aim(worldPos(*s.hand)); // the target on the hand: nothing moves
+  s.ik->updateContent();
+  const PhVector3f elbow = worldPos(*s.fore);
+
+  PhCreatePoleTargetCommand pole(s.ik);
+  pole.execute();
+  ASSERT_NE(s.ik->getPole().get(), nullptr);
+  // Under the shoulder's parent: outside the limb it solves.
+  EXPECT_EQ(s.ik->getPole().get()->getParent(), s.root);
+  s.ik->updateContent();
+  EXPECT_LT((worldPos(*s.fore) - elbow).norm(), 1e-4f)
+      << "adding the pole moved the elbow";
+
+  PhCreateIkTargetCommand target(s.ik);
+  s.ik->setTarget(PhRef<PhNode3d>());
+  target.execute();
+  ASSERT_NE(s.ik->getTarget().get(), nullptr);
+  EXPECT_LT((worldPos(*s.ik->getTarget().get()) - worldPos(*s.hand)).norm(),
+            1e-5f);
+  pole.undo();
+  EXPECT_EQ(s.ik->getPole().get(), nullptr);
 }

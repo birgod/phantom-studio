@@ -32,6 +32,7 @@ struct PhInverseKinematicsComponent3d::Impl {
   double angleTolerance = 1.0;
   std::string provider;
   bool driveDevice = false;
+  int bones = 0;
   uint64_t settings = 0;
 
   // What the last solve was for, and its answer.
@@ -73,14 +74,18 @@ struct PhInverseKinematicsComponent3d::Impl {
     const std::vector<int> index = tree.model.coordinateIndices();
     std::vector<PhRef<PhNode3d>> now;
     for (size_t i = 0; i < tree.nodes.size(); ++i) {
-      if (index[i] < 0 || index[i] >= static_cast<int>(last.size()))
+      const PhKinematicJoint &joint = tree.model.joints[i];
+      if (index[i] < 0 ||
+          index[i] + joint.dof() > static_cast<int>(last.size()))
         continue;
       PhNode3d &node = *tree.nodes[i];
       if (!node.savedPose())
         node.setSavedPose(node.transform());
       const PhTransformf zero = *node.savedPose();
-      phPoseJointNode(node, zero.position(), zero.rotation(),
-                      tree.model.joints[i], last[index[i]]);
+      phPoseJointNode(
+          node, zero.position(), zero.rotation(), joint,
+          std::span<const double>(last.data() + index[i],
+                                  static_cast<size_t>(joint.dof())));
       now.emplace_back(&node);
     }
     // A joint that is no longer one of this robot's goes back to its zero.
@@ -113,6 +118,18 @@ void PhInverseKinematicsComponent3d::setTarget(PhRef<PhNode3d> target) {
   _impl->target = std::move(target);
   ++_impl->settings;
   notifyPropertyChanged("target");
+}
+
+std::optional<PhKinematicTargetPlacement>
+PhInverseKinematicsComponent3d::targetPlacement() const {
+  PhNode3d *robot = getNode();
+  if (!robot)
+    return std::nullopt;
+  PhNode3d *tip = _impl->tip.get();
+  const PhNode3d &at = tip ? *tip : *robot;
+  return PhKinematicTargetPlacement{
+      at.getWorldMatrix(), robot->getParent() ? robot->getParent() : robot,
+      at.getName() + " Target"};
 }
 
 double PhInverseKinematicsComponent3d::getRotationWeight() const {
@@ -156,6 +173,13 @@ void PhInverseKinematicsComponent3d::setDriveDevice(bool drive) {
   notifyPropertyChanged("driveDevice");
 }
 
+int PhInverseKinematicsComponent3d::getBones() const { return _impl->bones; }
+void PhInverseKinematicsComponent3d::setBones(int bones) {
+  _impl->bones = std::max(bones, 0);
+  ++_impl->settings;
+  notifyPropertyChanged("bones");
+}
+
 bool PhInverseKinematicsComponent3d::isReached() const {
   std::lock_guard lock(_impl->resultMutex);
   return _impl->reached;
@@ -191,7 +215,17 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
     impl.report("Choose the tip, and the target it is to reach.");
     return;
   }
-  const PhKinematicTree3d tree = phKinematicTreeOf(*root, target);
+  // A skeleton's bones turn freely: the `bones` nodes above the tip, below
+  // this one.
+  std::vector<const PhNode3d *> bones;
+  for (const PhNode3d *at = tip->getParent();
+       at && at != root && static_cast<int>(bones.size()) < impl.bones;
+       at = at->getParent())
+    bones.push_back(at);
+  const PhKinematicTree3d tree =
+      phKinematicTreeOf(*root, target, [&](const PhNode3d &node) {
+        return std::ranges::find(bones, &node) != bones.end();
+      });
   const int tipLink = tree.model.findLink(tip->getId());
   if (tipLink < 0) {
     impl.release();
@@ -234,11 +268,13 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
     if (robotRuns)
       // From where the robot is: the nearest answer to it.
       for (size_t i = 0; i < tree.nodes.size(); ++i)
-        if (index[i] >= 0) {
+        if (const int dof = tree.model.joints[i].dof(); index[i] >= 0) {
           const PhTransformf &zero = phZeroTransformOf(*tree.nodes[i]);
-          request.seed[index[i]] = phMeasureJointNode(
-              *tree.nodes[i], zero.position(), zero.rotation(),
-              tree.model.joints[i], request.seed[index[i]]);
+          const auto at = request.seed.begin() + index[i];
+          const std::vector<double> near(at, at + dof);
+          phMeasureJointNode(*tree.nodes[i], zero.position(), zero.rotation(),
+                             tree.model.joints[i], near,
+                             std::span<double>(&*at, static_cast<size_t>(dof)));
         }
     PhIkTarget wanted;
     wanted.link = tipLink;
@@ -252,8 +288,9 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
     impl.last = result.coordinates;
 
     std::map<std::string, double> named;
+    // A device's joints, by name; a bone's turn is not one coordinate.
     for (size_t i = 0; i < tree.model.joints.size(); ++i)
-      if (index[i] >= 0)
+      if (index[i] >= 0 && tree.model.joints[i].dof() == 1)
         named[tree.model.joints[i].name] = impl.last[index[i]];
     char text[96];
     if (result.reached)
@@ -341,6 +378,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The solver, by name (KinematicsServer.getProviderNames); empty is "
             "the engine's own.")
+      .property("bones", &PhInverseKinematicsComponent3d::getBones,
+                &PhInverseKinematicsComponent3d::setBones)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "How many nodes above the tip turn freely, as a skeleton's bones "
+            "do (2 for an arm from the hand: forearm and upper arm). 0 for a "
+            "robot, whose joints say how they move.")
       .property("driveDevice", &PhInverseKinematicsComponent3d::getDriveDevice,
                 &PhInverseKinematicsComponent3d::setDriveDevice)
       .meta(PhMeta::Description,

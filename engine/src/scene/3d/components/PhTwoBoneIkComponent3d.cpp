@@ -1,0 +1,288 @@
+#include "PhTwoBoneIkComponent3d.hpp"
+#include "PhNode3d.hpp"
+#include "PhPoseOverride3d.hpp"
+#include "PhReflection.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <mutex>
+
+namespace {
+
+using Vec3 = Eigen::Vector3d;
+using Quat = Eigen::Quaterniond;
+
+Vec3 worldPosition(const PhNode3d &node) {
+  return node.getWorldMatrix().toEigen().topRightCorner<3, 1>().cast<double>();
+}
+
+Quat worldRotation(const PhNode3d *node) {
+  if (!node)
+    return Quat::Identity();
+  return PhTransformf(node->getWorldMatrix())
+      .rotation()
+      .toEigen()
+      .cast<double>()
+      .normalized();
+}
+
+PhQuaternionf toFloat(const Quat &q) {
+  return PhQuaternionf(Eigen::Quaternionf(q.cast<float>()));
+}
+
+double angleBetween(const Vec3 &u, const Vec3 &v) {
+  return std::acos(std::clamp(u.normalized().dot(v.normalized()), -1.0, 1.0));
+}
+
+// Some direction across `along`, for a limb held dead straight.
+Vec3 across(const Vec3 &along) {
+  const Vec3 side = along.cross(Vec3::UnitY());
+  return side.squaredNorm() > 1e-12 ? side : along.cross(Vec3::UnitX());
+}
+
+} // namespace
+
+struct PhTwoBoneIkComponent3d::Impl {
+  PhRef<PhNode3d> tip;
+  PhRef<PhNode3d> target;
+  PhRef<PhNode3d> pole;
+  double weight = 1.0;
+  bool matchRotation = false;
+
+  PhPoseOverride3d pose;
+
+  mutable std::mutex statusMutex;
+  std::string status;
+  void report(std::string text) {
+    std::lock_guard lock(statusMutex);
+    status = std::move(text);
+  }
+  void stop(std::string why) {
+    pose.release();
+    report(std::move(why));
+  }
+};
+
+PhTwoBoneIkComponent3d::PhTwoBoneIkComponent3d()
+    : _impl(std::make_unique<Impl>()) {}
+
+PhTwoBoneIkComponent3d::~PhTwoBoneIkComponent3d() = default;
+
+PhRef<PhNode3d> PhTwoBoneIkComponent3d::getTip() const { return _impl->tip; }
+void PhTwoBoneIkComponent3d::setTip(PhRef<PhNode3d> tip) {
+  _impl->pose.release(); // the bones it held may no longer be its
+  _impl->tip = std::move(tip);
+  notifyPropertyChanged("tip");
+}
+PhRef<PhNode3d> PhTwoBoneIkComponent3d::getTarget() const {
+  return _impl->target;
+}
+void PhTwoBoneIkComponent3d::setTarget(PhRef<PhNode3d> target) {
+  _impl->target = std::move(target);
+  notifyPropertyChanged("target");
+}
+PhRef<PhNode3d> PhTwoBoneIkComponent3d::getPole() const { return _impl->pole; }
+void PhTwoBoneIkComponent3d::setPole(PhRef<PhNode3d> pole) {
+  _impl->pole = std::move(pole);
+  notifyPropertyChanged("pole");
+}
+double PhTwoBoneIkComponent3d::getWeight() const { return _impl->weight; }
+void PhTwoBoneIkComponent3d::setWeight(double weight) {
+  _impl->weight = std::clamp(weight, 0.0, 1.0);
+  notifyPropertyChanged("weight");
+}
+bool PhTwoBoneIkComponent3d::getMatchRotation() const {
+  return _impl->matchRotation;
+}
+void PhTwoBoneIkComponent3d::setMatchRotation(bool match) {
+  _impl->matchRotation = match;
+  notifyPropertyChanged("matchRotation");
+}
+
+std::string PhTwoBoneIkComponent3d::getStatus() const {
+  std::lock_guard lock(_impl->statusMutex);
+  return _impl->status;
+}
+
+std::optional<PhKinematicTargetPlacement>
+PhTwoBoneIkComponent3d::targetPlacement() const {
+  PhNode3d *tip = _impl->tip.get();
+  PhNode3d *mid = tip ? tip->getParent() : nullptr;
+  PhNode3d *root = mid ? mid->getParent() : nullptr;
+  if (!root)
+    return std::nullopt;
+  return PhKinematicTargetPlacement{
+      tip->getWorldMatrix(), root->getParent() ? root->getParent() : root,
+      tip->getName() + " Target"};
+}
+
+std::optional<PhKinematicTargetPlacement>
+PhTwoBoneIkComponent3d::polePlacement() const {
+  PhNode3d *tip = _impl->tip.get();
+  PhNode3d *mid = tip ? tip->getParent() : nullptr;
+  PhNode3d *root = mid ? mid->getParent() : nullptr;
+  if (!root)
+    return std::nullopt;
+  const Vec3 a = worldPosition(*root);
+  const Vec3 b = worldPosition(*mid);
+  const Vec3 c = worldPosition(*tip);
+  // The way the elbow sticks out from the line shoulder to hand.
+  const Vec3 line = c - a;
+  Vec3 out = (b - a) -
+             line * ((b - a).dot(line) / std::max(line.squaredNorm(), 1e-12));
+  if (out.squaredNorm() < 1e-12)
+    out = across(line);
+  const Vec3 at = b + out.normalized() * std::max((b - a).norm(), 1e-3);
+  PhMatrix4f world = PhMatrix4f::Identity();
+  world.toEigen().topRightCorner<3, 1>() = at.cast<float>();
+  return PhKinematicTargetPlacement{
+      world, root->getParent() ? root->getParent() : root,
+      mid->getName() + " Pole"};
+}
+
+void PhTwoBoneIkComponent3d::onUpdateContent() {
+  PhComponent3d::onUpdateContent();
+  Impl &impl = *_impl;
+  PhNode3d *tip = impl.tip.get();
+  PhNode3d *mid = tip ? tip->getParent() : nullptr;
+  PhNode3d *root = mid ? mid->getParent() : nullptr;
+  const PhNode3d *target = impl.target.get();
+  if (!root)
+    return impl.stop("Choose the tip: a node with two bones above it.");
+  if (!target)
+    return impl.stop("Choose the target.");
+
+  // The pose under the IK -- read with the bones back where it puts them.
+  const Quat rootUnder = impl.pose.under(*root).toEigen().cast<double>();
+  const Quat midUnder = impl.pose.under(*mid).toEigen().cast<double>();
+  const Quat tipUnder = impl.matchRotation
+                            ? impl.pose.under(*tip).toEigen().cast<double>()
+                            : Quat::Identity();
+  if (impl.weight <= 0.0)
+    return impl.report("Weight 0: the pose under it.");
+
+  const Vec3 a = worldPosition(*root);
+  const Vec3 b = worldPosition(*mid);
+  const Vec3 c = worldPosition(*tip);
+  const Vec3 t = worldPosition(*target);
+  const Quat parentR = worldRotation(root->getParent());
+  const Quat aR = worldRotation(root);
+  const Quat bR = worldRotation(mid);
+
+  // Law of cosines for the new angles at the shoulder and the elbow, the
+  // reach kept short of straight so that the elbow keeps a direction.
+  constexpr double kEps = 1e-6;
+  const double lab = (b - a).norm();
+  const double lcb = (c - b).norm();
+  if (lab < kEps || lcb < kEps)
+    return impl.stop("The bones have no length.");
+  const double reach =
+      std::clamp((t - a).norm(), std::abs(lab - lcb) + kEps, lab + lcb - kEps);
+  const double acAb0 = angleBetween(c - a, b - a);
+  const double baBc0 = angleBetween(a - b, c - b);
+  const double acAt0 = angleBetween(c - a, t - a);
+  const double acAb1 = std::acos(
+      std::clamp((lcb * lcb - lab * lab - reach * reach) / (-2.0 * lab * reach),
+                 -1.0, 1.0));
+  const double baBc1 = std::acos(std::clamp(
+      (reach * reach - lab * lab - lcb * lcb) / (-2.0 * lab * lcb), -1.0, 1.0));
+
+  // Bend in the plane the limb bends in now (or, straight, any plane: the
+  // pole turns it after), then swing the bent limb onto the target.
+  Vec3 bendAxis = (c - a).cross(b - a);
+  if (bendAxis.squaredNorm() < 1e-12)
+    bendAxis = (c - a).cross(across(c - a));
+  bendAxis.normalize();
+  Vec3 swingAxis = (c - a).cross(t - a);
+  const Quat swing =
+      swingAxis.squaredNorm() > 1e-12
+          ? Quat(Eigen::AngleAxisd(acAt0, swingAxis.normalized()))
+          : Quat::Identity();
+  const Quat shoulder(Eigen::AngleAxisd(acAb1 - acAb0, bendAxis));
+  const Quat elbow(Eigen::AngleAxisd(baBc1 - baBc0, bendAxis));
+  Quat aR1 = swing * shoulder * aR;
+  Quat bR1 = swing * shoulder * elbow * bR;
+
+  // The pole: turn the whole limb about the line to the target until the
+  // elbow points at it. The hand, on that line, stays.
+  if (const PhNode3d *pole = impl.pole.get()) {
+    const Vec3 line = (t - a).normalized();
+    const Vec3 elbowAt = swing * shoulder * (b - a);
+    const Vec3 toPole = worldPosition(*pole) - a;
+    const Vec3 u = elbowAt - line * elbowAt.dot(line);
+    const Vec3 v = toPole - line * toPole.dot(line);
+    if (u.squaredNorm() > 1e-12 && v.squaredNorm() > 1e-12) {
+      const Quat twist(
+          Eigen::AngleAxisd(std::atan2(line.dot(u.cross(v)), u.dot(v)), line));
+      aR1 = twist * aR1;
+      bR1 = twist * bR1;
+    }
+  }
+
+  const double w = impl.weight;
+  const Quat rootSolved = parentR.inverse() * aR1;
+  const Quat midSolved = aR1.inverse() * bR1;
+  const Quat rootLocal = rootUnder.slerp(w, rootSolved).normalized();
+  const Quat midLocal = midUnder.slerp(w, midSolved).normalized();
+  impl.pose.write(*root, toFloat(rootLocal));
+  impl.pose.write(*mid, toFloat(midLocal));
+  if (impl.matchRotation) {
+    const Quat tipSolved = worldRotation(mid).inverse() * worldRotation(target);
+    impl.pose.write(*tip, toFloat(tipUnder.slerp(w, tipSolved).normalized()));
+  }
+
+  const double left = (worldPosition(*tip) - t).norm();
+  char text[96];
+  if (left <= 1e-3)
+    std::snprintf(text, sizeof text, "Reached.");
+  else
+    std::snprintf(text, sizeof text, "%.1f mm from the target.", left * 1000.0);
+  impl.report(text);
+}
+
+void PhTwoBoneIkComponent3d::onUnload() {
+  _impl->pose.release();
+  PhComponent3d::onUnload();
+}
+
+void PhTwoBoneIkComponent3d::onEnabledChanged(bool enabled) {
+  if (!enabled)
+    _impl->pose.release();
+}
+
+PH_REGISTRATION {
+  PhType<PhTwoBoneIkComponent3d>("TwoBoneIkComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base_class<PhComponent3d>()
+      .type_meta(PhMeta::PresetCategory, "Kinematics")
+      .type_meta(PhMeta::ComponentCommands,
+                 "CreateIkTargetCommand CreatePoleTargetCommand")
+      .property("tip", &PhTwoBoneIkComponent3d::getTip,
+                &PhTwoBoneIkComponent3d::setTip)
+      .meta(PhMeta::Description,
+            "The end of the limb: the hand or the foot. Its parent turns at "
+            "the elbow or knee, and theirs at the shoulder or hip.")
+      .property("target", &PhTwoBoneIkComponent3d::getTarget,
+                &PhTwoBoneIkComponent3d::setTarget)
+      .meta(PhMeta::Description, "The node the tip is put on.")
+      .property("pole", &PhTwoBoneIkComponent3d::getPole,
+                &PhTwoBoneIkComponent3d::setPole)
+      .meta(PhMeta::Description,
+            "Which way the elbow or knee points. Empty: the way the limb "
+            "already bends.")
+      .property("weight", &PhTwoBoneIkComponent3d::getWeight,
+                &PhTwoBoneIkComponent3d::setWeight)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Description,
+            "How much of the solve shows over the pose under it (an "
+            "animation's): 0 none, 1 all of it.")
+      .property("matchRotation", &PhTwoBoneIkComponent3d::getMatchRotation,
+                &PhTwoBoneIkComponent3d::setMatchRotation)
+      .meta(
+          PhMeta::Description,
+          "Turn the tip as the target is turned, as well as putting it there.")
+      .readonly_property("status", &PhTwoBoneIkComponent3d::getStatus)
+      .meta(PhMeta::Transient, true);
+}

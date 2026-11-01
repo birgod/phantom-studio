@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhKinematicTarget3d.hpp"
 #include "PhRef.hpp"
 #include <map>
 #include <memory>
@@ -27,7 +28,8 @@ class PhNode3d;
 //
 // Solved when the target, the robot or a setting changes, after update() and
 // before the scene is drawn (the content phase, which also runs while stopped).
-class PH_API PhInverseKinematicsComponent3d : public PhComponent3d {
+class PH_API PhInverseKinematicsComponent3d : public PhComponent3d,
+                                              public PhKinematicTargetHolder3d {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -43,8 +45,10 @@ public:
 
   PhRef<PhNode3d> getTip() const;
   void setTip(PhRef<PhNode3d> tip);
-  PhRef<PhNode3d> getTarget() const;
-  void setTarget(PhRef<PhNode3d> target);
+  PhRef<PhNode3d> getTarget() const override;
+  void setTarget(PhRef<PhNode3d> target) override;
+  // On the tip, beside the robot: moving the robot does not move it.
+  std::optional<PhKinematicTargetPlacement> targetPlacement() const override;
 
   double getRotationWeight() const;
   void setRotationWeight(double weight);
@@ -56,6 +60,10 @@ public:
   void setProvider(const std::string &name);
   bool getDriveDevice() const;
   void setDriveDevice(bool drive);
+  // How many nodes above the tip turn freely, as a skeleton's bones do (ball
+  // joints); 0 for a robot, whose joint components say how it moves.
+  int getBones() const;
+  void setBones(int bones);
 
   // The last answer: whether the tip got there, each joint's coordinate by
   // name (radians, metres), and what happened in words.

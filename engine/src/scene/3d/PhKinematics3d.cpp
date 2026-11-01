@@ -58,7 +58,9 @@ PhKinematicJoint phKinematicJointOf(const PhJointComponent3d &joint) {
   return out;
 }
 
-PhKinematicTree3d phKinematicTreeOf(PhNode3d &root, const PhNode3d *skip) {
+PhKinematicTree3d
+phKinematicTreeOf(PhNode3d &root, const PhNode3d *skip,
+                  const std::function<bool(const PhNode3d &)> &bone) {
   PhKinematicTree3d tree;
   const std::function<void(PhNode3d &, int, const PhVector3f &)> walk =
       [&](PhNode3d &node, int parent, const PhVector3f &parentScale) {
@@ -70,8 +72,11 @@ PhKinematicTree3d phKinematicTreeOf(PhNode3d &root, const PhNode3d *skip) {
           if (link.moves())
             break;
         }
-        if (!link.moves())
+        if (!link.moves()) {
           link = {};
+          if (bone && bone(node))
+            link.type = PhKinematicJointType::Ball;
+        }
         link.link = node.getName();
         link.id = node.getId();
         link.parent = parent;
@@ -98,20 +103,22 @@ PhKinematicModel phKinematicModelOf(const PhNode3d &root) {
 
 void phPoseJointNode(PhNode3d &node, const PhVector3f &restPosition,
                      const PhQuaternionf &restRotation,
-                     const PhKinematicJoint &joint, double coordinate) {
-  const PhKinematicPose motion = joint.motion(coordinate);
+                     const PhKinematicJoint &joint,
+                     std::span<const double> coordinates) {
+  const PhKinematicPose motion = joint.motion(coordinates);
   PhTransformf &transform = node.transform();
   transform.setRotation(restRotation * toFloat(motion.rotation));
   transform.setPosition(restPosition +
                         restRotation.rotate(toFloat(motion.position)));
 }
 
-double phMeasureJointNode(const PhNode3d &node, const PhVector3f &restPosition,
-                          const PhQuaternionf &restRotation,
-                          const PhKinematicJoint &joint, double near) {
+void phMeasureJointNode(const PhNode3d &node, const PhVector3f &restPosition,
+                        const PhQuaternionf &restRotation,
+                        const PhKinematicJoint &joint,
+                        std::span<const double> near, std::span<double> out) {
   const PhTransformf &now = node.transform();
   const PhKinematicPose motion{
       toDouble(restRotation.rotateInverse(now.position() - restPosition)),
       toDouble(restRotation.inverse() * now.rotation())};
-  return joint.coordinateOf(motion, near);
+  joint.coordinatesOf(motion, near, out);
 }

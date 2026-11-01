@@ -45,7 +45,8 @@ struct Frame {
 struct Joint {
   PhKinematicJointType type;
   int parent;
-  int coordinate; // -1 when fixed
+  int coordinate; // the first, -1 when fixed
+  int dof;
   Frame origin;
   Vec3 axis;
   Vec3 anchor;
@@ -53,6 +54,12 @@ struct Joint {
   double upper;
   bool limited;
 };
+
+Quat fromRotationVector(const Vec3 &v) {
+  const double angle = v.norm();
+  return angle > 1e-12 ? Quat(Eigen::AngleAxisd(angle, v / angle))
+                       : Quat::Identity();
+}
 
 // How far a rotation is from the identity, as an axis scaled by its angle.
 Vec3 rotationVector(Quat q) {
@@ -71,13 +78,13 @@ public:
     const std::vector<int> coordinates = model.coordinateIndices();
     for (size_t i = 0; i < model.joints.size(); ++i) {
       const PhKinematicJoint &source = model.joints[i];
-      _joints.push_back({source.type, source.parent, coordinates[i],
-                         Frame{source.origin.position.toEigen(),
-                               source.origin.rotation.toEigen().normalized()},
-                         source.axis.toEigen().normalized(),
-                         source.anchor.toEigen(), source.lower, source.upper,
-                         source.limited()});
-      if (source.moves())
+      _joints.push_back(
+          {source.type, source.parent, coordinates[i], source.dof(),
+           Frame{source.origin.position.toEigen(),
+                 source.origin.rotation.toEigen().normalized()},
+           source.axis.toEigen().normalized(), source.anchor.toEigen(),
+           source.lower, source.upper, source.limited()});
+      for (int d = 0; d < source.dof(); ++d)
         _movers.push_back(i);
     }
   }
@@ -105,12 +112,37 @@ private:
   };
 
   Eigen::VectorXd clamped(Eigen::VectorXd q) const {
-    for (int c = 0; c < coordinateCount(); ++c) {
-      const Joint &joint = _joints[_movers[c]];
-      if (joint.limited)
-        q[c] = std::clamp(q[c], joint.lower, joint.upper);
+    for (const Joint &joint : _joints) {
+      if (!joint.limited || joint.coordinate < 0)
+        continue;
+      if (joint.dof == 1) {
+        q[joint.coordinate] =
+            std::clamp(q[joint.coordinate], joint.lower, joint.upper);
+        continue;
+      }
+      // A ball turns no further than `upper` from its zero.
+      auto turn = q.segment<3>(joint.coordinate);
+      const double angle = turn.norm();
+      if (angle > joint.upper)
+        turn *= joint.upper / angle;
     }
     return q;
+  }
+
+  // `q` moved by a step: added for a joint of one coordinate; for a ball, the
+  // turn about its own axes composed after the one it has, as the Jacobian's
+  // columns measured it.
+  Eigen::VectorXd stepped(const Eigen::VectorXd &q,
+                          const Eigen::VectorXd &dq) const {
+    Eigen::VectorXd out = q + dq;
+    for (const Joint &joint : _joints)
+      if (joint.dof == 3) {
+        const Eigen::Index c = joint.coordinate;
+        out.segment<3>(c) =
+            rotationVector(fromRotationVector(q.segment<3>(c)) *
+                           fromRotationVector(dq.segment<3>(c)));
+      }
+    return out;
   }
 
   void evaluate(const Eigen::VectorXd &q, const Targets &targets,
@@ -123,7 +155,10 @@ private:
       out.base[i] = joint.parent >= 0 ? out.link[joint.parent] * joint.origin
                                       : joint.origin;
       Frame motion;
-      if (joint.coordinate >= 0) {
+      if (joint.dof == 3) {
+        motion.r = fromRotationVector(q.segment<3>(joint.coordinate));
+        motion.p = joint.anchor - motion.r * joint.anchor;
+      } else if (joint.coordinate >= 0) {
         const double value = q[joint.coordinate];
         if (joint.type == PhKinematicJointType::Revolute) {
           motion.r = Quat(Eigen::AngleAxisd(value, joint.axis));
@@ -169,6 +204,17 @@ private:
         if (joint.coordinate < 0)
           continue;
         const Frame &base = at.base[i];
+        if (joint.dof == 3) {
+          // About each of the link's own axes, through the anchor.
+          const Vec3 anchor = base.p + base.r * joint.anchor;
+          for (int k = 0; k < 3; ++k) {
+            const Vec3 axis = at.link[i].r * Vec3::Unit(k);
+            j.block<3, 1>(row, joint.coordinate + k) =
+                axis.cross(tip - anchor) * target.positionWeight;
+            j.block<3, 1>(row + 3, joint.coordinate + k) = axis * rotationScale;
+          }
+          continue;
+        }
         const Vec3 axis = base.r * joint.axis;
         if (joint.type == PhKinematicJointType::Revolute) {
           const Vec3 anchor = base.p + base.r * joint.anchor;
@@ -221,11 +267,12 @@ private:
         const double largest = dq.cwiseAbs().maxCoeff();
         if (largest > kMaxStep)
           dq *= kMaxStep / largest;
-        candidate = q + dq;
+        candidate = stepped(q, dq);
         bool newlyHeld = false;
         for (int c = 0; c < n; ++c) {
           const Joint &joint = _joints[_movers[c]];
-          if (held[c] || !joint.limited)
+          // A ball's limit is a cone, met by clamping the step afterwards.
+          if (held[c] || !joint.limited || joint.dof != 1)
             continue;
           if (candidate[c] < joint.lower || candidate[c] > joint.upper) {
             held[c] = true;
@@ -286,9 +333,18 @@ PhIkResult PhDlsSolver::solve(const PhIkRequest &request) {
   std::mt19937 random(0x1c0ffee);
   for (int r = 0; r < request.restarts; ++r) {
     Eigen::VectorXd start = seed;
-    for (int c = 0; c < n; ++c) {
-      const Joint &joint = _joints[_movers[c]];
-      if (joint.limited)
+    for (const Joint &joint : _joints) {
+      const int c = joint.coordinate;
+      if (joint.dof == 3) {
+        // A turn about a random axis, within the joint's cone.
+        Vec3 axis(std::normal_distribution<double>()(random),
+                  std::normal_distribution<double>()(random),
+                  std::normal_distribution<double>()(random));
+        axis = axis.norm() > 1e-9 ? Vec3(axis.normalized()) : Vec3::UnitX();
+        const double most = joint.limited ? joint.upper : kPi;
+        start.segment<3>(c) =
+            axis * std::uniform_real_distribution<double>(0.0, most)(random);
+      } else if (joint.dof == 1 && joint.limited)
         start[c] = std::uniform_real_distribution<double>(joint.lower,
                                                           joint.upper)(random);
       else if (joint.type == PhKinematicJointType::Revolute)

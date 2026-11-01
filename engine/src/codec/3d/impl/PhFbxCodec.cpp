@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -227,9 +228,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   if (!scene)
     return false;
 
-  out.textures.clear();
-  out.materials.clear();
-  out.primitives.clear();
+  out = {};
 
   // The scene's materials, translated once and shared. A mesh names them; it
   // does not own them.
@@ -244,20 +243,51 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     out.materials.push_back(translateMaterial(*material, out, textureIndices));
   }
 
-  for (size_t i = 0; i < scene->nodes.count; ++i) {
-    ufbx_node *node = scene->nodes.data[i];
-    if (!node->mesh) {
-      continue;
-    }
-
+  // A node's mesh, one primitive per material, in the node's own space (the
+  // geometric offset FBX keeps between a mesh and its node baked in). A
+  // skinned mesh brings its influences and its skin.
+  std::vector<int> nodeOf(scene->nodes.count, -1); // by typed id
+  const auto addMesh = [&](const ufbx_node *node, Ph3dDecodeNode &into) {
     ufbx_mesh *fbxMesh = node->mesh;
     const std::string meshName = sourceMeshName(*node, *fbxMesh, filepath);
     const bool needsSmoothNormals = !fbxMesh->vertex_normal.exists;
 
-    // Baked into the vertices: the result has no hierarchy, and without it
-    // every part of a model sat at the origin. A mirroring transform turns
-    // the winding over, so its triangles are read the other way round.
-    const ufbx_matrix &toWorld = node->geometry_to_world;
+    // A mirroring transform turns the winding over, so its triangles are read
+    // the other way round.
+    const ufbx_matrix &toWorld = node->geometry_to_node;
+
+    // The skin: its joints are nodes, bound where each cluster says the mesh
+    // was, from the space our vertices are in (the node's).
+    const ufbx_skin_deformer *skin = fbxMesh->skin_deformers.count
+                                         ? fbxMesh->skin_deformers.data[0]
+                                         : nullptr;
+    int skinIndex = -1;
+    if (skin) {
+      Ph3dDecodeSkin decoded;
+      decoded.name = toString(skin->name);
+      const ufbx_matrix nodeToGeometry = ufbx_matrix_invert(&toWorld);
+      bool whole = true;
+      for (size_t c = 0; c < skin->clusters.count; ++c) {
+        const ufbx_skin_cluster *cluster = skin->clusters.data[c];
+        const int joint =
+            cluster->bone_node ? nodeOf[cluster->bone_node->typed_id] : -1;
+        whole = whole && joint >= 0;
+        decoded.joints.push_back(joint);
+        const ufbx_matrix bind =
+            ufbx_matrix_mul(&cluster->geometry_to_bone, &nodeToGeometry);
+        PhMatrix4f matrix = PhMatrix4f::Identity();
+        for (int column = 0; column < 4; ++column)
+          for (int row = 0; row < 3; ++row)
+            matrix.toEigen()(row, column) =
+                static_cast<float>(bind.cols[column].v[row]);
+        decoded.inverseBindMatrices.push_back(matrix);
+      }
+      if (whole) {
+        skinIndex = static_cast<int>(out.skins.size());
+        out.skins.push_back(std::move(decoded));
+      }
+    }
+    into.skin = skinIndex;
     const bool mirrored = ufbx_matrix_determinant(&toWorld) < 0.0;
     const ufbx_matrix normalToWorld = ufbx_matrix_for_normals(&toWorld);
     const float normalSign = mirrored ? -1.0f : 1.0f; // undo its flip
@@ -287,6 +317,8 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       std::vector<Ph3dDecodeVertex> vertices;
       std::vector<uint32_t> indices;
       std::vector<uint32_t> posIndices;
+      std::vector<std::array<uint16_t, 4>> jointsOf;
+      std::vector<PhVector4f> weightsOf;
 
       for (size_t faceSlot = 0; faceSlot < part.face_indices.count;
            ++faceSlot) {
@@ -309,7 +341,8 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
             Ph3dDecodeVertex v;
 
             ufbx_vec3 pos = ufbx_transform_position(
-                &toWorld, ufbx_get_vertex_vec3(&fbxMesh->vertex_position, index));
+                &toWorld,
+                ufbx_get_vertex_vec3(&fbxMesh->vertex_position, index));
             v.position =
                 PhVector3f(static_cast<float>(pos.x), static_cast<float>(pos.y),
                            static_cast<float>(pos.z));
@@ -351,6 +384,29 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
               v.color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
             }
 
+            if (skinIndex >= 0) {
+              // The four heaviest; ufbx sorts them heaviest first.
+              const uint32_t vertex = fbxMesh->vertex_indices.data[index];
+              std::array<uint16_t, 4> joints{0, 0, 0, 0};
+              float weight[4] = {0, 0, 0, 0};
+              float total = 0.0f;
+              if (vertex < skin->vertices.count) {
+                const ufbx_skin_vertex &influence = skin->vertices.data[vertex];
+                for (uint32_t k = 0; k < influence.num_weights && k < 4; ++k) {
+                  const ufbx_skin_weight &w =
+                      skin->weights.data[influence.weight_begin + k];
+                  joints[k] = static_cast<uint16_t>(w.cluster_index);
+                  weight[k] = static_cast<float>(w.weight);
+                  total += weight[k];
+                }
+              }
+              jointsOf.push_back(joints);
+              weightsOf.push_back(
+                  total > 0.0f
+                      ? PhVector4f(weight[0] / total, weight[1] / total,
+                                   weight[2] / total, weight[3] / total)
+                      : PhVector4f(1.0f, 0.0f, 0.0f, 0.0f));
+            }
             indices.push_back(static_cast<uint32_t>(vertices.size()));
             vertices.push_back(v);
           }
@@ -393,8 +449,97 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
       primitiveData.mesh.vertices = std::move(vertices);
       primitiveData.mesh.indices = std::move(indices);
+      primitiveData.mesh.joints = std::move(jointsOf);
+      primitiveData.mesh.weights = std::move(weightsOf);
+      into.primitives.push_back(static_cast<int>(out.primitives.size()));
       out.primitives.push_back(std::move(primitiveData));
     }
+  };
+
+  // The hierarchy, parents first, under ufbx's own root (which is not a node
+  // of the file). Transforms stay on the nodes: a skeleton can bend and an
+  // animation has something to turn.
+  std::vector<const ufbx_node *> order;
+  const std::function<void(const ufbx_node *, int)> visit =
+      [&](const ufbx_node *node, int parent) {
+        Ph3dDecodeNode decoded;
+        decoded.name = toString(node->name);
+        decoded.parent = parent;
+        const ufbx_transform &local = node->local_transform;
+        decoded.position = PhVector3f(static_cast<float>(local.translation.x),
+                                      static_cast<float>(local.translation.y),
+                                      static_cast<float>(local.translation.z));
+        decoded.rotation = PhQuaternionf(static_cast<float>(local.rotation.w),
+                                         static_cast<float>(local.rotation.x),
+                                         static_cast<float>(local.rotation.y),
+                                         static_cast<float>(local.rotation.z));
+        decoded.scale = PhVector3f(static_cast<float>(local.scale.x),
+                                   static_cast<float>(local.scale.y),
+                                   static_cast<float>(local.scale.z));
+        const int self = static_cast<int>(out.nodes.size());
+        nodeOf[node->typed_id] = self;
+        out.nodes.push_back(std::move(decoded));
+        order.push_back(node);
+        for (size_t c = 0; c < node->children.count; ++c)
+          visit(node->children.data[c], self);
+      };
+  for (size_t c = 0; c < scene->root_node->children.count; ++c)
+    visit(scene->root_node->children.data[c], -1);
+  // Meshes after every node has its index: a skin names joints anywhere.
+  for (size_t i = 0; i < order.size(); ++i)
+    if (order[i]->mesh)
+      addMesh(order[i], out.nodes[i]);
+
+  // Each take, sampled by ufbx into keys that interpolate linearly, from the
+  // start of its playback.
+  for (size_t a = 0; a < scene->anim_stacks.count; ++a) {
+    const ufbx_anim_stack *stack = scene->anim_stacks.data[a];
+    ufbx_bake_opts bake = {};
+    ufbx_error bakeError;
+    ufbx_baked_anim *baked =
+        ufbx_bake_anim(scene, stack->anim, &bake, &bakeError);
+    if (!baked)
+      continue;
+    Ph3dDecodeAnimation animation;
+    animation.name = toString(stack->name);
+    const double begin = baked->playback_time_begin;
+    using Property = Ph3dDecodeChannel::Property;
+    for (size_t n = 0; n < baked->nodes.count; ++n) {
+      const ufbx_baked_node &track = baked->nodes.data[n];
+      const int node =
+          track.typed_id < nodeOf.size() ? nodeOf[track.typed_id] : -1;
+      if (node < 0)
+        continue;
+      const auto add = [&](Property property, auto keys, auto value) {
+        if (keys.count == 0)
+          return;
+        Ph3dDecodeChannel channel;
+        channel.node = node;
+        channel.property = property;
+        for (size_t k = 0; k < keys.count; ++k) {
+          channel.times.push_back(
+              static_cast<float>(keys.data[k].time - begin));
+          value(keys.data[k].value, channel.values);
+        }
+        animation.channels.push_back(std::move(channel));
+      };
+      const auto vec3 = [](const ufbx_vec3 &v, std::vector<float> &into) {
+        into.insert(into.end(),
+                    {static_cast<float>(v.x), static_cast<float>(v.y),
+                     static_cast<float>(v.z)});
+      };
+      add(Property::Position, track.translation_keys, vec3);
+      add(Property::Rotation, track.rotation_keys,
+          [](const ufbx_quat &q, std::vector<float> &into) {
+            into.insert(into.end(),
+                        {static_cast<float>(q.x), static_cast<float>(q.y),
+                         static_cast<float>(q.z), static_cast<float>(q.w)});
+          });
+      add(Property::Scale, track.scale_keys, vec3);
+    }
+    ufbx_free_baked_anim(baked);
+    if (!animation.channels.empty())
+      out.animations.push_back(std::move(animation));
   }
 
   ufbx_free_scene(scene);

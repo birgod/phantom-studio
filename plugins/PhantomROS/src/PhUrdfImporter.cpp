@@ -73,9 +73,9 @@ std::shared_ptr<PhImage> toImage(const Ph3dDecodeTexture &texture) {
   return image;
 }
 
-std::shared_ptr<PhPbrMaterial3dResource> toMaterial(
-    const Ph3dDecodeMaterial &src,
-    const std::vector<std::shared_ptr<PhTextureResource>> &textures) {
+std::shared_ptr<PhPbrMaterial3dResource>
+toMaterial(const Ph3dDecodeMaterial &src,
+           const std::vector<std::shared_ptr<PhTextureResource>> &textures) {
   auto mapAt = [&textures](int index) -> PhSharedRef<PhTextureResource> {
     if (index < 0 || index >= static_cast<int>(textures.size()))
       return {};
@@ -130,6 +130,8 @@ bool decodeMeshFile(
                                 {"unitScale", PhVariant(1.0)}};
   if (!codec->decode(file, result, params))
     return false;
+  // A link's mesh is geometry, not a model to animate.
+  ph3dFlatten(result);
 
   std::vector<std::shared_ptr<PhTextureResource>> textures(
       result.textures.size());
@@ -164,7 +166,8 @@ bool decodeMeshFile(
       continue;
     const auto base = static_cast<uint32_t>(vertices.size());
     for (const auto &src : primitive.mesh.vertices) {
-      const PhVector3f position = rosFromCodec(src.position).cwiseProduct(scale);
+      const PhVector3f position =
+          rosFromCodec(src.position).cwiseProduct(scale);
       PhVector3f normal = rosFromCodec(src.normal).cwiseQuotient(scale);
       if (normal.lengthSquared() > 0.0f)
         normal = normal.normalized();
@@ -353,9 +356,9 @@ bool PhUrdfContainer3dResource::loadSource(const std::string &path) {
   // The mesh for `geometry` under `meshId`, published the first time its
   // file and scale come up and aliased after. Null when there is none to
   // show: a file not on this machine, one no codec reads.
-  const auto publishMesh = [&](const std::string &link,
-                               const PhUrdfGeometry &geometry,
-                               const std::string &meshId) -> const SharedMesh * {
+  const auto publishMesh =
+      [&](const std::string &link, const PhUrdfGeometry &geometry,
+          const std::string &meshId) -> const SharedMesh * {
     std::string file;
     if (geometry.type == PhUrdfGeometry::Type::Mesh) {
       file = paths.resolve(geometry.filename);
@@ -401,10 +404,9 @@ bool PhUrdfContainer3dResource::loadSource(const std::string &path) {
         std::string id;
         if (const auto &material = decoded.slotMaterials[s]) {
           id = prefix + "file_material/" + std::to_string(s);
-          addMaterial(id,
-                      material->getName().empty() ? fileName
-                                                  : material->getName(),
-                      material);
+          addMaterial(
+              id, material->getName().empty() ? fileName : material->getName(),
+              material);
         }
         entry.slotMaterialIds.push_back(std::move(id));
       }
@@ -421,7 +423,8 @@ bool PhUrdfContainer3dResource::loadSource(const std::string &path) {
     for (int v = 0; v < static_cast<int>(link.visuals.size()); ++v) {
       const PhUrdfVisual &visual = link.visuals[static_cast<size_t>(v)];
       const std::string meshId = visualMeshId(link.name, v);
-      const SharedMesh *shared = publishMesh(link.name, visual.geometry, meshId);
+      const SharedMesh *shared =
+          publishMesh(link.name, visual.geometry, meshId);
       if (!shared)
         continue;
 
@@ -516,9 +519,9 @@ PhNode3d *importUrdfScene(const std::string &path,
       std::vector<std::shared_ptr<PhMaterial3dResource>> materials;
       const uint32_t slots = slotCount(*mesh);
       for (uint32_t s = 0; s < slots; ++s)
-        materials.push_back(resources->getMaterial(
-            PhUrdfContainer3dResource::visualMaterialId(link.name, v,
-                                                        static_cast<int>(s))));
+        materials.push_back(
+            resources->getMaterial(PhUrdfContainer3dResource::visualMaterialId(
+                link.name, v, static_cast<int>(s))));
       auto meshComponent = std::make_shared<PhMeshComponent3d>();
       meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
       visualNode->addComponent(std::move(meshComponent));

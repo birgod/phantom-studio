@@ -155,6 +155,36 @@ Connections:  {
 // Toward the Front view, which looks from -Z (the side it faced in the tool),
 // lifted by `lift`, and wound to face out: front faces are clockwise, which in
 // a left-handed frame is (b - a) x (c - a) along the normal.
+// A primitive moved to where a node of the hierarchy puts it, as the scene
+// will draw it: through every node up to the root. A mirroring node turns the
+// winding over, as the renderer does by culling the other faces.
+Ph3dDecodeMesh placedBy(const Ph3dDecodeResult &result, int node) {
+  Eigen::Matrix4f world = Eigen::Matrix4f::Identity();
+  for (int at = node; at >= 0; at = result.nodes[at].parent) {
+    const Ph3dDecodeNode &n = result.nodes[at];
+    Eigen::Matrix4f local = Eigen::Matrix4f::Identity();
+    local.topLeftCorner<3, 3>() = n.rotation.toEigen().toRotationMatrix() *
+                                  n.scale.toEigen().asDiagonal();
+    local.topRightCorner<3, 1>() = n.position.toEigen();
+    world = local * world;
+  }
+  Ph3dDecodeMesh mesh =
+      result.primitives.at(result.nodes[node].primitives.at(0)).mesh;
+  const Eigen::Matrix3f normals =
+      world.topLeftCorner<3, 3>().inverse().transpose();
+  for (auto &vertex : mesh.vertices) {
+    const Eigen::Vector4f p =
+        world * Eigen::Vector4f(vertex.position.x(), vertex.position.y(),
+                                vertex.position.z(), 1.0f);
+    vertex.position = PhVector3f(p.x(), p.y(), p.z());
+    vertex.normal = PhVector3f(
+        Eigen::Vector3f((normals * vertex.normal.toEigen()).normalized()));
+  }
+  if (world.topLeftCorner<3, 3>().determinant() < 0.0f)
+    ph3dRewind(mesh);
+  return mesh;
+}
+
 void expectFacesFrontAndOut(const Ph3dDecodeMesh &mesh, float lift) {
   ASSERT_EQ(mesh.indices.empty() ? mesh.vertices.size() : mesh.indices.size(),
             3u);
@@ -174,6 +204,15 @@ void expectFacesFrontAndOut(const Ph3dDecodeMesh &mesh, float lift) {
 
 void expectFacesTheFrontView(const Ph3dDecodeResult &result,
                              float lift = 0.0f) {
+  // With a hierarchy, where its node puts it.
+  for (size_t node = 0; node < result.nodes.size(); ++node)
+    if (!result.nodes[node].primitives.empty()) {
+      Ph3dDecodeResult placed;
+      placed.primitives.push_back(
+          {placedBy(result, static_cast<int>(node)),
+           result.primitives[result.nodes[node].primitives[0]].material});
+      return expectFacesTheFrontView(placed, lift);
+    }
   ASSERT_EQ(result.primitives.size(), 1u);
   const Ph3dDecodeMesh &mesh = result.primitives.front().mesh;
   expectFacesFrontAndOut(mesh, lift);
@@ -229,40 +268,6 @@ TEST(PhModelHandedness, FbxIsReadInItsOwnAxesUnitsAndPlacement) {
   expectFacesTheFrontView(result, 2.0f);
 }
 
-namespace {
-
-// A primitive moved to where a node of the hierarchy puts it, as the scene
-// will draw it: through every node up to the root. A mirroring node turns the
-// winding over, as the renderer does by culling the other faces.
-Ph3dDecodeMesh placedBy(const Ph3dDecodeResult &result, int node) {
-  Eigen::Matrix4f world = Eigen::Matrix4f::Identity();
-  for (int at = node; at >= 0; at = result.nodes[at].parent) {
-    const Ph3dDecodeNode &n = result.nodes[at];
-    Eigen::Matrix4f local = Eigen::Matrix4f::Identity();
-    local.topLeftCorner<3, 3>() = n.rotation.toEigen().toRotationMatrix() *
-                                  n.scale.toEigen().asDiagonal();
-    local.topRightCorner<3, 1>() = n.position.toEigen();
-    world = local * world;
-  }
-  Ph3dDecodeMesh mesh =
-      result.primitives.at(result.nodes[node].primitives.at(0)).mesh;
-  const Eigen::Matrix3f normals =
-      world.topLeftCorner<3, 3>().inverse().transpose();
-  for (auto &vertex : mesh.vertices) {
-    const Eigen::Vector4f p =
-        world * Eigen::Vector4f(vertex.position.x(), vertex.position.y(),
-                                vertex.position.z(), 1.0f);
-    vertex.position = PhVector3f(p.x(), p.y(), p.z());
-    vertex.normal = PhVector3f(
-        Eigen::Vector3f((normals * vertex.normal.toEigen()).normalized()));
-  }
-  if (world.topLeftCorner<3, 3>().determinant() < 0.0f)
-    ph3dRewind(mesh);
-  return mesh;
-}
-
-} // namespace
-
 // The hierarchy comes in as it is: one primitive, drawn by two nodes under a
 // parent 2 m up, the second mirrored about x = 3. Placed where they put it,
 // both face the Front view and are wound out.
@@ -285,4 +290,20 @@ TEST(PhModelHandedness, GltfIsPlacedByItsNodes) {
     EXPECT_GE(vertex.position.x(), 2.0f - 1e-5f);
     EXPECT_LE(vertex.position.x(), 3.0f + 1e-5f);
   }
+}
+
+// Flattened for a reader that wants meshes only: one copy per node that draws
+// it, in model space, each still facing the Front view and wound out.
+TEST(PhModelHandedness, AFlattenedHierarchyKeepsWhereItsNodesPutIt) {
+  FileFixture fixture;
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(fixture.write("placed.gltf", kGltfPlacedTriangles),
+                     "gltf", result));
+  ph3dFlatten(result);
+  EXPECT_TRUE(result.nodes.empty());
+  ASSERT_EQ(result.primitives.size(), 2u);
+  expectFacesFrontAndOut(result.primitives[0].mesh, 2.0f);
+  expectFacesFrontAndOut(result.primitives[1].mesh, 2.0f);
+  for (const auto &vertex : result.primitives[1].mesh.vertices)
+    EXPECT_GE(vertex.position.x(), 2.0f - 1e-5f);
 }

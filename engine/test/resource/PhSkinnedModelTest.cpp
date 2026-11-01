@@ -14,8 +14,10 @@
 #include <PhSkinComponent3d.hpp>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
@@ -240,4 +242,68 @@ TEST(PhSkinnedModel, TheAnimationTurnsTheJointByItsPath) {
   EXPECT_NEAR(
       std::abs(bone1->transform().rotation().toEigen().dot(expected.toEigen())),
       1.0f, 1e-5f);
+}
+
+// A character from a tool, as it comes (a Mixamo download, say): set
+// PHANTOM_SKINNED_FBX to it. It comes in standing in metres, its skin at rest
+// is its mesh, and its take bends it.
+TEST(PhSkinnedModel, AnFbxCharacterStandsBendsAndDances) {
+  const char *path = std::getenv("PHANTOM_SKINNED_FBX");
+  if (!path || !*path)
+    GTEST_SKIP() << "set PHANTOM_SKINNED_FBX to a skinned, animated .fbx";
+  auto container = std::make_shared<PhSceneContainer3dResource>();
+  ASSERT_TRUE(container->loadFromFile(path));
+  ASSERT_FALSE(container->getSkins().empty());
+  ASSERT_FALSE(container->getAnimations().empty());
+  std::unique_ptr<PhNode3d> root(
+      PhScene3dArchive::instantiateContainer(*container));
+  ASSERT_NE(root, nullptr);
+
+  std::vector<PhSkinComponent3d *> skins;
+  std::function<void(PhNode3d &)> walk = [&](PhNode3d &node) {
+    for (auto *skin : node.getComponents<PhSkinComponent3d>())
+      skins.push_back(skin);
+    for (auto *child : node.getChildren())
+      walk(*child);
+  };
+  walk(*root);
+  ASSERT_FALSE(skins.empty());
+
+  for (auto *skin : skins) {
+    skin->deform();
+    ASSERT_NE(skin->getSkinnedMesh(), nullptr) << skin->getStatus();
+    // At rest, the skin is where the mesh is: the bind matrices agree with
+    // the skeleton as the file placed it.
+    const auto &rest = *skin->getSkinnedMesh()->getMesh();
+    const auto &mesh = *skin->getNode()
+                            ->getComponent<PhMeshComponent3d>()
+                            ->getMesh()
+                            ->getMesh();
+    const auto *a =
+        reinterpret_cast<const PhMesh3d::Vertex *>(rest.getVertexData().data());
+    const auto *b =
+        reinterpret_cast<const PhMesh3d::Vertex *>(mesh.getVertexData().data());
+    float worst = 0.0f;
+    for (uint32_t i = 0; i < mesh.getVertexCount(); ++i)
+      worst = std::max(worst, (a[i].position - b[i].position).norm());
+    EXPECT_LT(worst, 1e-3f) << "the skin at rest moved a vertex";
+  }
+  // Standing, in metres: a person is between one and two and a half high.
+  const PhAABB bounds = skins.front()->getSkinnedMesh()->getLocalBounds();
+  const float height = bounds.max.y() - bounds.min.y();
+  EXPECT_GT(height, 1.0f);
+  EXPECT_LT(height, 2.5f);
+
+  // Halfway through the take, the vertices have moved.
+  const PhAnimationClip &clip = container->getAnimations()[0].clip->clip();
+  PhAnimationPlayer player;
+  player.setClip(clip);
+  player.setTime(clip.effectiveDuration() * 0.5);
+  player.evaluate(nullptr, [&](const std::string &p) -> PhObject * {
+    return root->findByPath(p);
+  });
+  skins.front()->deform();
+  const PhAABB moved = skins.front()->getSkinnedMesh()->getLocalBounds();
+  EXPECT_GT((moved.min - bounds.min).norm() + (moved.max - bounds.max).norm(),
+            0.01f);
 }

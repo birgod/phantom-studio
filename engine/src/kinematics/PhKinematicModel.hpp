@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhQuaternion.hpp"
 #include "PhVector.hpp"
+#include <span>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,10 @@ enum class PhKinematicJointType {
   Revolute,
   // Along `axis`, by a distance in metres.
   Prismatic,
+  // Any way about `anchor`, as a shoulder or a skeleton's bone turns: three
+  // coordinates, the rotation vector (axis times angle, radians) of the turn
+  // from the joint's zero.
+  Ball,
 };
 
 // A rigid frame: where it is and how it is turned, in its parent's frame.
@@ -45,18 +50,29 @@ struct PH_API PhKinematicJoint {
   // In the link's frame. The axis is a unit vector.
   PhVector3d axis = PhVector3d::UnitX();
   PhVector3d anchor = PhVector3d::Zero();
-  // Limited when lower < upper; otherwise it moves freely (a wheel).
+  // Limited when lower < upper; otherwise it moves freely (a wheel). A ball
+  // joint reads `upper` alone, as the largest angle it turns from its zero
+  // (0: freely).
   double lower = 0.0;
   double upper = 0.0;
 
-  bool moves() const { return type != PhKinematicJointType::Fixed; }
-  bool limited() const { return lower < upper; }
+  // How many coordinates the joint has: 0, 1, or 3 for a ball.
+  int dof() const;
+  bool moves() const { return dof() > 0; }
+  bool limited() const;
   double clamp(double coordinate) const;
+  // Its coordinates brought within its limits, in place.
+  void clamp(std::span<double> coordinates) const;
 
-  // What the joint at `coordinate` does to its link, in the link's frame.
-  PhKinematicPose motion(double coordinate) const;
-  // The coordinate that made `motion` (the twist about the axis, for a
-  // revolute joint), the angle unwrapped to the turn nearest `near`.
+  // What the joint at its coordinates does to its link, in the link's frame.
+  PhKinematicPose motion(std::span<const double> coordinates) const;
+  PhKinematicPose motion(double coordinate) const {
+    return motion({&coordinate, 1});
+  }
+  // The coordinates that made `motion` (for a revolute joint the twist about
+  // the axis, the angle unwrapped to the turn nearest `near`).
+  void coordinatesOf(const PhKinematicPose &motion,
+                     std::span<const double> near, std::span<double> out) const;
   double coordinateOf(const PhKinematicPose &motion, double near = 0.0) const;
 };
 
@@ -73,7 +89,8 @@ struct PH_API PhKinematicModel {
   int findJoint(const std::string &name) const;
   int findLink(const std::string &nameOrId) const;
 
-  // For each joint, its element in a coordinate vector, -1 when it is fixed.
+  // For each joint, its first element in a coordinate vector (a ball joint has
+  // three in a row), -1 when it is fixed.
   std::vector<int> coordinateIndices() const;
   int coordinateCount() const;
 

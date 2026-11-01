@@ -1,30 +1,27 @@
 #include "PhCreateIkTargetCommand.hpp"
-#include "PhInverseKinematicsComponent3d.hpp"
+#include "PhComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhSceneEdits.hpp"
+#include "PhTwoBoneIkComponent3d.hpp"
 
-PhCreateIkTargetCommand::PhCreateIkTargetCommand(PhObject *component)
-    : _component(dynamic_cast<PhInverseKinematicsComponent3d *>(component)) {}
+PhCreateTargetNodeCommand::PhCreateTargetNodeCommand(PhObject *component)
+    : _component(dynamic_cast<PhComponent3d *>(component)) {}
 
-PhCreateIkTargetCommand::~PhCreateIkTargetCommand() = default;
+PhCreateTargetNodeCommand::~PhCreateTargetNodeCommand() = default;
 
-void PhCreateIkTargetCommand::execute() {
-  auto *component = _component.get();
-  PhNode3d *robot = component ? component->getNode() : nullptr;
-  if (!robot)
-    return;
+void PhCreateTargetNodeCommand::execute() {
   if (!_node && !_nodeRef.get()) {
-    PhNode3d *tip = component->getTip().get();
-    _parent = robot->getParent() ? robot->getParent() : robot;
-    _node = std::make_unique<PhNode3d>(phUniqueChildName(
-        _parent.get(), (tip ? tip->getName() : robot->getName()) + " Target"));
-    _nodeRef = _node.get();
-    // Where the tip is, in the parent's space.
-    const PhNode3d &at = tip ? *tip : *robot;
-    const PhMatrix4f local =
-        _parent.get()->getWorldMatrix().inverse() * at.getWorldMatrix();
-    const PhTransformf pose(local);
+    const auto where = placement();
+    if (!where || !where->parent)
+      return;
+    _parent = PhRef<PhNode3d>(where->parent);
+    _node = std::make_unique<PhNode3d>(
+        phUniqueChildName(where->parent, where->name));
+    _nodeRef = PhRef<PhNode3d>(_node.get());
+    // Where it was asked for, in the parent's space.
+    const PhTransformf pose(where->parent->getWorldMatrix().inverse() *
+                            where->world);
     _node->transform().setPosition(pose.position());
     _node->transform().setRotation(pose.rotation());
   }
@@ -32,18 +29,57 @@ void PhCreateIkTargetCommand::execute() {
   if (!parent || !_node)
     return;
   parent->addChild(_node.release());
-  _previous = component->getTarget();
-  component->setTarget(_nodeRef);
+  _previous = current();
+  assign(_nodeRef);
 }
 
-void PhCreateIkTargetCommand::undo() {
+void PhCreateTargetNodeCommand::undo() {
   PhNode3d *node = _nodeRef.get();
-  if (auto *component = _component.get())
-    component->setTarget(_previous);
+  assign(_previous);
   if (!node || !node->getParent())
     return;
   node->getParent()->removeChild(node);
   _node.reset(node);
+}
+
+namespace {
+
+PhKinematicTargetHolder3d *holderOf(PhComponent3d *component) {
+  return dynamic_cast<PhKinematicTargetHolder3d *>(component);
+}
+
+} // namespace
+
+std::optional<PhKinematicTargetPlacement>
+PhCreateIkTargetCommand::placement() const {
+  auto *holder = holderOf(component());
+  return holder ? holder->targetPlacement() : std::nullopt;
+}
+
+PhRef<PhNode3d> PhCreateIkTargetCommand::current() const {
+  auto *holder = holderOf(component());
+  return holder ? holder->getTarget() : PhRef<PhNode3d>();
+}
+
+void PhCreateIkTargetCommand::assign(PhRef<PhNode3d> node) const {
+  if (auto *holder = holderOf(component()))
+    holder->setTarget(std::move(node));
+}
+
+std::optional<PhKinematicTargetPlacement>
+PhCreatePoleTargetCommand::placement() const {
+  auto *ik = dynamic_cast<PhTwoBoneIkComponent3d *>(component());
+  return ik ? ik->polePlacement() : std::nullopt;
+}
+
+PhRef<PhNode3d> PhCreatePoleTargetCommand::current() const {
+  auto *ik = dynamic_cast<PhTwoBoneIkComponent3d *>(component());
+  return ik ? ik->getPole() : PhRef<PhNode3d>();
+}
+
+void PhCreatePoleTargetCommand::assign(PhRef<PhNode3d> node) const {
+  if (auto *ik = dynamic_cast<PhTwoBoneIkComponent3d *>(component()))
+    ik->setPole(std::move(node));
 }
 
 PH_REGISTRATION {
@@ -51,6 +87,13 @@ PH_REGISTRATION {
       .module("Operation")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Create IK Target"))
+      .constructor<PhObject *>()
+      .params({"component"});
+
+  PhType<PhCreatePoleTargetCommand>("CreatePoleTargetCommand")
+      .module("Operation")
+      .base_class<PhCommand>()
+      .type_meta("label", std::string("Create Pole Target"))
       .constructor<PhObject *>()
       .params({"component"});
 }

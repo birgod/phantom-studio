@@ -2,6 +2,8 @@
 
 #include <PhApi.hpp>
 
+#include <Eigen/Dense>
+
 #include <PhByteArray.hpp>
 #include <PhColor.hpp>
 #include <PhMatrix.hpp>
@@ -236,6 +238,56 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
           channel.values[at + 2] = -channel.values[at + 2];
       }
     }
+}
+
+// The result as a pile of meshes in model space: each primitive moved to where
+// every node that draws it puts it (a copy per node), and the hierarchy, skins
+// and animations dropped. For a reader that wants geometry only -- a robot's
+// link mesh -- and not a model to animate. A skinned mesh stays as it was
+// bound.
+inline void ph3dFlatten(Ph3dDecodeResult &result) {
+  if (result.nodes.empty())
+    return;
+  std::vector<Eigen::Matrix4f> world(result.nodes.size());
+  for (size_t i = 0; i < result.nodes.size(); ++i) {
+    const Ph3dDecodeNode &node = result.nodes[i];
+    Eigen::Matrix4f local = Eigen::Matrix4f::Identity();
+    local.topLeftCorner<3, 3>() = node.rotation.toEigen().toRotationMatrix() *
+                                  node.scale.toEigen().asDiagonal();
+    local.topRightCorner<3, 1>() = node.position.toEigen();
+    // A parent always comes before its children.
+    world[i] = node.parent >= 0 && static_cast<size_t>(node.parent) < i
+                   ? Eigen::Matrix4f(world[node.parent] * local)
+                   : local;
+  }
+  std::vector<Ph3dDecodePrimitive> placed;
+  for (size_t i = 0; i < result.nodes.size(); ++i)
+    for (int index : result.nodes[i].primitives) {
+      if (index < 0 || static_cast<size_t>(index) >= result.primitives.size())
+        continue;
+      Ph3dDecodePrimitive primitive = result.primitives[index];
+      const Eigen::Matrix3f linear = world[i].topLeftCorner<3, 3>();
+      const Eigen::Matrix3f normals = linear.inverse().transpose();
+      for (auto &vertex : primitive.mesh.vertices) {
+        const Eigen::Vector4f p =
+            world[i] * Eigen::Vector4f(vertex.position.x(), vertex.position.y(),
+                                       vertex.position.z(), 1.0f);
+        vertex.position = PhVector3f(p.x(), p.y(), p.z());
+        Eigen::Vector3f n = normals * vertex.normal.toEigen();
+        if (n.squaredNorm() > 1e-20f)
+          n.normalize();
+        vertex.normal = PhVector3f(n);
+      }
+      primitive.mesh.joints.clear();
+      primitive.mesh.weights.clear();
+      if (linear.determinant() < 0.0f)
+        ph3dRewind(primitive.mesh);
+      placed.push_back(std::move(primitive));
+    }
+  result.primitives = std::move(placed);
+  result.nodes.clear();
+  result.skins.clear();
+  result.animations.clear();
 }
 
 class PH_API Ph3dCodecInterface {

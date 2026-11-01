@@ -26,37 +26,105 @@ PhKinematicPose PhKinematicPose::inverse() const {
   return {back.rotate(-position), back};
 }
 
-double PhKinematicJoint::clamp(double coordinate) const {
-  return limited() ? std::clamp(coordinate, lower, upper) : coordinate;
+int PhKinematicJoint::dof() const {
+  switch (type) {
+  case PhKinematicJointType::Revolute:
+  case PhKinematicJointType::Prismatic:
+    return 1;
+  case PhKinematicJointType::Ball:
+    return 3;
+  default:
+    return 0;
+  }
 }
 
-PhKinematicPose PhKinematicJoint::motion(double coordinate) const {
+bool PhKinematicJoint::limited() const {
+  return type == PhKinematicJointType::Ball ? upper > 0.0 : lower < upper;
+}
+
+double PhKinematicJoint::clamp(double coordinate) const {
+  return limited() && dof() == 1 ? std::clamp(coordinate, lower, upper)
+                                 : coordinate;
+}
+
+void PhKinematicJoint::clamp(std::span<double> coordinates) const {
+  if (!limited() || coordinates.size() < static_cast<size_t>(dof()))
+    return;
+  if (type != PhKinematicJointType::Ball) {
+    coordinates[0] = clamp(coordinates[0]);
+    return;
+  }
+  const double angle =
+      std::hypot(coordinates[0], coordinates[1], coordinates[2]);
+  if (angle > upper)
+    for (int i = 0; i < 3; ++i)
+      coordinates[i] *= upper / angle;
+}
+
+PhKinematicPose PhKinematicJoint::motion(std::span<const double> c) const {
+  if (c.size() < static_cast<size_t>(dof()))
+    return {};
   switch (type) {
   case PhKinematicJointType::Revolute: {
     // About the anchor, which stays where it is.
-    const PhQuaterniond turn(axis, coordinate);
+    const PhQuaterniond turn(axis, c[0]);
     return {anchor - turn.rotate(anchor), turn};
   }
   case PhKinematicJointType::Prismatic:
-    return {axis * coordinate, PhQuaterniond::Identity()};
+    return {axis * c[0], PhQuaterniond::Identity()};
+  case PhKinematicJointType::Ball: {
+    const PhVector3d vector(c[0], c[1], c[2]);
+    const double angle = vector.norm();
+    const PhQuaterniond turn = angle > 1e-12
+                                   ? PhQuaterniond(vector / angle, angle)
+                                   : PhQuaterniond::Identity();
+    return {anchor - turn.rotate(anchor), turn};
+  }
   default:
     return {};
   }
 }
 
-double PhKinematicJoint::coordinateOf(const PhKinematicPose &motion,
-                                      double near) const {
+void PhKinematicJoint::coordinatesOf(const PhKinematicPose &motion,
+                                     std::span<const double> near,
+                                     std::span<double> out) const {
+  if (out.size() < static_cast<size_t>(dof()))
+    return;
+  const double around = near.empty() ? 0.0 : near[0];
   switch (type) {
   case PhKinematicJointType::Revolute: {
     const PhQuaterniond &turn = motion.rotation;
     const double angle = 2.0 * std::atan2(turn.vec().dot(axis), turn.w());
-    return near + wrapAngle(angle - near);
+    out[0] = around + wrapAngle(angle - around);
+    return;
   }
   case PhKinematicJointType::Prismatic:
-    return motion.position.dot(axis);
-  default:
-    return 0.0;
+    out[0] = motion.position.dot(axis);
+    return;
+  case PhKinematicJointType::Ball: {
+    // The rotation vector: the shorter way round.
+    PhQuaterniond turn = motion.rotation.normalized();
+    if (turn.w() < 0.0)
+      turn = PhQuaterniond(-turn.w(), -turn.x(), -turn.y(), -turn.z());
+    const PhVector3d v = turn.vec();
+    const double s = v.norm();
+    const PhVector3d vector =
+        s > 1e-12 ? PhVector3d(v * (2.0 * std::atan2(s, turn.w()) / s))
+                  : PhVector3d(v * 2.0);
+    for (int i = 0; i < 3; ++i)
+      out[i] = vector[i];
+    return;
   }
+  default:
+    return;
+  }
+}
+
+double PhKinematicJoint::coordinateOf(const PhKinematicPose &motion,
+                                      double near) const {
+  double out = 0.0;
+  coordinatesOf(motion, {&near, 1}, {&out, 1});
+  return out;
 }
 
 int PhKinematicModel::findJoint(const std::string &name) const {
@@ -82,14 +150,18 @@ std::vector<int> PhKinematicModel::coordinateIndices() const {
   std::vector<int> indices(joints.size(), -1);
   int next = 0;
   for (size_t i = 0; i < joints.size(); ++i)
-    if (joints[i].moves())
-      indices[i] = next++;
+    if (joints[i].moves()) {
+      indices[i] = next;
+      next += joints[i].dof();
+    }
   return indices;
 }
 
 int PhKinematicModel::coordinateCount() const {
-  return static_cast<int>(std::ranges::count_if(
-      joints, [](const PhKinematicJoint &joint) { return joint.moves(); }));
+  int count = 0;
+  for (const auto &joint : joints)
+    count += joint.dof();
+  return count;
 }
 
 std::vector<PhKinematicPose>
@@ -104,10 +176,10 @@ PhKinematicModel::forward(const std::vector<double> &coordinates) const {
       frames[i] = base;
       continue;
     }
-    const double coordinate =
-        next < coordinates.size() ? coordinates[next] : 0.0;
-    ++next;
-    frames[i] = base * joint.motion(coordinate);
+    double own[3] = {0.0, 0.0, 0.0};
+    for (int d = 0; d < joint.dof(); ++d, ++next)
+      own[d] = next < coordinates.size() ? coordinates[next] : 0.0;
+    frames[i] = base * joint.motion(std::span<const double>(own, joint.dof()));
   }
   return frames;
 }
@@ -134,5 +206,6 @@ PH_REGISTRATION {
       .module("Kinematics")
       .value("Fixed", PhKinematicJointType::Fixed)
       .value("Revolute", PhKinematicJointType::Revolute)
-      .value("Prismatic", PhKinematicJointType::Prismatic);
+      .value("Prismatic", PhKinematicJointType::Prismatic)
+      .value("Ball", PhKinematicJointType::Ball);
 }
