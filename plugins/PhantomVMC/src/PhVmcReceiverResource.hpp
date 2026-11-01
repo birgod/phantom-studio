@@ -1,0 +1,44 @@
+#pragma once
+
+#include <PhDeviceResource.hpp>
+#include <memory>
+#include <string>
+
+class PhNetworkServer;
+
+// A VMC performer app (VSeeFace, Warudo, VirtualMotionCapture) as a device:
+// its avatar's body as a Skeleton sensor ("Body"), received as OSC on a UDP
+// port -- the one the performer sends to (39539, VMC's "Marionette" port,
+// unless it was set otherwise). A Retarget component follows it.
+//
+// Streaming while the performer sends; quiet for two seconds, it is not.
+class PhVmcReceiverResource : public PhDeviceResource {
+public:
+  struct Impl;
+
+private:
+  std::shared_ptr<Impl> _impl;
+
+public:
+  PhVmcReceiverResource();
+  ~PhVmcReceiverResource() override;
+
+  int getPort() const;
+  void setPort(int port);
+
+  // Stand the avatar in a T-pose, then call: its rest becomes that pose. Only
+  // for an avatar whose bones are not unturned at rest (VRM 0.x's are).
+  void calibrate();
+
+  std::string getStatus() const;
+
+  // Testing: a network server other than the engine's.
+  void setNetworkServer(PhNetworkServer *server);
+
+  // Every receiver stops listening: the plugin's code is about to go.
+  static void stopAll();
+
+protected:
+  void onEnable() override;
+  void onDisable() override;
+};

@@ -82,6 +82,8 @@
 !PhantomSyphon/**
 !PhantomTorch/
 !PhantomTorch/**
+!PhantomVMC/
+!PhantomVMC/**
 !PhantomVOICEVOX/
 !PhantomVOICEVOX/**
 !PhantomWhisper/
