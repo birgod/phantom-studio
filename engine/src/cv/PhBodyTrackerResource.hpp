@@ -8,13 +8,16 @@
 
 class PhModelResource;
 
-// A body tracked by a depth camera, as a device with a Skeleton sensor
-// ("Body"): a person detector and a pose model (PhPoseEstimation.hpp) find the
-// body in the camera's colour, and its depth puts it in 3D, on the floor. A
-// Retarget component follows it.
+// A body tracked by a camera, as a device with a Skeleton sensor ("Body"): a
+// person detector and a pose model (PhPoseEstimation.hpp) find the body in the
+// camera's picture, and it is put in 3D, on the floor. A Retarget component
+// follows it.
 //
-// The camera is any device with a Depth sensor whose frames carry the colour
-// on the depth grid (a RealSense with registerColor on). The models are
+// With a depth camera (a Depth sensor whose frames carry the colour on the
+// depth grid: a RealSense with registerColor on) each keypoint is where its
+// depth says. With only a picture (a webcam) the pose model has to give the
+// body in 3D -- BlazePose does, in metres about the hips -- and the body is
+// put as far away as its size in the picture says. The models are
 // project assets (.onnx), loaded here into sessions of this tracker's own:
 // it runs them on its own thread, at the camera's rate or as fast as they go,
 // always on the newest frame. The one most certainly a person is tracked.

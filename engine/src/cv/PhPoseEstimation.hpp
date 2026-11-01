@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 class PhImage;
@@ -67,6 +68,62 @@ phPersonBoxFromKeypoints(std::span<const PhKeypoint2d> keypoints,
                          float threshold = 0.3f, size_t minimum = 8,
                          float expansion = 1.2f);
 
+// Which keypoint of a model is which point of the body: what the body is
+// built from (and what a mirror swaps). -1 for a point the model does not
+// give; the toes are the middle of the two when both are given.
+struct PhKeypointLayout {
+  int nose = -1, leftEar = -1, rightEar = -1;
+  int leftShoulder = -1, rightShoulder = -1, leftElbow = -1, rightElbow = -1;
+  int leftWrist = -1, rightWrist = -1, leftHip = -1, rightHip = -1;
+  int leftKnee = -1, rightKnee = -1, leftAnkle = -1, rightAnkle = -1;
+  int leftToe = -1, rightToe = -1, leftToe2 = -1, rightToe2 = -1;
+  // Left / right pairs.
+  std::vector<std::pair<int, int>> mirror;
+
+  bool hasToes(size_t count) const {
+    return leftToe >= 0 && static_cast<size_t>(rightToe) < count;
+  }
+};
+// COCO's 17 (RTMPose body7), Halpe's 26 (adds the toes), BlazePose's 33.
+PH_API const PhKeypointLayout &phCocoLayout();
+PH_API const PhKeypointLayout &phHalpeLayout();
+PH_API const PhKeypointLayout &phBlazePoseLayout();
+
+// ── BlazePose (MediaPipe's pose landmarks) ────────────────────────────────
+// The landmark model as opencv_zoo exports it (pose_estimation_mediapipe,
+// Apache-2.0): a square of the picture around the body, turned so the body
+// stands up in it, RGB 0..1, [1, 256, 256, 3]; out 39 landmarks in the square
+// (x y z visibility presence), a presence, and the same 39 in metres -- the
+// body's own 3D shape about the middle of its hips, which no picture-plane
+// model gives. 33 are the body's; 33 and 34 of the extra six are where the
+// next square goes (the hips' middle, and a point as far out as the body is).
+
+// The square: its centre and side in the picture's pixels, and how far it is
+// turned (radians, the picture's y down).
+struct PhPoseRoi {
+  float centerX = 0.0f, centerY = 0.0f, size = 0.0f, rotation = 0.0f;
+};
+// Around a person's box, upright, widened by `enlarge`.
+PH_API PhPoseRoi phLandmarkRoiOfBox(const PhPersonBox &box,
+                                    float enlarge = 1.25f);
+PH_API std::shared_ptr<PhTensor>
+phLandmarkInput(const PhImage &rgb, const PhPoseRoi &roi, int size);
+
+struct PhLandmarks {
+  float presence = 0.0f; // how sure the model is a body is there, 0..1
+  // In the picture's pixels; score = visibility, 0..1.
+  std::vector<PhKeypoint2d> image;
+  // Metres from the middle of the hips, in a Skeleton's axes (x right, y up,
+  // z away from the camera), turned back as the square was.
+  std::vector<PhVector3f> world;
+};
+PH_API PhLandmarks phReadLandmarks(const PhTensorMap &outputs,
+                                   const PhPoseRoi &roi, int size);
+// Where to look next frame: the square the landmarks' alignment points make
+// (turned with the body). Nullopt when the model did not give them.
+PH_API std::optional<PhPoseRoi>
+phLandmarkRoiOfLandmarks(const PhLandmarks &landmarks, float enlarge = 1.25f);
+
 // Keypoints in 3D, in the frame a Skeleton is in, for the lift below.
 struct PhKeypoint3d {
   PhVector3f position = PhVector3f::Zero();
@@ -91,6 +148,17 @@ phLiftKeypoints(std::span<const PhKeypoint2d> keypoints,
                 const PhDepthFrame &depth, const PhCameraPlacement &camera,
                 float threshold = 0.3f);
 
+// BlazePose's body placed in the room from one picture, without depth: its
+// metric shape as the model gives it, put as far from the camera as its size
+// in the picture says (each limb's length across the picture against its
+// length in metres), on the floor. `intrinsics` invalid: a 50 degree vertical
+// field of view is taken. The distance is the weak part -- a crouch or a limb
+// pointing at the camera both shorten what the picture shows.
+PH_API std::vector<PhKeypoint3d>
+phPlaceLandmarks(const PhLandmarks &landmarks, PhSensorIntrinsics intrinsics,
+                 int pictureWidth, int pictureHeight,
+                 const PhCameraPlacement &camera, float threshold = 0.5f);
+
 // The body the keypoints make, as humanoid bones by VRM's names: hips, spine,
 // neck, head, arms from the upper arm, legs to the foot (and the toes when the
 // layout has them). Hips, spine and neck are made from the hips and shoulders.
@@ -99,7 +167,8 @@ phLiftKeypoints(std::span<const PhKeypoint2d> keypoints,
 // bone to point where it points.
 PH_API PhSkeletonFrame
 phBodyFromKeypoints(std::span<const PhKeypoint3d> keypoints,
-                    std::shared_ptr<const std::vector<PhSkeletonJoint>> rest);
+                    std::shared_ptr<const std::vector<PhSkeletonJoint>> rest,
+                    const PhKeypointLayout &layout = phHalpeLayout());
 
 // How long the body's bones are, from keypoints, blended into `lengths` (one
 // per bone of the rest) by `blend` (1 takes these alone). Bones not seen keep
@@ -111,7 +180,8 @@ struct PhBodyLengths {
   float upperLeg = 0.42f, lowerLeg = 0.42f, ankle = 0.08f, foot = 0.14f;
 };
 PH_API void phMeasureBody(std::span<const PhKeypoint3d> keypoints,
-                          PhBodyLengths &lengths, float blend);
+                          PhBodyLengths &lengths, float blend,
+                          const PhKeypointLayout &layout = phHalpeLayout());
 // The T-pose skeleton of a body so long.
 PH_API std::shared_ptr<const std::vector<PhSkeletonJoint>>
 phBodyRest(const PhBodyLengths &lengths, bool toes);

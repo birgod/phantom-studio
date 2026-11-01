@@ -44,20 +44,6 @@ struct OneEuro {
   }
 };
 
-// Halpe's / COCO's left and right keypoints, swapped for a mirror.
-int mirrored(int k) {
-  static constexpr int kPairs[][2] = {{1, 2},   {3, 4},   {5, 6},   {7, 8},
-                                      {9, 10},  {11, 12}, {13, 14}, {15, 16},
-                                      {20, 21}, {22, 23}, {24, 25}};
-  for (const auto &pair : kPairs) {
-    if (k == pair[0])
-      return pair[1];
-    if (k == pair[1])
-      return pair[0];
-  }
-  return k;
-}
-
 } // namespace
 
 struct PhBodyTrackerResource::Impl {
@@ -175,17 +161,33 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
   constexpr int kDetectEvery = 10;
   bool streaming = false;
 
+  // A pose model that gives BlazePose's landmarks (a square RGB picture in,
+  // metres out), rather than RTMPose's keypoints.
+  const auto isLandmarkModel = [](const Loaded &loaded) {
+    if (!loaded.session)
+      return false;
+    const auto inputs = loaded.session->inputSpecs();
+    return !inputs.empty() && inputs[0].shape.size() == 4 &&
+           inputs[0].shape[3] == 3;
+  };
+  std::optional<PhPoseRoi> followRoi;
+
   while (!stop.stop_requested()) {
     // This frame's settings.
     std::shared_ptr<PhDepthSensor> depth;
+    std::shared_ptr<PhCameraSensor> picture;
     PhSharedRef<PhModelResource> detectorModel, poseModelRef;
     float keypointThreshold, smooth;
     PhCameraPlacement placement;
     bool mirrorIt;
     {
       std::lock_guard lock(mutex);
-      if (auto *device = camera.get())
+      if (auto *device = camera.get()) {
+        // A depth sensor of that name (or the first); else a camera.
         depth = device->find<PhDepthSensor>(sensor);
+        if (!depth)
+          picture = device->find<PhCameraSensor>(sensor);
+      }
       detectorModel = detector;
       poseModelRef = poseModel;
       keypointThreshold = threshold;
@@ -202,8 +204,9 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     };
-    if (!depth) {
-      idle("Choose a camera with a Depth sensor.");
+    if (!depth && !picture) {
+      idle("Choose a camera: a depth camera, or a webcam with a pose model "
+           "that gives 3D (BlazePose).");
       continue;
     }
     if (!load(detectorSession, detectorModel.get(), "person detector") ||
@@ -211,42 +214,63 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       idle(status);
       continue;
     }
-    const uint64_t count = depth->frameCount();
+    const bool landmarkModel = isLandmarkModel(poseSession);
+    if (!depth && !landmarkModel) {
+      idle("Without depth, the pose model has to give 3D: choose a "
+           "BlazePose model, or a depth camera.");
+      continue;
+    }
+    const uint64_t count = depth ? depth->frameCount() : picture->frameCount();
     if (count == seen) {
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
       continue;
     }
     seen = count;
-    const auto frame = depth->latest();
-    if (!frame || !frame->depth)
-      continue;
-    // A frame now and then without colour is the camera's colour falling
-    // behind (the frame went out alone); only a run of them is a setting.
-    if (!frame->color) {
-      if (!colorlessSince)
-        colorlessSince = PhFrameStamp::now();
-      if (PhFrameStamp::now() - colorlessSince > 2'000'000'000)
-        idle("The camera's depth frames carry no colour: turn on its "
-             "registerColor.");
-      continue;
+    // The picture the body is found in: a depth frame's registered colour,
+    // or the camera's own.
+    std::shared_ptr<const PhDepthFrame> depthFrame;
+    std::shared_ptr<const PhCameraFrame> cameraFrame;
+    std::shared_ptr<const PhImage> image;
+    if (depth) {
+      depthFrame = depth->latest();
+      if (!depthFrame || !depthFrame->depth)
+        continue;
+      // A frame now and then without colour is the camera's colour falling
+      // behind (the frame went out alone); only a run of them is a setting.
+      if (!depthFrame->color) {
+        if (!colorlessSince)
+          colorlessSince = PhFrameStamp::now();
+        if (PhFrameStamp::now() - colorlessSince > 2'000'000'000)
+          idle("The camera's depth frames carry no colour: turn on its "
+               "registerColor.");
+        continue;
+      }
+      colorlessSince = 0;
+      image = depthFrame->color;
+    } else {
+      cameraFrame = picture->latest();
+      if (!cameraFrame || !cameraFrame->image)
+        continue;
+      image = cameraFrame->image;
     }
-    colorlessSince = 0;
 
-    // Find the person -- where their keypoints were last frame, the detector
-    // only when they were lost or every so often (someone else may have come
-    // nearer) -- then their keypoints.
+    // Find the person -- where they were last frame, the detector only when
+    // they were lost or every so often (someone else may have come nearer)
+    // -- then their keypoints.
     const auto smoothMs = [](float &ms, int64_t start) {
       const float took =
           static_cast<float>(PhFrameStamp::now() - start) * 1e-6f;
       ms = ms > 0.0f ? ms + 0.1f * (took - ms) : took;
     };
+    const bool following =
+        (landmarkModel ? followRoi.has_value() : follow.has_value()) &&
+        sinceDetected < kDetectEvery;
     std::vector<PhPersonBox> people;
-    if (follow && sinceDetected < kDetectEvery) {
-      people.push_back(*follow);
+    if (following) {
       ++sinceDetected;
     } else {
       float scale = 1.0f;
-      auto input = phDetectorInput(*frame->color, detectorSession.width, scale);
+      auto input = phDetectorInput(*image, detectorSession.width, scale);
       if (!input)
         continue;
       const int64_t detectStart = PhFrameStamp::now();
@@ -264,7 +288,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       tracked = 0;
       windowStart = now;
     }
-    if (people.empty()) {
+    const auto nobody = [&] {
       // A body not seen: every joint lost, so a retarget leaves its figure as
       // it is (and anything watching sees the tracker running).
       if (!rest) {
@@ -277,50 +301,102 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       none.confidence.assign(rest->size(), 0.0f);
       body->publish(std::move(none));
       follow.reset();
+      followRoi.reset();
       report(std::format("No one in view ({:.0f} frames a second; the "
                          "detector takes {:.0f} ms).",
                          rate.load(), detectMs));
       for (auto &f : filters)
         f.primed = false;
+    };
+    if (!following && people.empty()) {
+      nobody();
       continue;
     }
-    const PhPoseCrop crop =
-        phPoseCropOf(people.front(), poseSession.width, poseSession.height);
-    auto poseInput =
-        phPoseInput(*frame->color, crop, poseSession.width, poseSession.height);
-    if (!poseInput)
-      continue;
-    const int64_t poseStart = PhFrameStamp::now();
-    const auto out = poseSession.session->run(
-        {{poseSession.session->inputSpecs()[0].name, poseInput}});
-    smoothMs(poseMs, poseStart);
-    std::vector<PhKeypoint2d> keypoints =
-        phPoseKeypoints(out, crop, poseSession.width, poseSession.height);
-    if (keypoints.size() < 17) {
-      idle("The pose model gives fewer than COCO's 17 keypoints.");
-      continue;
-    }
-    follow = phPersonBoxFromKeypoints(keypoints, keypointThreshold);
-    // The colour may be another size than the depth grid it is on.
-    const float sx =
-        static_cast<float>(frame->depth->width()) / frame->color->width();
-    const float sy =
-        static_cast<float>(frame->depth->height()) / frame->color->height();
-    for (auto &k : keypoints) {
-      k.x *= sx;
-      k.y *= sy;
-    }
-    auto points =
-        phLiftKeypoints(keypoints, *frame, placement, keypointThreshold);
-    if (mirrorIt) {
-      std::vector<PhKeypoint3d> flipped(points.size());
-      for (size_t k = 0; k < points.size(); ++k) {
-        const size_t to = static_cast<size_t>(mirrored(static_cast<int>(k)));
-        if (to < flipped.size()) {
-          flipped[to] = points[k];
-          flipped[to].position.x() = -points[k].position.x();
-        }
+
+    const PhKeypointLayout *layout = &phHalpeLayout();
+    std::vector<PhKeypoint3d> points;
+    if (landmarkModel) {
+      // BlazePose: a square turned with the body, from the last frame's
+      // landmarks or the detector's box.
+      const PhPoseRoi roi =
+          following ? *followRoi : phLandmarkRoiOfBox(people.front());
+      auto input = phLandmarkInput(*image, roi, poseSession.width);
+      if (!input)
+        continue;
+      const int64_t poseStart = PhFrameStamp::now();
+      const auto out = poseSession.session->run(
+          {{poseSession.session->inputSpecs()[0].name, input}});
+      smoothMs(poseMs, poseStart);
+      const PhLandmarks landmarks =
+          phReadLandmarks(out, roi, poseSession.width);
+      if (landmarks.presence < 0.5f || landmarks.image.size() < 33) {
+        nobody();
+        continue;
       }
+      followRoi = phLandmarkRoiOfLandmarks(landmarks);
+      layout = &phBlazePoseLayout();
+      if (depthFrame) {
+        std::vector<PhKeypoint2d> keypoints(landmarks.image.begin(),
+                                            landmarks.image.begin() + 33);
+        const float sx =
+            static_cast<float>(depthFrame->depth->width()) / image->width();
+        const float sy =
+            static_cast<float>(depthFrame->depth->height()) / image->height();
+        for (auto &k : keypoints) {
+          k.x *= sx;
+          k.y *= sy;
+        }
+        points = phLiftKeypoints(keypoints, *depthFrame, placement,
+                                 std::max(keypointThreshold, 0.5f));
+      } else {
+        points = phPlaceLandmarks(landmarks, cameraFrame->intrinsics,
+                                  image->width(), image->height(), placement,
+                                  std::max(keypointThreshold, 0.5f));
+      }
+    } else {
+      const PhPoseCrop crop =
+          phPoseCropOf(following ? *follow : people.front(), poseSession.width,
+                       poseSession.height);
+      auto poseInput =
+          phPoseInput(*image, crop, poseSession.width, poseSession.height);
+      if (!poseInput)
+        continue;
+      const int64_t poseStart = PhFrameStamp::now();
+      const auto out = poseSession.session->run(
+          {{poseSession.session->inputSpecs()[0].name, poseInput}});
+      smoothMs(poseMs, poseStart);
+      std::vector<PhKeypoint2d> keypoints =
+          phPoseKeypoints(out, crop, poseSession.width, poseSession.height);
+      if (keypoints.size() < 17) {
+        idle("The pose model gives fewer than COCO's 17 keypoints.");
+        continue;
+      }
+      follow = phPersonBoxFromKeypoints(keypoints, keypointThreshold);
+      if (!follow && following) {
+        nobody();
+        continue;
+      }
+      layout = keypoints.size() >= 26 ? &phHalpeLayout() : &phCocoLayout();
+      // The colour may be another size than the depth grid it is on.
+      const float sx =
+          static_cast<float>(depthFrame->depth->width()) / image->width();
+      const float sy =
+          static_cast<float>(depthFrame->depth->height()) / image->height();
+      for (auto &k : keypoints) {
+        k.x *= sx;
+        k.y *= sy;
+      }
+      points =
+          phLiftKeypoints(keypoints, *depthFrame, placement, keypointThreshold);
+    }
+    if (mirrorIt) {
+      // As in a mirror: left for right, and across.
+      std::vector<PhKeypoint3d> flipped = points;
+      for (auto &p : flipped)
+        p.position.x() = -p.position.x();
+      for (auto [l, r] : layout->mirror)
+        if (static_cast<size_t>(std::max(l, r)) < flipped.size())
+          std::swap(flipped[l], flipped[r]);
       points = std::move(flipped);
     }
 
@@ -343,8 +419,8 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
 
     // The body's own lengths, learnt as it is seen; the rest redrawn when they
     // have moved by more than a centimetre.
-    phMeasureBody(points, lengths, 0.05f);
-    const bool toes = points.size() >= 24;
+    phMeasureBody(points, lengths, 0.05f, *layout);
+    const bool toes = layout->hasToes(points.size());
     const auto drift = [&] {
       const float a[] = {
           lengths.hipWidth, lengths.shoulderWidth, lengths.torso,
@@ -364,8 +440,9 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       restLengths = lengths;
       restToes = toes;
     }
-    PhSkeletonFrame skeleton = phBodyFromKeypoints(points, rest);
-    skeleton.stamp.deviceTimeNs = frame->stamp.deviceTimeNs;
+    PhSkeletonFrame skeleton = phBodyFromKeypoints(points, rest, *layout);
+    skeleton.stamp.deviceTimeNs = depthFrame ? depthFrame->stamp.deviceTimeNs
+                                             : cameraFrame->stamp.deviceTimeNs;
     body->publish(std::move(skeleton));
 
     if (!streaming) {
@@ -418,7 +495,14 @@ void PhBodyTrackerResource::setSensor(const std::string &name) {
 std::string PhBodyTrackerResource::getSensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *camera = _impl->camera.get();
-  return camera ? camera->getSensorListStr(PhDepthFrame::kKind) : std::string();
+  if (!camera)
+    return {};
+  // Depth sensors first (what is tracked best), then pictures.
+  std::string list = camera->getSensorListStr(PhDepthFrame::kKind);
+  const std::string pictures = camera->getSensorListStr(PhCameraFrame::kKind);
+  if (!list.empty() && !pictures.empty())
+    list += '\n';
+  return list + pictures;
 }
 
 PhSharedRef<PhModelResource> PhBodyTrackerResource::getDetector() const {
@@ -522,7 +606,8 @@ PH_REGISTRATION {
                 &PhBodyTrackerResource::setCamera)
       .meta(PhMeta::Description,
             "A depth camera handing its colour over on the depth grid (a "
-            "RealSense with registerColor on).")
+            "RealSense with registerColor on), or a webcam -- which needs a "
+            "pose model that gives 3D (BlazePose).")
       .method("getSensorListStr", &PhBodyTrackerResource::getSensorListStr)
       .property(
           "sensor",
@@ -531,7 +616,9 @@ PH_REGISTRATION {
             r.setSensor(v);
           })
       .meta("options_method", "getSensorListStr")
-      .meta(PhMeta::Description, "The camera's Depth sensor. Empty: its first.")
+      .meta(PhMeta::Description,
+            "The camera's sensor: a Depth one, or a picture (a webcam's "
+            "Color). Empty: its first Depth sensor, else its first picture.")
       .property("detector", &PhBodyTrackerResource::getDetector,
                 &PhBodyTrackerResource::setDetector)
       .meta(PhMeta::Description,
@@ -540,8 +627,11 @@ PH_REGISTRATION {
       .property("poseModel", &PhBodyTrackerResource::getPoseModel,
                 &PhBodyTrackerResource::setPoseModel)
       .meta(PhMeta::Description,
-            "The pose model: an RTMPose exported by mmdeploy, COCO's 17 "
-            "keypoints or Halpe's 26 (which add the toes).")
+            "The pose model: an RTMPose exported by mmdeploy (COCO's 17 "
+            "keypoints or Halpe's 26, which add the toes; needs depth), or "
+            "MediaPipe's BlazePose from opencv_zoo "
+            "(pose_estimation_mediapipe, which gives the body in 3D, so a "
+            "webcam is enough).")
       .property("threshold", &PhBodyTrackerResource::getThreshold,
                 &PhBodyTrackerResource::setThreshold)
       .meta(PhMeta::Min, 0.0)

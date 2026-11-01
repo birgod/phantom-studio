@@ -10,6 +10,7 @@
 #include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
+#include "PhWebCamResource.hpp"
 #include <Eigen/Geometry>
 #include <chrono>
 #include <cstdlib>
@@ -223,6 +224,85 @@ TEST(PhPoseEstimation, ABodyFromKeypointsAimsTheBonesAndTurnsWithTheBody) {
   EXPECT_LT((seen - aimed).norm(), 1e-4);
 }
 
+TEST(PhPoseEstimation, BlazePosesSquareTurnsWithTheBody) {
+  PhLandmarks landmarks;
+  landmarks.image.resize(39);
+  // The hips' middle at (100, 200), the body's scale point straight up.
+  landmarks.image[33] = {100, 200, 1};
+  landmarks.image[34] = {100, 120, 1};
+  auto roi = phLandmarkRoiOfLandmarks(landmarks);
+  ASSERT_TRUE(roi);
+  EXPECT_FLOAT_EQ(roi->centerX, 100.0f);
+  EXPECT_FLOAT_EQ(roi->size, 2.0f * 80.0f * 1.25f);
+  EXPECT_NEAR(roi->rotation, 0.0f, 1e-6f);
+  // Leaning to the picture's right: turned the other way round.
+  landmarks.image[34] = {180, 200, 1};
+  roi = phLandmarkRoiOfLandmarks(landmarks);
+  ASSERT_TRUE(roi);
+  EXPECT_NEAR(roi->rotation, kPi / 2.0f, 1e-6f);
+}
+
+TEST(PhPoseEstimation, ReadsBlazePosesLandmarksBackIntoThePicture) {
+  // One landmark at the square's (192, 128): right of its centre by a quarter.
+  std::vector<float> landmarks(195, 0.0f), world(117, 0.0f);
+  landmarks[0] = 192.0f;
+  landmarks[1] = 128.0f;
+  landmarks[3] = 10.0f; // visible
+  world[0] = 0.1f;      // 10 cm along the square's x
+  world[1] = 0.2f;      // 20 cm down it
+  world[2] = -0.3f;     // 30 cm towards the camera
+  PhTensorMap outputs{{"Identity", tensor({1, 195}, landmarks)},
+                      {"Identity_1", tensor({1, 1}, {0.9f})},
+                      {"Identity_4", tensor({1, 117}, world)}};
+  // A square of 512 px turned a quarter about (300, 400).
+  const PhPoseRoi roi{300, 400, 512, kPi / 2.0f};
+  const PhLandmarks read = phReadLandmarks(outputs, roi, 256);
+  EXPECT_FLOAT_EQ(read.presence, 0.9f);
+  ASSERT_EQ(read.image.size(), 39u);
+  // 128 px right in the square is 128 px down the picture, turned a quarter.
+  EXPECT_NEAR(read.image[0].x, 300.0f, 1e-3f);
+  EXPECT_NEAR(read.image[0].y, 400.0f + 128.0f, 1e-3f);
+  EXPECT_GT(read.image[0].score, 0.99f);
+  // Turned back the same way, then y up: x along the picture's down is -y up.
+  EXPECT_LT((read.world[0].toEigen() - Vec3(-0.2f, -0.1f, -0.3f)).norm(),
+            1e-6f);
+}
+
+TEST(PhPoseEstimation, PutsABlazePoseBodyAsFarAwayAsItsSizeSays) {
+  // A body 3 m in front of a camera 1.2 m up: its metric shape, and where a
+  // pinhole camera sees it.
+  const auto k = PhSensorIntrinsics::fromFovY(640, 480, kPi / 3.0f);
+  PhLandmarks landmarks;
+  landmarks.presence = 1.0f;
+  landmarks.image.resize(39);
+  landmarks.world.resize(39, PhVector3f::Zero());
+  const auto put = [&](int i, Vec3 metres) {
+    landmarks.world[i] = PhVector3f(metres);
+    // Optical: the hips 0.25 m below the camera, 3 m ahead.
+    const Vec3 optical(metres.x(), 0.25f - metres.y(), 3.0f + metres.z());
+    const PhVector2f pixel = k.project(PhVector3f(optical));
+    landmarks.image[i] = {pixel.x(), pixel.y(), 1.0f};
+  };
+  for (int side : {0, 1}) {
+    const float x = side == 0 ? 0.11f : -0.11f;
+    put(11 + side, {x + 0.07f * (side ? -1 : 1), 0.5f, 0});  // shoulders
+    put(13 + side, {x + 0.07f * (side ? -1 : 1), 0.22f, 0}); // elbows
+    put(15 + side, {x + 0.07f * (side ? -1 : 1), -0.02f, 0});
+    put(23 + side, {x, 0, 0});          // hips
+    put(25 + side, {x, -0.42f, 0.02f}); // knees
+    put(27 + side, {x, -0.84f, 0});     // ankles
+  }
+  const auto placed =
+      phPlaceLandmarks(landmarks, k, 640, 480, PhCameraPlacement{1.2f, 0.0f});
+  ASSERT_EQ(placed.size(), 33u);
+  // The left hip: 11 cm to the right, 0.95 m up, 3 m away.
+  EXPECT_LT((placed[23].position.toEigen() - Vec3(0.11f, 0.95f, 3.0f)).norm(),
+            1e-3f);
+  EXPECT_LT((placed[27].position.toEigen() - Vec3(0.11f, 0.11f, 3.0f)).norm(),
+            1e-3f);
+  EXPECT_EQ(placed[0].confidence, 0.0f); // the nose was never seen
+}
+
 // The models on a picture, against what the same steps in Python with
 // onnxruntime and OpenCV found (scratch/ref/pose_ref.py). Set
 // PHANTOM_POSE_DETECTOR, PHANTOM_POSE_MODEL (end2end.onnx files),
@@ -281,6 +361,116 @@ TEST(PhPoseEstimation, TheModelsFindTheKeypointsTheReferenceFound) {
   }
   EXPECT_GE(close, static_cast<int>(keypoints.size()) - 2);
   PhEngine::getInstance().finalize();
+}
+
+// BlazePose on a picture against the Python reference (scratch
+// ref/blaze_ref.py): set PHANTOM_POSE_DETECTOR, PHANTOM_BLAZEPOSE_MODEL,
+// PHANTOM_POSE_IMAGE and PHANTOM_BLAZEPOSE_REFERENCE.
+TEST(PhPoseEstimation, BlazePoseFindsTheLandmarksTheReferenceFound) {
+  const auto detectorPath = env("PHANTOM_POSE_DETECTOR");
+  const auto posePath = env("PHANTOM_BLAZEPOSE_MODEL");
+  const auto imagePath = env("PHANTOM_POSE_IMAGE");
+  const auto referencePath = env("PHANTOM_BLAZEPOSE_REFERENCE");
+  if (detectorPath.empty() || posePath.empty() || imagePath.empty() ||
+      referencePath.empty())
+    GTEST_SKIP() << "PHANTOM_BLAZEPOSE_* are not set";
+  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  PhMlServer *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  PhModelDesc desc;
+  desc.path = posePath.string();
+  auto pose = ml->createSession(desc);
+  ASSERT_TRUE(pose && !pose->inputSpecs().empty());
+  PhImage picture(imagePath.string().c_str());
+  ASSERT_TRUE(picture.isValid());
+  const auto reference = nlohmann::json::parse(std::ifstream(referencePath));
+  for (const char *pass : {"first", "second"}) {
+    const auto &r = reference[pass]["roi"];
+    const PhPoseRoi roi{r[0].get<float>(), r[1].get<float>(), r[2].get<float>(),
+                        r[3].get<float>()};
+    const auto out = pose->run(
+        {{pose->inputSpecs()[0].name, phLandmarkInput(picture, roi, 256)}});
+    const PhLandmarks landmarks = phReadLandmarks(out, roi, 256);
+    EXPECT_NEAR(landmarks.presence, reference[pass]["presence"].get<float>(),
+                0.01f);
+    const float pixel = roi.size / 256.0f;
+    const auto &image = reference[pass]["landmarks"];
+    const auto &world = reference[pass]["world"];
+    for (size_t k = 0; k < 33; ++k) {
+      EXPECT_LT(std::hypot(landmarks.image[k].x - image[k][0].get<float>(),
+                           landmarks.image[k].y - image[k][1].get<float>()),
+                2.0f * pixel)
+          << pass << " landmark " << k;
+      // The reference is in the model's axes (y down); these are y up.
+      const Vec3 expected(world[k][0].get<float>(), -world[k][1].get<float>(),
+                          world[k][2].get<float>());
+      EXPECT_LT((landmarks.world[k].toEigen() - expected).norm(), 0.02f)
+          << pass << " world " << k;
+    }
+    if (std::string(pass) == "first") {
+      const auto next = phLandmarkRoiOfLandmarks(landmarks);
+      ASSERT_TRUE(next);
+      const auto &expectedNext = reference["second"]["roi"];
+      EXPECT_NEAR(next->centerX, expectedNext[0].get<float>(), 2.0f * pixel);
+      EXPECT_NEAR(next->rotation, expectedNext[3].get<float>(), 0.02f);
+    }
+  }
+  PhEngine::getInstance().finalize();
+}
+
+// A body seen by a webcam alone: set PHANTOM_BODY_TRACKER_WEBCAM=1,
+// PHANTOM_POSE_DETECTOR and PHANTOM_BLAZEPOSE_MODEL, and stand in front of it.
+TEST(PhBodyTrackerResource, TracksABodyWithAWebcam) {
+  const char *webcam = std::getenv("PHANTOM_BODY_TRACKER_WEBCAM");
+  const auto detectorPath = env("PHANTOM_POSE_DETECTOR");
+  const auto posePath = env("PHANTOM_BLAZEPOSE_MODEL");
+  if (!webcam || !*webcam || detectorPath.empty() || posePath.empty())
+    GTEST_SKIP() << "PHANTOM_BODY_TRACKER_WEBCAM / PHANTOM_BLAZEPOSE_* not set";
+  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  auto camera = std::make_shared<PhWebCamResource>();
+  if (const char *name = std::getenv("PHANTOM_WEBCAM_NAME"))
+    camera->setDeviceName(name);
+  auto detector = std::make_shared<PhModelResource>();
+  detector->loadSource(detectorPath.string());
+  auto pose = std::make_shared<PhModelResource>();
+  pose->loadSource(posePath.string());
+  auto tracker = std::make_shared<PhBodyTrackerResource>();
+  tracker->setCamera(PhSharedRef<PhDeviceResource>(camera));
+  tracker->setDetector(PhSharedRef<PhModelResource>(detector));
+  tracker->setPoseModel(PhSharedRef<PhModelResource>(pose));
+  tracker->setCameraHeight(0.8f);
+  tracker->enable();
+  struct Stop {
+    std::shared_ptr<PhBodyTrackerResource> tracker;
+    ~Stop() {
+      tracker->disable();
+      PhEngine::getInstance().finalize();
+    }
+  } stop{tracker};
+  auto body = tracker->find<PhSkeletonSensor>();
+  const auto start = std::chrono::steady_clock::now();
+  std::shared_ptr<const PhSkeletonFrame> frame;
+  while (std::chrono::steady_clock::now() - start < std::chrono::seconds(20)) {
+    frame = body->latest();
+    if (frame && !frame->confidence.empty() && frame->confidence[0] > 0.0f &&
+        body->frameCount() > 30)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  std::cout << "status: " << tracker->getStatus()
+            << "  rate: " << tracker->getRate() << " /s" << std::endl;
+  if (const auto snapshot = env("PHANTOM_BODY_TRACKER_SNAPSHOT");
+      !snapshot.empty())
+    if (auto colour = camera->find<PhCameraSensor>())
+      if (auto last = colour->latest(); last && last->image)
+        last->image->save(snapshot.string().c_str());
+  ASSERT_NE(frame, nullptr) << tracker->getStatus();
+  ASSERT_FALSE(frame->confidence.empty());
+  ASSERT_GT(frame->confidence[0], 0.0f) << "no one was seen";
+  for (size_t j = 0; j < frame->joints->size(); ++j)
+    std::cout << (*frame->joints)[j].name << "  " << frame->positions[j].x()
+              << " " << frame->positions[j].y() << " "
+              << frame->positions[j].z() << "  (" << frame->confidence[j] << ")"
+              << std::endl;
 }
 
 // A body seen by a RealSense: set PHANTOM_BODY_TRACKER_CAMERA=1 and the two

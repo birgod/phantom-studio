@@ -4,7 +4,9 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <numeric>
+#include <optional>
 #include <span>
 
 namespace {
@@ -105,37 +107,16 @@ constexpr int kJointParents[JointCount] = {
     LeftLowerArm, Neck, RightUpperArm, RightLowerArm, Hips,     LeftUpperLeg,
     LeftLowerLeg, Hips, RightUpperLeg, RightLowerLeg, LeftFoot, RightFoot};
 
-// COCO / Halpe keypoints.
-enum Keypoint {
-  Nose = 0,
-  LeftEar = 3,
-  RightEar = 4,
-  LeftShoulder = 5,
-  RightShoulder = 6,
-  LeftElbow = 7,
-  RightElbow = 8,
-  LeftWrist = 9,
-  RightWrist = 10,
-  LeftHip = 11,
-  RightHip = 12,
-  LeftKnee = 13,
-  RightKnee = 14,
-  LeftAnkle = 15,
-  RightAnkle = 16,
-  LeftBigToe = 20,
-  RightBigToe = 21,
-  LeftSmallToe = 22,
-  RightSmallToe = 23,
-};
-
-// A keypoint, or the middle of two (seen only when both are).
+// A keypoint, or the middle of two; with one of the two not seen, the other.
 PhKeypoint3d at(std::span<const PhKeypoint3d> k, int a, int b = -1) {
   if (a < 0 || static_cast<size_t>(a) >= k.size())
     return {};
-  if (b < 0)
+  if (b < 0 || static_cast<size_t>(b) >= k.size())
     return k[a];
-  if (static_cast<size_t>(b) >= k.size())
-    return {};
+  if (k[b].confidence <= 0.0f)
+    return k[a];
+  if (k[a].confidence <= 0.0f)
+    return k[b];
   PhKeypoint3d out;
   out.position = PhVector3f(
       Vec3(0.5f * (k[a].position.toEigen() + k[b].position.toEigen())));
@@ -143,34 +124,42 @@ PhKeypoint3d at(std::span<const PhKeypoint3d> k, int a, int b = -1) {
   return out;
 }
 
-// The body's joints from its keypoints.
-std::array<PhKeypoint3d, JointCount> jointsOf(std::span<const PhKeypoint3d> k) {
+std::array<PhKeypoint3d, JointCount> jointsOf(std::span<const PhKeypoint3d> k,
+                                              const PhKeypointLayout &l) {
   std::array<PhKeypoint3d, JointCount> j{};
-  j[Hips] = at(k, LeftHip, RightHip);
-  j[Neck] = at(k, LeftShoulder, RightShoulder);
+  j[Hips] = at(k, l.leftHip, l.rightHip);
+  j[Neck] = at(k, l.leftShoulder, l.rightShoulder);
   j[Spine].position = PhVector3f(
       Vec3(j[Hips].position.toEigen() +
            0.3f * (j[Neck].position.toEigen() - j[Hips].position.toEigen())));
   j[Spine].confidence = std::min(j[Hips].confidence, j[Neck].confidence);
   // The head between the ears; the nose when an ear is hidden.
-  j[Head] = at(k, LeftEar, RightEar);
+  j[Head] = at(k, l.leftEar, l.rightEar);
   if (j[Head].confidence <= 0.0f)
-    j[Head] = at(k, Nose);
-  j[LeftUpperArm] = at(k, LeftShoulder);
-  j[LeftLowerArm] = at(k, LeftElbow);
-  j[LeftHand] = at(k, LeftWrist);
-  j[RightUpperArm] = at(k, RightShoulder);
-  j[RightLowerArm] = at(k, RightElbow);
-  j[RightHand] = at(k, RightWrist);
-  j[LeftUpperLeg] = at(k, LeftHip);
-  j[LeftLowerLeg] = at(k, LeftKnee);
-  j[LeftFoot] = at(k, LeftAnkle);
-  j[RightUpperLeg] = at(k, RightHip);
-  j[RightLowerLeg] = at(k, RightKnee);
-  j[RightFoot] = at(k, RightAnkle);
-  j[LeftToes] = at(k, LeftBigToe, LeftSmallToe);
-  j[RightToes] = at(k, RightBigToe, RightSmallToe);
+    j[Head] = at(k, l.nose);
+  j[LeftUpperArm] = at(k, l.leftShoulder);
+  j[LeftLowerArm] = at(k, l.leftElbow);
+  j[LeftHand] = at(k, l.leftWrist);
+  j[RightUpperArm] = at(k, l.rightShoulder);
+  j[RightLowerArm] = at(k, l.rightElbow);
+  j[RightHand] = at(k, l.rightWrist);
+  j[LeftUpperLeg] = at(k, l.leftHip);
+  j[LeftLowerLeg] = at(k, l.leftKnee);
+  j[LeftFoot] = at(k, l.leftAnkle);
+  j[RightUpperLeg] = at(k, l.rightHip);
+  j[RightLowerLeg] = at(k, l.rightKnee);
+  j[RightFoot] = at(k, l.rightAnkle);
+  j[LeftToes] = at(k, l.leftToe, l.leftToe2);
+  j[RightToes] = at(k, l.rightToe, l.rightToe2);
   return j;
+}
+
+// Optical (y down) to a Skeleton's axes (y up), pitched down by the camera's
+// tilt and raised by its height.
+PhVector3f placed(const PhVector3f &optical, const PhCameraPlacement &camera) {
+  const float c = std::cos(camera.tilt), s = std::sin(camera.tilt);
+  const float x = optical.x(), up = -optical.y(), ahead = optical.z();
+  return PhVector3f(x, up * c - ahead * s + camera.height, up * s + ahead * c);
 }
 
 } // namespace
@@ -350,7 +339,6 @@ phLiftKeypoints(std::span<const PhKeypoint2d> keypoints,
     return out;
   const float *metres = reinterpret_cast<const float *>(depth->data());
   const int width = depth->width(), height = depth->height();
-  const float c = std::cos(camera.tilt), s = std::sin(camera.tilt);
   constexpr int kRadius = 4;
   std::vector<float> around;
   for (size_t i = 0; i < keypoints.size(); ++i) {
@@ -375,20 +363,16 @@ phLiftKeypoints(std::span<const PhKeypoint2d> keypoints,
     const size_t pick = around.size() / 5;
     std::nth_element(around.begin(), around.begin() + pick, around.end());
     const float z = around[pick];
-    const PhVector3f optical = frame.intrinsics.deproject(k.x, k.y, z);
-    // Optical (y down) to the scene's axes (y up), pitched down by the tilt,
-    // raised by the height.
-    const float x = optical.x(), up = -optical.y(), ahead = optical.z();
-    out[i].position =
-        PhVector3f(x, up * c - ahead * s + camera.height, up * s + ahead * c);
+    out[i].position = placed(frame.intrinsics.deproject(k.x, k.y, z), camera);
     out[i].confidence = std::clamp(k.score, 0.0f, 1.0f);
   }
   return out;
 }
 
 void phMeasureBody(std::span<const PhKeypoint3d> keypoints,
-                   PhBodyLengths &lengths, float blend) {
-  const auto j = jointsOf(keypoints);
+                   PhBodyLengths &lengths, float blend,
+                   const PhKeypointLayout &layout) {
+  const auto j = jointsOf(keypoints, layout);
   const auto distance = [&](const PhKeypoint3d &a, const PhKeypoint3d &b) {
     return a.confidence > 0.0f && b.confidence > 0.0f
                ? (a.position.toEigen() - b.position.toEigen()).norm()
@@ -454,11 +438,12 @@ phBodyRest(const PhBodyLengths &l, bool toes) {
 
 PhSkeletonFrame
 phBodyFromKeypoints(std::span<const PhKeypoint3d> keypoints,
-                    std::shared_ptr<const std::vector<PhSkeletonJoint>> rest) {
+                    std::shared_ptr<const std::vector<PhSkeletonJoint>> rest,
+                    const PhKeypointLayout &layout) {
   PhSkeletonFrame frame;
   if (!rest)
     return frame;
-  const auto j = jointsOf(keypoints);
+  const auto j = jointsOf(keypoints, layout);
   frame.joints = std::move(rest);
   const size_t count = std::min<size_t>(frame.joints->size(), JointCount);
   frame.positions.resize(frame.joints->size(), PhVector3f::Zero());
@@ -468,4 +453,225 @@ phBodyFromKeypoints(std::span<const PhKeypoint3d> keypoints,
     frame.confidence[i] = j[i].confidence;
   }
   return frame;
+}
+
+const PhKeypointLayout &phCocoLayout() {
+  static const PhKeypointLayout layout = [] {
+    PhKeypointLayout l;
+    l.nose = 0;
+    l.leftEar = 3;
+    l.rightEar = 4;
+    l.leftShoulder = 5;
+    l.rightShoulder = 6;
+    l.leftElbow = 7;
+    l.rightElbow = 8;
+    l.leftWrist = 9;
+    l.rightWrist = 10;
+    l.leftHip = 11;
+    l.rightHip = 12;
+    l.leftKnee = 13;
+    l.rightKnee = 14;
+    l.leftAnkle = 15;
+    l.rightAnkle = 16;
+    l.mirror = {{1, 2},  {3, 4},   {5, 6},   {7, 8},
+                {9, 10}, {11, 12}, {13, 14}, {15, 16}};
+    return l;
+  }();
+  return layout;
+}
+
+const PhKeypointLayout &phHalpeLayout() {
+  static const PhKeypointLayout layout = [] {
+    PhKeypointLayout l = phCocoLayout();
+    l.leftToe = 20;
+    l.rightToe = 21;
+    l.leftToe2 = 22;
+    l.rightToe2 = 23;
+    l.mirror.insert(l.mirror.end(), {{20, 21}, {22, 23}, {24, 25}});
+    return l;
+  }();
+  return layout;
+}
+
+const PhKeypointLayout &phBlazePoseLayout() {
+  static const PhKeypointLayout layout = [] {
+    PhKeypointLayout l;
+    l.nose = 0;
+    l.leftEar = 7;
+    l.rightEar = 8;
+    l.leftShoulder = 11;
+    l.rightShoulder = 12;
+    l.leftElbow = 13;
+    l.rightElbow = 14;
+    l.leftWrist = 15;
+    l.rightWrist = 16;
+    l.leftHip = 23;
+    l.rightHip = 24;
+    l.leftKnee = 25;
+    l.rightKnee = 26;
+    l.leftAnkle = 27;
+    l.rightAnkle = 28;
+    l.leftToe = 31; // the foot's index point
+    l.rightToe = 32;
+    l.mirror = {{1, 4},   {2, 5},   {3, 6},   {7, 8},   {9, 10},  {11, 12},
+                {13, 14}, {15, 16}, {17, 18}, {19, 20}, {21, 22}, {23, 24},
+                {25, 26}, {27, 28}, {29, 30}, {31, 32}};
+    return l;
+  }();
+  return layout;
+}
+
+PhPoseRoi phLandmarkRoiOfBox(const PhPersonBox &box, float enlarge) {
+  PhPoseRoi roi;
+  roi.centerX = 0.5f * (box.x1 + box.x2);
+  roi.centerY = 0.5f * (box.y1 + box.y2);
+  roi.size = std::max(box.x2 - box.x1, box.y2 - box.y1) * enlarge;
+  return roi;
+}
+
+std::shared_ptr<PhTensor> phLandmarkInput(const PhImage &rgb,
+                                          const PhPoseRoi &roi, int size) {
+  Pixels in;
+  if (!in.open(rgb) || roi.size <= 0.0f || size <= 0)
+    return nullptr;
+  auto tensor = PhTensor::zeros({1, size, size, 3});
+  float *out = tensor->floatData();
+  const float perPixel = roi.size / size;
+  const float c = std::cos(roi.rotation), s = std::sin(roi.rotation);
+  for (int v = 0; v < size; ++v)
+    for (int u = 0; u < size; ++u) {
+      // The square's pixel, turned with it, from its centre.
+      const float ox = (u - 0.5f * size) * perPixel;
+      const float oy = (v - 0.5f * size) * perPixel;
+      float rgbValue[3];
+      in.sample(roi.centerX + c * ox - s * oy, roi.centerY + s * ox + c * oy,
+                0.0f, rgbValue);
+      float *pixel = out + (static_cast<size_t>(v) * size + u) * 3;
+      for (int ch = 0; ch < 3; ++ch)
+        pixel[ch] = rgbValue[ch] / 255.0f;
+    }
+  tensor->setLayout(PhTensorLayout::NHWC);
+  return tensor;
+}
+
+PhLandmarks phReadLandmarks(const PhTensorMap &outputs, const PhPoseRoi &roi,
+                            int size) {
+  PhLandmarks out;
+  // Told apart by their widths: 39 x 5 landmarks, 1 presence, 39 x 3 metres.
+  const float *landmarks = nullptr, *world = nullptr, *presence = nullptr;
+  for (const auto &[name, tensor] : outputs) {
+    if (!tensor || !tensor->floatData() || tensor->rank() != 2)
+      continue;
+    switch (tensor->dim(1)) {
+    case 195:
+      landmarks = tensor->floatData();
+      break;
+    case 117:
+      world = tensor->floatData();
+      break;
+    case 1:
+      presence = tensor->floatData();
+      break;
+    default:
+      break;
+    }
+  }
+  if (!landmarks || !world || !presence || size <= 0)
+    return out;
+  out.presence = presence[0];
+  const float perPixel = roi.size / size;
+  const float c = std::cos(roi.rotation), s = std::sin(roi.rotation);
+  const auto sigmoid = [](float x) { return 1.0f / (1.0f + std::exp(-x)); };
+  out.image.resize(39);
+  out.world.resize(39);
+  for (int k = 0; k < 39; ++k) {
+    const float *l = landmarks + k * 5;
+    const float ox = (l[0] - 0.5f * size) * perPixel;
+    const float oy = (l[1] - 0.5f * size) * perPixel;
+    out.image[k] = {roi.centerX + c * ox - s * oy,
+                    roi.centerY + s * ox + c * oy, sigmoid(l[3])};
+    // Metres in the square's axes (y down, z away): turned back with it, and
+    // y up for a Skeleton.
+    const float *w = world + k * 3;
+    out.world[k] =
+        PhVector3f(c * w[0] - s * w[1], -(s * w[0] + c * w[1]), w[2]);
+  }
+  return out;
+}
+
+std::optional<PhPoseRoi> phLandmarkRoiOfLandmarks(const PhLandmarks &landmarks,
+                                                  float enlarge) {
+  if (landmarks.image.size() < 35)
+    return std::nullopt;
+  const PhKeypoint2d &hips = landmarks.image[33];
+  const PhKeypoint2d &scale = landmarks.image[34];
+  const float dx = scale.x - hips.x, dy = scale.y - hips.y;
+  const float reach = std::hypot(dx, dy);
+  if (reach < 1.0f)
+    return std::nullopt;
+  PhPoseRoi roi;
+  roi.centerX = hips.x;
+  roi.centerY = hips.y;
+  roi.size = 2.0f * reach * enlarge;
+  // Turned so the body's scale point is straight up from the hips.
+  float rotation = std::numbers::pi_v<float> / 2.0f - std::atan2(-dy, dx);
+  const float turn = 2.0f * std::numbers::pi_v<float>;
+  rotation -= turn * std::floor((rotation + std::numbers::pi_v<float>) / turn);
+  roi.rotation = rotation;
+  return roi;
+}
+
+std::vector<PhKeypoint3d> phPlaceLandmarks(const PhLandmarks &landmarks,
+                                           PhSensorIntrinsics k,
+                                           int pictureWidth, int pictureHeight,
+                                           const PhCameraPlacement &camera,
+                                           float threshold) {
+  const size_t count = std::min<size_t>(33, landmarks.world.size());
+  std::vector<PhKeypoint3d> out(count);
+  if (count < 29 || landmarks.image.size() < count)
+    return out;
+  if (!k.isValid() || k.width != pictureWidth)
+    k = PhSensorIntrinsics::fromFovY(pictureWidth, pictureHeight,
+                                     50.0f * std::numbers::pi_v<float> /
+                                         180.0f);
+  // How far away: each limb seen, its length across the picture against the
+  // same in metres (only the part of it across the view: the picture does not
+  // show depth).
+  static constexpr int kLimbs[][2] = {{11, 23}, {12, 24}, {23, 25}, {24, 26},
+                                      {25, 27}, {26, 28}, {11, 13}, {12, 14},
+                                      {13, 15}, {14, 16}, {11, 12}, {23, 24}};
+  std::vector<float> distances;
+  for (const auto &limb : kLimbs) {
+    const auto &a = landmarks.image[limb[0]];
+    const auto &b = landmarks.image[limb[1]];
+    if (a.score < threshold || b.score < threshold)
+      continue;
+    const float pixels = std::hypot(a.x - b.x, a.y - b.y);
+    const Vec3 metres =
+        landmarks.world[limb[0]].toEigen() - landmarks.world[limb[1]].toEigen();
+    const float across = std::hypot(metres.x(), metres.y());
+    if (pixels > 4.0f && across > 0.05f)
+      distances.push_back(0.5f * (k.fx + k.fy) * across / pixels);
+  }
+  if (distances.empty())
+    return out;
+  std::nth_element(distances.begin(), distances.begin() + distances.size() / 2,
+                   distances.end());
+  const float distance = distances[distances.size() / 2];
+  // The hips' middle at that distance, along the ray through it.
+  const auto &l = landmarks.image[23];
+  const auto &r = landmarks.image[24];
+  const PhVector3f hips =
+      k.deproject(0.5f * (l.x + r.x), 0.5f * (l.y + r.y), distance);
+  for (size_t i = 0; i < count; ++i) {
+    if (landmarks.image[i].score < threshold)
+      continue;
+    // The shape about the hips, in the camera's optical axes (y down).
+    const PhVector3f &w = landmarks.world[i];
+    const PhVector3f optical(hips.x() + w.x(), hips.y() - w.y(),
+                             hips.z() + w.z());
+    out[i].position = placed(optical, camera);
+    out[i].confidence = landmarks.image[i].score;
+  }
+  return out;
 }
