@@ -18,7 +18,9 @@ void logFromWhisper(ggml_log_level level, const char *text, void *) {
     PH_LOG_ERROR("Whisper: {}", line);
   else if (level == GGML_LOG_LEVEL_WARN)
     PH_LOG_WARN("Whisper: {}", line);
-  else
+  // Silero narrates each of its decisions, some thirty a second, for as long as
+  // a microphone is on.
+  else if (!line.starts_with("whisper_vad_detect_speech_no_reset:"))
     PH_LOG_DEBUG("Whisper: {}", line);
 }
 } // namespace
