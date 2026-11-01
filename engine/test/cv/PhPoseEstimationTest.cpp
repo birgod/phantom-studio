@@ -1,0 +1,350 @@
+#include "PhPoseEstimation.hpp"
+#include "PhBodyTrackerResource.hpp"
+#include "PhEngine.hpp"
+#include "PhHumanoid.hpp"
+#include "PhImage.hpp"
+#include "PhMlServer.hpp"
+#include "PhModelResource.hpp"
+#include "PhPropertyInfo.hpp"
+#include "PhTensor.hpp"
+#include "PhTypeChain.hpp"
+#include "PhTypeInfo.hpp"
+#include "PhTypeRegistry.hpp"
+#include <Eigen/Geometry>
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <numbers>
+#include <thread>
+
+namespace {
+
+using Vec3 = Eigen::Vector3f;
+constexpr float kPi = std::numbers::pi_v<float>;
+
+std::shared_ptr<PhTensor> tensor(std::vector<int64_t> shape,
+                                 std::vector<float> values) {
+  auto t = PhTensor::zeros(shape);
+  std::copy(values.begin(), values.end(), t->floatData());
+  return t;
+}
+
+// A person's COCO keypoints in 3D, standing on the floor facing -z (towards a
+// camera on +z... looking back at it), left at +x; the left arm turned by
+// `arm` about the shoulder, the whole body by `turn` about the vertical.
+std::vector<PhKeypoint3d>
+person(const Eigen::Matrix3f &arm = Eigen::Matrix3f::Identity(),
+       float turn = 0.0f) {
+  std::vector<Vec3> at(17, Vec3::Zero());
+  at[0] = {0, 1.62f, -0.08f}; // nose
+  at[3] = {0.07f, 1.6f, 0};   // left ear
+  at[4] = {-0.07f, 1.6f, 0};  // right ear
+  at[5] = {0.18f, 1.45f, 0};  // left shoulder
+  at[6] = {-0.18f, 1.45f, 0};
+  at[7] = {0.18f, 1.17f, 0}; // elbows, arms down
+  at[8] = {-0.18f, 1.17f, 0};
+  at[9] = {0.18f, 0.92f, 0}; // wrists
+  at[10] = {-0.18f, 0.92f, 0};
+  at[11] = {0.11f, 0.95f, 0}; // hips
+  at[12] = {-0.11f, 0.95f, 0};
+  at[13] = {0.11f, 0.53f, 0}; // knees
+  at[14] = {-0.11f, 0.53f, 0};
+  at[15] = {0.11f, 0.1f, 0}; // ankles
+  at[16] = {-0.11f, 0.1f, 0};
+  for (int k : {7, 9})
+    at[k] = at[5] + arm * (at[k] - at[5]);
+  const Eigen::Matrix3f round =
+      Eigen::AngleAxisf(turn, Vec3::UnitY()).toRotationMatrix();
+  std::vector<PhKeypoint3d> out(17);
+  for (int k = 0; k < 17; ++k) {
+    out[k].position = PhVector3f(Vec3(round * at[k]));
+    out[k].confidence = (k == 1 || k == 2) ? 0.0f : 0.9f;
+  }
+  return out;
+}
+
+// The humanoid pose of a Skeleton frame, as a retarget reads it.
+PhHumanoidPose poseOf(const PhSkeletonFrame &frame) {
+  PhHumanoidPose pose;
+  for (size_t j = 0; j < frame.joints->size(); ++j) {
+    const auto bone = phHumanoidBoneFromName((*frame.joints)[j].name);
+    if (!bone)
+      continue;
+    auto &b = pose[*bone];
+    b.present = true;
+    b.rest.position = PhVector3d(Eigen::Vector3d(
+        (*frame.joints)[j].restPosition.toEigen().cast<double>()));
+    b.now.position = PhVector3d(
+        Eigen::Vector3d(frame.positions[j].toEigen().cast<double>()));
+    b.hasRotation = false;
+    b.confidence = frame.confidence[j];
+  }
+  return pose;
+}
+
+std::filesystem::path env(const char *name) {
+  const char *value = std::getenv(name);
+  return value && *value ? std::filesystem::path(value)
+                         : std::filesystem::path();
+}
+
+} // namespace
+
+TEST(PhPoseEstimation, LetterboxesThePictureAsTheDetectorWasTrained) {
+  PhImage picture(4, 2, PhPixelFormat::RGB8);
+  for (int i = 0; i < 8; ++i) {
+    picture.data()[i * 3] = 10; // r
+    picture.data()[i * 3 + 1] = 20;
+    picture.data()[i * 3 + 2] = 30; // b
+  }
+  float scale = 0.0f;
+  auto input = phDetectorInput(picture, 8, scale);
+  ASSERT_NE(input, nullptr);
+  EXPECT_EQ(input->shape(), (std::vector<int64_t>{1, 3, 8, 8}));
+  EXPECT_FLOAT_EQ(scale, 2.0f);
+  const float *d = input->floatData();
+  // Blue first, at the top left; the rest of the square is 114.
+  EXPECT_FLOAT_EQ(d[0], 30.0f);
+  EXPECT_FLOAT_EQ(d[64], 20.0f);
+  EXPECT_FLOAT_EQ(d[128], 10.0f);
+  EXPECT_FLOAT_EQ(d[7 * 8 + 0], 114.0f); // below the picture
+}
+
+TEST(PhPoseEstimation, ReadsThePeopleTheDetectorFound) {
+  PhTensorMap outputs;
+  outputs["dets"] = tensor({1, 3, 5}, {10, 20, 30, 40, 0.5f, //
+                                       0, 0, 8, 8, 0.9f,     //
+                                       2, 2, 4, 4, 0.1f});
+  auto labels = PhTensor::zeros({1, 3}, PhTensorDType::Int64);
+  reinterpret_cast<int64_t *>(labels->data())[0] = 0;
+  reinterpret_cast<int64_t *>(labels->data())[1] = 0;
+  reinterpret_cast<int64_t *>(labels->data())[2] = 0;
+  outputs["labels"] = labels;
+  const auto people = phDetectorPeople(outputs, 2.0f);
+  ASSERT_EQ(people.size(), 2u);
+  EXPECT_FLOAT_EQ(people[0].score, 0.9f);
+  EXPECT_FLOAT_EQ(people[1].x1, 5.0f);
+  EXPECT_FLOAT_EQ(people[1].y2, 20.0f);
+}
+
+TEST(PhPoseEstimation, CutsTheModelsAspectAndReadsSimccBack) {
+  const PhPoseCrop crop = phPoseCropOf({100, 100, 160, 300, 1}, 192, 256);
+  EXPECT_FLOAT_EQ(crop.centerX, 130.0f);
+  EXPECT_FLOAT_EQ(crop.height, 250.0f);
+  EXPECT_FLOAT_EQ(crop.width, 250.0f * 192.0f / 256.0f);
+  // One keypoint at the model's (96, 64): the crop's centre, a quarter up.
+  std::vector<float> x(384, 0.0f), y(512, 0.0f);
+  x[192] = 0.8f;
+  y[128] = 0.6f;
+  PhTensorMap outputs{{"simcc_x", tensor({1, 1, 384}, x)},
+                      {"simcc_y", tensor({1, 1, 512}, y)}};
+  const auto keypoints = phPoseKeypoints(outputs, crop, 192, 256);
+  ASSERT_EQ(keypoints.size(), 1u);
+  EXPECT_FLOAT_EQ(keypoints[0].x, 130.0f);
+  EXPECT_FLOAT_EQ(keypoints[0].y, 200.0f - 0.25f * 250.0f);
+  EXPECT_FLOAT_EQ(keypoints[0].score, 0.6f);
+}
+
+TEST(PhPoseEstimation, FollowsThePersonWhereTheirKeypointsWere) {
+  std::vector<PhKeypoint2d> keypoints(17, {0, 0, 0.1f});
+  // Eight sure ones spanning 100..200 across and 50..250 down.
+  const float at[8][2] = {{100, 50},  {200, 50},  {100, 250}, {200, 250},
+                          {150, 100}, {150, 150}, {120, 200}, {180, 200}};
+  for (int i = 0; i < 8; ++i)
+    keypoints[i] = {at[i][0], at[i][1], 0.9f};
+  const auto box = phPersonBoxFromKeypoints(keypoints);
+  ASSERT_TRUE(box);
+  EXPECT_FLOAT_EQ(box->x1, 150.0f - 60.0f);
+  EXPECT_FLOAT_EQ(box->y2, 150.0f + 120.0f);
+  EXPECT_FLOAT_EQ(box->score, 0.9f);
+  // Seven are not enough: the person is lost.
+  keypoints[7].score = 0.1f;
+  EXPECT_FALSE(phPersonBoxFromKeypoints(keypoints));
+}
+
+TEST(PhPoseEstimation, LiftsAKeypointOntoTheFloorFromTheCamera) {
+  PhDepthFrame frame;
+  auto depth = std::make_shared<PhImage>(64, 48, PhPixelFormat::R32F);
+  float *metres = reinterpret_cast<float *>(depth->data());
+  std::fill(metres, metres + 64 * 48, 3.0f);
+  // A near thing at the centre: the body, in front of a wall at 3 m.
+  for (int y = 22; y < 27; ++y)
+    for (int x = 30; x < 35; ++x)
+      metres[y * 64 + x] = 2.0f;
+  frame.depth = depth;
+  frame.intrinsics = PhSensorIntrinsics::fromFovY(64, 48, kPi / 2.0f);
+  const PhKeypoint2d centre{frame.intrinsics.cx, frame.intrinsics.cy, 0.9f};
+  const PhKeypoint2d unsure{10, 10, 0.1f};
+  PhCameraPlacement camera{1.5f, 0.0f};
+  auto lifted = phLiftKeypoints(std::vector{centre, unsure}, frame, camera);
+  ASSERT_EQ(lifted.size(), 2u);
+  EXPECT_LT((lifted[0].position.toEigen() - Vec3(0, 1.5f, 2.0f)).norm(), 1e-4f);
+  EXPECT_FLOAT_EQ(lifted[0].confidence, 0.9f);
+  EXPECT_EQ(lifted[1].confidence, 0.0f);
+  // Pitched down a quarter turn: straight ahead is straight down.
+  camera.tilt = kPi / 2.0f;
+  lifted = phLiftKeypoints(std::vector{centre}, frame, camera);
+  EXPECT_LT((lifted[0].position.toEigen() - Vec3(0, -0.5f, 0)).norm(), 1e-4f);
+}
+
+TEST(PhPoseEstimation, ABodyFromKeypointsAimsTheBonesAndTurnsWithTheBody) {
+  PhBodyLengths lengths;
+  const auto still = person();
+  phMeasureBody(still, lengths, 1.0f);
+  EXPECT_NEAR(lengths.upperArm, 0.28f, 1e-5f);
+  EXPECT_NEAR(lengths.shoulderWidth, 0.36f, 1e-5f);
+  const auto rest = phBodyRest(lengths, false);
+
+  // The left arm raised out to the side (a T), the body turned a quarter.
+  const Eigen::Matrix3f out =
+      Eigen::AngleAxisf(kPi / 2.0f, Vec3::UnitZ()).toRotationMatrix();
+  const auto frame = phBodyFromKeypoints(person(out, kPi / 2.0f), rest);
+  ASSERT_EQ(frame.joints->size(), 16u);
+  EXPECT_TRUE(frame.rotations.empty());
+  PhHumanoidPose source = poseOf(frame);
+  phHumanoidSwingFromPositions(source);
+  // The hips turned the quarter with the body (yaw from the legs across).
+  const Eigen::Quaterniond hips =
+      source[PhHumanoidBone::Hips].now.rotation.toEigen();
+  const Eigen::Vector3d forward = hips * Eigen::Vector3d(0, 0, -1);
+  EXPECT_LT((forward - Eigen::Vector3d(-1, 0, 0)).norm(), 1e-4);
+  // The arm points where the keypoints say: out from the shoulder, turned.
+  const auto &upper = source[PhHumanoidBone::LeftUpperArm];
+  const auto &lower = source[PhHumanoidBone::LeftLowerArm];
+  const Eigen::Vector3d seen =
+      (lower.now.position.toEigen() - upper.now.position.toEigen())
+          .normalized();
+  const Eigen::Vector3d aimed =
+      (upper.now.rotation.toEigen() * upper.rest.rotation.toEigen().inverse()) *
+      (lower.rest.position.toEigen() - upper.rest.position.toEigen())
+          .normalized();
+  EXPECT_LT((seen - aimed).norm(), 1e-4);
+}
+
+// The models on a picture, against what the same steps in Python with
+// onnxruntime and OpenCV found (scratch/ref/pose_ref.py). Set
+// PHANTOM_POSE_DETECTOR, PHANTOM_POSE_MODEL (end2end.onnx files),
+// PHANTOM_POSE_IMAGE and PHANTOM_POSE_REFERENCE (its JSON).
+TEST(PhPoseEstimation, TheModelsFindTheKeypointsTheReferenceFound) {
+  const auto detectorPath = env("PHANTOM_POSE_DETECTOR");
+  const auto posePath = env("PHANTOM_POSE_MODEL");
+  const auto imagePath = env("PHANTOM_POSE_IMAGE");
+  const auto referencePath = env("PHANTOM_POSE_REFERENCE");
+  if (detectorPath.empty() || posePath.empty() || imagePath.empty() ||
+      referencePath.empty())
+    GTEST_SKIP() << "PHANTOM_POSE_* are not set";
+  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  PhMlServer *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  ASSERT_NE(ml, nullptr);
+  PhModelDesc desc;
+  desc.path = detectorPath.string();
+  auto detector = ml->createSession(desc);
+  desc.path = posePath.string();
+  auto pose = ml->createSession(desc);
+  ASSERT_TRUE(detector && pose) << "an ONNX backend is needed";
+  ASSERT_FALSE(detector->inputSpecs().empty())
+      << "no ML backend reads .onnx (turn on PH_ENABLE_ONNXRUNTIME)";
+  ASSERT_EQ(detector->inputSpecs()[0].shape.size(), 4u);
+
+  PhImage picture(imagePath.string().c_str());
+  ASSERT_TRUE(picture.isValid());
+  float scale = 0.0f;
+  const int size = static_cast<int>(detector->inputSpecs()[0].shape[2]);
+  auto found =
+      detector->run({{"input", phDetectorInput(picture, size, scale)}});
+  const auto people = phDetectorPeople(found, scale);
+  ASSERT_FALSE(people.empty());
+
+  const auto reference = nlohmann::json::parse(std::ifstream(referencePath));
+  const auto &box = reference["box"];
+  EXPECT_NEAR(people[0].x1, box[0].get<float>(), 2.0f);
+  EXPECT_NEAR(people[0].y1, box[1].get<float>(), 2.0f);
+  EXPECT_NEAR(people[0].x2, box[2].get<float>(), 2.0f);
+  EXPECT_NEAR(people[0].y2, box[3].get<float>(), 2.0f);
+
+  const PhPoseCrop crop = phPoseCropOf(people[0], 192, 256);
+  auto out = pose->run({{"input", phPoseInput(picture, crop, 192, 256)}});
+  const auto keypoints = phPoseKeypoints(out, crop, 192, 256);
+  const auto &expected = reference["keypoints"];
+  ASSERT_EQ(keypoints.size(), expected.size());
+  const float pixel = crop.width / 192.0f; // one model pixel in the picture
+  int close = 0;
+  for (size_t k = 0; k < keypoints.size(); ++k) {
+    const float dx = keypoints[k].x - expected[k][0].get<float>();
+    const float dy = keypoints[k].y - expected[k][1].get<float>();
+    // Within a model pixel; a resampling step apart may move a peak by one.
+    if (std::hypot(dx, dy) <= 1.5f * pixel)
+      ++close;
+    EXPECT_LT(std::hypot(dx, dy), 4.0f * pixel) << "keypoint " << k;
+  }
+  EXPECT_GE(close, static_cast<int>(keypoints.size()) - 2);
+  PhEngine::getInstance().finalize();
+}
+
+// A body seen by a RealSense: set PHANTOM_BODY_TRACKER_CAMERA=1 and the two
+// model paths, and stand in front of the camera.
+TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
+  const char *camera = std::getenv("PHANTOM_BODY_TRACKER_CAMERA");
+  const auto detectorPath = env("PHANTOM_POSE_DETECTOR");
+  const auto posePath = env("PHANTOM_POSE_MODEL");
+  if (!camera || !*camera || detectorPath.empty() || posePath.empty())
+    GTEST_SKIP() << "PHANTOM_BODY_TRACKER_CAMERA / PHANTOM_POSE_* not set";
+  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("RealsenseDeviceResource");
+  ASSERT_NE(type, nullptr) << "the RealSense plugin is not loaded";
+  const PhVariant made = type->create();
+  auto object = made.getObjectRef();
+  auto *base = static_cast<PhDeviceResource *>(PhTypeChain::upcast(
+      type, PhTypeRegistry::getType<PhDeviceResource>(), object.get()));
+  ASSERT_NE(base, nullptr);
+  std::shared_ptr<PhDeviceResource> realsense(object, base);
+  type->getProperty("registerColor")->setValue(object.get(), PhVariant(true));
+
+  auto detector = std::make_shared<PhModelResource>();
+  detector->loadSource(detectorPath.string());
+  auto pose = std::make_shared<PhModelResource>();
+  pose->loadSource(posePath.string());
+  auto tracker = std::make_shared<PhBodyTrackerResource>();
+  tracker->setCamera(PhSharedRef<PhDeviceResource>(realsense));
+  tracker->setDetector(PhSharedRef<PhModelResource>(detector));
+  tracker->setPoseModel(PhSharedRef<PhModelResource>(pose));
+  tracker->enable();
+  // Stopped however the test ends: a tracker left running outlives the engine.
+  struct Stop {
+    std::shared_ptr<PhBodyTrackerResource> tracker;
+    ~Stop() {
+      tracker->disable();
+      PhEngine::getInstance().finalize();
+    }
+  } stop{tracker};
+
+  auto body = tracker->find<PhSkeletonSensor>();
+  ASSERT_NE(body, nullptr);
+  const auto start = std::chrono::steady_clock::now();
+  std::shared_ptr<const PhSkeletonFrame> frame;
+  while (std::chrono::steady_clock::now() - start < std::chrono::seconds(20)) {
+    frame = body->latest();
+    if (frame && !frame->confidence.empty() && frame->confidence[0] > 0.0f &&
+        body->frameCount() > 30)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  std::cout << "status: " << tracker->getStatus()
+            << "  rate: " << tracker->getRate() << " /s" << std::endl;
+  // What the camera saw, for a person to look at.
+  if (const auto snapshot = env("PHANTOM_BODY_TRACKER_SNAPSHOT");
+      !snapshot.empty())
+    if (auto depth = realsense->find<PhDepthSensor>())
+      if (auto last = depth->latest(); last && last->color)
+        last->color->save(snapshot.string().c_str());
+  ASSERT_NE(frame, nullptr) << tracker->getStatus();
+  ASSERT_FALSE(frame->confidence.empty());
+  ASSERT_GT(frame->confidence[0], 0.0f) << "no one was seen";
+  for (size_t j = 0; j < frame->joints->size(); ++j)
+    std::cout << (*frame->joints)[j].name << "  " << frame->positions[j].x()
+              << " " << frame->positions[j].y() << " "
+              << frame->positions[j].z() << "  (" << frame->confidence[j] << ")"
+              << std::endl;
+}

@@ -135,7 +135,9 @@ struct PhHumanoidPose {
 
 // Turns the bones whose rotation was not measured by the swing that takes them
 // from pointing at their child at rest to pointing at it now; a bone with no
-// child to point at turns with its parent. No twist: a point has none.
+// child to point at turns with its parent. The hips and the trunk also turn
+// about their length as the legs and arms across them do (a figure turning
+// round); the limbs have no twist: a point has none.
 PH_API void phHumanoidSwingFromPositions(PhHumanoidPose &pose);
 
 struct PhHumanoidRetargetOptions {

@@ -24,6 +24,9 @@ public:
 
   // Asset source (model file). Stored here; the session is built lazily on load.
   bool loadSource(const std::string &path) override;
+  // The model file, for a user that loads its own session (one that runs on
+  // its own thread: a session is not run from two at once).
+  const std::string &path() const;
 
   // Explicit backend name ("" = resolve by file extension / default) and device.
   const std::string &backend() const;

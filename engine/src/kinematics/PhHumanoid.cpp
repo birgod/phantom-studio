@@ -515,6 +515,34 @@ phGuessHumanoidBones(std::span<const PhHumanoidJointName> joints) {
 }
 
 void phHumanoidSwingFromPositions(PhHumanoidPose &pose) {
+  // The pair across a bone, for the ones a point's direction alone does not
+  // turn about their length: the hips (by the legs) and the trunk (by the
+  // arms) -- or a figure turning round would not turn.
+  const auto across = [](Bone b) -> std::vector<std::pair<Bone, Bone>> {
+    if (b == Bone::Hips)
+      return {{Bone::LeftUpperLeg, Bone::RightUpperLeg}};
+    if (b == Bone::Spine || b == Bone::Chest || b == Bone::UpperChest ||
+        b == Bone::Neck)
+      return {{Bone::LeftUpperArm, Bone::RightUpperArm},
+              {Bone::LeftShoulder, Bone::RightShoulder}};
+    return {};
+  };
+  // Columns: along, across, and the third.
+  const auto frameOf = [](const Vec3 &along,
+                          const Vec3 &side) -> std::optional<Eigen::Matrix3d> {
+    if (along.squaredNorm() < 1e-12)
+      return std::nullopt;
+    const Vec3 y = along.normalized();
+    Vec3 x = side - side.dot(y) * y;
+    if (x.squaredNorm() < 1e-12)
+      return std::nullopt;
+    x.normalize();
+    Eigen::Matrix3d m;
+    m.col(0) = x;
+    m.col(1) = y;
+    m.col(2) = x.cross(y);
+    return m;
+  };
   for (size_t i = 0; i < kPhHumanoidBoneCount; ++i) {
     PhHumanoidBonePose &b = pose.bones[i];
     if (!b.present || b.hasRotation)
@@ -527,8 +555,21 @@ void phHumanoidSwingFromPositions(PhHumanoidPose &pose) {
         continue;
       const Vec3 from = c.rest.position.toEigen() - b.rest.position.toEigen();
       const Vec3 to = c.now.position.toEigen() - b.now.position.toEigen();
-      if (from.squaredNorm() > 1e-12 && to.squaredNorm() > 1e-12)
+      if (from.squaredNorm() > 1e-12 && to.squaredNorm() > 1e-12) {
         swing = Quat::FromTwoVectors(from, to);
+        for (auto [l, r] : across(bone(i))) {
+          if (!pose.has(l) || !pose.has(r))
+            continue;
+          const auto restFrame =
+              frameOf(from, pose[r].rest.position.toEigen() -
+                                pose[l].rest.position.toEigen());
+          const auto nowFrame = frameOf(to, pose[r].now.position.toEigen() -
+                                                pose[l].now.position.toEigen());
+          if (restFrame && nowFrame)
+            swing = Quat(Eigen::Matrix3d(*nowFrame * restFrame->transpose()));
+          break;
+        }
+      }
       break;
     }
     if (!swing) {

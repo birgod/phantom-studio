@@ -17,6 +17,8 @@ struct PhModelResource::Impl {
 PhModelResource::PhModelResource() : _impl(std::make_unique<Impl>()) {}
 PhModelResource::~PhModelResource() = default;
 
+const std::string &PhModelResource::path() const { return _impl->path; }
+
 bool PhModelResource::loadSource(const std::string &path) {
   _impl->path = path;
   return true;
