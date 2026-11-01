@@ -1,10 +1,10 @@
 #include "PhScene3dArchive.hpp"
 #include "PhAnimationClipResource.hpp"
 #include "PhAnimationComponent3d.hpp"
-#include "PhBonesComponent3d.hpp"
 #include "PhArchiveFile.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
+#include "PhBonesComponent3d.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEngine.hpp"
@@ -96,9 +96,18 @@ PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
         rs ? rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
     PhAssetServer *assets =
         as ? as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    // A resource already loaded comes from its server, owned: whoever holds
+    // the reference keeps it alive, and a weak pointer made from it lives as
+    // long as it does. Resources are in the object registry too, so asking it
+    // first handed them out unowned -- a webcam another asset had opened
+    // reached its Media Player as a pointer whose weak half was born expired,
+    // and no picture ever came.
+    if (res)
+      if (auto obj = res->getById(id))
+        return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
+                                        want);
     // An intra-scene reference (a coupling -> joint, a joint -> body) targets a
-    // live scene object, not a resource. Those are registered by id, so resolve
-    // them there before falling through to the resource/asset servers.
+    // live scene object, not a resource: registered by id, owned by the scene.
     if (PhObject *live = PhObjectRegistry::resolve(id))
       return PhVariant::fromSharedPtr(
           std::shared_ptr<void>(std::shared_ptr<void>{}, live), want);

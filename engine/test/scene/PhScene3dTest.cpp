@@ -1,6 +1,7 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhCameraControllerComponent3d.hpp>
 #include <PhComponent3d.hpp>
+#include <PhEngine.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhLightComponent3d.hpp>
@@ -18,6 +19,7 @@
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhProjection3d.hpp>
 #include <PhProjectorComponent3d.hpp>
+#include <PhResourceServer.hpp>
 #include <PhRigidBodyComponent3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
@@ -1016,9 +1018,9 @@ TEST(PhScene3dTest, APlacementIgnoresMarkersAndTheNotSelectable) {
   // Through the upper box, which may not be aimed at, and level: nothing is
   // under the cursor and the ground is never reached, so it goes out along
   // the ray as far as it was told.
-  const PhVector3f p = f.scene.placementPoint(
-      400.0f, 300.0f, *f.view, 800, 600, 10.0f,
-      static_cast<uint32_t>(PhNodeFlag::NotSelectable));
+  const PhVector3f p =
+      f.scene.placementPoint(400.0f, 300.0f, *f.view, 800, 600, 10.0f,
+                             static_cast<uint32_t>(PhNodeFlag::NotSelectable));
   EXPECT_NEAR(p.x(), 0.0f, 1e-3f);
   EXPECT_NEAR(p.y(), 0.0f, 1e-3f);
   EXPECT_NEAR(p.z(), 5.1f, 1e-2f) << "10 from the near plane at z = -4.9";
@@ -1033,9 +1035,9 @@ TEST(PhScene3dTest, APlacementSkipsAnExcludedSubtree) {
   f.scene.getRootNode()->removeChild(f.upper);
   preview->addChild(f.upper);
   f.scene.getRootNode()->addChild(preview);
-  const PhVector3f p = f.scene.placementPoint(
-      400.0f, 144.0f, *f.view, 800, 600, 10.0f,
-      static_cast<uint32_t>(PhNodeFlag::NotSelectable));
+  const PhVector3f p =
+      f.scene.placementPoint(400.0f, 144.0f, *f.view, 800, 600, 10.0f,
+                             static_cast<uint32_t>(PhNodeFlag::NotSelectable));
   EXPECT_GT(p.z(), 0.0f) << "went past the box, not onto it";
 }
 
@@ -1049,8 +1051,8 @@ TEST(PhScene3dTest, APlacementOffEverySurfaceLandsOnTheGround) {
   view->setPerspective(60.0f, 0.1f, 100.0f);
   viewNode.addComponent(view);
 
-  const PhVector3f p = scene.placementPoint(400.0f, 300.0f, *view, 800, 600,
-                                            1.0f);
+  const PhVector3f p =
+      scene.placementPoint(400.0f, 300.0f, *view, 800, 600, 1.0f);
   // Straight at the origin, on the ground.
   EXPECT_LT(p.norm(), 1e-3f) << p.x() << ", " << p.y() << ", " << p.z();
 }
@@ -1624,7 +1626,8 @@ TEST(PhScene3dTest, PhysicsWriteBackLeavesAKinematicBodysNodeAlone) {
   body->setPosedFromOutside(true);
   scene.applyPhysicsWriteBack(writeBack);
   EXPECT_FLOAT_EQ(node->transform().position().y(), 2.0f);
-  EXPECT_FLOAT_EQ(body->getLinearVelocity().y(), 0.0f) << "a speed is saved too";
+  EXPECT_FLOAT_EQ(body->getLinearVelocity().y(), 0.0f)
+      << "a speed is saved too";
   EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic)
       << "posed from outside for now, not authored so";
 
@@ -2116,4 +2119,40 @@ TEST(PhPreviewOrbit3d, TurnsOverThePoleStillLookingAtTheCentre) {
   orbit.apply(camera);
   const PhVector3f home = camera.transform().position() - center;
   EXPECT_NEAR((home - PhVector3f(0.0f, 0.0f, 5.0f)).norm(), 0.0f, 1e-4f);
+}
+
+// A scene that refers to a resource something else already loaded holds it:
+// a weak pointer taken from the reference lives as long as the resource does.
+// Resources are in the object registry too, and the loader used to ask it
+// first and get them back unowned -- a webcam the Body Tracker had opened
+// reached its Media Player with its weak half already expired.
+TEST(PhScene3dTest, AReferenceToALoadedResourceHoldsIt) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+  auto *rs = engine.getSubsystem<PhResourceServer>();
+  ASSERT_NE(rs, nullptr);
+  {
+    auto box = rs->create<PhBoxMesh3dResource>("scene3d-held-box");
+    ASSERT_NE(box, nullptr);
+
+    PhNode3d node("Box");
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhSharedRef<PhMesh3dResource>(box));
+    node.addComponent(mesh);
+    const PhArchive saved = PhScene3dArchive::saveNode(node);
+
+    std::unique_ptr<PhNode3d> loaded(PhScene3dArchive::instantiateNode(saved));
+    ASSERT_NE(loaded, nullptr);
+    auto *loadedMesh = loaded->getComponent<PhMeshComponent3d>();
+    ASSERT_NE(loadedMesh, nullptr);
+    const std::shared_ptr<PhMesh3dResource> held =
+        loadedMesh->getMesh().shared();
+    ASSERT_EQ(held.get(), box.get());
+    EXPECT_GT(held.use_count(), 0);
+    EXPECT_FALSE(std::weak_ptr<PhMesh3dResource>(held).expired());
+  }
+  rs->destroy("scene3d-held-box");
+  // Not left to the static destructor: plugins' globals are gone by then.
+  engine.finalize();
 }
