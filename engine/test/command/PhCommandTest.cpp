@@ -312,6 +312,32 @@ TEST(PhCommandServerTest, ForgetDropsWhatRanThroughADispatch) {
   EXPECT_EQ(stayingValue, 0);
 }
 
+// A scene that edited nothing closes: the history is the same afterwards.
+// (It once moved every entry out on the way to finding none to drop, and
+// left the history all empty entries -- the next look at it read a null
+// command, which crashed the editor's history panel.)
+TEST(PhCommandServerTest, ForgettingASceneThatEditedNothingKeepsTheHistory) {
+  PhCommandServer cs;
+  auto other = std::make_shared<const PhCommandDispatch>(
+      [](const std::function<void()> &work) { work(); });
+  auto closing = std::make_shared<const PhCommandDispatch>(
+      [](const std::function<void()> &work) { work(); });
+  int value = 0;
+  {
+    PhCommandDispatchScope scope(other);
+    cs.execute(std::make_unique<CounterCommand>(&value, 1));
+    cs.execute(std::make_unique<CounterCommand>(&value, 2));
+  }
+  cs.execute(std::make_unique<CounterCommand>(&value, 4)); // no scene's
+  cs.forget(*closing);
+  EXPECT_EQ(cs.getHistoryNames(),
+            (std::vector<std::string>{"Counter", "Counter", "Counter"}));
+  EXPECT_EQ(cs.getCursorPosition(), 3u);
+  cs.undo();
+  cs.undo();
+  EXPECT_EQ(value, 1);
+}
+
 // ============================================================================
 // PhSetPropertyCommand
 // ============================================================================

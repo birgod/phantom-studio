@@ -27,6 +27,13 @@ class PhImage;
 // The keypoints come in COCO's 17 or Halpe's 26 (COCO's and head, neck, hip,
 // toes, heels), told apart by their count.
 
+// A picture model's input, [1, 3, H, W] (NCHW: the detector, RTMPose) or
+// [1, H, W, 3] (NHWC: BlazePose): which, and its width and height (0, 0 when
+// it is neither).
+PH_API bool phPictureInputIsNhwc(const std::vector<int64_t> &shape);
+PH_API std::pair<int, int>
+phPictureInputSize(const std::vector<int64_t> &shape);
+
 struct PhPersonBox {
   float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
   float score = 0.0f;

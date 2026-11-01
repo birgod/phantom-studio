@@ -122,11 +122,10 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
         desc.options["allowSpinning"] = "0";
         loaded.session = ml->createSession(desc);
         if (loaded.session && !loaded.session->inputSpecs().empty()) {
-          const auto &shape = loaded.session->inputSpecs()[0].shape;
-          if (shape.size() == 4) {
-            loaded.height = static_cast<int>(shape[2]);
-            loaded.width = static_cast<int>(shape[3]);
-          }
+          const auto size =
+              phPictureInputSize(loaded.session->inputSpecs()[0].shape);
+          loaded.width = size.first;
+          loaded.height = size.second;
         }
         if (!loaded.session)
           PH_LOG_WARN("Body Tracker: the {} '{}' does not load", what, path);
@@ -167,8 +166,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
     if (!loaded.session)
       return false;
     const auto inputs = loaded.session->inputSpecs();
-    return !inputs.empty() && inputs[0].shape.size() == 4 &&
-           inputs[0].shape[3] == 3;
+    return !inputs.empty() && phPictureInputIsNhwc(inputs[0].shape);
   };
   std::optional<PhPoseRoi> followRoi;
 

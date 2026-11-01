@@ -93,6 +93,16 @@ std::filesystem::path env(const char *name) {
 
 } // namespace
 
+TEST(PhPoseEstimation, ReadsAModelsPictureSizeWhicheverWayItIsLaidOut) {
+  // RTMPose and the detector: [1, 3, H, W].
+  EXPECT_EQ(phPictureInputSize({1, 3, 256, 192}), (std::pair{192, 256}));
+  EXPECT_FALSE(phPictureInputIsNhwc({1, 3, 256, 192}));
+  // BlazePose: [1, H, W, 3]. (Read as the other, it was 3 pixels wide.)
+  EXPECT_EQ(phPictureInputSize({1, 256, 256, 3}), (std::pair{256, 256}));
+  EXPECT_TRUE(phPictureInputIsNhwc({1, 256, 256, 3}));
+  EXPECT_EQ(phPictureInputSize({1, 4}), (std::pair{0, 0}));
+}
+
 TEST(PhPoseEstimation, LetterboxesThePictureAsTheDetectorWasTrained) {
   PhImage picture(4, 2, PhPixelFormat::RGB8);
   for (int i = 0; i < 8; ++i) {

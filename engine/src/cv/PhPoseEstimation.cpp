@@ -164,6 +164,20 @@ PhVector3f placed(const PhVector3f &optical, const PhCameraPlacement &camera) {
 
 } // namespace
 
+bool phPictureInputIsNhwc(const std::vector<int64_t> &shape) {
+  return shape.size() == 4 && shape[3] == 3 && shape[1] != 3;
+}
+
+std::pair<int, int> phPictureInputSize(const std::vector<int64_t> &shape) {
+  if (shape.size() != 4)
+    return {0, 0};
+  if (phPictureInputIsNhwc(shape))
+    return {static_cast<int>(shape[2]), static_cast<int>(shape[1])};
+  if (shape[1] == 3)
+    return {static_cast<int>(shape[3]), static_cast<int>(shape[2])};
+  return {0, 0};
+}
+
 std::shared_ptr<PhTensor> phDetectorInput(const PhImage &rgb, int size,
                                           float &scale) {
   Pixels in;

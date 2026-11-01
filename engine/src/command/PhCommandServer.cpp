@@ -327,7 +327,10 @@ void PhCommandServer::forget(const PhCommandDispatch &dispatch) {
         carried.push_back(d->release());
       if (i < _impl->cursor)
         ++cursor;
-      kept.push_back(std::move(entry));
+      // Shared, not moved: when nothing turns out to be this scene's, the
+      // history is left as it was -- moved out, it would be left empty
+      // entries (and the next look at it would read a null command).
+      kept.push_back(entry);
     }
     if (released.empty() && carried.empty())
       return;
