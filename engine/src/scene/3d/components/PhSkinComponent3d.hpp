@@ -44,8 +44,10 @@ public:
   // The mesh as the joints bend it; null until it has been, or when it cannot
   // be (no skin or skeleton, a joint missing, a mesh without influences).
   PhMesh3dResource *getSkinnedMesh() const;
-  // Brings the deformed mesh up to where the joints are. Done by the scene.
+  // Brings the deformed mesh up to where the joints are. Done by the scene,
+  // in the late content pass.
   void deform();
+  void lateUpdateContent() override { deform(); }
 
   // Why the mesh is not bent, or that it is.
   std::string getStatus() const;

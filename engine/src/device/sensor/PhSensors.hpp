@@ -198,6 +198,7 @@ using PhRangeSensor = PhSensorOf<PhRangeFrame>;
 using PhLaserScanSensor = PhSensorOf<PhLaserScanFrame>;
 using PhPointCloudSensor = PhSensorOf<PhPointCloudFrame>;
 using PhTagSensor = PhSensorOf<PhTagFrame>;
+using PhSkeletonSensor = PhSensorOf<PhSkeletonFrame>;
 
 // Downcast by kind. The kind is checked rather than the C++ type, so a sensor
 // made in a plugin's module converts the same as one made here.

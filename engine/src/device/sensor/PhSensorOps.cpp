@@ -328,3 +328,19 @@ std::shared_ptr<PhPointCloud> phSensorPoints(const PhPointCloudFrame &frame,
   return std::make_shared<PhPointCloud>(
       PhSensorOps::cloudToPointCloud(frame, PhSensorAxes::Optical));
 }
+std::shared_ptr<PhPointCloud> phSensorPoints(const PhSkeletonFrame &frame,
+                                             const PhSensorViewParams &) {
+  auto cloud = std::make_shared<PhPointCloud>();
+  std::vector<PhPointCloud::Point> points;
+  points.reserve(frame.positions.size());
+  for (size_t j = 0; j < frame.positions.size(); ++j) {
+    if (j < frame.confidence.size() && frame.confidence[j] <= 0.0f)
+      continue;
+    PhPointCloud::Point point;
+    point.position = frame.positions[j];
+    point.intensity = j < frame.confidence.size() ? frame.confidence[j] : 1.0f;
+    points.push_back(point);
+  }
+  cloud->setPoints(std::move(points));
+  return cloud;
+}

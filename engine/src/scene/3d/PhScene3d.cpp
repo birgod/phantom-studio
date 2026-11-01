@@ -11,7 +11,6 @@
 #include "PhReflection.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhScene3dImpl.hpp"
-#include "PhSkinComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -309,24 +308,24 @@ void updateNodeContent(PhNode3d *node) {
     updateNodeContent(node->getChild(i));
 }
 
-// Skins bend their meshes to where the joints are now: after every content
-// update, so after animation (update) and IK (content) have moved the joints,
-// and before anything is drawn.
-void deformNodeMeshes(PhNode3d *node) {
+// After every content update, so after animation (update) and IK (content)
+// have moved the joints, and before anything is drawn: skins bend their meshes,
+// recorders take the pose down.
+void lateUpdateNodeContent(PhNode3d *node) {
   if (!node || !node->isActiveInHierarchy())
     return;
-  for (auto *skin : node->getComponents<PhSkinComponent3d>())
-    if (skin && skin->isEnabled())
-      skin->deform();
+  for (auto *component : node->getAllComponents())
+    if (component && component->isEnabled())
+      component->lateUpdateContent();
   for (size_t i = 0; i < node->getChildCount(); ++i)
-    deformNodeMeshes(node->getChild(i));
+    lateUpdateNodeContent(node->getChild(i));
 }
 
 } // namespace
 
 void PhScene3d::updateContent() {
   updateNodeContent(getRootNode());
-  deformNodeMeshes(getRootNode());
+  lateUpdateNodeContent(getRootNode());
 }
 
 bool PhScene3d::saveToFile(const std::string &path) const {

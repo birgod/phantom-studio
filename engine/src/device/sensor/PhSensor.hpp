@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhMatrix.hpp"
+#include "PhQuaternion.hpp"
 #include "PhRfid.hpp"
 #include "PhVector.hpp"
 #include <array>
@@ -41,6 +42,8 @@ class PhPointCloud;
 //   LaserScan   distances over a planar fan of beams
 //   PointCloud  a 3D cloud of returns
 //   Tag         an identified object coming and going: an RFID / NFC card
+//   Skeleton    a tracked body's joints: a motion capture suit, markers, a
+//               pose estimated from a camera
 
 // Which way the axes of a 3D result point.
 //
@@ -235,6 +238,36 @@ struct PhTagFrame {
   PhRfidTag tag;
 };
 
+// A body's joints as a motion capture device tracks them, in the sensor's own
+// frame. That frame is a figure's, not an optical one: x right, y up, z
+// forward, left handed (the scene's), metres, with the floor at y = 0 -- so a
+// figure retargets from it as from a character node. Its pose on the device
+// carries the turn into the device frame (phSensorOpticalToScene()).
+struct PhSkeletonJoint {
+  // VRM's humanoid name when the device knows which bone it is ("hips",
+  // "leftUpperArm"); otherwise the device's own, and a retarget guesses.
+  std::string name;
+  int parent = -1; // index in the same list; -1 for a root
+  // Where the joint is when the body stands in the device's rest pose.
+  PhVector3f restPosition = PhVector3f::Zero();
+  PhQuaternionf restRotation = PhQuaternionf::Identity();
+};
+
+struct PhSkeletonFrame {
+  static constexpr const char *kKind = "Skeleton";
+  PhSensorStamp stamp;
+  // The skeleton, the same from one frame to the next while the device keeps
+  // it (shared, not copied).
+  std::shared_ptr<const std::vector<PhSkeletonJoint>> joints;
+  // Per joint, in the sensor frame.
+  std::vector<PhVector3f> positions;
+  // Per joint, in the sensor frame. Empty when the device tracks points only;
+  // a retarget then turns each bone to point where it points.
+  std::vector<PhQuaternionf> rotations;
+  // Per joint, 0 (lost) to 1; empty when every joint is tracked.
+  std::vector<float> confidence;
+};
+
 // ── Views ──────────────────────────────────────────────────────────────────
 // What a consumer that does not know a kind can take from one of its samples.
 // A kind offers a view by overloading the function for its sample type, here
@@ -274,6 +307,9 @@ phSensorPoints(const PhLaserScanFrame &frame, const PhSensorViewParams &params);
 PH_API std::shared_ptr<PhPointCloud>
 phSensorPoints(const PhPointCloudFrame &frame,
                const PhSensorViewParams &params);
+// The joints, as points in the sensor frame.
+PH_API std::shared_ptr<PhPointCloud>
+phSensorPoints(const PhSkeletonFrame &frame, const PhSensorViewParams &params);
 
 inline PhSensorIntrinsics phSensorIntrinsics(const PhCameraFrame &frame) {
   return frame.intrinsics;

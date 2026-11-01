@@ -1,6 +1,7 @@
 #include "PhScene3dArchive.hpp"
 #include "PhAnimationClipResource.hpp"
 #include "PhAnimationComponent3d.hpp"
+#include "PhBonesComponent3d.hpp"
 #include "PhArchiveFile.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
@@ -372,6 +373,10 @@ PhNode3d *rigContainerNode(const PhSceneContainer3dResource &container,
       walk(*child);
   };
   walk(*root);
+  // A skeleton with nothing to draw (a BVH) shows its bones, or nothing in
+  // the scene says where it is.
+  if (container.getPrimitives().empty())
+    root->addComponent(std::make_shared<PhBonesComponent3d>());
   if (!container.getAnimations().empty()) {
     auto animation = std::make_shared<PhAnimationComponent3d>();
     animation->setClipResource(PhSharedRef<PhAnimationClipResource>(

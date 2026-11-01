@@ -214,6 +214,13 @@ public:
   // has to say so or its frames never reach the viewport.
   virtual bool hasLiveContent() const { return false; }
 
+  // After every component's content update of the step, and before anything
+  // is drawn: the pose is final -- animation (update), then IK and
+  // retargeting (content) have moved the nodes. What reads that pose goes
+  // here: a skin bends its mesh to it, a recorder takes it down. Not called
+  // for a disabled component or under an inactive node.
+  virtual void lateUpdateContent() {}
+
   virtual void renderDepth3d(const PhDepthRender3dContext &context) {}
 
   // Hash of everything renderDepth3d would rasterize (geometry identity, its

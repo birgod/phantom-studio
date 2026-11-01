@@ -1,0 +1,672 @@
+#include "Ph3dCodec.hpp"
+#include "PhAnimationClipResource.hpp"
+#include "PhAnimationComponent3d.hpp"
+#include "PhAnimationPlayer.hpp"
+#include "PhBonesComponent3d.hpp"
+#include "PhBvh.hpp"
+#include "PhCodecs.hpp"
+#include "PhDeviceResource.hpp"
+#include "PhFilePath.hpp"
+#include "PhHumanoid3d.hpp"
+#include "PhHumanoidComponent3d.hpp"
+#include "PhMeshComponent3d.hpp"
+#include "PhMotionRecorderComponent3d.hpp"
+#include "PhNode3d.hpp"
+#include "PhRetargetComponent3d.hpp"
+#include "PhScene3dArchive.hpp"
+#include "PhSceneContainer3dResource.hpp"
+#include <Eigen/Geometry>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <gtest/gtest.h>
+#include <map>
+#include <numbers>
+#include <random>
+#include <sstream>
+
+namespace {
+
+using Bone = PhHumanoidBone;
+using Vec3 = Eigen::Vector3f;
+using Quat = Eigen::Quaternionf;
+
+constexpr float kPi = std::numbers::pi_v<float>;
+
+std::filesystem::path scratch(const std::string &name) {
+  static const std::string run = std::to_string(std::random_device{}());
+  const auto dir =
+      std::filesystem::temp_directory_path() / ("PhMotionCaptureTest_" + run);
+  std::filesystem::create_directories(dir);
+  return dir / name;
+}
+
+const char *kSmallBvh = R"(HIERARCHY
+ROOT Hips
+{
+	OFFSET 0.00 0.00 0.00
+	CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation
+	JOINT Chest
+	{
+		OFFSET 0.00 10.00 0.00
+		CHANNELS 3 Zrotation Xrotation Yrotation
+		End Site
+		{
+			OFFSET 0.00 20.00 0.00
+		}
+	}
+}
+MOTION
+Frames: 2
+Frame Time: 0.033333
+0 90 0 0 0 0 90 0 0
+5 90 0 0 0 0 0 90 0
+)";
+
+bool sameTurn(const PhQuaternionf &a, const PhQuaternionf &b,
+              float tolerance = 1e-5f) {
+  return std::abs(a.toEigen().dot(b.toEigen())) > 1.0f - tolerance;
+}
+
+// ── A figure built of nodes ────────────────────────────────────────────────
+
+// Where each bone of a stick figure is: y up, facing -z, its left at +x.
+std::map<Bone, Vec3> standing(float size, float armDrop) {
+  std::map<Bone, Vec3> at;
+  at[Bone::Hips] = {0, 1.0f, 0};
+  at[Bone::Spine] = {0, 1.1f, 0};
+  at[Bone::Chest] = {0, 1.25f, 0};
+  at[Bone::UpperChest] = {0, 1.4f, 0};
+  at[Bone::Neck] = {0, 1.5f, 0};
+  at[Bone::Head] = {0, 1.6f, 0};
+  for (bool right : {false, true}) {
+    const float x = right ? -1.0f : 1.0f;
+    const auto side = [&](Bone left) {
+      return static_cast<Bone>(static_cast<size_t>(left) + (right ? 4 : 0));
+    };
+    const Vec3 shoulder(0.15f * x, 1.45f, 0);
+    const Vec3 along(std::cos(armDrop) * x, -std::sin(armDrop), 0);
+    at[side(Bone::LeftShoulder)] = {0.05f * x, 1.45f, 0};
+    at[side(Bone::LeftUpperArm)] = shoulder;
+    at[side(Bone::LeftLowerArm)] = shoulder + 0.3f * along;
+    at[side(Bone::LeftHand)] = shoulder + 0.55f * along;
+    at[side(Bone::LeftUpperLeg)] = {0.1f * x, 0.95f, 0};
+    at[side(Bone::LeftLowerLeg)] = {0.1f * x, 0.5f, 0};
+    at[side(Bone::LeftFoot)] = {0.1f * x, 0.08f, 0};
+    at[side(Bone::LeftToes)] = {0.1f * x, 0.0f, -0.12f};
+  }
+  for (auto &[bone, p] : at)
+    p *= size;
+  return at;
+}
+
+const std::map<Bone, std::string> kMixamoNames = {
+    {Bone::Hips, "mixamorig:Hips"},
+    {Bone::Spine, "mixamorig:Spine"},
+    {Bone::Chest, "mixamorig:Spine1"},
+    {Bone::UpperChest, "mixamorig:Spine2"},
+    {Bone::Neck, "mixamorig:Neck"},
+    {Bone::Head, "mixamorig:Head"},
+    {Bone::LeftShoulder, "mixamorig:LeftShoulder"},
+    {Bone::LeftUpperArm, "mixamorig:LeftArm"},
+    {Bone::LeftLowerArm, "mixamorig:LeftForeArm"},
+    {Bone::LeftHand, "mixamorig:LeftHand"},
+    {Bone::RightShoulder, "mixamorig:RightShoulder"},
+    {Bone::RightUpperArm, "mixamorig:RightArm"},
+    {Bone::RightLowerArm, "mixamorig:RightForeArm"},
+    {Bone::RightHand, "mixamorig:RightHand"},
+    {Bone::LeftUpperLeg, "mixamorig:LeftUpLeg"},
+    {Bone::LeftLowerLeg, "mixamorig:LeftLeg"},
+    {Bone::LeftFoot, "mixamorig:LeftFoot"},
+    {Bone::LeftToes, "mixamorig:LeftToeBase"},
+    {Bone::RightUpperLeg, "mixamorig:RightUpLeg"},
+    {Bone::RightLowerLeg, "mixamorig:RightLeg"},
+    {Bone::RightFoot, "mixamorig:RightFoot"},
+    {Bone::RightToes, "mixamorig:RightToeBase"},
+};
+
+const std::map<Bone, std::string> kCmuNames = {
+    {Bone::Hips, "Hips"},
+    {Bone::Spine, "LowerBack"},
+    {Bone::Chest, "Spine"},
+    {Bone::UpperChest, "Spine1"},
+    {Bone::Neck, "Neck"},
+    {Bone::Head, "Head"},
+    {Bone::LeftShoulder, "LeftShoulder"},
+    {Bone::LeftUpperArm, "LeftArm"},
+    {Bone::LeftLowerArm, "LeftForeArm"},
+    {Bone::LeftHand, "LeftHand"},
+    {Bone::RightShoulder, "RightShoulder"},
+    {Bone::RightUpperArm, "RightArm"},
+    {Bone::RightLowerArm, "RightForeArm"},
+    {Bone::RightHand, "RightHand"},
+    {Bone::LeftUpperLeg, "LeftUpLeg"},
+    {Bone::LeftLowerLeg, "LeftLeg"},
+    {Bone::LeftFoot, "LeftFoot"},
+    {Bone::LeftToes, "LeftToeBase"},
+    {Bone::RightUpperLeg, "RightUpLeg"},
+    {Bone::RightLowerLeg, "RightLeg"},
+    {Bone::RightFoot, "RightFoot"},
+    {Bone::RightToes, "RightToeBase"},
+};
+
+// The figure as nodes under `root`, each bone where `at` puts it in the
+// root's frame, its joint turned at random when `seed` is set (as rigs orient
+// joints as they like).
+std::map<Bone, PhNode3d *> build(PhNode3d &root, const std::map<Bone, Vec3> &at,
+                                 const std::map<Bone, std::string> &names,
+                                 unsigned seed = 0) {
+  std::mt19937 random(seed);
+  std::uniform_real_distribution<float> angle(-kPi, kPi);
+  std::map<Bone, PhNode3d *> nodes;
+  std::map<Bone, Quat> world;
+  for (size_t b = 0; b < kPhHumanoidBoneCount; ++b) {
+    const Bone bone = static_cast<Bone>(b);
+    if (!at.contains(bone) || !names.contains(bone))
+      continue;
+    Bone parent = phHumanoidParent(bone);
+    while (parent != Bone::Count && !nodes.contains(parent))
+      parent = phHumanoidParent(parent);
+    PhNode3d *under = parent == Bone::Count ? &root : nodes[parent];
+    const Vec3 from = parent == Bone::Count ? Vec3::Zero() : at.at(parent);
+    const Quat parentWorld =
+        parent == Bone::Count ? Quat::Identity() : world[parent];
+    const Quat turned =
+        seed ? Quat(Eigen::AngleAxisf(angle(random), Vec3::UnitX()) *
+                    Eigen::AngleAxisf(angle(random), Vec3::UnitY()))
+             : Quat::Identity();
+    PhNode3d *node = under->createChild(names.at(bone));
+    node->transform().setPosition(
+        PhVector3f(Vec3(parentWorld.inverse() * (at.at(bone) - from))));
+    node->transform().setRotation(
+        PhQuaternionf(Quat(parentWorld.inverse() * turned)));
+    world[bone] = turned;
+    nodes[bone] = node;
+  }
+  return nodes;
+}
+
+Vec3 inFrame(const PhNode3d &root, const PhNode3d &node) {
+  const Eigen::Matrix4f m = root.getWorldMatrix().toEigen().inverse() *
+                            node.getWorldMatrix().toEigen();
+  return m.topRightCorner<3, 1>();
+}
+
+Vec3 bone(const PhNode3d &root, const PhNode3d *from, const PhNode3d *to) {
+  return (inFrame(root, *to) - inFrame(root, *from)).normalized();
+}
+
+float angle(const Vec3 &a, const Vec3 &b) {
+  return std::acos(std::clamp(a.normalized().dot(b.normalized()), -1.0f, 1.0f));
+}
+
+// Turns a node about its own joint by `turn`, given in the root's frame.
+void turnInFrame(const PhNode3d &root, PhNode3d &node, const Quat &turn) {
+  const Quat parent =
+      PhTransformf(PhMatrix4f(Eigen::Matrix4f(
+                       root.getWorldMatrix().toEigen().inverse() *
+                       node.getParent()->getWorldMatrix().toEigen())))
+          .rotation()
+          .toEigen();
+  node.transform().setRotation(
+      PhQuaternionf(Quat(parent.inverse() * turn * parent *
+                         node.transform().rotation().toEigen())));
+}
+
+// A device that measures a body: a Skeleton sensor, published by hand.
+class FakeMocap : public PhDeviceResource {
+public:
+  std::shared_ptr<PhSkeletonSensor> skeleton =
+      std::make_shared<PhSkeletonSensor>("Body");
+  FakeMocap() { setSensors({skeleton}); }
+};
+
+} // namespace
+
+// ── BVH ───────────────────────────────────────────────────────────────────
+
+TEST(PhBvh, ReadsTheSkeletonAndTheTakeIntoTheEnginesFrame) {
+  PhBvhTake take;
+  std::string error;
+  ASSERT_TRUE(phDecodeBvh(kSmallBvh, take, 0.0, &error)) << error;
+  ASSERT_EQ(take.joints.size(), 3u);
+  EXPECT_EQ(take.joints[0].name, "Hips");
+  EXPECT_TRUE(take.joints[0].positions);
+  EXPECT_FALSE(take.joints[1].positions);
+  EXPECT_TRUE(take.joints[2].endSite);
+  EXPECT_EQ(take.joints[2].parent, 1);
+  // Thirty units across: centimetres.
+  EXPECT_LT((take.joints[1].offset.toEigen() - Vec3(0, 0.1f, 0)).norm(), 1e-6f);
+  ASSERT_EQ(take.frameCount(), 2u);
+  EXPECT_NEAR(take.frameTime, 0.033333, 1e-9);
+  EXPECT_LT((take.positions[0][0].toEigen() - Vec3(0, 0.9f, 0)).norm(), 1e-6f);
+  EXPECT_LT((take.positions[1][0].toEigen() - Vec3(0.05f, 0.9f, 0)).norm(),
+            1e-6f);
+  // A quarter turn about Z takes x to y, in the file as in the engine.
+  EXPECT_LT((take.rotations[0][1].rotate(PhVector3f::UnitX()).toEigen() -
+             Vec3::UnitY())
+                .norm(),
+            1e-6f);
+  // About X it takes the file's y to its z -- the engine's -z.
+  EXPECT_LT((take.rotations[1][1].rotate(PhVector3f::UnitY()).toEigen() -
+             Vec3(0, 0, -1))
+                .norm(),
+            1e-6f);
+}
+
+TEST(PhBvh, SaysWhatIsWrong) {
+  PhBvhTake take;
+  std::string error;
+  EXPECT_FALSE(phDecodeBvh("ply\nformat ascii", take, 0.0, &error));
+  EXPECT_NE(error.find("HIERARCHY"), std::string::npos);
+  std::string cut = kSmallBvh;
+  cut.resize(cut.size() - 8);
+  EXPECT_FALSE(phDecodeBvh(cut, take, 0.0, &error));
+  EXPECT_NE(error.find("cut short"), std::string::npos) << error;
+}
+
+TEST(PhBvh, WritesWhatItReadsAndKeepsTurnsUnbroken) {
+  PhBvhTake take;
+  take.frameTime = 1.0 / 24.0;
+  take.joints = {{"Hips", -1, PhVector3f(0, 1, 0)},
+                 {"Spine", 0, PhVector3f(0, 0.2f, 0.01f)},
+                 {"Spine_End", 1, PhVector3f(0, 0.3f, 0), true}};
+  take.joints[1].positions = true;
+  std::mt19937 random(5);
+  std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
+  for (int f = 0; f < 48; ++f) {
+    // Two whole turns about up over the take.
+    const float spin = static_cast<float>(f) / 48.0f * 4.0f * kPi;
+    const Quat wobble(Eigen::AngleAxisf(
+        unit(random), Vec3(unit(random), unit(random), 1).normalized()));
+    take.rotations.push_back(
+        {PhQuaternionf(Quat(Eigen::AngleAxisf(spin, Vec3::UnitY()))),
+         PhQuaternionf(wobble), PhQuaternionf::Identity()});
+    take.positions.push_back({PhVector3f(0.01f * f, 1, -0.02f * f),
+                              PhVector3f(0, 0.2f + 0.001f * f, 0.01f),
+                              take.joints[2].offset});
+  }
+  const std::string text = phEncodeBvh(take);
+  PhBvhTake back;
+  std::string error;
+  ASSERT_TRUE(phDecodeBvh(text, back, 0.01, &error)) << error;
+  ASSERT_EQ(back.joints.size(), 3u);
+  EXPECT_TRUE(back.joints[1].positions);
+  EXPECT_TRUE(back.joints[2].endSite);
+  ASSERT_EQ(back.frameCount(), take.frameCount());
+  EXPECT_NEAR(back.frameTime, take.frameTime, 1e-6);
+  for (size_t f = 0; f < take.frameCount(); ++f)
+    for (size_t j = 0; j < 2; ++j) {
+      EXPECT_TRUE(sameTurn(back.rotations[f][j], take.rotations[f][j]))
+          << "frame " << f << " joint " << j;
+      EXPECT_LT(
+          (back.positions[f][j].toEigen() - take.positions[f][j].toEigen())
+              .norm(),
+          1e-6f);
+    }
+
+  // The root's Y rotation column climbs without jumping back by 360.
+  std::istringstream lines(text.substr(text.find("Frame Time:")));
+  std::string line;
+  std::getline(lines, line);
+  double last = 0.0;
+  for (int f = 0; std::getline(lines, line); ++f) {
+    std::istringstream values(line);
+    double v[6];
+    for (double &x : v)
+      values >> x;
+    if (f > 0)
+      EXPECT_LT(std::abs(v[5] - last), 30.0) << "frame " << f;
+    last = v[5];
+  }
+}
+
+TEST(PhBvh, ImportsAsAStillFigureWithItsSkeletonAndTake) {
+  const auto path = scratch("Walk.bvh");
+  std::ofstream(path) << kSmallBvh;
+  Ph3dCodecInterface *codec = Ph3dCodecForExtension("bvh");
+  ASSERT_NE(codec, nullptr);
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(codec->decode(PhFilePath::toUtf8(path), result));
+  ASSERT_EQ(result.nodes.size(), 3u);
+  EXPECT_EQ(result.nodes[0].name, "Hips");
+  EXPECT_EQ(result.nodes[1].parent, 0);
+  ASSERT_EQ(result.animations.size(), 1u);
+  EXPECT_EQ(result.animations[0].channels.size(), 3u);
+
+  auto container = std::make_shared<PhSceneContainer3dResource>();
+  ASSERT_TRUE(container->loadFromFile(PhFilePath::toUtf8(path)));
+  std::unique_ptr<PhNode3d> root(
+      PhScene3dArchive::instantiateContainer(*container));
+  ASSERT_NE(root, nullptr);
+  ASSERT_EQ(root->getChildCount(), 1u);
+  ASSERT_NE(root->findByPath("Hips/Chest"), nullptr);
+  EXPECT_NE(root->getComponent<PhAnimationComponent3d>(), nullptr);
+  // Nothing to draw: it shows its bones instead.
+  EXPECT_NE(root->getComponent<PhBonesComponent3d>(), nullptr);
+
+  PhAnimationPlayer player;
+  player.setClip(container->getAnimations()[0].clip->clip());
+  player.setTime(0.0);
+  player.evaluate(nullptr, [&](const std::string &p) -> PhObject * {
+    return root->findByPath(p);
+  });
+  EXPECT_LT((root->findByPath("Hips")->transform().position().toEigen() -
+             Vec3(0, 0.9f, 0))
+                .norm(),
+            1e-5f);
+}
+
+// ── Retargeting in a scene ─────────────────────────────────────────────────
+
+TEST(PhHumanoidComponent3d, GuessesAndTakesCorrections) {
+  PhNode3d world{"World"};
+  PhNode3d *figure = world.createChild("Figure");
+  auto nodes = build(*figure, standing(1.0f, 0.0f), kMixamoNames);
+  auto humanoid = std::make_shared<PhHumanoidComponent3d>();
+  PhHumanoidComponent3d *h = humanoid.get();
+  figure->addComponent(humanoid);
+  world.load();
+  h->updateContent();
+  EXPECT_EQ(h->figure().nodes[static_cast<size_t>(Bone::LeftUpperArm)],
+            nodes[Bone::LeftUpperArm]);
+  EXPECT_EQ(h->getMapping().at("leftUpperArm"), "mixamorig:LeftArm");
+  EXPECT_NE(h->getStatus().find("22 of 55"), std::string::npos)
+      << h->getStatus();
+  // Told otherwise, it believes it; told nothing, it leaves a bone out.
+  h->setBones({{"leftUpperArm", "mixamorig:LeftShoulder"}, {"head", ""}});
+  EXPECT_EQ(h->figure().nodes[static_cast<size_t>(Bone::LeftUpperArm)],
+            nodes[Bone::LeftShoulder]);
+  EXPECT_EQ(h->figure().nodes[static_cast<size_t>(Bone::Head)], nullptr);
+  h->updateContent();
+  EXPECT_NE(h->getStatus().find("missing head"), std::string::npos)
+      << h->getStatus();
+  world.unload();
+}
+
+TEST(PhRetargetComponent3d, AFigureOfOtherNamesAndJointsFollowsAnother) {
+  PhNode3d world{"World"};
+  PhNode3d *sourceRoot = world.createChild("Source");
+  PhNode3d *targetRoot = world.createChild("Target");
+  targetRoot->transform().setPosition(PhVector3f(3, 0, 0));
+  auto source = build(*sourceRoot, standing(1.0f, 0.0f), kCmuNames);
+  auto target = build(*targetRoot, standing(0.8f, kPi / 4.0f), kMixamoNames, 9);
+  const PhQuaternionf restArm =
+      target[Bone::LeftUpperArm]->transform().rotation();
+
+  auto component = std::make_shared<PhRetargetComponent3d>();
+  PhRetargetComponent3d *retarget = component.get();
+  targetRoot->addComponent(component);
+  retarget->setSource(PhRef<PhNode3d>(sourceRoot));
+  world.load();
+  // Both taken up at rest, as in the editor.
+  retarget->updateContent();
+
+  // The source raises its left arm forward, bends its elbow and leans.
+  turnInFrame(*sourceRoot, *source[Bone::LeftUpperArm],
+              Quat(Eigen::AngleAxisf(kPi / 2.0f, Vec3::UnitY())));
+  turnInFrame(*sourceRoot, *source[Bone::LeftLowerArm],
+              Quat(Eigen::AngleAxisf(0.9f, Vec3::UnitX())));
+  turnInFrame(*sourceRoot, *source[Bone::Chest],
+              Quat(Eigen::AngleAxisf(0.3f, Vec3::UnitX())));
+  source[Bone::Hips]->transform().setPosition(PhVector3f(0.5f, 0.9f, 0));
+  retarget->updateContent();
+  EXPECT_NE(retarget->getStatus().find("Following 22 bones"), std::string::npos)
+      << retarget->getStatus();
+
+  for (auto [from, to] : {std::pair{Bone::LeftUpperArm, Bone::LeftLowerArm},
+                          std::pair{Bone::LeftLowerArm, Bone::LeftHand},
+                          std::pair{Bone::RightUpperArm, Bone::RightLowerArm},
+                          std::pair{Bone::UpperChest, Bone::Neck},
+                          std::pair{Bone::LeftUpperLeg, Bone::LeftLowerLeg}})
+    EXPECT_LT(angle(bone(*targetRoot, target[from], target[to]),
+                    bone(*sourceRoot, source[from], source[to])),
+              1e-4f)
+        << phHumanoidBoneName(from);
+  // The hips travel 0.8 as far, and stand 0.8 as high.
+  EXPECT_LT(
+      (inFrame(*targetRoot, *target[Bone::Hips]) - Vec3(0.4f, 0.72f, 0)).norm(),
+      1e-4f);
+  // What is saved is the pose under it.
+  ASSERT_NE(target[Bone::LeftUpperArm]->savedPose(), nullptr);
+  EXPECT_TRUE(
+      sameTurn(target[Bone::LeftUpperArm]->savedPose()->rotation(), restArm));
+
+  // Switched off, the figure stands as it did.
+  retarget->setEnabled(false);
+  EXPECT_TRUE(
+      sameTurn(target[Bone::LeftUpperArm]->transform().rotation(), restArm));
+  EXPECT_EQ(target[Bone::LeftUpperArm]->savedPose(), nullptr);
+  world.unload();
+}
+
+TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
+  PhNode3d world{"World"};
+  PhNode3d *targetRoot = world.createChild("Target");
+  auto target = build(*targetRoot, standing(1.0f, kPi / 4.0f), kMixamoNames, 4);
+  auto device = std::make_shared<FakeMocap>();
+
+  // The device's body, by VRM's names, in a T-pose at rest.
+  const auto rest = standing(1.0f, 0.0f);
+  auto joints = std::make_shared<std::vector<PhSkeletonJoint>>();
+  std::map<Bone, int> index;
+  for (const auto &[b, p] : rest) {
+    Bone parent = phHumanoidParent(b);
+    while (parent != Bone::Count && !index.contains(parent))
+      parent = phHumanoidParent(parent);
+    index[b] = static_cast<int>(joints->size());
+    joints->push_back({std::string(phHumanoidBoneName(b)),
+                       parent == Bone::Count ? -1 : index[parent],
+                       PhVector3f(p), PhQuaternionf::Identity()});
+  }
+  // Its left arm down at the side: the arm and what hangs from it turned.
+  const Quat down(Eigen::AngleAxisf(-kPi / 2.0f, Vec3::UnitZ()));
+  const Vec3 shoulder = rest.at(Bone::LeftUpperArm);
+  PhSkeletonFrame frame;
+  frame.joints = joints;
+  for (const auto &[b, p] : rest) {
+    const bool arm = b == Bone::LeftUpperArm || b == Bone::LeftLowerArm ||
+                     b == Bone::LeftHand;
+    frame.positions.push_back(
+        PhVector3f(arm ? Vec3(shoulder + down * (p - shoulder)) : p));
+    frame.rotations.push_back(arm ? PhQuaternionf(down)
+                                  : PhQuaternionf::Identity());
+  }
+  device->skeleton->publish(frame);
+
+  auto component = std::make_shared<PhRetargetComponent3d>();
+  PhRetargetComponent3d *retarget = component.get();
+  targetRoot->addComponent(component);
+  retarget->setDevice(PhSharedRef<PhDeviceResource>(device));
+  EXPECT_EQ(retarget->getSensorListStr(), "Body");
+  world.load();
+  retarget->updateContent();
+  EXPECT_NE(retarget->getStatus().find("Following"), std::string::npos)
+      << retarget->getStatus();
+  EXPECT_LT(angle(bone(*targetRoot, target[Bone::LeftUpperArm],
+                       target[Bone::LeftLowerArm]),
+                  Vec3(0, -1, 0)),
+            1e-4f);
+  // The other arm stays out in a T, as the body's is.
+  EXPECT_LT(angle(bone(*targetRoot, target[Bone::RightUpperArm],
+                       target[Bone::RightLowerArm]),
+                  Vec3(-1, 0, 0)),
+            1e-4f);
+  world.unload();
+}
+
+// ── Recording ──────────────────────────────────────────────────────────────
+
+TEST(PhMotionRecorderComponent3d, WritesABvhThatComesBackAsTheSameMotion) {
+  PhNode3d world{"World"};
+  PhNode3d *figure = world.createChild("Figure");
+  auto nodes = build(*figure, standing(1.0f, kPi / 5.0f), kCmuNames, 21);
+  // A mesh at the figure's top is not part of its skeleton.
+  figure->createChild("Body")->addComponent(
+      std::make_shared<PhMeshComponent3d>());
+  auto component = std::make_shared<PhMotionRecorderComponent3d>();
+  PhMotionRecorderComponent3d *recorder = component.get();
+  figure->addComponent(component);
+  const auto path = scratch("Take.bvh");
+  recorder->setPath(PhFilePath::toUtf8(path));
+  world.load();
+
+  turnInFrame(*figure, *nodes[Bone::LeftUpperArm],
+              Quat(Eigen::AngleAxisf(1.1f, Vec3(0.3f, 1, 0.2f).normalized())));
+  turnInFrame(*figure, *nodes[Bone::RightLowerLeg],
+              Quat(Eigen::AngleAxisf(-0.7f, Vec3::UnitX())));
+  nodes[Bone::Hips]->transform().setPosition(PhVector3f(0.2f, 0.9f, -0.3f));
+  std::map<std::string, Vec3> expected;
+  for (const auto &[b, node] : nodes)
+    expected[node->getName()] = inFrame(*figure, *node);
+
+  recorder->setRecording(true);
+  recorder->lateUpdateContent();
+  EXPECT_EQ(recorder->getFrameCount(), 1);
+  recorder->setRecording(false);
+  ASSERT_TRUE(std::filesystem::exists(path)) << recorder->getStatus();
+
+  auto container = std::make_shared<PhSceneContainer3dResource>();
+  ASSERT_TRUE(container->loadFromFile(PhFilePath::toUtf8(path)));
+  std::unique_ptr<PhNode3d> back(
+      PhScene3dArchive::instantiateContainer(*container));
+  ASSERT_NE(back, nullptr);
+  EXPECT_EQ(back->findByPath("Body"), nullptr);
+  // At rest it stands as the figure stood when saved.
+  PhNode3d *backArm = nullptr;
+  std::function<void(PhNode3d &)> find = [&](PhNode3d &n) {
+    if (n.getName() == "LeftArm")
+      backArm = &n;
+    for (auto *c : n.getChildren())
+      find(*c);
+  };
+  find(*back);
+  ASSERT_NE(backArm, nullptr);
+  EXPECT_LT((inFrame(*back, *backArm) -
+             standing(1.0f, kPi / 5.0f).at(Bone::LeftUpperArm))
+                .norm(),
+            1e-5f);
+
+  PhAnimationPlayer player;
+  player.setClip(container->getAnimations()[0].clip->clip());
+  player.setTime(0.0);
+  player.evaluate(nullptr, [&](const std::string &p) -> PhObject * {
+    return back->findByPath(p);
+  });
+  std::function<void(PhNode3d &)> check = [&](PhNode3d &n) {
+    if (expected.contains(n.getName()))
+      EXPECT_LT((inFrame(*back, n) - expected[n.getName()]).norm(), 1e-4f)
+          << n.getName();
+    for (auto *c : n.getChildren())
+      check(*c);
+  };
+  check(*back);
+  world.unload();
+}
+
+// A character from a tool, as it comes: set PHANTOM_SKINNED_FBX to a Mixamo
+// download. Its take, retargeted to a figure built differently, points every
+// limb the same way; recorded, it comes back from the BVH as itself.
+TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
+  const char *path = std::getenv("PHANTOM_SKINNED_FBX");
+  if (!path || !*path)
+    GTEST_SKIP() << "PHANTOM_SKINNED_FBX is not set";
+  auto container = std::make_shared<PhSceneContainer3dResource>();
+  ASSERT_TRUE(container->loadFromFile(path));
+  ASSERT_FALSE(container->getAnimations().empty());
+  PhNode3d world{"World"};
+  PhNode3d *character = PhScene3dArchive::instantiateContainer(*container);
+  ASSERT_NE(character, nullptr);
+  world.addChild(character);
+
+  // A CMU-named stick figure where the character's bones are at rest, at half
+  // the size and with no turned joints.
+  PhHumanoidMap3d map;
+  const PhHumanoidFigure3d sourceFigure = map.resolve(*character);
+  const PhHumanoidNodes3d &sourceNodes = sourceFigure.nodes;
+  const PhHumanoidPose rest = phHumanoidPoseOf(*character, sourceFigure);
+  std::map<Bone, Vec3> at;
+  for (const auto &[b, name] : kCmuNames)
+    if (rest.has(b))
+      at[b] = 0.5f * rest[b].rest.position.toEigen().cast<float>();
+  ASSERT_GE(at.size(), 20u);
+  PhNode3d *figure = world.createChild("Figure");
+  figure->transform().setPosition(PhVector3f(2, 0, 0));
+  auto target = build(*figure, at, kCmuNames);
+
+  auto retargetComponent = std::make_shared<PhRetargetComponent3d>();
+  PhRetargetComponent3d *retarget = retargetComponent.get();
+  figure->addComponent(retargetComponent);
+  retarget->setSource(PhRef<PhNode3d>(character));
+  auto recorderComponent = std::make_shared<PhMotionRecorderComponent3d>();
+  PhMotionRecorderComponent3d *recorder = recorderComponent.get();
+  character->addComponent(recorderComponent);
+  const auto bvh = scratch("Dance.bvh");
+  recorder->setPath(PhFilePath::toUtf8(bvh));
+  world.load();
+
+  // Taken up at rest, as in the editor before playing.
+  retarget->updateContent();
+  recorder->updateContent();
+
+  PhAnimationPlayer player;
+  player.setClip(container->getAnimations()[0].clip->clip());
+  const auto findNode = [&](const std::string &p) -> PhObject * {
+    return character->findByPath(p);
+  };
+  const auto source = [&](Bone b) {
+    return sourceNodes[static_cast<size_t>(b)];
+  };
+  std::map<std::string, Vec3> recorded;
+  recorder->setRecording(true);
+  for (double time : {0.0, 1.3, 2.9, 4.4, 6.1}) {
+    player.setTime(time);
+    player.evaluate(nullptr, findNode);
+    retarget->updateContent();
+    for (auto [from, to] : {std::pair{Bone::LeftUpperArm, Bone::LeftLowerArm},
+                            std::pair{Bone::LeftLowerArm, Bone::LeftHand},
+                            std::pair{Bone::RightUpperArm, Bone::RightLowerArm},
+                            std::pair{Bone::RightLowerArm, Bone::RightHand},
+                            std::pair{Bone::LeftUpperLeg, Bone::LeftLowerLeg},
+                            std::pair{Bone::RightLowerLeg, Bone::RightFoot},
+                            std::pair{Bone::Spine, Bone::Chest}})
+      EXPECT_LT(angle(bone(*figure, target[from], target[to]),
+                      bone(*character, source(from), source(to))),
+                1e-3f)
+          << phHumanoidBoneName(from) << " at " << time << " s";
+    if (time == 0.0) {
+      recorder->lateUpdateContent();
+      for (size_t b = 0; b < kPhHumanoidBoneCount; ++b)
+        if (sourceNodes[b])
+          recorded[sourceNodes[b]->getName()] =
+              inFrame(*character, *sourceNodes[b]);
+    }
+  }
+  recorder->setRecording(false);
+  ASSERT_TRUE(std::filesystem::exists(bvh)) << recorder->getStatus();
+
+  auto take = std::make_shared<PhSceneContainer3dResource>();
+  ASSERT_TRUE(take->loadFromFile(PhFilePath::toUtf8(bvh)));
+  std::unique_ptr<PhNode3d> back(PhScene3dArchive::instantiateContainer(*take));
+  ASSERT_NE(back, nullptr);
+  PhAnimationPlayer replay;
+  replay.setClip(take->getAnimations()[0].clip->clip());
+  replay.setTime(0.0);
+  replay.evaluate(nullptr, [&](const std::string &p) -> PhObject * {
+    return back->findByPath(p);
+  });
+  size_t checked = 0;
+  std::function<void(PhNode3d &)> check = [&](PhNode3d &n) {
+    if (recorded.contains(n.getName())) {
+      EXPECT_LT((inFrame(*back, n) - recorded[n.getName()]).norm(), 1e-3f)
+          << n.getName();
+      ++checked;
+    }
+    for (auto *c : n.getChildren())
+      check(*c);
+  };
+  check(*back);
+  EXPECT_GE(checked, 20u);
+  world.unload();
+}
