@@ -661,6 +661,7 @@ TEST(PhTwoBoneIkComponent3d, PointsStraightAtATargetOutOfReach) {
 
 TEST(PhTwoBoneIkComponent3d, HalfWeightStaysHalfAndFollowsTheAnimationUnderIt) {
   TwoBone s;
+  const PhQuaternionf authored = s.upper->transform().rotation();
   s.ik->setWeight(0.5);
   s.aim(PhVector3f(0.1f, 1.4f, 0.2f));
   s.ik->updateContent();
@@ -669,15 +670,16 @@ TEST(PhTwoBoneIkComponent3d, HalfWeightStaysHalfAndFollowsTheAnimationUnderIt) {
   // Again with nothing changed: the same, not halfway closer again.
   EXPECT_LT((worldPos(*s.hand) - once).norm(), 1e-6f);
 
-  // An animation turns the upper arm: the pose under the IK is that now, and
-  // what is saved is that too.
+  // An animation turns the upper arm: the pose under the IK is that now. What
+  // is saved is the arm as it stood when the IK first took hold of it -- the
+  // animation's pose is play, not the figure's.
   s.ik->setWeight(1.0);
   const PhQuaternionf animated(PhVector3f::UnitZ(), -0.6f);
   s.upper->transform().setRotation(animated);
   s.ik->updateContent();
   EXPECT_LT((worldPos(*s.hand) - PhVector3f(0.1f, 1.4f, 0.2f)).norm(), 1e-4f);
   ASSERT_NE(s.upper->savedPose(), nullptr);
-  EXPECT_TRUE(sameRotation(s.upper->savedPose()->rotation(), animated));
+  EXPECT_TRUE(sameRotation(s.upper->savedPose()->rotation(), authored));
 
   // Switched off, the arm is the animation's again.
   s.ik->setEnabled(false);

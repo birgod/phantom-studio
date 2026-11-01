@@ -220,6 +220,11 @@ public:
   // here: a skin bends its mesh to it, a recorder takes it down. Not called
   // for a disabled component or under an inactive node.
   virtual void lateUpdateContent() {}
+  // Before any component's content update of the step, in the reverse order
+  // of it: what a layer over the pose laid last step (PhPoseOverride3d) comes
+  // off, the top one first, so that each reads the pose under it fresh --
+  // the one under it may have moved, or an animation.
+  virtual void peelPose() {}
 
   virtual void renderDepth3d(const PhDepthRender3dContext &context) {}
 

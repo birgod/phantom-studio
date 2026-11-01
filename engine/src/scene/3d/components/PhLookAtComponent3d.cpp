@@ -128,6 +128,8 @@ void PhLookAtComponent3d::onUpdateContent() {
   impl.report(limited ? "Turned as far as maxAngle lets it." : "Looking.");
 }
 
+void PhLookAtComponent3d::peelPose() { _impl->pose.peel(); }
+
 void PhLookAtComponent3d::onUnload() {
   _impl->pose.release();
   PhComponent3d::onUnload();

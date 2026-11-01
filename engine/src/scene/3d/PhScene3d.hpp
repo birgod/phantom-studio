@@ -209,8 +209,20 @@ public:
   PhVector3f placementPoint(float screenX, float screenY,
                             const PhCameraComponent3d &camera,
                             uint32_t viewportWidth, uint32_t viewportHeight,
-                            float fallbackDistance,
-                            uint32_t excludeFlags = 0);
+                            float fallbackDistance, uint32_t excludeFlags = 0);
+  // The nearest solid surface along a world-space ray, within `maxDistance`:
+  // where it is, which way it faces (towards the ray's start) and whose it is.
+  // `skip` and everything under it are left out -- a character feeling for
+  // the ground must not find its own feet. Only solid geometry counts, as for
+  // placementPoint. A null node when nothing is there.
+  struct RayHit {
+    PhNode3d *node = nullptr;
+    PhVector3f point = PhVector3f::Zero();
+    PhVector3f normal = PhVector3f::UnitY();
+    float distance = 0.0f;
+  };
+  RayHit castRay(const PhVector3f &origin, const PhVector3f &direction,
+                 float maxDistance, const PhNode3d *skip = nullptr);
   // What a material put at a viewport pixel lands on: the nearest solid mesh
   // surface under it, when its node has a MeshRendererComponent3d, and the
   // material slot that part of the mesh is drawn with. A null node when the

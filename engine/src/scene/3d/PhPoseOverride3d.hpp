@@ -15,16 +15,20 @@ class PhNode3d;
 // The pose under it is re-read each step: if a node still holds what was
 // written over it last step, nothing else has touched it and the pose under it
 // is what it was; if something else wrote it since (an animation), that is the
-// pose now. So an IK at half weight stays at half weight instead of creeping
-// towards its target a step at a time, and an animation keeps playing under it.
+// pose now. Rotation and position are read so each on their own. So an IK at
+// half weight stays at half weight instead of creeping towards its target a
+// step at a time, and an animation keeps playing under it.
 //
-// While a rotation is written over a node, the node is saved with the pose
-// under it (PhNode3d::savedPose): what IK shows is never saved as the pose.
-// release() puts the pose under back and saves the node as it stands again.
+// While it holds a node, the node is saved as it stood when first touched
+// (PhNode3d::holdSavedPose): what IK or a retarget shows is never saved as the
+// pose, with however many layers on it -- the pose under each is the output of
+// the one under it, live motion. release() puts the pose under back and lets
+// go; the last to let go saves the node as it stands again. An edit to a node
+// held so is not saved until it is let go.
 class PH_API PhPoseOverride3d {
 public:
   PhPoseOverride3d() = default;
-  ~PhPoseOverride3d() = default;
+  ~PhPoseOverride3d();
   PhPoseOverride3d(const PhPoseOverride3d &) = delete;
   PhPoseOverride3d &operator=(const PhPoseOverride3d &) = delete;
 
@@ -37,6 +41,11 @@ public:
   void write(PhNode3d &node, const PhQuaternionf &rotation);
   void write(PhNode3d &node, const PhQuaternionf &rotation,
              const PhVector3f &position);
+  // What this wrote last step comes off, where it is still there; the scene
+  // peels every layer, top first, before the content pass
+  // (PhComponent3d::peelPose), so a layer reads what the one under it made
+  // this step and not its own output of the last.
+  void peel();
   // Every node back to the pose under it.
   void release();
 
@@ -52,7 +61,8 @@ private:
   };
   void put(Entry &entry, PhNode3d &node, const PhQuaternionf &rotation,
            const PhVector3f *position);
-  bool stillWritten(const Entry &entry, const PhNode3d &node) const;
+  bool rotationStillWritten(const Entry &entry, const PhNode3d &node) const;
+  bool positionStillWritten(const Entry &entry, const PhNode3d &node) const;
   Entry &entryOf(PhNode3d &node);
   std::vector<Entry> _entries;
 };

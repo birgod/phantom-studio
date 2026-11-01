@@ -58,6 +58,7 @@ public:
   std::string getStatus() const;
 
   void onUpdateContent() override;
+  void peelPose() override;
 
 protected:
   void onUnload() override;

@@ -58,7 +58,7 @@ PhMeshComponent3d::SurfaceHit raycastMeshLocal(const PhMesh3dResource &mesh,
       return;
     const float t = e2.dot(q) * inv;
     if (t > eps && (best.t < 0.0f || t < best.t))
-      best = {t, slot};
+      best = {t, slot, e1.cross(e2)};
   };
 
   // Sub-mesh index ranges are relative to each sub-mesh's vertexOffset (the GPU
@@ -274,7 +274,17 @@ PhMeshComponent3d::pickSurface(const PhPickContext &context) const {
   float tAabb;
   if (!bounds.intersectRay(lo, ld, tAabb))
     return {};
-  return raycastMeshLocal(*mesh, lo, ld);
+  SurfaceHit hit = raycastMeshLocal(*mesh, lo, ld);
+  if (hit.t >= 0.0f) {
+    // A normal goes to world by the inverse transpose (a scale squeezes a
+    // surface and tips its normal the other way).
+    const Eigen::Vector3f n =
+        invWorld.toEigen().topLeftCorner<3, 3>().transpose() *
+        hit.normal.toEigen();
+    hit.normal = n.squaredNorm() > 0.0f ? PhVector3f(n.normalized())
+                                        : PhVector3f::UnitY();
+  }
+  return hit;
 }
 
 bool PhMeshComponent3d::pickRect(const PhRectPickContext &context) const {

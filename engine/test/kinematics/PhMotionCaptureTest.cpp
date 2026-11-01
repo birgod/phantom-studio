@@ -7,12 +7,16 @@
 #include "PhCodecs.hpp"
 #include "PhDeviceResource.hpp"
 #include "PhFilePath.hpp"
+#include "PhFootPlacementComponent3d.hpp"
 #include "PhHumanoid3d.hpp"
 #include "PhHumanoidComponent3d.hpp"
+#include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
 #include "PhMotionRecorderComponent3d.hpp"
 #include "PhNode3d.hpp"
+#include "PhPrimitiveMesh3d.hpp"
 #include "PhRetargetComponent3d.hpp"
+#include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhSceneContainer3dResource.hpp"
 #include <Eigen/Geometry>
@@ -669,4 +673,114 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   check(*back);
   EXPECT_GE(checked, 20u);
   world.unload();
+}
+
+// Retarget and foot placement on one figure, following a device that tracks
+// points and loses them -- no one in view, legs out of sight, arms only --
+// through the scene's content pass: at every step what would be saved of each
+// bone is the figure's own pose, never the motion over it.
+TEST(PhRetargetComponent3d, UnderFootPlacementSavesTheFiguresOwnPose) {
+  PhScene3d scene;
+  PhNode3d *world = scene.getRootNode();
+  PhNode3d *targetRoot = world->createChild("Character");
+  auto target = build(*targetRoot, standing(1.0f, kPi / 4.0f), kMixamoNames, 4);
+  PhNode3d *floorNode = world->createChild("Floor");
+  auto floorMesh = std::make_shared<PhMeshComponent3d>();
+  floorMesh->setMesh(
+      PhSharedRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+          PhPrimitiveMesh3d::makeBoxGeometry(6, 0.2f, 6))));
+  floorNode->addComponent(floorMesh);
+  floorNode->transform().setPosition(PhVector3f(0, -0.15f, 0));
+
+  auto device = std::make_shared<FakeMocap>();
+  const auto rest = standing(1.0f, 0.0f);
+  auto joints = std::make_shared<std::vector<PhSkeletonJoint>>();
+  std::map<Bone, int> index;
+  std::vector<Bone> order;
+  for (const auto &[b, p] : rest) {
+    Bone parent = phHumanoidParent(b);
+    while (parent != Bone::Count && !index.contains(parent))
+      parent = phHumanoidParent(parent);
+    index[b] = static_cast<int>(joints->size());
+    order.push_back(b);
+    joints->push_back({std::string(phHumanoidBoneName(b)),
+                       parent == Bone::Count ? -1 : index[parent],
+                       PhVector3f(p), PhQuaternionf::Identity()});
+  }
+
+  auto retargetComponent = std::make_shared<PhRetargetComponent3d>();
+  PhRetargetComponent3d *retarget = retargetComponent.get();
+  targetRoot->addComponent(retargetComponent);
+  retarget->setDevice(PhSharedRef<PhDeviceResource>(device));
+  retarget->setScaleTravel(false);
+  auto feetComponent = std::make_shared<PhFootPlacementComponent3d>();
+  PhFootPlacementComponent3d *feet = feetComponent.get();
+  targetRoot->addComponent(feetComponent);
+  feet->setSmoothing(0.0);
+
+  std::map<PhNode3d *, PhTransformf> authored;
+  for (const auto &[b, node] : target)
+    authored[node] = node->transform();
+  world->load();
+
+  const auto isLeg = [](Bone b) {
+    return b == Bone::LeftUpperLeg || b == Bone::LeftLowerLeg ||
+           b == Bone::LeftFoot || b == Bone::LeftToes ||
+           b == Bone::RightUpperLeg || b == Bone::RightLowerLeg ||
+           b == Bone::RightFoot || b == Bone::RightToes;
+  };
+  const auto isArm = [](Bone b) {
+    const auto i = static_cast<size_t>(b);
+    return i >= static_cast<size_t>(Bone::LeftShoulder) &&
+           i <= static_cast<size_t>(Bone::RightHand);
+  };
+  std::mt19937 random(7);
+  std::uniform_real_distribution<float> jitter(-0.15f, 0.15f);
+  for (int step = 0; step < 40; ++step) {
+    // All tracked, no one in view, legs lost (sitting), arms only.
+    const int phase = (step / 3) % 4;
+    PhSkeletonFrame frame;
+    frame.joints = joints;
+    const Vec3 sway(jitter(random), 0.5f * jitter(random), jitter(random));
+    for (Bone b : order) {
+      Vec3 p = rest.at(b);
+      if (isArm(b))
+        p += Vec3(0, jitter(random), jitter(random));
+      frame.positions.push_back(PhVector3f(Vec3(p + sway)));
+      const bool seen =
+          phase == 0 || (phase == 2 && !isLeg(b)) || (phase == 3 && isArm(b));
+      frame.confidence.push_back(seen ? 1.0f : 0.0f);
+    }
+    // Now and then the device measures the body again: a new skeleton.
+    if (step % 7 == 6) {
+      auto remeasured = std::make_shared<std::vector<PhSkeletonJoint>>(*joints);
+      for (auto &joint : *remeasured)
+        joint.restPosition = PhVector3f(
+            Vec3(joint.restPosition.toEigen() * (1.0f + 0.02f * phase)));
+      joints = remeasured;
+      frame.joints = joints;
+    }
+    // And now and then it has no skeleton at all (the retarget lets go), or
+    // foot placement is turned down to nothing.
+    if (step % 11 == 5)
+      frame.joints = nullptr;
+    feet->setWeight(step % 13 == 8 ? 0.0 : 1.0);
+    device->skeleton->publish(frame);
+    // The device is slower than the scene: each frame shows for three steps.
+    for (int repeat = 0; repeat < 3; ++repeat)
+      scene.updateContent();
+
+    for (const auto &[node, pose] : authored) {
+      const PhTransformf saved =
+          node->savedPose() ? *node->savedPose() : node->transform();
+      EXPECT_LT((saved.position().toEigen() - pose.position().toEigen()).norm(),
+                1e-5f)
+          << node->getName() << " position at step " << step << " (phase "
+          << phase << "): " << retarget->getStatus();
+      EXPECT_TRUE(sameTurn(saved.rotation(), pose.rotation()))
+          << node->getName() << " rotation at step " << step << " (phase "
+          << phase << "): " << retarget->getStatus();
+    }
+  }
+  world->unload();
 }

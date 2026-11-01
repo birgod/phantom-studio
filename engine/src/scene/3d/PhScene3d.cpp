@@ -298,6 +298,19 @@ namespace {
 // that says its content is live but is never updated leaves the scene redrawing
 // an unchanging picture forever, and one updated without saying so changes
 // while nothing redraws.
+// The content pass backwards: children last to first, then the node's
+// components last to first.
+void peelNodePoses(PhNode3d *node) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  for (size_t i = node->getChildCount(); i-- > 0;)
+    peelNodePoses(node->getChild(i));
+  const auto &components = node->getAllComponents();
+  for (auto it = components.rbegin(); it != components.rend(); ++it)
+    if (*it && (*it)->isEnabled())
+      (*it)->peelPose();
+}
+
 void updateNodeContent(PhNode3d *node) {
   if (!node || !node->isActiveInHierarchy())
     return;
@@ -324,6 +337,7 @@ void lateUpdateNodeContent(PhNode3d *node) {
 } // namespace
 
 void PhScene3d::updateContent() {
+  peelNodePoses(getRootNode());
   updateNodeContent(getRootNode());
   lateUpdateNodeContent(getRootNode());
 }
@@ -487,6 +501,41 @@ PhVector3f PhScene3d::placementPoint(float screenX, float screenY,
       return ctx.rayOrigin + ctx.rayDirection * t;
   }
   return ctx.rayOrigin + ctx.rayDirection * std::max(fallbackDistance, 0.0f);
+}
+
+PhScene3d::RayHit PhScene3d::castRay(const PhVector3f &origin,
+                                     const PhVector3f &direction,
+                                     float maxDistance, const PhNode3d *skip) {
+  RayHit best;
+  if (direction.squaredNorm() == 0.0f || maxDistance <= 0.0f)
+    return best;
+  PhPickContext ctx;
+  ctx.rayOrigin = origin;
+  ctx.rayDirection = direction.normalized();
+  float bestT = maxDistance;
+  std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
+    if (!node || node == skip || !node->isActiveInHierarchy())
+      return;
+    for (auto *c : node->getAllComponents()) {
+      auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
+      if (!mesh || !mesh->isEnabled())
+        continue;
+      const PhMeshComponent3d::SurfaceHit hit = mesh->pickSurface(ctx);
+      if (hit.t >= 0.0f && hit.t <= bestT) {
+        bestT = hit.t;
+        best.node = node;
+        best.distance = hit.t;
+        best.normal =
+            hit.normal.dot(ctx.rayDirection) > 0.0f ? -hit.normal : hit.normal;
+      }
+    }
+    for (size_t i = 0; i < node->getChildCount(); ++i)
+      walk(node->getChild(i));
+  };
+  walk(getRootNode());
+  if (best.node)
+    best.point = ctx.rayOrigin + ctx.rayDirection * best.distance;
+  return best;
 }
 
 PhScene3d::MaterialSlotHit PhScene3d::pickMaterialSlot(

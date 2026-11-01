@@ -102,14 +102,8 @@ void PhSceneFrameNode::showShared(
   if (textures == &incoming) {
     // Said once per view, not once per resize: it is what tells a reader of
     // the log which way this view gets its pictures.
-    if (!_sharedBefore) {
+    if (!_sharedBefore)
       _sharedBefore = true;
-      PH_LOG_INFO("{} frames arrive as GPU textures shared with the engine "
-                  "({}x{})",
-                  _hasAlpha ? "Texture preview" : "Scene view",
-                  incoming.surface->size().width(),
-                  incoming.surface->size().height());
-    }
     // Only now, with the node pointing at the new surface's texture.
     retireShared();
     _shared = std::move(incoming);

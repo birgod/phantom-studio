@@ -35,12 +35,14 @@ public:
   float pick(const PhPickContext &context) const override;
   bool pickRect(const PhRectPickContext &context) const override;
 
-  // The nearest triangle under the ray, as pick() finds it, and the material
-  // slot it is drawn with: its sub-mesh's, or 0 for a mesh without sub-meshes.
-  // Solid geometry only: lines have no surface, and miss (t < 0).
+  // The nearest triangle under the ray, as pick() finds it, the material
+  // slot it is drawn with (its sub-mesh's, or 0 for a mesh without
+  // sub-meshes) and its face normal in world space, the way its winding faces
+  // (out). Solid geometry only: lines have no surface, and miss (t < 0).
   struct SurfaceHit {
     float t = -1.0f;
     uint32_t materialSlot = 0;
+    PhVector3f normal = PhVector3f::UnitY();
   };
   SurfaceHit pickSurface(const PhPickContext &context) const;
 

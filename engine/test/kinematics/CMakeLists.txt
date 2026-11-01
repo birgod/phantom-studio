@@ -33,3 +33,15 @@ set_target_properties(PhMotionCaptureTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhMotionCaptureTest)
+
+add_executable(PhFootPlacementTest ${CMAKE_CURRENT_SOURCE_DIR}/PhFootPlacementTest.cpp)
+
+target_link_libraries(PhFootPlacementTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhFootPlacementTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhFootPlacementTest)

@@ -21,6 +21,8 @@ struct PhNode3d::Impl {
 
   PhTransformf transform;
   std::optional<PhTransformf> savedPose;
+  int savedPoseHolds = 0;
+  bool savedPoseHeld = false; // taken by the first hold
   PhVector3f eulerHint = PhVector3f::Zero();
 
   std::vector<std::shared_ptr<PhComponent3d>> components;
@@ -159,6 +161,21 @@ void PhNode3d::setSavedPose(const PhTransformf &pose) {
 }
 
 void PhNode3d::clearSavedPose() { _impl->savedPose.reset(); }
+
+void PhNode3d::holdSavedPose() {
+  if (_impl->savedPoseHolds++ == 0 && !_impl->savedPose) {
+    _impl->savedPose = _impl->transform;
+    _impl->savedPoseHeld = true;
+  }
+}
+
+void PhNode3d::dropSavedPose() {
+  if (_impl->savedPoseHolds > 0 && --_impl->savedPoseHolds == 0 &&
+      _impl->savedPoseHeld) {
+    _impl->savedPose.reset();
+    _impl->savedPoseHeld = false;
+  }
+}
 
 void PhNode3d::setParent(PhNode3d *parent) {
   if (_impl->parent == parent) {

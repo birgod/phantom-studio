@@ -50,6 +50,12 @@ public:
   const PhTransformf *savedPose() const;
   void setSavedPose(const PhTransformf &pose);
   void clearSavedPose();
+  // A hold on the pose as it stands, for what lays poses over the node
+  // (PhPoseOverride3d): the first hold takes it as the saved pose, which
+  // stays while any hold is kept, whatever is laid over it; the last let go
+  // clears it again.
+  void holdSavedPose();
+  void dropSavedPose();
 
   // The Euler angles (degrees, PhQuaternionf::toEulerYXZ order) the rotation
   // was last typed as. Display only, saved with the scene: a rotation has more

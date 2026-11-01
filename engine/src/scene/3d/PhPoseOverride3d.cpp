@@ -18,6 +18,9 @@ PhPoseOverride3d::Entry &PhPoseOverride3d::entryOf(PhNode3d &node) {
     if (entry.node.get() == &node)
       return entry;
   std::erase_if(_entries, [](const Entry &e) { return !e.node.get(); });
+  // Held from the first touch, before anything is laid over it: what is saved
+  // is the pose as it stood then.
+  node.holdSavedPose();
   Entry entry;
   entry.node = PhRef<PhNode3d>(&node);
   entry.under = entry.written = node.transform().rotation();
@@ -26,26 +29,34 @@ PhPoseOverride3d::Entry &PhPoseOverride3d::entryOf(PhNode3d &node) {
   return _entries.back();
 }
 
-bool PhPoseOverride3d::stillWritten(const Entry &entry,
-                                    const PhNode3d &node) const {
-  return entry.hasWritten && same(node.transform().rotation(), entry.written) &&
-         (!entry.wrotePosition ||
-          same(node.transform().position(), entry.writtenPosition));
+bool PhPoseOverride3d::rotationStillWritten(const Entry &entry,
+                                            const PhNode3d &node) const {
+  return entry.hasWritten && same(node.transform().rotation(), entry.written);
+}
+
+bool PhPoseOverride3d::positionStillWritten(const Entry &entry,
+                                            const PhNode3d &node) const {
+  return entry.hasWritten && entry.wrotePosition &&
+         same(node.transform().position(), entry.writtenPosition);
 }
 
 PhQuaternionf PhPoseOverride3d::under(PhNode3d &node) {
   Entry &entry = entryOf(node);
-  if (stillWritten(entry, node)) {
+  // Rotation and position each on their own: one layer may turn a bone and
+  // another move it (a retarget turns the hips, foot placement lowers them),
+  // and a position read as the pose under because the rotation changed would
+  // be lowered again every step.
+  if (rotationStillWritten(entry, node))
     // Still what was written: the pose under it has not changed. Shown again
     // until this step writes over it.
     node.transform().setRotation(entry.under);
-    if (entry.wrotePosition)
-      node.transform().setPosition(entry.underPosition);
-  } else {
+  else
     // Written since by someone else: the pose now.
     entry.under = node.transform().rotation();
+  if (positionStillWritten(entry, node))
+    node.transform().setPosition(entry.underPosition);
+  else
     entry.underPosition = node.transform().position();
-  }
   entry.hasWritten = false;
   entry.wrotePosition = false;
   return entry.under;
@@ -67,9 +78,6 @@ void PhPoseOverride3d::put(Entry &entry, PhNode3d &node,
   entry.writtenPosition = node.transform().position();
   entry.hasWritten = true;
   entry.wrotePosition = position != nullptr;
-  node.setSavedPose(PhTransformf(
-      entry.wrotePosition ? entry.underPosition : node.transform().position(),
-      entry.under, node.transform().scale()));
 }
 
 void PhPoseOverride3d::write(PhNode3d &node, const PhQuaternionf &rotation) {
@@ -81,15 +89,30 @@ void PhPoseOverride3d::write(PhNode3d &node, const PhQuaternionf &rotation,
   put(entryOf(node), node, rotation, &position);
 }
 
+void PhPoseOverride3d::peel() {
+  for (auto &entry : _entries)
+    if (PhNode3d *node = entry.node.get()) {
+      if (rotationStillWritten(entry, *node))
+        node->transform().setRotation(entry.under);
+      if (positionStillWritten(entry, *node))
+        node->transform().setPosition(entry.underPosition);
+    }
+}
+
+PhPoseOverride3d::~PhPoseOverride3d() {
+  for (auto &entry : _entries)
+    if (PhNode3d *node = entry.node.get())
+      node->dropSavedPose();
+}
+
 void PhPoseOverride3d::release() {
   for (auto &entry : _entries)
     if (PhNode3d *node = entry.node.get()) {
-      if (stillWritten(entry, *node)) {
+      if (rotationStillWritten(entry, *node))
         node->transform().setRotation(entry.under);
-        if (entry.wrotePosition)
-          node->transform().setPosition(entry.underPosition);
-      }
-      node->clearSavedPose();
+      if (positionStillWritten(entry, *node))
+        node->transform().setPosition(entry.underPosition);
+      node->dropSavedPose();
     }
   _entries.clear();
 }

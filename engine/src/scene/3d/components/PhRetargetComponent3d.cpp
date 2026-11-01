@@ -288,6 +288,8 @@ void PhRetargetComponent3d::onLoad() {
   _impl->sourceMap.reset();
 }
 
+void PhRetargetComponent3d::peelPose() { _impl->pose.peel(); }
+
 void PhRetargetComponent3d::onUnload() {
   _impl->pose.release();
   _impl->device.setActive(false);
