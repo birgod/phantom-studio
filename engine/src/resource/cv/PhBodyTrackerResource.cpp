@@ -594,7 +594,7 @@ void PhBodyTrackerResource::onDisable() {
 
 PH_REGISTRATION {
   PhType<PhBodyTrackerResource>("BodyTrackerResource")
-      .module("CV")
+      .module("Resource")
       .constructor<>()
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")

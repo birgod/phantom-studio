@@ -55,7 +55,8 @@ struct SurfaceSceneFixture {
   SurfaceSceneFixture() {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
-    plane = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
+    plane = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
     auto *planeNode = new PhNode3d("Plane");
     scene.getRootNode()->addChild(planeNode);
     auto meshComp = std::make_shared<PhMeshComponent3d>();

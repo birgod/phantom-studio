@@ -2,6 +2,7 @@
 #include <PhCanvasComponent2d.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
+#include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode2d.hpp>
@@ -68,7 +69,8 @@ struct Scene3dFixture {
     boxNode->transform().setPosition({1.2f, 0.0f, 0.0f});
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(
-        PhSharedRef<PhMesh3dResource>(PhPrimitiveMesh3d::createBox()));
+        PhSharedRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+            PhPrimitiveMesh3d::makeBoxGeometry())));
     boxNode->addComponent(mesh);
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     auto red = std::make_shared<PhUnlitMaterial3dResource>();

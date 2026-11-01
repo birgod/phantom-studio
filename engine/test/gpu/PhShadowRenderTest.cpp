@@ -59,10 +59,14 @@ struct ShadowSceneFixture {
                                   PhLightComponent3d::LightType::Spot) {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
-    addSurface("Floor", PhPrimitiveMesh3d::createPlane(20.0f, 20.0f),
+    addSurface("Floor",
+               std::make_shared<PhMesh3dResource>(
+                   PhPrimitiveMesh3d::makePlaneGeometry(20.0f, 20.0f)),
                PhVector3f(0.0f, 0.0f, 0.0f));
     blockerNode =
-        addSurface("Blocker", PhPrimitiveMesh3d::createPlane(2.0f, 2.0f),
+        addSurface("Blocker",
+                   std::make_shared<PhMesh3dResource>(
+                       PhPrimitiveMesh3d::makePlaneGeometry(2.0f, 2.0f)),
                    PhVector3f(0.0f, 2.0f, 0.0f));
 
     auto *lightNode = new PhNode3d("Light");
@@ -344,7 +348,8 @@ TEST_F(PhShadowRender, ReplacedGeometryRebuildsTheMaps) {
 
   auto *meshComp = fixture.blockerNode->getComponent<PhMeshComponent3d>();
   ASSERT_NE(meshComp, nullptr);
-  auto replacement = PhPrimitiveMesh3d::createPlane(6.0f, 6.0f);
+  auto replacement = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makePlaneGeometry(6.0f, 6.0f));
   fixture.keepAlive.push_back(replacement);
   meshComp->getMesh().get()->setMesh(replacement->getMesh());
 

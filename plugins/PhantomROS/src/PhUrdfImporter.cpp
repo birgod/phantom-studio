@@ -230,12 +230,15 @@ std::shared_ptr<PhMesh3dResource> makePrimitiveMesh(const PhUrdfGeometry &g) {
   switch (g.type) {
   case PhUrdfGeometry::Type::Box: {
     const PhVector3f size = PhRosAxes::extents(g.size);
-    return PhPrimitiveMesh3d::createBox(size.x(), size.y(), size.z());
+    return std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(size.x(), size.y(), size.z()));
   }
   case PhUrdfGeometry::Type::Cylinder:
-    return PhPrimitiveMesh3d::createCylinder(g.radius, g.length);
+    return std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeCylinderGeometry(g.radius, g.length));
   case PhUrdfGeometry::Type::Sphere:
-    return PhPrimitiveMesh3d::createSphere(g.radius);
+    return std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeSphereGeometry(g.radius));
   default:
     return nullptr;
   }

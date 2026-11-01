@@ -110,7 +110,8 @@ protected:
     _video = std::make_shared<FakeVideoTexture>();
     auto material = std::make_shared<PhUnlitMaterial3dResource>();
     material->setBaseColorMap(PhSharedRef<PhTextureResource>(_video));
-    auto plane = PhPrimitiveMesh3d::createPlane(100.0f, 100.0f);
+    auto plane = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(100.0f, 100.0f));
     _keepAlive.push_back(material);
     _keepAlive.push_back(plane);
 
@@ -132,8 +133,8 @@ protected:
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({512, 512});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
-    camera->setTargetTexture(PhSharedRef<PhRenderTextureResource>(
-        _cameraTexture));
+    camera->setTargetTexture(
+        PhSharedRef<PhRenderTextureResource>(_cameraTexture));
     cameraNode->addComponent(std::move(camera));
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
@@ -187,7 +188,8 @@ protected:
   // draw the canvases. Nothing renders the studio -- no viewport, no output --
   // so the camera texture is only ever drawn by the runtime's own pass.
   void frame() {
-    auto studio = _scenes->getRuntimeForSceneId(_scenes->getSceneId(kStudioPath));
+    auto studio =
+        _scenes->getRuntimeForSceneId(_scenes->getSceneId(kStudioPath));
     auto wall = _scenes->getRuntimeForSceneId(_scenes->getSceneId(kWallPath));
     ASSERT_NE(studio, nullptr);
     ASSERT_NE(wall, nullptr);

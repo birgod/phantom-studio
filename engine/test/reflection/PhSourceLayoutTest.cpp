@@ -431,3 +431,70 @@ TEST(PhSourceLayoutTest, AudioLayersOnlyLookDownwards) {
          "able to reach a node):\n  "
       << joined(deviceIntoScene);
 }
+
+namespace {
+
+// The resource classes a header defines (not merely names).
+std::vector<std::string> definedResources(const fs::path &header) {
+  std::ifstream in(header);
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  static const std::regex re(
+      R"RX(class\s+(?:PH_API\s+)?(Ph\w*Resource)\s*(?:final\s*)?[:{])RX");
+  std::vector<std::string> names;
+  for (auto it = std::sregex_iterator(text.begin(), text.end(), re);
+       it != std::sregex_iterator(); ++it)
+    names.push_back((*it)[1].str());
+  return names;
+}
+
+} // namespace
+
+// A resource is an asset's wrapper around work done elsewhere: a webcam
+// resource names a capture (device/), a font resource a FreeType face (font/),
+// a model resource an inference session (ml/). The resources sit together
+// under resource/<genre>/, and the work they wrap sits in its own group and
+// never looks up at them -- so a capture, a face or a session can be used
+// without an asset, and the asset menu's types are all in one place.
+//
+// Both directions had drifted: device and body-tracker resources lived next to
+// their capture code, and the FreeType face, the text layout and the primitive
+// geometry lived in resource/.
+TEST(PhSourceLayoutTest, ResourcesSitUnderResourceAndWrapWhatIsBelow) {
+  const fs::path src(PH_ENGINE_SOURCE_DIR);
+  const fs::path resources = src / "resource";
+
+  std::vector<std::string> strays;
+  std::vector<std::string> notResources;
+  for (const auto &entry : fs::recursive_directory_iterator(src)) {
+    if (!entry.is_regular_file() || entry.path().extension() != ".hpp")
+      continue;
+    const fs::path rel = fs::relative(entry.path(), src);
+    const bool underResource = *rel.begin() == "resource";
+    const auto defined = definedResources(entry.path());
+    if (!underResource) {
+      for (const auto &name : defined)
+        strays.push_back(rel.generic_string() + ": " + name);
+    } else if (rel.parent_path() != "resource" && defined.empty()) {
+      // A genre folder holds resources; the root holds the server and refs.
+      notResources.push_back(rel.generic_string());
+    }
+  }
+  EXPECT_TRUE(strays.empty())
+      << "resources outside resource/ (move them to resource/<genre>/):\n  "
+      << joined(strays);
+  EXPECT_TRUE(notResources.empty())
+      << "headers in resource/<genre>/ that define no resource (the work a "
+         "resource wraps belongs in its own group):\n  "
+      << joined(notResources);
+
+  for (const std::string &below :
+       {"core", "font", "device", "cv", "ml", "video", "codec", "input"}) {
+    const auto up = crossings(below, "resource");
+    EXPECT_TRUE(up.empty())
+        << below
+        << "/ includes resource headers (what a resource wraps must "
+           "work without the asset):\n  "
+        << joined(up);
+  }
+}

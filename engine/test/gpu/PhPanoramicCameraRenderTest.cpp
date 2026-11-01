@@ -95,7 +95,8 @@ struct PanoramaSceneFixture {
 
   // A big plate facing the origin, so it fills the direction it sits in.
   void addPlate(const PhVector3f &position, const PhColor &color) {
-    auto mesh = PhPrimitiveMesh3d::createSphere(1.6f, 24, 16);
+    auto mesh = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeSphereGeometry(1.6f, 24, 16));
     keepAlive.push_back(mesh);
     auto material = std::make_shared<PhUnlitMaterial3dResource>();
     material->setBaseColor(color);

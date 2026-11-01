@@ -37,8 +37,8 @@ void blitCoverage(PhImage &canvas, const PhImage &coverage, int left, int top) {
   }
 }
 
-std::shared_ptr<PhImage> rasterizeSpecimen(PhFontResource &font, int size) {
-  if (!font.isFaceReady())
+std::shared_ptr<PhImage> rasterizeSpecimen(const PhFontFace &font, int size) {
+  if (!font.isReady())
     return nullptr;
 
   const int em = std::max(8, size * 55 / 100);
@@ -90,5 +90,5 @@ PhFontPreviewProvider::generate(const PhAsset &asset,
   if (!font)
     return nullptr;
   font->load();
-  return rasterizeSpecimen(*font, size);
+  return rasterizeSpecimen(font->face(), size);
 }

@@ -766,12 +766,12 @@ TEST(PhTextComponent2dTest, ContentModeTracksTextLayoutSize) {
   text->setText("Hello");
   node.addComponent(text);
 
-  PhTextLayout layout = phLayoutText(*font, "Hello");
+  PhTextLayout layout = phLayoutText(font->face(), "Hello");
   EXPECT_NEAR(node.size().x(), layout.width * 40.0f, 0.01f);
   EXPECT_NEAR(node.size().y(), layout.height * 40.0f, 0.01f);
 
   text->setText("Hello Phantom");
-  layout = phLayoutText(*font, "Hello Phantom");
+  layout = phLayoutText(font->face(), "Hello Phantom");
   EXPECT_NEAR(node.size().x(), layout.width * 40.0f, 0.01f);
   EXPECT_NEAR(node.size().y(), layout.height * 40.0f, 0.01f);
 
@@ -798,7 +798,7 @@ TEST(PhTextComponent2dTest, MultilineContentTracksLineSpacing) {
   const float originalHeight = node.size().y();
   text->setLineSpacing(2.0f);
   PhTextLayout layout =
-      phLayoutText(*font, "One\nTwo", PhTextAlign::Left, 2.0f);
+      phLayoutText(font->face(), "One\nTwo", PhTextAlign::Left, 2.0f);
   EXPECT_GT(node.size().y(), originalHeight);
   EXPECT_NEAR(node.size().y(),
               layout.height * static_cast<float>(text->getFontSize()), 0.01f);

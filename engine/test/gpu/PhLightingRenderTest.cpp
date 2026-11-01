@@ -51,7 +51,8 @@ struct LitSceneFixture {
   LitSceneFixture() {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
-    plane = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
+    plane = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
     material = std::make_shared<PhPbrMaterial3dResource>();
     material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
     material->setBaseMetalness(0.0f);
@@ -288,7 +289,8 @@ TEST_F(PhLightingRender, DirectionalShadowIgnoresLightPosition) {
   light->setCastShadows(true);
 
   // A blocker between the light and the plane.
-  auto blocker = PhPrimitiveMesh3d::createPlane(2.0f, 2.0f);
+  auto blocker = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makePlaneGeometry(2.0f, 2.0f));
   auto blockerMaterial = std::make_shared<PhPbrMaterial3dResource>();
   auto *blockerNode = new PhNode3d("Blocker");
   fixture.scene.getRootNode()->addChild(blockerNode);

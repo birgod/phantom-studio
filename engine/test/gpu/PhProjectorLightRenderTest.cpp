@@ -59,7 +59,8 @@ struct ProjectorSceneFixture {
   ProjectorSceneFixture() {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
-    auto mesh = PhPrimitiveMesh3d::createPlane(20.0f, 20.0f);
+    auto mesh = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(20.0f, 20.0f));
     keepAlive.push_back(mesh);
     auto material = std::make_shared<PhLitMaterial3dResource>();
     material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));

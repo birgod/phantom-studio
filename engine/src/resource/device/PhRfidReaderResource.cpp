@@ -72,10 +72,10 @@ struct PhRfidReaderResource::Impl {
       std::make_shared<PhTagSensor>("Tag", kTagHistory);
 
   std::mutex mutex;
-  std::condition_variable_any wake;     // a request or a reopen was asked for
-  std::condition_variable finished;     // a request completed or was abandoned
+  std::condition_variable_any wake; // a request or a reopen was asked for
+  std::condition_variable finished; // a request completed or was abandoned
   std::vector<std::shared_ptr<Request>> requests;
-  PhRfidReader *handle = nullptr;       // the open reader, for run() on the loop
+  PhRfidReader *handle = nullptr; // the open reader, for run() on the loop
   std::thread::id loopThread;
   PhRfidTag current;
   bool present = false;
@@ -188,9 +188,8 @@ struct PhRfidReaderResource::Impl {
       if (!reader) {
         if (Clock::now() < nextAttempt) {
           std::unique_lock<std::mutex> lock(mutex);
-          wake.wait_for(lock, stop, kPollTimeout, [&] {
-            return revision != wanted;
-          });
+          wake.wait_for(lock, stop, kPollTimeout,
+                        [&] { return revision != wanted; });
           continue;
         }
         reader = owner->openReader();
@@ -264,8 +263,7 @@ std::vector<std::weak_ptr<PhRfidReaderResource::Impl>> g_live;
 
 } // namespace
 
-PhRfidReaderResource::PhRfidReaderResource()
-    : _impl(std::make_shared<Impl>()) {
+PhRfidReaderResource::PhRfidReaderResource() : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->tag});
   setServices({std::make_shared<Impl::Access>(_impl)});

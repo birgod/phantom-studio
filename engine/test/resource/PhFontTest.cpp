@@ -47,7 +47,7 @@ protected:
 };
 
 TEST_F(PhFontTest, LoadsFaceAndMetrics) {
-  const PhFontMetrics &m = _font.metrics();
+  const PhFontMetrics &m = _font.face().metrics();
   EXPECT_GT(m.unitsPerEm, 0);
   EXPECT_GT(m.ascent, 0.0f);
   EXPECT_LT(m.descent, 0.0f);
@@ -55,21 +55,21 @@ TEST_F(PhFontTest, LoadsFaceAndMetrics) {
 }
 
 TEST_F(PhFontTest, GlyphMetricsAndCoverage) {
-  EXPECT_TRUE(_font.hasGlyph(U'A'));
-  PhGlyphMetrics gm = _font.glyphMetrics(U'A');
+  EXPECT_TRUE(_font.face().hasGlyph(U'A'));
+  PhGlyphMetrics gm = _font.face().glyphMetrics(U'A');
   EXPECT_GT(gm.advance, 0.0f);
   EXPECT_GT(gm.width, 0.0f);
   EXPECT_GT(gm.height, 0.0f);
   EXPECT_TRUE(gm.hasOutline);
 
   // Space has advance but no outline.
-  PhGlyphMetrics sp = _font.glyphMetrics(U' ');
+  PhGlyphMetrics sp = _font.face().glyphMetrics(U' ');
   EXPECT_GT(sp.advance, 0.0f);
   EXPECT_FALSE(sp.hasOutline);
 }
 
 TEST_F(PhFontTest, OutlineAndMesh) {
-  const PhGlyphContours &contours = _font.glyphContours(U'A');
+  const PhGlyphContours &contours = _font.face().glyphContours(U'A');
   ASSERT_FALSE(contours.empty());
   for (const auto &ring : contours)
     EXPECT_GE(ring.size(), 3u);
@@ -77,7 +77,7 @@ TEST_F(PhFontTest, OutlineAndMesh) {
   // 'A' encloses one hole -> at least two contours.
   EXPECT_GE(contours.size(), 2u);
 
-  const PhGlyphMesh &mesh = _font.glyphMesh(U'A');
+  const PhGlyphMesh &mesh = _font.face().glyphMesh(U'A');
   EXPECT_FALSE(mesh.vertices.empty());
   EXPECT_FALSE(mesh.indices.empty());
   EXPECT_EQ(mesh.indices.size() % 3, 0u);
@@ -86,13 +86,13 @@ TEST_F(PhFontTest, OutlineAndMesh) {
 }
 
 TEST_F(PhFontTest, ContourCacheIsStable) {
-  const PhGlyphContours &a = _font.glyphContours(U'B');
-  const PhGlyphContours &b = _font.glyphContours(U'B');
+  const PhGlyphContours &a = _font.face().glyphContours(U'B');
+  const PhGlyphContours &b = _font.face().glyphContours(U'B');
   EXPECT_EQ(&a, &b); // cached: same reference
 }
 
 TEST_F(PhFontTest, RasterBitmap) {
-  PhGlyphBitmap bmp = _font.glyphBitmap(U'A', 64);
+  PhGlyphBitmap bmp = _font.face().glyphBitmap(U'A', 64);
   ASSERT_TRUE(bmp.image);
   EXPECT_EQ(bmp.image->format(), PhImage::Format::R8);
   EXPECT_GT(bmp.image->width(), 0);
@@ -107,7 +107,7 @@ TEST(PhTextLayoutTest, Utf8Decode) {
 }
 
 TEST_F(PhFontTest, LayoutAdvancesPen) {
-  PhTextLayout l = phLayoutText(_font, "AB");
+  PhTextLayout l = phLayoutText(_font.face(), "AB");
   ASSERT_EQ(l.glyphs.size(), 2u);
   EXPECT_FLOAT_EQ(l.glyphs[0].x, 0.0f);
   EXPECT_GT(l.glyphs[1].x, l.glyphs[0].x); // pen advanced
@@ -117,7 +117,7 @@ TEST_F(PhFontTest, LayoutAdvancesPen) {
 }
 
 TEST_F(PhFontTest, LayoutMultilineAndAlign) {
-  PhTextLayout l = phLayoutText(_font, "A\nBB");
+  PhTextLayout l = phLayoutText(_font.face(), "A\nBB");
   EXPECT_EQ(l.lineCount, 2);
   // Second line baseline is below the first (more negative y).
   float line0Y = l.glyphs.front().y;
@@ -125,8 +125,8 @@ TEST_F(PhFontTest, LayoutMultilineAndAlign) {
   EXPECT_LT(line1Y, line0Y);
 
   // Right alignment shifts the shorter line rightward.
-  PhTextLayout left = phLayoutText(_font, "A\nBB", PhTextAlign::Left);
-  PhTextLayout right = phLayoutText(_font, "A\nBB", PhTextAlign::Right);
+  PhTextLayout left = phLayoutText(_font.face(), "A\nBB", PhTextAlign::Left);
+  PhTextLayout right = phLayoutText(_font.face(), "A\nBB", PhTextAlign::Right);
   EXPECT_GT(right.glyphs.front().x, left.glyphs.front().x);
 }
 

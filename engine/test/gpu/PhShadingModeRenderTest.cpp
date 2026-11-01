@@ -53,7 +53,8 @@ struct ShadingSceneFixture {
   ShadingSceneFixture() {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
-    plane = PhPrimitiveMesh3d::createPlane(6.0f, 6.0f);
+    plane = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(6.0f, 6.0f));
     auto *planeNode = new PhNode3d("Plane");
     scene.getRootNode()->addChild(planeNode);
     auto meshComp = std::make_shared<PhMeshComponent3d>();

@@ -3,6 +3,7 @@
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
+#include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
@@ -96,7 +97,8 @@ struct ProjectorSceneFixture {
   // Same content as the instance fixture, for tests that need to own the scene
   // as a shared_ptr (PhSceneRuntime takes one).
   static void build(PhScene3d &target) {
-    auto mesh = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
+    auto mesh = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
     builtMeshes().push_back(mesh);
     auto *planeNode = new PhNode3d("Plane");
     target.getRootNode()->addChild(planeNode);
@@ -117,7 +119,8 @@ struct ProjectorSceneFixture {
   }
 
   ProjectorSceneFixture() {
-    plane = PhPrimitiveMesh3d::createPlane(10.0f, 10.0f);
+    plane = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
     auto *planeNode = new PhNode3d("Plane");
     scene.getRootNode()->addChild(planeNode);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
@@ -147,7 +150,8 @@ struct ProjectorSceneFixture {
   // it lands in the occlusion map. The camera at (0,4,2) looks past it, so the
   // center pixel still shows the plane itself.
   PhNode3d *addOccluder() {
-    occluder = PhPrimitiveMesh3d::createPlane(1.0f, 1.0f);
+    occluder = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(1.0f, 1.0f));
     auto *node = new PhNode3d("Occluder");
     scene.getRootNode()->addChild(node);
     node->transform().setPosition({0.0f, 1.5f, 0.0f});
@@ -404,7 +408,8 @@ TEST_F(PhProjectorRender, StoppedViewportShowsChangeWithoutAnotherChange) {
 // A new selection changes what an editor view draws but not what it is a
 // picture of, so it is read back without waiting too -- and the selected
 // picture must still arrive with nothing else happening after the click.
-TEST_F(PhProjectorRender, StoppedViewportShowsNewSelectionWithoutAnotherChange) {
+TEST_F(PhProjectorRender,
+       StoppedViewportShowsNewSelectionWithoutAnotherChange) {
   auto scene = std::make_shared<PhScene3d>();
   ProjectorSceneFixture::build(*scene);
 
@@ -528,7 +533,8 @@ TEST_F(PhProjectorRender, MultipleBatchesCompositeInOrder) {
 // covers both per-instance transforms and the uniform-block chunk boundary.
 TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
   PhScene3d scene;
-  auto mesh = PhPrimitiveMesh3d::createBox(0.7f, 0.7f, 0.7f);
+  auto mesh = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(0.7f, 0.7f, 0.7f));
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
   material->setEmissionColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));

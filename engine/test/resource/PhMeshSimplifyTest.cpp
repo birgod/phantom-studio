@@ -15,7 +15,8 @@ namespace {
 
 // A sphere finer than any solver wants: ~65k triangles.
 std::shared_ptr<PhMesh3dResource> denseSphere() {
-  return PhPrimitiveMesh3d::createSphere(0.5f, 256, 128);
+  return std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 256, 128));
 }
 
 uint32_t triangles(const PhMesh3d &mesh) { return mesh.getIndexCount() / 3; }
@@ -52,9 +53,10 @@ flatShaded(const std::vector<std::array<PhVector3f, 3>> &faces,
       PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
                   vertices.size() * sizeof(PhMesh3d::Vertex)),
       static_cast<uint32_t>(vertices.size()));
-  mesh->setIndexData(PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
-                                 indices.size() * sizeof(uint32_t)),
-                     static_cast<uint32_t>(indices.size()));
+  mesh->setIndexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                  indices.size() * sizeof(uint32_t)),
+      static_cast<uint32_t>(indices.size()));
   for (const auto &sub : subMeshes)
     mesh->addSubMesh(sub);
   return mesh;
@@ -101,7 +103,8 @@ TEST(PhMeshSimplify, LeavesAloneWhatThereIsNothingToGainFrom) {
   const std::shared_ptr<const PhMesh3d> dense = denseSphere()->getMesh();
   EXPECT_EQ(phSimplifyCollisionMesh(dense, 0.0f), dense) << "error 0 is off";
   const std::shared_ptr<const PhMesh3d> box =
-      PhPrimitiveMesh3d::createBox()->getMesh();
+      std::make_shared<PhMesh3dResource>(PhPrimitiveMesh3d::makeBoxGeometry())
+          ->getMesh();
   EXPECT_EQ(phSimplifyCollisionMesh(box, 0.0005f), box) << "already small";
 }
 

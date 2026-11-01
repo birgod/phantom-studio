@@ -1,5 +1,5 @@
 #include "PhTextLayout.hpp"
-#include "PhFontResource.hpp"
+#include "PhFontFace.hpp"
 #include <algorithm>
 
 std::vector<char32_t> phDecodeUtf8(const std::string &utf8) {
@@ -42,7 +42,7 @@ std::vector<char32_t> phDecodeUtf8(const std::string &utf8) {
   return out;
 }
 
-PhTextLayout phLayoutText(const PhFontResource &font, const std::string &utf8,
+PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
                           PhTextAlign align, float lineSpacing) {
   PhTextLayout layout;
   const PhFontMetrics &m = font.metrics();

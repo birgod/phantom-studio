@@ -82,7 +82,8 @@ struct EnvSceneFixture {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
     if (withGeometry) {
-      sphere = PhPrimitiveMesh3d::createSphere(1.5f, 48, 32);
+      sphere = std::make_shared<PhMesh3dResource>(
+          PhPrimitiveMesh3d::makeSphereGeometry(1.5f, 48, 32));
       material = std::make_shared<PhPbrMaterial3dResource>();
       material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
       material->setSpecularRoughness(1.0f);
@@ -478,7 +479,8 @@ TEST_F(PhEnvironmentRender, SourceContentChangeReconvolves) {
   // the backdrop samples the source directly and would pass regardless.
   auto *sphereNode = new PhNode3d("Sphere");
   fixture.scene.getRootNode()->addChild(sphereNode);
-  auto sphere = PhPrimitiveMesh3d::createSphere(1.5f, 48, 32);
+  auto sphere = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeSphereGeometry(1.5f, 48, 32));
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setSpecularRoughness(1.0f);
   auto meshComp = std::make_shared<PhMeshComponent3d>();

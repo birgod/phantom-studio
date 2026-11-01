@@ -766,18 +766,24 @@ std::shared_ptr<PhMesh3dResource> makeVisualMesh(int geomType,
   switch (geomType) {
   case mjGEOM_BOX:
     // Extents follow the frame's axes, which the basis change permutes.
-    return PhPrimitiveMesh3d::createBox(2 * s0, 2 * s2, 2 * s1);
+    return std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(2 * s0, 2 * s2, 2 * s1));
   case mjGEOM_SPHERE:
-    return PhPrimitiveMesh3d::createSphere(s0);
+    return std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeSphereGeometry(s0));
   case mjGEOM_CAPSULE:
-    return PhPrimitiveMesh3d::createCapsule(s0, 2 * s1);
+    return std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeCapsuleGeometry(s0, 2 * s1));
   case mjGEOM_CYLINDER:
-    return PhPrimitiveMesh3d::createCylinder(s0, 2 * s1);
+    return std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeCylinderGeometry(s0, 2 * s1));
   case mjGEOM_ELLIPSOID:
-    return PhPrimitiveMesh3d::createEllipsoid(s0, s2, s1);
+    return std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeEllipsoidGeometry(s0, s2, s1));
   case mjGEOM_PLANE:
-    return PhPrimitiveMesh3d::createPlane(2 * (s0 > 0 ? s0 : 25.0f),
-                                          2 * (s1 > 0 ? s1 : 25.0f));
+    return std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(2 * (s0 > 0 ? s0 : 25.0f),
+                                             2 * (s1 > 0 ? s1 : 25.0f)));
   default:
     return nullptr; // mesh / hfield -> later phase
   }

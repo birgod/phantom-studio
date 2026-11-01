@@ -91,7 +91,8 @@ protected:
     _studio->setName("Studio");
     _studio->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
-    auto ball = PhPrimitiveMesh3d::createSphere(1.0f, 24, 16);
+    auto ball = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeSphereGeometry(1.0f, 24, 16));
     auto material = std::make_shared<PhUnlitMaterial3dResource>();
     material->setBaseColor(kRed);
     _keepAlive.push_back(ball);
@@ -190,7 +191,8 @@ protected:
   // A ball so close to the camera that it fills the whole frame.
   void fillTheFrame() {
     editStudio([&] {
-      auto ball = PhPrimitiveMesh3d::createSphere(1.0f, 24, 16);
+      auto ball = std::make_shared<PhMesh3dResource>(
+          PhPrimitiveMesh3d::makeSphereGeometry(1.0f, 24, 16));
       auto material = std::make_shared<PhUnlitMaterial3dResource>();
       material->setBaseColor(kRed);
       _keepAlive.push_back(ball);

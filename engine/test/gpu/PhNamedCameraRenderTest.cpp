@@ -58,7 +58,8 @@ struct TwoCameraFixture {
   TwoCameraFixture() {
     scene.setAmbientLight(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
 
-    auto mesh = PhPrimitiveMesh3d::createPlane(20.0f, 20.0f);
+    auto mesh = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(20.0f, 20.0f));
     keepAlive.push_back(mesh);
     auto material = std::make_shared<PhUnlitMaterial3dResource>();
     material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
@@ -73,8 +74,8 @@ struct TwoCameraFixture {
     renderer->setMaterialAt(0, material);
     floor->addComponent(std::move(renderer));
 
-    facing = addCamera("Facing", PhVector3f(0.0f, 6.0f, 0.01f),
-                       PhVector3f::Zero());
+    facing =
+        addCamera("Facing", PhVector3f(0.0f, 6.0f, 0.01f), PhVector3f::Zero());
     // Above the floor looking up: the plane is behind it, so it sees nothing.
     away = addCamera("Away", PhVector3f(0.0f, 6.0f, 0.01f),
                      PhVector3f(0.0f, 60.0f, 0.01f));

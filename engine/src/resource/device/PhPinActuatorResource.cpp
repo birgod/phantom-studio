@@ -1,4 +1,4 @@
-#include "PhPinActuators.hpp"
+#include "PhPinActuatorResource.hpp"
 #include "PhLog.hpp"
 #include "PhPinAccess.hpp"
 #include "PhReflection.hpp"
@@ -94,8 +94,8 @@ void PhPinActuatorResource::setHeader(PhSharedRef<PhDeviceResource> header) {
   _impl->header.set(header.shared());
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
-    _impl->pins = _impl->header ? _impl->header->findService<PhPinAccess>()
-                                : nullptr;
+    _impl->pins =
+        _impl->header ? _impl->header->findService<PhPinAccess>() : nullptr;
     _impl->claimLocked();
     _impl->reapplyLocked();
     setStreaming(_impl->claimedPin >= 0);
@@ -188,8 +188,8 @@ struct PhServoResource::Settings {
 };
 
 PhServoResource::PhServoResource()
-    : PhPinActuatorResource(std::make_shared<PhActuator>(
-          PhActuatorType::Position, "Servo")),
+    : PhPinActuatorResource(
+          std::make_shared<PhActuator>(PhActuatorType::Position, "Servo")),
       _settings(std::make_unique<Settings>()) {
   updateRange();
 }
@@ -269,8 +269,8 @@ void PhServoResource::release(PhPinAccess &pins, int pin) {
 // ── PWM output ───────────────────────────────────────────────────────────
 
 PhPwmOutputResource::PhPwmOutputResource()
-    : PhPinActuatorResource(std::make_shared<PhActuator>(
-          PhActuatorType::Level, "Output")) {}
+    : PhPinActuatorResource(
+          std::make_shared<PhActuator>(PhActuatorType::Level, "Output")) {}
 
 PhPwmOutputResource::~PhPwmOutputResource() { releasePin(); }
 
@@ -302,8 +302,8 @@ void PhPwmOutputResource::release(PhPinAccess &pins, int pin) {
 // ── Digital output ───────────────────────────────────────────────────────
 
 PhDigitalOutputResource::PhDigitalOutputResource()
-    : PhPinActuatorResource(std::make_shared<PhActuator>(
-          PhActuatorType::Switch, "Output")) {}
+    : PhPinActuatorResource(
+          std::make_shared<PhActuator>(PhActuatorType::Switch, "Output")) {}
 
 PhDigitalOutputResource::~PhDigitalOutputResource() { releasePin(); }
 
@@ -339,28 +339,27 @@ namespace {
 
 // The rows every pin actuator has, on the type itself: an asset's panel shows
 // its own type's rows.
-template <typename Device> PhType<Device> registerPinActuator(const char *name) {
+template <typename Device>
+PhType<Device> registerPinActuator(const char *name) {
   return PhType<Device>(name)
-          .module("Resource")
-          .template constructor<>()
-          .template base_class<PhPinActuatorResource>()
-          .type_meta(PhMeta::Category, "Device")
-          .type_meta(PhMeta::AssetIcon, "target")
-          .type_meta(PhMeta::AssetColor, "#3ec7a6")
-          .method("getPinListStr",
-                  static_cast<std::string (Device::*)() const>(
-                      &Device::getPinListStr))
-          .property("header",
-                    static_cast<PhSharedRef<PhDeviceResource> (Device::*)()
-                                    const>(&Device::getHeader),
-                    static_cast<void (Device::*)(
-                        PhSharedRef<PhDeviceResource>)>(&Device::setHeader))
-          .meta(PhMeta::Description,
-                "The pin header it is wired to: a device that offers pins.")
-          .property("pin",
-                    static_cast<int (Device::*)() const>(&Device::getPin),
-                    static_cast<void (Device::*)(int)>(&Device::setPin))
-          .meta("options_method", "getPinListStr");
+      .module("Resource")
+      .template constructor<>()
+      .template base_class<PhPinActuatorResource>()
+      .type_meta(PhMeta::Category, "Device")
+      .type_meta(PhMeta::AssetIcon, "target")
+      .type_meta(PhMeta::AssetColor, "#3ec7a6")
+      .method("getPinListStr", static_cast<std::string (Device::*)() const>(
+                                   &Device::getPinListStr))
+      .property("header",
+                static_cast<PhSharedRef<PhDeviceResource> (Device::*)() const>(
+                    &Device::getHeader),
+                static_cast<void (Device::*)(PhSharedRef<PhDeviceResource>)>(
+                    &Device::setHeader))
+      .meta(PhMeta::Description,
+            "The pin header it is wired to: a device that offers pins.")
+      .property("pin", static_cast<int (Device::*)() const>(&Device::getPin),
+                static_cast<void (Device::*)(int)>(&Device::setPin))
+      .meta("options_method", "getPinListStr");
 }
 
 } // namespace

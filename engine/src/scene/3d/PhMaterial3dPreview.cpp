@@ -30,26 +30,30 @@ constexpr int kShapeCount =
 
 std::shared_ptr<PhMesh3dResource> makeShapeMesh(PhMaterialPreviewShape shape) {
   using namespace PhPrimitiveMesh3d;
+  std::shared_ptr<PhMesh3d> mesh;
   switch (shape) {
   case PhMaterialPreviewShape::Sphere:
-    return createSphere(kShapeRadius, 48, 24);
+    mesh = makeSphereGeometry(kShapeRadius, 48, 24);
+    break;
   case PhMaterialPreviewShape::Box:
-    return createBox(0.7f, 0.7f, 0.7f);
-  case PhMaterialPreviewShape::Plane: {
+    mesh = makeBoxGeometry(0.7f, 0.7f, 0.7f);
+    break;
+  case PhMaterialPreviewShape::Plane:
     // The upright quad, not the ground plane: it faces the camera's home view,
     // and its V runs down the picture, so a texture reads the right way up.
-    auto mesh = std::make_shared<PhMesh3dResource>();
-    mesh->setMesh(makeQuadGeometry(0.9f, 0.9f));
-    return mesh;
-  }
+    mesh = makeQuadGeometry(0.9f, 0.9f);
+    break;
   case PhMaterialPreviewShape::Cylinder:
-    return createCylinder(0.4f, 0.8f, 48);
+    mesh = makeCylinderGeometry(0.4f, 0.8f, 48);
+    break;
   case PhMaterialPreviewShape::Torus:
-    return createTorus(0.36f, 0.14f, 48, 24);
+    mesh = makeTorusGeometry(0.36f, 0.14f, 48, 24);
+    break;
   case PhMaterialPreviewShape::Capsule:
-    return createCapsule(0.25f, 0.5f, 48, 12);
+    mesh = makeCapsuleGeometry(0.25f, 0.5f, 48, 12);
+    break;
   }
-  return nullptr;
+  return mesh ? std::make_shared<PhMesh3dResource>(std::move(mesh)) : nullptr;
 }
 
 // A torus lies in the ground plane, which from the home view is almost edge

@@ -65,7 +65,8 @@ struct DomeSceneFixture {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     const PhVector3f axis = direction.normalized();
 
-    auto mesh = PhPrimitiveMesh3d::createSphere(2.0f, 32, 24);
+    auto mesh = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeSphereGeometry(2.0f, 32, 24));
     keepAlive.push_back(mesh);
     auto material = std::make_shared<PhLitMaterial3dResource>();
     material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));

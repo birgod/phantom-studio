@@ -123,7 +123,8 @@ protected:
     cameraNode->addComponent(std::move(camera));
     auto *screenNode = new PhNode3d("Screen");
     _studio->getRootNode()->addChild(screenNode);
-    auto plane = PhPrimitiveMesh3d::createPlane(4.0f, 4.0f);
+    auto plane = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(4.0f, 4.0f));
     _keepAlive.push_back(plane);
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhSharedRef<PhMesh3dResource>(plane));
@@ -163,7 +164,8 @@ protected:
     _scenes->unregisterScene(kStudioPath);
     _show.reset();
     _studio.reset();
-    if (auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>())
+    if (auto *resources =
+            PhEngine::getInstance().getSubsystem<PhResourceServer>())
       for (const auto &id : _materials)
         resources->destroy(id);
     _materials.clear();
@@ -249,7 +251,8 @@ TEST_F(PhSceneDependencyRender, ALayerShowingACameraDependsOnItsScene) {
 
 // A render texture one scene draws and another shows -- here through a
 // material on a mesh, a level deeper than the scene's own references.
-TEST_F(PhSceneDependencyRender, ARenderTextureShownThroughAMaterialIsADependency) {
+TEST_F(PhSceneDependencyRender,
+       ARenderTextureShownThroughAMaterialIsADependency) {
   showCanvasOnStudioScreen();
   const auto found = edges(showId(), studioId());
   ASSERT_EQ(found.size(), 1u);
@@ -292,7 +295,8 @@ TEST_F(PhSceneDependencyRender, AScenesOwnSettingCanTurnWaitingOff) {
 
 // The point of waiting: a scene steps right after its source finishes the
 // same moment, rather than on whichever side of it its own clock fell.
-TEST_F(PhSceneDependencyRender, AStepWaitsForItsSourceAndGoesOnTheMomentItIsDone) {
+TEST_F(PhSceneDependencyRender,
+       AStepWaitsForItsSourceAndGoesOnTheMomentItIsDone) {
   pointLayer();
   // The source's last picture, now older than half a frame: its next one is
   // the one to wait for.
@@ -390,8 +394,7 @@ TEST_F(PhSceneDependencyRender, AThreadedSceneStepsRightAfterItsSource) {
       worst = std::max(worst, after);
   }
   show()->setThreaded(false);
-  EXPECT_LT(worst, 6.0)
-      << "the scene did not step right after its source";
+  EXPECT_LT(worst, 6.0) << "the scene did not step right after its source";
 }
 
 // And one whose source stops stepping keeps going at its own rate -- not at
@@ -463,10 +466,11 @@ TEST_F(PhSceneDependencyRender, AThreadedSceneKeepsItsPlaceInTheRefresh) {
     // now and then 10ms late, and the clock was being handed a display no
     // display is like.
     PhThread::setCurrentThreadPunctual();
-    const auto origin = std::chrono::steady_clock::time_point(
-        std::chrono::nanoseconds(start));
+    const auto origin =
+        std::chrono::steady_clock::time_point(std::chrono::nanoseconds(start));
     for (int64_t k = 1; !stop; ++k) {
-      std::this_thread::sleep_until(origin + std::chrono::nanoseconds(k * kPeriod));
+      std::this_thread::sleep_until(origin +
+                                    std::chrono::nanoseconds(k * kPeriod));
       clock->blanked(PhFrameStamp::now());
     }
   });

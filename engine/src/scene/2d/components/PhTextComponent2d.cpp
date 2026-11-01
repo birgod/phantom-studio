@@ -135,8 +135,8 @@ bool PhTextComponent2d::updateLayout() {
   _impl->font->load();
   if (!_impl->font->isFaceReady())
     return false;
-  _impl->layout =
-      phLayoutText(*_impl->font, _impl->text, _impl->align, _impl->lineSpacing);
+  _impl->layout = phLayoutText(_impl->font->face(), _impl->text, _impl->align,
+                               _impl->lineSpacing);
   _impl->layoutDirty = false;
   updateContentSize();
   syncNodeSize();
@@ -207,7 +207,7 @@ void PhTextComponent2d::rebuild() {
     return;
   }
 
-  PhFontResource &font = *_impl->font;
+  const PhFontFace &font = _impl->font->face();
   const PhTextLayout &layout = _impl->layout;
   const float fs = static_cast<float>(_impl->fontSize);
   const float ascent = font.metrics().ascent * fs;

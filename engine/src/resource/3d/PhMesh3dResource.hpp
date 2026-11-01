@@ -32,6 +32,9 @@ private:
 
 public:
   PhMesh3dResource();
+  // A resource holding geometry built elsewhere (PhPrimitiveMesh3d, an
+  // importer).
+  explicit PhMesh3dResource(std::shared_ptr<PhMesh3d> mesh);
   ~PhMesh3dResource() override;
 
   // Delete copy and move

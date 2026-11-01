@@ -2,19 +2,19 @@
 #include "PhActuatorArrayNode.hpp"
 #include "PhActuatorGlyph.hpp"
 #include "PhActuatorNode.hpp"
-#include "PhOmniBaseNode.hpp"
-#include "PhSensorComponent3d.hpp"
-#include "PhSplitVec2Node.hpp"
-#include "PhVector.hpp"
-#include "PhTensor.hpp"
 #include "PhGraphPort.hpp"
+#include "PhOmniBaseNode.hpp"
 #include "PhPinAccess.hpp"
-#include "PhPinActuators.hpp"
+#include "PhPinActuatorResource.hpp"
 #include "PhPinHandles.hpp"
 #include "PhPinHeaderResource.hpp"
+#include "PhSensorComponent3d.hpp"
+#include "PhSplitVec2Node.hpp"
+#include "PhTensor.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include "PhVector.hpp"
 #include <chrono>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -157,8 +157,7 @@ float dutyOf(float micros) { return micros * 1e-6f * 50.0f; }
 class TestArm : public PhDeviceResource {
 public:
   std::shared_ptr<PhActuator> shoulder = std::make_shared<PhActuator>(
-      PhActuatorType::Position, "shoulder",
-      PhActuatorRange{-kPi / 2, kPi / 2});
+      PhActuatorType::Position, "shoulder", PhActuatorRange{-kPi / 2, kPi / 2});
   std::shared_ptr<PhActuator> gripper =
       std::make_shared<PhActuator>(PhActuatorType::Level, "gripper");
   std::shared_ptr<PhActuator> wheel =
@@ -738,8 +737,8 @@ TEST(PhOmniBaseNode, MovesByAsFarAsAskedAndStops) {
   expectNear(valuesOf(node.getOutputs()[0]->value()), expected);
 
   const auto began = std::chrono::steady_clock::now();
-  while (node.moving() && std::chrono::steady_clock::now() - began <
-                              std::chrono::seconds(2)) {
+  while (node.moving() &&
+         std::chrono::steady_clock::now() - began < std::chrono::seconds(2)) {
     node.process();
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
@@ -810,8 +809,8 @@ TEST(PhOmniBaseNode, AMoveEndsWithTheGraphAndWithAStall) {
   node.unload();
 }
 
-// The ports an Agent Tool and a Tool Result wire to: how a move came out is what
-// goes back to the agent.
+// The ports an Agent Tool and a Tool Result wire to: how a move came out is
+// what goes back to the agent.
 TEST(PhOmniBaseNode, AMoveFromTheGraphSaysHowItEnded) {
   PhOmniBaseNode node;
   node.load();
@@ -823,7 +822,8 @@ TEST(PhOmniBaseNode, AMoveFromTheGraphSaysHowItEnded) {
   const auto result = [&] { return pulses("moveResult"); };
   int pulse = 0;
   const auto move = [&](float forward, float turn) {
-    node.findInput("moveForward")->setValue(PhVariant(static_cast<double>(forward)));
+    node.findInput("moveForward")
+        ->setValue(PhVariant(static_cast<double>(forward)));
     node.findInput("moveTurn")->setValue(PhVariant(static_cast<double>(turn)));
     node.findInput("move")->setValue(PhVariant(++pulse));
     node.process();
@@ -841,8 +841,8 @@ TEST(PhOmniBaseNode, AMoveFromTheGraphSaysHowItEnded) {
   EXPECT_TRUE(node.moving());
   before = pulses("moveEnded");
   const auto began = std::chrono::steady_clock::now();
-  while (node.moving() && std::chrono::steady_clock::now() - began <
-                              std::chrono::seconds(2)) {
+  while (node.moving() &&
+         std::chrono::steady_clock::now() - began < std::chrono::seconds(2)) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
     node.process();
   }

@@ -20,19 +20,28 @@ void expectNonEmpty(const std::shared_ptr<PhMesh3dResource> &mesh) {
 } // namespace
 
 TEST(PhPrimitiveMesh3dTest, AllGeneratorsProduceValidMeshes) {
-  expectNonEmpty(PhPrimitiveMesh3d::createBox());
-  expectNonEmpty(PhPrimitiveMesh3d::createPlane());
-  expectNonEmpty(PhPrimitiveMesh3d::createSphere());
-  expectNonEmpty(PhPrimitiveMesh3d::createCylinder());
-  expectNonEmpty(PhPrimitiveMesh3d::createCone());
-  expectNonEmpty(PhPrimitiveMesh3d::createTorus());
-  expectNonEmpty(PhPrimitiveMesh3d::createCapsule());
-  expectNonEmpty(PhPrimitiveMesh3d::createEllipsoid());
+  expectNonEmpty(
+      std::make_shared<PhMesh3dResource>(PhPrimitiveMesh3d::makeBoxGeometry()));
+  expectNonEmpty(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makePlaneGeometry()));
+  expectNonEmpty(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeSphereGeometry()));
+  expectNonEmpty(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeCylinderGeometry()));
+  expectNonEmpty(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeConeGeometry()));
+  expectNonEmpty(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeTorusGeometry()));
+  expectNonEmpty(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeCapsuleGeometry()));
+  expectNonEmpty(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeEllipsoidGeometry()));
 }
 
 TEST(PhPrimitiveMesh3dTest, CapsuleBoundsSpanCylinderPlusHemispheres) {
   const float radius = 0.3f, height = 1.0f;
-  auto capsule = PhPrimitiveMesh3d::createCapsule(radius, height);
+  auto capsule = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeCapsuleGeometry(radius, height));
   const PhAABB &b = capsule->getLocalBounds();
   // Total height = straight section + two hemispherical caps.
   const float expectedHalfY = height * 0.5f + radius;
@@ -43,28 +52,12 @@ TEST(PhPrimitiveMesh3dTest, CapsuleBoundsSpanCylinderPlusHemispheres) {
 }
 
 TEST(PhPrimitiveMesh3dTest, EllipsoidBoundsMatchPerAxisRadii) {
-  auto ellipsoid = PhPrimitiveMesh3d::createEllipsoid(0.5f, 0.25f, 0.75f);
+  auto ellipsoid = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeEllipsoidGeometry(0.5f, 0.25f, 0.75f));
   const PhAABB &b = ellipsoid->getLocalBounds();
   EXPECT_NEAR(b.max.x(), 0.5f, 1e-3f);
   EXPECT_NEAR(b.max.y(), 0.25f, 1e-3f);
   EXPECT_NEAR(b.max.z(), 0.75f, 1e-3f);
-}
-
-TEST(PhPrimitiveMesh3dTest, UnitPrimitivesAreSharedAndFitUnitBox) {
-  // Same call returns the same cached instance.
-  EXPECT_EQ(PhPrimitiveMesh3d::unitBox(), PhPrimitiveMesh3d::unitBox());
-  EXPECT_EQ(PhPrimitiveMesh3d::unitSphere(), PhPrimitiveMesh3d::unitSphere());
-
-  for (auto mesh : {PhPrimitiveMesh3d::unitBox(), PhPrimitiveMesh3d::unitSphere(),
-                    PhPrimitiveMesh3d::unitCylinder(),
-                    PhPrimitiveMesh3d::unitPlane()}) {
-    const PhAABB &b = mesh->getLocalBounds();
-    EXPECT_LE(b.max.x(), 0.5f + 1e-4f);
-    EXPECT_LE(b.max.y(), 0.5f + 1e-4f);
-    EXPECT_LE(b.max.z(), 0.5f + 1e-4f);
-    EXPECT_GE(b.min.x(), -0.5f - 1e-4f);
-    EXPECT_GE(b.min.z(), -0.5f - 1e-4f);
-  }
 }
 
 // The engine is left handed (Y up, Z forward, X right -- SDL GPU's own), and a

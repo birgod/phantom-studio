@@ -35,9 +35,9 @@ struct PhPinHeaderResource::Impl {
 
     bool acquireGpio(int pin, const PhGpioConfig &config) override {
       return with([&](Impl &impl) {
-        return impl.acquire(impl.gpio, pin, config, [&](PhPinHeaderResource &h) {
-          return h.openGpio(pin, config);
-        });
+        return impl.acquire(
+            impl.gpio, pin, config,
+            [&](PhPinHeaderResource &h) { return h.openGpio(pin, config); });
       });
     }
     void releaseGpio(int pin) override {
@@ -48,19 +48,19 @@ struct PhPinHeaderResource::Impl {
     }
     bool writeGpio(int pin, bool level) override {
       return with([&](Impl &impl) {
-        auto *line = impl.use(impl.gpio, pin, [&](PhPinHeaderResource &h,
-                                                  const PhGpioConfig &c) {
-          return h.openGpio(pin, c);
-        });
+        auto *line = impl.use(
+            impl.gpio, pin, [&](PhPinHeaderResource &h, const PhGpioConfig &c) {
+              return h.openGpio(pin, c);
+            });
         return line && line->write(level);
       });
     }
     bool readGpio(int pin, bool &level) override {
       return with([&](Impl &impl) {
-        auto *line = impl.use(impl.gpio, pin, [&](PhPinHeaderResource &h,
-                                                  const PhGpioConfig &c) {
-          return h.openGpio(pin, c);
-        });
+        auto *line = impl.use(
+            impl.gpio, pin, [&](PhPinHeaderResource &h, const PhGpioConfig &c) {
+              return h.openGpio(pin, c);
+            });
         return line && line->read(level);
       });
     }
@@ -84,10 +84,10 @@ struct PhPinHeaderResource::Impl {
         if (it == impl.pwm.end())
           return false;
         it->second.config.duty = duty; // what a reopen starts from
-        auto *channel = impl.use(impl.pwm, pin, [&](PhPinHeaderResource &h,
-                                                    const PhPwmConfig &c) {
-          return openPwmEnabled(h, pin, c);
-        });
+        auto *channel = impl.use(
+            impl.pwm, pin, [&](PhPinHeaderResource &h, const PhPwmConfig &c) {
+              return openPwmEnabled(h, pin, c);
+            });
         return channel && channel->setDuty(duty);
       });
     }
@@ -97,20 +97,19 @@ struct PhPinHeaderResource::Impl {
         if (it == impl.pwm.end())
           return false;
         it->second.config.frequencyHz = frequencyHz;
-        auto *channel = impl.use(impl.pwm, pin, [&](PhPinHeaderResource &h,
-                                                    const PhPwmConfig &c) {
-          return openPwmEnabled(h, pin, c);
-        });
+        auto *channel = impl.use(
+            impl.pwm, pin, [&](PhPinHeaderResource &h, const PhPwmConfig &c) {
+              return openPwmEnabled(h, pin, c);
+            });
         return channel && channel->setFrequency(frequencyHz);
       });
     }
 
     bool acquireI2c(const PhI2cConfig &config) override {
       return with([&](Impl &impl) {
-        return impl.acquire(impl.i2c, config.bus, config,
-                            [&](PhPinHeaderResource &h) {
-                              return h.openI2c(config);
-                            });
+        return impl.acquire(
+            impl.i2c, config.bus, config,
+            [&](PhPinHeaderResource &h) { return h.openI2c(config); });
       });
     }
     void releaseI2c(int bus) override {
@@ -122,20 +121,19 @@ struct PhPinHeaderResource::Impl {
     bool i2cTransfer(int bus, int address, const std::string &tx,
                      std::string &rx, size_t readLength) override {
       return with([&](Impl &impl) {
-        auto *handle = impl.use(impl.i2c, bus, [](PhPinHeaderResource &h,
-                                                  const PhI2cConfig &c) {
-          return h.openI2c(c);
-        });
+        auto *handle = impl.use(
+            impl.i2c, bus, [](PhPinHeaderResource &h, const PhI2cConfig &c) {
+              return h.openI2c(c);
+            });
         return handle && handle->transfer(address, tx, rx, readLength);
       });
     }
 
     bool acquireSpi(const PhSpiConfig &config) override {
       return with([&](Impl &impl) {
-        return impl.acquire(impl.spi, std::make_pair(config.bus, config.cs),
-                            config, [&](PhPinHeaderResource &h) {
-                              return h.openSpi(config);
-                            });
+        return impl.acquire(
+            impl.spi, std::make_pair(config.bus, config.cs), config,
+            [&](PhPinHeaderResource &h) { return h.openSpi(config); });
       });
     }
     void releaseSpi(int bus, int cs) override {
@@ -281,8 +279,8 @@ void PhPinHeaderResource::closeAll(
   }
 }
 
-std::unique_ptr<PhPwmChannel> PhPinHeaderResource::openPwm(int pin,
-                                                           const PhPwmConfig &) {
+std::unique_ptr<PhPwmChannel>
+PhPinHeaderResource::openPwm(int pin, const PhPwmConfig &) {
   (void)pin;
   return nullptr;
 }

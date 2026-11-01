@@ -12,8 +12,8 @@
 // A device as a project asset: one physical (or simulated) piece of hardware,
 // referenced from anywhere in the project the way a texture is -- a graph
 // node, a 3D component, a Media Player for a picture it has -- and shared by
-// all of them. It runs while anything that uses it is active (the resource's enable
-// count) and stops with the last.
+// all of them. It runs while anything that uses it is active (the resource's
+// enable count) and stops with the last.
 //
 // What a device offers comes in three shapes:
 //   sensors    what it measures, published as it happens (PhSensor): a depth
@@ -85,8 +85,8 @@ public:
   std::vector<std::shared_ptr<PhDeviceService>> getServices() const;
   // The service of `kind` called `name`; with an empty name, the first of
   // that kind. Null when there is none.
-  std::shared_ptr<PhDeviceService> findService(const std::string &kind,
-                                               const std::string &name = {}) const;
+  std::shared_ptr<PhDeviceService>
+  findService(const std::string &kind, const std::string &name = {}) const;
   template <typename S>
   std::shared_ptr<S> findService(const std::string &name = {}) const {
     return phServiceCast<S>(findService(S::kKind, name));

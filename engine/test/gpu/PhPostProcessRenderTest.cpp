@@ -56,7 +56,8 @@ struct FlatSceneFixture {
   explicit FlatSceneFixture(const PhColor &color) {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
-    plane = PhPrimitiveMesh3d::createPlane(100.0f, 100.0f);
+    plane = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(100.0f, 100.0f));
     material = std::make_shared<PhUnlitMaterial3dResource>();
     material->setBaseColor(color);
 
@@ -228,7 +229,8 @@ TEST_F(PhPostProcessRender, FxaaSoftensASilhouetteEdge) {
   // diagonally and aliases.
   auto build = [](PhScene3d &scene) {
     static std::vector<std::shared_ptr<void>> keepAlive;
-    auto quad = PhPrimitiveMesh3d::createPlane(4.0f, 4.0f);
+    auto quad = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makePlaneGeometry(4.0f, 4.0f));
     keepAlive.push_back(quad);
     auto material = std::make_shared<PhUnlitMaterial3dResource>();
     material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));

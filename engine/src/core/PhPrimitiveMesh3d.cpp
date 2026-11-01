@@ -1,6 +1,5 @@
 #include "PhPrimitiveMesh3d.hpp"
 #include "PhMesh3d.hpp"
-#include "PhMesh3dResource.hpp"
 #include <cmath>
 #include <numbers>
 #include <vector>
@@ -66,13 +65,6 @@ void appendCap(std::vector<Vertex> &vertices, std::vector<uint32_t> &indices,
     else
       indices.insert(indices.end(), {center, i0, i1});
   }
-}
-
-// Resource wrapper shared by all createX helpers.
-std::shared_ptr<PhMesh3dResource> wrap(std::shared_ptr<PhMesh3d> mesh) {
-  auto resource = std::make_shared<PhMesh3dResource>();
-  resource->setMesh(std::move(mesh));
-  return resource;
 }
 
 } // namespace
@@ -232,11 +224,11 @@ std::shared_ptr<PhMesh3d> makeTorusGeometry(float radius, float tubeRadius,
       float b = r * 2.0f * kPi / rings;
       float cb = std::cos(b), sb = std::sin(b);
       float nx = ca * cb, ny = sb, nz = sa * cb;
-      vertices.push_back(makeVertex(
-          ca * (radius + cb * tubeRadius), sb * tubeRadius,
-          sa * (radius + cb * tubeRadius), nx, ny, nz,
-          static_cast<float>(i) / segments,
-          1.0f - static_cast<float>(r) / rings));
+      vertices.push_back(makeVertex(ca * (radius + cb * tubeRadius),
+                                    sb * tubeRadius,
+                                    sa * (radius + cb * tubeRadius), nx, ny, nz,
+                                    static_cast<float>(i) / segments,
+                                    1.0f - static_cast<float>(r) / rings));
     }
   }
   for (int i = 0; i < segments; ++i) {
@@ -330,68 +322,6 @@ std::shared_ptr<PhMesh3d> makeEllipsoidGeometry(float radiusX, float radiusY,
     }
   }
   return makeGeometry(vertices, indices);
-}
-
-std::shared_ptr<PhMesh3dResource> createBox(float width, float height,
-                                            float depth) {
-  return wrap(makeBoxGeometry(width, height, depth));
-}
-
-std::shared_ptr<PhMesh3dResource> createPlane(float width, float depth) {
-  return wrap(makePlaneGeometry(width, depth));
-}
-
-std::shared_ptr<PhMesh3dResource> createSphere(float radius, int segments,
-                                               int rings) {
-  return wrap(makeSphereGeometry(radius, segments, rings));
-}
-
-std::shared_ptr<PhMesh3dResource> createCylinder(float radius, float height,
-                                                 int segments) {
-  return wrap(makeCylinderGeometry(radius, height, segments));
-}
-
-std::shared_ptr<PhMesh3dResource> createCone(float radius, float height,
-                                             int segments) {
-  return wrap(makeConeGeometry(radius, height, segments));
-}
-
-std::shared_ptr<PhMesh3dResource> createTorus(float radius, float tubeRadius,
-                                              int segments, int rings) {
-  return wrap(makeTorusGeometry(radius, tubeRadius, segments, rings));
-}
-
-std::shared_ptr<PhMesh3dResource> createCapsule(float radius, float height,
-                                                int segments, int rings) {
-  return wrap(makeCapsuleGeometry(radius, height, segments, rings));
-}
-
-std::shared_ptr<PhMesh3dResource> createEllipsoid(float radiusX, float radiusY,
-                                                  float radiusZ, int segments,
-                                                  int rings) {
-  return wrap(
-      makeEllipsoidGeometry(radiusX, radiusY, radiusZ, segments, rings));
-}
-
-std::shared_ptr<PhMesh3dResource> unitBox() {
-  static const std::shared_ptr<PhMesh3dResource> mesh = createBox(1, 1, 1);
-  return mesh;
-}
-
-std::shared_ptr<PhMesh3dResource> unitSphere() {
-  static const std::shared_ptr<PhMesh3dResource> mesh = createSphere(0.5f);
-  return mesh;
-}
-
-std::shared_ptr<PhMesh3dResource> unitCylinder() {
-  static const std::shared_ptr<PhMesh3dResource> mesh =
-      createCylinder(0.5f, 1.0f);
-  return mesh;
-}
-
-std::shared_ptr<PhMesh3dResource> unitPlane() {
-  static const std::shared_ptr<PhMesh3dResource> mesh = createPlane(1, 1);
-  return mesh;
 }
 
 } // namespace PhPrimitiveMesh3d

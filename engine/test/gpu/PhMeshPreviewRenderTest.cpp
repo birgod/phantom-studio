@@ -57,7 +57,8 @@ std::vector<float> sortedShapeLuminance(const PhImage &frame) {
 
 TEST_F(PhMeshPreviewRender, TheShapeIsShadedRatherThanSaturated) {
   PhScene3dPreview preview;
-  ASSERT_TRUE(preview.openMesh(PhPrimitiveMesh3d::createSphere()));
+  ASSERT_TRUE(preview.openMesh(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeSphereGeometry())));
 
   auto frame = preview.render(128);
   ASSERT_NE(frame, nullptr);

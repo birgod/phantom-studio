@@ -24,9 +24,8 @@ struct Lens {
       k.fx = fx;
       k.fy = fy;
     } else {
-      const float half =
-          0.5f * std::clamp(horizontalFov, 1.0f, 179.0f) *
-          std::numbers::pi_v<float> / 180.0f;
+      const float half = 0.5f * std::clamp(horizontalFov, 1.0f, 179.0f) *
+                         std::numbers::pi_v<float> / 180.0f;
       k.fx = 0.5f * static_cast<float>(width) / std::tan(half);
       k.fy = k.fx; // square pixels
     }

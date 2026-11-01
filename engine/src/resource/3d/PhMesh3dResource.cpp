@@ -22,6 +22,11 @@ struct PhMesh3dResource::Impl {
 
 PhMesh3dResource::PhMesh3dResource() : _impl(std::make_unique<Impl>()) {}
 
+PhMesh3dResource::PhMesh3dResource(std::shared_ptr<PhMesh3d> mesh)
+    : PhMesh3dResource() {
+  setMesh(std::move(mesh));
+}
+
 PhMesh3dResource::~PhMesh3dResource() {
   if (_impl->vertexBuffer) {
     _impl->vertexBuffer->destroy();

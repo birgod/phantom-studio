@@ -65,8 +65,7 @@ const std::vector<PhFontFaceInfo> &fonts() {
     if (!FcInit())
       return;
     FcPattern *pat = FcPatternCreate();
-    FcObjectSet *os =
-        FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_FILE, nullptr);
+    FcObjectSet *os = FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_FILE, nullptr);
     FcFontSet *set = FcFontList(nullptr, pat, os);
     if (set) {
       cache.reserve(set->nfont);
@@ -108,7 +107,7 @@ void initialize() {
     setenv("FONTCONFIG_PATH", "/etc/fonts", 0);
 #endif
   StderrSilencer silence; // swallow the one-time version-skew parse warnings
-  FcInit();               // subsequent FcInit() calls reuse this config silently
+  FcInit(); // subsequent FcInit() calls reuse this config silently
 }
 
 const std::vector<PhFontFaceInfo> &listFonts() { return fonts(); }

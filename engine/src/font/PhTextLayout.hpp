@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-class PhFontResource;
+class PhFontFace;
 
 enum class PhTextAlign { Left, Center, Right };
 
@@ -30,7 +30,7 @@ std::vector<char32_t> PH_API phDecodeUtf8(const std::string &utf8);
 
 // Lay out text using the font's metrics and kerning. '\n' starts a new line.
 // All outputs are em-normalized; lineSpacing scales the font line height.
-PhTextLayout PH_API phLayoutText(const PhFontResource &font,
+PhTextLayout PH_API phLayoutText(const PhFontFace &font,
                                  const std::string &utf8,
                                  PhTextAlign align = PhTextAlign::Left,
                                  float lineSpacing = 1.0f);
