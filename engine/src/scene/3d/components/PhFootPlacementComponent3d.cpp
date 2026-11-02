@@ -58,6 +58,7 @@ struct PhFootPlacementComponent3d::Impl {
   double stepHeight = 0.5;
   double stepDepth = 0.5;
   bool moveHips = true;
+  bool plantFeet = false;
   bool alignFeet = true;
   double maxFootAngle = 30.0;
   double smoothing = 0.08;
@@ -112,6 +113,13 @@ bool PhFootPlacementComponent3d::getMoveHips() const { return _impl->moveHips; }
 void PhFootPlacementComponent3d::setMoveHips(bool move) {
   _impl->moveHips = move;
   notifyPropertyChanged("moveHips");
+}
+bool PhFootPlacementComponent3d::getPlantFeet() const {
+  return _impl->plantFeet;
+}
+void PhFootPlacementComponent3d::setPlantFeet(bool plant) {
+  _impl->plantFeet = plant;
+  notifyPropertyChanged("plantFeet");
 }
 bool PhFootPlacementComponent3d::getAlignFeet() const {
   return _impl->alignFeet;
@@ -190,10 +198,18 @@ void PhFootPlacementComponent3d::onUpdateContent() {
 
   Vec3 ankle[2];
   bool grounded[2] = {false, false};
+  // How far each foot is from standing on the floor at its rest height:
+  // planting it closes that (not followed over time -- the pose under is
+  // where the foot is now).
+  double plant[2] = {0.0, 0.0};
   for (int s = 0; s < 2; ++s) {
     const Leg &leg = kLegs[s];
     ankle[s] = worldPosition(*nodeOf(leg.foot));
     const double lifted = (ankle[s] - floor).dot(up);
+    const double rest =
+        figure.rest[static_cast<size_t>(leg.foot)].position.toEigen().y();
+    if (impl.plantFeet)
+      plant[s] = rest - lifted;
 
     // Down from above where the foot would stand on the floor.
     const Vec3 from = ankle[s] - up * lifted + up * impl.stepHeight;
@@ -214,10 +230,9 @@ void PhFootPlacementComponent3d::onUpdateContent() {
       const Vec3 normal = hit.normal.toEigen().cast<double>().normalized();
       const double angle = std::acos(std::clamp(up.dot(normal), -1.0, 1.0));
       const Vec3 axis = up.cross(normal);
-      const double rest =
-          figure.rest[static_cast<size_t>(leg.foot)].position.toEigen().y();
       const double planted =
-          std::clamp(1.0 - (lifted - rest) / kLift, 0.0, 1.0);
+          impl.plantFeet ? 1.0
+                         : std::clamp(1.0 - (lifted - rest) / kLift, 0.0, 1.0);
       if (axis.squaredNorm() > 1e-12)
         tilt = Quat(Eigen::AngleAxisd(std::min(angle, maxTilt) * planted,
                                       axis.normalized()));
@@ -227,9 +242,12 @@ void PhFootPlacementComponent3d::onUpdateContent() {
 
   const double w = impl.weight;
   // The hips down as far as the lower foot goes (up, if both go up): the
-  // other leg bends to reach its own.
-  const double drop =
-      impl.moveHips ? w * std::min(impl.offset[0], impl.offset[1]) : 0.0;
+  // other leg bends to reach its own. A planted foot in the air takes them
+  // down too; one through the floor bends its knee and leaves them.
+  const double drop = impl.moveHips
+                          ? w * (std::min(impl.offset[0], impl.offset[1]) +
+                                 std::min({plant[0], plant[1], 0.0}))
+                          : 0.0;
   {
     const Vec3 to = worldPosition(*hips) + up * drop;
     const PhNode3d *parent = hips->getParent();
@@ -249,7 +267,7 @@ void PhFootPlacementComponent3d::onUpdateContent() {
     PhNode3d *lower = nodeOf(leg.lower);
     PhNode3d *foot = nodeOf(leg.foot);
     const Quat footAt = worldRotation(foot);
-    const Vec3 target = ankle[s] + up * (w * impl.offset[s]);
+    const Vec3 target = ankle[s] + up * (w * (impl.offset[s] + plant[s]));
     const PhTwoBoneIkSolution solved = phSolveTwoBoneIk(
         PhVector3d(worldPosition(*upper)), PhVector3d(worldPosition(*lower)),
         PhVector3d(worldPosition(*foot)), PhQuaterniond(worldRotation(upper)),
@@ -330,6 +348,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Lower the hips as far as the lower foot goes, so that both legs "
             "reach the ground.")
+      .property("plantFeet", &PhFootPlacementComponent3d::getPlantFeet,
+                &PhFootPlacementComponent3d::setPlantFeet)
+      .meta(PhMeta::Description,
+            "Stand each foot on the ground at its rest height whatever the "
+            "pose under says: a foot in the air comes down (the hips with it), "
+            "one through the floor bends the knee. For a retarget whose legs "
+            "are not seen; a foot lifted on purpose comes down too.")
       .property("alignFeet", &PhFootPlacementComponent3d::getAlignFeet,
                 &PhFootPlacementComponent3d::setAlignFeet)
       .meta(PhMeta::Description, "Tip a planted foot to lie on a slope.")

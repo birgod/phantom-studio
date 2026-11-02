@@ -19,6 +19,15 @@ enum class PhRetargetLowerBody : uint8_t {
   Ignore,
 };
 
+// How high a retarget puts the hips while it does not follow them (their
+// points or the knees out of view), someone being seen.
+enum class PhRetargetHipsHeight : uint8_t {
+  // As high as they were last followed: the figure stands as it stood.
+  Held,
+  // As high as the pose under has them: a sitting animation under it sits.
+  PoseUnder,
+};
+
 // What a retarget does once the source shows no one: their trunk (the hips,
 // or both shoulders) not seen -- a performer who walked out of view. A bone
 // lost while the trunk is seen always goes back.
@@ -88,6 +97,8 @@ public:
   void setForearmTwist(double share);
   PhRetargetLowerBody getLowerBody() const;
   void setLowerBody(PhRetargetLowerBody lowerBody);
+  PhRetargetHipsHeight getUnseenHipsHeight() const;
+  void setUnseenHipsHeight(PhRetargetHipsHeight height);
   PhRetargetWhenLost getWhenLost() const;
   void setWhenLost(PhRetargetWhenLost whenLost);
   // How long a bone the source has lost stays where it was, then how long it

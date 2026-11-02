@@ -12,6 +12,8 @@
 // legs reach there by two-bone IK, bending the way they already bend; the hips
 // come down as far as the lower foot has to, so a leg on a step bends rather
 // than the other hanging in the air; a planted foot tips to lie on a slope.
+// With `plantFeet` the feet stand on the ground whatever height the pose
+// under has them at (a retarget whose hips are where the legs are not seen).
 //
 // For any figure: an animation, a retarget, a pose left in the editor. Laid
 // over the pose under it in the content phase, as the other character IK is,
@@ -40,6 +42,12 @@ public:
   void setStepDepth(double metres);
   bool getMoveHips() const;
   void setMoveHips(bool move);
+  // Put each foot on the ground at the height it stands at rest, however
+  // high the pose under has it: a foot in the air comes down (the hips with
+  // it, if they must), one through the floor bends the knee. A foot lifted
+  // on purpose comes down too.
+  bool getPlantFeet() const;
+  void setPlantFeet(bool plant);
   bool getAlignFeet() const;
   void setAlignFeet(bool align);
   // The steepest slope a foot tips to lie on, degrees.

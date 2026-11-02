@@ -160,6 +160,7 @@ struct PhRetargetComponent3d::Impl {
   double reachHands = 0.0;
   double forearmTwist = 0.5;
   PhRetargetLowerBody lowerBody = PhRetargetLowerBody::Auto;
+  PhRetargetHipsHeight unseenHipsHeight = PhRetargetHipsHeight::Held;
   PhRetargetWhenLost whenLost = PhRetargetWhenLost::Return;
   double lostHold = 0.0;
   double lostFade = 0.5;
@@ -368,6 +369,13 @@ PhRetargetLowerBody PhRetargetComponent3d::getLowerBody() const {
 void PhRetargetComponent3d::setLowerBody(PhRetargetLowerBody lowerBody) {
   _impl->lowerBody = lowerBody;
   notifyPropertyChanged("lowerBody");
+}
+PhRetargetHipsHeight PhRetargetComponent3d::getUnseenHipsHeight() const {
+  return _impl->unseenHipsHeight;
+}
+void PhRetargetComponent3d::setUnseenHipsHeight(PhRetargetHipsHeight height) {
+  _impl->unseenHipsHeight = height;
+  notifyPropertyChanged("unseenHipsHeight");
 }
 PhRetargetWhenLost PhRetargetComponent3d::getWhenLost() const {
   return _impl->whenLost;
@@ -601,8 +609,12 @@ void PhRetargetComponent3d::onUpdateContent() {
       const Eigen::Matrix4f parent = inFrame(node->getParent(), *root);
       const Eigen::Vector3f underAt =
           (parent * underPosition.toEigen().homogeneous()).head<3>();
-      const Vec3d at = *placeAcross + up * impl.hipsHeight.value_or(
-                                               up.dot(underAt.cast<double>()));
+      const double underHeight = up.dot(underAt.cast<double>());
+      const Vec3d at =
+          *placeAcross +
+          up * (impl.unseenHipsHeight == PhRetargetHipsHeight::PoseUnder
+                    ? underHeight
+                    : impl.hipsHeight.value_or(underHeight));
       const Eigen::Vector4f local =
           parent.inverse() *
           Eigen::Vector4f(Eigen::Vector3f(at.cast<float>()).homogeneous());
@@ -708,6 +720,11 @@ PH_REGISTRATION {
       .value("Follow", PhRetargetLowerBody::Follow)
       .value("Ignore", PhRetargetLowerBody::Ignore);
 
+  PhEnum<PhRetargetHipsHeight>("RetargetHipsHeight")
+      .module("Scene3d")
+      .value("Held", PhRetargetHipsHeight::Held)
+      .value("PoseUnder", PhRetargetHipsHeight::PoseUnder);
+
   PhEnum<PhRetargetWhenLost>("RetargetWhenLost")
       .module("Scene3d")
       .value("Return", PhRetargetWhenLost::Return)
@@ -777,6 +794,14 @@ PH_REGISTRATION {
             "seen -- otherwise the hips stay where they are and the legs go to "
             "the pose under, as for someone sitting at a webcam. Follow: "
             "always. Ignore: the upper body only.")
+      .property("unseenHipsHeight", &PhRetargetComponent3d::getUnseenHipsHeight,
+                &PhRetargetComponent3d::setUnseenHipsHeight)
+      .meta(PhMeta::Description,
+            "How high the hips are while not followed (their points or the "
+            "knees out of view), placed across the floor by the neck. Held: as "
+            "high as last followed -- the figure stands as it stood. "
+            "PoseUnder: as the pose under has them -- a sitting animation "
+            "under it sits where the person is.")
       .property("whenLost", &PhRetargetComponent3d::getWhenLost,
                 &PhRetargetComponent3d::setWhenLost)
       .meta(PhMeta::Description,

@@ -1004,6 +1004,44 @@ TEST(PhRetargetComponent3d, HipsNeverSeenArePlacedByTheNeck) {
       << f.retarget->getStatus();
 }
 
+// Asked to, the hips while not followed are as high as the pose under has
+// them (a sitting animation under it): across the floor still by the neck.
+TEST(PhRetargetComponent3d, UnseenHipsCanTakeTheirHeightFromThePoseUnder) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  body.publish(body.rest);
+  f.step();
+  const Vec3 standingAt = inFrame(*f.root, *f.nodes[Bone::Hips]);
+  // The pose under sits: its hips 0.4 lower.
+  PhNode3d *hips = f.nodes[Bone::Hips];
+  f.retarget->peelPose();
+  hips->transform().setPosition(hips->transform().position() +
+                                PhVector3f(Vec3(hips->getParent()
+                                                    ->getWorldMatrix()
+                                                    .toEigen()
+                                                    .inverse()
+                                                    .topLeftCorner<3, 3>() *
+                                                Vec3(0, -0.4f, 0))));
+  std::map<Bone, Vec3> at = body.rest;
+  for (auto &[b, p] : at)
+    p += Vec3(0.3f, -0.4f, 0);
+  const std::initializer_list<Bone> legs = {
+      Bone::Hips,         Bone::LeftUpperLeg,  Bone::RightUpperLeg,
+      Bone::LeftLowerLeg, Bone::RightLowerLeg, Bone::LeftFoot,
+      Bone::RightFoot,    Bone::LeftToes,      Bone::RightToes};
+  body.publish(at, legs);
+  f.retarget->updateContent();
+  // Held (the default): standing as it stood.
+  EXPECT_LT((inFrame(*f.root, *hips) - (standingAt + Vec3(0.3f, 0, 0))).norm(),
+            1e-4f);
+  f.retarget->setUnseenHipsHeight(PhRetargetHipsHeight::PoseUnder);
+  f.step();
+  EXPECT_LT(
+      (inFrame(*f.root, *hips) - (standingAt + Vec3(0.3f, -0.4f, 0))).norm(),
+      1e-4f)
+      << f.retarget->getStatus();
+}
+
 // From the chest up: the hips and the trunk's own points out of view, the
 // trunk still turns as the shoulders do (the hips staying where they are).
 TEST(PhRetargetComponent3d, WithTheHipsOutOfViewTheTrunkTurnsWithTheShoulders) {

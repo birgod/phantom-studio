@@ -184,6 +184,41 @@ TEST(PhFootPlacementComponent3d, APlantedFootLiesOnASlope) {
 }
 
 // What is saved is the pose under it, and switched off it stands as it did.
+// Planting: feet the pose under has in the air come down, the hips with
+// them; feet it has through the floor bend their knees, the hips left.
+TEST(PhFootPlacementComponent3d, PlantedFeetStandOnTheGroundAtTheirRestHeight) {
+  Stage s;
+  ground(*s.world, 0, 0, 0.0f, 4, 4);
+  s.feet->setPlantFeet(true);
+  s.step(); // at rest: ankles 0.08 up
+  const float ankle = s.figure.at("LeftFoot").y();
+  const float thigh =
+      (s.figure.at("LeftLeg") - s.figure.at("LeftUpLeg")).norm();
+  PhNode3d *hips = s.figure.bones.at("Hips");
+
+  hips->transform().setPosition(PhVector3f(Vec3(0, 1.05f, 0)));
+  s.step();
+  EXPECT_NEAR(s.figure.at("LeftFoot").y(), ankle, kTolerance)
+      << s.feet->getStatus();
+  EXPECT_NEAR(s.figure.at("RightFoot").y(), ankle, kTolerance);
+  EXPECT_NEAR(s.figure.at("Hips").y(), 0.95f, kTolerance);
+
+  hips->transform().setPosition(PhVector3f(Vec3(0, 0.8f, 0)));
+  s.step();
+  EXPECT_NEAR(s.figure.at("LeftFoot").y(), ankle, kTolerance)
+      << s.feet->getStatus();
+  EXPECT_NEAR(s.figure.at("Hips").y(), 0.8f, kTolerance);
+  EXPECT_NEAR((s.figure.at("LeftLeg") - s.figure.at("LeftUpLeg")).norm(), thigh,
+              1e-4f);
+  EXPECT_LT(s.figure.at("LeftLeg").z(), s.figure.at("LeftUpLeg").z() - 0.1f)
+      << "the knee bends forward";
+
+  // Not planting, the pose under keeps its feet where it has them.
+  s.feet->setPlantFeet(false);
+  s.step();
+  EXPECT_NEAR(s.figure.at("LeftFoot").y(), ankle - 0.15f, kTolerance);
+}
+
 TEST(PhFootPlacementComponent3d, LeavesThePoseUnderItAlone) {
   Stage s;
   ground(*s.world, 0, 0, -0.1f, 4, 4);
