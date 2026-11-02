@@ -558,6 +558,20 @@ TEST(PhSceneRuntimeTest, PublishesObjectDirectoryAfterTasks) {
       directoryContainsName(runtime.latestObjectDirectory(), "Updated"));
 }
 
+// A stopped scene with live content still changes on its own (a retarget's
+// `tracking`), so what it publishes follows without any edit.
+TEST(PhSceneRuntimeTest, ALiveSceneRepublishesItsDirectoryWhileStopped) {
+  class LiveScene : public DirectoryScene {
+  public:
+    bool hasLiveContent() const override { return true; }
+  };
+  auto scene = std::make_shared<LiveScene>();
+  PhSceneRuntime runtime(scene);
+  scene->object.setName("Moved");
+  runtime.update();
+  EXPECT_TRUE(directoryContainsName(runtime.latestObjectDirectory(), "Moved"));
+}
+
 TEST(PhSceneRuntimeTest, TaskCompletionRunsAfterObjectDirectoryPublish) {
   auto scene = std::make_shared<DirectoryScene>();
   PhSceneRuntime runtime(scene);

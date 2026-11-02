@@ -562,9 +562,12 @@ void phHumanoidSwingFromPositions(PhHumanoidPose &pose) {
       continue;
     const Quat rest = b.rest.rotation.toEigen();
     std::optional<Quat> swing;
+    bool aimable = false; // some child to aim at is in the skeleton
     for (Bone child : aimedAt(bone(i))) {
       const PhHumanoidBonePose &c = pose[child];
-      if (!c.present || c.confidence <= 0.0f)
+      aimable = aimable || c.present;
+      // From where it is to where its child is: its own point lost, neither.
+      if (!c.present || c.confidence <= 0.0f || b.confidence <= 0.0f)
         continue;
       const Vec3 from = c.rest.position.toEigen() - b.rest.position.toEigen();
       const Vec3 to = c.now.position.toEigen() - b.now.position.toEigen();
@@ -585,6 +588,29 @@ void phHumanoidSwingFromPositions(PhHumanoidPose &pose) {
         }
       }
       break;
+    }
+    if (!swing && aimable) {
+      // Where it points is not known; the pair across it may still say how
+      // it turned about the rest (a trunk whose hips are out of view, the
+      // shoulders in it: it turns and tips with them, but does not lean).
+      for (auto [l, r] : across(bone(i))) {
+        if (!pose.has(l) || !pose.has(r) || pose[l].confidence <= 0.0f ||
+            pose[r].confidence <= 0.0f)
+          continue;
+        const Vec3 from =
+            pose[r].rest.position.toEigen() - pose[l].rest.position.toEigen();
+        const Vec3 to =
+            pose[r].now.position.toEigen() - pose[l].now.position.toEigen();
+        if (from.squaredNorm() > 1e-12 && to.squaredNorm() > 1e-12) {
+          swing = Quat::FromTwoVectors(from, to);
+          b.confidence = std::min(pose[l].confidence, pose[r].confidence);
+        }
+        break;
+      }
+      // Otherwise it is lost too (a forearm whose wrist went out of view),
+      // not turned as its parent is.
+      if (!swing)
+        b.confidence = 0.0f;
     }
     if (!swing) {
       swing = Quat::Identity();
@@ -767,8 +793,7 @@ phRetargetHumanoid(const PhHumanoidPose &sourceIn, const PhHumanoidPose &target,
     const Quat upperTurn = turnOf(upper);
     const Quat lowerTurn = turnOf(lower);
     const double forearm = twistAbout(upperTurn.inverse() * lowerTurn, axis);
-    const double wrist =
-        twistAbout(lowerTurn.inverse() * turnOf(hand), axis);
+    const double wrist = twistAbout(lowerTurn.inverse() * turnOf(hand), axis);
     const Quat shared =
         lowerTurn *
         Quat(Eigen::AngleAxisd(share * (forearm + wrist) - forearm, axis));
@@ -797,21 +822,25 @@ phRetargetHumanoid(const PhHumanoidPose &sourceIn, const PhHumanoidPose &target,
 
   const double sourceReach = armReach(source);
   const double targetReach = armReach(target);
+  // Where the points are, as measured: a hand whose turn is not known (its
+  // knuckles lost) is still where it is.
   const auto tracked = [&](Bone b) {
-    return source.has(b) && source[b].confidence > 0.0f;
+    return sourceIn.has(b) && sourceIn[b].confidence > 0.0f;
   };
-  if (sourceReach > 1e-9 && targetReach > 1e-9 &&
-      tracked(Bone::LeftUpperArm) && tracked(Bone::RightUpperArm)) {
-    const Vec3 middle = 0.5 * (source[Bone::LeftUpperArm].now.position.toEigen() +
-                               source[Bone::RightUpperArm].now.position.toEigen());
+  if (sourceReach > 1e-9 && targetReach > 1e-9 && tracked(Bone::LeftUpperArm) &&
+      tracked(Bone::RightUpperArm)) {
+    const Vec3 middle =
+        0.5 * (source[Bone::LeftUpperArm].now.position.toEigen() +
+               source[Bone::RightUpperArm].now.position.toEigen());
     for (size_t side = 0; side < kArms.size(); ++side) {
       const auto &[upper, lower, hand] = kArms[side];
-      if (!tracked(lower) || !tracked(hand) || !target.has(upper) ||
-          !target.has(lower) || !target.has(hand))
+      // The elbow need not be seen: the hand says where the arm reaches.
+      if (!tracked(hand) || !target.has(upper) || !target.has(lower) ||
+          !target.has(hand))
         continue;
-      out.handReach[side] =
-          PhVector3d(Vec3(turn * (source[hand].now.position.toEigen() - middle) *
-                          (targetReach / sourceReach)));
+      out.handReach[side] = PhVector3d(
+          Vec3(turn * (source[hand].now.position.toEigen() - middle) *
+               (targetReach / sourceReach)));
     }
   }
   return out;

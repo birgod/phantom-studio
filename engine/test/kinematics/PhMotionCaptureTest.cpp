@@ -20,6 +20,8 @@
 #include "PhScene3dArchive.hpp"
 #include "PhSceneContainer3dResource.hpp"
 #include <Eigen/Geometry>
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +31,7 @@
 #include <numbers>
 #include <random>
 #include <sstream>
+#include <thread>
 
 namespace {
 
@@ -493,9 +496,9 @@ TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
   retarget->updateContent();
   EXPECT_NE(retarget->getStatus().find("2 hands reaching"), std::string::npos)
       << retarget->getStatus();
-  EXPECT_LT(straightness(Bone::LeftUpperArm, Bone::LeftLowerArm,
-                         Bone::LeftHand),
-            0.02f);
+  EXPECT_LT(
+      straightness(Bone::LeftUpperArm, Bone::LeftLowerArm, Bone::LeftHand),
+      0.02f);
   EXPECT_LT(angle(bone(*targetRoot, target[Bone::LeftUpperArm],
                        target[Bone::LeftLowerArm]),
                   Vec3(1, 0, 0)),
@@ -522,15 +525,16 @@ TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
   retarget->setReachHands(1.0);
   retarget->updateContent();
   EXPECT_LT(apart(), 1e-3f);
-  EXPECT_GT(straightness(Bone::LeftUpperArm, Bone::LeftLowerArm,
-                         Bone::LeftHand),
-            0.3f);
-  EXPECT_GT(std::abs(rotationOf(target[Bone::LeftHand]->getWorldMatrix())
-                         .dot(handTurn)),
-            1.0f - 1e-5f);
+  EXPECT_GT(
+      straightness(Bone::LeftUpperArm, Bone::LeftLowerArm, Bone::LeftHand),
+      0.3f);
+  EXPECT_GT(
+      std::abs(
+          rotationOf(target[Bone::LeftHand]->getWorldMatrix()).dot(handTurn)),
+      1.0f - 1e-5f);
   // The elbows bend down, each on its own side.
-  for (auto [lower, x] :
-       {std::pair{Bone::LeftLowerArm, 1.0f}, std::pair{Bone::RightLowerArm, -1.0f}}) {
+  for (auto [lower, x] : {std::pair{Bone::LeftLowerArm, 1.0f},
+                          std::pair{Bone::RightLowerArm, -1.0f}}) {
     const Vec3 elbow = inFrame(*targetRoot, *target[lower]);
     EXPECT_LT(elbow.y(), 1.45f - 0.05f) << phHumanoidBoneName(lower);
     EXPECT_GT(elbow.x() * x, 0.0f) << phHumanoidBoneName(lower);
@@ -603,6 +607,403 @@ TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
                   Vec3(-1, 0, 0)),
             1e-4f);
   world.unload();
+}
+
+namespace {
+
+// A device that measures points only (no turns), as the Body Tracker does: a
+// T-pose skeleton by VRM's names, and frames of where each joint is and
+// whether it was seen.
+struct PointBody {
+  std::shared_ptr<FakeMocap> device = std::make_shared<FakeMocap>();
+  std::map<Bone, Vec3> rest = standing(1.0f, 0.0f);
+  std::shared_ptr<std::vector<PhSkeletonJoint>> joints =
+      std::make_shared<std::vector<PhSkeletonJoint>>();
+  std::vector<Bone> order;
+
+  PointBody() {
+    std::map<Bone, int> index;
+    for (const auto &[b, p] : rest) {
+      Bone parent = phHumanoidParent(b);
+      while (parent != Bone::Count && !index.contains(parent))
+        parent = phHumanoidParent(parent);
+      index[b] = static_cast<int>(joints->size());
+      joints->push_back({std::string(phHumanoidBoneName(b)),
+                         parent == Bone::Count ? -1 : index[parent],
+                         PhVector3f(p), PhQuaternionf::Identity()});
+      order.push_back(b);
+    }
+  }
+  void publish(const std::map<Bone, Vec3> &at,
+               std::initializer_list<Bone> lost = {}) {
+    PhSkeletonFrame frame;
+    frame.joints = joints;
+    for (Bone b : order) {
+      const bool seen = std::find(lost.begin(), lost.end(), b) == lost.end();
+      frame.positions.push_back(
+          PhVector3f(seen && at.contains(b) ? at.at(b) : rest.at(b)));
+      frame.confidence.push_back(seen ? 1.0f : 0.0f);
+    }
+    device->skeleton->publish(frame);
+  }
+};
+
+// The body with its left forearm turned up a quarter (the hand above the
+// elbow).
+std::map<Bone, Vec3> leftForearmUp(const std::map<Bone, Vec3> &rest) {
+  std::map<Bone, Vec3> at = rest;
+  const Vec3 elbow = rest.at(Bone::LeftLowerArm);
+  at[Bone::LeftHand] =
+      elbow + Vec3(0, (rest.at(Bone::LeftHand) - elbow).norm(), 0);
+  return at;
+}
+
+struct Follower {
+  PhNode3d world{"World"};
+  PhNode3d *root = world.createChild("Target");
+  std::map<Bone, PhNode3d *> nodes;
+  PhRetargetComponent3d *retarget = nullptr;
+
+  explicit Follower(PointBody &body, const std::map<Bone, Vec3> &at) {
+    nodes = build(*root, at, kMixamoNames, 6);
+    auto component = std::make_shared<PhRetargetComponent3d>();
+    retarget = component.get();
+    root->addComponent(component);
+    retarget->setDevice(PhSharedRef<PhDeviceResource>(body.device));
+    world.load();
+  }
+  ~Follower() { world.unload(); }
+  void step() {
+    retarget->peelPose();
+    retarget->updateContent();
+  }
+  Vec3 direction(Bone from, Bone to) const {
+    return bone(*root, nodes.at(from), nodes.at(to));
+  }
+};
+
+void sleepFor(int ms) {
+  std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
+
+} // namespace
+
+// A point the device loses does not snap its bone back: it stays where it was
+// and eases back to the pose under; seen again for a moment only, it does not
+// jerk back, and once seen for a while it eases in.
+TEST(PhRetargetComponent3d, ALostBoneHoldsAndEasesBackRatherThanSnapping) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  f.retarget->setLostFade(0.3);
+  const PhQuaternionf authored =
+      f.nodes[Bone::LeftLowerArm]->transform().rotation();
+  const auto up = leftForearmUp(body.rest);
+  body.publish(up);
+  f.step();
+  EXPECT_LT(
+      angle(f.direction(Bone::LeftLowerArm, Bone::LeftHand), Vec3(0, 1, 0)),
+      1e-3f);
+
+  // The hand lost: the forearm cannot be aimed, and stays as it was.
+  body.publish(up, {Bone::LeftHand});
+  f.step();
+  EXPECT_LT(
+      angle(f.direction(Bone::LeftLowerArm, Bone::LeftHand), Vec3(0, 1, 0)),
+      1e-3f);
+  // After the fade, back to the pose under it.
+  sleepFor(350);
+  f.step();
+  EXPECT_TRUE(
+      sameTurn(f.nodes[Bone::LeftLowerArm]->transform().rotation(), authored));
+
+  // Seen again for a moment: not yet.
+  body.publish(up);
+  f.step();
+  EXPECT_TRUE(
+      sameTurn(f.nodes[Bone::LeftLowerArm]->transform().rotation(), authored));
+  // Seen for a while: it eases in, and then follows.
+  sleepFor(120);
+  f.step();
+  sleepFor(200);
+  f.step();
+  EXPECT_LT(
+      angle(f.direction(Bone::LeftLowerArm, Bone::LeftHand), Vec3(0, 1, 0)),
+      1e-3f);
+}
+
+// With lostHold a lost bone stays where it was that long before going back.
+TEST(PhRetargetComponent3d, ALostBoneStaysForLostHoldBeforeGoingBack) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  f.retarget->setLostHold(0.3);
+  f.retarget->setLostFade(0.1);
+  const PhQuaternionf authored =
+      f.nodes[Bone::LeftLowerArm]->transform().rotation();
+  const auto up = leftForearmUp(body.rest);
+  body.publish(up);
+  f.step();
+  body.publish(up, {Bone::LeftHand});
+  f.step();
+  sleepFor(150);
+  f.step();
+  EXPECT_LT(
+      angle(f.direction(Bone::LeftLowerArm, Bone::LeftHand), Vec3(0, 1, 0)),
+      1e-3f);
+  sleepFor(350);
+  f.step();
+  EXPECT_TRUE(
+      sameTurn(f.nodes[Bone::LeftLowerArm]->transform().rotation(), authored));
+}
+
+// No one seen and asked to hold: the figure keeps its last pose however long,
+// and once someone is seen again a bone still lost goes back from there.
+TEST(PhRetargetComponent3d, WithNoOneSeenHoldKeepsTheLastPose) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  f.retarget->setWhenLost(PhRetargetWhenLost::Hold);
+  f.retarget->setLostFade(0.1);
+  const PhQuaternionf authored =
+      f.nodes[Bone::LeftLowerArm]->transform().rotation();
+  const auto up = leftForearmUp(body.rest);
+  body.publish(up);
+  f.step();
+
+  PhSkeletonFrame nobody;
+  nobody.joints = body.joints;
+  for (Bone b : body.order) {
+    nobody.positions.push_back(PhVector3f(body.rest.at(b)));
+    nobody.confidence.push_back(0.0f);
+  }
+  body.device->skeleton->publish(nobody);
+  f.step();
+  sleepFor(300);
+  f.step();
+  EXPECT_NE(f.retarget->getStatus().find("holding"), std::string::npos)
+      << f.retarget->getStatus();
+  EXPECT_LT(
+      angle(f.direction(Bone::LeftLowerArm, Bone::LeftHand), Vec3(0, 1, 0)),
+      1e-3f);
+
+  // A stray arm with no trunk (the tracker guessing after the person left)
+  // is no one: everything still holds, that arm too.
+  const PhQuaternionf heldRight =
+      f.nodes[Bone::RightUpperArm]->transform().rotation();
+  std::map<Bone, Vec3> stray = body.rest;
+  stray[Bone::RightLowerArm] =
+      body.rest.at(Bone::RightUpperArm) + Vec3(0, -0.3f, 0);
+  {
+    PhSkeletonFrame frame = nobody;
+    for (size_t j = 0; j < body.order.size(); ++j) {
+      const Bone b = body.order[j];
+      if (b == Bone::RightUpperArm || b == Bone::RightLowerArm ||
+          b == Bone::RightHand) {
+        frame.positions[j] = PhVector3f(stray.at(b));
+        frame.confidence[j] = 1.0f;
+      }
+    }
+    body.device->skeleton->publish(frame);
+  }
+  f.step();
+  sleepFor(300);
+  f.step();
+  EXPECT_NE(f.retarget->getStatus().find("holding"), std::string::npos)
+      << f.retarget->getStatus();
+  EXPECT_FALSE(f.retarget->isTracking());
+  EXPECT_TRUE(sameTurn(f.nodes[Bone::RightUpperArm]->transform().rotation(),
+                       heldRight));
+  EXPECT_LT(
+      angle(f.direction(Bone::LeftLowerArm, Bone::LeftHand), Vec3(0, 1, 0)),
+      1e-3f);
+
+  // Someone again, the left hand not seen: the forearm goes back from the
+  // pose it was held in, not at once.
+  body.publish(body.rest, {Bone::LeftHand});
+  f.step();
+  sleepFor(120);
+  f.step();
+  EXPECT_LT(
+      angle(f.direction(Bone::LeftLowerArm, Bone::LeftHand), Vec3(0, 1, 0)),
+      1e-3f)
+      << f.retarget->getStatus();
+  sleepFor(200);
+  f.step();
+  EXPECT_TRUE(
+      sameTurn(f.nodes[Bone::LeftLowerArm]->transform().rotation(), authored));
+
+  // Returning instead, it goes back with no one seen.
+  f.retarget->setWhenLost(PhRetargetWhenLost::Return);
+  body.publish(up);
+  f.step();
+  sleepFor(120);
+  f.step();
+  sleepFor(200);
+  f.step();
+  body.device->skeleton->publish(nobody);
+  f.step();
+  sleepFor(200);
+  f.step();
+  EXPECT_TRUE(
+      sameTurn(f.nodes[Bone::LeftLowerArm]->transform().rotation(), authored));
+}
+
+// `tracking` says whether anyone is followed, staying on for lostHold after
+// the last bone is lost; a graph reads it by reflection.
+TEST(PhRetargetComponent3d, TrackingSaysWhetherAnyoneIsSeen) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  f.retarget->setLostHold(0.2);
+  // The device moves it with the scene stopped, too.
+  EXPECT_TRUE(f.retarget->hasLiveContent());
+  const auto tracking = [&] {
+    return f.retarget->getTypeInfo()
+        ->getPropertyValue(f.retarget, "tracking")
+        .toBool();
+  };
+  f.step();
+  EXPECT_FALSE(tracking());
+  body.publish(body.rest);
+  f.step();
+  EXPECT_TRUE(tracking());
+
+  PhSkeletonFrame nobody;
+  nobody.joints = body.joints;
+  for (Bone b : body.order) {
+    nobody.positions.push_back(PhVector3f(body.rest.at(b)));
+    nobody.confidence.push_back(0.0f);
+  }
+  body.device->skeleton->publish(nobody);
+  f.step();
+  EXPECT_TRUE(tracking());
+  sleepFor(250);
+  f.step();
+  EXPECT_FALSE(tracking());
+}
+
+// Knees not seen (someone at a desk): the hips stay where the figure has them
+// and the legs keep the pose under; the trunk still leans as the body does.
+TEST(PhRetargetComponent3d, WithNoKneeSeenTheHipsStayPut) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  const PhVector3f hipsAt = f.nodes[Bone::Hips]->transform().position();
+  const PhQuaternionf legAt =
+      f.nodes[Bone::LeftUpperLeg]->transform().rotation();
+  // The body lower (sitting) and leaning forward from the hips.
+  std::map<Bone, Vec3> at = body.rest;
+  const Vec3 hips = body.rest.at(Bone::Hips);
+  const Quat lean(Eigen::AngleAxisf(-0.4f, Vec3::UnitX()));
+  const auto isLeg = [](Bone b) {
+    return b == Bone::LeftUpperLeg || b == Bone::LeftLowerLeg ||
+           b == Bone::LeftFoot || b == Bone::LeftToes ||
+           b == Bone::RightUpperLeg || b == Bone::RightLowerLeg ||
+           b == Bone::RightFoot || b == Bone::RightToes;
+  };
+  for (auto &[b, p] : at) {
+    p += Vec3(0.2f, -0.45f, 0);
+    if (b != Bone::Hips && !isLeg(b))
+      p = hips + Vec3(0.2f, -0.45f, 0) + lean * (body.rest.at(b) - hips);
+  }
+  body.publish(at, {Bone::LeftLowerLeg, Bone::RightLowerLeg, Bone::LeftFoot,
+                    Bone::RightFoot, Bone::LeftToes, Bone::RightToes});
+  f.step();
+  EXPECT_NE(f.retarget->getStatus().find("upper body only"), std::string::npos)
+      << f.retarget->getStatus();
+  EXPECT_LT((f.nodes[Bone::Hips]->transform().position() - hipsAt).norm(),
+            1e-6f);
+  EXPECT_TRUE(
+      sameTurn(f.nodes[Bone::LeftUpperLeg]->transform().rotation(), legAt));
+  EXPECT_LT(angle(f.direction(Bone::Spine, Bone::Chest), lean * Vec3(0, 1, 0)),
+            1e-3f);
+
+  // Told to follow the legs anyway, the hips go where the body's went.
+  f.retarget->setLowerBody(PhRetargetLowerBody::Follow);
+  f.step();
+  EXPECT_GT((f.nodes[Bone::Hips]->transform().position() - hipsAt).norm(),
+            0.1f);
+}
+
+// Followed across the floor, then seen from the chest up only (sat down):
+// the hips stay where they were put, not back to where the figure first
+// stood; with no one seen at all they go back.
+TEST(PhRetargetComponent3d, LostHipsStayWhereTheyWerePut) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  f.retarget->setLostFade(0.1);
+  const PhVector3f hipsAt = f.nodes[Bone::Hips]->transform().position();
+  std::map<Bone, Vec3> moved = body.rest;
+  for (auto &[b, p] : moved)
+    p += Vec3(0.5f, 0, 0.3f);
+  body.publish(moved);
+  f.step();
+  const PhVector3f placed = f.nodes[Bone::Hips]->transform().position();
+  ASSERT_GT((placed - hipsAt).norm(), 0.4f);
+
+  body.publish(moved, {Bone::Hips, Bone::LeftUpperLeg, Bone::RightUpperLeg,
+                       Bone::LeftLowerLeg, Bone::RightLowerLeg, Bone::LeftFoot,
+                       Bone::RightFoot, Bone::LeftToes, Bone::RightToes});
+  f.step();
+  sleepFor(200);
+  f.step();
+  EXPECT_TRUE(f.retarget->isTracking());
+  EXPECT_LT((f.nodes[Bone::Hips]->transform().position() - placed).norm(),
+            1e-5f)
+      << f.retarget->getStatus();
+
+  PhSkeletonFrame nobody;
+  nobody.joints = body.joints;
+  for (Bone b : body.order) {
+    nobody.positions.push_back(PhVector3f(body.rest.at(b)));
+    nobody.confidence.push_back(0.0f);
+  }
+  body.device->skeleton->publish(nobody);
+  f.step();
+  EXPECT_GT((f.nodes[Bone::Hips]->transform().position() - hipsAt).norm(),
+            0.4f);
+  sleepFor(200);
+  f.step();
+  EXPECT_LT((f.nodes[Bone::Hips]->transform().position() - hipsAt).norm(),
+            1e-5f);
+}
+
+// From the chest up: the hips and the trunk's own points out of view, the
+// trunk still turns as the shoulders do (the hips staying where they are).
+TEST(PhRetargetComponent3d, WithTheHipsOutOfViewTheTrunkTurnsWithTheShoulders) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  const PhVector3f hipsAt = f.nodes[Bone::Hips]->transform().position();
+  const Vec3 neck = body.rest.at(Bone::Neck);
+  const Quat turn(Eigen::AngleAxisf(0.5f, Vec3::UnitY()));
+  std::map<Bone, Vec3> at = body.rest;
+  for (auto &[b, p] : at)
+    p = neck + turn * (p - neck);
+  body.publish(at, {Bone::Hips, Bone::Spine, Bone::Chest, Bone::UpperChest,
+                    Bone::LeftUpperLeg, Bone::RightUpperLeg, Bone::LeftLowerLeg,
+                    Bone::RightLowerLeg, Bone::LeftFoot, Bone::RightFoot,
+                    Bone::LeftToes, Bone::RightToes});
+  f.step();
+  EXPECT_LT((f.nodes[Bone::Hips]->transform().position() - hipsAt).norm(),
+            1e-6f);
+  const Vec3 across =
+      (body.rest.at(Bone::LeftUpperArm) - body.rest.at(Bone::RightUpperArm))
+          .normalized();
+  EXPECT_LT(angle(f.direction(Bone::RightUpperArm, Bone::LeftUpperArm),
+                  turn * across),
+            1e-3f)
+      << f.retarget->getStatus();
+}
+
+// An elbow lost with its hand seen: the arm bends to put the hand there.
+TEST(PhRetargetComponent3d, ALostElbowBendsToTheHandItCanSee) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  // The forearm up, then the elbow out of view.
+  const auto up = leftForearmUp(body.rest);
+  body.publish(up, {Bone::LeftLowerArm});
+  f.step();
+  EXPECT_NE(f.retarget->getStatus().find("1 hand reaching"), std::string::npos)
+      << f.retarget->getStatus();
+  EXPECT_LT((inFrame(*f.root, *f.nodes[Bone::LeftHand]) - up.at(Bone::LeftHand))
+                .norm(),
+            2e-3f);
 }
 
 // ── Recording ──────────────────────────────────────────────────────────────
@@ -788,8 +1189,9 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
     EXPECT_NE(retarget->getStatus().find("2 hands reaching"),
               std::string::npos);
     for (Bone hand : {Bone::LeftHand, Bone::RightHand}) {
-      const Vec3 middle = 0.5f * (inFrame(*character, *source(Bone::LeftUpperArm)) +
-                                  inFrame(*character, *source(Bone::RightUpperArm)));
+      const Vec3 middle =
+          0.5f * (inFrame(*character, *source(Bone::LeftUpperArm)) +
+                  inFrame(*character, *source(Bone::RightUpperArm)));
       const Vec3 targetMiddle =
           0.5f * (inFrame(*figure, *target[Bone::LeftUpperArm]) +
                   inFrame(*figure, *target[Bone::RightUpperArm]));

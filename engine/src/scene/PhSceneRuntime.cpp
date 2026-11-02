@@ -1709,8 +1709,10 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
   // Republish the lifecycle snapshot and object directory only when the scene
   // may have changed this step. An idle, static scene would otherwise rebuild a
-  // full reflected directory DTO every frame for no reason.
-  if (running || tasksRan || eventsRan) {
+  // full reflected directory DTO every frame for no reason. Live content
+  // changes what it reports while stopped too (a retarget's `tracking`, read
+  // by a graph in another scene through the directory).
+  if (continuousRendering || tasksRan || eventsRan) {
     refreshLifecycleSnapshot();
     // Rebuilding the reflected object-directory DTO for every node each frame
     // is a real per-frame cost. Panels (outliner/property) don't need 60 Hz, so

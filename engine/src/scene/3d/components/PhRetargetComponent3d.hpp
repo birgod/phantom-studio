@@ -3,11 +3,31 @@
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
 #include "PhRef.hpp"
+#include <cstdint>
 #include <memory>
 #include <string>
 
 class PhDeviceResource;
 class PhNode3d;
+
+// Whether a retarget follows the hips and legs.
+enum class PhRetargetLowerBody : uint8_t {
+  // While either knee is seen; otherwise the hips stay put and the legs go
+  // to the pose under (someone sitting at a webcam).
+  Auto,
+  Follow,
+  Ignore,
+};
+
+// What a retarget does once the source shows no one: their trunk (the hips,
+// or both shoulders) not seen -- a performer who walked out of view. A bone
+// lost while the trunk is seen always goes back.
+enum class PhRetargetWhenLost : uint8_t {
+  // Each bone back to the pose under: an idle animation, if one plays there.
+  Return,
+  // The last pose, until someone is seen again.
+  Hold,
+};
 
 // Puts the figure under this node into another figure's pose, bone by bone,
 // each step: a BVH or an animated character playing in the scene (`source`),
@@ -17,6 +37,15 @@ class PhNode3d;
 // figure in an A-pose follows one recorded in a T-pose. With `reachHands` the
 // arms bend (two-bone IK) to put the hands where the source's are for the
 // figure's size, so that hands that meet meet whatever the arms' length.
+//
+// A bone the source loses (a device's point out of view) does not snap to
+// the pose under: it stays where it was for `lostHold`, eases back over
+// `lostFade`, and comes back only once it has been seen for a moment, easing
+// in. An elbow lost with its hand seen is bent to put the hand there. Legs not
+// seen at all leave the hips where they are (`lowerBody`). With no one seen at
+// all (no trunk) the figure may keep its last pose instead (`whenLost`);
+// `tracking` says whether anyone is, for a graph to hide or switch what is
+// shown.
 //
 // Laid over the pose under it in the content phase, as IK is, with `weight`
 // blending the two; what is saved is the pose under it. An IK after it (a
@@ -57,9 +86,25 @@ public:
   // PhHumanoidRetargetOptions::forearmTwist.
   double getForearmTwist() const;
   void setForearmTwist(double share);
+  PhRetargetLowerBody getLowerBody() const;
+  void setLowerBody(PhRetargetLowerBody lowerBody);
+  PhRetargetWhenLost getWhenLost() const;
+  void setWhenLost(PhRetargetWhenLost whenLost);
+  // How long a bone the source has lost stays where it was, then how long it
+  // takes to go back to the pose under, seconds.
+  double getLostHold() const;
+  void setLostHold(double seconds);
+  double getLostFade() const;
+  void setLostFade(double seconds);
+
+  // Whether the source shows anyone this step: their trunk is followed, or
+  // was less than `lostHold` ago.
+  bool isTracking() const;
 
   std::string getStatus() const;
 
+  // Following a device: it moves on its own.
+  bool hasLiveContent() const override;
   void onUpdateContent() override;
   void peelPose() override;
 

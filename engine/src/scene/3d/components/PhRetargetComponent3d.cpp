@@ -7,8 +7,12 @@
 #include "PhResourceRef.hpp"
 #include "PhTwoBoneIk.hpp"
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
 #include <format>
 #include <mutex>
+#include <optional>
 
 namespace {
 
@@ -34,6 +38,46 @@ Quat rotationOf(const Eigen::Matrix4f &m) {
 PhQuaternionf toFloat(const Quat &q) {
   return PhQuaternionf(Eigen::Quaternionf(q.normalized().cast<float>()));
 }
+
+using Clock = std::chrono::steady_clock;
+
+// A bone lost must be seen this long before it follows again; it then eases
+// in over kEaseIn.
+constexpr auto kReacquire = std::chrono::milliseconds(100);
+constexpr double kEaseIn = 0.15;
+
+size_t index(PhHumanoidBone b) { return static_cast<size_t>(b); }
+
+bool isLowerBody(size_t b) {
+  using B = PhHumanoidBone;
+  for (B leg :
+       {B::Hips, B::LeftUpperLeg, B::LeftLowerLeg, B::LeftFoot, B::LeftToes,
+        B::RightUpperLeg, B::RightLowerLeg, B::RightFoot, B::RightToes})
+    if (b == index(leg))
+      return true;
+  return false;
+}
+
+constexpr std::array<std::array<PhHumanoidBone, 3>, 2> kArmBones = {
+    std::array{PhHumanoidBone::LeftUpperArm, PhHumanoidBone::LeftLowerArm,
+               PhHumanoidBone::LeftHand},
+    std::array{PhHumanoidBone::RightUpperArm, PhHumanoidBone::RightLowerArm,
+               PhHumanoidBone::RightHand}};
+
+// What one bone of the target shows: following the source or not, what was
+// written last, and where an ease starts from.
+struct BoneHold {
+  bool shown = false; // following the source
+  bool lost = false;  // has stopped following before
+  std::optional<Clock::time_point> seenSince;
+  Clock::time_point changedAt;
+  bool displayed = false; // written last step
+  PhQuaternionf display = PhQuaternionf::Identity();
+  bool displayMoved = false;
+  PhVector3f displayPosition = PhVector3f::Zero();
+  PhQuaternionf from = PhQuaternionf::Identity();
+  PhVector3f fromPosition = PhVector3f::Zero();
+};
 
 using Vec3d = Eigen::Vector3d;
 
@@ -115,6 +159,15 @@ struct PhRetargetComponent3d::Impl {
   bool scaleTravel = true;
   double reachHands = 0.0;
   double forearmTwist = 0.5;
+  PhRetargetLowerBody lowerBody = PhRetargetLowerBody::Auto;
+  PhRetargetWhenLost whenLost = PhRetargetWhenLost::Return;
+  double lostHold = 0.0;
+  double lostFade = 0.5;
+  std::array<BoneHold, kPhHumanoidBoneCount> holds;
+  std::optional<Clock::time_point> lastFollowed;
+  bool frozen = false;
+  bool present = false;
+  std::atomic<bool> tracking = false;
 
   PhHumanoidMap3d targetMap;
   PhHumanoidMap3d sourceMap;
@@ -127,17 +180,26 @@ struct PhRetargetComponent3d::Impl {
     std::lock_guard lock(statusMutex);
     status = std::move(text);
   }
+  // Every bone back to the pose under, at once, and nothing held.
+  void letGo() {
+    pose.release();
+    holds = {};
+    lastFollowed.reset();
+    frozen = false;
+    present = false;
+    tracking = false;
+  }
 
   // Bends one arm, over the pose just written, to put its hand towards where
   // `result` says it reaches; the hand keeps its turn in the world.
   bool reachHand(const PhNode3d &root, const PhHumanoidFigure3d &figure,
-                 const PhHumanoidRetarget &result, size_t side);
+                 const PhHumanoidRetarget &result, size_t side, double amount);
 };
 
 bool PhRetargetComponent3d::Impl::reachHand(const PhNode3d &root,
                                             const PhHumanoidFigure3d &figure,
                                             const PhHumanoidRetarget &result,
-                                            size_t side) {
+                                            size_t side, double amount) {
   const auto node = [&](PhHumanoidBone b) {
     return figure.nodes[static_cast<size_t>(b)];
   };
@@ -165,7 +227,7 @@ bool PhRetargetComponent3d::Impl::reachHand(const PhNode3d &root,
   const Vec3d c = worldPosition(*hand);
   if ((b - a).norm() < 1e-6 || (c - b).norm() < 1e-6)
     return false;
-  const Vec3d target = c + (reachHands * weight) * (goal - c);
+  const Vec3d target = c + amount * (goal - c);
 
   // Bend the way the arm bends. An arm held straight bends as elbows do:
   // backwards, down and a little out (an arm held forward bends down, one held
@@ -224,7 +286,7 @@ PhRef<PhNode3d> PhRetargetComponent3d::getSource() const {
 void PhRetargetComponent3d::setSource(PhRef<PhNode3d> source) {
   _impl->source = std::move(source);
   _impl->sourceMap.reset();
-  _impl->pose.release();
+  _impl->letGo();
   notifyPropertyChanged("source");
 }
 
@@ -236,7 +298,7 @@ void PhRetargetComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
     return;
   _impl->device.set(device.shared());
   _impl->skeleton = {};
-  _impl->pose.release();
+  _impl->letGo();
   notifyPropertyChanged("device");
 }
 
@@ -294,9 +356,40 @@ void PhRetargetComponent3d::setForearmTwist(double share) {
   notifyPropertyChanged("forearmTwist");
 }
 
+PhRetargetLowerBody PhRetargetComponent3d::getLowerBody() const {
+  return _impl->lowerBody;
+}
+void PhRetargetComponent3d::setLowerBody(PhRetargetLowerBody lowerBody) {
+  _impl->lowerBody = lowerBody;
+  notifyPropertyChanged("lowerBody");
+}
+PhRetargetWhenLost PhRetargetComponent3d::getWhenLost() const {
+  return _impl->whenLost;
+}
+void PhRetargetComponent3d::setWhenLost(PhRetargetWhenLost whenLost) {
+  _impl->whenLost = whenLost;
+  notifyPropertyChanged("whenLost");
+}
+double PhRetargetComponent3d::getLostHold() const { return _impl->lostHold; }
+void PhRetargetComponent3d::setLostHold(double seconds) {
+  _impl->lostHold = std::max(seconds, 0.0);
+  notifyPropertyChanged("lostHold");
+}
+double PhRetargetComponent3d::getLostFade() const { return _impl->lostFade; }
+void PhRetargetComponent3d::setLostFade(double seconds) {
+  _impl->lostFade = std::max(seconds, 0.0);
+  notifyPropertyChanged("lostFade");
+}
+
+bool PhRetargetComponent3d::isTracking() const { return _impl->tracking; }
+
 std::string PhRetargetComponent3d::getStatus() const {
   std::lock_guard lock(_impl->statusMutex);
   return _impl->status;
+}
+
+bool PhRetargetComponent3d::hasLiveContent() const {
+  return _impl->device.get() != nullptr;
 }
 
 void PhRetargetComponent3d::onUpdateContent() {
@@ -312,24 +405,24 @@ void PhRetargetComponent3d::onUpdateContent() {
     auto sensor = device->find<PhSkeletonSensor>(impl.sensor);
     auto frame = sensor ? sensor->latest() : nullptr;
     if (!frame) {
-      impl.pose.release();
+      impl.letGo();
       return impl.report(sensor ? "Waiting for the device's skeleton."
                                 : "The device has no Skeleton sensor.");
     }
     source = poseOf(*frame, impl.skeleton);
   } else if (PhNode3d *figure = impl.source.get()) {
     if (figure == root) {
-      impl.pose.release();
+      impl.letGo();
       return impl.report("A figure cannot follow itself.");
     }
     source =
         phHumanoidPoseOf(*figure, phHumanoidFigureOf(*figure, impl.sourceMap));
   } else {
-    impl.pose.release();
+    impl.letGo();
     return impl.report("Choose the source figure, or a device.");
   }
   if (!source.has(PhHumanoidBone::Hips)) {
-    impl.pose.release();
+    impl.letGo();
     return impl.report("The source has no hips to follow.");
   }
 
@@ -337,7 +430,7 @@ void PhRetargetComponent3d::onUpdateContent() {
   const PhHumanoidFigure3d &figure = phHumanoidFigureOf(*root, impl.targetMap);
   const PhHumanoidNodes3d &nodes = figure.nodes;
   if (!nodes[static_cast<size_t>(PhHumanoidBone::Hips)]) {
-    impl.pose.release();
+    impl.letGo();
     return impl.report("No hips found under this node: name them in a "
                        "Humanoid component.");
   }
@@ -354,51 +447,181 @@ void PhRetargetComponent3d::onUpdateContent() {
   options.forearmTwist = impl.forearmTwist;
   const PhHumanoidRetarget result = phRetargetHumanoid(source, target, options);
 
+  // Which bones follow the source this step. One it lost comes back only once
+  // it has been seen for a moment (a point flickering at the edge of view
+  // does not jerk the bone back and forth); the legs, only while a knee is
+  // seen, unless asked otherwise.
+  const Clock::time_point now = Clock::now();
+  std::array<bool, kPhHumanoidBoneCount> steady{};
+  for (size_t b = 0; b < kPhHumanoidBoneCount; ++b) {
+    BoneHold &hold = impl.holds[b];
+    if (!nodes[b] || !result.rotations[b]) {
+      hold.seenSince.reset();
+      continue;
+    }
+    if (!hold.seenSince)
+      hold.seenSince = now;
+    steady[b] = hold.shown || !hold.lost || now - *hold.seenSince >= kReacquire;
+  }
+  const bool legsSeen = steady[index(PhHumanoidBone::LeftLowerLeg)] ||
+                        steady[index(PhHumanoidBone::RightLowerLeg)];
+  const bool lowerBody =
+      impl.lowerBody == PhRetargetLowerBody::Follow ||
+      (impl.lowerBody == PhRetargetLowerBody::Auto && legsSeen);
+  // Someone is seen while their trunk is: the hips, or the spine turned by
+  // both shoulders. A hand or a head alone is as likely a stray point (the
+  // tracker guessing in the last box after the person left) as a person.
+  bool present = false;
+  for (PhHumanoidBone b : {PhHumanoidBone::Hips, PhHumanoidBone::Spine,
+                           PhHumanoidBone::Chest, PhHumanoidBone::UpperChest})
+    present = present || steady[index(b)];
+  if (present)
+    impl.lastFollowed = now;
+  impl.tracking =
+      impl.lastFollowed &&
+      std::chrono::duration<double>(now - *impl.lastFollowed).count() <=
+          impl.lostHold;
+  // No one seen, asked to hold: every bone keeps what it shows, a stray one
+  // too, and goes back from there (over lostHold and lostFade) only once
+  // someone is seen.
+  const bool freeze = !present && impl.whenLost == PhRetargetWhenLost::Hold;
+  const bool thaw = impl.frozen && !freeze;
+  impl.frozen = freeze;
+  // The person gone: hips kept in place (below) go back from there now.
+  const bool gone = impl.present && !present;
+  impl.present = present;
+
   // Parents before children: each bone's turn is in the frame its parent has
-  // been given.
+  // been given. A bone following eases in from wherever it was shown if it
+  // was lost before; one no longer following stays where it was shown and
+  // eases back to the pose under.
   size_t followed = 0;
   for (size_t b = 0; b < kPhHumanoidBoneCount; ++b) {
     PhNode3d *node = nodes[b];
-    const bool hips = b == static_cast<size_t>(PhHumanoidBone::Hips);
-    const bool moves = hips && result.hipsPosition;
-    if (!node || (!result.rotations[b] && !moves))
+    if (!node)
       continue;
-    const Eigen::Matrix4f parent = inFrame(node->getParent(), *root);
+    BoneHold &hold = impl.holds[b];
+    const bool hips = b == index(PhHumanoidBone::Hips);
+    const bool follows = !freeze && steady[b] && (lowerBody || !isLowerBody(b));
     const PhQuaternionf under = node->transform().rotation();
+    const PhVector3f underPosition = node->transform().position();
+    if (follows != hold.shown) {
+      hold.from = hold.displayed ? hold.display : under;
+      hold.fromPosition = hold.displayed && hold.displayMoved
+                              ? hold.displayPosition
+                              : underPosition;
+      hold.changedAt = now;
+      if (hold.shown)
+        hold.lost = true;
+      hold.shown = follows;
+    }
+    // Held: going back starts from what it shows when someone is seen.
+    if (!follows && (freeze || thaw || (hips && gone)) && hold.displayed) {
+      hold.from = hold.display;
+      hold.fromPosition =
+          hold.displayMoved ? hold.displayPosition : underPosition;
+      hold.changedAt = now;
+    }
+    const double since =
+        std::chrono::duration<double>(now - hold.changedAt).count();
+
     PhQuaternionf rotation = under;
-    if (result.rotations[b]) {
+    std::optional<PhVector3f> position;
+    if (follows) {
+      const Eigen::Matrix4f parent = inFrame(node->getParent(), *root);
       const Quat local =
           rotationOf(parent).inverse() * result.rotations[b]->toEigen();
       rotation =
           toFloat(under.toEigen().cast<double>().slerp(impl.weight, local));
+      if (hips && result.hipsPosition) {
+        const Eigen::Vector4f at =
+            parent.inverse() *
+            Eigen::Vector4f(
+                Eigen::Vector3f(result.hipsPosition->toEigen().cast<float>())
+                    .homogeneous());
+        position = PhVector3f(
+            Eigen::Vector3f(underPosition.toEigen() +
+                            static_cast<float>(impl.weight) *
+                                (at.head<3>() - underPosition.toEigen())));
+      }
+      if (hold.lost && since < kEaseIn) {
+        const float t = static_cast<float>(since / kEaseIn);
+        rotation = PhQuaternionf(
+            hold.from.toEigen().slerp(t, rotation.toEigen()).normalized());
+        if (position)
+          position = PhVector3f(Eigen::Vector3f(
+              hold.fromPosition.toEigen() +
+              t * (position->toEigen() - hold.fromPosition.toEigen())));
+      }
       ++followed;
-    }
-    if (moves) {
-      const Eigen::Vector4f at =
-          parent.inverse() *
-          Eigen::Vector4f(
-              Eigen::Vector3f(result.hipsPosition->toEigen().cast<float>())
-                  .homogeneous());
-      const PhVector3f position = node->transform().position();
-      const Eigen::Vector3f blended =
-          position.toEigen() +
-          static_cast<float>(impl.weight) * (at.head<3>() - position.toEigen());
-      impl.pose.write(*node, rotation, PhVector3f(blended));
     } else {
+      // The hips lost with the person still seen (sat down, the legs out
+      // of view): they stay where they were put, turning back only -- not
+      // back across the floor to where the figure first stood.
+      const bool keepPlace = hips && present && hold.displayMoved;
+      const double fading = since - impl.lostHold;
+      const double fade = freeze || fading < 0.0 ? 0.0
+                          : impl.lostFade > 0.0
+                              ? std::min(fading / impl.lostFade, 1.0)
+                              : 1.0;
+      if (!hold.displayed || (fade >= 1.0 && !keepPlace)) {
+        hold.displayed = false; // the pose under, untouched
+        continue;
+      }
+      // Held a while, then eased back: smooth at both ends.
+      const float t = static_cast<float>(fade * fade * (3.0 - 2.0 * fade));
+      rotation = PhQuaternionf(
+          hold.from.toEigen().slerp(t, under.toEigen()).normalized());
+      if (keepPlace)
+        position = hold.fromPosition;
+      else if (hips && hold.displayMoved)
+        position = PhVector3f(Eigen::Vector3f(
+            hold.fromPosition.toEigen() +
+            t * (underPosition.toEigen() - hold.fromPosition.toEigen())));
+    }
+    if (position)
+      impl.pose.write(*node, rotation, *position);
+    else
       impl.pose.write(*node, rotation);
+    hold.displayed = true;
+    hold.display = rotation;
+    hold.displayMoved = position.has_value();
+    if (position)
+      hold.displayPosition = *position;
+  }
+
+  // The arms bent to reach: as far as asked, and all the way where the elbow
+  // is lost and the hand is not (it says where the arm is).
+  int reaching = 0;
+  for (size_t side = 0; side < result.handReach.size(); ++side) {
+    const auto &[upper, lower, hand] = kArmBones[side];
+    const bool elbowLost =
+        !impl.holds[index(lower)].shown && impl.holds[index(hand)].shown;
+    const double amount = elbowLost ? 1.0 : impl.reachHands;
+    if (freeze || amount <= 0.0 ||
+        !impl.reachHand(*root, figure, result, side, amount * impl.weight))
+      continue;
+    ++reaching;
+    // What is shown is the bent arm: a bone lost later eases back from it.
+    for (PhHumanoidBone b : {upper, lower, hand}) {
+      BoneHold &hold = impl.holds[index(b)];
+      hold.displayed = true;
+      hold.display = nodes[index(b)]->transform().rotation();
     }
   }
-  int reaching = 0;
-  if (impl.reachHands > 0.0)
-    for (size_t side = 0; side < result.handReach.size(); ++side)
-      reaching += impl.reachHand(*root, figure, result, side) ? 1 : 0;
-  impl.report(std::format(
-      "Following {} bones{}{}.", followed,
-      result.hipsPosition ? std::format(", hips moved at {:.2f}x", result.scale)
-                          : std::string(),
-      reaching ? std::format(", {} hand{} reaching", reaching,
-                             reaching > 1 ? "s" : "")
-               : std::string()));
+  if (freeze)
+    return impl.report("No one seen: holding the last pose.");
+  if (!present && followed == 0)
+    return impl.report("No one seen: back to the pose under.");
+  impl.report(
+      std::format("Following {} bones{}{}{}.", followed,
+                  result.hipsPosition && lowerBody
+                      ? std::format(", hips moved at {:.2f}x", result.scale)
+                      : std::string(),
+                  lowerBody ? std::string() : std::string(", upper body only"),
+                  reaching ? std::format(", {} hand{} reaching", reaching,
+                                         reaching > 1 ? "s" : "")
+                           : std::string()));
 }
 
 void PhRetargetComponent3d::onLoad() {
@@ -412,17 +635,28 @@ void PhRetargetComponent3d::onLoad() {
 void PhRetargetComponent3d::peelPose() { _impl->pose.peel(); }
 
 void PhRetargetComponent3d::onUnload() {
-  _impl->pose.release();
+  _impl->letGo();
   _impl->device.setActive(false);
   PhComponent3d::onUnload();
 }
 
 void PhRetargetComponent3d::onEnabledChanged(bool enabled) {
   if (!enabled)
-    _impl->pose.release();
+    _impl->letGo();
 }
 
 PH_REGISTRATION {
+  PhEnum<PhRetargetLowerBody>("RetargetLowerBody")
+      .module("Scene3d")
+      .value("Auto", PhRetargetLowerBody::Auto)
+      .value("Follow", PhRetargetLowerBody::Follow)
+      .value("Ignore", PhRetargetLowerBody::Ignore);
+
+  PhEnum<PhRetargetWhenLost>("RetargetWhenLost")
+      .module("Scene3d")
+      .value("Return", PhRetargetWhenLost::Return)
+      .value("Hold", PhRetargetWhenLost::Hold);
+
   PhType<PhRetargetComponent3d>("RetargetComponent3d")
       .module("Scene3d")
       .constructor<>()
@@ -480,6 +714,44 @@ PH_REGISTRATION {
             "How much of the hand's roll about the forearm the forearm takes, "
             "the hand turned as it is: 0 all at the wrist (a skin pinched "
             "there), 1 all in the forearm.")
+      .property("lowerBody", &PhRetargetComponent3d::getLowerBody,
+                &PhRetargetComponent3d::setLowerBody)
+      .meta(PhMeta::Description,
+            "Whether the hips and legs follow. Auto: while either knee is "
+            "seen -- otherwise the hips stay where they are and the legs go to "
+            "the pose under, as for someone sitting at a webcam. Follow: "
+            "always. Ignore: the upper body only.")
+      .property("whenLost", &PhRetargetComponent3d::getWhenLost,
+                &PhRetargetComponent3d::setWhenLost)
+      .meta(PhMeta::Description,
+            "When the source shows no one: their trunk (the hips, or both "
+            "shoulders) is not seen -- the performer walked out of view. "
+            "Return: each bone goes back to the pose under -- an idle "
+            "animation, if one plays there. Hold: the last pose, until "
+            "someone is seen again. To hide the figure instead, read "
+            "`tracking`.")
+      .property("lostHold", &PhRetargetComponent3d::getLostHold,
+                &PhRetargetComponent3d::setLostHold)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 5.0)
+      .meta(PhMeta::Description,
+            "Seconds a bone the source has lost stays where it was before "
+            "going back, and `tracking` stays on after the last bone is lost: "
+            "a performer lost for a moment does not set the figure moving.")
+      .property("lostFade", &PhRetargetComponent3d::getLostFade,
+                &PhRetargetComponent3d::setLostFade)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 5.0)
+      .meta(PhMeta::Description,
+            "Seconds a bone the source has lost takes to go back to the pose "
+            "under; it comes back once seen for a moment.")
+      .readonly_property("tracking", &PhRetargetComponent3d::isTracking)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "Whether the source shows anyone: their trunk (the hips, or the "
+            "spine by both shoulders) is followed, or was less than lostHold "
+            "ago. For a graph (Get Property) to hide the "
+            "figure or show something else.")
       .readonly_property("status", &PhRetargetComponent3d::getStatus)
       .meta(PhMeta::Transient, true);
 }

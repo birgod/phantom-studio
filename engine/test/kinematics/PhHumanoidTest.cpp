@@ -537,6 +537,31 @@ TEST(PhHumanoidRetarget, TheForearmTakesItsShareOfTheHandsRoll) {
         << phHumanoidBoneName(b);
 }
 
+// Points only: a bone everything it points at is lost cannot be aimed, so it
+// is lost too -- not turned as its parent is -- while its parent, aimed past
+// it at the hand, still follows.
+TEST(PhHumanoidRetarget, ABoneThatCannotBeAimedIsLost) {
+  Figure source, target;
+  for (auto &bone : source.pose.bones)
+    bone.hasRotation = false;
+  source.pose[Bone::LeftHand].confidence = 0.0f;
+  source.pose[Bone::LeftMiddleProximal].confidence = 0.0f;
+  auto result = phRetargetHumanoid(source.pose, target.pose);
+  EXPECT_FALSE(result.rotations[static_cast<size_t>(Bone::LeftLowerArm)]);
+  EXPECT_TRUE(result.rotations[static_cast<size_t>(Bone::LeftUpperArm)]);
+  EXPECT_FALSE(result.handReach[0]) << "no hand to reach for";
+
+  // The elbow lost and the hand seen: the upper arm aims at the hand, and the
+  // hand still says where the arm reaches.
+  Figure elbowless;
+  for (auto &bone : elbowless.pose.bones)
+    bone.hasRotation = false;
+  elbowless.pose[Bone::LeftLowerArm].confidence = 0.0f;
+  result = phRetargetHumanoid(elbowless.pose, target.pose);
+  EXPECT_TRUE(result.rotations[static_cast<size_t>(Bone::LeftUpperArm)]);
+  EXPECT_TRUE(result.handReach[0]);
+}
+
 TEST(PhHumanoidRetarget, ALostBoneIsLeftAsTheTargetHasIt) {
   Figure source, target;
   source.pose[Bone::LeftHand].confidence = 0.0f;

@@ -139,7 +139,9 @@ struct PhHumanoidPose {
 // about their length as the legs and arms across them do (a figure turning
 // round); the head looks where its eyes are and tips as they do, a hand turns
 // as the knuckles of its index and little fingers do. The other limbs have no
-// twist: a point has none. Points not tracked (confidence 0) are not aimed at.
+// twist: a point has none. Points not tracked (confidence 0) are not aimed at,
+// and a bone all of whose points to aim at are lost is lost too (confidence
+// 0): where it points is not known.
 PH_API void phHumanoidSwingFromPositions(PhHumanoidPose &pose);
 
 struct PhHumanoidRetargetOptions {
@@ -172,7 +174,8 @@ struct PhHumanoidRetarget {
   // how far each figure reaches (half its shoulders' width and an arm, at
   // rest). Hands that meet meet and an arm held out is held out, whatever the
   // arms' length; turning the bones alone does neither when the arms are not
-  // as long for their body.
+  // as long for their body. Given whenever the hand and both shoulders are
+  // tracked, the elbow or not -- the hand alone says where the arm reaches.
   std::array<std::optional<PhVector3d>, 2> handReach;
 };
 

@@ -102,18 +102,34 @@ enum Joint {
   JointCount
 };
 
-constexpr const char *kJointNames[JointCount] = {
-    "hips",          "spine",         "neck",          "head",
-    "leftUpperArm",  "leftLowerArm",  "leftHand",      "rightUpperArm",
-    "rightLowerArm", "rightHand",     "leftUpperLeg",  "leftLowerLeg",
-    "leftFoot",      "rightUpperLeg", "rightLowerLeg", "rightFoot",
-    "leftToes",      "rightToes",     "leftEye",       "rightEye",
-    "leftIndexProximal", "leftLittleProximal", "rightIndexProximal",
-    "rightLittleProximal"};
+constexpr const char *kJointNames[JointCount] = {"hips",
+                                                 "spine",
+                                                 "neck",
+                                                 "head",
+                                                 "leftUpperArm",
+                                                 "leftLowerArm",
+                                                 "leftHand",
+                                                 "rightUpperArm",
+                                                 "rightLowerArm",
+                                                 "rightHand",
+                                                 "leftUpperLeg",
+                                                 "leftLowerLeg",
+                                                 "leftFoot",
+                                                 "rightUpperLeg",
+                                                 "rightLowerLeg",
+                                                 "rightFoot",
+                                                 "leftToes",
+                                                 "rightToes",
+                                                 "leftEye",
+                                                 "rightEye",
+                                                 "leftIndexProximal",
+                                                 "leftLittleProximal",
+                                                 "rightIndexProximal",
+                                                 "rightLittleProximal"};
 constexpr int kJointParents[JointCount] = {
-    -1,           Hips, Spine,         Neck,          Neck,     LeftUpperArm,
-    LeftLowerArm, Neck, RightUpperArm, RightLowerArm, Hips,     LeftUpperLeg,
-    LeftLowerLeg, Hips, RightUpperLeg, RightLowerLeg, LeftFoot, RightFoot,
+    -1,           Hips, Spine,         Neck,          Neck,      LeftUpperArm,
+    LeftLowerArm, Neck, RightUpperArm, RightLowerArm, Hips,      LeftUpperLeg,
+    LeftLowerLeg, Hips, RightUpperLeg, RightLowerLeg, LeftFoot,  RightFoot,
     Head,         Head, LeftHand,      LeftHand,      RightHand, RightHand};
 
 // Which joints a body of these parts has.
@@ -159,7 +175,12 @@ PhKeypoint3d at(std::span<const PhKeypoint3d> k, int a, int b = -1) {
 std::array<PhKeypoint3d, JointCount> jointsOf(std::span<const PhKeypoint3d> k,
                                               const PhKeypointLayout &l) {
   std::array<PhKeypoint3d, JointCount> j{};
-  j[Hips] = at(k, l.leftHip, l.rightHip);
+  // The hips only between both: one hip is a hand's width to the side, and
+  // the one seen alone is often a guess at the edge of the picture.
+  if (l.leftHip >= 0 && l.rightHip >= 0 &&
+      k.size() > static_cast<size_t>(std::max(l.leftHip, l.rightHip)) &&
+      k[l.leftHip].confidence > 0.0f && k[l.rightHip].confidence > 0.0f)
+    j[Hips] = at(k, l.leftHip, l.rightHip);
   j[Neck] = at(k, l.leftShoulder, l.rightShoulder);
   j[Spine].position = PhVector3f(
       Vec3(j[Hips].position.toEigen() +
@@ -187,7 +208,8 @@ std::array<PhKeypoint3d, JointCount> jointsOf(std::span<const PhKeypoint3d> k,
   // model's eyes are close together and its face flattened, the ears far
   // apart. Only with both ears, the head between them as the rest has it.
   const auto seen = [&](int i) {
-    return i >= 0 && static_cast<size_t>(i) < k.size() && k[i].confidence > 0.0f;
+    return i >= 0 && static_cast<size_t>(i) < k.size() &&
+           k[i].confidence > 0.0f;
   };
   if (seen(l.leftEar) && seen(l.rightEar) && seen(l.leftEye) &&
       seen(l.rightEye)) {
@@ -196,9 +218,9 @@ std::array<PhKeypoint3d, JointCount> jointsOf(std::span<const PhKeypoint3d> k,
                                          k[l.rightEar].position.toEigen());
     j[LeftEye].position = PhVector3f(Vec3(eyes.position.toEigen() + half));
     j[RightEye].position = PhVector3f(Vec3(eyes.position.toEigen() - half));
-    j[LeftEye].confidence = j[RightEye].confidence = std::min(
-        eyes.confidence,
-        std::min(k[l.leftEar].confidence, k[l.rightEar].confidence));
+    j[LeftEye].confidence = j[RightEye].confidence =
+        std::min(eyes.confidence,
+                 std::min(k[l.leftEar].confidence, k[l.rightEar].confidence));
   }
   j[LeftIndexProximal] = at(k, l.leftIndex);
   j[LeftLittleProximal] = at(k, l.leftPinky);
