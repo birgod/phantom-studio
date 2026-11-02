@@ -1042,6 +1042,87 @@ TEST(PhRetargetComponent3d, UnseenHipsCanTakeTheirHeightFromThePoseUnder) {
       << f.retarget->getStatus();
 }
 
+namespace {
+// The farthest a fitted figure's joint is from the point it was put on.
+float farthestFrom(const Follower &f, const std::map<Bone, Vec3> &at,
+                   std::initializer_list<Bone> lost = {}) {
+  float farthest = 0.0f;
+  for (Bone b :
+       {Bone::Neck, Bone::LeftUpperArm, Bone::RightUpperArm, Bone::LeftLowerArm,
+        Bone::RightLowerArm, Bone::LeftHand, Bone::RightHand,
+        Bone::LeftUpperLeg, Bone::RightUpperLeg, Bone::LeftLowerLeg,
+        Bone::RightLowerLeg, Bone::LeftFoot, Bone::RightFoot})
+    if (std::find(lost.begin(), lost.end(), b) == lost.end())
+      farthest = std::max(farthest,
+                          (inFrame(*f.root, *f.nodes.at(b)) - at.at(b)).norm());
+  return farthest;
+}
+} // namespace
+
+// Fitting to points: a figure bigger than the person, made their size, has
+// every joint on the point seen for it; left its size, it is not scaled.
+TEST(PhRetargetComponent3d, PointsPutTheJointsOnWhatIsSeen) {
+  PointBody body;
+  Follower f(body, standing(1.15f, 0.0f));
+  f.retarget->setFit(PhRetargetFit::Points);
+  f.retarget->setMatchSize(true);
+  f.retarget->setScaleTravel(false);
+  body.publish(body.rest);
+  f.step();
+  std::map<Bone, Vec3> at = leftForearmUp(body.rest);
+  for (auto &[b, p] : at)
+    p += Vec3(0.3f, 0, 0.2f);
+  body.publish(at);
+  f.step();
+  EXPECT_LT(farthestFrom(f, at), 0.01f) << f.retarget->getStatus();
+  EXPECT_NE(f.retarget->getStatus().find("fitted to 13 points"),
+            std::string::npos)
+      << f.retarget->getStatus();
+  EXPECT_NEAR(f.nodes[Bone::Hips]->transform().scale().x(), 1.0f / 1.15f,
+              1e-3f);
+
+  f.retarget->setMatchSize(false);
+  f.step();
+  EXPECT_NEAR(f.nodes[Bone::Hips]->transform().scale().x(), 1.0f, 1e-6f);
+  EXPECT_GT(farthestFrom(f, at), 0.02f) << "too big to be on them all";
+}
+
+// The legs not seen, lower (crouched): the neck and arms on their points,
+// the feet planted on the floor where they stood, the knees bent.
+TEST(PhRetargetComponent3d, PointsWithTheLegsUnseenPlantTheFeet) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  f.retarget->setFit(PhRetargetFit::Points);
+  f.retarget->setScaleTravel(false);
+  body.publish(body.rest);
+  f.step();
+  const Vec3 footAt = inFrame(*f.root, *f.nodes[Bone::LeftFoot]);
+  std::map<Bone, Vec3> at = body.rest;
+  for (auto &[b, p] : at)
+    p += Vec3(0, -0.15f, 0);
+  const std::initializer_list<Bone> legs = {
+      Bone::Hips,         Bone::LeftUpperLeg,  Bone::RightUpperLeg,
+      Bone::LeftLowerLeg, Bone::RightLowerLeg, Bone::LeftFoot,
+      Bone::RightFoot,    Bone::LeftToes,      Bone::RightToes};
+  body.publish(at, legs);
+  f.step();
+  f.step();
+  EXPECT_LT(farthestFrom(f, at, legs), 0.01f) << f.retarget->getStatus();
+  EXPECT_LT((inFrame(*f.root, *f.nodes[Bone::LeftFoot]) - footAt).norm(), 0.01f)
+      << "planted where it stood";
+  // Bent: the knee in front of the line from the hip to the ankle.
+  const Vec3 hip = inFrame(*f.root, *f.nodes[Bone::LeftUpperLeg]);
+  const Vec3 knee = inFrame(*f.root, *f.nodes[Bone::LeftLowerLeg]);
+  const Vec3 ankle = inFrame(*f.root, *f.nodes[Bone::LeftFoot]);
+  EXPECT_LT((ankle - hip).norm(),
+            (knee - hip).norm() + (ankle - knee).norm() - 0.01f);
+  // Upright: the hips under the neck, not forward under a trunk leaning back.
+  const Vec3 hips = inFrame(*f.root, *f.nodes[Bone::Hips]);
+  const Vec3 neck = inFrame(*f.root, *f.nodes[Bone::Neck]);
+  EXPECT_LT(Eigen::Vector2f(hips.x() - neck.x(), hips.z() - neck.z()).norm(),
+            0.01f);
+}
+
 // From the chest up: the hips and the trunk's own points out of view, the
 // trunk still turns as the shoulders do (the hips staying where they are).
 TEST(PhRetargetComponent3d, WithTheHipsOutOfViewTheTrunkTurnsWithTheShoulders) {

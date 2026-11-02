@@ -1,5 +1,6 @@
 #include "PhRetargetComponent3d.hpp"
 #include "PhDeviceResource.hpp"
+#include "PhFullBodySolve3d.hpp"
 #include "PhHumanoid3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPoseOverride3d.hpp"
@@ -57,6 +58,19 @@ bool isLowerBody(size_t b) {
       return true;
   return false;
 }
+
+// The points a fit puts joints on: those a joint of a figure stands at too.
+// Not the head (a tracker's is between the ears, a figure's at the neck's
+// top), nor the hips (between the hip joints, or above them): the hip
+// joints say where the hips are.
+constexpr PhHumanoidBone kPointBones[] = {
+    PhHumanoidBone::Neck,          PhHumanoidBone::LeftUpperArm,
+    PhHumanoidBone::RightUpperArm, PhHumanoidBone::LeftLowerArm,
+    PhHumanoidBone::RightLowerArm, PhHumanoidBone::LeftHand,
+    PhHumanoidBone::RightHand,     PhHumanoidBone::LeftUpperLeg,
+    PhHumanoidBone::RightUpperLeg, PhHumanoidBone::LeftLowerLeg,
+    PhHumanoidBone::RightLowerLeg, PhHumanoidBone::LeftFoot,
+    PhHumanoidBone::RightFoot};
 
 constexpr std::array<std::array<PhHumanoidBone, 3>, 2> kArmBones = {
     std::array{PhHumanoidBone::LeftUpperArm, PhHumanoidBone::LeftLowerArm,
@@ -160,6 +174,8 @@ struct PhRetargetComponent3d::Impl {
   double reachHands = 0.0;
   double forearmTwist = 0.5;
   PhRetargetLowerBody lowerBody = PhRetargetLowerBody::Auto;
+  PhRetargetFit fit = PhRetargetFit::Turns;
+  bool matchSize = false;
   PhRetargetHipsHeight unseenHipsHeight = PhRetargetHipsHeight::Held;
   PhRetargetWhenLost whenLost = PhRetargetWhenLost::Return;
   double lostHold = 0.0;
@@ -172,6 +188,8 @@ struct PhRetargetComponent3d::Impl {
   // their height above it then (the target's frame).
   std::optional<Vec3d> neckOffset;
   std::optional<double> hipsHeight;
+  // Who is followed over the figure, by reach (matchSize).
+  std::optional<double> size;
   std::atomic<bool> tracking = false;
 
   PhHumanoidMap3d targetMap;
@@ -194,6 +212,7 @@ struct PhRetargetComponent3d::Impl {
     present = false;
     neckOffset.reset();
     hipsHeight.reset();
+    size.reset();
     tracking = false;
   }
 
@@ -369,6 +388,16 @@ PhRetargetLowerBody PhRetargetComponent3d::getLowerBody() const {
 void PhRetargetComponent3d::setLowerBody(PhRetargetLowerBody lowerBody) {
   _impl->lowerBody = lowerBody;
   notifyPropertyChanged("lowerBody");
+}
+PhRetargetFit PhRetargetComponent3d::getFit() const { return _impl->fit; }
+void PhRetargetComponent3d::setFit(PhRetargetFit fit) {
+  _impl->fit = fit;
+  notifyPropertyChanged("fit");
+}
+bool PhRetargetComponent3d::getMatchSize() const { return _impl->matchSize; }
+void PhRetargetComponent3d::setMatchSize(bool match) {
+  _impl->matchSize = match;
+  notifyPropertyChanged("matchSize");
 }
 PhRetargetHipsHeight PhRetargetComponent3d::getUnseenHipsHeight() const {
   return _impl->unseenHipsHeight;
@@ -666,7 +695,7 @@ void PhRetargetComponent3d::onUpdateContent() {
     const bool elbowLost =
         !impl.holds[index(lower)].shown && impl.holds[index(hand)].shown;
     const double amount = elbowLost ? 1.0 : impl.reachHands;
-    if (freeze || amount <= 0.0 ||
+    if (freeze || impl.fit == PhRetargetFit::Points || amount <= 0.0 ||
         !impl.reachHand(*root, figure, result, side, amount * impl.weight))
       continue;
     ++reaching;
@@ -677,19 +706,149 @@ void PhRetargetComponent3d::onUpdateContent() {
       hold.display = nodes[index(b)]->transform().rotation();
     }
   }
+  // Made the size of who it follows, as last measured: kept while no one is
+  // seen, so a figure held does not shrink back.
+  const bool matchSize = impl.fit == PhRetargetFit::Points && impl.matchSize;
+  if (!matchSize)
+    impl.size.reset();
+  else if (present && result.reachRatio > 0.0)
+    impl.size = result.reachRatio;
+  const double size = matchSize ? impl.size.value_or(1.0) : 1.0;
+  if (PhNode3d *hipsNode = nodes[index(PhHumanoidBone::Hips)];
+      matchSize && impl.size)
+    impl.pose.writeScale(
+        *hipsNode,
+        PhVector3f(Eigen::Vector3f(hipsNode->transform().scale().toEigen() *
+                                   static_cast<float>(size))));
+
   if (freeze)
     return impl.report("No one seen: holding the last pose.");
   if (!present && followed == 0)
     return impl.report("No one seen: back to the pose under.");
+
+  // Fitted to the points: the joints on what the source has seen, the feet
+  // planted where it has not seen them, from the pose just turned.
+  std::string fitted;
+  if (impl.fit == PhRetargetFit::Points && present) {
+    std::vector<PhFullBodyGoal> goals;
+    for (PhHumanoidBone b : kPointBones) {
+      const size_t i = index(b);
+      if (!nodes[i] || !source.has(b) || source[b].confidence <= 0.0f ||
+          !impl.holds[i].shown)
+        continue;
+      PhFullBodyGoal goal;
+      goal.bone = b;
+      goal.where.position = source[b].now.position;
+      goal.positionWeight = std::clamp(source[b].confidence, 0.2f, 1.0f);
+      goals.push_back(goal);
+    }
+    const size_t points = goals.size();
+    // A foot not seen stands on the floor, at the height it stands at rest,
+    // turned as it is.
+    for (PhHumanoidBone foot :
+         {PhHumanoidBone::LeftFoot, PhHumanoidBone::RightFoot}) {
+      if (!points || !nodes[index(foot)] ||
+          std::any_of(goals.begin(), goals.end(),
+                      [&](const PhFullBodyGoal &g) { return g.bone == foot; }))
+        continue;
+      PhFullBodyGoal goal;
+      goal.bone = foot;
+      goal.where = phFrameInRoot(*nodes[index(foot)], *root);
+      const Vec3d at = goal.where.position.toEigen();
+      const double rest = up.dot(figure.rest[index(foot)].position.toEigen());
+      goal.where.position =
+          PhVector3d(Vec3d(at + up * (size * rest - up.dot(at))));
+      goal.positionWeight = 0.3;
+      goal.rotationWeight = 0.3;
+      goals.push_back(goal);
+    }
+    // The hip joints not seen, nothing says how the trunk leans: it keeps
+    // the turn just given it (else the hips may go forward under a trunk
+    // leaning back as well as under one upright).
+    if (points &&
+        std::none_of(goals.begin(), goals.end(), [](const PhFullBodyGoal &g) {
+          return g.bone == PhHumanoidBone::LeftUpperLeg ||
+                 g.bone == PhHumanoidBone::RightUpperLeg;
+        })) {
+      // The hips, and the top of the trunk (turned by the shoulders' line
+      // already: about the vertical and sideways, not forward).
+      for (PhHumanoidBone b : {PhHumanoidBone::Hips, PhHumanoidBone::UpperChest,
+                               PhHumanoidBone::Chest, PhHumanoidBone::Spine}) {
+        if (!nodes[index(b)])
+          continue;
+        PhFullBodyGoal goal;
+        goal.bone = b;
+        goal.where = phFrameInRoot(*nodes[index(b)], *root);
+        goal.positionWeight = 0.0;
+        goal.rotationWeight = 0.3;
+        // The hips where the trunk so turned puts them under the neck seen.
+        const auto neck = std::find_if(goals.begin(), goals.end(),
+                                       [](const PhFullBodyGoal &g) {
+                                         return g.bone == PhHumanoidBone::Neck;
+                                       });
+        if (b == PhHumanoidBone::Hips && impl.translateHips &&
+            neck != goals.end() && nodes[index(PhHumanoidBone::Neck)]) {
+          const Vec3d shift =
+              neck->where.position.toEigen() -
+              phFrameInRoot(*nodes[index(PhHumanoidBone::Neck)], *root)
+                  .position.toEigen();
+          goal.where.position =
+              PhVector3d(Vec3d(goal.where.position.toEigen() + shift));
+          goal.positionWeight = 0.5;
+        }
+        goals.push_back(goal);
+        if (b != PhHumanoidBone::Hips)
+          break;
+      }
+    }
+    if (points) {
+      PhFullBodySolveOptions options;
+      options.moveHips = impl.translateHips;
+      options.hipsCost = 1.0; // the points say where the trunk is
+      options.weight = impl.weight;
+      const PhFullBodySolveResult solved =
+          phSolveFullBody3d(*root, figure, goals, options,
+                            [&](PhNode3d &node, const PhQuaternionf &rotation,
+                                const PhVector3f *position) {
+                              if (position)
+                                impl.pose.write(node, rotation, *position);
+                              else
+                                impl.pose.write(node, rotation);
+                            });
+      // What is shown is the fitted pose: a bone lost later eases back from
+      // it.
+      const auto inPlay = phFullBodyBonesInPlay(figure, goals);
+      for (size_t b = 0; b < kPhHumanoidBoneCount; ++b) {
+        if (!inPlay[b] || !nodes[b])
+          continue;
+        BoneHold &hold = impl.holds[b];
+        hold.displayed = true;
+        hold.display = nodes[b]->transform().rotation();
+        if (b == index(PhHumanoidBone::Hips) && impl.translateHips) {
+          hold.displayMoved = true;
+          hold.displayPosition = nodes[b]->transform().position();
+        }
+      }
+      fitted =
+          !solved.problem.empty()
+              ? ", " + solved.problem
+              : std::format(", fitted to {} points{}", points,
+                            solved.reached
+                                ? std::string()
+                                : std::format(" ({:.0f} mm off)",
+                                              solved.positionError * 1000.0));
+    }
+  }
   impl.report(
-      std::format("Following {} bones{}{}{}.", followed,
+      std::format("Following {} bones{}{}{}{}.", followed,
                   result.hipsPosition && lowerBody
                       ? std::format(", hips moved at {:.2f}x", result.scale)
                       : std::string(),
                   lowerBody ? std::string() : std::string(", upper body only"),
                   reaching ? std::format(", {} hand{} reaching", reaching,
                                          reaching > 1 ? "s" : "")
-                           : std::string()));
+                           : std::string(),
+                  fitted));
 }
 
 void PhRetargetComponent3d::onLoad() {
@@ -719,6 +878,11 @@ PH_REGISTRATION {
       .value("Auto", PhRetargetLowerBody::Auto)
       .value("Follow", PhRetargetLowerBody::Follow)
       .value("Ignore", PhRetargetLowerBody::Ignore);
+
+  PhEnum<PhRetargetFit>("RetargetFit")
+      .module("Scene3d")
+      .value("Turns", PhRetargetFit::Turns)
+      .value("Points", PhRetargetFit::Points);
 
   PhEnum<PhRetargetHipsHeight>("RetargetHipsHeight")
       .module("Scene3d")
@@ -794,6 +958,22 @@ PH_REGISTRATION {
             "seen -- otherwise the hips stay where they are and the legs go to "
             "the pose under, as for someone sitting at a webcam. Follow: "
             "always. Ignore: the upper body only.")
+      .property("fit", &PhRetargetComponent3d::getFit,
+                &PhRetargetComponent3d::setFit)
+      .meta(PhMeta::Description,
+            "Turns: each bone turned as the source's turned, the figure in its "
+            "own proportions. Points: then the whole figure solved to put its "
+            "joints on the points the source has seen (shoulders, elbows, "
+            "wrists, neck, hip joints, knees, ankles), the feet planted on the "
+            "floor where the legs are not seen. The points are taken in this "
+            "node's frame: put it where the device's skeleton is.")
+      .property("matchSize", &PhRetargetComponent3d::getMatchSize,
+                &PhRetargetComponent3d::setMatchSize)
+      .meta(PhMeta::Description,
+            "With Points: make the figure the size of who it follows (scaled "
+            "about its hips by the reach of the arms), so its joints can be on "
+            "all the points at once. Off: it keeps its size and gets as near "
+            "as it can.")
       .property("unseenHipsHeight", &PhRetargetComponent3d::getUnseenHipsHeight,
                 &PhRetargetComponent3d::setUnseenHipsHeight)
       .meta(PhMeta::Description,

@@ -25,6 +25,7 @@ PhPoseOverride3d::Entry &PhPoseOverride3d::entryOf(PhNode3d &node) {
   entry.node = PhRef<PhNode3d>(&node);
   entry.under = entry.written = node.transform().rotation();
   entry.underPosition = entry.writtenPosition = node.transform().position();
+  entry.underScale = entry.writtenScale = node.transform().scale();
   _entries.push_back(entry);
   return _entries.back();
 }
@@ -38,6 +39,21 @@ bool PhPoseOverride3d::positionStillWritten(const Entry &entry,
                                             const PhNode3d &node) const {
   return entry.hasWritten && entry.wrotePosition &&
          same(node.transform().position(), entry.writtenPosition);
+}
+
+bool PhPoseOverride3d::scaleStillWritten(const Entry &entry,
+                                         const PhNode3d &node) const {
+  return entry.wroteScale && same(node.transform().scale(), entry.writtenScale);
+}
+
+// What this wrote, where it is still there, back to the pose under.
+void PhPoseOverride3d::restore(Entry &entry, PhNode3d &node) const {
+  if (rotationStillWritten(entry, node))
+    node.transform().setRotation(entry.under);
+  if (positionStillWritten(entry, node))
+    node.transform().setPosition(entry.underPosition);
+  if (scaleStillWritten(entry, node))
+    node.transform().setScale(entry.underScale);
 }
 
 PhQuaternionf PhPoseOverride3d::under(PhNode3d &node) {
@@ -57,8 +73,13 @@ PhQuaternionf PhPoseOverride3d::under(PhNode3d &node) {
     node.transform().setPosition(entry.underPosition);
   else
     entry.underPosition = node.transform().position();
+  if (scaleStillWritten(entry, node))
+    node.transform().setScale(entry.underScale);
+  else
+    entry.underScale = node.transform().scale();
   entry.hasWritten = false;
   entry.wrotePosition = false;
+  entry.wroteScale = false;
   return entry.under;
 }
 
@@ -89,14 +110,17 @@ void PhPoseOverride3d::write(PhNode3d &node, const PhQuaternionf &rotation,
   put(entryOf(node), node, rotation, &position);
 }
 
+void PhPoseOverride3d::writeScale(PhNode3d &node, const PhVector3f &scale) {
+  Entry &entry = entryOf(node);
+  node.transform().setScale(scale);
+  entry.writtenScale = node.transform().scale();
+  entry.wroteScale = true;
+}
+
 void PhPoseOverride3d::peel() {
   for (auto &entry : _entries)
-    if (PhNode3d *node = entry.node.get()) {
-      if (rotationStillWritten(entry, *node))
-        node->transform().setRotation(entry.under);
-      if (positionStillWritten(entry, *node))
-        node->transform().setPosition(entry.underPosition);
-    }
+    if (PhNode3d *node = entry.node.get())
+      restore(entry, *node);
 }
 
 PhPoseOverride3d::~PhPoseOverride3d() {
@@ -108,10 +132,7 @@ PhPoseOverride3d::~PhPoseOverride3d() {
 void PhPoseOverride3d::release() {
   for (auto &entry : _entries)
     if (PhNode3d *node = entry.node.get()) {
-      if (rotationStillWritten(entry, *node))
-        node->transform().setRotation(entry.under);
-      if (positionStillWritten(entry, *node))
-        node->transform().setPosition(entry.underPosition);
+      restore(entry, *node);
       node->dropSavedPose();
     }
   _entries.clear();

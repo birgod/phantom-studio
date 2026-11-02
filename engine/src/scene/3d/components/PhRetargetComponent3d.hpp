@@ -19,6 +19,18 @@ enum class PhRetargetLowerBody : uint8_t {
   Ignore,
 };
 
+// How a retarget takes up its source's pose.
+enum class PhRetargetFit : uint8_t {
+  // Each bone turned as the source's turned: the figure keeps its own
+  // proportions, so where its joints are is where its bones put them.
+  Turns,
+  // Turned so, then the whole figure solved at once (phSolveFullBody3d) to
+  // put its joints on the points the source has seen -- shoulders, elbows,
+  // wrists, the neck, hips, knees, ankles -- the feet planted where the legs
+  // are not seen. A device's points, in this node's frame.
+  Points,
+};
+
 // How high a retarget puts the hips while it does not follow them (their
 // points or the knees out of view), someone being seen.
 enum class PhRetargetHipsHeight : uint8_t {
@@ -97,6 +109,13 @@ public:
   void setForearmTwist(double share);
   PhRetargetLowerBody getLowerBody() const;
   void setLowerBody(PhRetargetLowerBody lowerBody);
+  PhRetargetFit getFit() const;
+  void setFit(PhRetargetFit fit);
+  // With Points: the figure made the size of who it follows (scaled about
+  // its hips by the reach of the arms), so that its joints can be on all the
+  // points at once; otherwise it keeps its size and gets as near as it can.
+  bool getMatchSize() const;
+  void setMatchSize(bool match);
   PhRetargetHipsHeight getUnseenHipsHeight() const;
   void setUnseenHipsHeight(PhRetargetHipsHeight height);
   PhRetargetWhenLost getWhenLost() const;
