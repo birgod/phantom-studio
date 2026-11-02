@@ -50,6 +50,14 @@ PhScriptSource &PhScriptSource::operator=(const PhScriptSource &other) {
 
 bool PhScriptSource::empty() const { return sourceCode().empty(); }
 
+PhSharedRef<PhScriptResource> PhScriptSource::getAsset() const {
+  return asset.shared();
+}
+
+void PhScriptSource::setAsset(PhSharedRef<PhScriptResource> resource) {
+  asset.set(resource.shared());
+}
+
 // Where a scripted object's script comes from, as one value.
 //
 // One property on PhObject rather than five, because every object now has this
@@ -72,11 +80,7 @@ PH_REGISTRATION {
             s.mode = static_cast<PhScriptSourceMode>(v);
           })
       .meta(PhMeta::Enum, "ScriptSourceMode")
-      .property(
-          "asset", [](const PhScriptSource &s) { return s.asset.shared(); },
-          [](PhScriptSource &s, PhSharedRef<PhScriptResource> v) {
-            s.asset = PhResourceRef<PhScriptResource>(v.shared());
-          })
+      .property("asset", &PhScriptSource::getAsset, &PhScriptSource::setAsset)
       .property(
           "code", [](const PhScriptSource &s) { return s.code; },
           [](PhScriptSource &s, const std::string &v) { s.code = v; })

@@ -230,6 +230,33 @@ bool isValueObjectType(PhTypeInfo *type) {
          !(objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase));
 }
 
+// A reference field's value as the field holds it: resolved by id the way
+// loading a scene does, so an asset comes back owned. The id arrives as a
+// string, or as the object { "$ref": id } already resolved to.
+PhVariant referenceField(const PhVariant &value, PhPropertyInfo &property) {
+  std::string id;
+  if (value.isString()) {
+    id = value.toString();
+  } else if (void *ptr = heldPointer(value)) {
+    PhTypeInfo *type = PhTypeRegistry::getType(&value.getTypeInfo());
+    static PhTypeInfo *objectBase = PhTypeRegistry::getTypeByName("Object");
+    if (type && objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase))
+      id = static_cast<PhObject *>(ptr)->getId();
+  }
+  const PhVariant targetName = property.getMetadata(PhMeta::RefType);
+  std::string error;
+  PhVariant resolved = PhAssetServer::resolveReference(
+      id, property.getType(),
+      targetName.isString()
+          ? PhTypeRegistry::getTypeByName(targetName.toString())
+          : nullptr,
+      &error);
+  if (!resolved.isValid())
+    throw Error{
+        PhJsonRpcPeer::kInvalidParams, property.getName() + ": " + error, {}};
+  return resolved;
+}
+
 // Writes the named fields of `fields` into `base` (a copy of the current value,
 // or a default-constructed one), leaving the fields it does not name alone.
 PhVariant
@@ -255,6 +282,12 @@ applyValueObjectFields(PhTypeInfo *type, PhVariant base,
           nested && isValueObjectType(fieldType))
         converted =
             applyValueObjectFields(fieldType, prop->getValue(owner), *nested);
+      else if (prop->hasMetadata(PhMeta::RefType) &&
+               !prop->hasMetadata(PhMeta::Owned))
+        // A reference inside a value (a script source's asset) is given the
+        // way a top-level one is: an id, or { "$ref": id }. Without this the
+        // id reached the field as a string and the field stayed empty.
+        converted = referenceField(value, *prop);
       else if (const PhEnumInfo *enumInfo = enumInfoForProperty(*prop))
         // A field that reads as an enum's name takes the name back.
         converted = coerce(enumValueFor(value, *enumInfo, fieldType),

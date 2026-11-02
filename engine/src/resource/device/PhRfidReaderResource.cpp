@@ -239,12 +239,25 @@ struct PhRfidReaderResource::Impl {
         wasPresent = present;
         last = current;
       }
+      const auto pollStart = Clock::now();
+      bool changed = false;
       if (!wasPresent) {
         PhRfidTag arrived;
-        if (reader->waitInsertion(kPollTimeout, arrived))
+        if ((changed = reader->waitInsertion(kPollTimeout, arrived)))
           publish(true, arrived);
-      } else if (reader->waitRemoval(kPollTimeout)) {
+      } else if ((changed = reader->waitRemoval(kPollTimeout))) {
         publish(false, last);
+      }
+      // ⚠️ A poll that came back early with nothing still takes its full
+      // time. A reader that fails at once -- a card it sees but cannot
+      // identify, an exception on every call -- otherwise turns this loop into
+      // a spin: 744 tries and as many log lines in a quarter of a second on an
+      // RC-S300. A request, a reopen or a stop still ends the wait.
+      if (!changed) {
+        std::unique_lock<std::mutex> lock(mutex);
+        wake.wait_until(lock, stop, pollStart + kPollTimeout, [&] {
+          return !requests.empty() || revision != wanted;
+        });
       }
     }
 

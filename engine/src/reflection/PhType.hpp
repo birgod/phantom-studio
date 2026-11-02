@@ -37,6 +37,13 @@ public:
   const PhVariant &getVariant() const { return _variant; }
 };
 
+// A smart pointer or reference a lambda property would hold as a plain value
+// (a pointer to the pointer): neither typed as a reference (RefType) nor
+// resolved by id, and saved as nothing. Raw pointers are carried correctly.
+template <typename P>
+concept LambdaHeldReference =
+    PhTypeTraits::AnyPointer<P> && !PhTypeTraits::RawPointer<P>;
+
 template <typename T> class PhType {
 private:
   PhTypeInfo *_typeInfo;
@@ -567,6 +574,9 @@ public:
   PropertyScope property(std::string_view name, GetFn &&getter_fn,
                          SetFn &&setter_fn) {
     using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
+    static_assert(!LambdaHeldReference<PropType>,
+                  "a reference property must be registered through member "
+                  "functions (a PhSharedRef / PhRef getter and setter)");
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
@@ -619,6 +629,9 @@ public:
              !std::is_member_pointer_v<std::decay_t<GetFn>>)
   PropertyScope readonly_property(std::string_view name, GetFn &&getter_fn) {
     using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
+    static_assert(!LambdaHeldReference<PropType>,
+                  "a reference property must be registered through member "
+                  "functions (a PhSharedRef / PhRef getter and setter)");
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));

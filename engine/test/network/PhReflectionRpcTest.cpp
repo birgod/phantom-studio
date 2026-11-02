@@ -13,6 +13,7 @@
 #include "PhPbrMaterial3dResource.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
+#include "PhScriptResource.hpp"
 #include "PhTimeline.hpp"
 #include "PhTimelineComponent3d.hpp"
 #include "PhTypeInfo.hpp"
@@ -541,19 +542,24 @@ TEST(PhReflectionRpcValues, ATimelineTravelsWholeAndTakesEnumNamesBack) {
   const Json key0 = {{"time", 0.0}, {"value", 1.0}};
   const Json key1 = {{"time", 2.0}, {"value", 3.0}};
   const Json animation = {
-      {"tracks", Json::array({{{"path", "position"},
-                               {"typeName", "Vector3f"},
-                               {"channels", Json::array({{{"keys", Json::array({key0, key1})}}})}}})}};
+      {"tracks",
+       Json::array(
+           {{{"path", "position"},
+             {"typeName", "Vector3f"},
+             {"channels",
+              Json::array({{{"keys", Json::array({key0, key1})}}})}}})}};
   PhReflectionRpc::setProperty(
       {{"object", id},
        {"property", "timeline"},
        {"value",
         {{"frameRate", "Fps_30"},
-         {"tracks", Json::array({{{"kind", "Media"}, {"name", "video"}},
-                                 {{"kind", "Animation"},
-                                  {"name", "cube"},
-                                  {"clips", Json::array({{{"start", 1.0},
-                                                          {"animation", animation}}})}}})}}}});
+         {"tracks",
+          Json::array(
+              {{{"kind", "Media"}, {"name", "video"}},
+               {{"kind", "Animation"},
+                {"name", "cube"},
+                {"clips", Json::array({{{"start", 1.0},
+                                        {"animation", animation}}})}}})}}}});
 
   const PhTimeline timeline = component->getTimeline();
   EXPECT_EQ(timeline.frameRate(), PhFrameRate::Fps_30);
@@ -619,6 +625,30 @@ TEST(PhReflectionRpcReferences, AssignByIdOrFailLoudly) {
   PhReflectionRpc::setProperty(
       {{"object", id}, {"property", "mesh"}, {"value", nullptr}});
   EXPECT_EQ(component->getMesh().get(), nullptr);
+}
+
+// Reported: a script source's asset, given by id inside the value, stayed an
+// empty reference -- the field was registered through a lambda, so it was
+// neither typed as a reference nor resolved, and was even saved as nothing.
+// It is written and read the way a top-level reference is.
+TEST(PhReflectionRpcReferences, AReferenceInsideAValueIsGivenById) {
+  auto node = std::make_shared<PhNode3d>();
+  auto script = std::make_shared<PhScriptResource>();
+  const std::string id = node->getId();
+
+  PhReflectionRpc::setProperty(
+      {{"object", id},
+       {"property", "script"},
+       {"value", {{"mode", "Asset"}, {"asset", script->getId()}}}});
+  const Json read =
+      PhReflectionRpc::getProperty({{"object", id}, {"property", "script"}});
+  EXPECT_EQ(read.at("asset"), Json({{"$ref", script->getId()}})) << read.dump();
+
+  EXPECT_THROW(
+      PhReflectionRpc::setProperty({{"object", id},
+                                    {"property", "script"},
+                                    {"value", {{"asset", "no-such-id"}}}}),
+      PhJsonRpcPeer::Error);
 }
 
 // A list of references by id: every element the object with that id, held as

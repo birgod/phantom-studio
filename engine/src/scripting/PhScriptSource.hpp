@@ -40,6 +40,12 @@ struct PH_API PhScriptSource {
   // embedded ones get one derived from the owning object's id.
   std::string moduleId(const std::string &ownerId) const;
 
+  // The asset as a reference, for reflection: registered through these (not a
+  // lambda) so the property is typed as one and carries RefType -- otherwise
+  // it was saved as nothing and could not be set by id from MCP or a script.
+  PhSharedRef<PhScriptResource> getAsset() const;
+  void setAsset(PhSharedRef<PhScriptResource> resource);
+
   const std::string &sourceCode() const;
   const std::string &sourceLanguage() const;
   bool empty() const;

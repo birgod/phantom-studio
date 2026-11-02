@@ -67,6 +67,21 @@ struct PhLogicalAccessReader::Impl {
   bool readerOpen = false;
   PhRfidTag tag; // the card last seen, kept across the poll that disconnects
   bool cardPresent = false;
+  // The last failure to identify a card, said once: a card LLA cannot read
+  // fails the same way on every poll for as long as it lies there.
+  std::string lastInsertionError;
+
+  void insertionFailed(const std::string &error) {
+    if (error != lastInsertionError)
+      PH_LOG_WARN("logicalaccess: cannot read the card in the field: {} "
+                  "(said once while it lasts)",
+                  error);
+    lastInsertionError = error;
+    try {
+      unit->disconnect();
+    } catch (...) {
+    }
+  }
 };
 
 PhLogicalAccessReader::PhLogicalAccessReader(
@@ -123,12 +138,14 @@ bool PhLogicalAccessReader::waitInsertion(std::chrono::milliseconds timeout,
     _impl->tag.technology = PhRfidTechnology::Iso14443A;
     _impl->tag.layout = layoutOf(chip);
     _impl->cardPresent = true;
+    _impl->lastInsertionError.clear();
     tag = _impl->tag;
     return true;
   } catch (const std::exception &error) {
-    PH_LOG_WARN("logicalaccess: waiting for a card threw: {}", error.what());
+    _impl->insertionFailed(error.what());
     return false;
   } catch (...) {
+    _impl->insertionFailed("unknown error");
     return false;
   }
 }

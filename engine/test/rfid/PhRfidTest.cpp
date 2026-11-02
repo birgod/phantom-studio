@@ -309,6 +309,48 @@ TEST(PhRfidReaderResource, KeepsTryingAReaderThatWouldNotOpen) {
   device.disable();
 }
 
+// Reported: an RC-S300 that saw a card it could not identify threw on every
+// poll, and the loop went straight round again -- 744 polls and log lines in a
+// quarter of a second. A poll that comes back early with nothing still takes
+// its time, and a request is not held up by that wait.
+TEST(PhRfidReaderResource, AReaderThatFailsAtOnceDoesNotSpin) {
+  struct FailingReader : PhRfidReader {
+    std::atomic<int> *polls;
+    explicit FailingReader(std::atomic<int> *p) : polls(p) {}
+    bool waitInsertion(std::chrono::milliseconds, PhRfidTag &) override {
+      ++*polls;
+      return false; // at once, as a thrown exception would
+    }
+    bool waitRemoval(std::chrono::milliseconds) override {
+      ++*polls;
+      return false;
+    }
+  };
+  struct FailingDevice : PhRfidReaderResource {
+    std::atomic<int> polls{0};
+    ~FailingDevice() override { stopReader(); }
+    std::unique_ptr<PhRfidReader> openReader() override {
+      return std::make_unique<FailingReader>(&polls);
+    }
+  };
+
+  FailingDevice device;
+  device.enable();
+  ASSERT_TRUE(waitFor([&] { return device.polls.load() >= 1; }));
+  const int before = device.polls.load();
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  const int polled = device.polls.load() - before;
+  EXPECT_LE(polled, 8) << "the loop spun";
+  EXPECT_GE(polled, 3) << "the loop stopped polling";
+
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_TRUE(device.findService<PhRfidAccess>()->run([](PhRfidReader &) {}));
+  EXPECT_LT(std::chrono::steady_clock::now() - start,
+            std::chrono::milliseconds(80))
+      << "a request waited out the poll";
+  device.disable();
+}
+
 TEST(PhRfidReaderResource, ReopensWhenItsSettingsChange) {
   MockReaderDevice device;
   device.enable();
