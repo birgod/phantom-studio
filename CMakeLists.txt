@@ -8,6 +8,14 @@ if(POLICY CMP0177)
     cmake_policy(SET CMP0177 NEW)
 endif()
 
+# PhantomStudio already runs Conan through cmake/PhConanInstall.cmake.
+# This hook is loaded by Qt Creator before the top-level CMakeLists.txt, so the
+# setting must live here rather than in the project file.
+set(QT_CREATOR_SKIP_CONAN_SETUP ON CACHE BOOL
+    "Use PhantomStudio's Conan integration instead of Qt Creator's auto-setup"
+    FORCE
+)
+
 # Header dependencies from CMake's own scanner, not from cl's /showIncludes.
 # Parsing that output breaks with a localized MSVC (the Japanese one, at least):
 # the dependency files come out empty, so editing a header rebuilds nothing that
