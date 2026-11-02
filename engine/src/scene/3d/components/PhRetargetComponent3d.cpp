@@ -167,6 +167,10 @@ struct PhRetargetComponent3d::Impl {
   std::optional<Clock::time_point> lastFollowed;
   bool frozen = false;
   bool present = false;
+  // The hips from the neck, across the floor, as they were last seen; and
+  // their height above it then (the target's frame).
+  std::optional<Vec3d> neckOffset;
+  std::optional<double> hipsHeight;
   std::atomic<bool> tracking = false;
 
   PhHumanoidMap3d targetMap;
@@ -187,6 +191,8 @@ struct PhRetargetComponent3d::Impl {
     lastFollowed.reset();
     frozen = false;
     present = false;
+    neckOffset.reset();
+    hipsHeight.reset();
     tracking = false;
   }
 
@@ -491,6 +497,32 @@ void PhRetargetComponent3d::onUpdateContent() {
   const bool gone = impl.present && !present;
   impl.present = present;
 
+  // Where the hips go across the floor when they are not followed but someone
+  // is: by the neck (seen far more often), as far from it as they were last
+  // seen -- leaning when lost does not slide the figure, nor does losing them
+  // move it -- at the height they were last seen at (a neck lower is someone
+  // sitting down, not hips sinking).
+  const Vec3d up = result.up.toEigen().normalized();
+  const auto acrossOf = [&](const Vec3d &v) {
+    return Vec3d(v - up * up.dot(v));
+  };
+  if (result.hipsPosition) {
+    const Vec3d at = result.hipsPosition->toEigen();
+    // Only while followed: hips seen with the knees not are someone sitting.
+    if (!freeze && lowerBody && steady[index(PhHumanoidBone::Hips)])
+      impl.hipsHeight = up.dot(at);
+    if (result.hipsFromNeck)
+      impl.neckOffset = acrossOf(at) - result.hipsFromNeck->toEigen();
+  }
+  std::optional<Vec3d> placeAcross;
+  if (present && impl.lowerBody != PhRetargetLowerBody::Ignore) {
+    if (result.hipsPosition)
+      placeAcross = acrossOf(result.hipsPosition->toEigen());
+    else if (result.hipsFromNeck)
+      placeAcross = result.hipsFromNeck->toEigen() +
+                    impl.neckOffset.value_or(Vec3d::Zero());
+  }
+
   // Parents before children: each bone's turn is in the frame its parent has
   // been given. A bone following eases in from wherever it was shown if it
   // was lost before; one no longer following stays where it was shown and
@@ -554,6 +586,30 @@ void PhRetargetComponent3d::onUpdateContent() {
               t * (position->toEigen() - hold.fromPosition.toEigen())));
       }
       ++followed;
+    } else if (hips && placeAcross) {
+      // Not followed, someone seen: placed by the neck (above), turning back
+      // to the pose under as a lost bone does.
+      const double fading = since - impl.lostHold;
+      const double fade = fading < 0.0 ? 0.0
+                          : impl.lostFade > 0.0
+                              ? std::min(fading / impl.lostFade, 1.0)
+                              : 1.0;
+      const float t = static_cast<float>(fade * fade * (3.0 - 2.0 * fade));
+      if (hold.displayed)
+        rotation = PhQuaternionf(
+            hold.from.toEigen().slerp(t, under.toEigen()).normalized());
+      const Eigen::Matrix4f parent = inFrame(node->getParent(), *root);
+      const Eigen::Vector3f underAt =
+          (parent * underPosition.toEigen().homogeneous()).head<3>();
+      const Vec3d at = *placeAcross + up * impl.hipsHeight.value_or(
+                                               up.dot(underAt.cast<double>()));
+      const Eigen::Vector4f local =
+          parent.inverse() *
+          Eigen::Vector4f(Eigen::Vector3f(at.cast<float>()).homogeneous());
+      position = PhVector3f(
+          Eigen::Vector3f(underPosition.toEigen() +
+                          static_cast<float>(impl.weight) *
+                              (local.head<3>() - underPosition.toEigen())));
     } else {
       // The hips lost with the person still seen (sat down, the legs out
       // of view): they stay where they were put, turning back only -- not

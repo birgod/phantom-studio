@@ -801,23 +801,46 @@ phRetargetHumanoid(const PhHumanoidPose &sourceIn, const PhHumanoidPose &target,
         Quat(shared * target[lower].rest.rotation.toEigen()).normalized());
   }
 
+  out.up = PhVector3d(targetUp);
   if (options.translateHips && target.has(Bone::Hips) &&
-      source.has(Bone::Hips) && source[Bone::Hips].confidence > 0.0f) {
+      source.has(Bone::Hips)) {
     const double sourceLegs = legLength(source, sourceUp);
     const double targetLegs = legLength(target, targetUp);
     out.scale =
         sourceLegs > 1e-9 && targetLegs > 1e-9 ? targetLegs / sourceLegs : 1.0;
-    // Height above the frame's floor as the source has it, scaled; across the
-    // floor, as far from where it stood at rest.
-    const Vec3 now = source[Bone::Hips].now.position.toEigen();
-    const Vec3 rest = source[Bone::Hips].rest.position.toEigen();
     const Vec3 targetRest = target[Bone::Hips].rest.position.toEigen();
-    const Vec3 moved =
-        turn * (now - rest) * (options.scaleTravel ? out.scale : 1.0);
-    const Vec3 across = moved - targetUp.dot(moved) * targetUp;
     const Vec3 restAcross = targetRest - targetUp.dot(targetRest) * targetUp;
-    out.hipsPosition = PhVector3d(
-        Vec3(restAcross + across + targetUp * (out.scale * sourceUp.dot(now))));
+    // Across the floor, as far from where a point stood at rest.
+    const auto acrossFrom = [&](const Vec3 &now, const Vec3 &rest) {
+      const Vec3 moved =
+          turn * (now - rest) * (options.scaleTravel ? out.scale : 1.0);
+      return Vec3(restAcross + moved - targetUp.dot(moved) * targetUp);
+    };
+    // Height above the frame's floor as the source has it, scaled.
+    if (source[Bone::Hips].confidence > 0.0f) {
+      const Vec3 now = source[Bone::Hips].now.position.toEigen();
+      out.hipsPosition = PhVector3d(
+          Vec3(acrossFrom(now, source[Bone::Hips].rest.position.toEigen()) +
+               targetUp * (out.scale * sourceUp.dot(now))));
+    }
+    // Where the points are, as measured (a neck whose head is lost is still
+    // where it is).
+    const auto seen = [&](Bone b) {
+      return sourceIn.has(b) && sourceIn[b].confidence > 0.0f;
+    };
+    if (seen(Bone::Neck))
+      out.hipsFromNeck =
+          PhVector3d(acrossFrom(source[Bone::Neck].now.position.toEigen(),
+                                source[Bone::Neck].rest.position.toEigen()));
+    else if (seen(Bone::LeftUpperArm) && seen(Bone::RightUpperArm)) {
+      const auto middle = [&](PhKinematicPose PhHumanoidBonePose::*when) {
+        return Vec3(0.5 *
+                    ((source[Bone::LeftUpperArm].*when).position.toEigen() +
+                     (source[Bone::RightUpperArm].*when).position.toEigen()));
+      };
+      out.hipsFromNeck = PhVector3d(acrossFrom(
+          middle(&PhHumanoidBonePose::now), middle(&PhHumanoidBonePose::rest)));
+    }
   }
 
   const double sourceReach = armReach(source);

@@ -879,12 +879,13 @@ TEST(PhRetargetComponent3d, TrackingSaysWhetherAnyoneIsSeen) {
   EXPECT_FALSE(tracking());
 }
 
-// Knees not seen (someone at a desk): the hips stay where the figure has them
-// and the legs keep the pose under; the trunk still leans as the body does.
+// Knees not seen (someone at a desk): the hips stay at the height the figure
+// has them (across the floor where the body is) and the legs keep the pose
+// under; the trunk still leans as the body does.
 TEST(PhRetargetComponent3d, WithNoKneeSeenTheHipsStayPut) {
   PointBody body;
   Follower f(body, standing(1.0f, 0.0f));
-  const PhVector3f hipsAt = f.nodes[Bone::Hips]->transform().position();
+  const Vec3 hipsRootAt = inFrame(*f.root, *f.nodes[Bone::Hips]);
   const PhQuaternionf legAt =
       f.nodes[Bone::LeftUpperLeg]->transform().rotation();
   // The body lower (sitting) and leaning forward from the hips.
@@ -907,24 +908,27 @@ TEST(PhRetargetComponent3d, WithNoKneeSeenTheHipsStayPut) {
   f.step();
   EXPECT_NE(f.retarget->getStatus().find("upper body only"), std::string::npos)
       << f.retarget->getStatus();
-  EXPECT_LT((f.nodes[Bone::Hips]->transform().position() - hipsAt).norm(),
-            1e-6f);
+  // Not sunk: across the floor where the body is, at the height it stood.
+  EXPECT_LT(
+      (inFrame(*f.root, *f.nodes[Bone::Hips]) - (hipsRootAt + Vec3(0.2f, 0, 0)))
+          .norm(),
+      1e-4f);
   EXPECT_TRUE(
       sameTurn(f.nodes[Bone::LeftUpperLeg]->transform().rotation(), legAt));
   EXPECT_LT(angle(f.direction(Bone::Spine, Bone::Chest), lean * Vec3(0, 1, 0)),
             1e-3f);
 
-  // Told to follow the legs anyway, the hips go where the body's went.
+  // Told to follow the legs anyway, the hips go down as the body's went.
   f.retarget->setLowerBody(PhRetargetLowerBody::Follow);
   f.step();
-  EXPECT_GT((f.nodes[Bone::Hips]->transform().position() - hipsAt).norm(),
-            0.1f);
+  EXPECT_LT(inFrame(*f.root, *f.nodes[Bone::Hips]).y(), hipsRootAt.y() - 0.3f);
 }
 
 // Followed across the floor, then seen from the chest up only (sat down):
 // the hips stay where they were put, not back to where the figure first
-// stood; with no one seen at all they go back.
-TEST(PhRetargetComponent3d, LostHipsStayWhereTheyWerePut) {
+// stood, and go on across the floor as the neck does; with no one seen at all
+// they go back.
+TEST(PhRetargetComponent3d, LostHipsGoWhereTheNeckGoes) {
   PointBody body;
   Follower f(body, standing(1.0f, 0.0f));
   f.retarget->setLostFade(0.1);
@@ -948,6 +952,22 @@ TEST(PhRetargetComponent3d, LostHipsStayWhereTheyWerePut) {
             1e-5f)
       << f.retarget->getStatus();
 
+  // Moving on from the chest up, lower too (sitting): the hips go across the
+  // floor as the neck does, at the height they were.
+  const Vec3 placedAt = inFrame(*f.root, *f.nodes[Bone::Hips]);
+  std::map<Bone, Vec3> shifted = moved;
+  for (auto &[b, p] : shifted)
+    p += Vec3(0.4f, -0.3f, 0);
+  body.publish(shifted,
+               {Bone::Hips, Bone::LeftUpperLeg, Bone::RightUpperLeg,
+                Bone::LeftLowerLeg, Bone::RightLowerLeg, Bone::LeftFoot,
+                Bone::RightFoot, Bone::LeftToes, Bone::RightToes});
+  f.step();
+  EXPECT_LT(
+      (inFrame(*f.root, *f.nodes[Bone::Hips]) - (placedAt + Vec3(0.4f, 0, 0)))
+          .norm(),
+      1e-4f);
+
   PhSkeletonFrame nobody;
   nobody.joints = body.joints;
   for (Bone b : body.order) {
@@ -962,6 +982,26 @@ TEST(PhRetargetComponent3d, LostHipsStayWhereTheyWerePut) {
   f.step();
   EXPECT_LT((f.nodes[Bone::Hips]->transform().position() - hipsAt).norm(),
             1e-5f);
+}
+
+// Never seen below the chest: the figure stands where the person is, by the
+// neck, at its own height.
+TEST(PhRetargetComponent3d, HipsNeverSeenArePlacedByTheNeck) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  const Vec3 hipsAt = inFrame(*f.root, *f.nodes[Bone::Hips]);
+  std::map<Bone, Vec3> at = body.rest;
+  for (auto &[b, p] : at)
+    p += Vec3(-0.6f, -0.4f, 0.2f);
+  body.publish(at, {Bone::Hips, Bone::LeftUpperLeg, Bone::RightUpperLeg,
+                    Bone::LeftLowerLeg, Bone::RightLowerLeg, Bone::LeftFoot,
+                    Bone::RightFoot, Bone::LeftToes, Bone::RightToes});
+  f.step();
+  EXPECT_LT(
+      (inFrame(*f.root, *f.nodes[Bone::Hips]) - (hipsAt + Vec3(-0.6f, 0, 0.2f)))
+          .norm(),
+      1e-4f)
+      << f.retarget->getStatus();
 }
 
 // From the chest up: the hips and the trunk's own points out of view, the

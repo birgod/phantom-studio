@@ -166,6 +166,14 @@ struct PhHumanoidRetargetOptions {
 struct PhHumanoidRetarget {
   std::array<std::optional<PhQuaterniond>, kPhHumanoidBoneCount> rotations;
   std::optional<PhVector3d> hipsPosition;
+  // Where the hips are across the floor by the neck (else the middle of the
+  // shoulders), seen far more often than the hips: as if the trunk stood
+  // upright over them, travelling as hipsPosition does. No height -- the
+  // component along `up` is 0 (a neck lower is someone sitting, not hips
+  // sinking). Given whenever the neck is tracked.
+  std::optional<PhVector3d> hipsFromNeck;
+  // The target's up, in its frame.
+  PhVector3d up = PhVector3d(Eigen::Vector3d::UnitY());
   // Target over source leg length: how far the hips' translation is scaled.
   double scale = 1.0;
   // Where each hand (left, right) reaches, from the middle of the target's
