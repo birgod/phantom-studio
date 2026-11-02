@@ -1,9 +1,11 @@
 #include <PhCanvasComponent2d.hpp>
+#include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
 #include <PhGuideComponent2d.hpp>
 #include <PhNode2d.hpp>
 #include <PhOutputComponent2d.hpp>
 #include <PhOutputResource.hpp>
+#include <PhPropertyEditSession.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
@@ -159,6 +161,33 @@ TEST_F(PhNodeSizingTest, ChoosingTheDefaultSizeStillCounts) {
 
   node->addComponent(std::make_shared<PhCanvasComponent2d>());
   EXPECT_FLOAT_EQ(node->size().x(), 100.0f) << "the default was chosen";
+}
+
+// Reported: a layer's size, written from MCP as exactly what the layer had
+// proposed (its parent's size), was replaced by the movie's resolution when the
+// movie arrived. A discrete edit to an unchanged value made no command and --
+// unlike the same edit made as a gesture -- never reached the setter, so the
+// size was never chosen.
+TEST_F(PhNodeSizingTest, WritingTheProposedSizeChoosesIt) {
+  PhScene2d scene;
+  auto *canvas = new PhNode2d("Canvas");
+  scene.getRootNode()->addChild(canvas);
+  canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
+  auto *layer = new PhNode2d("Sprite");
+  canvas->addChild(layer);
+  layer->addComponent(std::make_shared<PhRendererComponent2d>());
+  ASSERT_FALSE(layer->hasAuthoredSize());
+
+  PhCommandServer commands;
+  PhPropertyEditSession session;
+  session.apply(&commands, layer, "size",
+                PhVariant(std::make_shared<PhVector2f>(layer->size())));
+  EXPECT_TRUE(layer->hasAuthoredSize());
+  EXPECT_FALSE(commands.canUndo()) << "nothing changed, so nothing to undo";
+
+  layer->setSizeIfUnauthored({1920.0f, 818.0f}); // the movie arrives
+  EXPECT_FLOAT_EQ(layer->size().x(), 1920.0f);
+  EXPECT_FLOAT_EQ(layer->size().y(), 1080.0f);
 }
 
 // Reported: a media player comes back at the wrong size after a save and

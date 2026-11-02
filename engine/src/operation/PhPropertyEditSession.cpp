@@ -194,9 +194,14 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
     return;
   }
 
-  // No active gesture: a single discrete edit. Skip unchanged values.
-  if (PhReflectionArchive::valueEquals(read(target, name), value))
+  // No active gesture: a single discrete edit. An unchanged value has nothing
+  // to undo, so no command -- but the setter is still told, as it is during a
+  // gesture. Writing a value can mean choosing it: a 2D node whose size
+  // matches what its layer proposed must stop being refitted to its media.
+  if (PhReflectionArchive::valueEquals(read(target, name), value)) {
+    applyDirect(target, name, value);
     return;
+  }
   if (cs)
     cs->execute(std::make_unique<PhSetPropertyCommand>(
         target, std::move(name), std::move(value), 0, afterApply));
