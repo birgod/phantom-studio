@@ -2,8 +2,6 @@
 # one plugin needs lives with that plugin (plugins/Phantom<Id>/3rdparty), so
 # turning the plugin off takes its submodule out of the tree with it.
 
-set(QT_NO_PRIVATE_MODULE_WARNING ON CACHE BOOL "Disable Qt private module warning" FORCE)
-
 # QFlexDock: the editor's docking. Built static into PhEditor, so there is no
 # library of its own to put beside the editor or to install. Its Qt Quick
 # module is left out: the editor makes the QQuickWidgets of its panels itself.
