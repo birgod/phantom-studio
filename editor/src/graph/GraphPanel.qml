@@ -688,7 +688,7 @@ Rectangle {
         var margin = 40
         var s = Math.min((width - 2 * margin) / Math.max(1, x1 - x0),
                          (height - 2 * margin) / Math.max(1, y1 - y0))
-        s = Math.max(0.2, Math.min(1.0, s))
+        s = Math.max(minScale, Math.min(1.0, s))
         world.scale = s
         world.x = width / 2 - (x0 + x1) / 2 * s
         world.y = height / 2 - (y0 + y1) / 2 * s
@@ -703,9 +703,14 @@ Rectangle {
         }
     }
 
+    // How far the view zooms out and in (5% shows a graph of a few hundred
+    // nodes whole).
+    readonly property real minScale: 0.05
+    readonly property real maxScale: 3.0
+
     // Zoom about the view point (vx,vy), clamping the scale.
     function zoomAt(vx, vy, factor) {
-        var ns = Math.max(0.2, Math.min(3.0, world.scale * factor))
+        var ns = Math.max(minScale, Math.min(maxScale, world.scale * factor))
         var p = world.mapFromItem(root, vx, vy)
         world.scale = ns
         var p2 = world.mapToItem(root, p.x, p.y)
