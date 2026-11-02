@@ -62,6 +62,8 @@
 !PhantomOuster/**
 !PhantomPCL/
 !PhantomPCL/**
+!PhantomPinocchio/
+!PhantomPinocchio/**
 !PhantomPython/
 !PhantomPython/**
 !PhantomRaspberryPi/

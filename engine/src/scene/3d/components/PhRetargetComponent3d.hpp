@@ -14,7 +14,9 @@ class PhNode3d;
 // or a motion capture device's Skeleton sensor (`device`). The two need not be
 // built alike -- which node is which bone comes from the names (or each
 // figure's PhHumanoidComponent3d), proportions scale the hips' travel, and a
-// figure in an A-pose follows one recorded in a T-pose.
+// figure in an A-pose follows one recorded in a T-pose. With `reachHands` the
+// arms bend (two-bone IK) to put the hands where the source's are for the
+// figure's size, so that hands that meet meet whatever the arms' length.
 //
 // Laid over the pose under it in the content phase, as IK is, with `weight`
 // blending the two; what is saved is the pose under it. An IK after it (a
@@ -47,6 +49,14 @@ public:
   void setTranslateHips(bool translate);
   bool getScaleTravel() const;
   void setScaleTravel(bool scale);
+  // How far the hands are put where the source's are for the figure's size
+  // (PhHumanoidRetarget::handReach) by bending the arms, over where turning
+  // the bones leaves them: 0 not at all, 1 all the way.
+  double getReachHands() const;
+  void setReachHands(double weight);
+  // PhHumanoidRetargetOptions::forearmTwist.
+  double getForearmTwist() const;
+  void setForearmTwist(double share);
 
   std::string getStatus() const;
 

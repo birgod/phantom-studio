@@ -16,6 +16,7 @@
 #include "PhVariant.hpp"
 #include <cmath>
 #include <gtest/gtest.h>
+#include <thread>
 #include <numbers>
 #include <random>
 
@@ -236,6 +237,25 @@ TEST(PhKinematicsSolver, SlidesAPrismaticJoint) {
   EXPECT_NEAR(result.coordinates[1], 0.25, 1e-4);
 }
 
+// Two slides along the same line, one costing four times the other: the
+// motion is shared as 1 / weight squared -- sixteen to one.
+TEST(PhKinematicsSolver, AJointThatCostsMoreMovesLess) {
+  using T = PhKinematicJointType;
+  PhKinematicModel model;
+  model.joints.push_back(link("base", -1, PhVector3d::Zero()));
+  model.joints.push_back(
+      link("cheap", 0, PhVector3d::Zero(), T::Prismatic, PhVector3d::UnitX()));
+  model.joints.push_back(
+      link("dear", 1, PhVector3d::Zero(), T::Prismatic, PhVector3d::UnitX()));
+  model.joints[2].weight = 4.0;
+  PhIkRequest request;
+  request.targets.push_back({2, PhVector3d(0.34, 0.0, 0.0)});
+  const PhIkResult result = solverFor(model)->solve(request);
+  ASSERT_TRUE(result.reached);
+  EXPECT_NEAR(result.coordinates[0], 0.32, 1e-3);
+  EXPECT_NEAR(result.coordinates[1], 0.02, 1e-3);
+}
+
 TEST(PhKinematicsServer, OffersItsOwnSolverAndThePluginsOnes) {
   PhKinematicsServer server;
   server.initialize();
@@ -364,6 +384,41 @@ TEST(PhInverseKinematicsNode, CommandsTheJointsThatReachTheTarget) {
   ASSERT_TRUE(at);
   EXPECT_NEAR(at->x(), goal.x(), 1e-3);
   EXPECT_NEAR(at->y(), goal.y(), 1e-3);
+}
+
+// A robot edited while the graph runs is solved as it is now: asked again
+// every second.
+TEST(PhForwardKinematicsNode, FollowsTheRobotAsItIsEdited) {
+  ensureServer();
+  SceneArm arm;
+  PhForwardKinematicsNode fk;
+  fk.setRobot(arm.root->getId());
+  fk.setTip(arm.tip->getId());
+  fk.setJoints("shoulder, elbow");
+  fk.start();
+  const float coordinates[] = {0.3f, 0.5f};
+  fk.findInput("joints")->setValue(
+      PhVariant(PhTensor::fromFloats({2}, coordinates)));
+  fk.process();
+  const auto before = fk.findOutput("position")->value().getAs<PhVector3f>();
+  ASSERT_TRUE(before);
+  const PhVector3f was = *before;
+
+  // The tool made 10 cm longer, along the arm's last link.
+  const PhVector3f offset = arm.tip->transform().position();
+  arm.tip->transform().setPosition(
+      PhVector3f(Eigen::Vector3f(offset.toEigen() +
+                                 0.1f * offset.toEigen().normalized())));
+  fk.process();
+  EXPECT_LT((*fk.findOutput("position")->value().getAs<PhVector3f>() - was)
+                .norm(),
+            1e-6f)
+      << "not asked again yet";
+  std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+  fk.process();
+  EXPECT_NEAR((*fk.findOutput("position")->value().getAs<PhVector3f>() - was)
+                  .norm(),
+              0.1f, 1e-4f);
 }
 
 TEST(PhInverseKinematicsNode, SaysWhatIsMissing) {
@@ -566,6 +621,46 @@ TEST(PhKinematicModel, ABallJointReadsBackItsTurn) {
   EXPECT_NEAR(far[1], 0.5, 1e-12);
 }
 
+// With a twist, a ball swings and twists each within its own: the turn about
+// its axis apart from the swing after it.
+TEST(PhKinematicModel, ABallSwingsAndTwistsEachWithinItsOwn) {
+  const PhVector3d axis = PhVector3d::UnitY();
+  const auto swingTwist = [&](const PhVector3d &turn) {
+    const Eigen::Quaterniond q(
+        Eigen::AngleAxisd(turn.norm(), turn.toEigen().normalized()));
+    const double twist =
+        2.0 * std::atan2(q.vec().dot(axis.toEigen()), q.w());
+    const Eigen::Quaterniond swung =
+        q * Eigen::Quaterniond(Eigen::AngleAxisd(twist, axis.toEigen()))
+                .inverse();
+    return std::pair{2.0 * std::atan2(swung.vec().norm(), std::abs(swung.w())),
+                     twist};
+  };
+  // A twist alone, held to its limit; a swing alone, to its cone.
+  auto [swing, twist] =
+      swingTwist(phLimitBallTurn(PhVector3d(0, 1.0, 0), 0.5, 0.3, axis));
+  EXPECT_NEAR(twist, 0.3, 1e-9);
+  EXPECT_NEAR(swing, 0.0, 1e-9);
+  std::tie(swing, twist) =
+      swingTwist(phLimitBallTurn(PhVector3d(0.9, 0, 0), 0.5, 0.3, axis));
+  EXPECT_NEAR(swing, 0.5, 1e-9);
+  EXPECT_NEAR(twist, 0.0, 1e-9);
+  // Both, each held to its own; within both, left alone.
+  const Eigen::Quaterniond both(Eigen::AngleAxisd(1.0, Eigen::Vector3d::UnitZ()) *
+                                Eigen::AngleAxisd(0.8, Eigen::Vector3d::UnitY()));
+  const Eigen::AngleAxisd bothAxis(both);
+  std::tie(swing, twist) = swingTwist(phLimitBallTurn(
+      PhVector3d(Eigen::Vector3d(bothAxis.axis() * bothAxis.angle())), 0.6, 0.3,
+      axis));
+  EXPECT_NEAR(swing, 0.6, 1e-9);
+  EXPECT_NEAR(twist, 0.3, 1e-9);
+  const PhVector3d small(0.1, 0.2, -0.05);
+  EXPECT_LT((phLimitBallTurn(small, 0.6, 0.3, axis) - small).norm(), 1e-12);
+  // No twist given: the whole turn to the cone, as before.
+  EXPECT_NEAR(phLimitBallTurn(PhVector3d(0, 2.0, 0), 0.5, 0.0, axis).norm(),
+              0.5, 1e-12);
+}
+
 TEST(PhKinematicsSolver, BallJointsPlaceAndTurnTheHand) {
   const PhKinematicModel model = ballArm();
   ASSERT_EQ(model.coordinateCount(), 6);
@@ -657,6 +752,38 @@ TEST(PhTwoBoneIkComponent3d, PointsStraightAtATargetOutOfReach) {
   const PhVector3f toHand = worldPos(*s.hand) - shoulder;
   EXPECT_NEAR(toHand.norm(), 0.55f, 1e-3f);
   EXPECT_GT(toHand.normalized().dot(PhVector3f::UnitY()), 0.999f);
+}
+
+// Let to stretch, the limb grows as far as needed -- both bones alike -- or as
+// far as allowed; what is saved is as long as the author made it.
+TEST(PhTwoBoneIkComponent3d, StretchesToATargetOutOfReach) {
+  TwoBone s;
+  const PhVector3f lowerAt = s.fore->transform().position();
+  const PhVector3f shoulder = worldPos(*s.upper);
+  const PhVector3f goal = shoulder + PhVector3f(0, 0.55f * 1.3f, 0);
+  s.aim(goal);
+  s.ik->setMaxStretch(1.5);
+  s.ik->updateContent();
+  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f) << s.ik->getStatus();
+  EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f * 1.3f,
+              1e-3f);
+  EXPECT_NEAR((worldPos(*s.hand) - worldPos(*s.fore)).norm(), 0.25f * 1.3f,
+              1e-3f);
+  ASSERT_NE(s.fore->savedPose(), nullptr);
+  EXPECT_LT((s.fore->savedPose()->position() - lowerAt).norm(), 1e-6f);
+
+  // Allowed less, as far as it may and no further.
+  s.ik->setMaxStretch(1.1);
+  s.ik->updateContent();
+  EXPECT_NEAR((worldPos(*s.hand) - shoulder).norm(), 0.55f * 1.1f, 2e-3f);
+  // Within reach it keeps its length; off, it is as long as it was.
+  s.aim(shoulder + PhVector3f(0.2f, 0.2f, 0.1f));
+  s.ik->updateContent();
+  EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f, 1e-5f);
+  s.aim(goal);
+  s.ik->updateContent();
+  s.ik->setEnabled(false);
+  EXPECT_LT((s.fore->transform().position() - lowerAt).norm(), 1e-6f);
 }
 
 TEST(PhTwoBoneIkComponent3d, HalfWeightStaysHalfAndFollowsTheAnimationUnderIt) {

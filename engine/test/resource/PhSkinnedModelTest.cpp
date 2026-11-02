@@ -7,6 +7,7 @@
 #include <PhFilePath.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
+#include <PhMorphTargetsComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneContainer3dResource.hpp>
@@ -19,6 +20,7 @@
 #include <fstream>
 #include <functional>
 #include <gtest/gtest.h>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <string>
@@ -57,6 +59,7 @@ std::string skinnedArm() {
   append<float>(bin, {0, 1}); // times  232 8
   const float s = std::sqrt(0.5f);
   append<float>(bin, {0, 0, 0, 1, 0, 0, s, s}); // rotations 240
+  append<float>(bin, {0, 0, 0, 0, 0, 0, 0, 1, 0}); // Reach: the tip up, 272
   const std::string uri =
       "data:application/octet-stream;base64," +
       phBase64Encode(reinterpret_cast<const uint8_t *>(bin.data()), bin.size());
@@ -72,7 +75,8 @@ std::string skinnedArm() {
   ],
   "meshes": [{"name": "Arm", "primitives": [{
     "attributes": {"POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2},
-    "indices": 3}]}],
+    "indices": 3, "targets": [{"POSITION": 7}]}],
+    "extras": {"targetNames": ["Reach"]}}],
   "skins": [{"joints": [1, 2], "inverseBindMatrices": 4}],
   "animations": [{"name": "Wave",
     "channels": [{"sampler": 0, "target": {"node": 2, "path": "rotation"}}],
@@ -86,7 +90,8 @@ std::string skinnedArm() {
     {"bufferView": 4, "componentType": 5126, "count": 2, "type": "MAT4"},
     {"bufferView": 5, "componentType": 5126, "count": 2, "type": "SCALAR",
      "min": [0], "max": [1]},
-    {"bufferView": 6, "componentType": 5126, "count": 2, "type": "VEC4"}
+    {"bufferView": 6, "componentType": 5126, "count": 2, "type": "VEC4"},
+    {"bufferView": 7, "componentType": 5126, "count": 3, "type": "VEC3"}
   ],
   "bufferViews": [
     {"buffer": 0, "byteOffset": 0, "byteLength": 36},
@@ -95,7 +100,8 @@ std::string skinnedArm() {
     {"buffer": 0, "byteOffset": 96, "byteLength": 6},
     {"buffer": 0, "byteOffset": 104, "byteLength": 128},
     {"buffer": 0, "byteOffset": 232, "byteLength": 8},
-    {"buffer": 0, "byteOffset": 240, "byteLength": 32}
+    {"buffer": 0, "byteOffset": 240, "byteLength": 32},
+    {"buffer": 0, "byteOffset": 272, "byteLength": 36}
   ],
   "buffers": [{"byteLength": )" +
          std::to_string(bin.size()) + R"(, "uri": ")" + uri + R"("}]
@@ -211,6 +217,61 @@ TEST(PhSkinnedModel, AJointThatMovesBendsTheVerticesItHolds) {
   skin->deform();
   EXPECT_LT((vertex(*skin->getSkinnedMesh(), 2) - PhVector3f(-1, 1, 0)).norm(),
             1e-5f);
+}
+
+// A blend shape moves the mesh as far as its weight, and the skin bends the
+// moved mesh: morph, then skin.
+TEST(PhSkinnedModel, ABlendShapeMovesTheMeshTheSkinBends) {
+  Fixture fixture;
+  auto container = std::make_shared<PhSceneContainer3dResource>();
+  ASSERT_TRUE(container->loadFromFile(fixture.path()));
+  std::unique_ptr<PhNode3d> root(
+      PhScene3dArchive::instantiateContainer(*container));
+  ASSERT_NE(root, nullptr);
+  PhNode3d *meshNode = root->findByPath("Armature/Mesh");
+  ASSERT_NE(meshNode, nullptr);
+  auto *morphs = meshNode->getComponent<PhMorphTargetsComponent3d>();
+  auto *skin = meshNode->getComponent<PhSkinComponent3d>();
+  auto *mesh = meshNode->getComponent<PhMeshComponent3d>();
+  ASSERT_NE(morphs, nullptr) << "a mesh with targets gets the component";
+  ASSERT_NE(skin, nullptr);
+  EXPECT_EQ(morphs->getWeights(),
+            (std::map<std::string, double>{{"Reach", 0.0}}));
+
+  // All at zero: nothing moved, nothing copied.
+  morphs->morph();
+  EXPECT_EQ(morphs->getMorphedMesh(), nullptr);
+
+  // Halfway, then all the way; with the skin at rest the bent mesh is the
+  // moved one.
+  morphs->setWeight("Reach", 0.5);
+  morphs->morph();
+  ASSERT_NE(morphs->getMorphedMesh(), nullptr) << morphs->getStatus();
+  EXPECT_LT((vertex(*morphs->getMorphedMesh(), 2) - PhVector3f(0, 2.5f, 0))
+                .norm(),
+            1e-5f);
+  morphs->setWeights({{"Reach", 1.0}});
+  skin->deform();
+  EXPECT_EQ(mesh->getDrawnMesh(), skin->getSkinnedMesh());
+  EXPECT_LT((vertex(*skin->getSkinnedMesh(), 2) - PhVector3f(0, 3, 0)).norm(),
+            1e-5f);
+
+  // The upper bone a quarter turn about Z: the moved tip, two units up from
+  // the joint, swings to (-2, 1, 0).
+  root->findByPath("Armature/Bone0/Bone1")
+      ->transform()
+      .setRotation(PhQuaternionf(PhVector3f::UnitZ(),
+                                 std::numbers::pi_v<float> / 2.0f));
+  skin->deform();
+  EXPECT_LT((vertex(*skin->getSkinnedMesh(), 2) - PhVector3f(-2, 1, 0)).norm(),
+            1e-5f);
+
+  // Without the skin, the moved mesh is what is drawn; the mesh itself as
+  // authored.
+  skin->setEnabled(false);
+  EXPECT_EQ(mesh->getDrawnMesh(), morphs->getMorphedMesh());
+  EXPECT_LT((vertex(*mesh->getMesh().get(), 2) - PhVector3f(0, 2, 0)).norm(),
+            1e-6f);
 }
 
 TEST(PhSkinnedModel, TheAnimationTurnsTheJointByItsPath) {

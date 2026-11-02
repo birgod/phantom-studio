@@ -48,6 +48,10 @@ public:
   void setWeight(double weight);
   bool getMatchRotation() const;
   void setMatchRotation(bool match);
+  // How long the two bones may grow to reach a target out of reach, as a
+  // factor of their length: 1, not at all.
+  double getMaxStretch() const;
+  void setMaxStretch(double factor);
 
   // A target on the tip, beside the limb (under the shoulder's parent).
   std::optional<PhKinematicTargetPlacement> targetPlacement() const override;

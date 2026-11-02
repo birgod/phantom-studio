@@ -7,6 +7,7 @@
 #include "PhVector.hpp"
 #include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // CPU-side mesh geometry: interleaved vertices, 32-bit indices and sub-mesh
@@ -48,6 +49,17 @@ public:
     PhVector4f weights{1.0f, 0.0f, 0.0f, 0.0f};
   };
 
+  // A blend shape: every vertex moved by an offset -- its position, and its
+  // normal when the target says -- as far as the target's weight
+  // (PhMorphTargetsComponent3d), `weight` until told otherwise. Not part of
+  // the GPU layout either.
+  struct MorphTarget {
+    std::string name;
+    std::vector<PhVector3f> positions;
+    std::vector<PhVector3f> normals; // empty: the normals stay
+    float weight = 0.0f;
+  };
+
 private:
   PhByteArray _vertexData;
   PhByteArray _indexData;
@@ -56,6 +68,7 @@ private:
   Topology _topology = Topology::Triangles;
   std::vector<PhSubMesh3d> _subMeshes;
   std::vector<Influence> _influences;
+  std::vector<MorphTarget> _morphTargets;
 
   mutable PhAABB _localBounds;
   mutable bool _localBoundsValid = false;
@@ -86,6 +99,14 @@ public:
   const std::vector<Influence> &getInfluences() const { return _influences; }
   bool isSkinned() const {
     return !_influences.empty() && _influences.size() == _vertexCount;
+  }
+
+  // Each with one offset per vertex.
+  void setMorphTargets(std::vector<MorphTarget> targets) {
+    _morphTargets = std::move(targets);
+  }
+  const std::vector<MorphTarget> &getMorphTargets() const {
+    return _morphTargets;
   }
 
   void addSubMesh(PhSubMesh3d subMesh);

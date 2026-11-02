@@ -5,6 +5,7 @@
 #include "PhPoseOverride3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include "PhTwoBoneIk.hpp"
 #include <algorithm>
 #include <format>
 #include <mutex>
@@ -32,6 +33,16 @@ Quat rotationOf(const Eigen::Matrix4f &m) {
 
 PhQuaternionf toFloat(const Quat &q) {
   return PhQuaternionf(Eigen::Quaternionf(q.normalized().cast<float>()));
+}
+
+using Vec3d = Eigen::Vector3d;
+
+Vec3d worldPosition(const PhNode3d &node) {
+  return node.getWorldMatrix().toEigen().topRightCorner<3, 1>().cast<double>();
+}
+
+Quat worldRotation(const PhNode3d *node) {
+  return node ? rotationOf(node->getWorldMatrix().toEigen()) : Quat::Identity();
 }
 
 // A device's skeleton as a figure: which joint is which bone (by VRM's names,
@@ -102,6 +113,8 @@ struct PhRetargetComponent3d::Impl {
   double weight = 1.0;
   bool translateHips = true;
   bool scaleTravel = true;
+  double reachHands = 0.0;
+  double forearmTwist = 0.5;
 
   PhHumanoidMap3d targetMap;
   PhHumanoidMap3d sourceMap;
@@ -114,7 +127,91 @@ struct PhRetargetComponent3d::Impl {
     std::lock_guard lock(statusMutex);
     status = std::move(text);
   }
+
+  // Bends one arm, over the pose just written, to put its hand towards where
+  // `result` says it reaches; the hand keeps its turn in the world.
+  bool reachHand(const PhNode3d &root, const PhHumanoidFigure3d &figure,
+                 const PhHumanoidRetarget &result, size_t side);
 };
+
+bool PhRetargetComponent3d::Impl::reachHand(const PhNode3d &root,
+                                            const PhHumanoidFigure3d &figure,
+                                            const PhHumanoidRetarget &result,
+                                            size_t side) {
+  const auto node = [&](PhHumanoidBone b) {
+    return figure.nodes[static_cast<size_t>(b)];
+  };
+  const bool left = side == 0;
+  PhNode3d *upper =
+      node(left ? PhHumanoidBone::LeftUpperArm : PhHumanoidBone::RightUpperArm);
+  PhNode3d *lower =
+      node(left ? PhHumanoidBone::LeftLowerArm : PhHumanoidBone::RightLowerArm);
+  PhNode3d *hand =
+      node(left ? PhHumanoidBone::LeftHand : PhHumanoidBone::RightHand);
+  const PhNode3d *leftArm = node(PhHumanoidBone::LeftUpperArm);
+  const PhNode3d *rightArm = node(PhHumanoidBone::RightUpperArm);
+  if (!result.handReach[side] || !upper || !lower || !hand || !leftArm ||
+      !rightArm)
+    return false;
+
+  const Eigen::Matrix4d rootWorld =
+      root.getWorldMatrix().toEigen().cast<double>();
+  const Vec3d middle =
+      0.5 * (worldPosition(*leftArm) + worldPosition(*rightArm));
+  const Vec3d goal = middle + rootWorld.topLeftCorner<3, 3>() *
+                                  result.handReach[side]->toEigen();
+  const Vec3d a = worldPosition(*upper);
+  const Vec3d b = worldPosition(*lower);
+  const Vec3d c = worldPosition(*hand);
+  if ((b - a).norm() < 1e-6 || (c - b).norm() < 1e-6)
+    return false;
+  const Vec3d target = c + (reachHands * weight) * (goal - c);
+
+  // Bend the way the arm bends. An arm held straight bends as elbows do:
+  // backwards, down and a little out (an arm held forward bends down, one held
+  // out bends back, one hanging bends back and out). That share is small, so
+  // the way an arm bends at all wins and it fades in as the arm straightens.
+  const PhKinematicPose &restLeft =
+      figure.rest[static_cast<size_t>(PhHumanoidBone::LeftUpperArm)];
+  const PhKinematicPose &restRight =
+      figure.rest[static_cast<size_t>(PhHumanoidBone::RightUpperArm)];
+  const Vec3d rightward =
+      restRight.position.toEigen() - restLeft.position.toEigen();
+  Vec3d elbowWay = Vec3d::Zero();
+  if (rightward.squaredNorm() > 1e-12) {
+    const Vec3d across = rightward.normalized();
+    const Vec3d outward = left ? Vec3d(-across) : across;
+    const Vec3d backward = Vec3d::UnitY().cross(across);
+    elbowWay = (rootWorld.topLeftCorner<3, 3>() *
+                (backward - Vec3d::UnitY() + 0.5 * outward))
+                   .normalized();
+  }
+  const Vec3d line = (c - a).normalized();
+  const Vec3d out = (b - a) - line * (b - a).dot(line);
+  // From the shoulder: the solver reads the pole across the line to the
+  // target, along which the elbow itself is not.
+  const PhVector3d pole(Vec3d(a + out + elbowWay * 0.05 * (b - a).norm()));
+
+  const Quat upperR = worldRotation(upper);
+  const Quat lowerR = worldRotation(lower);
+  const Quat handR = worldRotation(hand);
+  const Quat upperParentR = worldRotation(upper->getParent());
+  const Quat lowerParentR = worldRotation(lower->getParent());
+  const Quat handParentR = worldRotation(hand->getParent());
+  const PhTwoBoneIkSolution solved = phSolveTwoBoneIk(
+      PhVector3d(a), PhVector3d(b), PhVector3d(c), PhQuaterniond(upperR),
+      PhQuaterniond(lowerR), PhVector3d(target), pole);
+  const Quat upperNew = solved.upper.toEigen();
+  const Quat lowerNew = solved.lower.toEigen();
+  // What hangs from a bone turns with it: the parents of the next bones down
+  // (twist bones between them, if any, keep their own turns).
+  const Quat lowerParentNew = upperNew * upperR.inverse() * lowerParentR;
+  const Quat handParentNew = lowerNew * lowerR.inverse() * handParentR;
+  pose.write(*upper, toFloat(upperParentR.inverse() * upperNew));
+  pose.write(*lower, toFloat(lowerParentNew.inverse() * lowerNew));
+  pose.write(*hand, toFloat(handParentNew.inverse() * handR));
+  return true;
+}
 
 PhRetargetComponent3d::PhRetargetComponent3d()
     : _impl(std::make_unique<Impl>()) {}
@@ -181,6 +278,22 @@ void PhRetargetComponent3d::setScaleTravel(bool scale) {
   notifyPropertyChanged("scaleTravel");
 }
 
+double PhRetargetComponent3d::getReachHands() const {
+  return _impl->reachHands;
+}
+void PhRetargetComponent3d::setReachHands(double weight) {
+  _impl->reachHands = std::clamp(weight, 0.0, 1.0);
+  notifyPropertyChanged("reachHands");
+}
+
+double PhRetargetComponent3d::getForearmTwist() const {
+  return _impl->forearmTwist;
+}
+void PhRetargetComponent3d::setForearmTwist(double share) {
+  _impl->forearmTwist = std::clamp(share, 0.0, 1.0);
+  notifyPropertyChanged("forearmTwist");
+}
+
 std::string PhRetargetComponent3d::getStatus() const {
   std::lock_guard lock(_impl->statusMutex);
   return _impl->status;
@@ -238,6 +351,7 @@ void PhRetargetComponent3d::onUpdateContent() {
   PhHumanoidRetargetOptions options;
   options.translateHips = impl.translateHips;
   options.scaleTravel = impl.scaleTravel;
+  options.forearmTwist = impl.forearmTwist;
   const PhHumanoidRetarget result = phRetargetHumanoid(source, target, options);
 
   // Parents before children: each bone's turn is in the frame its parent has
@@ -274,10 +388,17 @@ void PhRetargetComponent3d::onUpdateContent() {
       impl.pose.write(*node, rotation);
     }
   }
+  int reaching = 0;
+  if (impl.reachHands > 0.0)
+    for (size_t side = 0; side < result.handReach.size(); ++side)
+      reaching += impl.reachHand(*root, figure, result, side) ? 1 : 0;
   impl.report(std::format(
-      "Following {} bones{}.", followed,
+      "Following {} bones{}{}.", followed,
       result.hipsPosition ? std::format(", hips moved at {:.2f}x", result.scale)
-                          : std::string()));
+                          : std::string(),
+      reaching ? std::format(", {} hand{} reaching", reaching,
+                             reaching > 1 ? "s" : "")
+               : std::string()));
 }
 
 void PhRetargetComponent3d::onLoad() {
@@ -343,6 +464,22 @@ PH_REGISTRATION {
             "Scale how far the hips travel across the floor by leg length, as "
             "a stride is. Off: the figure goes where the source goes -- an "
             "avatar standing where its performer stands.")
+      .property("reachHands", &PhRetargetComponent3d::getReachHands,
+                &PhRetargetComponent3d::setReachHands)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Description,
+            "Bend the arms to put the hands where the source's are for this "
+            "figure's size, so that hands that meet meet whatever the arms' "
+            "length: 0 off, 1 all the way.")
+      .property("forearmTwist", &PhRetargetComponent3d::getForearmTwist,
+                &PhRetargetComponent3d::setForearmTwist)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Description,
+            "How much of the hand's roll about the forearm the forearm takes, "
+            "the hand turned as it is: 0 all at the wrist (a skin pinched "
+            "there), 1 all in the forearm.")
       .readonly_property("status", &PhRetargetComponent3d::getStatus)
       .meta(PhMeta::Transient, true);
 }

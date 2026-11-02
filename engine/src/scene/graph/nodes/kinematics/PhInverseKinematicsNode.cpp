@@ -92,7 +92,9 @@ void PhInverseKinematicsNode::process() {
         server ? server->createSolver(*model, impl.provider) : nullptr;
     impl.solved = model;
     impl.solverProvider = impl.provider;
-    impl.last.assign(static_cast<size_t>(model->coordinateCount()), 0.0);
+    // An edited robot of the same joints goes on from where it was.
+    if (impl.last.size() != static_cast<size_t>(model->coordinateCount()))
+      impl.last.assign(static_cast<size_t>(model->coordinateCount()), 0.0);
   }
   if (!impl.solver)
     return fail("No kinematics provider \"" + impl.provider +

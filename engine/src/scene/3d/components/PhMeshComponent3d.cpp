@@ -4,6 +4,7 @@
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include "PhMorphTargetsComponent3d.hpp"
 #include "PhSkinComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
@@ -230,11 +231,16 @@ PhSharedRef<PhMesh3dResource> PhMeshComponent3d::getMesh() const {
 }
 
 PhMesh3dResource *PhMeshComponent3d::getDrawnMesh() const {
-  if (auto *node = getNode())
+  if (auto *node = getNode()) {
     if (auto *skin = node->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())
       if (PhMesh3dResource *bent = skin->getSkinnedMesh())
         return bent;
+    if (auto *morphs = node->getComponent<PhMorphTargetsComponent3d>();
+        morphs && morphs->isEnabled())
+      if (PhMesh3dResource *moved = morphs->getMorphedMesh())
+        return moved;
+  }
   return _impl->mesh.get();
 }
 

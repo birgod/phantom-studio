@@ -14,9 +14,10 @@ class PhTensor;
 //
 // The robot is a 3D node, the root of its joints (PhJointComponent3d, as an
 // imported URDF has them), in whichever scene is open. Its kinematics are taken
-// from there when the graph starts -- a copy, solved on the graph's own thread
-// -- and asked for again every second until that scene is open. Positions and
-// rotations are in the robot node's frame.
+// from there -- a copy, solved on the graph's own thread -- and asked for
+// again every second, so a robot edited while the graph runs is solved as it
+// is now (and one in a scene not yet open is found when it opens). Positions
+// and rotations are in the robot node's frame.
 //
 // Coordinates travel as a tensor, element i for the joint `joints` names i-th
 // ("shoulder_pan, shoulder_lift, elbow_flex"); empty is every joint that moves,

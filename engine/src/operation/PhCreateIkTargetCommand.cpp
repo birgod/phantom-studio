@@ -82,7 +82,63 @@ void PhCreatePoleTargetCommand::assign(PhRef<PhNode3d> node) const {
     ik->setPole(std::move(node));
 }
 
+PhCreateEffectorTargetCommand::PhCreateEffectorTargetCommand(
+    PhObject *component, PhFullBodyEffector effector)
+    : PhCreateTargetNodeCommand(component), _effector(effector) {}
+
+std::optional<PhKinematicTargetPlacement>
+PhCreateEffectorTargetCommand::placement() const {
+  auto *ik = dynamic_cast<PhFullBodyIkComponent3d *>(component());
+  return ik ? ik->effectorPlacement(_effector) : std::nullopt;
+}
+
+PhRef<PhNode3d> PhCreateEffectorTargetCommand::current() const {
+  auto *ik = dynamic_cast<PhFullBodyIkComponent3d *>(component());
+  return ik ? ik->getEffectorTarget(_effector) : PhRef<PhNode3d>();
+}
+
+void PhCreateEffectorTargetCommand::assign(PhRef<PhNode3d> node) const {
+  if (auto *ik = dynamic_cast<PhFullBodyIkComponent3d *>(component()))
+    ik->setEffectorTarget(_effector, std::move(node));
+}
+
+PhCreateFullBodyTargetsCommand::PhCreateFullBodyTargetsCommand(
+    PhObject *component)
+    : _component(component) {}
+
+PhCreateFullBodyTargetsCommand::~PhCreateFullBodyTargetsCommand() = default;
+
+void PhCreateFullBodyTargetsCommand::execute() {
+  if (!_made) {
+    _made = true;
+    auto *ik = dynamic_cast<PhFullBodyIkComponent3d *>(_component);
+    if (!ik)
+      return;
+    for (PhFullBodyEffector e :
+         {PhFullBodyEffector::Head, PhFullBodyEffector::LeftHand,
+          PhFullBodyEffector::RightHand, PhFullBodyEffector::LeftFoot,
+          PhFullBodyEffector::RightFoot})
+      if (!ik->getEffectorTarget(e).get() && ik->effectorPlacement(e))
+        _steps.push_back(
+            std::make_unique<PhCreateEffectorTargetCommand>(_component, e));
+  }
+  for (auto &step : _steps)
+    step->execute();
+}
+
+void PhCreateFullBodyTargetsCommand::undo() {
+  for (auto it = _steps.rbegin(); it != _steps.rend(); ++it)
+    (*it)->undo();
+}
+
 PH_REGISTRATION {
+  PhType<PhCreateFullBodyTargetsCommand>("CreateFullBodyTargetsCommand")
+      .module("Operation")
+      .base_class<PhCommand>()
+      .type_meta("label", std::string("Create Targets"))
+      .constructor<PhObject *>()
+      .params({"component"});
+
   PhType<PhCreateIkTargetCommand>("CreateIkTargetCommand")
       .module("Operation")
       .base_class<PhCommand>()

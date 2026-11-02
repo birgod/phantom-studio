@@ -266,11 +266,36 @@ std::optional<Attribute> readAttribute(const tg3_model &model,
 }
 
 // The attribute a primitive names, if it names it.
-int32_t attributeIndex(const tg3_primitive &primitive, std::string_view name) {
-  for (uint32_t i = 0; i < primitive.attributes_count; ++i)
-    if (view(primitive.attributes[i].key) == name)
-      return primitive.attributes[i].value;
+int32_t attributeIndex(const tg3_str_int_pair *pairs, uint32_t count,
+                       std::string_view name) {
+  for (uint32_t i = 0; i < count; ++i)
+    if (view(pairs[i].key) == name)
+      return pairs[i].value;
   return -1;
+}
+
+int32_t attributeIndex(const tg3_primitive &primitive, std::string_view name) {
+  return attributeIndex(primitive.attributes, primitive.attributes_count, name);
+}
+
+// The names a mesh gives its morph targets: extras.targetNames, as Blender
+// and most exporters write them (the spec names none). Empty when it does not.
+std::vector<std::string> morphTargetNames(const tg3_mesh &mesh) {
+  std::vector<std::string> names;
+  const tg3_value *extras = mesh.ext.extras;
+  if (!extras || extras->type != TG3_VALUE_OBJECT)
+    return names;
+  for (uint32_t i = 0; i < extras->object_count; ++i) {
+    const tg3_kv_pair &pair = extras->object_data[i];
+    if (view(pair.key) != "targetNames" || pair.value.type != TG3_VALUE_ARRAY)
+      continue;
+    for (uint32_t k = 0; k < pair.value.array_count; ++k) {
+      const tg3_value &name = pair.value.array_data[k];
+      names.emplace_back(name.type == TG3_VALUE_STRING ? view(name.string_val)
+                                                       : std::string_view{});
+    }
+  }
+  return names;
 }
 
 std::string fallbackMeshName(const std::string &filepath) {
@@ -561,6 +586,30 @@ decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
             : PhVector2f(0.0f, 0.0f);
   }
 
+  // Morph targets: an offset per vertex for the position, and for the normal
+  // when the target gives one. A target without positions moves nothing.
+  for (uint32_t t = 0; t < primitive.targets_count; ++t) {
+    const tg3_str_int_pair *pairs = primitive.targets[t];
+    const uint32_t count = primitive.target_attribute_counts[t];
+    Ph3dDecodeMesh::MorphTarget target;
+    const auto readOffsets = [&](std::string_view name,
+                                 std::vector<PhVector3f> &into) {
+      const auto offsets =
+          readAttribute(model, attributeIndex(pairs, count, name));
+      if (!offsets || offsets->components < 3 || offsets->count < vertexCount)
+        return;
+      into.resize(vertexCount);
+      for (uint32_t i = 0; i < vertexCount; ++i)
+        into[i] = PhVector3f(offsets->at(i, 0, 0), offsets->at(i, 1, 0),
+                             offsets->at(i, 2, 0));
+    };
+    readOffsets("POSITION", target.positions);
+    readOffsets("NORMAL", target.normals);
+    if (target.positions.empty())
+      target.positions.assign(vertexCount, PhVector3f::Zero());
+    mesh.morphTargets.push_back(std::move(target));
+  }
+
   // Skinned: four influences per vertex. Weights are normalised, as the spec
   // asks of a writer and not every writer manages.
   const auto joints =
@@ -777,6 +826,17 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     for (uint32_t i = 0; i < mesh.primitives_count; ++i)
       if (auto primitive = decodePrimitive(model, mesh.primitives[i])) {
         primitive->mesh.name = sourceMeshName(mesh, {}, filepath);
+        // The mesh names its targets and gives their weights, for every
+        // primitive alike.
+        const std::vector<std::string> names = morphTargetNames(mesh);
+        auto &targets = primitive->mesh.morphTargets;
+        for (size_t t = 0; t < targets.size(); ++t) {
+          targets[t].name = t < names.size() && !names[t].empty()
+                                ? names[t]
+                                : "Target " + std::to_string(t);
+          if (t < mesh.weights_count)
+            targets[t].weight = static_cast<float>(mesh.weights[t]);
+        }
         meshPrimitives[meshIndex].push_back(
             static_cast<int>(out.primitives.size()));
         out.primitives.push_back(std::move(*primitive));

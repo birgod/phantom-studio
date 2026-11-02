@@ -201,8 +201,14 @@ Vec3 bone(const PhNode3d &root, const PhNode3d *from, const PhNode3d *to) {
   return (inFrame(root, *to) - inFrame(root, *from)).normalized();
 }
 
+Quat rotationOf(const PhMatrix4f &world) {
+  return PhTransformf(world).rotation().toEigen().normalized();
+}
+
+// atan2 rather than acos: in floats acos cannot tell anything under 3.5e-4
+// rad from 0.
 float angle(const Vec3 &a, const Vec3 &b) {
-  return std::acos(std::clamp(a.normalized().dot(b.normalized()), -1.0f, 1.0f));
+  return std::atan2(a.cross(b).norm(), a.dot(b));
 }
 
 // Turns a node about its own joint by `turn`, given in the root's frame.
@@ -445,6 +451,105 @@ TEST(PhRetargetComponent3d, AFigureOfOtherNamesAndJointsFollowsAnother) {
   world.unload();
 }
 
+TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
+  PhNode3d world{"World"};
+  PhNode3d *sourceRoot = world.createChild("Source");
+  PhNode3d *targetRoot = world.createChild("Target");
+  targetRoot->transform().setPosition(PhVector3f(3, 0, 0));
+  auto source = build(*sourceRoot, standing(1.0f, 0.0f), kCmuNames);
+  // The target's arms 1.4 times as long for the same body, in an A-pose.
+  auto longArms = standing(1.0f, kPi / 4.0f);
+  for (auto [upper, lower, hand] :
+       {std::tuple{Bone::LeftUpperArm, Bone::LeftLowerArm, Bone::LeftHand},
+        std::tuple{Bone::RightUpperArm, Bone::RightLowerArm,
+                   Bone::RightHand}}) {
+    const Vec3 shoulder = longArms[upper];
+    for (Bone b : {lower, hand})
+      longArms[b] = shoulder + 1.4f * (longArms[b] - shoulder);
+  }
+  auto target = build(*targetRoot, longArms, kMixamoNames, 9);
+  const PhQuaternionf restArm =
+      target[Bone::LeftUpperArm]->transform().rotation();
+
+  auto component = std::make_shared<PhRetargetComponent3d>();
+  PhRetargetComponent3d *retarget = component.get();
+  targetRoot->addComponent(component);
+  retarget->setSource(PhRef<PhNode3d>(sourceRoot));
+  world.load();
+  retarget->updateContent();
+
+  const auto apart = [&] {
+    return (inFrame(*targetRoot, *target[Bone::LeftHand]) -
+            inFrame(*targetRoot, *target[Bone::RightHand]))
+        .norm();
+  };
+  const auto straightness = [&](Bone upper, Bone lower, Bone hand) {
+    return angle(bone(*targetRoot, target[upper], target[lower]),
+                 bone(*targetRoot, target[lower], target[hand]));
+  };
+
+  // Held out in a T, the arms stay straight with or without reaching.
+  retarget->setReachHands(1.0);
+  retarget->updateContent();
+  EXPECT_NE(retarget->getStatus().find("2 hands reaching"), std::string::npos)
+      << retarget->getStatus();
+  EXPECT_LT(straightness(Bone::LeftUpperArm, Bone::LeftLowerArm,
+                         Bone::LeftHand),
+            0.02f);
+  EXPECT_LT(angle(bone(*targetRoot, target[Bone::LeftUpperArm],
+                       target[Bone::LeftLowerArm]),
+                  Vec3(1, 0, 0)),
+            0.02f);
+
+  // The source claps, its arms straight: its hands meet in front.
+  const float inward = std::asin(0.15f / 0.55f);
+  turnInFrame(*sourceRoot, *source[Bone::LeftUpperArm],
+              Quat(Eigen::AngleAxisf(kPi / 2.0f + inward, Vec3::UnitY())));
+  turnInFrame(*sourceRoot, *source[Bone::RightUpperArm],
+              Quat(Eigen::AngleAxisf(-kPi / 2.0f - inward, Vec3::UnitY())));
+  ASSERT_LT((inFrame(*sourceRoot, *source[Bone::LeftHand]) -
+             inFrame(*sourceRoot, *source[Bone::RightHand]))
+                .norm(),
+            1e-4f);
+
+  // Turning the bones alone, the longer arms cross over.
+  retarget->setReachHands(0.0);
+  retarget->updateContent();
+  EXPECT_GT(apart(), 0.1f);
+  const Quat handTurn = rotationOf(target[Bone::LeftHand]->getWorldMatrix());
+
+  // Reaching, the elbows bend and the hands meet, turned as they were.
+  retarget->setReachHands(1.0);
+  retarget->updateContent();
+  EXPECT_LT(apart(), 1e-3f);
+  EXPECT_GT(straightness(Bone::LeftUpperArm, Bone::LeftLowerArm,
+                         Bone::LeftHand),
+            0.3f);
+  EXPECT_GT(std::abs(rotationOf(target[Bone::LeftHand]->getWorldMatrix())
+                         .dot(handTurn)),
+            1.0f - 1e-5f);
+  // The elbows bend down, each on its own side.
+  for (auto [lower, x] :
+       {std::pair{Bone::LeftLowerArm, 1.0f}, std::pair{Bone::RightLowerArm, -1.0f}}) {
+    const Vec3 elbow = inFrame(*targetRoot, *target[lower]);
+    EXPECT_LT(elbow.y(), 1.45f - 0.05f) << phHumanoidBoneName(lower);
+    EXPECT_GT(elbow.x() * x, 0.0f) << phHumanoidBoneName(lower);
+  }
+
+  // Many steps on, still there: the layer reads the pose under it each step.
+  for (int i = 0; i < 5; ++i) {
+    retarget->peelPose();
+    retarget->updateContent();
+  }
+  EXPECT_LT(apart(), 1e-3f);
+
+  // What is saved is the figure's own pose.
+  ASSERT_NE(target[Bone::LeftUpperArm]->savedPose(), nullptr);
+  EXPECT_TRUE(
+      sameTurn(target[Bone::LeftUpperArm]->savedPose()->rotation(), restArm));
+  world.unload();
+}
+
 TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
   PhNode3d world{"World"};
   PhNode3d *targetRoot = world.createChild("Target");
@@ -672,6 +777,29 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   };
   check(*back);
   EXPECT_GE(checked, 20u);
+
+  // Built in the character's proportions, its hands already reach where the
+  // character's do: reaching for them changes nothing.
+  retarget->setReachHands(1.0);
+  for (double time : {0.7, 2.2, 3.6, 5.3}) {
+    player.setTime(time);
+    player.evaluate(nullptr, findNode);
+    retarget->updateContent();
+    EXPECT_NE(retarget->getStatus().find("2 hands reaching"),
+              std::string::npos);
+    for (Bone hand : {Bone::LeftHand, Bone::RightHand}) {
+      const Vec3 middle = 0.5f * (inFrame(*character, *source(Bone::LeftUpperArm)) +
+                                  inFrame(*character, *source(Bone::RightUpperArm)));
+      const Vec3 targetMiddle =
+          0.5f * (inFrame(*figure, *target[Bone::LeftUpperArm]) +
+                  inFrame(*figure, *target[Bone::RightUpperArm]));
+      EXPECT_LT((inFrame(*figure, *target[hand]) - targetMiddle -
+                 0.5f * (inFrame(*character, *source(hand)) - middle))
+                    .norm(),
+                1e-3f)
+          << phHumanoidBoneName(hand) << " at " << time << " s";
+    }
+  }
   world.unload();
 }
 

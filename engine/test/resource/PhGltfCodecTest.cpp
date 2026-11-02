@@ -136,6 +136,62 @@ TEST(PhGltfCodec, InterleavedAttributesFollowTheBufferViewsStride) {
         << "a normal was read from the position beside it";
 }
 
+// A mesh's morph targets: the offsets of each, named by the mesh's
+// extras.targetNames, at the mesh's weights -- mirrored into the engine with
+// the vertices, and swapped with them when the triangle is rewound.
+TEST(PhGltfCodec, MorphTargetsComeWithTheirNamesAndWeights) {
+  std::string bytes;
+  append<float>(bytes, {0, 0, 0, 1, 0, 0, 0, 1, 0});       // positions
+  append<float>(bytes, {0, 0, 0, 0, 0, 0.5f, 0.25f, 0, 0}); // Smile's offsets
+  append<float>(bytes, {0, 0, 0, 0, 0, 0, 0, 0, 0});        // Blink's
+  append<float>(bytes, {0, 0, 1, 0, 0, 1, 0, 0, 1});        // Blink's normals
+  Fixture fixture;
+  const std::string path = fixture.write(
+      "morphs.gltf", std::string("{") + kOneTriangleScene + R"(
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0},
+                              "targets": [{"POSITION": 1},
+                                          {"POSITION": 2, "NORMAL": 3}]}],
+              "weights": [0.5, 0],
+              "extras": {"targetNames": ["Smile", "Blink"]}}],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+     "min": [0,0,0], "max": [1,1,0]},
+    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+    {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC3"},
+    {"bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC3"}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                  {"buffer": 0, "byteOffset": 36, "byteLength": 36},
+                  {"buffer": 0, "byteOffset": 72, "byteLength": 36},
+                  {"buffer": 0, "byteOffset": 108, "byteLength": 36}],
+  "buffers": [{"byteLength": 144, "uri": ")" +
+                              dataUri(bytes) + R"("}]
+})");
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, result));
+  ASSERT_EQ(result.primitives.size(), 1u);
+  const auto &mesh = result.primitives[0].mesh;
+  ASSERT_EQ(mesh.morphTargets.size(), 2u);
+  const auto &smile = mesh.morphTargets[0];
+  const auto &blink = mesh.morphTargets[1];
+  EXPECT_EQ(smile.name, "Smile");
+  EXPECT_EQ(blink.name, "Blink");
+  EXPECT_FLOAT_EQ(smile.weight, 0.5f);
+  EXPECT_FLOAT_EQ(blink.weight, 0.0f);
+  ASSERT_EQ(smile.positions.size(), 3u);
+  EXPECT_TRUE(smile.normals.empty());
+  // Each offset stays with its vertex, the depth mirrored. (Without normals
+  // the decoder indexes the triangle to make them, so the rewind turns the
+  // indices over and the vertices stay put.)
+  EXPECT_EQ(mesh.indices, (std::vector<uint32_t>{0, 2, 1}));
+  EXPECT_FLOAT_EQ(mesh.vertices[1].position.x(), 1.0f);
+  EXPECT_FLOAT_EQ(smile.positions[1].z(), -0.5f);
+  EXPECT_FLOAT_EQ(smile.positions[2].x(), 0.25f);
+  ASSERT_EQ(blink.normals.size(), 3u);
+  for (const auto &offset : blink.normals)
+    EXPECT_FLOAT_EQ(offset.z(), -1.0f);
+}
+
 // glTF lets texture coordinates and colours be normalized integers, and a
 // colour have no alpha. Read as floats they were noise.
 TEST(PhGltfCodec, NormalizedIntegersAndThreeChannelColoursAreRead) {

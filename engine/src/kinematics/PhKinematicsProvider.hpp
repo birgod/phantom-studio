@@ -54,8 +54,9 @@ public:
 
 // A way of solving kinematics, registered by name with PhKinematicsServer: the
 // engine's own, or a plugin's (Pinocchio, IKFast). Core carries no library
-// dependency. A plugin unregisters it before unmapping, and the solvers it made
-// must be gone by then: they are its code.
+// dependency. A plugin unregisters it before unmapping; the solvers made
+// through PhKinematicsServer::createSolver go with it (the server destroys
+// them), and any it made otherwise must be gone by then: they are its code.
 class PH_API PhKinematicsProvider {
 public:
   virtual ~PhKinematicsProvider() = default;

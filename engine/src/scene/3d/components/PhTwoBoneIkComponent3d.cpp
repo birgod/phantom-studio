@@ -45,6 +45,7 @@ struct PhTwoBoneIkComponent3d::Impl {
   PhRef<PhNode3d> pole;
   double weight = 1.0;
   bool matchRotation = false;
+  double maxStretch = 1.0;
 
   PhPoseOverride3d pose;
 
@@ -94,6 +95,14 @@ bool PhTwoBoneIkComponent3d::getMatchRotation() const {
 void PhTwoBoneIkComponent3d::setMatchRotation(bool match) {
   _impl->matchRotation = match;
   notifyPropertyChanged("matchRotation");
+}
+
+double PhTwoBoneIkComponent3d::getMaxStretch() const {
+  return _impl->maxStretch;
+}
+void PhTwoBoneIkComponent3d::setMaxStretch(double factor) {
+  _impl->maxStretch = std::clamp(factor, 1.0, 10.0);
+  notifyPropertyChanged("maxStretch");
 }
 
 std::string PhTwoBoneIkComponent3d::getStatus() const {
@@ -152,16 +161,29 @@ void PhTwoBoneIkComponent3d::onUpdateContent() {
   // The pose under the IK -- read with the bones back where it puts them.
   const Quat rootUnder = impl.pose.under(*root).toEigen().cast<double>();
   const Quat midUnder = impl.pose.under(*mid).toEigen().cast<double>();
-  const Quat tipUnder = impl.matchRotation
+  const bool stretches = impl.maxStretch > 1.0;
+  const Quat tipUnder = impl.matchRotation || stretches
                             ? impl.pose.under(*tip).toEigen().cast<double>()
                             : Quat::Identity();
   if (impl.weight <= 0.0)
     return impl.report("Weight 0: the pose under it.");
 
   const Vec3 a = worldPosition(*root);
-  const Vec3 b = worldPosition(*mid);
-  const Vec3 c = worldPosition(*tip);
+  Vec3 b = worldPosition(*mid);
+  Vec3 c = worldPosition(*tip);
   const Vec3 t = worldPosition(*target);
+  // Out of reach and let to stretch: both bones grow alike, as far as
+  // needed or allowed, before the solve (blended in by the weight).
+  double stretch = 1.0;
+  if (stretches) {
+    const double length = (b - a).norm() + (c - b).norm();
+    if (length > 1e-9)
+      stretch = 1.0 + impl.weight * (std::clamp((t - a).norm() / length, 1.0,
+                                                impl.maxStretch) -
+                                     1.0);
+    b = a + (b - a) * stretch;
+    c = b + (worldPosition(*tip) - worldPosition(*mid)) * stretch;
+  }
   const Quat parentR = worldRotation(root->getParent());
   const Quat aR = worldRotation(root);
   const Quat bR = worldRotation(mid);
@@ -183,10 +205,30 @@ void PhTwoBoneIkComponent3d::onUpdateContent() {
   const Quat rootLocal = rootUnder.slerp(w, rootSolved).normalized();
   const Quat midLocal = midUnder.slerp(w, midSolved).normalized();
   impl.pose.write(*root, toFloat(rootLocal));
-  impl.pose.write(*mid, toFloat(midLocal));
+  if (stretches)
+    // The bones' lengths are their children's offsets, scaled.
+    impl.pose.write(*mid, toFloat(midLocal),
+                    PhVector3f(Eigen::Vector3f(
+                        impl.pose.underPosition(*mid).toEigen() *
+                        static_cast<float>(stretch))));
+  else
+    impl.pose.write(*mid, toFloat(midLocal));
   if (impl.matchRotation) {
     const Quat tipSolved = worldRotation(mid).inverse() * worldRotation(target);
-    impl.pose.write(*tip, toFloat(tipUnder.slerp(w, tipSolved).normalized()));
+    const PhQuaternionf turned =
+        toFloat(tipUnder.slerp(w, tipSolved).normalized());
+    if (stretches)
+      impl.pose.write(*tip, turned,
+                      PhVector3f(Eigen::Vector3f(
+                          impl.pose.underPosition(*tip).toEigen() *
+                          static_cast<float>(stretch))));
+    else
+      impl.pose.write(*tip, turned);
+  } else if (stretches) {
+    impl.pose.write(*tip, toFloat(tipUnder),
+                    PhVector3f(Eigen::Vector3f(
+                        impl.pose.underPosition(*tip).toEigen() *
+                        static_cast<float>(stretch))));
   }
 
   const double left = (worldPosition(*tip) - t).norm();
@@ -243,6 +285,13 @@ PH_REGISTRATION {
       .meta(
           PhMeta::Description,
           "Turn the tip as the target is turned, as well as putting it there.")
+      .property("maxStretch", &PhTwoBoneIkComponent3d::getMaxStretch,
+                &PhTwoBoneIkComponent3d::setMaxStretch)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 3.0)
+      .meta(PhMeta::Description,
+            "How long the limb may grow to reach a target out of reach, as a "
+            "factor of its length: 1 keeps it as long as it is.")
       .readonly_property("status", &PhTwoBoneIkComponent3d::getStatus)
       .meta(PhMeta::Transient, true);
 }

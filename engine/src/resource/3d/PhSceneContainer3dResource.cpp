@@ -481,6 +481,15 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
                          primitiveData.mesh.weights[i]};
       meshData->setInfluences(std::move(influences));
     }
+    std::vector<PhMesh3d::MorphTarget> targets;
+    for (const auto &target : primitiveData.mesh.morphTargets)
+      if (target.positions.size() == vertexCount)
+        targets.push_back(
+            {target.name, target.positions,
+             target.normals.size() == vertexCount ? target.normals
+                                                  : std::vector<PhVector3f>{},
+             target.weight});
+    meshData->setMorphTargets(std::move(targets));
 
     uint32_t indexCount =
         static_cast<uint32_t>(primitiveData.mesh.indices.size());

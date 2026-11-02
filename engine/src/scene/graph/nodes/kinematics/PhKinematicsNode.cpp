@@ -46,10 +46,13 @@ struct Fetch {
   void build(const std::string &id, PhObject *object) {
     auto *node = dynamic_cast<PhNode3d *>(object);
     std::lock_guard lock(mutex);
-    if (node)
+    if (node) {
       model = std::make_shared<PhKinematicModel>(phKinematicModelOf(*node));
-    else
+      error.clear();
+    } else {
+      model.reset();
       error = object ? "The robot must be a 3D node." : "No robot " + id + ".";
+    }
     asking.store(false);
   }
 };
@@ -159,19 +162,30 @@ std::shared_ptr<const PhKinematicModel> PhKinematicsNode::model() {
     impl.problem = "Choose the robot: the 3D node at the root of its joints.";
     return nullptr;
   }
-  if (impl.model)
-    return impl.model;
+  // Asked again every second, held or not: until the scene is open, and while
+  // it runs, since the robot may be edited (a link moved, a joint's limits).
+  // Its pose is not its model -- the zero is where it is saved -- so a robot
+  // moving keeps the model it has.
   Fetch &fetch = *impl.fetch;
   if (!fetch.asking.load() &&
       (!impl.everAsked || Clock::now() - impl.asked >= kAskAgain))
     impl.ask(); // a robot no scene runs is built at once
   std::lock_guard lock(fetch.mutex);
   if (fetch.model) {
-    impl.model = fetch.model;
-    impl.problem.clear();
-    impl.select();
+    if (!impl.model || !(*fetch.model == *impl.model)) {
+      impl.model = fetch.model;
+      impl.problem.clear();
+      impl.select();
+    }
     return impl.model;
   }
+  if (!fetch.error.empty() && impl.model) {
+    // Gone since (deleted, no longer a 3D node).
+    impl.model.reset();
+    impl.select();
+  }
+  if (impl.model)
+    return impl.model; // the first answer not in yet
   impl.problem =
       fetch.error.empty() ? "Waiting for the robot's scene." : fetch.error;
   return nullptr;

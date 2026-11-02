@@ -422,6 +422,121 @@ TEST(PhHumanoidRetarget, PointsWithoutTurnsStillAimTheBones) {
       1e-6);
 }
 
+TEST(PhHumanoidRetarget, HandsReachAsFarAsTheFiguresReach) {
+  Figure source;
+  Figure target;
+  // The target's arms half as long again, for the same body.
+  for (bool right : {false, true}) {
+    const auto side = [&](Bone left) {
+      return static_cast<Bone>(static_cast<size_t>(left) + (right ? 4 : 0));
+    };
+    const Vec3 shoulder =
+        target.pose[side(Bone::LeftUpperArm)].rest.position.toEigen();
+    for (Bone b : {side(Bone::LeftLowerArm), side(Bone::LeftHand)}) {
+      auto &bone = target.pose[b];
+      bone.rest.position = PhVector3d(
+          Vec3(shoulder + 1.5 * (bone.rest.position.toEigen() - shoulder)));
+      bone.now = bone.rest;
+    }
+  }
+  const auto middle = [](const Figure &f) {
+    return Vec3(0.5 * (f.pose[Bone::LeftUpperArm].now.position.toEigen() +
+                       f.pose[Bone::RightUpperArm].now.position.toEigen()));
+  };
+
+  // Held out in a T, the target's hands reach as far as its arms go.
+  const auto out = phRetargetHumanoid(source.pose, target.pose);
+  for (auto [side, hand] : {std::pair{0, Bone::LeftHand},
+                            std::pair{1, Bone::RightHand}}) {
+    ASSERT_TRUE(out.handReach[side]);
+    EXPECT_LT((out.handReach[side]->toEigen() -
+               (target.pose[hand].rest.position.toEigen() - middle(target)))
+                  .norm(),
+              1e-9);
+  }
+
+  // Hands meeting in front meet.
+  const double inward = std::asin(0.15 / 0.55);
+  source.turn(Bone::LeftUpperArm,
+              Quat(Eigen::AngleAxisd(kPi / 2.0 + inward, Vec3::UnitY())));
+  source.turn(Bone::RightUpperArm,
+              Quat(Eigen::AngleAxisd(-kPi / 2.0 - inward, Vec3::UnitY())));
+  ASSERT_LT((source.pose[Bone::LeftHand].now.position.toEigen() -
+             source.pose[Bone::RightHand].now.position.toEigen())
+                .norm(),
+            1e-9);
+  const auto clap = phRetargetHumanoid(source.pose, target.pose);
+  ASSERT_TRUE(clap.handReach[0] && clap.handReach[1]);
+  EXPECT_LT((clap.handReach[0]->toEigen() - clap.handReach[1]->toEigen()).norm(),
+            1e-9);
+  EXPECT_LT(clap.handReach[0]->toEigen().z(), -0.1); // in front
+
+  // A hand the device lost reaches nowhere.
+  source.pose[Bone::RightHand].confidence = 0.0f;
+  const auto lost = phRetargetHumanoid(source.pose, target.pose);
+  EXPECT_TRUE(lost.handReach[0]);
+  EXPECT_FALSE(lost.handReach[1]);
+}
+
+TEST(PhHumanoidRetarget, TheForearmTakesItsShareOfTheHandsRoll) {
+  const auto twist = [](Quat q, const Vec3 &axis) {
+    if (q.w() < 0)
+      q.coeffs() = -q.coeffs();
+    return 2.0 * std::atan2(q.vec().dot(axis), q.w());
+  };
+  const Vec3 forearm = Vec3::UnitX(); // the left arm, held out in a T
+  Figure target(1.0, 0.0, 5);        // its joints turned at random
+  const auto rollOf = [&](const PhHumanoidRetarget &result, Bone from,
+                          Bone to) {
+    const auto turn = [&](Bone b) {
+      return Quat(result.rotations[static_cast<size_t>(b)]->toEigen() *
+                  target.pose[b].rest.rotation.toEigen().inverse());
+    };
+    return twist(turn(from).inverse() * turn(to), forearm);
+  };
+
+  // The source rolls its hand alone, all of it at the wrist.
+  Figure source;
+  source.turn(Bone::LeftHand, Quat(Eigen::AngleAxisd(1.2, forearm)));
+  PhHumanoidRetargetOptions half;
+  half.forearmTwist = 0.5;
+  const auto shared = phRetargetHumanoid(source.pose, target.pose, half);
+  EXPECT_NEAR(rollOf(shared, Bone::LeftUpperArm, Bone::LeftLowerArm), 0.6,
+              1e-9);
+  EXPECT_NEAR(rollOf(shared, Bone::LeftLowerArm, Bone::LeftHand), 0.6, 1e-9);
+  // The forearm still points where it did; the hand is turned as it was.
+  EXPECT_LT(angleBetween(target.direction(Bone::LeftLowerArm, Bone::LeftHand,
+                                          shared.rotations[static_cast<size_t>(
+                                              Bone::LeftLowerArm)]),
+                         forearm),
+            1e-9);
+  PhHumanoidRetargetOptions none;
+  none.forearmTwist = 0.0;
+  const auto atWrist = phRetargetHumanoid(source.pose, target.pose, none);
+  EXPECT_GT(
+      std::abs(shared.rotations[static_cast<size_t>(Bone::LeftHand)]
+                   ->toEigen()
+                   .dot(atWrist.rotations[static_cast<size_t>(Bone::LeftHand)]
+                            ->toEigen())),
+      1.0 - 1e-12);
+  EXPECT_NEAR(rollOf(atWrist, Bone::LeftUpperArm, Bone::LeftLowerArm), 0.0,
+              1e-9);
+  // The other arm, not rolled, is left alone.
+  EXPECT_NEAR(rollOf(shared, Bone::RightUpperArm, Bone::RightLowerArm), 0.0,
+              1e-9);
+
+  // A source that shares it out already comes out the same.
+  Figure sharing;
+  sharing.turn(Bone::LeftLowerArm, Quat(Eigen::AngleAxisd(0.6, forearm)));
+  sharing.turn(Bone::LeftHand, Quat(Eigen::AngleAxisd(0.6, forearm)));
+  const auto again = phRetargetHumanoid(sharing.pose, target.pose, half);
+  for (Bone b : {Bone::LeftLowerArm, Bone::LeftHand})
+    EXPECT_GT(std::abs(again.rotations[static_cast<size_t>(b)]->toEigen().dot(
+                  shared.rotations[static_cast<size_t>(b)]->toEigen())),
+              1.0 - 1e-12)
+        << phHumanoidBoneName(b);
+}
+
 TEST(PhHumanoidRetarget, ALostBoneIsLeftAsTheTargetHasIt) {
   Figure source, target;
   source.pose[Bone::LeftHand].confidence = 0.0f;

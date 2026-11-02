@@ -45,6 +45,16 @@ struct Ph3dDecodeMesh {
   // skinned): four joints, indices into its skin's joints, and their weights.
   std::vector<std::array<uint16_t, 4>> joints;
   std::vector<PhVector4f> weights;
+  // Morph targets (blend shapes): each moves every vertex by an offset --
+  // position, and normal when it says -- as far as its weight, which is
+  // `weight` until told otherwise.
+  struct MorphTarget {
+    std::string name;
+    std::vector<PhVector3f> positions;
+    std::vector<PhVector3f> normals; // empty: the normals stay
+    float weight = 0.0f;
+  };
+  std::vector<MorphTarget> morphTargets;
 };
 
 struct Ph3dDecodeTexture {
@@ -183,6 +193,12 @@ inline void ph3dRewind(Ph3dDecodeMesh &mesh) {
         std::swap(mesh.joints[i + 1], mesh.joints[i + 2]);
         std::swap(mesh.weights[i + 1], mesh.weights[i + 2]);
       }
+      for (auto &target : mesh.morphTargets) {
+        if (i + 2 < target.positions.size())
+          std::swap(target.positions[i + 1], target.positions[i + 2]);
+        if (i + 2 < target.normals.size())
+          std::swap(target.normals[i + 1], target.normals[i + 2]);
+      }
     }
   else
     for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
@@ -207,6 +223,12 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
     for (auto &vertex : mesh.vertices) {
       vertex.position.z() = -vertex.position.z();
       vertex.normal.z() = -vertex.normal.z();
+    }
+    for (auto &target : mesh.morphTargets) {
+      for (auto &offset : target.positions)
+        offset.z() = -offset.z();
+      for (auto &offset : target.normals)
+        offset.z() = -offset.z();
     }
     ph3dRewind(mesh);
   }
@@ -277,6 +299,13 @@ inline void ph3dFlatten(Ph3dDecodeResult &result) {
         if (n.squaredNorm() > 1e-20f)
           n.normalize();
         vertex.normal = PhVector3f(n);
+      }
+      // Offsets move as directions: the linear part alone.
+      for (auto &target : primitive.mesh.morphTargets) {
+        for (auto &offset : target.positions)
+          offset = PhVector3f(Eigen::Vector3f(linear * offset.toEigen()));
+        for (auto &offset : target.normals)
+          offset = PhVector3f(Eigen::Vector3f(normals * offset.toEigen()));
       }
       primitive.mesh.joints.clear();
       primitive.mesh.weights.clear();

@@ -52,7 +52,9 @@ struct Joint {
   Vec3 anchor;
   double lower;
   double upper;
+  double twist;
   bool limited;
+  double weight;
 };
 
 Quat fromRotationVector(const Vec3 &v) {
@@ -83,7 +85,8 @@ public:
            Frame{source.origin.position.toEigen(),
                  source.origin.rotation.toEigen().normalized()},
            source.axis.toEigen().normalized(), source.anchor.toEigen(),
-           source.lower, source.upper, source.limited()});
+           source.lower, source.upper, source.twist, source.limited(),
+           source.weight > 1e-9 ? source.weight : 1.0});
       for (int d = 0; d < source.dof(); ++d)
         _movers.push_back(i);
     }
@@ -120,11 +123,11 @@ private:
             std::clamp(q[joint.coordinate], joint.lower, joint.upper);
         continue;
       }
-      // A ball turns no further than `upper` from its zero.
+      // A ball turns no further than its cone (and twist) from its zero.
       auto turn = q.segment<3>(joint.coordinate);
-      const double angle = turn.norm();
-      if (angle > joint.upper)
-        turn *= joint.upper / angle;
+      turn = phLimitBallTurn(PhVector3d(Vec3(turn)), joint.upper, joint.twist,
+                             PhVector3d(joint.axis))
+                 .toEigen();
     }
     return q;
   }
@@ -256,14 +259,20 @@ private:
       Eigen::VectorXd forced = Eigen::VectorXd::Zero(n);
       Eigen::VectorXd candidate = q;
       for (int pass = 0; pass <= n; ++pass) {
+        // Weighted: a joint that costs w moves 1/w as readily -- solved for
+        // the motion scaled by w, then scaled back.
         Eigen::MatrixXd free = j;
         for (int c = 0; c < n; ++c)
           if (held[c])
             free.col(c).setZero();
+          else
+            free.col(c) /= _joints[_movers[c]].weight;
         Eigen::MatrixXd a = free * free.transpose();
         a.diagonal().array() += damping * damping;
-        Eigen::VectorXd dq =
-            free.transpose() * a.ldlt().solve(at.error - j * forced) + forced;
+        Eigen::VectorXd dq = free.transpose() * a.ldlt().solve(at.error - j * forced);
+        for (int c = 0; c < n; ++c)
+          dq[c] /= _joints[_movers[c]].weight;
+        dq += forced;
         const double largest = dq.cwiseAbs().maxCoeff();
         if (largest > kMaxStep)
           dq *= kMaxStep / largest;
@@ -341,7 +350,7 @@ PhIkResult PhDlsSolver::solve(const PhIkRequest &request) {
                   std::normal_distribution<double>()(random),
                   std::normal_distribution<double>()(random));
         axis = axis.norm() > 1e-9 ? Vec3(axis.normalized()) : Vec3::UnitX();
-        const double most = joint.limited ? joint.upper : kPi;
+        const double most = joint.upper > 0.0 ? joint.upper : kPi;
         start.segment<3>(c) =
             axis * std::uniform_real_distribution<double>(0.0, most)(random);
       } else if (joint.dof == 1 && joint.limited)

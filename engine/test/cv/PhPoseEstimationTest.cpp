@@ -206,7 +206,7 @@ TEST(PhPoseEstimation, ABodyFromKeypointsAimsTheBonesAndTurnsWithTheBody) {
   phMeasureBody(still, lengths, 1.0f);
   EXPECT_NEAR(lengths.upperArm, 0.28f, 1e-5f);
   EXPECT_NEAR(lengths.shoulderWidth, 0.36f, 1e-5f);
-  const auto rest = phBodyRest(lengths, false);
+  const auto rest = phBodyRest(lengths);
 
   // The left arm raised out to the side (a T), the body turned a quarter.
   const Eigen::Matrix3f out =
@@ -232,6 +232,117 @@ TEST(PhPoseEstimation, ABodyFromKeypointsAimsTheBonesAndTurnsWithTheBody) {
       (lower.rest.position.toEigen() - upper.rest.position.toEigen())
           .normalized();
   EXPECT_LT((seen - aimed).norm(), 1e-4);
+}
+
+TEST(PhPoseEstimation, TheHeadLooksAndTheHandsTurnAsTheirPointsDo) {
+  // Which parts each model gives.
+  EXPECT_EQ(phBodyPartsOf(phCocoLayout(), 17), (PhBodyParts{false, true, false}));
+  EXPECT_EQ(phBodyPartsOf(phHalpeLayout(), 26), (PhBodyParts{true, true, false}));
+  EXPECT_EQ(phBodyPartsOf(phBlazePoseLayout(), 33),
+            (PhBodyParts{true, true, true}));
+
+  // BlazePose's points where the rest puts its joints: the ears either side
+  // of the head, the eyes and knuckles where the rest has them.
+  const PhBodyLengths lengths;
+  const auto rest = phBodyRest(lengths, PhBodyParts{true, true, true});
+  ASSERT_EQ(rest->size(), 24u);
+  const auto restAt = [&](std::string_view name) {
+    for (const auto &joint : *rest)
+      if (joint.name == name)
+        return Vec3(joint.restPosition.toEigen());
+    ADD_FAILURE() << name;
+    return Vec3(Vec3::Zero());
+  };
+  std::vector<Vec3> at(33, Vec3::Zero());
+  const Vec3 head = restAt("head");
+  at[0] = head + Vec3(0, -0.02f, -0.1f);
+  at[2] = restAt("leftEye");
+  at[5] = restAt("rightEye");
+  at[7] = head + Vec3(0.07f, 0, 0);
+  at[8] = head - Vec3(0.07f, 0, 0);
+  for (auto [k, name] :
+       {std::pair{11, "leftUpperArm"}, std::pair{12, "rightUpperArm"},
+        std::pair{13, "leftLowerArm"}, std::pair{14, "rightLowerArm"},
+        std::pair{15, "leftHand"}, std::pair{16, "rightHand"},
+        std::pair{17, "leftLittleProximal"},
+        std::pair{18, "rightLittleProximal"},
+        std::pair{19, "leftIndexProximal"},
+        std::pair{20, "rightIndexProximal"}, std::pair{23, "leftUpperLeg"},
+        std::pair{24, "rightUpperLeg"}, std::pair{25, "leftLowerLeg"},
+        std::pair{26, "rightLowerLeg"}, std::pair{27, "leftFoot"},
+        std::pair{28, "rightFoot"}, std::pair{31, "leftToes"},
+        std::pair{32, "rightToes"}})
+    at[k] = restAt(name);
+
+  // The head looks left and down and tips; the left hand rolls palm up and
+  // bends at the wrist.
+  const Eigen::Quaternionf look(
+      Eigen::AngleAxisf(0.6f, Vec3::UnitY()) *
+      Eigen::AngleAxisf(-0.3f, Vec3::UnitX()) *
+      Eigen::AngleAxisf(0.2f, Vec3::UnitZ()));
+  const Eigen::Quaternionf roll(Eigen::AngleAxisf(0.4f, Vec3::UnitZ()) *
+                                Eigen::AngleAxisf(-1.4f, Vec3::UnitX()));
+  for (int k : {0, 2, 5, 7, 8})
+    at[k] = head + look * (at[k] - head);
+  for (int k : {17, 19})
+    at[k] = at[15] + roll * (at[k] - at[15]);
+  std::vector<PhKeypoint3d> points(33);
+  for (int k = 0; k < 33; ++k)
+    points[k] = {PhVector3f(at[k]), 0.9f};
+
+  const auto frame = phBodyFromKeypoints(points, rest, phBlazePoseLayout());
+  PhHumanoidPose pose = poseOf(frame);
+  phHumanoidSwingFromPositions(pose);
+  const auto turnOf = [&](PhHumanoidBone b) {
+    return Eigen::Quaternionf(
+        (pose[b].now.rotation.toEigen() *
+         pose[b].rest.rotation.toEigen().inverse())
+            .cast<float>());
+  };
+  EXPECT_GT(std::abs(turnOf(PhHumanoidBone::Head).dot(look)), 1.0f - 1e-6f);
+  EXPECT_GT(std::abs(turnOf(PhHumanoidBone::LeftHand).dot(roll)), 1.0f - 1e-6f);
+  // The other hand, its knuckles where they were, did not turn.
+  EXPECT_GT(std::abs(turnOf(PhHumanoidBone::RightHand).w()), 1.0f - 1e-6f);
+
+  // Without both ears the head is the nose, from which the eyes say nothing:
+  // they are not followed, and the head turns with the neck.
+  points[8].confidence = 0.0f;
+  const auto oneEar = phBodyFromKeypoints(points, rest, phBlazePoseLayout());
+  pose = poseOf(oneEar);
+  EXPECT_EQ(pose[PhHumanoidBone::LeftEye].confidence, 0.0f);
+  phHumanoidSwingFromPositions(pose);
+  EXPECT_GT(std::abs(turnOf(PhHumanoidBone::Head)
+                         .dot(turnOf(PhHumanoidBone::Neck))),
+            1.0f - 1e-6f);
+
+  // A model's face is as it places it: learnt in the trunk's frame, the body
+  // facing any way. This one's eyes are higher and nearer the ears.
+  std::vector<PhKeypoint3d> flat(33);
+  const Eigen::Matrix3f round =
+      Eigen::AngleAxisf(0.7f, Vec3::UnitY()).toRotationMatrix();
+  for (int k = 0; k < 33; ++k) {
+    Vec3 p = at[k];
+    if (k == 2 || k == 5)
+      p = restAt(k == 2 ? "leftEye" : "rightEye") + Vec3(0, 0.03f, 0.05f);
+    else if (k == 0 || k == 7 || k == 8 || k == 17 || k == 19)
+      p = k == 7   ? Vec3(head + Vec3(0.08f, 0, 0))
+          : k == 8 ? Vec3(head - Vec3(0.08f, 0, 0))
+          : k == 0 ? Vec3(head + Vec3(0, -0.02f, -0.1f))
+                   : restAt(k == 17 ? "leftLittleProximal" : "leftIndexProximal");
+    flat[k] = {PhVector3f(Vec3(round * p)), 0.9f};
+  }
+  PhBodyLengths learnt;
+  phMeasureBody(flat, learnt, 1.0f, phBlazePoseLayout());
+  EXPECT_NEAR(learnt.earWidth, 0.16f, 1e-5f);
+  EXPECT_NEAR(learnt.eyesUp, lengths.eyesUp + 0.03f, 1e-5f);
+  EXPECT_NEAR(learnt.eyesForward, lengths.eyesForward - 0.05f, 1e-5f);
+  // Standing so, its head is not turned.
+  const auto own = phBodyRest(learnt, PhBodyParts{true, true, true});
+  pose = poseOf(phBodyFromKeypoints(flat, own, phBlazePoseLayout()));
+  phHumanoidSwingFromPositions(pose);
+  EXPECT_GT(std::abs(turnOf(PhHumanoidBone::Head)
+                         .dot(turnOf(PhHumanoidBone::Neck))),
+            1.0f - 1e-5f);
 }
 
 TEST(PhPoseEstimation, BlazePosesSquareTurnsWithTheBody) {

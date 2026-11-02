@@ -52,9 +52,16 @@ struct PH_API PhKinematicJoint {
   PhVector3d anchor = PhVector3d::Zero();
   // Limited when lower < upper; otherwise it moves freely (a wheel). A ball
   // joint reads `upper` alone, as the largest angle it turns from its zero
-  // (0: freely).
+  // (0: freely) -- or, with a `twist`, the largest it swings away from `axis`
+  // (the bone's length), its turn about `axis` at most `twist`: a shoulder
+  // that swings far and twists little.
   double lower = 0.0;
   double upper = 0.0;
+  double twist = 0.0;
+  // How much moving it costs against the others: 1 as usual, 4 to move it a
+  // quarter as readily (a figure's hips, which could reach anything by
+  // walking). A solver spreads the motion so.
+  double weight = 1.0;
 
   // How many coordinates the joint has: 0, 1, or 3 for a ball.
   int dof() const;
@@ -75,6 +82,12 @@ struct PH_API PhKinematicJoint {
                      std::span<const double> near, std::span<double> out) const;
   double coordinateOf(const PhKinematicPose &motion, double near = 0.0) const;
 };
+
+// A ball joint's turn (a rotation vector from its zero) brought within its
+// limits (PhKinematicJoint::upper and twist): the turn about `axis` (a unit
+// vector) taken apart from the swing that follows it, each held to its own.
+PH_API PhVector3d phLimitBallTurn(const PhVector3d &turn, double swing,
+                                  double twist, const PhVector3d &axis);
 
 // A robot or a skeleton as kinematics sees it: links and the joints that move
 // them, nothing else. Plain values -- built where the scene is and handed to a

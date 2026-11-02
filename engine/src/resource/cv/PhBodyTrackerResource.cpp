@@ -146,7 +146,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
   PhBodyLengths lengths;
   PhBodyLengths restLengths;
   std::shared_ptr<const std::vector<PhSkeletonJoint>> rest;
-  bool restToes = false;
+  PhBodyParts restParts;
   uint64_t seen = 0;
   int64_t lastNs = 0;
   int64_t windowStart = PhFrameStamp::now();
@@ -290,7 +290,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       // A body not seen: every joint lost, so a retarget leaves its figure as
       // it is (and anything watching sees the tracker running).
       if (!rest) {
-        rest = phBodyRest(lengths, false);
+        rest = phBodyRest(lengths);
         restLengths = lengths;
       }
       PhSkeletonFrame none;
@@ -418,25 +418,28 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
     // The body's own lengths, learnt as it is seen; the rest redrawn when they
     // have moved by more than a centimetre.
     phMeasureBody(points, lengths, 0.05f, *layout);
-    const bool toes = layout->hasToes(points.size());
+    const PhBodyParts parts = phBodyPartsOf(*layout, points.size());
     const auto drift = [&] {
       const float a[] = {
           lengths.hipWidth, lengths.shoulderWidth, lengths.torso,
           lengths.neck,     lengths.upperArm,      lengths.lowerArm,
-          lengths.upperLeg, lengths.lowerLeg,      lengths.foot};
+          lengths.upperLeg, lengths.lowerLeg,      lengths.foot,
+          lengths.earWidth, lengths.eyesUp,        lengths.eyesForward};
       const float b[] = {
           restLengths.hipWidth, restLengths.shoulderWidth, restLengths.torso,
           restLengths.neck,     restLengths.upperArm,      restLengths.lowerArm,
-          restLengths.upperLeg, restLengths.lowerLeg,      restLengths.foot};
+          restLengths.upperLeg, restLengths.lowerLeg,      restLengths.foot,
+          restLengths.earWidth, restLengths.eyesUp,
+          restLengths.eyesForward};
       for (size_t i = 0; i < std::size(a); ++i)
         if (std::abs(a[i] - b[i]) > 0.01f)
           return true;
       return false;
     };
-    if (!rest || toes != restToes || drift()) {
-      rest = phBodyRest(lengths, toes);
+    if (!rest || parts != restParts || drift()) {
+      rest = phBodyRest(lengths, parts);
       restLengths = lengths;
-      restToes = toes;
+      restParts = parts;
     }
     PhSkeletonFrame skeleton = phBodyFromKeypoints(points, rest, *layout);
     skeleton.stamp.deviceTimeNs = depthFrame ? depthFrame->stamp.deviceTimeNs

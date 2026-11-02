@@ -84,12 +84,11 @@ struct PhKeypointLayout {
   int leftWrist = -1, rightWrist = -1, leftHip = -1, rightHip = -1;
   int leftKnee = -1, rightKnee = -1, leftAnkle = -1, rightAnkle = -1;
   int leftToe = -1, rightToe = -1, leftToe2 = -1, rightToe2 = -1;
+  int leftEye = -1, rightEye = -1;
+  // The knuckles of the index and little fingers.
+  int leftIndex = -1, rightIndex = -1, leftPinky = -1, rightPinky = -1;
   // Left / right pairs.
   std::vector<std::pair<int, int>> mirror;
-
-  bool hasToes(size_t count) const {
-    return leftToe >= 0 && static_cast<size_t>(rightToe) < count;
-  }
 };
 // COCO's 17 (RTMPose body7), Halpe's 26 (adds the toes), BlazePose's 33.
 PH_API const PhKeypointLayout &phCocoLayout();
@@ -167,11 +166,12 @@ phPlaceLandmarks(const PhLandmarks &landmarks, PhSensorIntrinsics intrinsics,
                  const PhCameraPlacement &camera, float threshold = 0.5f);
 
 // The body the keypoints make, as humanoid bones by VRM's names: hips, spine,
-// neck, head, arms from the upper arm, legs to the foot (and the toes when the
-// layout has them). Hips, spine and neck are made from the hips and shoulders.
-// At rest it stands in a T-pose facing -z with its left at +x, its bones as
-// long as `lengths` (phMeasureBody) says. No rotations: a retarget turns each
-// bone to point where it points.
+// neck, head, arms from the upper arm, legs to the foot, and what the rest has
+// of the parts below. Hips, spine and neck are made from the hips and
+// shoulders. At rest it stands in a T-pose facing -z with its left at +x, its
+// bones as long as `lengths` (phMeasureBody) says. No rotations: a retarget
+// turns each bone to point where it points -- the head where the eyes look,
+// a hand as its knuckles lie (phHumanoidSwingFromPositions).
 PH_API PhSkeletonFrame
 phBodyFromKeypoints(std::span<const PhKeypoint3d> keypoints,
                     std::shared_ptr<const std::vector<PhSkeletonJoint>> rest,
@@ -185,10 +185,25 @@ struct PhBodyLengths {
   float torso = 0.5f, neck = 0.12f; // hips to neck, neck to head
   float upperArm = 0.28f, lowerArm = 0.26f;
   float upperLeg = 0.42f, lowerLeg = 0.42f, ankle = 0.08f, foot = 0.14f;
+  // From ear to ear, and the middle of the eyes from the head between them:
+  // up, and forward. As a model places the face, which need not be as a face
+  // is (BlazePose's is flattened).
+  float earWidth = 0.14f, eyesUp = 0.01f, eyesForward = 0.085f;
 };
 PH_API void phMeasureBody(std::span<const PhKeypoint3d> keypoints,
                           PhBodyLengths &lengths, float blend,
                           const PhKeypointLayout &layout = phHalpeLayout());
-// The T-pose skeleton of a body so long.
+// The parts of a body a model's keypoints may or may not give: the toes, the
+// eyes (with the ears: the head between them is where they are put from) and
+// the knuckles of the index and little fingers (which turn the hands).
+struct PhBodyParts {
+  bool toes = false;
+  bool eyes = false;
+  bool knuckles = false;
+  bool operator==(const PhBodyParts &) const = default;
+};
+PH_API PhBodyParts phBodyPartsOf(const PhKeypointLayout &layout,
+                                 size_t keypointCount);
+// The T-pose skeleton of a body so long, with those parts.
 PH_API std::shared_ptr<const std::vector<PhSkeletonJoint>>
-phBodyRest(const PhBodyLengths &lengths, bool toes);
+phBodyRest(const PhBodyLengths &lengths, const PhBodyParts &parts = {});

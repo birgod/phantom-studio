@@ -39,7 +39,44 @@ int PhKinematicJoint::dof() const {
 }
 
 bool PhKinematicJoint::limited() const {
-  return type == PhKinematicJointType::Ball ? upper > 0.0 : lower < upper;
+  return type == PhKinematicJointType::Ball ? upper > 0.0 || twist > 0.0
+                                            : lower < upper;
+}
+
+PhVector3d phLimitBallTurn(const PhVector3d &turn, double swing, double twist,
+                           const PhVector3d &axis) {
+  const double angle = turn.norm();
+  if (twist <= 0.0)
+    return swing > 0.0 && angle > swing ? PhVector3d(turn * (swing / angle))
+                                        : turn;
+  const Eigen::Vector3d a = axis.toEigen().normalized();
+  const Eigen::Quaterniond q =
+      angle > 1e-12 ? Eigen::Quaterniond(
+                          Eigen::AngleAxisd(angle, turn.toEigen() / angle))
+                    : Eigen::Quaterniond::Identity();
+  // q = swing * twist: the twist about the axis first, then the swing.
+  const double along = q.vec().dot(a);
+  double twistAngle = 2.0 * std::atan2(along, q.w());
+  twistAngle = wrapAngle(twistAngle);
+  const Eigen::Quaterniond twisted(Eigen::AngleAxisd(twistAngle, a));
+  Eigen::Quaterniond swung = q * twisted.inverse();
+  if (swung.w() < 0.0)
+    swung.coeffs() = -swung.coeffs();
+  double swingAngle = 2.0 * std::atan2(swung.vec().norm(), swung.w());
+  if (swing > 0.0 && swingAngle > swing && swung.vec().norm() > 1e-12) {
+    swung = Eigen::Quaterniond(
+        Eigen::AngleAxisd(swing, swung.vec().normalized()));
+    swingAngle = swing;
+  }
+  twistAngle = std::clamp(twistAngle, -twist, twist);
+  Eigen::Quaterniond out =
+      swung * Eigen::Quaterniond(Eigen::AngleAxisd(twistAngle, a));
+  if (out.w() < 0.0)
+    out.coeffs() = -out.coeffs();
+  const double s = out.vec().norm();
+  return PhVector3d(Eigen::Vector3d(
+      s > 1e-12 ? Eigen::Vector3d(out.vec() * (2.0 * std::atan2(s, out.w()) / s))
+                : Eigen::Vector3d(out.vec() * 2.0)));
 }
 
 double PhKinematicJoint::clamp(double coordinate) const {
@@ -54,11 +91,11 @@ void PhKinematicJoint::clamp(std::span<double> coordinates) const {
     coordinates[0] = clamp(coordinates[0]);
     return;
   }
-  const double angle =
-      std::hypot(coordinates[0], coordinates[1], coordinates[2]);
-  if (angle > upper)
-    for (int i = 0; i < 3; ++i)
-      coordinates[i] *= upper / angle;
+  const PhVector3d held = phLimitBallTurn(
+      PhVector3d(coordinates[0], coordinates[1], coordinates[2]), upper, twist,
+      axis);
+  for (int i = 0; i < 3; ++i)
+    coordinates[i] = held[i];
 }
 
 PhKinematicPose PhKinematicJoint::motion(std::span<const double> c) const {
@@ -197,7 +234,8 @@ bool PhKinematicModel::operator==(const PhKinematicModel &other) const {
                samePose(a.origin, b.origin) &&
                a.axis.toEigen() == b.axis.toEigen() &&
                a.anchor.toEigen() == b.anchor.toEigen() && a.lower == b.lower &&
-               a.upper == b.upper;
+               a.upper == b.upper && a.twist == b.twist &&
+               a.weight == b.weight;
       });
 }
 

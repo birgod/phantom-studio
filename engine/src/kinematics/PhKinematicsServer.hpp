@@ -36,7 +36,9 @@ public:
 
   // A solver for `model` from the provider of this name, or from the engine's
   // own when the name is empty. Null when there is no such provider or it
-  // cannot solve the model.
+  // cannot solve the model. Held as long as the caller likes: when its
+  // provider is unregistered (its plugin unloading) the provider's solver
+  // inside is destroyed, and this answers with the seed, unreached.
   std::unique_ptr<PhKinematicsSolver>
   createSolver(const PhKinematicModel &model,
                const std::string &provider = {}) const;

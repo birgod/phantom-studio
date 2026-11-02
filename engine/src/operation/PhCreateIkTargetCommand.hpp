@@ -2,10 +2,12 @@
 
 #include "PhApi.hpp"
 #include "PhCommand.hpp"
+#include "PhFullBodyIkComponent3d.hpp"
 #include "PhKinematicTarget3d.hpp"
 #include "PhRef.hpp"
 #include <memory>
 #include <optional>
+#include <vector>
 
 class PhComponent3d;
 class PhNode3d;
@@ -49,6 +51,40 @@ protected:
   std::optional<PhKinematicTargetPlacement> placement() const override;
   PhRef<PhNode3d> current() const override;
   void assign(PhRef<PhNode3d> node) const override;
+};
+
+// One effector's target of a full-body IK, on the hand, foot or head.
+class PH_API PhCreateEffectorTargetCommand : public PhCreateTargetNodeCommand {
+public:
+  PhCreateEffectorTargetCommand(PhObject *component,
+                                PhFullBodyEffector effector);
+  std::string getName() const override { return "Create Effector Target"; }
+
+protected:
+  std::optional<PhKinematicTargetPlacement> placement() const override;
+  PhRef<PhNode3d> current() const override;
+  void assign(PhRef<PhNode3d> node) const override;
+
+private:
+  PhFullBodyEffector _effector;
+};
+
+// A target on each hand, foot and the head of a full-body IK that has none
+// there, as one undoable step: drag them and the body follows. The hips are
+// left to help.
+class PH_API PhCreateFullBodyTargetsCommand : public PhCommand {
+public:
+  explicit PhCreateFullBodyTargetsCommand(PhObject *component);
+  ~PhCreateFullBodyTargetsCommand() override;
+  std::string getName() const override { return "Create Targets"; }
+
+  void execute() override;
+  void undo() override;
+
+private:
+  PhObject *_component;
+  bool _made = false;
+  std::vector<std::unique_ptr<PhCreateEffectorTargetCommand>> _steps;
 };
 
 // A two-bone IK's pole, out in front of the elbow the way it bends now, so

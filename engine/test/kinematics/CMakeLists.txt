@@ -45,3 +45,15 @@ set_target_properties(PhFootPlacementTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhFootPlacementTest)
+
+add_executable(PhFullBodyIkTest ${CMAKE_CURRENT_SOURCE_DIR}/PhFullBodyIkTest.cpp)
+
+target_link_libraries(PhFullBodyIkTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhFullBodyIkTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhFullBodyIkTest)

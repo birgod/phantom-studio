@@ -25,6 +25,7 @@
 #include "PhSceneContainer3dResource.hpp"
 #include "PhSceneIdRemap.hpp"
 #include "PhSkin3dResource.hpp"
+#include "PhMorphTargetsComponent3d.hpp"
 #include "PhSkinComponent3d.hpp"
 #include "PhTransform.hpp"
 #include "PhTypeChain.hpp"
@@ -322,9 +323,15 @@ void addPrimitiveComponents(PhNode3d &node,
                             const PhSceneContainer3dResource &container,
                             const PhSceneContainer3dResource::Primitive &prim,
                             const std::string &skinId) {
+  auto meshResource = container.getMesh(prim.meshId);
+  const bool morphs =
+      meshResource && !meshResource->getMesh()->getMorphTargets().empty();
   auto mesh = std::make_shared<PhMeshComponent3d>();
-  mesh->setMesh(PhSharedRef<PhMesh3dResource>(container.getMesh(prim.meshId)));
+  mesh->setMesh(PhSharedRef<PhMesh3dResource>(std::move(meshResource)));
   node.addComponent(std::move(mesh));
+  // Its blend shapes, at the weights the file gives them.
+  if (morphs)
+    node.addComponent(std::make_shared<PhMorphTargetsComponent3d>());
 
   // Its skeleton is the model's root, set once the whole model is built.
   if (auto skin = container.getSkin(skinId)) {

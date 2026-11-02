@@ -93,6 +93,12 @@ enum Joint {
   RightFoot,
   LeftToes,
   RightToes,
+  LeftEye,
+  RightEye,
+  LeftIndexProximal,
+  LeftLittleProximal,
+  RightIndexProximal,
+  RightLittleProximal,
   JointCount
 };
 
@@ -101,11 +107,37 @@ constexpr const char *kJointNames[JointCount] = {
     "leftUpperArm",  "leftLowerArm",  "leftHand",      "rightUpperArm",
     "rightLowerArm", "rightHand",     "leftUpperLeg",  "leftLowerLeg",
     "leftFoot",      "rightUpperLeg", "rightLowerLeg", "rightFoot",
-    "leftToes",      "rightToes"};
+    "leftToes",      "rightToes",     "leftEye",       "rightEye",
+    "leftIndexProximal", "leftLittleProximal", "rightIndexProximal",
+    "rightLittleProximal"};
 constexpr int kJointParents[JointCount] = {
     -1,           Hips, Spine,         Neck,          Neck,     LeftUpperArm,
     LeftLowerArm, Neck, RightUpperArm, RightLowerArm, Hips,     LeftUpperLeg,
-    LeftLowerLeg, Hips, RightUpperLeg, RightLowerLeg, LeftFoot, RightFoot};
+    LeftLowerLeg, Hips, RightUpperLeg, RightLowerLeg, LeftFoot, RightFoot,
+    Head,         Head, LeftHand,      LeftHand,      RightHand, RightHand};
+
+// Which joints a body of these parts has.
+bool hasJoint(const PhBodyParts &parts, int joint) {
+  switch (joint) {
+  case LeftToes:
+  case RightToes:
+    return parts.toes;
+  case LeftEye:
+  case RightEye:
+    return parts.eyes;
+  case LeftIndexProximal:
+  case LeftLittleProximal:
+  case RightIndexProximal:
+  case RightLittleProximal:
+    return parts.knuckles;
+  default:
+    return true;
+  }
+}
+
+// Each eye joint is this much of the way from the middle of the eyes to an
+// ear: about as far apart as eyes are, across as the ears are.
+constexpr float kEyesAcrossEars = 0.25f;
 
 // A keypoint, or the middle of two; with one of the two not seen, the other.
 PhKeypoint3d at(std::span<const PhKeypoint3d> k, int a, int b = -1) {
@@ -151,6 +183,27 @@ std::array<PhKeypoint3d, JointCount> jointsOf(std::span<const PhKeypoint3d> k,
   j[RightFoot] = at(k, l.rightAnkle);
   j[LeftToes] = at(k, l.leftToe, l.leftToe2);
   j[RightToes] = at(k, l.rightToe, l.rightToe2);
+  // The eyes: where the two look from, and across as the ears are -- a
+  // model's eyes are close together and its face flattened, the ears far
+  // apart. Only with both ears, the head between them as the rest has it.
+  const auto seen = [&](int i) {
+    return i >= 0 && static_cast<size_t>(i) < k.size() && k[i].confidence > 0.0f;
+  };
+  if (seen(l.leftEar) && seen(l.rightEar) && seen(l.leftEye) &&
+      seen(l.rightEye)) {
+    const PhKeypoint3d eyes = at(k, l.leftEye, l.rightEye);
+    const Vec3 half = kEyesAcrossEars * (k[l.leftEar].position.toEigen() -
+                                         k[l.rightEar].position.toEigen());
+    j[LeftEye].position = PhVector3f(Vec3(eyes.position.toEigen() + half));
+    j[RightEye].position = PhVector3f(Vec3(eyes.position.toEigen() - half));
+    j[LeftEye].confidence = j[RightEye].confidence = std::min(
+        eyes.confidence,
+        std::min(k[l.leftEar].confidence, k[l.rightEar].confidence));
+  }
+  j[LeftIndexProximal] = at(k, l.leftIndex);
+  j[LeftLittleProximal] = at(k, l.leftPinky);
+  j[RightIndexProximal] = at(k, l.rightIndex);
+  j[RightLittleProximal] = at(k, l.rightPinky);
   return j;
 }
 
@@ -417,10 +470,52 @@ void phMeasureBody(std::span<const PhKeypoint3d> keypoints,
                           distance(j[RightLowerLeg], j[RightFoot])});
   take(lengths.foot, {distance(j[LeftFoot], j[LeftToes]),
                       distance(j[RightFoot], j[RightToes])});
+
+  // Where the eyes are from the head, in the trunk's frame: taken as where
+  // they are on average, a person looking the way their body faces.
+  const PhKeypoint3d leftEar = at(keypoints, layout.leftEar);
+  const PhKeypoint3d rightEar = at(keypoints, layout.rightEar);
+  const PhKeypoint3d eyes = at(keypoints, layout.leftEye, layout.rightEye);
+  const auto both = [&](int a, int b) {
+    return a >= 0 && b >= 0 &&
+           static_cast<size_t>(std::max(a, b)) < keypoints.size() &&
+           keypoints[a].confidence > 0.0f && keypoints[b].confidence > 0.0f;
+  };
+  take(lengths.earWidth, {distance(leftEar, rightEar)});
+  if (both(layout.leftEar, layout.rightEar) &&
+      both(layout.leftEye, layout.rightEye) &&
+      both(layout.leftShoulder, layout.rightShoulder) &&
+      both(layout.leftHip, layout.rightHip)) {
+    const Vec3 left = (j[LeftUpperArm].position.toEigen() -
+                       j[RightUpperArm].position.toEigen())
+                          .normalized();
+    Vec3 up = j[Neck].position.toEigen() - j[Hips].position.toEigen();
+    up -= up.dot(left) * left;
+    if (up.squaredNorm() > 1e-8f) {
+      up.normalize();
+      const Vec3 forward = up.cross(left);
+      const Vec3 d = eyes.position.toEigen() - j[Head].position.toEigen();
+      lengths.eyesUp += blend * (d.dot(up) - lengths.eyesUp);
+      lengths.eyesForward += blend * (d.dot(forward) - lengths.eyesForward);
+    }
+  }
+}
+
+PhBodyParts phBodyPartsOf(const PhKeypointLayout &layout, size_t count) {
+  const auto has = [&](int a, int b) {
+    return a >= 0 && b >= 0 && static_cast<size_t>(std::max(a, b)) < count;
+  };
+  PhBodyParts parts;
+  parts.toes = has(layout.leftToe, layout.rightToe);
+  parts.eyes = has(layout.leftEye, layout.rightEye) &&
+               has(layout.leftEar, layout.rightEar);
+  parts.knuckles = has(layout.leftIndex, layout.rightIndex) &&
+                   has(layout.leftPinky, layout.rightPinky);
+  return parts;
 }
 
 std::shared_ptr<const std::vector<PhSkeletonJoint>>
-phBodyRest(const PhBodyLengths &l, bool toes) {
+phBodyRest(const PhBodyLengths &l, const PhBodyParts &parts) {
   // A T-pose facing -z, its left at +x, standing on y = 0.
   const float hips = l.upperLeg + l.lowerLeg + l.ankle;
   const float shoulders = hips + l.torso;
@@ -441,12 +536,29 @@ phBodyRest(const PhBodyLengths &l, bool toes) {
     at[leg + 1] = {x * hx, hips - l.upperLeg, 0};
     at[leg + 2] = {x * hx, l.ankle, 0};
     at[side == 0 ? LeftToes : RightToes] = {x * hx, 0.02f, -l.foot};
+    // A head's eyes and a hand's knuckles as a person's are, about: the eyes
+    // in front of the ears and a little above, the hand palm down with its
+    // thumb forward (the index finger's knuckle in front of the little one's).
+    at[side == 0 ? LeftEye : RightEye] =
+        at[Head] +
+        Vec3(x * kEyesAcrossEars * l.earWidth, l.eyesUp, -l.eyesForward);
+    const Vec3 hand = at[arm + 2];
+    at[side == 0 ? LeftIndexProximal : RightIndexProximal] =
+        hand + Vec3(x * 0.09f, 0, -0.03f);
+    at[side == 0 ? LeftLittleProximal : RightLittleProximal] =
+        hand + Vec3(x * 0.08f, 0, 0.035f);
   }
   auto joints = std::make_shared<std::vector<PhSkeletonJoint>>();
-  const int count = toes ? JointCount : LeftToes;
-  for (int i = 0; i < count; ++i)
-    joints->push_back({kJointNames[i], kJointParents[i], PhVector3f(at[i]),
-                       PhQuaternionf::Identity()});
+  std::array<int, JointCount> slot{};
+  for (int i = 0; i < JointCount; ++i) {
+    slot[i] = -1;
+    if (!hasJoint(parts, i))
+      continue;
+    slot[i] = static_cast<int>(joints->size());
+    joints->push_back({kJointNames[i],
+                       kJointParents[i] < 0 ? -1 : slot[kJointParents[i]],
+                       PhVector3f(at[i]), PhQuaternionf::Identity()});
+  }
   return joints;
 }
 
@@ -459,12 +571,17 @@ phBodyFromKeypoints(std::span<const PhKeypoint3d> keypoints,
     return frame;
   const auto j = jointsOf(keypoints, layout);
   frame.joints = std::move(rest);
-  const size_t count = std::min<size_t>(frame.joints->size(), JointCount);
-  frame.positions.resize(frame.joints->size(), PhVector3f::Zero());
-  frame.confidence.resize(frame.joints->size(), 0.0f);
-  for (size_t i = 0; i < count; ++i) {
-    frame.positions[i] = j[i].position;
-    frame.confidence[i] = j[i].confidence;
+  const auto &joints = *frame.joints;
+  frame.positions.resize(joints.size(), PhVector3f::Zero());
+  frame.confidence.resize(joints.size(), 0.0f);
+  // By name: the rest holds the joints its parts have, in this order.
+  for (size_t s = 0, i = 0; s < joints.size(); ++s) {
+    while (i < JointCount && joints[s].name != kJointNames[i])
+      ++i;
+    if (i == JointCount)
+      break;
+    frame.positions[s] = j[i].position;
+    frame.confidence[s] = j[i].confidence;
   }
   return frame;
 }
@@ -473,6 +590,8 @@ const PhKeypointLayout &phCocoLayout() {
   static const PhKeypointLayout layout = [] {
     PhKeypointLayout l;
     l.nose = 0;
+    l.leftEye = 1;
+    l.rightEye = 2;
     l.leftEar = 3;
     l.rightEar = 4;
     l.leftShoulder = 5;
@@ -527,6 +646,12 @@ const PhKeypointLayout &phBlazePoseLayout() {
     l.rightAnkle = 28;
     l.leftToe = 31; // the foot's index point
     l.rightToe = 32;
+    l.leftEye = 2;
+    l.rightEye = 5;
+    l.leftPinky = 17;
+    l.rightPinky = 18;
+    l.leftIndex = 19;
+    l.rightIndex = 20;
     l.mirror = {{1, 4},   {2, 5},   {3, 6},   {7, 8},   {9, 10},  {11, 12},
                 {13, 14}, {15, 16}, {17, 18}, {19, 20}, {21, 22}, {23, 24},
                 {25, 26}, {27, 28}, {29, 30}, {31, 32}};

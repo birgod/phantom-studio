@@ -1,6 +1,7 @@
 #include "PhSkinComponent3d.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
+#include "PhMorphTargetsComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
@@ -79,7 +80,14 @@ void PhSkinComponent3d::deform() {
       meshComponent ? meshComponent->getMesh().get() : nullptr;
   if (!resource)
     return impl.fail("No mesh to bend: add a Mesh beside it.");
-  const std::shared_ptr<const PhMesh3d> source = resource->getMesh();
+  // Blend shapes first: they are offsets of the mesh as it was bound.
+  std::shared_ptr<const PhMesh3d> source = resource->getMesh();
+  if (auto *morphs = node->getComponent<PhMorphTargetsComponent3d>();
+      morphs && morphs->isEnabled()) {
+    morphs->morph();
+    if (PhMesh3dResource *moved = morphs->getMorphedMesh())
+      source = moved->getMesh();
+  }
   if (!source->isSkinned())
     return impl.fail("The mesh has no influences: it is not a skinned mesh.");
   const PhSkin3dResource *skin = impl.skin.get();

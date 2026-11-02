@@ -137,7 +137,9 @@ struct PhHumanoidPose {
 // from pointing at their child at rest to pointing at it now; a bone with no
 // child to point at turns with its parent. The hips and the trunk also turn
 // about their length as the legs and arms across them do (a figure turning
-// round); the limbs have no twist: a point has none.
+// round); the head looks where its eyes are and tips as they do, a hand turns
+// as the knuckles of its index and little fingers do. The other limbs have no
+// twist: a point has none. Points not tracked (confidence 0) are not aimed at.
 PH_API void phHumanoidSwingFromPositions(PhHumanoidPose &pose);
 
 struct PhHumanoidRetargetOptions {
@@ -149,6 +151,13 @@ struct PhHumanoidRetargetOptions {
   // source's go: an avatar standing where its performer stands. Their height
   // is scaled either way, so the feet stay on the floor.
   bool scaleTravel = true;
+  // How much of the hand's roll about the forearm the forearm takes (as the
+  // radius does), the hand keeping its turn: 0 all at the wrist, as the
+  // source has it may be (a skin pinched there), 1 all in the forearm. Of
+  // the whole roll -- the forearm's about its length against the upper arm's
+  // and the hand's against the forearm's -- so a source that shares it out
+  // already is shared out the same way.
+  double forearmTwist = 0.5;
 };
 
 // Where a target's bones go to take a source's pose, in the target's frame.
@@ -157,6 +166,14 @@ struct PhHumanoidRetarget {
   std::optional<PhVector3d> hipsPosition;
   // Target over source leg length: how far the hips' translation is scaled.
   double scale = 1.0;
+  // Where each hand (left, right) reaches, from the middle of the target's
+  // shoulders (its upper arms) where they stand, in its frame: as far from
+  // there as the source's hand is from the middle of its shoulders, scaled by
+  // how far each figure reaches (half its shoulders' width and an arm, at
+  // rest). Hands that meet meet and an arm held out is held out, whatever the
+  // arms' length; turning the bones alone does neither when the arms are not
+  // as long for their body.
+  std::array<std::optional<PhVector3d>, 2> handReach;
 };
 
 // The source's pose on the target: each bone of the target that the source
