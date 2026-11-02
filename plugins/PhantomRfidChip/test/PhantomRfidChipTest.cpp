@@ -3,8 +3,8 @@
 #include "PhRfidChipProvider.hpp"
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
-#include <PhRfidReadNode.hpp>
 #include <PhRfidAccess.hpp>
+#include <PhRfidReadNode.hpp>
 #include <PhTypeChain.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -34,17 +34,56 @@ TEST(PhantomRfidChip, EnumerationNamesEachChipStably) {
   const std::vector<PhRfidReaderInfo> readers = provider.listReaders();
   EXPECT_EQ(readers.size(), attached().size());
   for (const PhRfidReaderInfo &reader : readers) {
-    // "054c:06c3@3.6" -- the ids a scene stores, so they have to be shaped the
-    // same whether or not anything is plugged in.
+    // "054c:06c3/0876716" or "054c:06c3@3-7.4" -- what an asset stores.
     EXPECT_NE(reader.id.find(':'), std::string::npos) << reader.id;
-    EXPECT_NE(reader.id.find('@'), std::string::npos) << reader.id;
+    EXPECT_NE(reader.id.find_first_of("/@"), std::string::npos) << reader.id;
     EXPECT_FALSE(reader.name.empty());
   }
+  // Asked twice, the same names: nothing in them comes from the USB address,
+  // which changes every time a reader is plugged in.
+  const std::vector<PhRfidReaderInfo> again = provider.listReaders();
+  ASSERT_EQ(again.size(), readers.size());
+  for (size_t i = 0; i < readers.size(); ++i)
+    EXPECT_EQ(again[i].id, readers[i].id);
+}
+
+TEST(PhantomRfidChip, AReaderIsNamedByItsSerialOrElseItsPort) {
+  PhPort100Device device;
+  device.vendorId = 0x054C;
+  device.productId = 0x06C3;
+  device.bus = 3;
+  device.address = 17; // never part of a name
+  device.port = "3-7.4";
+  EXPECT_EQ(device.id(), "054c:06c3@3-7.4");
+
+  device.serial = "0876716";
+  EXPECT_EQ(device.id(), "054c:06c3/0876716");
+  // Either name opens it: the serial follows the unit, the port the socket.
+  EXPECT_TRUE(device.isNamedBy("054c:06c3/0876716"));
+  EXPECT_TRUE(device.isNamedBy("054c:06c3@3-7.4"));
+  EXPECT_FALSE(device.isNamedBy("054c:06c3@3.17"));
+  EXPECT_FALSE(device.isNamedBy(""));
+}
+
+TEST(PhantomRfidChip, UnitsSharingASerialFallBackToTheirPorts) {
+  PhPort100Device a, b, c;
+  a.vendorId = b.vendorId = c.vendorId = 0x054C;
+  a.productId = b.productId = c.productId = 0x06C3;
+  a.port = "3-7.1";
+  b.port = "3-7.2";
+  c.port = "3-7.3";
+  a.serial = b.serial = "0000000"; // clones that all say the same thing
+  c.serial = "0876716";
+  std::vector<PhPort100Device> devices{a, b, c};
+  phPort100DropSharedSerials(devices);
+  EXPECT_EQ(devices[0].id(), "054c:06c3@3-7.1");
+  EXPECT_EQ(devices[1].id(), "054c:06c3@3-7.2");
+  EXPECT_EQ(devices[2].id(), "054c:06c3/0876716");
 }
 
 TEST(PhantomRfidChip, OpeningSomethingThatIsNotThereYieldsNothing) {
   PhPort100Provider provider;
-  EXPECT_EQ(provider.openReader("054c:06c3@99.99"), nullptr);
+  EXPECT_EQ(provider.openReader("054c:06c3@99-99"), nullptr);
   EXPECT_EQ(provider.openReader("nonsense"), nullptr);
 }
 
@@ -105,9 +144,9 @@ TEST(PhantomRfidChip, TheDeviceOffersTheChipsItCanOpen) {
 }
 
 TEST(PhantomRfidChip, EveryReaderKindIsANewAsset) {
-  for (const char *name :
-       {"Port100ReaderResource", "Mfrc522ReaderResource",
-        "Rdm6300ReaderResource", "Pn532ReaderResource", "WedgeReaderResource"}) {
+  for (const char *name : {"Port100ReaderResource", "Mfrc522ReaderResource",
+                           "Rdm6300ReaderResource", "Pn532ReaderResource",
+                           "WedgeReaderResource"}) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
     ASSERT_NE(type, nullptr) << name;
     EXPECT_EQ(type->getConstructorCount(), 1u) << name;

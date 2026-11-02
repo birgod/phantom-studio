@@ -77,9 +77,27 @@ std::string framePayload(const std::string &frame) {
 } // namespace
 
 std::string PhPort100Device::id() const {
-  return hex16(vendorId) + ":" + hex16(productId) + "@" +
-         std::to_string(static_cast<int>(bus)) + "." +
-         std::to_string(static_cast<int>(address));
+  if (serial.empty())
+    return portId();
+  return hex16(vendorId) + ":" + hex16(productId) + "/" + serial;
+}
+
+std::string PhPort100Device::portId() const {
+  return hex16(vendorId) + ":" + hex16(productId) + "@" + port;
+}
+
+bool PhPort100Device::isNamedBy(const std::string &name) const {
+  return !name.empty() && (name == id() || (!port.empty() && name == portId()));
+}
+
+void phPort100DropSharedSerials(std::vector<PhPort100Device> &devices) {
+  std::map<std::string, int> count;
+  for (const PhPort100Device &device : devices)
+    if (!device.serial.empty())
+      ++count[device.serial];
+  for (PhPort100Device &device : devices)
+    if (!device.serial.empty() && count[device.serial] > 1)
+      device.serial.clear();
 }
 
 // ── Transport ────────────────────────────────────────────────────────────
@@ -119,15 +137,28 @@ std::vector<PhPort100Device> PhPort100Transport::enumerate() {
     device.address = libusb_get_device_address(list[i]);
     device.product = "Sony RC-S380";
 
-    // The product string needs the device open, which needs permission we may
-    // not have. The name is cosmetic, so a failure here is not a failure to
-    // enumerate -- the reader still appears, under its model name.
+    uint8_t ports[8] = {};
+    const int depth = libusb_get_port_numbers(list[i], ports, sizeof(ports));
+    if (depth > 0) {
+      device.port = std::to_string(static_cast<int>(device.bus)) + "-";
+      for (int p = 0; p < depth; ++p)
+        device.port +=
+            (p ? "." : "") + std::to_string(static_cast<int>(ports[p]));
+    }
+
+    // The strings need the device open, which needs permission we may not
+    // have. Without them the reader still appears, under its model name and
+    // named by its port.
     libusb_device_handle *handle = nullptr;
     if (libusb_open(list[i], &handle) == 0) {
       unsigned char text[128] = {};
       if (libusb_get_string_descriptor_ascii(handle, descriptor.iProduct, text,
                                              sizeof(text)) > 0)
         device.product = reinterpret_cast<const char *>(text);
+      if (descriptor.iSerialNumber != 0 &&
+          libusb_get_string_descriptor_ascii(handle, descriptor.iSerialNumber,
+                                             text, sizeof(text)) > 0)
+        device.serial = reinterpret_cast<const char *>(text);
       libusb_close(handle);
     }
     found.push_back(std::move(device));
@@ -136,6 +167,7 @@ std::vector<PhPort100Device> PhPort100Transport::enumerate() {
   if (list)
     libusb_free_device_list(list, 1);
   libusb_exit(context);
+  phPort100DropSharedSerials(found);
   return found;
 }
 

@@ -17,14 +17,32 @@
 struct PhPort100Device {
   uint16_t vendorId = 0;
   uint16_t productId = 0;
+  // Only for finding the device again within one enumeration: the address
+  // changes every time it is plugged in.
   uint8_t bus = 0;
   uint8_t address = 0;
   std::string product; // as the device reports itself
+  // The unit's serial number ("0876716"). Empty when it could not be read (no
+  // permission to open it) or when another attached unit reports the same one.
+  std::string serial;
+  // Where it is plugged in, as the kernel names it: bus, then the port at each
+  // hub ("3-7.4"). The same for as long as the cabling stays.
+  std::string port;
 
-  // Stable enough to name a reader with, and unique while it stays plugged
-  // into the same port: "054c:06c3@3.6".
+  // What a reader asset stores. The serial when there is one -- the reader
+  // keeps its name wherever it is plugged in: "054c:06c3/0876716". Otherwise
+  // the port: "054c:06c3@3-7.4".
   std::string id() const;
+  std::string portId() const;
+  // Whether `id` names this unit: by its serial or by its port. Either is
+  // accepted, so a reader can also be tied to a socket (swap a broken unit and
+  // the asset carries on) by typing the port form.
+  bool isNamedBy(const std::string &id) const;
 };
+
+// Clear the serial of every unit that shares it with another, so those fall
+// back to their ports rather than two readers answering to one name.
+void phPort100DropSharedSerials(std::vector<PhPort100Device> &devices);
 
 // USB bulk transport. Owns the libusb handle.
 class PhPort100Transport {

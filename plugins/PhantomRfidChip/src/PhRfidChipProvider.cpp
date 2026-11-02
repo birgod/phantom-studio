@@ -17,7 +17,13 @@ std::vector<PhRfidReaderInfo> PhPort100Provider::listReaders() const {
   for (const PhPort100Device &device : PhPort100Transport::enumerate()) {
     PhRfidReaderInfo info;
     info.id = device.id();
+    // Both names in the dropdown: with fifteen identical readers, the serial
+    // and the socket are the only things that tell them apart.
     info.name = device.product;
+    if (!device.serial.empty())
+      info.name += " #" + device.serial;
+    if (!device.port.empty())
+      info.name += " (USB " + device.port + ")";
     readers.push_back(std::move(info));
   }
   return readers;
@@ -26,7 +32,7 @@ std::vector<PhRfidReaderInfo> PhPort100Provider::listReaders() const {
 std::unique_ptr<PhRfidReader>
 PhPort100Provider::openReader(const std::string &id) {
   for (const PhPort100Device &device : PhPort100Transport::enumerate()) {
-    if (device.id() != id)
+    if (!device.isNamedBy(id))
       continue;
     auto reader = std::make_unique<PhPort100Reader>(device);
     if (!reader->open())

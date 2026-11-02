@@ -28,8 +28,8 @@ class PhRfidChipReaderResource : public PhRfidChipReaderBase {
 public:
   ~PhRfidChipReaderResource() override { stopReader(); }
 
-  // The reader, as its finder names it ("054c:06c3@1.4", "/dev/ttyS0"). Empty
-  // takes the first one found.
+  // The reader, as its finder names it ("054c:06c3/0876716", "/dev/ttyS0").
+  // Empty takes the first one found.
   std::string getReader() const {
     std::lock_guard<std::mutex> lock(_mutex);
     return _reader;
