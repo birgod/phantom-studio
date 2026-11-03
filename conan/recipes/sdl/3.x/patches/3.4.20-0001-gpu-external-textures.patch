@@ -139,7 +139,7 @@ index b3e9a89..d0076df 100644
  /**
   * Creates a buffer object to be used in graphics or compute workflows.
 diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
-index 221a6f3..dd0c407 100644
+index b4986fb..3f027ef 100644
 --- a/src/gpu/d3d12/SDL_gpu_d3d12.c
 +++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
 @@ -28,6 +28,13 @@
@@ -684,7 +684,7 @@ index 221a6f3..dd0c407 100644
  
      // Acquire a fence and set it to the in-flight fence
 diff --git a/src/gpu/metal/SDL_gpu_metal.m b/src/gpu/metal/SDL_gpu_metal.m
-index b29cad6..bdc98be 100644
+index c387196..15d8914 100644
 --- a/src/gpu/metal/SDL_gpu_metal.m
 +++ b/src/gpu/metal/SDL_gpu_metal.m
 @@ -25,6 +25,7 @@
@@ -810,7 +810,7 @@ index b29cad6..bdc98be 100644
          // Copy properties so we don't lose information when the client destroys them
          container->header.info = *createinfo;
 diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
-index 2782f41..5ffddd4 100644
+index a7d8d57..f9b8dd6 100644
 --- a/src/gpu/vulkan/SDL_gpu_vulkan.c
 +++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
 @@ -34,6 +34,10 @@
@@ -911,7 +911,7 @@ index 2782f41..5ffddd4 100644
      bool supportsFillModeNonSolid;
      bool supportsMultiDrawIndirect;
  
-@@ -1233,6 +1294,10 @@ struct VulkanRenderer
+@@ -1229,6 +1290,10 @@ struct VulkanRenderer
  #define VULKAN_DEVICE_FUNCTION(func) \
      PFN_##func func;
  #include "SDL_gpu_vulkan_vkfuncs.h"
@@ -922,7 +922,7 @@ index 2782f41..5ffddd4 100644
  };
  
  // Forward declarations
-@@ -3167,6 +3232,13 @@ static void VULKAN_INTERNAL_DestroyTexture(
+@@ -3163,6 +3228,13 @@ static void VULKAN_INTERNAL_DestroyTexture(
              texture->usedRegion);
      }
  
@@ -936,7 +936,7 @@ index 2782f41..5ffddd4 100644
      SDL_free(texture);
  }
  
-@@ -5736,12 +5808,196 @@ static void VULKAN_PopDebugGroup(
+@@ -5732,12 +5804,196 @@ static void VULKAN_PopDebugGroup(
      }
  }
  
@@ -1133,7 +1133,7 @@ index 2782f41..5ffddd4 100644
      VkImageCreateFlags imageCreateFlags = 0;
      VkImageViewCreateInfo imageViewCreateInfo;
      Uint8 bindResult;
-@@ -5808,6 +6064,24 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
+@@ -5804,6 +6060,24 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
      imageCreateInfo.pQueueFamilyIndices = NULL;
      imageCreateInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
  
@@ -1158,7 +1158,7 @@ index 2782f41..5ffddd4 100644
      vulkanResult = renderer->vkCreateImage(
          renderer->logicalDevice,
          &imageCreateInfo,
-@@ -5819,22 +6093,29 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
+@@ -5815,17 +6089,24 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
          CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkCreateImage, NULL);
      }
  
@@ -1166,10 +1166,6 @@ index 2782f41..5ffddd4 100644
 -        renderer,
 -        texture->image,
 -        &texture->usedRegion);
--
--    if (bindResult != 1) {
--        renderer->vkDestroyImage(
--            renderer->logicalDevice,
 +    if (texture->isExternal) {
 +        if (!VULKAN_INTERNAL_BindExternalMemoryForImage(renderer, texture, &external)) {
 +            VULKAN_INTERNAL_DestroyTexture(renderer, texture);
@@ -1178,30 +1174,25 @@ index 2782f41..5ffddd4 100644
 +    } else {
 +        bindResult = VULKAN_INTERNAL_BindMemoryForImage(
 +            renderer,
-             texture->image,
--            NULL);
++            texture->image,
 +            &texture->usedRegion);
  
+-    if (bindResult != 1) {
 -        VULKAN_INTERNAL_DestroyTexture(renderer, texture);
 -        SET_STRING_ERROR_AND_RETURN("Unable to bind memory for texture!", NULL);
 -    }
 +        if (bindResult != 1) {
-+            renderer->vkDestroyImage(
-+                renderer->logicalDevice,
-+                texture->image,
-+                NULL);
- 
--    texture->usedRegion->vulkanTexture = texture; // lol
 +            VULKAN_INTERNAL_DestroyTexture(renderer, texture);
 +            SET_STRING_ERROR_AND_RETURN("Unable to bind memory for texture!", NULL);
 +        }
-+
+ 
+-    texture->usedRegion->vulkanTexture = texture; // lol
 +        texture->usedRegion->vulkanTexture = texture; // lol
 +    }
  
      if (createinfo->usage & (SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ)) {
  
-@@ -6968,10 +7249,21 @@ static SDL_GPUTexture *VULKAN_CreateTexture(
+@@ -6959,10 +7240,21 @@ static SDL_GPUTexture *VULKAN_CreateTexture(
      texture->container = container;
      texture->containerIndex = 0;
  
@@ -1224,7 +1215,7 @@ index 2782f41..5ffddd4 100644
          VulkanCommandBuffer *barrierCommandBuffer = (VulkanCommandBuffer *)VULKAN_AcquireCommandBuffer((SDL_GPURenderer *)renderer);
          VULKAN_INTERNAL_TextureTransitionToDefaultUsage(
              renderer,
-@@ -11280,6 +11572,7 @@ static inline Uint8 CheckDeviceExtensions(
+@@ -11238,6 +11530,7 @@ static inline Uint8 CheckDeviceExtensions(
      }
          CHECK(KHR_swapchain)
          else CHECK(KHR_maintenance1) else CHECK(KHR_driver_properties) else CHECK(KHR_portability_subset) else CHECK(MSFT_layered_driver) else CHECK(EXT_texture_compression_astc_hdr)
@@ -1232,7 +1223,7 @@ index 2782f41..5ffddd4 100644
  #undef CHECK
      }
  
-@@ -11287,6 +11580,35 @@ static inline Uint8 CheckDeviceExtensions(
+@@ -11245,6 +11538,35 @@ static inline Uint8 CheckDeviceExtensions(
              supports->KHR_maintenance1);
  }
  
@@ -1268,7 +1259,7 @@ index 2782f41..5ffddd4 100644
  static inline Uint32 GetDeviceExtensionCount(VulkanExtensions *supports)
  {
      return (
-@@ -11295,7 +11617,12 @@ static inline Uint32 GetDeviceExtensionCount(VulkanExtensions *supports)
+@@ -11253,7 +11575,12 @@ static inline Uint32 GetDeviceExtensionCount(VulkanExtensions *supports)
          supports->KHR_driver_properties +
          supports->KHR_portability_subset +
          supports->MSFT_layered_driver +
@@ -1282,7 +1273,7 @@ index 2782f41..5ffddd4 100644
  }
  
  static inline void CreateDeviceExtensionArray(
-@@ -11313,6 +11640,11 @@ static inline void CreateDeviceExtensionArray(
+@@ -11271,6 +11598,11 @@ static inline void CreateDeviceExtensionArray(
      CHECK(KHR_portability_subset)
      CHECK(MSFT_layered_driver)
      CHECK(EXT_texture_compression_astc_hdr)
@@ -1294,7 +1285,7 @@ index 2782f41..5ffddd4 100644
  #undef CHECK
  }
  
-@@ -11337,6 +11669,7 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
+@@ -11295,6 +11627,7 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
      bool *supportsColorspace,
      bool *supportsPhysicalDeviceProperties2,
      bool *supportsPortabilityEnumeration,
@@ -1302,7 +1293,7 @@ index 2782f41..5ffddd4 100644
      int *firstUnsupportedExtensionIndex)
  {
      Uint32 extensionCount, i;
-@@ -11389,6 +11722,14 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
+@@ -11347,6 +11680,14 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
          availableExtensions,
          extensionCount);
  
@@ -1317,7 +1308,7 @@ index 2782f41..5ffddd4 100644
      SDL_free(availableExtensions);
      return allExtensionsSupported;
  }
-@@ -11444,6 +11785,10 @@ static Uint8 VULKAN_INTERNAL_CheckDeviceExtensions(
+@@ -11402,6 +11743,10 @@ static Uint8 VULKAN_INTERNAL_CheckDeviceExtensions(
          extensionCount,
          physicalDeviceExtensions);
  
@@ -1328,7 +1319,7 @@ index 2782f41..5ffddd4 100644
      if (features->usesCustomVulkanOptions) {
          const char *missingExtensionName;
          if (!CheckOptInDeviceExtensions(features, extensionCount, availableExtensions, &missingExtensionName)) {
-@@ -11999,12 +12344,13 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
+@@ -11957,12 +12302,13 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
       * VK_EXT_swapchain_colorspace
       * VK_EXT_debug_utils
       * VK_KHR_portability_enumeration
@@ -1343,7 +1334,7 @@ index 2782f41..5ffddd4 100644
      const char** nextInstanceExtensionNamePtr = instanceExtensionNames;
      SDL_memcpy((void *)nextInstanceExtensionNamePtr, originalInstanceExtensionNames, instanceExtensionCount * sizeof(const char *));
      nextInstanceExtensionNamePtr += instanceExtensionCount;
-@@ -12022,6 +12368,7 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
+@@ -11980,6 +12326,7 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
              &renderer->supportsColorspace,
              &renderer->supportsPhysicalDeviceProperties2,
              &renderer->supportsPortabilityEnumeration,
@@ -1351,7 +1342,7 @@ index 2782f41..5ffddd4 100644
              &firstUnsupportedExtensionIndex)) {
          if (renderer->debugMode) {
              SDL_LogError(SDL_LOG_CATEGORY_GPU,
-@@ -12063,6 +12410,12 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
+@@ -12021,6 +12368,12 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
          createFlags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
      }
  
@@ -1364,7 +1355,7 @@ index 2782f41..5ffddd4 100644
      createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
      createInfo.pNext = NULL;
      createInfo.flags = createFlags;
-@@ -12478,6 +12831,25 @@ static Uint8 VULKAN_INTERNAL_DeterminePhysicalDevice(VulkanRenderer *renderer, V
+@@ -12436,6 +12789,25 @@ static Uint8 VULKAN_INTERNAL_DeterminePhysicalDevice(VulkanRenderer *renderer, V
              &renderer->physicalDeviceProperties.properties);
      }
  
@@ -1390,7 +1381,7 @@ index 2782f41..5ffddd4 100644
      renderer->vkGetPhysicalDeviceMemoryProperties(
          renderer->physicalDevice,
          &renderer->memoryProperties);
-@@ -12652,6 +13024,19 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
+@@ -12610,6 +12982,19 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
                               #func);
  #include "SDL_gpu_vulkan_vkfuncs.h"
  
@@ -1410,7 +1401,7 @@ index 2782f41..5ffddd4 100644
      renderer->vkGetDeviceQueue(
          renderer->logicalDevice,
          renderer->queueFamilyIndex,
-@@ -12826,6 +13211,18 @@ static SDL_GPUDevice *VULKAN_CreateDevice(bool debugMode, bool preferLowPower, S
+@@ -12784,6 +13169,18 @@ static SDL_GPUDevice *VULKAN_CreateDevice(bool debugMode, bool preferLowPower, S
          SDL_LogInfo(SDL_LOG_CATEGORY_GPU, "Vulkan Device: %s", deviceName);
      }
  

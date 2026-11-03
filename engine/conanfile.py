@@ -30,7 +30,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("libtess2/cci.20251015")
         self.requires("meshoptimizer/1.3")
         if not self.options.use_system_sdl:
-            self.requires("sdl/3.4.18")
+            self.requires("sdl/3.4.20")
 
     def configure(self):
         self.options["libyuv"].with_jpeg = "libjpeg-turbo"
