@@ -76,6 +76,11 @@ class PH_API PhCreateFullBodyTargetsCommand : public PhCommand {
 public:
   explicit PhCreateFullBodyTargetsCommand(PhObject *component);
   ~PhCreateFullBodyTargetsCommand() override;
+  // PH_API exports every special member; the vector of unique_ptr can't copy.
+  PhCreateFullBodyTargetsCommand(const PhCreateFullBodyTargetsCommand &) =
+      delete;
+  PhCreateFullBodyTargetsCommand &
+  operator=(const PhCreateFullBodyTargetsCommand &) = delete;
   std::string getName() const override { return "Create Targets"; }
 
   void execute() override;
