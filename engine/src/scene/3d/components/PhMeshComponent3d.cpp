@@ -231,6 +231,19 @@ PhSharedRef<PhMesh3dResource> PhMeshComponent3d::getMesh() const {
   return _impl->mesh.shared();
 }
 
+PhMesh3dResource *PhMeshComponent3d::getRenderMesh() const {
+  if (auto *node = getNode()) {
+    if (auto *body = node->getComponent<PhDeformableComponent3d>();
+        body && body->isEnabled() && body->getDeformedMesh())
+      return getDrawnMesh();
+    if (auto *skin = node->getComponent<PhSkinComponent3d>();
+        skin && skin->isEnabled())
+      if (PhMesh3dResource *bent = skin->getGpuSkinnedMesh())
+        return bent;
+  }
+  return getDrawnMesh();
+}
+
 PhMesh3dResource *PhMeshComponent3d::getDrawnMesh() const {
   if (auto *node = getNode()) {
     // A soft body's own shape, then a skin's bend, then the blend shapes.

@@ -31,10 +31,10 @@ enum class PhSkinMethod : uint8_t {
 // picked and outlined is the deformed copy (PhMeshComponent3d::getDrawnMesh).
 // Saved is the skin and the skeleton, never a deformed vertex.
 //
-// Deformed on the CPU, once per step after everything that moves joints and
-// before anything is drawn (PhScene3d::updateContent), and only when a joint
-// moved. Every pass that reads a mesh reads it unchanged; a GPU path can come
-// later behind the same data.
+// Bent once per step after everything that moves joints and before anything
+// is drawn (PhScene3d::updateContent), and only when a joint moved: on the GPU
+// by a compute shader where there is one (`gpu`), every draw pass reading the
+// bent buffer as any mesh; else on the CPU.
 class PH_API PhSkinComponent3d : public PhComponent3d {
 private:
   struct Impl;
@@ -54,10 +54,19 @@ public:
   void setSkeleton(PhRef<PhNode3d> skeleton);
   PhSkinMethod getMethod() const;
   void setMethod(PhSkinMethod method);
+  // Bend on the GPU (a compute shader) where there is one.
+  bool getGpu() const;
+  void setGpu(bool gpu);
 
-  // The mesh as the joints bend it; null until it has been, or when it cannot
-  // be (no skin or skeleton, a joint missing, a mesh without influences).
+  // The mesh as the joints bend it, on the CPU; null until it has been, or
+  // when it cannot be (no skin or skeleton, a joint missing, a mesh without
+  // influences). Bent on the GPU, it is made here when first asked for after
+  // each bend -- for what reads the mesh on the CPU (picking).
   PhMesh3dResource *getSkinnedMesh() const;
+  // The mesh bent on the GPU, its vertices written by a compute shader and
+  // never read back: what is drawn (PhMeshComponent3d::getRenderMesh). Null
+  // when bent on the CPU.
+  PhMesh3dResource *getGpuSkinnedMesh() const;
   // Brings the deformed mesh up to where the joints are. Done by the scene,
   // in the late content pass.
   void deform();

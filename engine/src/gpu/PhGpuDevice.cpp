@@ -1,6 +1,7 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
+#include "PhGpuComputePipeline.hpp"
 #include "PhGpuDeviceRef.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
@@ -119,6 +120,14 @@ std::unique_ptr<PhGpuPipeline> PhGpuDevice::newPipeline() {
     return nullptr;
   auto pipeline = std::make_unique<PhGpuPipeline>();
   pipeline->initInternal(_impl->link, nullptr);
+  return pipeline;
+}
+
+std::unique_ptr<PhGpuComputePipeline> PhGpuDevice::newComputePipeline() {
+  if (!_impl->device)
+    return nullptr;
+  auto pipeline = std::make_unique<PhGpuComputePipeline>();
+  pipeline->initInternal(_impl->link);
   return pipeline;
 }
 

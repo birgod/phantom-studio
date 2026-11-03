@@ -24,6 +24,8 @@ struct PhGpuBufferDesc {
   PhGpuBufferType type = PhGpuBufferType::Vertex;
   PhGpuBufferUsage usage = PhGpuBufferUsage::Static;
   uint32_t size = 0;
+  // A vertex buffer a compute shader writes (skinning on the GPU).
+  bool computeWritable = false;
 };
 
 class PH_API PhGpuBuffer {
@@ -41,6 +43,7 @@ public:
   void setType(PhGpuBufferType type);
   void setUsage(PhGpuBufferUsage usage);
   void setSize(uint32_t size);
+  void setComputeWritable(bool writable);
 
   // Create buffer using the current configuration
   bool create();

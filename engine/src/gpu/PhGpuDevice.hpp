@@ -9,6 +9,7 @@ class PhGpuCommandBuffer;
 class PhGpuBuffer;
 class PhGpuShader;
 class PhGpuPipeline;
+class PhGpuComputePipeline;
 class PhGpuTexture;
 class PhGpuSampler;
 
@@ -45,6 +46,8 @@ public:
   // Resource creation - Pipelines
   // Create an uninitialized pipeline object (call create() on it later)
   std::unique_ptr<PhGpuPipeline> newPipeline();
+  // An uninitialized compute pipeline (call create() on it later).
+  std::unique_ptr<PhGpuComputePipeline> newComputePipeline();
 
   // Resource creation - Samplers
   std::unique_ptr<PhGpuSampler> newSampler();

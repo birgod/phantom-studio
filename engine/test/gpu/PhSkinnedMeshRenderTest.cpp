@@ -14,6 +14,7 @@
 #include <PhUnlitMaterial3dResource.hpp>
 #include <gtest/gtest.h>
 #include <memory>
+#include <vector>
 
 // What a skin bends is what is drawn: the scene deforms the mesh in its content
 // phase, uploads it there, and every draw reads the deformed copy. And a node
@@ -179,4 +180,113 @@ TEST_F(PhSkinnedMeshRender, AMirroredNodeShowsItsFaces) {
   ASSERT_TRUE(render(fixture.scene, alone));
   EXPECT_GT(alone.count, 20) << "the mirrored square was culled";
   EXPECT_NEAR(both.count, 2 * alone.count, alone.count / 4);
+}
+
+namespace {
+
+// A strip along X, two units long, its middle held half by each of two joints
+// (the second at the middle), the rest by one.
+std::shared_ptr<PhMesh3dResource> strip() {
+  const PhColor white(1.0f, 1.0f, 1.0f, 1.0f);
+  const PhVector3f up(0.0f, 1.0f, 0.0f);
+  std::vector<PhMesh3d::Vertex> vertices;
+  std::vector<PhMesh3d::Influence> influences;
+  for (int i = 0; i <= 4; ++i) {
+    const float x = -1.0f + 0.5f * static_cast<float>(i);
+    for (float z : {-0.3f, 0.3f}) {
+      vertices.push_back({PhVector3f(x, 0, z), up, white, PhVector2f::Zero()});
+      PhMesh3d::Influence influence;
+      influence.joints = {0, 1, 0, 0};
+      const float second = i < 2 ? 0.0f : i == 2 ? 0.5f : 1.0f;
+      influence.weights = PhVector4f(1.0f - second, second, 0, 0);
+      influences.push_back(influence);
+    }
+  }
+  std::vector<uint32_t> indices;
+  for (uint32_t i = 0; i < 4; ++i) {
+    const uint32_t a = 2 * i, b = a + 1, c = a + 2, d = a + 3;
+    indices.insert(indices.end(), {a, b, c, b, d, c});
+  }
+  auto mesh = std::make_shared<PhMesh3d>();
+  mesh->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  vertices.size() * sizeof(PhMesh3d::Vertex)),
+      static_cast<uint32_t>(vertices.size()));
+  mesh->setIndexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                  indices.size() * sizeof(uint32_t)),
+      static_cast<uint32_t>(indices.size()));
+  mesh->setInfluences(std::move(influences));
+  return std::make_shared<PhMesh3dResource>(std::move(mesh));
+}
+
+// Which pixels are green, row by row; empty when nothing was drawn.
+std::vector<bool> picture(PhScene3d &scene) {
+  scene.updateContent();
+  PhScene3dRenderer renderer;
+  renderer.setSize(64, 64);
+  renderer.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
+  if (!renderer.render(scene) || !renderer.image())
+    return {};
+  const PhImage &image = *renderer.image();
+  std::vector<bool> green;
+  for (int y = 0; y < image.height(); ++y)
+    for (int x = 0; x < image.width(); ++x)
+      green.push_back(image.getPixel(x, y).g > 0.5f);
+  return green;
+}
+
+} // namespace
+
+// Bent on the GPU, the picture is the one the CPU's bend draws -- linear and
+// dual quaternion, a joint turned and moved -- and what reads the mesh on the
+// CPU still gets it bent.
+TEST_F(PhSkinnedMeshRender, TheGpuBendsAsTheCpuDoes) {
+  SceneFixture fixture;
+  auto *model = fixture.scene.getRootNode()->createChild("Model");
+  auto *root = model->createChild("Root");
+  auto *middle = root->createChild("Middle");
+  auto *meshNode = fixture.drawn(model, "Mesh", strip(), true);
+  auto skin = std::make_shared<PhSkin3dResource>();
+  skin->setJoints({{"Root", PhMatrix4f::Identity()},
+                   {"Root/Middle", PhMatrix4f::Identity()}});
+  auto skinComponent = std::make_shared<PhSkinComponent3d>();
+  PhSkinComponent3d *bend = skinComponent.get();
+  bend->setSkin(PhSharedRef<PhSkin3dResource>(skin));
+  bend->setSkeleton(PhRef<PhNode3d>(model));
+  meshNode->addComponent(skinComponent);
+  auto *mesh = meshNode->getComponent<PhMeshComponent3d>();
+  middle->transform().setRotation(PhQuaternionf(PhVector3f::UnitY(), 1.2f));
+  middle->transform().setPosition({0.2f, 0.0f, 0.3f});
+
+  for (PhSkinMethod method :
+       {PhSkinMethod::Linear, PhSkinMethod::DualQuaternion}) {
+    bend->setMethod(method);
+    bend->setGpu(true);
+    const auto onGpu = picture(fixture.scene);
+    if (onGpu.empty())
+      GTEST_SKIP() << "offscreen render unavailable";
+    if (!bend->getGpuSkinnedMesh())
+      GTEST_SKIP() << "no compute on this device: " << bend->getStatus();
+    EXPECT_EQ(mesh->getRenderMesh(), bend->getGpuSkinnedMesh());
+    // Read on the CPU, it is bent there.
+    ASSERT_NE(mesh->getDrawnMesh(), nullptr);
+    EXPECT_NE(mesh->getDrawnMesh(), bend->getGpuSkinnedMesh());
+
+    bend->setGpu(false);
+    const auto onCpu = picture(fixture.scene);
+    ASSERT_EQ(onCpu.size(), onGpu.size());
+    EXPECT_EQ(bend->getGpuSkinnedMesh(), nullptr);
+
+    int green = 0, differ = 0;
+    for (size_t i = 0; i < onCpu.size(); ++i) {
+      green += onCpu[i];
+      differ += onCpu[i] != onGpu[i];
+    }
+    EXPECT_GT(green, 50) << static_cast<int>(method);
+    EXPECT_LE(differ, 2) << static_cast<int>(method) << ": " << differ
+                         << " pixels differ of " << green;
+  }
 }

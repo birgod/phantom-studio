@@ -281,7 +281,7 @@ void expandBounds(const PhNode3d *node, PhAABB &out) {
   for (auto *mesh : node->getComponents<PhMeshComponent3d>()) {
     if (!mesh || !mesh->isEnabled())
       continue;
-    auto *data = mesh->getDrawnMesh();
+    auto *data = mesh->getRenderMesh();
     if (!data)
       continue;
     const PhAABB &local = data->getLocalBounds();

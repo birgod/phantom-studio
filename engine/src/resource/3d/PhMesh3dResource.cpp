@@ -7,6 +7,7 @@
 #include "PhMesh3d.hpp"
 #include "PhReflection.hpp"
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 
 struct PhMesh3dResource::Impl {
@@ -15,6 +16,8 @@ struct PhMesh3dResource::Impl {
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
   bool gpuReady = false;
+  bool gpuWritable = false;
+  std::optional<PhAABB> bounds;
 
   // Protects GPU resource creation when multiple scenes access concurrently
   mutable std::mutex gpuMutex;
@@ -87,7 +90,15 @@ PhMesh3dResource::getSubMeshes() const {
 }
 
 const PhAABB &PhMesh3dResource::getLocalBounds() const {
-  return _impl->mesh->getLocalBounds();
+  return _impl->bounds ? *_impl->bounds : _impl->mesh->getLocalBounds();
+}
+
+void PhMesh3dResource::setLocalBounds(const PhAABB &bounds) {
+  _impl->bounds = bounds;
+}
+
+void PhMesh3dResource::setGpuWritable(bool writable) {
+  _impl->gpuWritable = writable;
 }
 
 void PhMesh3dResource::prepareGpuResources() {
@@ -107,6 +118,7 @@ void PhMesh3dResource::prepareGpuResources() {
     _impl->vertexBuffer = device->newBuffer();
     _impl->vertexBuffer->setType(PhGpuBufferType::Vertex);
     _impl->vertexBuffer->setUsage(PhGpuBufferUsage::Static);
+    _impl->vertexBuffer->setComputeWritable(_impl->gpuWritable);
     _impl->vertexBuffer->setSize(vertexData.size());
 
     if (_impl->vertexBuffer->create()) {

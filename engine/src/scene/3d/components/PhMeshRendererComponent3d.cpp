@@ -355,7 +355,7 @@ struct PhMeshRendererComponent3d::Impl {
     if (!node)
       return nullptr;
     auto *meshComp = node->getComponent<PhMeshComponent3d>();
-    return meshComp ? meshComp->getDrawnMesh() : nullptr;
+    return meshComp ? meshComp->getRenderMesh() : nullptr;
   }
 };
 

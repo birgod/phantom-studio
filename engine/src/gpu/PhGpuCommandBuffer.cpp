@@ -1,5 +1,6 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuBuffer.hpp"
+#include "PhGpuComputePipeline.hpp"
 #include "PhGpuDeviceRef.hpp"
 #include "PhGpuFence.hpp"
 #include "PhGpuPipeline.hpp"
@@ -8,11 +9,13 @@
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <algorithm>
+#include <vector>
 
 struct PhGpuCommandBuffer::Impl {
   PhGpuDeviceRef device;
   SDL_GPUCommandBuffer *commandBuffer = nullptr;
   SDL_GPURenderPass *renderPass = nullptr;
+  SDL_GPUComputePass *computePass = nullptr;
   // The open pass's attachments, as SDL measures them for its scissor check.
   uint32_t targetWidth = UINT32_MAX;
   uint32_t targetHeight = UINT32_MAX;
@@ -37,6 +40,8 @@ PhGpuCommandBuffer::~PhGpuCommandBuffer() {
     return;
   if (_impl->renderPass)
     SDL_EndGPURenderPass(_impl->renderPass);
+  if (_impl->computePass)
+    SDL_EndGPUComputePass(_impl->computePass);
   if (_impl->swapchainAcquired)
     SDL_SubmitGPUCommandBuffer(_impl->commandBuffer);
   else
@@ -212,6 +217,65 @@ void PhGpuCommandBuffer::endRenderPass() {
   if (_impl->renderPass) {
     SDL_EndGPURenderPass(_impl->renderPass);
     _impl->renderPass = nullptr;
+  }
+}
+
+bool PhGpuCommandBuffer::beginComputePass(
+    std::span<PhGpuBuffer *const> written) {
+  if (!_impl->commandBuffer || _impl->renderPass || _impl->computePass)
+    return false;
+  std::vector<SDL_GPUStorageBufferReadWriteBinding> bindings;
+  for (PhGpuBuffer *buffer : written) {
+    if (!buffer || !buffer->nativeBuffer())
+      return false;
+    SDL_GPUStorageBufferReadWriteBinding binding{};
+    binding.buffer = static_cast<SDL_GPUBuffer *>(buffer->nativeBuffer());
+    binding.cycle = true;
+    bindings.push_back(binding);
+  }
+  _impl->computePass =
+      SDL_BeginGPUComputePass(_impl->commandBuffer, nullptr, 0, bindings.data(),
+                              static_cast<uint32_t>(bindings.size()));
+  return _impl->computePass != nullptr;
+}
+
+void PhGpuCommandBuffer::bindComputePipeline(PhGpuComputePipeline &pipeline) {
+  if (_impl->computePass && pipeline.isValid())
+    SDL_BindGPUComputePipeline(
+        _impl->computePass,
+        static_cast<SDL_GPUComputePipeline *>(pipeline.nativePipeline()));
+}
+
+void PhGpuCommandBuffer::bindComputeStorageBuffers(
+    uint32_t firstSlot, std::span<PhGpuBuffer *const> buffers) {
+  if (!_impl->computePass)
+    return;
+  std::vector<SDL_GPUBuffer *> native;
+  for (PhGpuBuffer *buffer : buffers)
+    native.push_back(buffer
+                         ? static_cast<SDL_GPUBuffer *>(buffer->nativeBuffer())
+                         : nullptr);
+  SDL_BindGPUComputeStorageBuffers(_impl->computePass, firstSlot, native.data(),
+                                   static_cast<uint32_t>(native.size()));
+}
+
+void PhGpuCommandBuffer::pushComputeUniformData(uint32_t slot,
+                                                const PhByteArray &data) {
+  if (_impl->commandBuffer)
+    SDL_PushGPUComputeUniformData(_impl->commandBuffer, slot, data.data(),
+                                  static_cast<uint32_t>(data.size()));
+}
+
+void PhGpuCommandBuffer::dispatch(uint32_t groupsX, uint32_t groupsY,
+                                  uint32_t groupsZ) {
+  if (_impl->computePass)
+    SDL_DispatchGPUCompute(_impl->computePass, groupsX, groupsY, groupsZ);
+}
+
+void PhGpuCommandBuffer::endComputePass() {
+  if (_impl->computePass) {
+    SDL_EndGPUComputePass(_impl->computePass);
+    _impl->computePass = nullptr;
   }
 }
 

@@ -68,8 +68,15 @@ public:
   Topology getTopology() const;
   const std::vector<PhSubMesh3d> &getSubMeshes() const;
 
-  // Local-space axis-aligned bounds (see PhMesh3d::getLocalBounds).
+  // Local-space axis-aligned bounds (see PhMesh3d::getLocalBounds), or the
+  // ones given, for a mesh whose vertices are moved where the CPU does not
+  // see them (skinned on the GPU).
   const PhAABB &getLocalBounds() const;
+  void setLocalBounds(const PhAABB &bounds);
+
+  // Its vertex buffer is written by a compute shader too (GPU skinning). Set
+  // before the GPU buffers are made.
+  void setGpuWritable(bool writable);
 
   // GPU resources
   /**

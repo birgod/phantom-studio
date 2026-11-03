@@ -5,12 +5,14 @@
 #include "PhColor.hpp"
 #include <cstdint>
 #include <memory>
+#include <span>
 
 class PhGpuDevice;
 class PhGpuDeviceRef;
 class PhGpuFence;
 class PhGpuTexture;
 class PhGpuPipeline;
+class PhGpuComputePipeline;
 class PhGpuBuffer;
 class PhGpuSampler;
 
@@ -116,6 +118,18 @@ public:
   // Uniform data (push constants)
   void pushVertexUniformData(uint32_t slot, const PhByteArray &data);
   void pushFragmentUniformData(uint32_t slot, const PhByteArray &data);
+
+  // Compute pass: outside a render pass. `written` are the buffers its
+  // dispatches write (bound read-write in order, u0.. in space1), each cycled
+  // -- a draw still reading the last contents keeps them.
+  bool beginComputePass(std::span<PhGpuBuffer *const> written);
+  void bindComputePipeline(PhGpuComputePipeline &pipeline);
+  // Read-only storage buffers from `firstSlot` (t.. in space0).
+  void bindComputeStorageBuffers(uint32_t firstSlot,
+                                 std::span<PhGpuBuffer *const> buffers);
+  void pushComputeUniformData(uint32_t slot, const PhByteArray &data);
+  void dispatch(uint32_t groupsX, uint32_t groupsY = 1, uint32_t groupsZ = 1);
+  void endComputePass();
 
   // Regenerate the mip chain from level 0. Must be called outside a render
   // pass; the texture needs Sampler|ColorTarget usage and mipLevels > 1.

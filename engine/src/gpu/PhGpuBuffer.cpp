@@ -55,6 +55,9 @@ void PhGpuBuffer::setUsage(PhGpuBufferUsage usage) {
 }
 
 void PhGpuBuffer::setSize(uint32_t size) { _impl->desc.size = size; }
+void PhGpuBuffer::setComputeWritable(bool writable) {
+  _impl->desc.computeWritable = writable;
+}
 
 bool PhGpuBuffer::create() {
   if (!_impl->device)
@@ -70,6 +73,8 @@ bool PhGpuBuffer::create() {
   switch (_impl->desc.type) {
   case PhGpuBufferType::Vertex:
     createInfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    if (_impl->desc.computeWritable)
+      createInfo.usage |= SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
     break;
   case PhGpuBufferType::Index:
     createInfo.usage = SDL_GPU_BUFFERUSAGE_INDEX;
@@ -115,8 +120,8 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
   // A stream buffer is rewritten every frame from its first update; anything
   // else keeps staging once it has been updated a second time (see
   // Impl::uploadBuffer). A one-off upload never holds memory it won't reuse.
-  const bool keep = _impl->desc.usage == PhGpuBufferUsage::Stream ||
-                    _impl->updatedBefore;
+  const bool keep =
+      _impl->desc.usage == PhGpuBufferUsage::Stream || _impl->updatedBefore;
   SDL_GPUTransferBuffer *transferBuffer = nullptr;
   if (keep) {
     if (!_impl->uploadBuffer) {
