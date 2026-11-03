@@ -1,6 +1,7 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
+#include <PhGpuServer.hpp>
 #include <PhImage.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
@@ -14,6 +15,7 @@
 #include <PhUnlitMaterial3dResource.hpp>
 #include <gtest/gtest.h>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 // What a skin bends is what is drawn: the scene deforms the mesh in its content
@@ -108,8 +110,12 @@ struct Green {
 };
 
 bool render(PhScene3d &scene, Green &out) {
-  // What the runtime does each step before drawing: content, then skins.
-  scene.updateContent();
+  // What the runtime does each step before drawing: content, then skins --
+  // under the render lock, as the runtime holds it.
+  {
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    scene.updateContent();
+  }
   PhScene3dRenderer renderer;
   renderer.setSize(64, 64);
   renderer.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
@@ -222,7 +228,10 @@ std::shared_ptr<PhMesh3dResource> strip() {
 
 // Which pixels are green, row by row; empty when nothing was drawn.
 std::vector<bool> picture(PhScene3d &scene) {
-  scene.updateContent();
+  {
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    scene.updateContent();
+  }
   PhScene3dRenderer renderer;
   renderer.setSize(64, 64);
   renderer.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));

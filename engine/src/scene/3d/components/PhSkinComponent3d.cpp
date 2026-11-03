@@ -132,32 +132,48 @@ std::shared_ptr<PhMesh3d> bendOnCpu(const PhMesh3d &source,
 }
 
 // The skinning shader, made once per device; null where it cannot be (no
-// compute on the device, the shader missing).
-PhGpuComputePipeline *skinningPipeline(PhGpuDevice &device) {
-  static std::mutex mutex;
-  static void *madeOn = nullptr;
-  static std::unique_ptr<PhGpuComputePipeline> pipeline;
-  static bool failed = false;
-  std::lock_guard lock(mutex);
-  if (madeOn != device.nativeDevice()) {
-    madeOn = device.nativeDevice();
-    pipeline.reset();
-    failed = false;
+// compute on the device, the shader missing). Dropped when the device is torn
+// down, while it can still destroy it.
+PhGpuComputePipeline *skinningPipeline(PhGpuServer &server,
+                                       PhGpuDevice &device) {
+  struct Cache {
+    std::mutex mutex;
+    void *madeOn = nullptr;
+    PhGpuServer *teardownServer = nullptr;
+    std::unique_ptr<PhGpuComputePipeline> pipeline;
+    bool failed = false;
+  };
+  static Cache cache;
+  std::lock_guard lock(cache.mutex);
+  if (cache.teardownServer != &server) {
+    cache.teardownServer = &server;
+    server.addDeviceTeardownHandler([] {
+      std::lock_guard lock(cache.mutex);
+      cache.pipeline.reset();
+      cache.madeOn = nullptr;
+      cache.teardownServer = nullptr;
+      cache.failed = false;
+    });
   }
-  if (!pipeline && !failed) {
-    pipeline = device.newComputePipeline();
+  if (cache.madeOn != device.nativeDevice()) {
+    cache.madeOn = device.nativeDevice();
+    cache.pipeline.reset();
+    cache.failed = false;
+  }
+  if (!cache.pipeline && !cache.failed) {
+    cache.pipeline = device.newComputePipeline();
     PhGpuComputePipeline::Desc desc;
     desc.path = "exe://shader/skinning.comp.spv";
     desc.readOnlyStorageBuffers = 3;
     desc.readWriteStorageBuffers = 1;
     desc.uniformBuffers = 1;
     desc.threadsX = 64;
-    if (!pipeline || !pipeline->create(desc)) {
-      pipeline.reset();
-      failed = true;
+    if (!cache.pipeline || !cache.pipeline->create(desc)) {
+      cache.pipeline.reset();
+      cache.failed = true;
     }
   }
-  return pipeline.get();
+  return cache.pipeline.get();
 }
 
 std::unique_ptr<PhGpuBuffer> storageBuffer(PhGpuDevice &device,
@@ -223,7 +239,8 @@ struct PhSkinComponent3d::Impl {
 bool PhSkinComponent3d::Impl::bendOnGpu() {
   auto *server = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   PhGpuDevice *device = server ? server->getDevice() : nullptr;
-  PhGpuComputePipeline *pipeline = device ? skinningPipeline(*device) : nullptr;
+  PhGpuComputePipeline *pipeline =
+      device ? skinningPipeline(*server, *device) : nullptr;
   if (!pipeline)
     return false;
   const uint32_t count = source->getVertexCount();
@@ -294,10 +311,10 @@ bool PhSkinComponent3d::Impl::bendOnGpu() {
   if (!g.joints)
     return false;
 
-  // One dispatch, recorded and submitted under the render lock as every
-  // other piece of GPU work the scene's thread sends.
+  // One dispatch. ⚠️ Not locked here: the content phase already runs under the
+  // render lock (PhSceneRuntime takes it around updateContent), and the lock is
+  // not recursive -- taking it again froze every scene with a skin on open.
   {
-    std::lock_guard lock(PhGpuServer::renderMutex());
     auto commands = device->acquireCommandBuffer();
     PhGpuBuffer *written = g.mesh->getVertexBuffer();
     if (!commands || !written)
