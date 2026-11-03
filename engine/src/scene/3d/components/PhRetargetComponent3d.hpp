@@ -27,7 +27,8 @@ enum class PhRetargetFit : uint8_t {
   // Turned so, then the whole figure solved at once (phSolveFullBody3d) to
   // put its joints on the points the source has seen -- shoulders, elbows,
   // wrists, the neck, hips, knees, ankles -- the feet planted where the legs
-  // are not seen. A device's points, in this node's frame.
+  // are not seen. A device's points, in this node's frame; one farther from
+  // its neighbours than the figure's bones allow (a wrong depth) is left out.
   Points,
 };
 
@@ -112,8 +113,9 @@ public:
   PhRetargetFit getFit() const;
   void setFit(PhRetargetFit fit);
   // With Points: the figure made the size of who it follows (scaled about
-  // its hips by the reach of the arms), so that its joints can be on all the
-  // points at once; otherwise it keeps its size and gets as near as it can.
+  // its hips; the size found by what fits the points best), so that its
+  // joints can be on all of them at once; otherwise it keeps its size and
+  // gets as near as it can.
   bool getMatchSize() const;
   void setMatchSize(bool match);
   PhRetargetHipsHeight getUnseenHipsHeight() const;

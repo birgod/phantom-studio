@@ -40,6 +40,9 @@ struct PhFullBodySolveResult {
   bool reached = false;
   // The farthest goal, metres.
   double positionError = 0.0;
+  // How far each goal's bone ended from where it was to be, metres: one per
+  // goal, in their order.
+  std::vector<double> errors;
 };
 
 // Writes a bone as solved: its rotation in its parent's frame and, for the

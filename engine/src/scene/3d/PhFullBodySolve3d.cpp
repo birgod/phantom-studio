@@ -312,5 +312,13 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
   }
   out.reached = result.reached;
   out.positionError = result.positionError;
+  out.errors.reserve(goals.size());
+  for (const PhFullBodyGoal &goal : goals)
+    out.errors.push_back(
+        link[index(goal.bone)] < 0
+            ? 0.0
+            : (frames[link[index(goal.bone)]].position.toEigen() -
+               goal.where.position.toEigen())
+                  .norm());
   return out;
 }

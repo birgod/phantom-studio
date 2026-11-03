@@ -1087,6 +1087,50 @@ TEST(PhRetargetComponent3d, PointsPutTheJointsOnWhatIsSeen) {
   EXPECT_GT(farthestFrom(f, at), 0.02f) << "too big to be on them all";
 }
 
+// A point at a wrong depth (a wrist read off the wall behind): farther from
+// the elbow than a forearm reaches, it is left out and the rest still fit.
+TEST(PhRetargetComponent3d, PointsLeaveOutAPointNoBoneReaches) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  f.retarget->setFit(PhRetargetFit::Points);
+  f.retarget->setScaleTravel(false);
+  body.publish(body.rest);
+  f.step();
+  std::map<Bone, Vec3> at = body.rest;
+  at[Bone::LeftHand] += Vec3(0, 0, 0.8f);
+  body.publish(at);
+  f.step();
+  EXPECT_NE(f.retarget->getStatus().find("1 left out"), std::string::npos)
+      << f.retarget->getStatus();
+  EXPECT_LT(farthestFrom(f, at, {Bone::LeftHand}), 0.01f)
+      << f.retarget->getStatus();
+  EXPECT_GT(
+      (inFrame(*f.root, *f.nodes[Bone::LeftHand]) - at[Bone::LeftHand]).norm(),
+      0.5f)
+      << "not pulled towards the wall";
+}
+
+// The size by what fits: the tracker's lengths say the person is as big as
+// the figure, the points say smaller; the figure takes the points' size.
+TEST(PhRetargetComponent3d, MatchSizeFindsTheSizeThePointsFit) {
+  PointBody body; // its rest: as big as the figure
+  Follower f(body, standing(1.0f, 0.0f));
+  f.retarget->setFit(PhRetargetFit::Points);
+  f.retarget->setMatchSize(true);
+  f.retarget->setScaleTravel(false);
+  const std::map<Bone, Vec3> smaller = standing(0.85f, 0.0f);
+  for (int i = 0; i < 8; ++i) {
+    body.publish(smaller);
+    f.step();
+    sleepFor(260);
+  }
+  body.publish(smaller);
+  f.step();
+  EXPECT_NEAR(f.nodes[Bone::Hips]->transform().scale().x(), 0.85f, 0.04f)
+      << f.retarget->getStatus();
+  EXPECT_LT(farthestFrom(f, smaller), 0.03f) << f.retarget->getStatus();
+}
+
 // The legs not seen, lower (crouched): the neck and arms on their points,
 // the feet planted on the floor where they stood, the knees bent.
 TEST(PhRetargetComponent3d, PointsWithTheLegsUnseenPlantTheFeet) {

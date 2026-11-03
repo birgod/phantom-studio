@@ -845,8 +845,6 @@ phRetargetHumanoid(const PhHumanoidPose &sourceIn, const PhHumanoidPose &target,
 
   const double sourceReach = armReach(source);
   const double targetReach = armReach(target);
-  if (sourceReach > 1e-9 && targetReach > 1e-9)
-    out.reachRatio = sourceReach / targetReach;
   // Where the points are, as measured: a hand whose turn is not known (its
   // knuckles lost) is still where it is.
   const auto tracked = [&](Bone b) {

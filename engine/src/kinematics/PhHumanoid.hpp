@@ -176,10 +176,6 @@ struct PhHumanoidRetarget {
   PhVector3d up = PhVector3d(Eigen::Vector3d::UnitY());
   // Target over source leg length: how far the hips' translation is scaled.
   double scale = 1.0;
-  // Source over target reach (half the shoulders' width and an arm, at rest):
-  // how much bigger who is followed is, by what is seen sitting down too. 0
-  // when either has no arms.
-  double reachRatio = 0.0;
   // Where each hand (left, right) reaches, from the middle of the target's
   // shoulders (its upper arms) where they stand, in its frame: as far from
   // there as the source's hand is from the middle of its shoulders, scaled by
