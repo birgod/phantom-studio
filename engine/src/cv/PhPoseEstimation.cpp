@@ -836,3 +836,15 @@ std::vector<PhKeypoint3d> phPlaceLandmarks(const PhLandmarks &landmarks,
   }
   return out;
 }
+
+void phDropKeypointsAtEdge(std::span<PhKeypoint2d> keypoints, int width,
+                           int height) {
+  const float margin =
+      std::max(2.0f, kPhKeypointEdgeMargin *
+                         static_cast<float>(std::min(width, height)));
+  for (PhKeypoint2d &k : keypoints)
+    if (k.x < margin || k.y < margin ||
+        k.x > static_cast<float>(width - 1) - margin ||
+        k.y > static_cast<float>(height - 1) - margin)
+      k.score = 0.0f;
+}

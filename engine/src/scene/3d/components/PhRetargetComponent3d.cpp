@@ -104,6 +104,15 @@ std::vector<PhHumanoidBone> pointAnchors(PhHumanoidBone b) {
   }
 }
 
+// How far the neck and the head turn from the pose under: swing, and twist
+// about their length (radians) -- about Unity's humanoid defaults, 40 degrees
+// each way, the head twisting a little more.
+constexpr std::pair<PhHumanoidBone, std::pair<double, double>> kNeckAndHead[] =
+    {
+        {PhHumanoidBone::Neck, {0.7, 0.7}},
+        {PhHumanoidBone::Head, {0.7, 0.85}},
+};
+
 // A point farther from one taken than this times the bones between them, and
 // a little, is a wrong depth: a person a bit bigger than the figure still
 // fits within it.
@@ -525,9 +534,10 @@ void PhRetargetComponent3d::onUpdateContent() {
     return impl.report("No hips found under this node: name them in a "
                        "Humanoid component.");
   }
-  for (PhNode3d *node : nodes)
-    if (node)
-      impl.pose.under(*node);
+  std::array<PhQuaternionf, kPhHumanoidBoneCount> underTurn;
+  for (size_t b = 0; b < kPhHumanoidBoneCount; ++b)
+    if (nodes[b])
+      underTurn[b] = impl.pose.under(*nodes[b]);
   if (impl.weight <= 0.0)
     return impl.report("Weight 0: the pose under it.");
   const PhHumanoidPose target = phHumanoidPoseOf(*root, figure);
@@ -754,6 +764,49 @@ void PhRetargetComponent3d::onUpdateContent() {
       hold.display = nodes[index(b)]->transform().rotation();
     }
   }
+  // The neck and the head kept within what a person's turn (as Unity's
+  // humanoid muscles keep them), from the pose under: a point guessed where
+  // the head is out of view never breaks the neck.
+  const auto limitNeckAndHead = [&] {
+    for (const auto &[bone, limit] : kNeckAndHead) {
+      const size_t b = index(bone);
+      PhNode3d *node = nodes[b];
+      if (!node || !impl.holds[b].displayed)
+        continue;
+      // Its length: towards the next bone up the figure, in its own frame.
+      Vec3d along = Vec3d::UnitY();
+      if (bone == PhHumanoidBone::Neck && nodes[index(PhHumanoidBone::Head)])
+        along = nodes[index(PhHumanoidBone::Head)]
+                    ->transform()
+                    .position()
+                    .toEigen()
+                    .cast<double>();
+      else if (bone == PhHumanoidBone::Head)
+        along = underTurn[b].toEigen().cast<double>().inverse() *
+                node->transform().position().toEigen().cast<double>();
+      if (along.squaredNorm() < 1e-12)
+        continue;
+      const Quat under = underTurn[b].toEigen().cast<double>().normalized();
+      const Quat now = node->transform().rotation().toEigen().cast<double>();
+      const Eigen::AngleAxisd turn(under.inverse() * now);
+      const Vec3d limited =
+          phLimitBallTurn(PhVector3d(Vec3d(turn.angle() * turn.axis())),
+                          limit.first, limit.second,
+                          PhVector3d(Vec3d(along.normalized())))
+              .toEigen();
+      const double angle = limited.norm();
+      if (std::abs(angle - turn.angle()) < 1e-6)
+        continue;
+      const Quat held =
+          angle < 1e-12
+              ? under
+              : Quat(under * Eigen::AngleAxisd(angle, limited / angle));
+      impl.pose.write(*node, toFloat(held));
+      impl.holds[b].display = node->transform().rotation();
+    }
+  };
+  limitNeckAndHead();
+
   // The size the figure is made (matchSize): kept while no one is seen, so a
   // figure held does not shrink back.
   PhNode3d *hipsNode = nodes[index(PhHumanoidBone::Hips)];
@@ -994,6 +1047,7 @@ void PhRetargetComponent3d::onUpdateContent() {
                                       : std::string());
     }
   }
+  limitNeckAndHead();
   impl.report(
       std::format("Following {} bones{}{}{}{}.", followed,
                   result.hipsPosition && lowerBody

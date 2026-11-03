@@ -1194,6 +1194,24 @@ TEST(PhRetargetComponent3d, WithTheHipsOutOfViewTheTrunkTurnsWithTheShoulders) {
       << f.retarget->getStatus();
 }
 
+// A head point far off (guessed above the frame): the neck turns towards it
+// only as far as a neck turns, and the head no further than a head.
+TEST(PhRetargetComponent3d, TheNeckAndHeadTurnOnlyAsFarAsAPersons) {
+  PointBody body;
+  Follower f(body, standing(1.0f, 0.0f));
+  const PhQuaternionf neckAt = f.nodes[Bone::Neck]->transform().rotation();
+  std::map<Bone, Vec3> at = body.rest;
+  at[Bone::Head] = at[Bone::Neck] + Vec3(0.3f, 0.01f, 0);
+  body.publish(at);
+  f.step();
+  const float turned =
+      Eigen::AngleAxisf(neckAt.toEigen().inverse() *
+                        f.nodes[Bone::Neck]->transform().rotation().toEigen())
+          .angle();
+  EXPECT_GT(turned, 0.5f) << "it does turn";
+  EXPECT_LT(turned, 0.71f) << "but not past 40 degrees";
+}
+
 // An elbow lost with its hand seen: the arm bends to put the hand there.
 TEST(PhRetargetComponent3d, ALostElbowBendsToTheHandItCanSee) {
   PointBody body;

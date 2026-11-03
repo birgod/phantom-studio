@@ -333,9 +333,12 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       }
       followRoi = phLandmarkRoiOfLandmarks(landmarks);
       layout = &phBlazePoseLayout();
+      // Followed by all of them; lifted by those in view.
+      PhLandmarks inView = landmarks;
+      phDropKeypointsAtEdge(inView.image, image->width(), image->height());
       if (depthFrame) {
-        std::vector<PhKeypoint2d> keypoints(landmarks.image.begin(),
-                                            landmarks.image.begin() + 33);
+        std::vector<PhKeypoint2d> keypoints(inView.image.begin(),
+                                            inView.image.begin() + 33);
         const float sx =
             static_cast<float>(depthFrame->depth->width()) / image->width();
         const float sy =
@@ -347,7 +350,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
         points = phLiftKeypoints(keypoints, *depthFrame, placement,
                                  std::max(keypointThreshold, 0.5f));
       } else {
-        points = phPlaceLandmarks(landmarks, cameraFrame->intrinsics,
+        points = phPlaceLandmarks(inView, cameraFrame->intrinsics,
                                   image->width(), image->height(), placement,
                                   std::max(keypointThreshold, 0.5f));
       }
@@ -375,6 +378,8 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
         continue;
       }
       layout = keypoints.size() >= 26 ? &phHalpeLayout() : &phCocoLayout();
+      // Followed by all of them (above); lifted by those in view.
+      phDropKeypointsAtEdge(keypoints, image->width(), image->height());
       // The colour may be another size than the depth grid it is on.
       const float sx =
           static_cast<float>(depthFrame->depth->width()) / image->width();
@@ -425,12 +430,12 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
           lengths.neck,     lengths.upperArm,      lengths.lowerArm,
           lengths.upperLeg, lengths.lowerLeg,      lengths.foot,
           lengths.earWidth, lengths.eyesUp,        lengths.eyesForward};
-      const float b[] = {
-          restLengths.hipWidth, restLengths.shoulderWidth, restLengths.torso,
-          restLengths.neck,     restLengths.upperArm,      restLengths.lowerArm,
-          restLengths.upperLeg, restLengths.lowerLeg,      restLengths.foot,
-          restLengths.earWidth, restLengths.eyesUp,
-          restLengths.eyesForward};
+      const float b[] = {restLengths.hipWidth, restLengths.shoulderWidth,
+                         restLengths.torso,    restLengths.neck,
+                         restLengths.upperArm, restLengths.lowerArm,
+                         restLengths.upperLeg, restLengths.lowerLeg,
+                         restLengths.foot,     restLengths.earWidth,
+                         restLengths.eyesUp,   restLengths.eyesForward};
       for (size_t i = 0; i < std::size(a); ++i)
         if (std::abs(a[i] - b[i]) > 0.01f)
           return true;

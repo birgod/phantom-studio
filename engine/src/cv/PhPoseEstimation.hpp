@@ -44,6 +44,14 @@ struct PhKeypoint2d {
   float score = 0.0f;       // the model's confidence (not 0..1 strictly)
 };
 
+// Keypoints at the picture's edge or outside it left unseen (score 0): a
+// model guesses there for a part out of view (a head above the frame), with
+// a confidence it might give a part it sees, and what lies at the edge is not
+// that part. Within this share of the picture's shorter side of an edge.
+constexpr float kPhKeypointEdgeMargin = 0.015f;
+PH_API void phDropKeypointsAtEdge(std::span<PhKeypoint2d> keypoints, int width,
+                                  int height);
+
 // The detector's input for an RGB8 picture, and the scale it was shrunk by.
 PH_API std::shared_ptr<PhTensor> phDetectorInput(const PhImage &rgb, int size,
                                                  float &scale);

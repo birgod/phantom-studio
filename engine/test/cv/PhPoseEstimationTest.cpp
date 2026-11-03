@@ -93,6 +93,19 @@ std::filesystem::path env(const char *name) {
 
 } // namespace
 
+// A keypoint at the picture's edge or past it is a guess at a part out of
+// view, not that part: left unseen.
+TEST(PhPoseEstimation, KeypointsAtThePicturesEdgeAreNotSeen) {
+  std::vector<PhKeypoint2d> k = {{320, 240, 0.9f}, {1, 240, 0.9f},
+                                 {320, 2, 0.9f},   {-30, 100, 0.9f},
+                                 {638, 240, 0.9f}, {320, 470, 0.9f}};
+  phDropKeypointsAtEdge(k, 640, 480);
+  EXPECT_FLOAT_EQ(k[0].score, 0.9f);
+  for (size_t i = 1; i < 5; ++i)
+    EXPECT_EQ(k[i].score, 0.0f) << i;
+  EXPECT_FLOAT_EQ(k[5].score, 0.9f) << "7 px in is in view";
+}
+
 TEST(PhPoseEstimation, ReadsAModelsPictureSizeWhicheverWayItIsLaidOut) {
   // RTMPose and the detector: [1, 3, H, W].
   EXPECT_EQ(phPictureInputSize({1, 3, 256, 192}), (std::pair{192, 256}));
