@@ -28,6 +28,10 @@ struct PhFullBodySolveOptions {
   // weight): dear, a figure reaches before it walks; cheap, the hips go
   // where the goals put the trunk.
   double hipsCost = 3.0;
+  // How much longer a bone may grow, and shorter (to its inverse), to get
+  // the goals when turning cannot: 1, never. Dearer than any turn, so only
+  // what is out of reach stretches.
+  double maxStretch = 1.0;
   // How much of the solve shows over the pose the figure stands in.
   double weight = 1.0;
   // The PhKinematicsServer provider; empty, the default.

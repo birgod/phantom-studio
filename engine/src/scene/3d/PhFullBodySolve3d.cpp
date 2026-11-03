@@ -62,8 +62,9 @@ bool isKnee(Bone b) {
   return b == Bone::LeftLowerLeg || b == Bone::RightLowerLeg;
 }
 
-constexpr double kMostBend = 2.7;  // radians from straight: about 155 degrees
-constexpr double kStartBend = 0.1; // a straight hinge's start
+constexpr double kMostBend = 2.7;    // radians from straight: about 155 degrees
+constexpr double kStartBend = 0.1;   // a straight hinge's start
+constexpr double kStretchCost = 5.0; // a bone's growing, against a turn's 1
 
 } // namespace
 
@@ -150,6 +151,9 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
   PhKinematicModel model;
   std::array<int, kPhHumanoidBoneCount> link;
   link.fill(-1);
+  // A bone let to stretch: its slide joint and its length.
+  std::array<std::pair<int, double>, kPhHumanoidBoneCount> stretchOf;
+  stretchOf.fill({-1, 0.0});
   // Hinges held straight: the solve starts them a little bent, the way they
   // bend -- straight, bending changes nothing to first order, and a solve
   // starting there never finds the knee (it tips the straight leg instead).
@@ -184,6 +188,27 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
     const PhKinematicPose parentFrame =
         parentBone == Bone::Count ? PhKinematicPose{} : at[index(parentBone)];
     joint.origin = parentFrame.inverse() * at[i];
+    // Let to stretch: first a slide along the bone (its offset from the bone
+    // it hangs from), as far as allowed either way. Only where that bone is
+    // its node's parent: its length is then its node's offset.
+    if (options.maxStretch > 1.0 && parentBone != Bone::Count &&
+        nodes[index(parentBone)] == nodes[i]->getParent()) {
+      const Vec3 offset = joint.origin.position.toEigen();
+      const double length = offset.norm();
+      if (length > 1e-6) {
+        PhKinematicJoint slide;
+        slide.name = joint.name + ".length";
+        slide.type = PhKinematicJointType::Prismatic;
+        slide.parent = joint.parent;
+        slide.axis = PhVector3d(Vec3(offset / length));
+        slide.lower = length * (1.0 / options.maxStretch - 1.0);
+        slide.upper = length * (options.maxStretch - 1.0);
+        slide.weight = kStretchCost;
+        stretchOf[i] = {static_cast<int>(model.joints.size()), length};
+        joint.parent = static_cast<int>(model.joints.size());
+        model.joints.push_back(std::move(slide));
+      }
+    }
     const BoneLimit limit = limitOf(b);
     joint.type = PhKinematicJointType::Ball;
     joint.upper = limit.swing;
@@ -271,6 +296,7 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
   }
   const PhIkResult result = solver->solve(request);
   const std::vector<PhKinematicPose> frames = model.forward(result.coordinates);
+  const std::vector<int> first = model.coordinateIndices();
 
   // Parents first, each bone turned as solved in the frame its parent now
   // has; the hips moved too.
@@ -291,7 +317,14 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
     const Quat under = node->transform().rotation().toEigen().cast<double>();
     const PhQuaternionf rotation(
         Eigen::Quaternionf(under.slerp(w, local).normalized().cast<float>()));
-    if (static_cast<Bone>(i) == Bone::Hips && options.moveHips) {
+    if (const auto [slide, length] = stretchOf[i]; slide >= 0) {
+      // Stretched: its offset from its parent, longer or shorter.
+      const double grown = (length + result.coordinates[first[slide]]) / length;
+      const PhVector3f position(
+          Eigen::Vector3f(node->transform().position().toEigen() *
+                          static_cast<float>(1.0 + w * (grown - 1.0))));
+      write(*node, rotation, &position);
+    } else if (static_cast<Bone>(i) == Bone::Hips && options.moveHips) {
       // In the parent's own space, scale and all.
       const Eigen::Matrix4d parentMatrix =
           node->getParent() && node->getParent() != &root

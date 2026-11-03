@@ -118,6 +118,11 @@ public:
   // gets as near as it can.
   bool getMatchSize() const;
   void setMatchSize(bool match);
+  // With Points: how much longer (or shorter, to its inverse) a bone may grow
+  // to get onto points it cannot reach by turning (phSolveFullBody3d's
+  // maxStretch): 1, never.
+  double getMaxStretch() const;
+  void setMaxStretch(double factor);
   PhRetargetHipsHeight getUnseenHipsHeight() const;
   void setUnseenHipsHeight(PhRetargetHipsHeight height);
   PhRetargetWhenLost getWhenLost() const;

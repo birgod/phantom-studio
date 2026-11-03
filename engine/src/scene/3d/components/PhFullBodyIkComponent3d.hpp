@@ -76,6 +76,10 @@ public:
   // Let the hips move (and not only turn) to help.
   bool getMoveHips() const;
   void setMoveHips(bool move);
+  // How much longer (or shorter, to its inverse) a bone may grow to get a
+  // target turning cannot: 1, never.
+  double getMaxStretch() const;
+  void setMaxStretch(double factor);
   // The solver, by name (KinematicsServer.getProviderNames); empty is the
   // engine's own.
   const std::string &getProvider() const;

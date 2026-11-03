@@ -138,6 +138,41 @@ TEST(PhVmcPerformer, CalibratingMakesThePoseNowTheRest) {
   EXPECT_FALSE(performer.hasBody());
 }
 
+// The face, all together on Apply; and where the performer's devices and
+// camera are, by serial.
+TEST(PhVmcPerformer, GathersTheFaceAndTheDevices) {
+  PhVmcPerformer performer;
+  performer.apply({"/VMC/Ext/Blend/Val", {PhVariant("Joy"), PhVariant(0.8f)}});
+  performer.apply({"/VMC/Ext/Blend/Val", {PhVariant("A"), PhVariant(0.3f)}});
+  EXPECT_FALSE(performer.takeExpressions()) << "not before Apply";
+  performer.apply({"/VMC/Ext/Blend/Apply", {}});
+  const auto face = performer.takeExpressions();
+  ASSERT_TRUE(face);
+  EXPECT_FLOAT_EQ(face->at("Joy"), 0.8f);
+  EXPECT_FLOAT_EQ(face->at("A"), 0.3f);
+  EXPECT_FALSE(performer.takeExpressions()) << "once";
+
+  const auto pose = [](const char *address, const char *serial, float x) {
+    return PhOscMessage{address,
+                        {PhVariant(serial), PhVariant(x), PhVariant(1.5f),
+                         PhVariant(0.0f), PhVariant(0.0f), PhVariant(0.0f),
+                         PhVariant(0.0f), PhVariant(1.0f), PhVariant(60.0f)}};
+  };
+  performer.apply(pose("/VMC/Ext/Hmd/Pos", "HMD1", 0.0f));
+  performer.apply(pose("/VMC/Ext/Tra/Pos", "LHR-1", 0.5f));
+  performer.apply(pose("/VMC/Ext/Cam", "Camera", -2.0f));
+  const auto devices = performer.takeTrackers();
+  ASSERT_TRUE(devices);
+  ASSERT_EQ(devices->joints->size(), 3u);
+  std::map<std::string, float> x;
+  for (size_t j = 0; j < devices->joints->size(); ++j)
+    x[(*devices->joints)[j].name] = devices->positions[j].x();
+  EXPECT_FLOAT_EQ(x.at("HMD HMD1"), 0.0f);
+  EXPECT_FLOAT_EQ(x.at("Tracker LHR-1"), 0.5f);
+  EXPECT_FLOAT_EQ(x.at("Camera"), -2.0f);
+  EXPECT_FALSE(performer.takeTrackers()) << "once until one moves";
+}
+
 TEST(PhVmcReceiver, ACharacterFollowsAPerformerOverUdp) {
   PhNetworkServer server;
   ASSERT_TRUE(server.initialize());

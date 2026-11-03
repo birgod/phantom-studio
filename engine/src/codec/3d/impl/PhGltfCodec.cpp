@@ -732,8 +732,10 @@ readChannel(const tg3_model &model, const tg3_animation &animation,
     channel.property = Property::Rotation;
   else if (path == "scale")
     channel.property = Property::Scale;
+  else if (path == "weights")
+    channel.property = Property::Weights;
   else
-    return std::nullopt; // morph weights: no morph targets yet
+    return std::nullopt;
   const auto &sampler = animation.samplers[source.sampler];
   const std::string_view interpolation = view(sampler.interpolation);
   channel.interpolation = interpolation == "STEP" ? Interpolation::Step
@@ -742,11 +744,19 @@ readChannel(const tg3_model &model, const tg3_animation &animation,
                               : Interpolation::Linear;
   const auto times = readAttribute(model, sampler.input);
   const auto values = readAttribute(model, sampler.output);
-  const int width = channel.property == Property::Rotation ? 4 : 3;
   const size_t perKey =
       channel.interpolation == Interpolation::CubicSpline ? 3 : 1;
-  if (!times || !values || values->components != width ||
-      values->count < times->count * perKey)
+  if (!times || !values || times->count == 0)
+    return std::nullopt;
+  // Weights are scalars, as many per key as the mesh has targets.
+  const int width =
+      channel.property == Property::Rotation ? 4
+      : channel.property == Property::Weights
+          ? static_cast<int>(values->count / (times->count * perKey))
+          : 3;
+  const int components = channel.property == Property::Weights ? 1 : width;
+  if (width <= 0 || values->components != components ||
+      values->count * components < times->count * perKey * width)
     return std::nullopt;
   channel.times = times->values;
   channel.values.assign(

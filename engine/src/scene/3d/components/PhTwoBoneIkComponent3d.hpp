@@ -49,7 +49,8 @@ public:
   bool getMatchRotation() const;
   void setMatchRotation(bool match);
   // How long the two bones may grow to reach a target out of reach, as a
-  // factor of their length: 1, not at all.
+  // factor of their length -- and how short, to its inverse, to reach one
+  // nearer than the limb folds: 1, not at all.
   double getMaxStretch() const;
   void setMaxStretch(double factor);
 

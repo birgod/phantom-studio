@@ -3,6 +3,7 @@
 #include "PhPropertyEditSession.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
+#include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
 
 void PhAnimationBinding::setObjectId(std::string id) {
@@ -12,23 +13,47 @@ void PhAnimationBinding::setObjectId(std::string id) {
   _resolved.reset();
 }
 
+namespace {
+
+// Where the node part ends: the first colon before any bracket (a map's key
+// may hold a colon; a node's name never does).
+size_t colonOf(std::string_view path) {
+  const size_t colon = path.find(':');
+  return colon < path.find('[') ? colon : std::string_view::npos;
+}
+
+} // namespace
+
 std::string_view PhAnimationBinding::nodePath() const {
-  const size_t colon = _path.rfind(':');
+  const size_t colon = colonOf(_path);
   return colon == std::string::npos ? std::string_view{}
                                     : std::string_view(_path).substr(0, colon);
 }
 
 std::string_view PhAnimationBinding::property() const {
-  const size_t colon = _path.rfind(':');
-  return colon == std::string::npos ? std::string_view(_path)
+  const size_t colon = colonOf(_path);
+  std::string_view rest = colon == std::string::npos
+                              ? std::string_view(_path)
+                              : std::string_view(_path).substr(colon + 1);
+  return rest.substr(0, rest.find('['));
+}
+
+std::string_view PhAnimationBinding::key() const {
+  const size_t colon = colonOf(_path);
+  const std::string_view rest = colon == std::string::npos
+                                    ? std::string_view(_path)
                                     : std::string_view(_path).substr(colon + 1);
+  const size_t open = rest.find('[');
+  if (open == std::string_view::npos || rest.back() != ']')
+    return {};
+  return rest.substr(open + 1, rest.size() - open - 2);
 }
 
 void PhAnimationBinding::resolve(PhScene *scene,
                                  const PhAnimationNodeFinder &findNode) {
   if (_resolved.isValid())
     return;
-  if (_objectId.empty() && findNode && _path.find(':') != std::string::npos) {
+  if (_objectId.empty() && findNode && colonOf(_path) != std::string::npos) {
     if (auto *obj = findNode(std::string(nodePath())))
       _resolved = obj->makeWeakRef<PhObject>();
     else
@@ -46,8 +71,31 @@ void PhAnimationBinding::resolve(PhScene *scene,
 }
 
 void PhAnimationBinding::apply(const PhVariant &value) const {
-  if (auto *obj = _resolved.get())
-    PhPropertyEditSession::applyDirect(obj, std::string(property()), value);
+  auto *obj = _resolved.get();
+  if (!obj)
+    return;
+  const std::string name(property());
+  const std::string_view entry = key();
+  if (entry.empty()) {
+    PhPropertyEditSession::applyDirect(obj, name, value);
+    return;
+  }
+  // One entry of a map: the map as it is with that one changed.
+  void *owner = obj;
+  const PhPropertyInfo *prop =
+      obj->getTypeInfo()->findProperty(name, obj, &owner);
+  if (!prop)
+    return;
+  PhVariant map = prop->getValue(owner);
+  void *ptr = map.isRawRef()      ? map.getRawPtr()
+              : map.isObjectRef() ? map.getObjectRef().get()
+                                  : nullptr;
+  auto *type = ptr ? PhTypeRegistry::getType(&map.getTypeInfo()) : nullptr;
+  if (!type || !type->isContainer() ||
+      type->getContainerInfo()->getType() != PhContainerType::Associative)
+    return;
+  type->getContainerInfo()->setValue(ptr, PhVariant(std::string(entry)), value);
+  PhPropertyEditSession::applyDirect(obj, name, map);
 }
 
 PH_REGISTRATION {

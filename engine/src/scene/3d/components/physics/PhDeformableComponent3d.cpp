@@ -81,7 +81,7 @@ struct PhDeformableComponent3d::Impl {
   std::vector<PhVector3f> displayVertices;
   std::vector<PhVector2f> textureCoordinates;
   std::vector<uint32_t> elementTextureCoordinates;
-  std::weak_ptr<PhMesh3dResource> ownedRenderMesh;
+  std::shared_ptr<PhMesh3dResource> renderMesh;
 };
 
 PhDeformableComponent3d::PhDeformableComponent3d()
@@ -367,16 +367,9 @@ void PhDeformableComponent3d::refreshRenderMesh() {
   if (!meshComponent || _impl->desc.vertices.empty() ||
       (_impl->desc.dimension != 1 && surfaceElements.size() < 3))
     return;
-  PhMesh3dResource *resource = meshComponent->getMesh().get();
-  if (resource != _impl->ownedRenderMesh.lock().get()) {
-    auto instanceResource = std::make_shared<PhMesh3dResource>();
-    if (resource)
-      instanceResource->setMesh(resource->getMesh());
-    resource = instanceResource.get();
-    _impl->ownedRenderMesh = instanceResource;
-    meshComponent->setMesh(
-        PhSharedRef<PhMesh3dResource>(std::move(instanceResource)));
-  }
+  if (!_impl->renderMesh)
+    _impl->renderMesh = std::make_shared<PhMesh3dResource>();
+  PhMesh3dResource *resource = _impl->renderMesh.get();
 
   const auto &points =
       _impl->displayVertices.size() == _impl->desc.vertices.size()
@@ -445,6 +438,7 @@ void PhDeformableComponent3d::refreshRenderMesh() {
     subMesh.indexCount = static_cast<uint32_t>(indices.size());
     mesh->addSubMesh(subMesh);
     resource->setMesh(std::move(mesh));
+    resource->prepareGpuResources();
     return;
   }
 
@@ -586,10 +580,15 @@ void PhDeformableComponent3d::refreshRenderMesh() {
   subMesh.indexCount = static_cast<uint32_t>(indices.size());
   mesh->addSubMesh(subMesh);
   resource->setMesh(std::move(mesh));
+  resource->prepareGpuResources();
+}
+
+PhMesh3dResource *PhDeformableComponent3d::getDeformedMesh() const {
+  return _impl->renderMesh.get();
 }
 
 void PhDeformableComponent3d::onLoad() {
-  _impl->ownedRenderMesh.reset();
+  _impl->renderMesh.reset();
   refreshRenderMesh();
 }
 

@@ -7,7 +7,11 @@
 class PhNetworkServer;
 
 // A VMC performer app (VSeeFace, Warudo, VirtualMotionCapture) as a device:
-// its avatar's body as a Skeleton sensor ("Body"), received as OSC on a UDP
+// its avatar's body as a Skeleton sensor ("Body"), its face as an Expressions
+// sensor ("Expressions", for an Expressions component on the avatar's blend
+// shapes), and where its head-mounted display, controllers, trackers and
+// camera are as a Skeleton of unparented joints ("Trackers"), received as OSC
+// on a UDP
 // port -- the one the performer sends to (39539, VMC's "Marionette" port,
 // unless it was set otherwise). A Retarget component follows it.
 //

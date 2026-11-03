@@ -6,12 +6,24 @@
 #include <memory>
 #include <string>
 
+#include <cstdint>
+
 class PhMesh3dResource;
 class PhNode3d;
 class PhSkin3dResource;
 
+// How a vertex follows the joints it is weighted to.
+enum class PhSkinMethod : uint8_t {
+  // Their matrices blended: cheap, and a joint twisted half a turn pinches
+  // the skin (a wrist turned, an elbow bent far).
+  Linear,
+  // Their turns blended as dual quaternions: the skin keeps its volume as it
+  // twists and bends (scale, if any, still blended linearly).
+  DualQuaternion,
+};
+
 // Bends this node's mesh (PhMeshComponent3d) with a skeleton: each vertex
-// follows the joints its influences name, weighted (linear blend skinning).
+// follows the joints its influences name, weighted (`method`).
 // The joints are ordinary nodes found by path under `skeleton` -- move one with
 // the gizmo, an animation or IK, and the mesh follows.
 //
@@ -40,6 +52,8 @@ public:
   // The node the skin's joint paths are under: the model's root.
   PhRef<PhNode3d> getSkeleton() const;
   void setSkeleton(PhRef<PhNode3d> skeleton);
+  PhSkinMethod getMethod() const;
+  void setMethod(PhSkinMethod method);
 
   // The mesh as the joints bend it; null until it has been, or when it cannot
   // be (no skin or skeleton, a joint missing, a mesh without influences).

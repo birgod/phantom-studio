@@ -16,9 +16,9 @@
 #include "PhVariant.hpp"
 #include <cmath>
 #include <gtest/gtest.h>
-#include <thread>
 #include <numbers>
 #include <random>
+#include <thread>
 
 namespace {
 
@@ -406,19 +406,18 @@ TEST(PhForwardKinematicsNode, FollowsTheRobotAsItIsEdited) {
 
   // The tool made 10 cm longer, along the arm's last link.
   const PhVector3f offset = arm.tip->transform().position();
-  arm.tip->transform().setPosition(
-      PhVector3f(Eigen::Vector3f(offset.toEigen() +
-                                 0.1f * offset.toEigen().normalized())));
+  arm.tip->transform().setPosition(PhVector3f(Eigen::Vector3f(
+      offset.toEigen() + 0.1f * offset.toEigen().normalized())));
   fk.process();
-  EXPECT_LT((*fk.findOutput("position")->value().getAs<PhVector3f>() - was)
-                .norm(),
-            1e-6f)
+  EXPECT_LT(
+      (*fk.findOutput("position")->value().getAs<PhVector3f>() - was).norm(),
+      1e-6f)
       << "not asked again yet";
   std::this_thread::sleep_for(std::chrono::milliseconds(1050));
   fk.process();
-  EXPECT_NEAR((*fk.findOutput("position")->value().getAs<PhVector3f>() - was)
-                  .norm(),
-              0.1f, 1e-4f);
+  EXPECT_NEAR(
+      (*fk.findOutput("position")->value().getAs<PhVector3f>() - was).norm(),
+      0.1f, 1e-4f);
 }
 
 TEST(PhInverseKinematicsNode, SaysWhatIsMissing) {
@@ -628,11 +627,10 @@ TEST(PhKinematicModel, ABallSwingsAndTwistsEachWithinItsOwn) {
   const auto swingTwist = [&](const PhVector3d &turn) {
     const Eigen::Quaterniond q(
         Eigen::AngleAxisd(turn.norm(), turn.toEigen().normalized()));
-    const double twist =
-        2.0 * std::atan2(q.vec().dot(axis.toEigen()), q.w());
+    const double twist = 2.0 * std::atan2(q.vec().dot(axis.toEigen()), q.w());
     const Eigen::Quaterniond swung =
-        q * Eigen::Quaterniond(Eigen::AngleAxisd(twist, axis.toEigen()))
-                .inverse();
+        q *
+        Eigen::Quaterniond(Eigen::AngleAxisd(twist, axis.toEigen())).inverse();
     return std::pair{2.0 * std::atan2(swung.vec().norm(), std::abs(swung.w())),
                      twist};
   };
@@ -646,8 +644,9 @@ TEST(PhKinematicModel, ABallSwingsAndTwistsEachWithinItsOwn) {
   EXPECT_NEAR(swing, 0.5, 1e-9);
   EXPECT_NEAR(twist, 0.0, 1e-9);
   // Both, each held to its own; within both, left alone.
-  const Eigen::Quaterniond both(Eigen::AngleAxisd(1.0, Eigen::Vector3d::UnitZ()) *
-                                Eigen::AngleAxisd(0.8, Eigen::Vector3d::UnitY()));
+  const Eigen::Quaterniond both(
+      Eigen::AngleAxisd(1.0, Eigen::Vector3d::UnitZ()) *
+      Eigen::AngleAxisd(0.8, Eigen::Vector3d::UnitY()));
   const Eigen::AngleAxisd bothAxis(both);
   std::tie(swing, twist) = swingTwist(phLimitBallTurn(
       PhVector3d(Eigen::Vector3d(bothAxis.axis() * bothAxis.angle())), 0.6, 0.3,
@@ -784,6 +783,24 @@ TEST(PhTwoBoneIkComponent3d, StretchesToATargetOutOfReach) {
   s.ik->updateContent();
   s.ik->setEnabled(false);
   EXPECT_LT((s.fore->transform().position() - lowerAt).norm(), 1e-6f);
+}
+
+// A target nearer the shoulder than the limb folds (its upper arm longer
+// than its forearm by more than that): let to, both bones shrink alike.
+TEST(PhTwoBoneIkComponent3d, SquashesToATargetNearerThanItFolds) {
+  TwoBone s;
+  const PhVector3f shoulder = worldPos(*s.upper);
+  const PhVector3f goal = shoulder + PhVector3f(0, 0.03f, 0); // fold: 0.05
+  s.aim(goal);
+  s.ik->updateContent();
+  EXPECT_GT((worldPos(*s.hand) - goal).norm(), 0.01f) << "folded, not there";
+  s.ik->setMaxStretch(2.0);
+  s.ik->updateContent();
+  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f) << s.ik->getStatus();
+  EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f * 0.6f,
+              1e-3f);
+  EXPECT_NEAR((worldPos(*s.hand) - worldPos(*s.fore)).norm(), 0.25f * 0.6f,
+              1e-3f);
 }
 
 TEST(PhTwoBoneIkComponent3d, HalfWeightStaysHalfAndFollowsTheAnimationUnderIt) {

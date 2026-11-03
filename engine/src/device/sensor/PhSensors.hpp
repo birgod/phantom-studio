@@ -136,17 +136,14 @@ public:
   }
 
   // ── Views ──────────────────────────────────────────────────────────────
-  static constexpr bool kHasPicture =
-      requires(const Frame &f, const PhSensorViewParams &p) {
-        phSensorPicture(f, p);
-      };
-  static constexpr bool kHasPoints =
-      requires(const Frame &f, const PhSensorViewParams &p) {
-        phSensorPoints(f, p);
-      };
+  static constexpr bool kHasPicture = requires(
+      const Frame &f, const PhSensorViewParams &p) { phSensorPicture(f, p); };
+  static constexpr bool kHasPoints = requires(
+      const Frame &f, const PhSensorViewParams &p) { phSensorPoints(f, p); };
   static constexpr bool kHasIntrinsics =
       requires(const Frame &f) { phSensorIntrinsics(f); };
-  static constexpr bool kHasBeam = requires(const Frame &f) { phSensorBeam(f); };
+  static constexpr bool kHasBeam =
+      requires(const Frame &f) { phSensorBeam(f); };
 
   bool hasPicture() const override { return kHasPicture; }
   std::shared_ptr<const PhImage>
@@ -199,11 +196,12 @@ using PhLaserScanSensor = PhSensorOf<PhLaserScanFrame>;
 using PhPointCloudSensor = PhSensorOf<PhPointCloudFrame>;
 using PhTagSensor = PhSensorOf<PhTagFrame>;
 using PhSkeletonSensor = PhSensorOf<PhSkeletonFrame>;
+using PhExpressionSensor = PhSensorOf<PhExpressionFrame>;
 
 // Downcast by kind. The kind is checked rather than the C++ type, so a sensor
 // made in a plugin's module converts the same as one made here.
-template <typename S> std::shared_ptr<S> phSensorCast(
-    const std::shared_ptr<PhSensor> &sensor) {
+template <typename S>
+std::shared_ptr<S> phSensorCast(const std::shared_ptr<PhSensor> &sensor) {
   if (!sensor || sensor->kind() != S::kKind)
     return nullptr;
   return std::static_pointer_cast<S>(sensor);

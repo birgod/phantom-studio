@@ -59,6 +59,10 @@ public:
   void stop() { _player.stop(); }
   // Sample at the current time and apply immediately (editor scrub / tests).
   void evaluateNow();
+  // What path-addressed tracks name: nodes below this component's node, and
+  // after a '#' a component of one by its type
+  // ("Body#MorphTargetsComponent3d").
+  PhAnimationNodeFinder nodeFinder() const;
 
 protected:
   void onLoad() override;
@@ -68,8 +72,6 @@ protected:
 
 private:
   PhScene *scene() const;
-  // Path-addressed tracks name nodes below this component's node.
-  PhAnimationNodeFinder nodeFinder() const;
   // Point the player at the resource's clip when one is set.
   void syncClipOverride();
 

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
@@ -484,11 +485,11 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     std::vector<PhMesh3d::MorphTarget> targets;
     for (const auto &target : primitiveData.mesh.morphTargets)
       if (target.positions.size() == vertexCount)
-        targets.push_back(
-            {target.name, target.positions,
-             target.normals.size() == vertexCount ? target.normals
-                                                  : std::vector<PhVector3f>{},
-             target.weight});
+        targets.push_back({target.name, target.positions,
+                           target.normals.size() == vertexCount
+                               ? target.normals
+                               : std::vector<PhVector3f>{},
+                           target.weight});
     meshData->setMorphTargets(std::move(targets));
 
     uint32_t indexCount =
@@ -601,7 +602,41 @@ PhAnimationTrack trackOf(const Ph3dDecodeChannel &channel,
   return track;
 }
 
+// One target's weight from a decoded weights channel, which carries every
+// target's per key; none when the channel holds fewer targets than the mesh.
+std::optional<PhAnimationTrack> weightTrackOf(const Ph3dDecodeChannel &channel,
+                                              size_t target, size_t targets,
+                                              const std::string &path) {
+  const bool cubic =
+      channel.interpolation == Ph3dDecodeChannel::Interpolation::CubicSpline;
+  const size_t perKey = cubic ? 3 : 1;
+  if (channel.times.empty() ||
+      channel.values.size() != channel.times.size() * perKey * targets)
+    return std::nullopt;
+  PhAnimationTrack track(path, "double");
+  track.ensureChannels(1);
+  for (size_t k = 0; k < channel.times.size(); ++k) {
+    const size_t base = k * perKey * targets;
+    PhKeyframe key(channel.times[k],
+                   channel.values[base + (cubic ? targets : 0) + target],
+                   keyInterpOf(channel.interpolation));
+    if (cubic) {
+      key.inTangent = channel.values[base + target];
+      key.outTangent = channel.values[base + 2 * targets + target];
+    }
+    track.channel(0).insertKey(key);
+  }
+  return track;
+}
+
 } // namespace
+
+std::string
+PhSceneContainer3dResource::primitiveNodeName(const std::string &primitiveId) {
+  std::string name = primitiveId;
+  std::ranges::replace(name, '/', '_');
+  return name;
+}
 
 void PhSceneContainer3dResource::addHierarchy(Node root,
                                               const Ph3dDecodeResult &result) {
@@ -627,6 +662,7 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
                              : result.nodes[i].name;
       std::ranges::replace(base, '/', '_');
       std::ranges::replace(base, ':', '_');
+      std::ranges::replace(base, '#', '_');
       std::string name = base;
       for (int n = 1; taken.contains(name); ++n)
         name = base + " (" + std::to_string(n) + ")";
@@ -692,6 +728,38 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
     for (const auto &channel : source.channels) {
       if (channel.node < 0 || channel.node >= static_cast<int>(count))
         continue;
+      if (channel.property == Ph3dDecodeChannel::Property::Weights) {
+        // A track per target of each primitive the node draws, on the
+        // primitive's morph targets component, by the target's name.
+        const Ph3dDecodeNode &node = result.nodes[channel.node];
+        const bool onItself = drawsOnItself(node.primitives.size(),
+                                            children[channel.node].size());
+        for (int p : node.primitives) {
+          if (p < 0 || p >= static_cast<int>(result.primitives.size()))
+            continue;
+          const auto &targets = result.primitives[p].mesh.morphTargets;
+          const std::string owner =
+              paths[channel.node] +
+              (onItself ? std::string()
+                        : "/" + primitiveNodeName("primitives/" +
+                                                  std::to_string(p))) +
+              "#MorphTargetsComponent3d:weights[";
+          if (channel.target >= 0) {
+            // One target's own keys.
+            if (channel.target < static_cast<int>(targets.size()))
+              if (auto track =
+                      weightTrackOf(channel, 0, 1,
+                                    owner + targets[channel.target].name + "]"))
+                tracks.push_back(std::move(*track));
+            continue;
+          }
+          for (size_t t = 0; t < targets.size(); ++t)
+            if (auto track = weightTrackOf(channel, t, targets.size(),
+                                           owner + targets[t].name + "]"))
+              tracks.push_back(std::move(*track));
+        }
+        continue;
+      }
       static constexpr const char *kProperty[] = {"position", "rotation",
                                                   "scale"};
       tracks.push_back(

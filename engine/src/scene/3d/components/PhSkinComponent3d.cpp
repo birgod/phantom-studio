@@ -12,6 +12,7 @@
 struct PhSkinComponent3d::Impl {
   PhResourceRef<PhSkin3dResource> skin;
   PhRef<PhNode3d> skeleton;
+  PhSkinMethod method = PhSkinMethod::Linear;
 
   std::shared_ptr<PhMesh3dResource> skinned;
   bool valid = false;
@@ -114,6 +115,32 @@ void PhSkinComponent3d::deform() {
   if (impl.valid && impl.source == source && impl.palette == palette)
     return;
 
+  // Dual quaternion: each joint's matrix taken apart into a turn and a move
+  // (a unit dual quaternion) and what is left, its scale.
+  struct Dual {
+    Eigen::Quaternionf real;
+    Eigen::Quaternionf dual;
+    Eigen::Matrix3f scale;
+  };
+  std::vector<Dual> duals;
+  if (impl.method == PhSkinMethod::DualQuaternion) {
+    duals.reserve(palette.size());
+    for (const Eigen::Matrix4f &m : palette) {
+      const Eigen::Matrix3f a = m.topLeftCorner<3, 3>();
+      Eigen::Matrix3f r = a;
+      for (int c = 0; c < 3; ++c)
+        if (r.col(c).squaredNorm() > 1e-20f)
+          r.col(c).normalize();
+      Eigen::Quaternionf q(r);
+      q.normalize();
+      const Eigen::Vector3f t = m.topRightCorner<3, 1>();
+      const Eigen::Quaternionf d =
+          Eigen::Quaternionf(0.0f, 0.5f * t.x(), 0.5f * t.y(), 0.5f * t.z()) *
+          q;
+      duals.push_back({q, d, q.toRotationMatrix().transpose() * a});
+    }
+  }
+
   const uint32_t count = source->getVertexCount();
   const auto *in = reinterpret_cast<const PhMesh3d::Vertex *>(
       source->getVertexData().data());
@@ -121,6 +148,42 @@ void PhSkinComponent3d::deform() {
   std::vector<PhMesh3d::Vertex> out(in, in + count);
   for (uint32_t i = 0; i < count; ++i) {
     const PhMesh3d::Influence &influence = influences[i];
+    if (!duals.empty()) {
+      Eigen::Vector4f real = Eigen::Vector4f::Zero();
+      Eigen::Vector4f dual = Eigen::Vector4f::Zero();
+      Eigen::Matrix3f scale = Eigen::Matrix3f::Zero();
+      float total = 0.0f;
+      const Eigen::Quaternionf *pivot = nullptr;
+      for (int k = 0; k < 4; ++k) {
+        const float weight = influence.weights[k];
+        if (weight <= 0.0f || influence.joints[k] >= duals.size())
+          continue;
+        const Dual &joint = duals[influence.joints[k]];
+        if (!pivot)
+          pivot = &joint.real;
+        // The same turn either way round: all on the side of the first.
+        const float side = pivot->dot(joint.real) < 0.0f ? -weight : weight;
+        real += side * joint.real.coeffs();
+        dual += side * joint.dual.coeffs();
+        scale += weight * joint.scale;
+        total += weight;
+      }
+      if (total <= 0.0f || real.squaredNorm() < 1e-20f)
+        continue; // follows no joint: stays as authored
+      scale /= total;
+      const float length = real.norm();
+      const Eigen::Quaternionf q(Eigen::Vector4f(real / length));
+      const Eigen::Quaternionf d(Eigen::Vector4f(dual / length));
+      const Eigen::Vector3f t = 2.0f * (d * q.conjugate()).vec();
+      const Eigen::Vector3f p = q * (scale * in[i].position.toEigen()) + t;
+      out[i].position = PhVector3f(p);
+      Eigen::Vector3f n =
+          q * (scale.inverse().transpose() * in[i].normal.toEigen());
+      if (n.squaredNorm() > 1e-20f)
+        n.normalize();
+      out[i].normal = PhVector3f(n);
+      continue;
+    }
     Eigen::Matrix4f blend = Eigen::Matrix4f::Zero();
     float total = 0.0f;
     for (int k = 0; k < 4; ++k) {
@@ -177,7 +240,21 @@ void PhSkinComponent3d::onUnload() {
   PhComponent3d::onUnload();
 }
 
+PhSkinMethod PhSkinComponent3d::getMethod() const { return _impl->method; }
+void PhSkinComponent3d::setMethod(PhSkinMethod method) {
+  if (_impl->method == method)
+    return;
+  _impl->method = method;
+  _impl->valid = false;
+  notifyPropertyChanged("method");
+}
+
 PH_REGISTRATION {
+  PhEnum<PhSkinMethod>("SkinMethod")
+      .module("Scene3d")
+      .value("Linear", PhSkinMethod::Linear)
+      .value("DualQuaternion", PhSkinMethod::DualQuaternion);
+
   PhType<PhSkinComponent3d>("SkinComponent3d")
       .module("Scene3d")
       .constructor<>()
@@ -195,6 +272,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The node the skin's joints are found under, by their paths: the "
             "model's root.")
+      .property("method", &PhSkinComponent3d::getMethod,
+                &PhSkinComponent3d::setMethod)
+      .meta(
+          PhMeta::Description,
+          "How a vertex follows its joints. Linear: their matrices blended -- "
+          "a joint twisted far pinches the skin. DualQuaternion: their turns "
+          "blended, so the skin keeps its volume as it twists and bends.")
       .readonly_property("status", &PhSkinComponent3d::getStatus)
       .meta(PhMeta::Transient, true);
 }

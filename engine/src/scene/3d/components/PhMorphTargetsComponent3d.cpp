@@ -9,6 +9,7 @@
 
 struct PhMorphTargetsComponent3d::Impl {
   std::map<std::string, double> weights; // as set
+  std::map<std::string, double> live;    // over them, unsaved
 
   std::shared_ptr<PhMesh3dResource> morphed;
   bool moved = false; // `morphed` is what is drawn
@@ -33,8 +34,7 @@ namespace {
 
 std::shared_ptr<const PhMesh3d> meshOf(const PhNode3d *node) {
   auto *component = node ? node->getComponent<PhMeshComponent3d>() : nullptr;
-  PhMesh3dResource *resource =
-      component ? component->getMesh().get() : nullptr;
+  PhMesh3dResource *resource = component ? component->getMesh().get() : nullptr;
   return resource ? resource->getMesh() : nullptr;
 }
 
@@ -77,6 +77,11 @@ std::string PhMorphTargetsComponent3d::getStatus() const {
   return _impl->status;
 }
 
+void PhMorphTargetsComponent3d::setLiveWeights(
+    std::map<std::string, double> weights) {
+  _impl->live = std::move(weights);
+}
+
 void PhMorphTargetsComponent3d::morph() {
   Impl &impl = *_impl;
   const std::shared_ptr<const PhMesh3d> source = meshOf(getNode());
@@ -89,6 +94,11 @@ void PhMorphTargetsComponent3d::morph() {
   const auto &targets = source->getMorphTargets();
   std::vector<float> weights(targets.size());
   for (size_t t = 0; t < targets.size(); ++t) {
+    if (const auto live = impl.live.find(targets[t].name);
+        live != impl.live.end()) {
+      weights[t] = static_cast<float>(live->second);
+      continue;
+    }
     const auto it = impl.weights.find(targets[t].name);
     weights[t] = it != impl.weights.end() ? static_cast<float>(it->second)
                                           : targets[t].weight;
@@ -118,9 +128,8 @@ void PhMorphTargetsComponent3d::morph() {
     const auto &target = targets[t];
     const size_t n = std::min<size_t>(count, target.positions.size());
     for (size_t i = 0; i < n; ++i)
-      out[i].position =
-          PhVector3f(Eigen::Vector3f(out[i].position.toEigen() +
-                                     w * target.positions[i].toEigen()));
+      out[i].position = PhVector3f(Eigen::Vector3f(
+          out[i].position.toEigen() + w * target.positions[i].toEigen()));
     const size_t m = std::min<size_t>(count, target.normals.size());
     for (size_t i = 0; i < m; ++i)
       out[i].normal = PhVector3f(Eigen::Vector3f(
@@ -149,8 +158,8 @@ void PhMorphTargetsComponent3d::morph() {
   // Uploaded here, outside any render pass, rather than at the first draw.
   impl.morphed->prepareGpuResources();
   impl.moved = true;
-  impl.report(std::format("{} of {} targets moving it.", active,
-                          targets.size()));
+  impl.report(
+      std::format("{} of {} targets moving it.", active, targets.size()));
 }
 
 void PhMorphTargetsComponent3d::onUnload() {

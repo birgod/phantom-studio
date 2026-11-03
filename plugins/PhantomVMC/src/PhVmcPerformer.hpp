@@ -4,8 +4,10 @@
 #include <PhOsc.hpp>
 #include <PhSensor.hpp>
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 
 // What a VMC performer app says about its avatar, gathered into a body.
@@ -23,6 +25,11 @@
 // T-pose. An avatar whose bones are not (a VRM 1.0 avatar a performer does not
 // normalise) is calibrated instead: stood in a T-pose, calibrate() takes that
 // as the rest.
+//
+// Besides the body: its expressions (/VMC/Ext/Blend/Val, a weight by name,
+// taken up all together on /VMC/Ext/Blend/Apply), and where the performer's
+// devices are -- head-mounted display, controllers, trackers (/VMC/Ext/Hmd,
+// Con, Tra/Pos by serial) and its camera (/VMC/Ext/Cam) -- in its world.
 class PhVmcPerformer {
 public:
   // Takes one message in. True when it moved a bone or the root.
@@ -36,6 +43,13 @@ public:
   // The rest becomes the body as it is now.
   void calibrate();
   void clear();
+
+  // The expressions applied last, once after each /VMC/Ext/Blend/Apply.
+  std::optional<std::map<std::string, float>> takeExpressions();
+  // Where the devices are, as a skeleton of unparented joints ("HMD",
+  // "Controller <serial>", "Tracker <serial>", "Camera"), once after any
+  // moved.
+  std::optional<PhSkeletonFrame> takeTrackers();
 
   // HumanBodyBones' name -> VRM 1.0's bone.
   static std::optional<PhHumanoidBone> boneOf(std::string_view unityName);
@@ -53,4 +67,9 @@ private:
   // Taken by calibrate(): the rest in the performer's world.
   std::shared_ptr<std::vector<PhSkeletonJoint>> _calibrated;
   bool _changed = true;
+  std::map<std::string, float> _blend;
+  std::optional<std::map<std::string, float>> _applied;
+  std::map<std::string, Local> _trackers;
+  std::shared_ptr<const std::vector<PhSkeletonJoint>> _trackerJoints;
+  bool _trackersMoved = false;
 };

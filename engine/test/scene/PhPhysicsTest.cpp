@@ -1,11 +1,15 @@
 #include <PhColliderComponent3d.hpp>
 #include <PhCollisionShapeResource.hpp>
+#include <PhDeformableComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhJointComponent3d.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPhysicsMaterialResource.hpp>
 #include <PhPhysicsServer.hpp>
 #include <PhPhysicsWorldComponent3d.hpp>
+#include <PhPrimitiveMesh3d.hpp>
 #include <PhRef.hpp>
 #include <PhRigidBodyComponent3d.hpp>
 #include <PhScene3d.hpp>
@@ -764,4 +768,27 @@ TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
   EXPECT_EQ(bodyEntry->unsupportedProperties.at("startAsleep"), "sleeping");
 
   PhEngine::getInstance().finalize();
+}
+
+// A soft body's shape is drawn in place of the mesh its node's mesh
+// component holds, which stays the one it was given (and is what is saved).
+TEST(PhDeformableComponent3d, DrawsItsShapeAndLeavesTheMeshItWasGiven) {
+  PhNode3d node("Cloth");
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  auto given = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 1.0f));
+  mesh->setMesh(PhSharedRef<PhMesh3dResource>(given));
+  node.addComponent(mesh);
+  auto body = std::make_shared<PhDeformableComponent3d>();
+  PhDeformableComponent3d *cloth = body.get();
+  node.addComponent(body);
+  cloth->setDimension(2);
+  cloth->setVertices({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}});
+  cloth->setElements({0, 1, 2, 1, 3, 2});
+
+  ASSERT_NE(cloth->getDeformedMesh(), nullptr);
+  EXPECT_EQ(mesh->getMesh().get(), given.get()) << "the given mesh stays";
+  EXPECT_EQ(mesh->getDrawnMesh(), cloth->getDeformedMesh());
+  cloth->setEnabled(false);
+  EXPECT_EQ(mesh->getDrawnMesh(), given.get());
 }

@@ -37,6 +37,9 @@ public:
   void setWeights(const std::map<std::string, double> &weights);
   double getWeight(const std::string &target) const;
   void setWeight(const std::string &target, double weight);
+  // Weights laid over the ones set, and never saved: what something live
+  // drives (a face tracker's expressions). Replaced whole; empty, none.
+  void setLiveWeights(std::map<std::string, double> weights);
 
   // The mesh as the weights move it; null when they move nothing (or there
   // is nothing to move), and the mesh is drawn as it is.

@@ -53,8 +53,16 @@ void PhAnimationComponent3d::evaluateNow() {
 }
 
 PhAnimationNodeFinder PhAnimationComponent3d::nodeFinder() const {
+  // "Body/Head" is a node; "Body/Head#MorphTargetsComponent3d", that node's
+  // component of that type.
   return [node = getNode()](const std::string &path) -> PhObject * {
-    return node ? node->findByPath(path) : nullptr;
+    if (!node)
+      return nullptr;
+    const size_t hash = path.rfind('#');
+    if (hash == std::string::npos)
+      return node->findByPath(path);
+    PhNode3d *owner = node->findByPath(path.substr(0, hash));
+    return owner ? owner->findComponent(path.substr(hash + 1)) : nullptr;
   };
 }
 

@@ -6,9 +6,11 @@
 #include <memory>
 #include <vector>
 
+class PhMesh3dResource;
+
 // Editable deformable topology and material parameters. The component owns the
-// logical vertices while the Mesh component on the same node owns the generated
-// render skin.
+// logical vertices and the render skin made from them, which the Mesh
+// component on the same node draws.
 class PH_API PhDeformableComponent3d : public PhComponent3d {
 private:
   struct Impl;
@@ -119,6 +121,10 @@ public:
   PhPhysicsDeformableDesc buildPhysicsDesc() const;
   void applyWorldVertices(const std::vector<PhVector3f> &vertices);
   void refreshRenderMesh();
+  // The body as it is now: the mesh the node's mesh component draws in place
+  // of its own (PhMeshComponent3d::getDrawnMesh); null before there is one.
+  // The mesh component keeps the mesh it was given, which is what is saved.
+  PhMesh3dResource *getDeformedMesh() const;
 
 protected:
   void onLoad() override;

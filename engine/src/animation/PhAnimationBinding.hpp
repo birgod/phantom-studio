@@ -23,7 +23,13 @@ using PhAnimationNodeFinder = std::function<PhObject *(const std::string &)>;
 // A path may also name its node, relative to the player's host, before a colon:
 // "Armature/Hips:rotation" (Godot's NodePath). Such a binding needs no object
 // id -- the host finds the node -- which is what lets an imported clip play on
-// every copy of its model. An object id, when set, still wins.
+// every copy of its model. An object id, when set, still wins. What the node
+// part means is the host's: a 3D one reads "Body#MorphTargetsComponent3d" as
+// that node's component of that type.
+//
+// The property may name one entry of a map it holds, in brackets:
+// "Body#MorphTargetsComponent3d:weights[Smile]" -- the rest of the map stays as
+// it is.
 class PH_API PhAnimationBinding {
 public:
   PhAnimationBinding() = default;
@@ -36,9 +42,11 @@ public:
   const std::string &objectId() const { return _objectId; }
   void setObjectId(std::string id);
 
-  // The node part of the path ("" when it names none) and the property.
+  // The node part of the path ("" when it names none), the property, and the
+  // map entry it names ("" when none).
   std::string_view nodePath() const;
   std::string_view property() const;
+  std::string_view key() const;
 
   void resolve(PhScene *scene, const PhAnimationNodeFinder &findNode = {});
   void invalidate() { _resolved.reset(); }

@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -44,6 +45,8 @@ class PhPointCloud;
 //   Tag         an identified object coming and going: an RFID / NFC card
 //   Skeleton    a tracked body's joints: a motion capture suit, markers, a
 //               pose estimated from a camera
+//   Expressions a face's expressions as weights by name: a face tracker, a
+//               performer app
 
 // Which way the axes of a 3D result point.
 //
@@ -119,8 +122,7 @@ struct PhSensorIntrinsics {
 
   // An ideal pinhole with a vertical field of view, centred: how a rendered or
   // simulated camera (MuJoCo's fovy) describes itself.
-  static PhSensorIntrinsics fromFovY(int width, int height,
-                                     float fovYRadians) {
+  static PhSensorIntrinsics fromFovY(int width, int height, float fovYRadians) {
     PhSensorIntrinsics k;
     k.width = width;
     k.height = height;
@@ -195,7 +197,8 @@ struct PhImuFrame {
 struct PhRangeFrame {
   static constexpr const char *kKind = "Range";
   PhSensorStamp stamp;
-  float range = 0.0f; // metres along the beam (+z of the sensor's optical frame)
+  float range =
+      0.0f; // metres along the beam (+z of the sensor's optical frame)
   float minRange = 0.0f;
   float maxRange = 0.0f;
 };
@@ -266,6 +269,16 @@ struct PhSkeletonFrame {
   std::vector<PhQuaternionf> rotations;
   // Per joint, 0 (lost) to 1; empty when every joint is tracked.
   std::vector<float> confidence;
+};
+
+// A face's expressions as weights by name, 0 to 1, as a face tracker or a
+// performer app reports them: VRM's ("happy", "aa", "blink"), ARKit's
+// ("jawOpen", "eyeBlinkLeft"), or an avatar's own. Every expression the
+// device knows, each time: one missing is not at its last weight but unknown.
+struct PhExpressionFrame {
+  static constexpr const char *kKind = "Expressions";
+  PhSensorStamp stamp;
+  std::map<std::string, float> weights;
 };
 
 // ── Views ──────────────────────────────────────────────────────────────────

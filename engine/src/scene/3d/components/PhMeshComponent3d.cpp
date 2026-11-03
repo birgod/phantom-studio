@@ -1,10 +1,11 @@
 #include "PhMeshComponent3d.hpp"
 #include "PhAABB.hpp"
+#include "PhDeformableComponent3d.hpp"
 #include "PhMesh3dResource.hpp"
+#include "PhMorphTargetsComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhMorphTargetsComponent3d.hpp"
 #include "PhSkinComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
@@ -232,6 +233,11 @@ PhSharedRef<PhMesh3dResource> PhMeshComponent3d::getMesh() const {
 
 PhMesh3dResource *PhMeshComponent3d::getDrawnMesh() const {
   if (auto *node = getNode()) {
+    // A soft body's own shape, then a skin's bend, then the blend shapes.
+    if (auto *body = node->getComponent<PhDeformableComponent3d>();
+        body && body->isEnabled())
+      if (PhMesh3dResource *deformed = body->getDeformedMesh())
+        return deformed;
     if (auto *skin = node->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())
       if (PhMesh3dResource *bent = skin->getSkinnedMesh())

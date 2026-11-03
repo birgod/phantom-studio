@@ -148,15 +148,20 @@ struct Ph3dDecodeSkin {
 
 // One animated property of one node.
 struct Ph3dDecodeChannel {
-  enum class Property : uint8_t { Position, Rotation, Scale };
+  // Weights: the morph targets' weights of the mesh the node draws.
+  enum class Property : uint8_t { Position, Rotation, Scale, Weights };
   enum class Interpolation : uint8_t { Step, Linear, CubicSpline };
   int node = -1;
   Property property = Property::Position;
+  // Weights: the one morph target the channel moves, by its index in the
+  // mesh's; -1, every target, one value each per key.
+  int target = -1;
   Interpolation interpolation = Interpolation::Linear;
   std::vector<float> times; // seconds
-  // Per key, 3 values (position, scale) or 4 (rotation, x y z w); for a cubic
-  // spline, an in-tangent, the value and an out-tangent, in that order, each
-  // already per second.
+  // Per key, 3 values (position, scale), 4 (rotation, x y z w) or one per
+  // morph target it moves (weights, in the targets' order); for a cubic spline,
+  // an in-tangent, the value and an out-tangent, in that order, each already
+  // per second.
   std::vector<float> values;
 };
 
@@ -250,7 +255,8 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
   for (auto &animation : result.animations)
     for (auto &channel : animation.channels) {
       using Property = Ph3dDecodeChannel::Property;
-      if (channel.property == Property::Scale)
+      if (channel.property == Property::Scale ||
+          channel.property == Property::Weights)
         continue;
       const size_t width = channel.property == Property::Rotation ? 4 : 3;
       for (size_t at = 0; at + width <= channel.values.size(); at += width) {

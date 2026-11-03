@@ -1,3 +1,4 @@
+#include <PhAnimationBinding.hpp>
 #include <PhAnimationClip.hpp>
 #include <PhAnimationComponent3d.hpp>
 #include <PhKeyframe.hpp>
@@ -7,6 +8,7 @@
 #include <PhTypeRegistry.hpp>
 #include <PhVector.hpp>
 #include <gtest/gtest.h>
+#include <tuple>
 
 namespace {
 
@@ -144,4 +146,20 @@ TEST(PhAnimationPlayerTest, ComponentSerializesClipAndBinding) {
   EXPECT_EQ(restored.player().clip().tracks()[0].path(), "position");
   ASSERT_EQ(restored.player().bindings().size(), 1u);
   EXPECT_EQ(restored.player().bindings()[0].objectId(), "cube");
+}
+
+// A path names its node (the host reads it: "Body#MorphTargetsComponent3d" is
+// that node's component), its property, and one entry of a map it holds.
+TEST(PhAnimationBinding, ReadsTheNodeThePropertyAndTheEntry) {
+  const auto parts = [](const char *path) {
+    const PhAnimationBinding b(path, "");
+    return std::tuple{std::string(b.nodePath()), std::string(b.property()),
+                      std::string(b.key())};
+  };
+  EXPECT_EQ(parts("rotation"), std::tuple("", "rotation", ""));
+  EXPECT_EQ(parts("Body/Head:rotation"),
+            std::tuple("Body/Head", "rotation", ""));
+  EXPECT_EQ(parts("Body#MorphTargetsComponent3d:weights[Smile]"),
+            std::tuple("Body#MorphTargetsComponent3d", "weights", "Smile"));
+  EXPECT_EQ(parts("weights[a:b]"), std::tuple("", "weights", "a:b"));
 }

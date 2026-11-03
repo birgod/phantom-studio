@@ -231,6 +231,7 @@ struct PhRetargetComponent3d::Impl {
   PhRetargetLowerBody lowerBody = PhRetargetLowerBody::Auto;
   PhRetargetFit fit = PhRetargetFit::Turns;
   bool matchSize = false;
+  double maxStretch = 1.0;
   PhRetargetHipsHeight unseenHipsHeight = PhRetargetHipsHeight::Held;
   PhRetargetWhenLost whenLost = PhRetargetWhenLost::Return;
   double lostHold = 0.0;
@@ -455,6 +456,13 @@ bool PhRetargetComponent3d::getMatchSize() const { return _impl->matchSize; }
 void PhRetargetComponent3d::setMatchSize(bool match) {
   _impl->matchSize = match;
   notifyPropertyChanged("matchSize");
+}
+double PhRetargetComponent3d::getMaxStretch() const {
+  return _impl->maxStretch;
+}
+void PhRetargetComponent3d::setMaxStretch(double factor) {
+  _impl->maxStretch = std::clamp(factor, 1.0, 3.0);
+  notifyPropertyChanged("maxStretch");
 }
 PhRetargetHipsHeight PhRetargetComponent3d::getUnseenHipsHeight() const {
   return _impl->unseenHipsHeight;
@@ -968,6 +976,7 @@ void PhRetargetComponent3d::onUpdateContent() {
     PhFullBodySolveOptions options;
     options.moveHips = impl.translateHips;
     options.hipsCost = 1.0; // the points say where the trunk is
+    options.maxStretch = impl.maxStretch;
     options.weight = impl.weight;
 
     // The size, by what fits: now and then, the figure tried a little smaller
@@ -1183,6 +1192,14 @@ PH_REGISTRATION {
             "about its hips), found by trying it a little smaller and bigger "
             "now and then and keeping what fits the points best. Off: it keeps "
             "its size and gets as near as it can.")
+      .property("maxStretch", &PhRetargetComponent3d::getMaxStretch,
+                &PhRetargetComponent3d::setMaxStretch)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 2.0)
+      .meta(PhMeta::Description,
+            "With Points: how much longer -- or shorter, to its inverse -- a "
+            "bone may grow to get onto points it cannot reach by turning (a "
+            "figure of other proportions). Dearer than any turn. 1: never.")
       .property("unseenHipsHeight", &PhRetargetComponent3d::getUnseenHipsHeight,
                 &PhRetargetComponent3d::setUnseenHipsHeight)
       .meta(PhMeta::Description,

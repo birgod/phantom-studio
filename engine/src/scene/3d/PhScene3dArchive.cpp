@@ -14,6 +14,7 @@
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
+#include "PhMorphTargetsComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
 #include "PhObjectRegistry.hpp"
@@ -25,7 +26,6 @@
 #include "PhSceneContainer3dResource.hpp"
 #include "PhSceneIdRemap.hpp"
 #include "PhSkin3dResource.hpp"
-#include "PhMorphTargetsComponent3d.hpp"
 #include "PhSkinComponent3d.hpp"
 #include "PhTransform.hpp"
 #include "PhTypeChain.hpp"
@@ -355,7 +355,8 @@ PhNode3d *buildContainerNode(const PhSceneContainer3dResource &container,
 
   // Single bare primitive: render on this node directly; otherwise give each
   // primitive its own child node (one mesh per node).
-  if (cnode.primitiveIds.size() == 1 && cnode.childIds.empty()) {
+  if (PhSceneContainer3dResource::drawsOnItself(cnode.primitiveIds.size(),
+                                                cnode.childIds.size())) {
     if (const auto *prim = container.getPrimitive(cnode.primitiveIds[0]))
       addPrimitiveComponents(*node, container, *prim, cnode.skinId);
   } else {
@@ -363,7 +364,8 @@ PhNode3d *buildContainerNode(const PhSceneContainer3dResource &container,
       const auto *prim = container.getPrimitive(primId);
       if (!prim)
         continue;
-      auto *child = new PhNode3d(prim->id);
+      auto *child =
+          new PhNode3d(PhSceneContainer3dResource::primitiveNodeName(prim->id));
       addPrimitiveComponents(*child, container, *prim, cnode.skinId);
       node->addChild(child);
     }

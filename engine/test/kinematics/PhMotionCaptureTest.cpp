@@ -454,6 +454,83 @@ TEST(PhRetargetComponent3d, AFigureOfOtherNamesAndJointsFollowsAnother) {
   world.unload();
 }
 
+namespace {
+// A thumb and an index finger on each hand, on from the forearm's line (the
+// thumb a little forward, the way the figure faces), named as each tool
+// names them.
+void addFingers(std::map<Bone, Vec3> &at, std::map<Bone, std::string> &names,
+                const std::string &prefix, float size) {
+  for (bool right : {false, true}) {
+    const std::string side = right ? "Right" : "Left";
+    const Bone hand = right ? Bone::RightHand : Bone::LeftHand;
+    const Bone lower = right ? Bone::RightLowerArm : Bone::LeftLowerArm;
+    const Vec3 along = (at[hand] - at[lower]).normalized();
+    const Vec3 forward(0, 0, -1);
+    const auto finger = [&](Bone first, const char *name, const Vec3 &start,
+                            const Vec3 &way, std::array<float, 3> lengths) {
+      Vec3 p = start;
+      for (int k = 0; k < 3; ++k) {
+        const Bone b = static_cast<Bone>(static_cast<size_t>(first) + k);
+        at[b] = p;
+        names[b] = prefix + side + "Hand" + name + std::to_string(k + 1);
+        p += way * lengths[k] * size;
+      }
+    };
+    using B = PhHumanoidBone;
+    finger(right ? B::RightIndexProximal : B::LeftIndexProximal, "Index",
+           at[hand] + along * 0.08f * size, along, {0.04f, 0.03f, 0.025f});
+    finger(right ? B::RightThumbMetacarpal : B::LeftThumbMetacarpal, "Thumb",
+           at[hand] + (along * 0.02f + forward * 0.03f) * size,
+           (along + forward).normalized(), {0.035f, 0.03f, 0.025f});
+  }
+}
+} // namespace
+
+// The fingers follow too: a curled index finger and a bent thumb, on a figure
+// of other names, joint orientations, size and rest pose.
+TEST(PhRetargetComponent3d, TheFingersFollow) {
+  PhNode3d world{"World"};
+  PhNode3d *sourceRoot = world.createChild("Source");
+  PhNode3d *targetRoot = world.createChild("Target");
+  auto sourceAt = standing(1.0f, 0.0f);
+  auto sourceNames = kCmuNames;
+  addFingers(sourceAt, sourceNames, "", 1.0f);
+  auto targetAt = standing(0.8f, kPi / 4.0f);
+  auto targetNames = kMixamoNames;
+  addFingers(targetAt, targetNames, "mixamorig:", 0.8f);
+  auto source = build(*sourceRoot, sourceAt, sourceNames);
+  auto target = build(*targetRoot, targetAt, targetNames, 11);
+
+  auto component = std::make_shared<PhRetargetComponent3d>();
+  PhRetargetComponent3d *retarget = component.get();
+  targetRoot->addComponent(component);
+  retarget->setSource(PhRef<PhNode3d>(sourceRoot));
+  world.load();
+  retarget->updateContent();
+
+  using B = PhHumanoidBone;
+  // The index finger curls down at each joint, the thumb across the palm.
+  for (Bone b :
+       {B::LeftIndexProximal, B::LeftIndexIntermediate, B::LeftIndexDistal})
+    turnInFrame(*sourceRoot, *source[b],
+                Quat(Eigen::AngleAxisf(-0.6f, Vec3::UnitZ())));
+  turnInFrame(*sourceRoot, *source[B::LeftThumbProximal],
+              Quat(Eigen::AngleAxisf(0.7f, Vec3::UnitY())));
+  retarget->updateContent();
+
+  for (auto [from, to] :
+       {std::pair{B::LeftIndexProximal, B::LeftIndexIntermediate},
+        std::pair{B::LeftIndexIntermediate, B::LeftIndexDistal},
+        std::pair{B::LeftThumbMetacarpal, B::LeftThumbProximal},
+        std::pair{B::LeftThumbProximal, B::LeftThumbDistal},
+        std::pair{B::RightIndexProximal, B::RightIndexIntermediate}})
+    EXPECT_LT(angle(bone(*targetRoot, target[from], target[to]),
+                    bone(*sourceRoot, source[from], source[to])),
+              1e-3f)
+        << phHumanoidBoneName(from);
+  world.unload();
+}
+
 TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
   PhNode3d world{"World"};
   PhNode3d *sourceRoot = world.createChild("Source");
@@ -1085,6 +1162,22 @@ TEST(PhRetargetComponent3d, PointsPutTheJointsOnWhatIsSeen) {
   f.step();
   EXPECT_NEAR(f.nodes[Bone::Hips]->transform().scale().x(), 1.0f, 1e-6f);
   EXPECT_GT(farthestFrom(f, at), 0.02f) << "too big to be on them all";
+}
+
+// A figure smaller than the person, let to stretch its bones, puts its
+// joints on all the points; not let to, it falls short.
+TEST(PhRetargetComponent3d, PointsStretchTheBonesOntoWhatTurningCannotReach) {
+  PointBody body;
+  Follower f(body, standing(0.9f, 0.0f));
+  f.retarget->setFit(PhRetargetFit::Points);
+  f.retarget->setScaleTravel(false);
+  std::map<Bone, Vec3> at = leftForearmUp(body.rest);
+  body.publish(at);
+  f.step();
+  EXPECT_GT(farthestFrom(f, at), 0.02f) << f.retarget->getStatus();
+  f.retarget->setMaxStretch(1.3);
+  f.step();
+  EXPECT_LT(farthestFrom(f, at), 0.01f) << f.retarget->getStatus();
 }
 
 // A point at a wrong depth (a wrist read off the wall behind): farther from

@@ -30,6 +30,7 @@ struct PhFullBodyIkComponent3d::Impl {
   bool matchRotation = false;
   bool pinFeet = true;
   bool moveHips = true;
+  double maxStretch = 1.0;
   std::string provider;
 
   PhHumanoidMap3d map;
@@ -90,6 +91,7 @@ void PhFullBodyIkComponent3d::Impl::solve(PhNode3d &root) {
 
   PhFullBodySolveOptions options;
   options.moveHips = moveHips;
+  options.maxStretch = maxStretch;
   options.weight = weight;
   options.provider = provider;
   const PhFullBodySolveResult result =
@@ -186,6 +188,13 @@ void PhFullBodyIkComponent3d::setMoveHips(bool move) {
   _impl->moveHips = move;
   notifyPropertyChanged("moveHips");
 }
+double PhFullBodyIkComponent3d::getMaxStretch() const {
+  return _impl->maxStretch;
+}
+void PhFullBodyIkComponent3d::setMaxStretch(double factor) {
+  _impl->maxStretch = std::clamp(factor, 1.0, 3.0);
+  notifyPropertyChanged("maxStretch");
+}
 const std::string &PhFullBodyIkComponent3d::getProvider() const {
   return _impl->provider;
 }
@@ -278,6 +287,13 @@ PH_REGISTRATION {
                 &PhFullBodyIkComponent3d::setMoveHips)
       .meta(PhMeta::Description,
             "Let the hips move, not only turn, to get the targets.")
+      .property("maxStretch", &PhFullBodyIkComponent3d::getMaxStretch,
+                &PhFullBodyIkComponent3d::setMaxStretch)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 2.0)
+      .meta(PhMeta::Description,
+            "How much longer -- or shorter, to its inverse -- a bone may grow "
+            "to get a target turning cannot. Dearer than any turn. 1: never.")
       .property(
           "provider",
           [](const PhFullBodyIkComponent3d &c) { return c.getProvider(); },

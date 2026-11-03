@@ -247,6 +247,8 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // geometric offset FBX keeps between a mesh and its node baked in). A
   // skinned mesh brings its influences and its skin.
   std::vector<int> nodeOf(scene->nodes.count, -1); // by typed id
+  // A blend channel's node and morph target, by element id.
+  std::unordered_map<uint32_t, std::pair<int, int>> blendTargets;
   const auto addMesh = [&](const ufbx_node *node, Ph3dDecodeNode &into) {
     ufbx_mesh *fbxMesh = node->mesh;
     const std::string meshName = sourceMeshName(*node, *fbxMesh, filepath);
@@ -288,6 +290,20 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       }
     }
     into.skin = skinIndex;
+
+    // Its blend channels, every deformer's in order: the mesh's morph targets,
+    // and which node and target an animated channel moves.
+    std::vector<const ufbx_blend_channel *> blendChannels;
+    for (size_t d = 0; d < fbxMesh->blend_deformers.count; ++d) {
+      const ufbx_blend_deformer *deformer = fbxMesh->blend_deformers.data[d];
+      for (size_t c = 0; c < deformer->channels.count; ++c) {
+        const ufbx_blend_channel *channel = deformer->channels.data[c];
+        blendTargets[channel->element_id] = {
+            static_cast<int>(&into - out.nodes.data()),
+            static_cast<int>(blendChannels.size())};
+        blendChannels.push_back(channel);
+      }
+    }
     const bool mirrored = ufbx_matrix_determinant(&toWorld) < 0.0;
     const ufbx_matrix normalToWorld = ufbx_matrix_for_normals(&toWorld);
     const float normalSign = mirrored ? -1.0f : 1.0f; // undo its flip
@@ -317,6 +333,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       std::vector<Ph3dDecodeVertex> vertices;
       std::vector<uint32_t> indices;
       std::vector<uint32_t> posIndices;
+      std::vector<uint32_t> sourceVertex; // the mesh's vertex each one is
       std::vector<std::array<uint16_t, 4>> jointsOf;
       std::vector<PhVector4f> weightsOf;
 
@@ -409,6 +426,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
             }
             indices.push_back(static_cast<uint32_t>(vertices.size()));
             vertices.push_back(v);
+            sourceVertex.push_back(fbxMesh->vertex_indices.data[index]);
           }
         }
       }
@@ -446,6 +464,41 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
       if (vertices.empty())
         continue;
+
+      // Its blend shapes: each channel's full shape, an offset per vertex
+      // (in-between shapes are not read), at the channel's weight.
+      for (size_t c = 0; c < blendChannels.size(); ++c) {
+        const ufbx_blend_channel *channel = blendChannels[c];
+        const ufbx_blend_shape *shape = channel->target_shape;
+        Ph3dDecodeMesh::MorphTarget target;
+        target.name = channel->name.length ? toString(channel->name)
+                                           : "Target " + std::to_string(c);
+        target.weight = static_cast<float>(channel->weight);
+        const bool normals = shape && shape->normal_offsets.count > 0;
+        target.positions.resize(vertices.size(), PhVector3f::Zero());
+        if (normals)
+          target.normals.resize(vertices.size(), PhVector3f::Zero());
+        for (size_t v = 0; shape && v < vertices.size(); ++v) {
+          const uint32_t at =
+              ufbx_get_blend_shape_offset_index(shape, sourceVertex[v]);
+          if (at == UFBX_NO_INDEX)
+            continue;
+          const ufbx_vec3 offset = ufbx_transform_direction(
+              &toWorld, shape->position_offsets.data[at]);
+          target.positions[v] = PhVector3f(static_cast<float>(offset.x),
+                                           static_cast<float>(offset.y),
+                                           static_cast<float>(offset.z));
+          if (normals && at < shape->normal_offsets.count) {
+            const ufbx_vec3 n = ufbx_transform_direction(
+                &normalToWorld, shape->normal_offsets.data[at]);
+            target.normals[v] =
+                PhVector3f(static_cast<float>(n.x), static_cast<float>(n.y),
+                           static_cast<float>(n.z)) *
+                normalSign;
+          }
+        }
+        primitiveData.mesh.morphTargets.push_back(std::move(target));
+      }
 
       primitiveData.mesh.vertices = std::move(vertices);
       primitiveData.mesh.indices = std::move(indices);
@@ -536,6 +589,29 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
                          static_cast<float>(q.z), static_cast<float>(q.w)});
           });
       add(Property::Scale, track.scale_keys, vec3);
+    }
+    // A blend channel's weight, as a percentage in the file.
+    for (size_t e = 0; e < baked->elements.count; ++e) {
+      const ufbx_baked_element &element = baked->elements.data[e];
+      const auto target = blendTargets.find(element.element_id);
+      if (target == blendTargets.end())
+        continue;
+      for (size_t p = 0; p < element.props.count; ++p) {
+        const ufbx_baked_prop &prop = element.props.data[p];
+        if (toString(prop.name) != UFBX_DeformPercent || prop.keys.count == 0)
+          continue;
+        Ph3dDecodeChannel channel;
+        channel.node = target->second.first;
+        channel.target = target->second.second;
+        channel.property = Property::Weights;
+        for (size_t k = 0; k < prop.keys.count; ++k) {
+          channel.times.push_back(
+              static_cast<float>(prop.keys.data[k].time - begin));
+          channel.values.push_back(
+              static_cast<float>(prop.keys.data[k].value.x / 100.0));
+        }
+        animation.channels.push_back(std::move(channel));
+      }
     }
     ufbx_free_baked_anim(baked);
     if (!animation.channels.empty())

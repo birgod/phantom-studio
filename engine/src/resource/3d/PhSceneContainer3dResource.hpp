@@ -85,6 +85,14 @@ public:
     std::vector<std::string> childIds;
   };
 
+  // Where a node's primitives are drawn when it is built: on the node itself
+  // when it draws one and has no children, else each on a child of its own,
+  // named so (a name a path finds).
+  static bool drawsOnItself(size_t primitives, size_t children) {
+    return primitives == 1 && children == 0;
+  }
+  static std::string primitiveNodeName(const std::string &primitiveId);
+
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

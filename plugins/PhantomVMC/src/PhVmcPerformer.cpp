@@ -1,6 +1,7 @@
 #include "PhVmcPerformer.hpp"
 #include <Eigen/Geometry>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -57,6 +58,37 @@ bool PhVmcPerformer::apply(const PhOscMessage &message) {
     _root.rotation = PhQuaternionf(Quat(v[6], v[3], v[4], v[5]).normalized());
     return true;
   }
+  if (message.address == "/VMC/Ext/Blend/Val") {
+    float value = 0.0f;
+    if (message.arguments.size() >= 2 && floats(message, 1, 1, &value))
+      _blend[message.arguments[0].toString()] = value;
+    return false;
+  }
+  if (message.address == "/VMC/Ext/Blend/Apply") {
+    _applied = _blend;
+    return false;
+  }
+  // A device's pose by its serial; the camera's has a field of view after.
+  static constexpr std::pair<std::string_view, std::string_view> kDevices[] = {
+      {"/VMC/Ext/Hmd/Pos", "HMD"},
+      {"/VMC/Ext/Con/Pos", "Controller"},
+      {"/VMC/Ext/Tra/Pos", "Tracker"},
+      {"/VMC/Ext/Cam", "Camera"}};
+  for (const auto &[address, kind] : kDevices) {
+    if (message.address != address)
+      continue;
+    if (message.arguments.empty() || !floats(message, 1, 7, v))
+      return false;
+    const std::string serial = message.arguments[0].toString();
+    const std::string name =
+        kind == "Camera" ? std::string(kind) : std::string(kind) + " " + serial;
+    Local &device = _trackers[name];
+    device.present = true;
+    device.position = PhVector3f(v[0], v[1], v[2]);
+    device.rotation = PhQuaternionf(Quat(v[6], v[3], v[4], v[5]).normalized());
+    _trackersMoved = true;
+    return false;
+  }
   if (message.address == "/VMC/Ext/OK" && !message.arguments.empty() &&
       message.arguments[0].isNumeric() && message.arguments[0].toInteger() == 0)
     clear(); // the performer has no avatar loaded
@@ -67,7 +99,36 @@ bool PhVmcPerformer::hasBody() const {
   return _bones[static_cast<size_t>(PhHumanoidBone::Hips)].present;
 }
 
+std::optional<std::map<std::string, float>> PhVmcPerformer::takeExpressions() {
+  return std::exchange(_applied, std::nullopt);
+}
+
+std::optional<PhSkeletonFrame> PhVmcPerformer::takeTrackers() {
+  if (!_trackersMoved)
+    return std::nullopt;
+  _trackersMoved = false;
+  if (!_trackerJoints || _trackerJoints->size() != _trackers.size()) {
+    auto joints = std::make_shared<std::vector<PhSkeletonJoint>>();
+    for (const auto &[name, device] : _trackers)
+      joints->push_back(
+          {name, -1, PhVector3f::Zero(), PhQuaternionf::Identity()});
+    _trackerJoints = std::move(joints);
+  }
+  PhSkeletonFrame frame;
+  frame.joints = _trackerJoints;
+  for (const auto &[name, device] : _trackers) {
+    frame.positions.push_back(device.position);
+    frame.rotations.push_back(device.rotation);
+  }
+  return frame;
+}
+
 void PhVmcPerformer::clear() {
+  _blend.clear();
+  _applied.reset();
+  _trackers.clear();
+  _trackerJoints.reset();
+  _trackersMoved = false;
   _bones = {};
   _root = Local{true};
   _joints.reset();

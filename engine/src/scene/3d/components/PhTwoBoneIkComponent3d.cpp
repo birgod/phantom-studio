@@ -173,14 +173,20 @@ void PhTwoBoneIkComponent3d::onUpdateContent() {
   Vec3 c = worldPosition(*tip);
   const Vec3 t = worldPosition(*target);
   // Out of reach and let to stretch: both bones grow alike, as far as
-  // needed or allowed, before the solve (blended in by the weight).
+  // needed or allowed, before the solve (blended in by the weight) -- or
+  // shrink alike, for a target nearer than the limb folds (closer than the
+  // longer bone is longer than the other).
   double stretch = 1.0;
   if (stretches) {
-    const double length = (b - a).norm() + (c - b).norm();
-    if (length > 1e-9)
-      stretch = 1.0 + impl.weight * (std::clamp((t - a).norm() / length, 1.0,
-                                                impl.maxStretch) -
-                                     1.0);
+    const double upper = (b - a).norm(), lower = (c - b).norm();
+    const double reach = (t - a).norm();
+    double wanted = 1.0;
+    if (upper + lower > 1e-9 && reach > upper + lower)
+      wanted = std::min(reach / (upper + lower), impl.maxStretch);
+    else if (const double fold = std::abs(upper - lower);
+             fold > 1e-9 && reach < fold)
+      wanted = std::max(reach / fold, 1.0 / impl.maxStretch);
+    stretch = 1.0 + impl.weight * (wanted - 1.0);
     b = a + (b - a) * stretch;
     c = b + (worldPosition(*tip) - worldPosition(*mid)) * stretch;
   }
@@ -207,10 +213,10 @@ void PhTwoBoneIkComponent3d::onUpdateContent() {
   impl.pose.write(*root, toFloat(rootLocal));
   if (stretches)
     // The bones' lengths are their children's offsets, scaled.
-    impl.pose.write(*mid, toFloat(midLocal),
-                    PhVector3f(Eigen::Vector3f(
-                        impl.pose.underPosition(*mid).toEigen() *
-                        static_cast<float>(stretch))));
+    impl.pose.write(
+        *mid, toFloat(midLocal),
+        PhVector3f(Eigen::Vector3f(impl.pose.underPosition(*mid).toEigen() *
+                                   static_cast<float>(stretch))));
   else
     impl.pose.write(*mid, toFloat(midLocal));
   if (impl.matchRotation) {
@@ -218,17 +224,17 @@ void PhTwoBoneIkComponent3d::onUpdateContent() {
     const PhQuaternionf turned =
         toFloat(tipUnder.slerp(w, tipSolved).normalized());
     if (stretches)
-      impl.pose.write(*tip, turned,
-                      PhVector3f(Eigen::Vector3f(
-                          impl.pose.underPosition(*tip).toEigen() *
-                          static_cast<float>(stretch))));
+      impl.pose.write(
+          *tip, turned,
+          PhVector3f(Eigen::Vector3f(impl.pose.underPosition(*tip).toEigen() *
+                                     static_cast<float>(stretch))));
     else
       impl.pose.write(*tip, turned);
   } else if (stretches) {
-    impl.pose.write(*tip, toFloat(tipUnder),
-                    PhVector3f(Eigen::Vector3f(
-                        impl.pose.underPosition(*tip).toEigen() *
-                        static_cast<float>(stretch))));
+    impl.pose.write(
+        *tip, toFloat(tipUnder),
+        PhVector3f(Eigen::Vector3f(impl.pose.underPosition(*tip).toEigen() *
+                                   static_cast<float>(stretch))));
   }
 
   const double left = (worldPosition(*tip) - t).norm();
@@ -291,7 +297,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 3.0)
       .meta(PhMeta::Description,
             "How long the limb may grow to reach a target out of reach, as a "
-            "factor of its length: 1 keeps it as long as it is.")
+            "factor of its length -- and how short, to its inverse, for one "
+            "nearer than it folds: 1 keeps it as long as it is.")
       .readonly_property("status", &PhTwoBoneIkComponent3d::getStatus)
       .meta(PhMeta::Transient, true);
 }

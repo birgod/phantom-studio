@@ -28,6 +28,10 @@ struct PhVmcReceiverResource::Impl {
   PhNetworkServer *injected = nullptr;
   std::shared_ptr<PhSkeletonSensor> sensor =
       std::make_shared<PhSkeletonSensor>("Body");
+  std::shared_ptr<PhExpressionSensor> expressions =
+      std::make_shared<PhExpressionSensor>("Expressions");
+  std::shared_ptr<PhSkeletonSensor> trackers =
+      std::make_shared<PhSkeletonSensor>("Trackers");
 
   std::mutex mutex; // the performer
   PhVmcPerformer performer;
@@ -60,6 +64,13 @@ struct PhVmcReceiverResource::Impl {
       moved = performer.apply(message) || moved;
     if (moved && performer.hasBody())
       sensor->publish(performer.frame());
+    if (auto weights = performer.takeExpressions()) {
+      PhExpressionFrame frame;
+      frame.weights = std::move(*weights);
+      expressions->publish(std::move(frame));
+    }
+    if (auto devices = performer.takeTrackers())
+      trackers->publish(std::move(*devices));
     lastPacketNs = PhFrameStamp::now();
     ++packets;
   }
@@ -123,8 +134,9 @@ struct PhVmcReceiverResource::Impl {
 PhVmcReceiverResource::PhVmcReceiverResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
-  setSensors({_impl->sensor});
+  setSensors({_impl->sensor, _impl->expressions, _impl->trackers});
   _impl->sensor->setToDevice(phSensorOpticalToScene());
+  _impl->trackers->setToDevice(phSensorOpticalToScene());
   std::lock_guard lock(gLiveMutex);
   gLive.insert(this);
 }
