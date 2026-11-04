@@ -6,8 +6,8 @@
 bool PhEdsdkPlugin::initialize() {
   if (_initialized)
     return false;
-  // The camera device is a reflected type. The SDK starts when a camera is asked
-  // for, not when the plugin is loaded.
+  // The camera device is a reflected type. The SDK starts when a camera is
+  // asked for, not when the plugin is loaded.
   _initialized = true;
   return true;
 }
@@ -15,8 +15,8 @@ bool PhEdsdkPlugin::initialize() {
 void PhEdsdkPlugin::finalize() {
   if (!_initialized)
     return;
-  // The camera threads run this module's code, then the SDK's own thread: all of
-  // it is unmapped right after.
+  // The camera threads run this module's code, then the SDK's own thread: all
+  // of it is unmapped right after.
   PhStillCameraResource::stopAll([](PhStillCameraResource &camera) {
     return dynamic_cast<PhEdsdkCameraResource *>(&camera) != nullptr;
   });

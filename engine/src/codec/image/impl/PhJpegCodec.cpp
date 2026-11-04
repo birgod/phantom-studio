@@ -11,8 +11,8 @@
 namespace {
 
 // ⚠️ libjpeg's default error_exit calls exit(): one corrupt JPEG, from a file or
-// from a camera, would end the whole process without a word. And its warnings go
-// to stderr; a file that can still be read says nothing here.
+// from a camera, would end the whole process without a word. And its warnings
+// go to stderr; a file that can still be read says nothing here.
 struct ErrorManager {
   jpeg_error_mgr base;
   std::jmp_buf jump;

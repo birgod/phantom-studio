@@ -18,7 +18,7 @@
 // Media Texture) and read by everything that reads a camera (the Camera
 // Sensor node, the 3D Sensor component, an ML pipeline) -- one capture for
 // all of them.
-class PH_API PhWebCamResource : public PhDeviceResource {
+class PH_API PhWebCameraResource : public PhDeviceResource {
 public:
   // Shared with the capture thread. Public so its listener can hold it;
   // opaque (defined in the .cpp).
@@ -28,8 +28,8 @@ private:
   std::shared_ptr<Impl> _impl;
 
 public:
-  PhWebCamResource();
-  ~PhWebCamResource() override;
+  PhWebCameraResource();
+  ~PhWebCameraResource() override;
 
   void setDeviceName(const std::string &name);
   std::string getDeviceName() const;

@@ -6,10 +6,10 @@
 #include <string>
 #include <vector>
 
-// A fake of Canon's C API, with the real headers, standing where libEDSDK would.
-// What it can check is the procedure -- which thread, in which order, what is
-// released, what the body would refuse -- and not that a real body behaves so.
-// Its rules are the ones the SDK's manual and its samples give.
+// A fake of Canon's C API, with the real headers, standing where libEDSDK
+// would. What it can check is the procedure -- which thread, in which order,
+// what is released, what the body would refuse -- and not that a real body
+// behaves so. Its rules are the ones the SDK's manual and its samples give.
 namespace PhFakeEdsdk {
 
 struct Body {

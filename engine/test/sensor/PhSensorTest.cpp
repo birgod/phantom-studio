@@ -17,7 +17,7 @@
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
-#include <PhWebCamResource.hpp>
+#include <PhWebCameraResource.hpp>
 #include <chrono>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -583,7 +583,7 @@ TEST(PhMediaPlayback, TakesADeviceAsItsSource) {
 
 TEST(PhMediaPlayback, ASourceIsMediaOrADeviceWithAPicture) {
   EXPECT_TRUE(PhMediaPlayback::isSourceType("MovieResource"));
-  EXPECT_TRUE(PhMediaPlayback::isSourceType("WebCamResource"));
+  EXPECT_TRUE(PhMediaPlayback::isSourceType("WebCameraResource"));
   // Devices that measure nothing to look at are not offered.
   EXPECT_FALSE(PhMediaPlayback::isSourceType("GamepadResource"));
   EXPECT_FALSE(PhMediaPlayback::isSourceType("DeviceResource"));
@@ -598,13 +598,13 @@ TEST(PhMediaPlayback, ASourceIsMediaOrADeviceWithAPicture) {
 
 // ── Webcam ───────────────────────────────────────────────────────────────
 
-TEST(PhWebCamResource, IsACameraDevice) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("WebCamResource");
+TEST(PhWebCameraResource, IsACameraDevice) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("WebCameraResource");
   ASSERT_NE(type, nullptr);
   EXPECT_GT(type->getConstructorCount(), 0u); // New Asset offers it
-  EXPECT_TRUE(PhTypeChain::derivesFrom("WebCamResource", "DeviceResource"));
+  EXPECT_TRUE(PhTypeChain::derivesFrom("WebCameraResource", "DeviceResource"));
 
-  PhWebCamResource webcam;
+  PhWebCameraResource webcam;
   ASSERT_TRUE(webcam.find<PhCameraSensor>("Color"));
   // A 70 degree pinhole, centred in whole-coordinate pixel centres.
   const PhSensorIntrinsics k = webcam.intrinsicsFor(64, 48);
@@ -615,8 +615,8 @@ TEST(PhWebCamResource, IsACameraDevice) {
   EXPECT_EQ(k.distortion, PhSensorDistortion::None);
 }
 
-TEST(PhWebCamResource, ACalibrationReplacesTheFieldOfView) {
-  PhWebCamResource webcam;
+TEST(PhWebCameraResource, ACalibrationReplacesTheFieldOfView) {
+  PhWebCameraResource webcam;
   webcam.setFx(100.0f);
   webcam.setFy(101.0f);
   webcam.setCx(30.0f);

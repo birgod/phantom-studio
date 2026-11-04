@@ -13,8 +13,8 @@ std::string phStillStopsText(double stops) {
   const char sign = stops < 0 ? '-' : '+';
   const int whole = sixths / 6;
   const int rest = sixths % 6;
-  const char *fraction = rest == 1 || rest == 2 ? "1/3"
-                         : rest == 3            ? "1/2"
+  const char *fraction = rest == 1 || rest == 2   ? "1/3"
+                         : rest == 3              ? "1/2"
                          : rest == 4 || rest == 5 ? "2/3"
                                                   : "";
   if (!*fraction)

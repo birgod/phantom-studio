@@ -38,7 +38,7 @@
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhWarpComponent2d.hpp>
-#include <PhWebCamResource.hpp>
+#include <PhWebCameraResource.hpp>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <gtest/gtest.h>
@@ -521,7 +521,7 @@ TEST_F(PhPropertyEditsTest,
   expectMediaTransportRows(player3d, true);
 
   // A device is a source too, read through one of its sensors.
-  auto webcam = std::make_shared<PhWebCamResource>();
+  auto webcam = std::make_shared<PhWebCameraResource>();
   auto liveSource = std::static_pointer_cast<PhResource>(webcam);
   player2d.setSource(liveSource);
   player3d.setSource(liveSource);

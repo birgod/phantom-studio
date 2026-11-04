@@ -12,12 +12,12 @@ class PhImage;
 /**
  * @brief One camera opened through SDL3's camera API: the capture itself.
  *
- * Not a resource: PhWebCamResource is the asset, and several of those naming
- * one camera share one of these (PhWebCamDevices). Frames are handed to the
+ * Not a resource: PhWebCameraResource is the asset, and several of those naming
+ * one camera share one of these (PhWebCameraDevices). Frames are handed to the
  * listeners on the capture thread as they arrive, RGBA8 from a pool -- holding
  * one is what keeps its buffer out of circulation.
  */
-class PH_API PhWebCam {
+class PH_API PhWebCamera {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -25,14 +25,14 @@ private:
 public:
   // A new frame and the camera's own timestamp for it (ns, 0 when it gives
   // none). Called on the capture thread; keep it short.
-  using FrameListener = std::function<void(std::shared_ptr<const PhImage>,
-                                           uint64_t timestampNs)>;
+  using FrameListener =
+      std::function<void(std::shared_ptr<const PhImage>, uint64_t timestampNs)>;
 
-  PhWebCam();
-  ~PhWebCam();
+  PhWebCamera();
+  ~PhWebCamera();
 
-  PhWebCam(const PhWebCam &) = delete;
-  PhWebCam &operator=(const PhWebCam &) = delete;
+  PhWebCamera(const PhWebCamera &) = delete;
+  PhWebCamera &operator=(const PhWebCamera &) = delete;
 
   void setDeviceName(const std::string &name);
   std::string getDeviceName() const;

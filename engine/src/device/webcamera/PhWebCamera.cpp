@@ -1,7 +1,7 @@
-#include "PhWebCam.hpp"
-#include <PhVideoFramePool.hpp>
+#include "PhWebCamera.hpp"
 #include "PhImage.hpp"
 #include "PhLog.hpp"
+#include <PhVideoFramePool.hpp>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_camera.h>
 #include <atomic>
@@ -157,7 +157,7 @@ bool convertFrameToRgba(const SDL_Surface &frame,
 
 } // namespace
 
-struct PhWebCam::Impl {
+struct PhWebCamera::Impl {
   std::string deviceName;
   std::string formatKey;
 
@@ -180,11 +180,11 @@ struct PhWebCam::Impl {
   std::mutex lifecycleMutex;
 };
 
-PhWebCam::PhWebCam() : _impl(std::make_unique<Impl>()) {}
+PhWebCamera::PhWebCamera() : _impl(std::make_unique<Impl>()) {}
 
-PhWebCam::~PhWebCam() { close(); }
+PhWebCamera::~PhWebCamera() { close(); }
 
-void PhWebCam::setDeviceName(const std::string &name) {
+void PhWebCamera::setDeviceName(const std::string &name) {
   const bool restart = isCapturing();
   if (restart)
     close();
@@ -196,9 +196,9 @@ void PhWebCam::setDeviceName(const std::string &name) {
     open();
 }
 
-std::string PhWebCam::getDeviceName() const { return _impl->deviceName; }
+std::string PhWebCamera::getDeviceName() const { return _impl->deviceName; }
 
-void PhWebCam::setFormatKey(const std::string &key) {
+void PhWebCamera::setFormatKey(const std::string &key) {
   const bool restart = isCapturing();
   if (restart)
     close();
@@ -210,9 +210,9 @@ void PhWebCam::setFormatKey(const std::string &key) {
     open();
 }
 
-std::string PhWebCam::getFormatKey() const { return _impl->formatKey; }
+std::string PhWebCamera::getFormatKey() const { return _impl->formatKey; }
 
-std::string PhWebCam::listDevices() {
+std::string PhWebCamera::listDevices() {
   int count = 0;
   SDL_CameraID *cameras = SDL_GetCameras(&count);
   if (!cameras)
@@ -231,7 +231,7 @@ std::string PhWebCam::listDevices() {
   return result;
 }
 
-std::string PhWebCam::listFormats(const std::string &deviceName) {
+std::string PhWebCamera::listFormats(const std::string &deviceName) {
   SDL_CameraID id = findCameraByName(deviceName);
   if (!id)
     return {};
@@ -251,7 +251,7 @@ std::string PhWebCam::listFormats(const std::string &deviceName) {
   return result;
 }
 
-bool PhWebCam::open() {
+bool PhWebCamera::open() {
   std::lock_guard lifecycleLock(_impl->lifecycleMutex);
   if (_impl->capturing.load())
     return true;
@@ -282,14 +282,14 @@ bool PhWebCam::open() {
 
   _impl->camera = SDL_OpenCamera(id, specFound ? &requestedSpec : nullptr);
   if (!_impl->camera) {
-    PH_LOG_WARN("PhWebCam: failed to open camera '{}': {}", _impl->deviceName,
-                SDL_GetError());
+    PH_LOG_WARN("PhWebCamera: failed to open camera '{}': {}",
+                _impl->deviceName, SDL_GetError());
     return false;
   }
 
   SDL_CameraSpec actualSpec{};
   if (SDL_GetCameraFormat(_impl->camera, &actualSpec)) {
-    PH_LOG_INFO("PhWebCam: opened camera '{}' as {}", _impl->deviceName,
+    PH_LOG_INFO("PhWebCamera: opened camera '{}' as {}", _impl->deviceName,
                 formatSpecToKey(actualSpec));
   }
 
@@ -299,7 +299,7 @@ bool PhWebCam::open() {
   return true;
 }
 
-void PhWebCam::close() {
+void PhWebCamera::close() {
   std::unique_lock lifecycleLock(_impl->lifecycleMutex);
   if (!_impl->capturing.load())
     return;
@@ -320,24 +320,26 @@ void PhWebCam::close() {
   _impl->permissionGranted = false;
 }
 
-bool PhWebCam::isCapturing() const { return _impl->capturing.load(); }
+bool PhWebCamera::isCapturing() const { return _impl->capturing.load(); }
 
-bool PhWebCam::hasPermission() const { return _impl->permissionGranted.load(); }
+bool PhWebCamera::hasPermission() const {
+  return _impl->permissionGranted.load();
+}
 
-uint64_t PhWebCam::addFrameListener(FrameListener listener) {
+uint64_t PhWebCamera::addFrameListener(FrameListener listener) {
   std::lock_guard lock(_impl->listenerMutex);
   const uint64_t id = _impl->nextListener++;
   _impl->listeners.emplace_back(id, std::move(listener));
   return id;
 }
 
-void PhWebCam::removeFrameListener(uint64_t id) {
+void PhWebCamera::removeFrameListener(uint64_t id) {
   std::lock_guard lock(_impl->listenerMutex);
   std::erase_if(_impl->listeners,
                 [id](const auto &entry) { return entry.first == id; });
 }
 
-void PhWebCam::captureLoop(std::stop_token stopToken) {
+void PhWebCamera::captureLoop(std::stop_token stopToken) {
   while (!stopToken.stop_requested()) {
     SDL_Camera *camera = _impl->camera;
     if (!camera)

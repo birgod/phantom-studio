@@ -1,8 +1,8 @@
-#include "PhWebCamResource.hpp"
+#include "PhWebCameraResource.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
-#include "PhWebCam.hpp"
-#include "PhWebCamDevices.hpp"
+#include "PhWebCamera.hpp"
+#include "PhWebCameraDevices.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -43,8 +43,8 @@ struct Lens {
 
 } // namespace
 
-struct PhWebCamResource::Impl {
-  PhWebCamResource *owner = nullptr;
+struct PhWebCameraResource::Impl {
+  PhWebCameraResource *owner = nullptr;
   std::shared_ptr<PhCameraSensor> color =
       std::make_shared<PhCameraSensor>("Color");
 
@@ -53,7 +53,7 @@ struct PhWebCamResource::Impl {
   // saved) long before anything opens it.
   std::string deviceName;
   std::string formatKey;
-  std::shared_ptr<PhWebCam> webcam;
+  std::shared_ptr<PhWebCamera> webcam;
   uint64_t listener = 0;
 
   // Read by the capture thread at each frame.
@@ -63,7 +63,7 @@ struct PhWebCamResource::Impl {
   void attach() {
     // Shared by device and format, so two assets naming one camera get one
     // capture rather than fighting over the device.
-    webcam = PhWebCamDevices::acquire(deviceName, formatKey);
+    webcam = PhWebCameraDevices::acquire(deviceName, formatKey);
     listener = webcam->addFrameListener(
         [this](std::shared_ptr<const PhImage> image, uint64_t timestampNs) {
           publish(std::move(image), timestampNs);
@@ -75,7 +75,7 @@ struct PhWebCamResource::Impl {
       return;
     webcam->removeFrameListener(listener);
     webcam.reset();
-    PhWebCamDevices::collect();
+    PhWebCameraDevices::collect();
     owner->setStreaming(false);
   }
 
@@ -101,14 +101,14 @@ struct PhWebCamResource::Impl {
   }
 };
 
-PhWebCamResource::PhWebCamResource() : _impl(std::make_shared<Impl>()) {
+PhWebCameraResource::PhWebCameraResource() : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->color});
 }
 
-PhWebCamResource::~PhWebCamResource() { disable(); }
+PhWebCameraResource::~PhWebCameraResource() { disable(); }
 
-void PhWebCamResource::setDeviceName(const std::string &name) {
+void PhWebCameraResource::setDeviceName(const std::string &name) {
   if (_impl->deviceName == name)
     return;
   _impl->deviceName = name;
@@ -116,11 +116,11 @@ void PhWebCamResource::setDeviceName(const std::string &name) {
   notifyPropertyChanged("deviceName");
 }
 
-std::string PhWebCamResource::getDeviceName() const {
+std::string PhWebCameraResource::getDeviceName() const {
   return _impl->deviceName;
 }
 
-void PhWebCamResource::setFormatKey(const std::string &key) {
+void PhWebCameraResource::setFormatKey(const std::string &key) {
   if (_impl->formatKey == key)
     return;
   _impl->formatKey = key;
@@ -128,27 +128,29 @@ void PhWebCamResource::setFormatKey(const std::string &key) {
   notifyPropertyChanged("formatKey");
 }
 
-std::string PhWebCamResource::getFormatKey() const { return _impl->formatKey; }
-
-std::string PhWebCamResource::getDeviceListStr() const {
-  return PhWebCam::listDevices();
+std::string PhWebCameraResource::getFormatKey() const {
+  return _impl->formatKey;
 }
 
-std::string PhWebCamResource::getFormatListStr() const {
-  return PhWebCam::listFormats(_impl->deviceName);
+std::string PhWebCameraResource::getDeviceListStr() const {
+  return PhWebCamera::listDevices();
 }
 
-bool PhWebCamResource::hasPermission() const {
+std::string PhWebCameraResource::getFormatListStr() const {
+  return PhWebCamera::listFormats(_impl->deviceName);
+}
+
+bool PhWebCameraResource::hasPermission() const {
   return _impl->webcam && _impl->webcam->hasPermission();
 }
 
 // The lens settings: plain numbers, read by the capture thread at each frame.
 #define PH_WEBCAM_LENS(Getter, Setter, member, name)                           \
-  float PhWebCamResource::Getter() const {                                     \
+  float PhWebCameraResource::Getter() const {                                  \
     std::lock_guard<std::mutex> lock(_impl->mutex);                            \
     return _impl->lens.member;                                                 \
   }                                                                            \
-  void PhWebCamResource::Setter(float value) {                                 \
+  void PhWebCameraResource::Setter(float value) {                              \
     {                                                                          \
       std::lock_guard<std::mutex> lock(_impl->mutex);                          \
       if (_impl->lens.member == value)                                         \
@@ -172,18 +174,18 @@ PH_WEBCAM_LENS(getK3, setK3, coeffs[4], "k3")
 
 #undef PH_WEBCAM_LENS
 
-PhSensorIntrinsics PhWebCamResource::intrinsicsFor(int width,
-                                                   int height) const {
+PhSensorIntrinsics PhWebCameraResource::intrinsicsFor(int width,
+                                                      int height) const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->lens.intrinsicsFor(width, height);
 }
 
-void PhWebCamResource::onEnable() { _impl->attach(); }
+void PhWebCameraResource::onEnable() { _impl->attach(); }
 
-void PhWebCamResource::onDisable() { _impl->detach(); }
+void PhWebCameraResource::onDisable() { _impl->detach(); }
 
 PH_REGISTRATION {
-  PhType<PhWebCamResource>("WebCamResource")
+  PhType<PhWebCameraResource>("WebCameraResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhDeviceResource>()
@@ -192,36 +194,36 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .method("getDeviceListStr", &PhWebCamResource::getDeviceListStr)
-      .method("getFormatListStr", &PhWebCamResource::getFormatListStr)
-      .property("deviceName", &PhWebCamResource::getDeviceName,
-                &PhWebCamResource::setDeviceName)
+      .method("getDeviceListStr", &PhWebCameraResource::getDeviceListStr)
+      .method("getFormatListStr", &PhWebCameraResource::getFormatListStr)
+      .property("deviceName", &PhWebCameraResource::getDeviceName,
+                &PhWebCameraResource::setDeviceName)
       .meta("options_method", "getDeviceListStr")
       .meta(PhMeta::Description,
             "The camera, by the name the OS gives it. Empty is the first "
             "one connected.")
-      .property("formatKey", &PhWebCamResource::getFormatKey,
-                &PhWebCamResource::setFormatKey)
+      .property("formatKey", &PhWebCameraResource::getFormatKey,
+                &PhWebCameraResource::setFormatKey)
       .meta("options_method", "getFormatListStr")
-      .readonly_property("hasPermission", &PhWebCamResource::hasPermission)
-      .property("horizontalFov", &PhWebCamResource::getHorizontalFov,
-                &PhWebCamResource::setHorizontalFov)
+      .readonly_property("hasPermission", &PhWebCameraResource::hasPermission)
+      .property("horizontalFov", &PhWebCameraResource::getHorizontalFov,
+                &PhWebCameraResource::setHorizontalFov)
       .meta(PhMeta::Description,
             "Horizontal field of view in degrees, from the camera's data "
             "sheet. Used when no calibration is entered.")
-      .property("fx", &PhWebCamResource::getFx, &PhWebCamResource::setFx)
+      .property("fx", &PhWebCameraResource::getFx, &PhWebCameraResource::setFx)
       .meta(PhMeta::Description,
             "Calibrated focal length in pixels. 0 uses the field of view.")
-      .property("fy", &PhWebCamResource::getFy, &PhWebCamResource::setFy)
-      .property("cx", &PhWebCamResource::getCx, &PhWebCamResource::setCx)
+      .property("fy", &PhWebCameraResource::getFy, &PhWebCameraResource::setFy)
+      .property("cx", &PhWebCameraResource::getCx, &PhWebCameraResource::setCx)
       .meta(PhMeta::Description,
             "Calibrated principal point in pixels. 0 is the image centre.")
-      .property("cy", &PhWebCamResource::getCy, &PhWebCamResource::setCy)
-      .property("k1", &PhWebCamResource::getK1, &PhWebCamResource::setK1)
+      .property("cy", &PhWebCameraResource::getCy, &PhWebCameraResource::setCy)
+      .property("k1", &PhWebCameraResource::getK1, &PhWebCameraResource::setK1)
       .meta(PhMeta::Description,
             "Brown-Conrady distortion (OpenCV k1 k2 p1 p2 k3).")
-      .property("k2", &PhWebCamResource::getK2, &PhWebCamResource::setK2)
-      .property("p1", &PhWebCamResource::getP1, &PhWebCamResource::setP1)
-      .property("p2", &PhWebCamResource::getP2, &PhWebCamResource::setP2)
-      .property("k3", &PhWebCamResource::getK3, &PhWebCamResource::setK3);
+      .property("k2", &PhWebCameraResource::getK2, &PhWebCameraResource::setK2)
+      .property("p1", &PhWebCameraResource::getP1, &PhWebCameraResource::setP1)
+      .property("p2", &PhWebCameraResource::getP2, &PhWebCameraResource::setP2)
+      .property("k3", &PhWebCameraResource::getK3, &PhWebCameraResource::setK3);
 }

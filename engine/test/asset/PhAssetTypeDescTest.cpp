@@ -53,7 +53,7 @@ TEST(PhAssetTypeDescTest, PreviewSurfacePrefersTheDerivedDeclaration) {
   // overrides it because it has a poster frame and a playhead to offer. A
   // device with a picture declares the same live surface.
   EXPECT_EQ(PhAssetTypes::describe("MediaResource").preview, "media");
-  EXPECT_EQ(PhAssetTypes::describe("WebCamResource").preview, "media");
+  EXPECT_EQ(PhAssetTypes::describe("WebCameraResource").preview, "media");
   EXPECT_EQ(PhAssetTypes::describe("MovieResource").preview, "video");
   EXPECT_EQ(PhAssetTypes::describe("AudioClipResource").preview, "audio");
   EXPECT_EQ(PhAssetTypes::describe("Mesh3dResource").preview, "mesh");

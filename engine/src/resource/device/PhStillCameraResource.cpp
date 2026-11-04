@@ -22,7 +22,8 @@ using Clock = std::chrono::steady_clock;
 
 // How long a camera that would not open waits before it is tried again.
 constexpr auto kRetryInterval = std::chrono::seconds(1);
-// How long a loop with no live view sleeps between looks at the camera's events.
+// How long a loop with no live view sleeps between looks at the camera's
+// events.
 constexpr auto kIdlePoll = std::chrono::milliseconds(50);
 // How long a live view that is not ready waits before asking again.
 constexpr auto kNotReadyWait = std::chrono::milliseconds(10);
@@ -58,8 +59,8 @@ bool isClaimed(const std::string &id) {
 }
 
 // Which camera an asset's id means now. The id first; failing that a camera of
-// the same model when there is exactly one, since the id of a body that gives no
-// serial number is the USB port it was on.
+// the same model when there is exactly one, since the id of a body that gives
+// no serial number is the USB port it was on.
 const PhStillCameraInfo *
 resolveCamera(const std::vector<PhStillCameraInfo> &cameras,
               const std::string &wanted) {
@@ -105,8 +106,7 @@ std::filesystem::path uniquePath(const std::filesystem::path &directory,
   char stamp[32];
   std::strftime(stamp, sizeof stamp, "%Y%m%d_%H%M%S_", &local);
 
-  const std::filesystem::path name =
-      std::filesystem::path(fileName).filename();
+  const std::filesystem::path name = std::filesystem::path(fileName).filename();
   const std::string stem = stamp + name.stem().string();
   const std::string extension = name.extension().string();
   std::filesystem::path path = directory / (stem + extension);
@@ -151,9 +151,8 @@ struct PhStillCameraResource::Impl {
         return false;
       }
       bool ok = false;
-      if (!impl->run([&](PhStillCamera &camera) {
-            ok = camera.autofocus(error);
-          })) {
+      if (!impl->run(
+              [&](PhStillCamera &camera) { ok = camera.autofocus(error); })) {
         error = impl->notOpenReason();
         return false;
       }
@@ -184,7 +183,8 @@ struct PhStillCameraResource::Impl {
   bool keepOnCamera = false;
   std::map<std::string, std::string> authored; // control name -> value
   std::set<std::string> pendingControls;       // changed, not yet sent
-  std::map<std::string, std::string> refused;  // the value last logged as refused
+  std::map<std::string, std::string>
+      refused; // the value last logged as refused
 
   // What the thread found out.
   std::string status = "Not in use";
@@ -317,8 +317,8 @@ struct PhStillCameraResource::Impl {
   // Send what differs from the body. Setting a control makes the body report a
   // change, which reads the list and comes back here, so a value already there
   // must not be sent again. Nor one it does not offer now, which is often the
-  // mode dial (no aperture in P): it stays authored and goes out when the choices
-  // move.
+  // mode dial (no aperture in P): it stays authored and goes out when the
+  // choices move.
   void applyControls(PhStillCamera &handle) {
     std::vector<std::pair<std::string, std::string>> send;
     {
@@ -328,8 +328,8 @@ struct PhStillCameraResource::Impl {
         if (it == authored.end() || it->second.empty())
           continue;
         const std::string &value = it->second;
-        auto known = std::ranges::find(controls, name,
-                                       &PhStillCameraControl::name);
+        auto known =
+            std::ranges::find(controls, name, &PhStillCameraControl::name);
         if (known != controls.end()) {
           if (known->value == value) {
             refused.erase(name);
@@ -766,7 +766,8 @@ void PhStillCameraResource::setShutterSpeed(const std::string &value) {
   _impl->setAuthored(PhStillControl::kShutterSpeed, value);
 }
 std::string PhStillCameraResource::getShutterSpeedListStr() const {
-  return _impl->controlListStr(PhStillControl::kShutterSpeed, getShutterSpeed());
+  return _impl->controlListStr(PhStillControl::kShutterSpeed,
+                               getShutterSpeed());
 }
 
 std::string PhStillCameraResource::getExposureCompensation() const {
@@ -776,7 +777,8 @@ void PhStillCameraResource::setExposureCompensation(const std::string &value) {
   _impl->setAuthored(PhStillControl::kExposureCompensation, value);
 }
 std::string PhStillCameraResource::getExposureCompensationListStr() const {
-  return _impl->controlListStr(PhStillControl::kExposureCompensation, getExposureCompensation());
+  return _impl->controlListStr(PhStillControl::kExposureCompensation,
+                               getExposureCompensation());
 }
 
 std::string PhStillCameraResource::getWhiteBalance() const {
@@ -786,7 +788,8 @@ void PhStillCameraResource::setWhiteBalance(const std::string &value) {
   _impl->setAuthored(PhStillControl::kWhiteBalance, value);
 }
 std::string PhStillCameraResource::getWhiteBalanceListStr() const {
-  return _impl->controlListStr(PhStillControl::kWhiteBalance, getWhiteBalance());
+  return _impl->controlListStr(PhStillControl::kWhiteBalance,
+                               getWhiteBalance());
 }
 
 std::vector<PhStillCameraControl> PhStillCameraResource::getControls() const {
@@ -888,20 +891,27 @@ PH_REGISTRATION {
       .property("aperture", &PhStillCameraResource::getAperture,
                 &PhStillCameraResource::setAperture)
       .meta("options_method", "getApertureListStr")
-      .meta(PhMeta::Description, "F-number. Only Av and M let it be set: the body's mode dial decides.")
-      .method("getShutterSpeedListStr", &PhStillCameraResource::getShutterSpeedListStr)
+      .meta(PhMeta::Description, "F-number. Only Av and M let it be set: the "
+                                 "body's mode dial decides.")
+      .method("getShutterSpeedListStr",
+              &PhStillCameraResource::getShutterSpeedListStr)
       .meta(PhMeta::ReadOnly, true)
       .property("shutterSpeed", &PhStillCameraResource::getShutterSpeed,
                 &PhStillCameraResource::setShutterSpeed)
       .meta("options_method", "getShutterSpeedListStr")
-      .meta(PhMeta::Description, "Exposure time. Only Tv and M let it be set: the body's mode dial decides.")
-      .method("getExposureCompensationListStr", &PhStillCameraResource::getExposureCompensationListStr)
+      .meta(PhMeta::Description, "Exposure time. Only Tv and M let it be set: "
+                                 "the body's mode dial decides.")
+      .method("getExposureCompensationListStr",
+              &PhStillCameraResource::getExposureCompensationListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("exposureCompensation", &PhStillCameraResource::getExposureCompensation,
+      .property("exposureCompensation",
+                &PhStillCameraResource::getExposureCompensation,
                 &PhStillCameraResource::setExposureCompensation)
       .meta("options_method", "getExposureCompensationListStr")
-      .meta(PhMeta::Description, "Exposure compensation, in stops. Has no effect in M.")
-      .method("getWhiteBalanceListStr", &PhStillCameraResource::getWhiteBalanceListStr)
+      .meta(PhMeta::Description,
+            "Exposure compensation, in stops. Has no effect in M.")
+      .method("getWhiteBalanceListStr",
+              &PhStillCameraResource::getWhiteBalanceListStr)
       .meta(PhMeta::ReadOnly, true)
       .property("whiteBalance", &PhStillCameraResource::getWhiteBalance,
                 &PhStillCameraResource::setWhiteBalance)
@@ -909,9 +919,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "White balance. Empty leaves it to the body.")
       .method("getControls", &PhStillCameraResource::getControls)
       .meta(PhMeta::ReadOnly, true)
-      .meta(PhMeta::Description,
-            "Everything the body has, under the SDK's own names, with what each "
-            "can be set to now. The list moves with the mode dial.")
+      .meta(
+          PhMeta::Description,
+          "Everything the body has, under the SDK's own names, with what each "
+          "can be set to now. The list moves with the mode dial.")
       .method("setControl", &PhStillCameraResource::setControl)
       .params({"name", "value"})
       .meta(PhMeta::Description,

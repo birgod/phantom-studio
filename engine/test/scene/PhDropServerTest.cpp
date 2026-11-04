@@ -108,8 +108,9 @@ TEST(PhDropServerTest, Scene2dAcceptsTexturesAndMedia) {
   EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
                               assetPayload("/p/clip.asset", "MovieResource")));
   // A device with a picture is shown the way a media input is.
-  EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
-                              assetPayload("/p/cam.asset", "WebCamResource")));
+  EXPECT_TRUE(
+      drops.canAccept(PhDropTarget::Scene2d,
+                      assetPayload("/p/cam.asset", "WebCameraResource")));
   EXPECT_FALSE(drops.canAccept(
       PhDropTarget::Scene2d, assetPayload("/p/pad.asset", "GamepadResource")));
   EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
@@ -200,9 +201,9 @@ TEST(PhDropServerTest, OutcomeOwnsTheProducedNode) {
   PhDropSlot slot;
   slot.hasPosition = true;
   slot.position = PhVector2f(12.0f, 34.0f);
-  auto outcome = drops.resolve(
-      PhDropTarget::Scene2d,
-      assetPayload("/p/tex.asset", "ImageTextureResource"), slot);
+  auto outcome =
+      drops.resolve(PhDropTarget::Scene2d,
+                    assetPayload("/p/tex.asset", "ImageTextureResource"), slot);
 
   ASSERT_NE(outcome.node2d, nullptr);
   EXPECT_EQ(outcome.node2d->position().x(), 12.0f);
@@ -250,9 +251,9 @@ TEST(PhDropServerTest, Scene2dDropBuildsALayer) {
     // No file behind it, so no frame size to read.
     auto movie = rs->create<PhMovieResource>("drop-layer-movie");
     ASSERT_NE(movie, nullptr);
-    auto outcome = drops.resolve(
-        PhDropTarget::Scene2d,
-        objectPayload("drop-layer-movie", "MovieResource"));
+    auto outcome =
+        drops.resolve(PhDropTarget::Scene2d,
+                      objectPayload("drop-layer-movie", "MovieResource"));
     ASSERT_NE(outcome.node2d, nullptr);
     auto *player = outcome.node2d->getComponent<PhMediaPlayerComponent2d>();
     ASSERT_NE(player, nullptr);

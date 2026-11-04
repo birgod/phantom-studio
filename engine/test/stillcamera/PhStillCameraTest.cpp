@@ -1,7 +1,7 @@
-#include <PhByteArray.hpp>
 #include <PhAsyncGraphNode.hpp>
-#include <PhGraphPort.hpp>
+#include <PhByteArray.hpp>
 #include <PhColor.hpp>
+#include <PhGraphPort.hpp>
 #include <PhImage.hpp>
 #include <PhImageOps.hpp>
 #include <PhSensors.hpp>
@@ -36,7 +36,8 @@ bool waitFor(const std::function<bool()> &condition,
 }
 
 std::vector<uint8_t> makeJpeg(int width, int height) {
-  auto image = PhImage::createSolid(width, height, PhColor(0.8f, 0.4f, 0.2f, 1.f));
+  auto image =
+      PhImage::createSolid(width, height, PhColor(0.8f, 0.4f, 0.2f, 1.f));
   auto rgb = PhImageOps::convert(*image, PhPixelFormat::RGB8);
   PhByteArray bytes;
   EXPECT_TRUE(rgb->encode("jpg", bytes));
@@ -62,7 +63,8 @@ struct Body {
   int focuses = 0;
   int controlReads = 0;
   std::vector<std::pair<std::string, std::string>> sets;
-  std::map<std::string, std::string> values{{"iso", "100"}, {"aperture", "auto"}};
+  std::map<std::string, std::string> values{{"iso", "100"},
+                                            {"aperture", "auto"}};
   std::map<std::string, std::vector<std::string>> choices{
       {"iso", {"100", "200", "400"}}, {"aperture", {"auto"}}};
   bool changed = false;
@@ -234,7 +236,8 @@ TEST(PhStillCameraResource, PublishesLiveViewWhileInUseAndClosesAfter) {
   EXPECT_EQ(body->closed, 1);
 }
 
-TEST(PhStillCameraResource, LiveViewCanBeTurnedOffAndABodyWithoutOneStillShoots) {
+TEST(PhStillCameraResource,
+     LiveViewCanBeTurnedOffAndABodyWithoutOneStillShoots) {
   auto body = std::make_shared<Body>();
   body->hasLiveView = false;
   body->nextPhotos = {{"IMG_0001.JPG", makeJpeg(32, 32)}};
@@ -256,8 +259,9 @@ TEST(PhStillCameraResource, LiveViewCanBeTurnedOffAndABodyWithoutOneStillShoots)
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   EXPECT_EQ(body->liveViewOns, 0);
   camera.setLiveView(true);
-  ASSERT_TRUE(waitFor(
-      [&] { return camera.find<PhCameraSensor>("Live View")->frameCount() > 0; }));
+  ASSERT_TRUE(waitFor([&] {
+    return camera.find<PhCameraSensor>("Live View")->frameCount() > 0;
+  }));
   camera.disable();
 }
 
@@ -305,8 +309,8 @@ TEST(PhStillCameraResource, CaptureSavesEveryFileAndDecodesWhatItCan) {
   ASSERT_EQ(result.paths.size(), 2u);
   EXPECT_EQ(fs::path(result.paths[0]).extension(), ".CR2");
   EXPECT_EQ(fs::file_size(result.paths[0]), 4u);
-  EXPECT_TRUE(fs::path(result.paths[0]).filename().string().ends_with(
-      "IMG_0001.CR2"));
+  EXPECT_TRUE(
+      fs::path(result.paths[0]).filename().string().ends_with("IMG_0001.CR2"));
   ASSERT_TRUE(result.image);
   EXPECT_EQ(result.image->width(), 100);
   auto photo = camera.find<PhCameraSensor>("Photo");
@@ -369,8 +373,8 @@ TEST(PhStillCameraResource, RetriesUntilTheCameraOpensAndSaysWhyItCannot) {
   FakeCameraResource camera(body);
   camera.setLiveView(false);
   camera.enable();
-  ASSERT_TRUE(waitFor(
-      [&] { return camera.getStatus() == "held by another program"; }));
+  ASSERT_TRUE(
+      waitFor([&] { return camera.getStatus() == "held by another program"; }));
   EXPECT_FALSE(camera.isStreaming());
   {
     std::lock_guard<std::mutex> lock(body->mutex);
@@ -418,8 +422,9 @@ TEST(PhStillCameraResource, ACameraIsFoundOnAnotherPortByItsModel) {
   other.setCamera("Canon EOS 100D@3-7");
   other.setLiveView(false);
   other.enable();
-  ASSERT_TRUE(waitFor([&] { return !other.getStatus().empty() &&
-                                   other.getStatus() != "Not in use"; }));
+  ASSERT_TRUE(waitFor([&] {
+    return !other.getStatus().empty() && other.getStatus() != "Not in use";
+  }));
   EXPECT_FALSE(other.isStreaming());
   other.disable();
 }
@@ -434,8 +439,9 @@ TEST(PhStillCameraResource, TwoAssetsCannotDriveOneCamera) {
   a.enable();
   ASSERT_TRUE(waitFor([&] { return a.isStreaming(); }));
   b.enable();
-  ASSERT_TRUE(waitFor(
-      [&] { return b.getStatus().find("another asset") != std::string::npos; }));
+  ASSERT_TRUE(waitFor([&] {
+    return b.getStatus().find("another asset") != std::string::npos;
+  }));
   EXPECT_FALSE(b.isStreaming());
   // Let go of it, and the other takes it.
   a.disable();
@@ -443,7 +449,8 @@ TEST(PhStillCameraResource, TwoAssetsCannotDriveOneCamera) {
   b.disable();
 }
 
-TEST(PhStillCameraResource, SendsItsSettingsOnOpenAndOnChangeAndLeavesEmptyOnesAlone) {
+TEST(PhStillCameraResource,
+     SendsItsSettingsOnOpenAndOnChangeAndLeavesEmptyOnesAlone) {
   auto body = std::make_shared<Body>();
   FakeCameraResource camera(body);
   camera.setLiveView(false);
@@ -530,8 +537,8 @@ TEST(PhStillCameraResource, AnyControlCanBeSetOnceAndIsListed) {
   EXPECT_FALSE(camera.setControl("imageformat", "nonsense"));
   EXPECT_TRUE(camera.setControl("imageformat", "S1"));
   const auto controls = camera.getControls();
-  auto it = std::ranges::find(controls, "imageformat",
-                              &PhStillCameraControl::name);
+  auto it =
+      std::ranges::find(controls, "imageformat", &PhStillCameraControl::name);
   ASSERT_NE(it, controls.end());
   EXPECT_EQ(it->value, "S1");
   camera.disable();
@@ -540,9 +547,9 @@ TEST(PhStillCameraResource, AnyControlCanBeSetOnceAndIsListed) {
 TEST(PhStillCameraResource, AListedCameraIsNamedAndAMissingOneStaysListed) {
   auto body = std::make_shared<Body>();
   FakeCameraResource camera(body);
-  EXPECT_NE(camera.getCameraListStr().find(
-                "Canon EOS 100D@3-7\tCanon EOS 100D"),
-            std::string::npos);
+  EXPECT_NE(
+      camera.getCameraListStr().find("Canon EOS 100D@3-7\tCanon EOS 100D"),
+      std::string::npos);
   camera.setCamera("Nikon D750@1-1");
   EXPECT_NE(camera.getCameraListStr().find("(not connected)"),
             std::string::npos);

@@ -115,8 +115,7 @@ TEST(PhEdsdkValues, ImageQualityAndHowManyFilesItMakes) {
   using K = PhEdsdkValueKind;
   EXPECT_EQ(phEdsdkValueText(K::ImageQuality, 0x0013ff0f), "L JPEG Fine");
   EXPECT_EQ(phEdsdkValueText(K::ImageQuality, 0x0064ff0f), "RAW");
-  EXPECT_EQ(phEdsdkValueText(K::ImageQuality, 0x00640013),
-            "RAW + L JPEG Fine");
+  EXPECT_EQ(phEdsdkValueText(K::ImageQuality, 0x00640013), "RAW + L JPEG Fine");
 }
 
 TEST(PhEdsdkValues, AnErrorIsWords) {
@@ -296,14 +295,12 @@ TEST_F(Fixture, ListsTheBodysSettingsInCommonWordsAndSendsItsCodes) {
   auto shutter = find(PhStillControl::kShutterSpeed);
   ASSERT_NE(shutter, controls.end());
   EXPECT_EQ(shutter->value, "1/125");
-  EXPECT_EQ(shutter->choices,
-            (std::vector<std::string>{"1/30", "1/125", "1"}));
+  EXPECT_EQ(shutter->choices, (std::vector<std::string>{"1/30", "1/125", "1"}));
   EXPECT_FALSE(shutter->readOnly);
 
   auto stops = find(PhStillControl::kExposureCompensation);
   ASSERT_NE(stops, controls.end());
-  EXPECT_EQ(stops->choices,
-            (std::vector<std::string>{"-2/3", "0", "+1/3"}));
+  EXPECT_EQ(stops->choices, (std::vector<std::string>{"-2/3", "0", "+1/3"}));
 
   auto mode = find("aeMode");
   ASSERT_NE(mode, controls.end());

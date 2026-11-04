@@ -3,9 +3,9 @@
 #include <cstdint>
 #include <string>
 
-// What the SDK's property codes mean, in the words PhStillControl uses: "1/125",
-// "5.6", "400", "+1/3", "Daylight". No SDK types, so the tables can be tested
-// anywhere.
+// What the SDK's property codes mean, in the words PhStillControl uses:
+// "1/125", "5.6", "400", "+1/3", "Daylight". No SDK types, so the tables can be
+// tested anywhere.
 enum class PhEdsdkValueKind : uint8_t {
   Iso,
   Aperture,

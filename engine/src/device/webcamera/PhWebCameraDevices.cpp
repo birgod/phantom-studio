@@ -1,5 +1,5 @@
-#include "PhWebCamDevices.hpp"
-#include "PhWebCam.hpp"
+#include "PhWebCameraDevices.hpp"
+#include "PhWebCamera.hpp"
 #include <mutex>
 #include <unordered_map>
 
@@ -7,7 +7,7 @@ namespace {
 std::mutex g_mutex;
 // Weak, so the map never keeps a camera open on its own: the holders decide,
 // and this only makes sure they hold the *same* one.
-std::unordered_map<std::string, std::weak_ptr<PhWebCam>> g_cameras;
+std::unordered_map<std::string, std::weak_ptr<PhWebCamera>> g_cameras;
 
 std::string keyOf(const std::string &deviceName, const std::string &formatKey) {
   // A newline cannot appear in either, so the two cannot run together into a
@@ -16,9 +16,9 @@ std::string keyOf(const std::string &deviceName, const std::string &formatKey) {
 }
 } // namespace
 
-std::shared_ptr<PhWebCam>
-PhWebCamDevices::acquire(const std::string &deviceName,
-                         const std::string &formatKey) {
+std::shared_ptr<PhWebCamera>
+PhWebCameraDevices::acquire(const std::string &deviceName,
+                            const std::string &formatKey) {
   const std::string key = keyOf(deviceName, formatKey);
 
   std::lock_guard lock(g_mutex);
@@ -27,7 +27,7 @@ PhWebCamDevices::acquire(const std::string &deviceName,
     if (auto existing = it->second.lock())
       return existing;
 
-  auto camera = std::make_shared<PhWebCam>();
+  auto camera = std::make_shared<PhWebCamera>();
   camera->setDeviceName(deviceName);
   camera->setFormatKey(formatKey);
   camera->open();
@@ -35,7 +35,7 @@ PhWebCamDevices::acquire(const std::string &deviceName,
   return camera;
 }
 
-void PhWebCamDevices::collect() {
+void PhWebCameraDevices::collect() {
   std::lock_guard lock(g_mutex);
   std::erase_if(g_cameras,
                 [](const auto &entry) { return entry.second.expired(); });

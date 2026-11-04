@@ -13,8 +13,9 @@
 // only listCameras() and openCamera().
 //
 // What it offers:
-//   "Live View"  camera sensor: the body's preview, decoded, as fast as it comes
-//   "Photo"      camera sensor: the newest picture taken, decoded. Stays empty
+//   "Live View"  camera sensor: the body's preview, decoded, as fast as it
+//   comes "Photo"      camera sensor: the newest picture taken, decoded. Stays
+//   empty
 //                for a RAW with no JPEG beside it
 //   "Still"      service (PhStillCameraAccess): take a picture, focus
 //
@@ -41,8 +42,8 @@ public:
   PhStillCameraResource();
   ~PhStillCameraResource() override;
 
-  // Which camera, by the id listCameras() gave it. Empty takes the first that no
-  // other asset is using.
+  // Which camera, by the id listCameras() gave it. Empty takes the first that
+  // no other asset is using.
   std::string getCamera() const;
   void setCamera(const std::string &id);
   // Connected cameras, "id\tname" per line, for the dropdown (options_method).
@@ -82,8 +83,8 @@ public:
   std::string getExposureCompensationListStr() const;
   std::string getWhiteBalanceListStr() const;
 
-  // Everything the body has, for scripts and the MCP tools, which reach settings
-  // no property names. Empty until the camera has opened.
+  // Everything the body has, for scripts and the MCP tools, which reach
+  // settings no property names. Empty until the camera has opened.
   std::vector<PhStillCameraControl> getControls() const;
   // Set any of them once, now. Not remembered: an asset's own settings are the
   // properties above. False, with the reason in the log, when it is not open or
@@ -94,24 +95,25 @@ public:
   // on failure or when nothing is saved. Waits for the camera.
   std::string takePhoto();
 
-  // Stop the camera threads of every live resource `which` picks. A plugin calls
-  // this from finalize() for its own types: the handles and the code their
-  // threads run are the plugin's, and it is unmapped right after.
-  static void stopAll(const std::function<bool(PhStillCameraResource &)> &which);
+  // Stop the camera threads of every live resource `which` picks. A plugin
+  // calls this from finalize() for its own types: the handles and the code
+  // their threads run are the plugin's, and it is unmapped right after.
+  static void
+  stopAll(const std::function<bool(PhStillCameraResource &)> &which);
 
 protected:
   // Cameras connected now. Asked from whichever thread shows the dropdown, and
   // while cameras are open, so it may not disturb them.
   virtual std::vector<PhStillCameraInfo> listCameras() const = 0;
 
-  // Open this camera. On the camera thread. Null with the reason in `error` when
-  // it cannot be opened now; it is asked again a second later.
+  // Open this camera. On the camera thread. Null with the reason in `error`
+  // when it cannot be opened now; it is asked again a second later.
   virtual std::unique_ptr<PhStillCamera>
   openCamera(const PhStillCameraInfo &camera, std::string &error) = 0;
 
-  // Stop the thread now. A derived type's destructor calls this first, since the
-  // thread calls openCamera() and the handle's methods -- code that is gone once
-  // the derived part is destroyed.
+  // Stop the thread now. A derived type's destructor calls this first, since
+  // the thread calls openCamera() and the handle's methods -- code that is gone
+  // once the derived part is destroyed.
   void stopCamera();
 
   void onEnable() override;

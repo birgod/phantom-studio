@@ -9,10 +9,10 @@
 struct __EdsObject {
   enum Kind { List, Camera, Item, Stream, EvfImage } kind;
   int references = 1;
-  int bodyIndex = 0;                         // Camera
-  std::vector<uint8_t> bytes;                // Stream
-  __EdsObject *stream = nullptr;             // EvfImage
-  std::string fileName;                      // Item
+  int bodyIndex = 0;             // Camera
+  std::vector<uint8_t> bytes;    // Stream
+  __EdsObject *stream = nullptr; // EvfImage
+  std::string fileName;          // Item
   EdsPropertyEventHandler onProperty = nullptr;
   EdsObjectEventHandler onObject = nullptr;
   EdsStateEventHandler onState = nullptr;
@@ -170,7 +170,8 @@ EdsError EDSAPI EdsGetChildCount(EdsBaseRef, EdsUInt32 *count) {
   return EDS_ERR_OK;
 }
 
-EdsError EDSAPI EdsGetChildAtIndex(EdsBaseRef, EdsInt32 index, EdsBaseRef *out) {
+EdsError EDSAPI EdsGetChildAtIndex(EdsBaseRef, EdsInt32 index,
+                                   EdsBaseRef *out) {
   std::lock_guard<std::recursive_mutex> lock(g_mutex);
   entered();
   // One object per body while it is open, as a session lives on the ref.
@@ -420,7 +421,8 @@ EdsError EDSAPI EdsDownloadEvfImage(EdsCameraRef camera, EdsEvfImageRef image) {
   return EDS_ERR_OK;
 }
 
-EdsError EDSAPI EdsSetPropertyEventHandler(EdsCameraRef camera, EdsPropertyEvent,
+EdsError EDSAPI EdsSetPropertyEventHandler(EdsCameraRef camera,
+                                           EdsPropertyEvent,
                                            EdsPropertyEventHandler handler,
                                            EdsVoid *context) {
   std::lock_guard<std::recursive_mutex> lock(g_mutex);
@@ -440,7 +442,8 @@ EdsError EDSAPI EdsSetObjectEventHandler(EdsCameraRef camera, EdsObjectEvent,
   return EDS_ERR_OK;
 }
 
-EdsError EDSAPI EdsSetCameraStateEventHandler(EdsCameraRef camera, EdsStateEvent,
+EdsError EDSAPI EdsSetCameraStateEventHandler(EdsCameraRef camera,
+                                              EdsStateEvent,
                                               EdsStateEventHandler handler,
                                               EdsVoid *context) {
   std::lock_guard<std::recursive_mutex> lock(g_mutex);

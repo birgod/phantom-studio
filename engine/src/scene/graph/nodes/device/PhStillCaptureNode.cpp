@@ -131,9 +131,8 @@ void PhStillCaptureNode::publishResult() {
 void PhStillCaptureNode::onProcessTick() {
   auto outs = getOutputs();
   outs[0]->setValue(
-      _impl->image
-          ? PhVariant(std::const_pointer_cast<PhImage>(_impl->image))
-          : PhVariant());
+      _impl->image ? PhVariant(std::const_pointer_cast<PhImage>(_impl->image))
+                   : PhVariant());
   outs[1]->setValue(PhVariant(_impl->path));
   outs[2]->setValue(PhVariant(_impl->error));
 }

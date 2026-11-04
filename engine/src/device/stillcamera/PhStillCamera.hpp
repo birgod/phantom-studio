@@ -10,13 +10,13 @@
 class PhImage;
 
 // A DSLR or mirrorless camera, the part every SDK does differently. A plugin
-// implements this and derives a PhStillCameraResource; the thread, reconnecting,
-// decoding and saving are written once there.
+// implements this and derives a PhStillCameraResource; the thread,
+// reconnecting, decoding and saving are written once there.
 
-// The controls a scene can set by name, whatever SDK drives the camera. A driver
-// answers to these names and speaks these values, so one asset means the same on
-// every platform: "1/125", "5.6", "400", "+1/3", "Daylight". Everything else the
-// camera has it lists under the SDK's own names.
+// The controls a scene can set by name, whatever SDK drives the camera. A
+// driver answers to these names and speaks these values, so one asset means the
+// same on every platform: "1/125", "5.6", "400", "+1/3", "Daylight". Everything
+// else the camera has it lists under the SDK's own names.
 namespace PhStillControl {
 inline constexpr const char *kIso = "iso";
 inline constexpr const char *kAperture = "aperture";
@@ -86,10 +86,10 @@ public:
     return PhStillGrab::Failed;
   }
 
-  // Take a picture and bring back what it produced, all of it (RAW + JPEG is two
-  // files), blocking until it is here. Live view is left as it was found.
-  // `keepOnCamera` also writes it to the card; otherwise the card is not touched
-  // when the body allows that.
+  // Take a picture and bring back what it produced, all of it (RAW + JPEG is
+  // two files), blocking until it is here. Live view is left as it was found.
+  // `keepOnCamera` also writes it to the card; otherwise the card is not
+  // touched when the body allows that.
   virtual bool capture(bool keepOnCamera, std::vector<PhStillPhoto> &photos,
                        std::string &error) = 0;
 

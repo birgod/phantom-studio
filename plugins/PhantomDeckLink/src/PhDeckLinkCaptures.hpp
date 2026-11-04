@@ -10,7 +10,7 @@ class PhDeckLinkCapture;
 // A capture device is exclusive: opening it twice fails, or takes it from
 // whoever had it. Two resources naming one card must therefore share one
 // capture, which going through here makes impossible to get wrong -- the same
-// arrangement as PhNdiSources and PhWebCamDevices.
+// arrangement as PhNdiSources and PhWebCameraDevices.
 //
 // Lifetime is the shared_ptr's: the card is released when the last holder lets
 // go.

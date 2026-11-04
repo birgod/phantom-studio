@@ -16,8 +16,8 @@ struct __EdsObject;
 // long exposure here does not hold up another camera.
 class PhEdsdkCamera : public PhStillCamera {
 public:
-  // What is connected. "<model>@<port name>" is the id: the SDK gives a port, and
-  // a body's serial number only inside a session.
+  // What is connected. "<model>@<port name>" is the id: the SDK gives a port,
+  // and a body's serial number only inside a session.
   static std::vector<PhStillCameraInfo> list();
   static std::unique_ptr<PhEdsdkCamera> open(const std::string &id,
                                              std::string &error);
@@ -51,7 +51,8 @@ private:
   // Only on the SDK's thread: control name -> shown value -> the body's code.
   std::map<std::string, std::map<std::string, uint32_t>> _codes;
 
-  // One shot in flight. The SDK's thread fills it; the camera thread waits on it.
+  // One shot in flight. The SDK's thread fills it; the camera thread waits on
+  // it.
   std::mutex _shotMutex;
   std::condition_variable _shotDone;
   std::vector<PhStillPhoto> _shotPhotos;

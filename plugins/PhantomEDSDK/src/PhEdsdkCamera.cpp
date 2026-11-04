@@ -12,7 +12,8 @@
 
 namespace {
 
-// A shot can be a long exposure, then a long download. Past this it is not coming.
+// A shot can be a long exposure, then a long download. Past this it is not
+// coming.
 constexpr auto kShotTimeout = std::chrono::seconds(120);
 // The half-pressed button: the SDK does not say when focus has locked here.
 constexpr auto kFocusTime = std::chrono::milliseconds(800);
@@ -105,9 +106,8 @@ struct PhEdsdkCamera::Events {
     return EDS_ERR_OK;
   }
 
-  static EdsError EDSCALLBACK property(EdsPropertyEvent event,
-                                       EdsPropertyID id, EdsUInt32 param,
-                                       EdsVoid *context) {
+  static EdsError EDSCALLBACK property(EdsPropertyEvent event, EdsPropertyID id,
+                                       EdsUInt32 param, EdsVoid *context) {
     (void)event;
     (void)param;
     // Not the live view's own, which change with every frame.
@@ -242,8 +242,10 @@ PhEdsdkCamera::~PhEdsdkCamera() {
   PhEdsdkHost::instance().run([&] {
     // No callback may reach this object after it is gone.
     EdsSetObjectEventHandler(_camera, kEdsObjectEvent_All, nullptr, nullptr);
-    EdsSetPropertyEventHandler(_camera, kEdsPropertyEvent_All, nullptr, nullptr);
-    EdsSetCameraStateEventHandler(_camera, kEdsStateEvent_All, nullptr, nullptr);
+    EdsSetPropertyEventHandler(_camera, kEdsPropertyEvent_All, nullptr,
+                               nullptr);
+    EdsSetCameraStateEventHandler(_camera, kEdsStateEvent_All, nullptr,
+                                  nullptr);
     EdsCloseSession(_camera);
     EdsRelease(_camera);
   });

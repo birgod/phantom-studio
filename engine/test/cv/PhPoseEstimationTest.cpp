@@ -10,7 +10,7 @@
 #include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
-#include "PhWebCamResource.hpp"
+#include "PhWebCameraResource.hpp"
 #include <Eigen/Geometry>
 #include <chrono>
 #include <cstdlib>
@@ -581,7 +581,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithAWebcam) {
   if (!webcam || !*webcam || detectorPath.empty() || posePath.empty())
     GTEST_SKIP() << "PHANTOM_BODY_TRACKER_WEBCAM / PHANTOM_BLAZEPOSE_* not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto camera = std::make_shared<PhWebCamResource>();
+  auto camera = std::make_shared<PhWebCameraResource>();
   if (const char *name = std::getenv("PHANTOM_WEBCAM_NAME"))
     camera->setDeviceName(name);
   auto detector = std::make_shared<PhModelResource>();
