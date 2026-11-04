@@ -32,8 +32,12 @@
 !PhantomFeetech/**
 !PhantomFtdi/
 !PhantomFtdi/**
+!PhantomEDSDK/
+!PhantomEDSDK/**
 !PhantomGemini/
 !PhantomGemini/**
+!PhantomGPhoto2/
+!PhantomGPhoto2/**
 !PhantomHap/
 !PhantomHap/**
 !PhantomJetson/

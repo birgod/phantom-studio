@@ -1,0 +1,10 @@
+[plugin]
+id = "GPhoto2"
+name = "gPhoto2"
+version = "0.1.0"
+module = "GPhoto2"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "DSLR and mirrorless cameras through libgphoto2 (Linux, macOS): live view, taking pictures, focus, and every setting the body offers."
+category = "Hardware"
+default_enabled = false

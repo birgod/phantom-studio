@@ -2,9 +2,36 @@
 #include <PhByteArray.hpp>
 #include <PhReflection.hpp>
 #include <cctype>
+#include <csetjmp>
+#include <cstdio> // jpeglib.h uses FILE and does not include it
 #include <cstdlib>
 #include <jpeglib.h>
 #include <string>
+
+namespace {
+
+// ⚠️ libjpeg's default error_exit calls exit(): one corrupt JPEG, from a file or
+// from a camera, would end the whole process without a word. And its warnings go
+// to stderr; a file that can still be read says nothing here.
+struct ErrorManager {
+  jpeg_error_mgr base;
+  std::jmp_buf jump;
+};
+
+[[noreturn]] void errorExit(j_common_ptr info) {
+  std::longjmp(reinterpret_cast<ErrorManager *>(info->err)->jump, 1);
+}
+
+void noOutput(j_common_ptr) {}
+
+jpeg_error_mgr *setUp(ErrorManager &errors) {
+  jpeg_error_mgr *base = jpeg_std_error(&errors.base);
+  base->error_exit = errorExit;
+  base->output_message = noOutput;
+  return base;
+}
+
+} // namespace
 
 bool PhJpegCodec::canDecode(const uint8_t *header, size_t headerSize,
                             const char *ext) const {
@@ -27,9 +54,13 @@ bool PhJpegCodec::decode(const uint8_t *data, size_t size,
                          PhImageDecodeResult &out,
                          const PhImageDecodeParams & /*params*/) const {
   struct jpeg_decompress_struct cinfo;
-  struct jpeg_error_mgr jerr;
+  ErrorManager errors;
 
-  cinfo.err = jpeg_std_error(&jerr);
+  cinfo.err = setUp(errors);
+  if (setjmp(errors.jump)) {
+    jpeg_destroy_decompress(&cinfo);
+    return false;
+  }
   jpeg_create_decompress(&cinfo);
   jpeg_mem_src(&cinfo, const_cast<unsigned char *>(data),
                static_cast<unsigned long>(size));
@@ -91,12 +122,19 @@ bool PhJpegCodec::encode(const PhImageEncodeInput &in, PhByteArray &out,
   quality = quality < 1 ? 1 : (quality > 100 ? 100 : quality);
 
   struct jpeg_compress_struct cinfo;
-  struct jpeg_error_mgr jerr;
-  cinfo.err = jpeg_std_error(&jerr);
-  jpeg_create_compress(&cinfo);
-
+  ErrorManager errors;
   unsigned char *buffer = nullptr;
   unsigned long bufferSize = 0;
+
+  cinfo.err = setUp(errors);
+  if (setjmp(errors.jump)) {
+    jpeg_destroy_compress(&cinfo);
+    if (buffer) {
+      free(buffer);
+    }
+    return false;
+  }
+  jpeg_create_compress(&cinfo);
   jpeg_mem_dest(&cinfo, &buffer, &bufferSize);
 
   cinfo.image_width = static_cast<JDIMENSION>(in.width);

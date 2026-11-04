@@ -1,0 +1,10 @@
+[plugin]
+id = "EDSDK"
+name = "Canon EDSDK"
+version = "0.1.0"
+module = "EDSDK"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Canon EOS cameras through Canon's EDSDK: live view, taking pictures, focus, and the exposure settings. The SDK comes from Canon; set EDSDK_DIR."
+category = "Hardware"
+default_enabled = false

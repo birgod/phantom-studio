@@ -66,6 +66,23 @@ TEST(PhImageTest, JpegEncodeProducesData) {
   EXPECT_EQ(encoded[1], 0xD8);
 }
 
+// ⚠️ libjpeg's own error handler calls exit(): the test would end the run.
+TEST(PhImageTest, ACorruptJpegFailsRatherThanEndingTheProcess) {
+  const uint8_t noImage[] = {0xff, 0xd8, 0x01, 0xff, 0xd9};
+  PhImage image;
+  EXPECT_FALSE(image.load(noImage, sizeof noImage));
+
+  PhImage source(32, 32, PhPixelFormat::RGB8);
+  source.fill(10, 20, 30, 255);
+  PhByteArray encoded;
+  ASSERT_TRUE(source.encode("jpg", encoded));
+  // Only the start of the header, as a cut-off transfer leaves it.
+  EXPECT_FALSE(image.load(encoded.data(), 8));
+  // And it still reads what is whole, after those.
+  EXPECT_TRUE(image.load(encoded.data(), encoded.size()));
+  EXPECT_EQ(image.width(), 32);
+}
+
 TEST(PhImageTest, JpegRejectsAlpha) {
   PhImage img(4, 4, PhPixelFormat::RGBA8);
   img.fill(1, 2, 3, 4);
