@@ -1,5 +1,6 @@
 #include <PhApplyCalibrationCommand.hpp>
 #include <PhArchive.hpp>
+#include <PhBoardPrint.hpp>
 #include <PhCalibration.hpp>
 #include <PhCalibrationBoardResource.hpp>
 #include <PhCalibrationProvider.hpp>
@@ -158,6 +159,7 @@ protected:
     }));
   }
 
+  int lastShown = 0;
   PhCalibrationServer *server = nullptr;
   std::shared_ptr<ScriptedProvider> provider;
   std::shared_ptr<FakeCamera> camera;
@@ -263,6 +265,73 @@ TEST(PhCalibration, ACameraPlacedFromAPoseSeesTheBoardTheSame) {
   }
 }
 
+TEST(PhBoardPrint, APageGivesSquaresOfWholeMillimetres) {
+  PhCalibrationBoard board;
+  board.squaresX = 10;
+  board.squaresY = 7;
+  // A4 landscape less 10 mm all round: 277 / 10 and 190 / 7.
+  PhCalibrationBoard sized =
+      phBoardForPaper(board, PhPaperSize::A4, true, 10.0f);
+  EXPECT_NEAR(sized.squareLength, 0.027f, 1e-6f);
+  EXPECT_NEAR(sized.markerLength, 0.02025f, 1e-6f);
+  EXPECT_TRUE(sized.isValid());
+  // Portrait, the width decides: 190 / 10.
+  sized = phBoardForPaper(board, PhPaperSize::A4, false, 10.0f);
+  EXPECT_NEAR(sized.squareLength, 0.019f, 1e-6f);
+  // Larger paper, larger squares: A2 landscape, 574 / 10 and 400 / 7.
+  sized = phBoardForPaper(board, PhPaperSize::A2, true, 10.0f);
+  EXPECT_NEAR(sized.squareLength, 0.057f, 1e-6f);
+  // A margin that leaves nothing is not a board.
+  sized = phBoardForPaper(board, PhPaperSize::A4, true, 200.0f);
+  EXPECT_FALSE(sized.isValid());
+}
+
+TEST(PhBoardPrint, AScreenGivesSquaresOfWholePixels) {
+  PhCalibrationBoard board;
+  board.squaresX = 10;
+  board.squaresY = 7;
+  EXPECT_EQ(phScreenPixelsPerSquare(board, 1920, 1080), 154); // 1080 / 7
+  const PhCalibrationBoard sized = phBoardForScreen(board, 1920, 1080, 600.0f);
+  EXPECT_NEAR(sized.squareLength, 154.0f * 0.6f / 1920.0f, 1e-6f);
+}
+
+TEST(PhBoardPrint, ABoardGoesInTheMiddleOfAWhitePage) {
+  PhImage image(4, 2, PhPixelFormat::RGBA8);
+  image.fill(0, 0, 0, 255);
+  const auto page = phBoardOnPage(image, 8, 6);
+  ASSERT_EQ(page->width(), 8);
+  const auto at = [&](int x, int y) {
+    return page->data()[(static_cast<size_t>(y) * 8 + x) * 4];
+  };
+  EXPECT_EQ(at(0, 0), 255);
+  EXPECT_EQ(at(1, 2), 255);
+  EXPECT_EQ(at(2, 2), 0);
+  EXPECT_EQ(at(5, 3), 0);
+  EXPECT_EQ(at(6, 3), 255);
+  EXPECT_EQ(at(2, 4), 255);
+}
+
+// Its numbers are the whole point: the page is the sheet and the picture on it
+// is the board's true size, in points.
+TEST(PhBoardPrint, APdfSaysItsSizeInPoints) {
+  PhCalibrationBoard board;
+  board.squaresX = 10;
+  board.squaresY = 7;
+  board = phBoardForPaper(board, PhPaperSize::A4, true, 10.0f);
+  PhImage image(1000, 700, PhPixelFormat::RGBA8);
+  image.fill(255, 255, 255, 255);
+  const std::string pdf =
+      phBoardPdf(image, board, phPaperMillimetres(PhPaperSize::A4, true));
+  EXPECT_EQ(pdf.rfind("%PDF-1.4", 0), 0u);
+  EXPECT_NE(pdf.find("/MediaBox [0 0 841.89 595.28]"), std::string::npos);
+  // 270 mm x 189 mm is 765.354 x 535.748 points.
+  EXPECT_NE(pdf.find("q 765.35"), std::string::npos);
+  EXPECT_NE(pdf.find("/Width 1000 /Height 700"), std::string::npos);
+  EXPECT_NE(pdf.find("27.0 mm"), std::string::npos);
+  EXPECT_NE(pdf.find("/Interpolate false"), std::string::npos);
+  EXPECT_NE(pdf.find("%%EOF"), std::string::npos);
+}
+
 TEST(PhBoardView, DistanceIsOverTheCornersBothSaw) {
   PhBoardView a, b;
   a.ids = {1, 2, 3, 4, 5};
@@ -347,13 +416,13 @@ TEST_F(PhCalibrationFixture, UnregisteringWaitsForTheQuestionUnderWay) {
 TEST_F(PhCalibrationFixture, TheBoardIsATextureThatRedrawsWhenItChanges) {
   auto first = board->acquireImage();
   ASSERT_NE(first, nullptr);
-  EXPECT_EQ(first->width(), 800);
-  EXPECT_EQ(first->height(), 600);
+  EXPECT_EQ(first->width(), 1000);
+  EXPECT_EQ(first->height(), 700);
   EXPECT_EQ(board->acquireImage(), first) << "drawn again for nothing";
-  board->setSquaresX(10);
+  board->setSquaresX(12);
   auto second = board->acquireImage();
   ASSERT_NE(second, nullptr);
-  EXPECT_EQ(second->width(), 1000);
+  EXPECT_EQ(second->width(), 1200);
 }
 
 TEST_F(PhCalibrationFixture, ItCapturesWhatIsInViewAndSaysWhenItCannot) {

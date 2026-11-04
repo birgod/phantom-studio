@@ -34,6 +34,41 @@ constexpr size_t kEnoughViews = 10;
 // things comes back. The detection loop would otherwise replace it at once.
 constexpr int64_t kNoteNs = 5'000'000'000;
 constexpr int64_t kNoteUntilCleared = std::numeric_limits<int64_t>::max();
+// How long the picture flashes when a view is taken.
+constexpr int64_t kFlashNs = 150'000'000;
+// How long the board has to stay in one state before the status says so: it
+// comes and goes from one picture to the next, and telling rebuilds the panel.
+constexpr int64_t kSteadyNs = 300'000'000;
+
+// What the board looks like from here. The frame of the picture says it, in a
+// colour you can read from across the room with the board in your hands.
+enum class BoardSeen { None, Part, Known, New };
+
+const char *nameOf(BoardSeen seen) {
+  switch (seen) {
+  case BoardSeen::Part:
+    return "Part";
+  case BoardSeen::Known:
+    return "Known";
+  case BoardSeen::New:
+    return "New";
+  default:
+    return "None";
+  }
+}
+
+std::array<uint8_t, 3> colourOf(BoardSeen seen) {
+  switch (seen) {
+  case BoardSeen::Part:
+    return {255, 170, 0}; // not enough of it
+  case BoardSeen::Known:
+    return {60, 170, 255}; // fine, but this view is taken
+  case BoardSeen::New:
+    return {50, 220, 90}; // hold it there
+  default:
+    return {230, 50, 40}; // nothing
+  }
+}
 
 PhCalibrationServer *calibrationServer() {
   return PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
@@ -60,6 +95,33 @@ struct Painter {
       put(x + i, y, color);
       put(x, y + i, color);
     }
+  }
+
+  void line(const PhVector2f &a, const PhVector2f &b, int thickness,
+            const std::array<uint8_t, 3> &color) const {
+    const float length = std::hypot(b.x() - a.x(), b.y() - a.y());
+    const int steps = std::max(1, static_cast<int>(std::ceil(length)));
+    for (int i = 0; i <= steps; ++i) {
+      const float t = static_cast<float>(i) / static_cast<float>(steps);
+      const int x = static_cast<int>(std::lround(a.x() + (b.x() - a.x()) * t));
+      const int y = static_cast<int>(std::lround(a.y() + (b.y() - a.y()) * t));
+      for (int dy = 0; dy < thickness; ++dy)
+        for (int dx = 0; dx < thickness; ++dx)
+          put(x + dx, y + dy, color);
+    }
+  }
+
+  void rectangle(int left, int top, int right, int bottom,
+                 const std::array<uint8_t, 3> &color) const {
+    for (int y = top; y < bottom; ++y)
+      for (int x = left; x < right; ++x)
+        put(x, y, color);
+  }
+
+  void flash() const {
+    for (size_t i = 0; i < static_cast<size_t>(width) * height * 4; i += 4)
+      for (int c = 0; c < 3; ++c)
+        pixels[i + c] = static_cast<uint8_t>((pixels[i + c] + 255) / 2);
   }
 
   // Lifts a cell of the frame towards green, so what is still uncovered shows.
@@ -97,20 +159,60 @@ coverageOf(const std::vector<PhBoardView> &views) {
   return cells;
 }
 
-std::shared_ptr<PhImage>
-annotated(const PhImage &source, const PhBoardDetection &detection,
-          const std::array<bool, kCoverageColumns * kCoverageRows> &coverage) {
+struct Annotation {
+  const PhBoardDetection &detection;
+  const std::array<bool, kCoverageColumns * kCoverageRows> &coverage;
+  int columns = 1; // of the board's corners
+  BoardSeen seen = BoardSeen::None;
+  // How far along holding still is, 0 to 1: auto capture fires at 1.
+  float held = 0.0f;
+  bool flash = false;
+};
+
+std::shared_ptr<PhImage> annotated(const PhImage &source,
+                                   const Annotation &what) {
   auto image = std::make_shared<PhImage>(source.width(), source.height(),
                                          PhPixelFormat::RGBA8);
   std::memcpy(image->data(), source.data(), image->totalBytes());
-  const Painter painter{image->data(), image->width(), image->height()};
+  const int width = image->width();
+  const int height = image->height();
+  const Painter painter{image->data(), width, height};
   for (int y = 0; y < kCoverageRows; ++y)
     for (int x = 0; x < kCoverageColumns; ++x)
-      if (coverage[y * kCoverageColumns + x])
+      if (what.coverage[y * kCoverageColumns + x])
         painter.tint(x, y);
-  const int size = std::max(3, image->width() / 160);
-  for (const PhVector2f &pixel : detection.pixels)
-    painter.cross(pixel.x(), pixel.y(), size, {255, 40, 200});
+  if (what.flash)
+    painter.flash();
+
+  // A net over the board: what was found is seen at a glance, and its corners
+  // hanging together says the ids are right.
+  const auto colour = colourOf(what.seen);
+  const int thickness = std::max(1, width / 640);
+  const auto &ids = what.detection.ids;
+  const auto &pixels = what.detection.pixels;
+  for (size_t i = 0; i < ids.size(); ++i)
+    for (size_t j = i + 1; j < ids.size(); ++j) {
+      const int a = std::min(ids[i], ids[j]);
+      const int b = std::max(ids[i], ids[j]);
+      const bool sameRow = b == a + 1 && a / what.columns == b / what.columns;
+      if (sameRow || b == a + what.columns)
+        painter.line(pixels[i], pixels[j], thickness, colour);
+    }
+  const int size = std::max(2, width / 240);
+  for (const PhVector2f &pixel : pixels)
+    painter.cross(pixel.x(), pixel.y(), size, {255, 255, 255});
+
+  // The frame of the picture, and along its foot how long to hold still.
+  const int frame = std::max(2, width / 100);
+  painter.rectangle(0, 0, width, frame, colour);
+  painter.rectangle(0, height - frame, width, height, colour);
+  painter.rectangle(0, 0, frame, height, colour);
+  painter.rectangle(width - frame, 0, width, height, colour);
+  if (what.held > 0.0f)
+    painter.rectangle(
+        0, height - frame,
+        static_cast<int>(static_cast<float>(width) * std::min(what.held, 1.0f)),
+        height, {255, 255, 255});
   return image;
 }
 
@@ -136,6 +238,8 @@ struct PhLensCalibratorResource::Impl {
   std::string status = "Not in use.";
   std::string note;
   int64_t noteUntilNs = 0;
+  BoardSeen boardSeen = BoardSeen::None;
+  int64_t flashUntilNs = 0;
 
   std::jthread worker;
   std::jthread solver;
@@ -185,6 +289,23 @@ struct PhLensCalibratorResource::Impl {
           views.size());
     return std::format("{} views. Solve once the picture is covered.",
                        views.size());
+  }
+
+  // The status with the board in this state. Called with `mutex` held.
+  std::string lookingStatus(BoardSeen state) const {
+    switch (state) {
+    case BoardSeen::None:
+      return "No board in view. " + viewsStatus();
+    case BoardSeen::Part:
+      return "Only part of the board in view. " + viewsStatus();
+    case BoardSeen::Known:
+      return "This view is already taken: move or tilt the board. " +
+             viewsStatus();
+    default:
+      return (autoCapture ? "Board in view: hold it still. "
+                          : "Board in view: capture when ready. ") +
+             viewsStatus();
+    }
   }
 
   // A view to keep, or why not. Called with `mutex` held.
@@ -239,6 +360,10 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
   bool streaming = false;
   PhBoardView previous;
   int64_t stillSinceNs = 0;
+  BoardSeen steadyCandidate = BoardSeen::None;
+  int64_t steadySinceNs = 0;
+  BoardSeen reported = BoardSeen::None;
+  bool everReported = false;
 
   while (!stop.stop_requested()) {
     std::shared_ptr<PhCameraSensor> picture;
@@ -302,16 +427,41 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
     bool captured = false;
     bool changed = false;
     std::array<bool, kCoverageColumns * kCoverageRows> coverage;
+    BoardSeen state = BoardSeen::None;
+    float held = 0.0f;
+    bool flash = false;
     {
       std::lock_guard lock(mutex);
       latest = detection;
-      if (autoCapture && now - stillSinceNs >= kStillNs &&
-          refuse(detection).empty() && isNewView(view)) {
-        views.push_back(view);
-        captured = true;
+      if (!detection.ids.empty())
+        state = !refuse(detection).empty() ? BoardSeen::Part
+                : isNewView(view)          ? BoardSeen::New
+                                           : BoardSeen::Known;
+      if (autoCapture && state == BoardSeen::New) {
+        held = static_cast<float>(now - stillSinceNs) /
+               static_cast<float>(kStillNs);
+        if (held >= 1.0f) {
+          views.push_back(view);
+          captured = true;
+          flashUntilNs = now + kFlashNs;
+          state = BoardSeen::Known;
+          held = 0.0f;
+        }
       }
+      boardSeen = state;
+      flash = now < flashUntilNs;
       coverage = coverageOf(views);
-      changed = setStatus(viewsStatus());
+
+      if (state != steadyCandidate) {
+        steadyCandidate = state;
+        steadySinceNs = now;
+      }
+      if (captured || !everReported ||
+          (reported != state && now - steadySinceNs >= kSteadyNs)) {
+        reported = state;
+        everReported = true;
+        changed = setStatus(lookingStatus(state));
+      }
     }
     if (captured)
       owner->notifyPropertyChanged("views");
@@ -321,7 +471,9 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
     PhCameraFrame out;
     out.stamp = frame->stamp;
     out.intrinsics = frame->intrinsics;
-    out.image = annotated(*image, detection, coverage);
+    out.image = annotated(*image, {detection, coverage,
+                                   std::max(1, description.squaresX - 1), state,
+                                   held, flash});
     output->publish(std::move(out));
     if (!streaming) {
       streaming = true;
@@ -523,6 +675,7 @@ bool PhLensCalibratorResource::capture() {
     if (why.empty()) {
       _impl->views.push_back(phBoardViewOf(_impl->latest));
       _impl->setStatus(_impl->viewsStatus());
+      _impl->flashUntilNs = PhFrameStamp::now() + kFlashNs;
       taken = true;
     } else {
       _impl->say(why);
@@ -655,6 +808,11 @@ float PhLensCalibratorResource::getCoverage() const {
          static_cast<float>(cells.size());
 }
 
+std::string PhLensCalibratorResource::getBoardSeen() const {
+  std::lock_guard lock(_impl->mutex);
+  return nameOf(_impl->boardSeen);
+}
+
 int PhLensCalibratorResource::getCornersInView() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->latest.ids.size());
@@ -745,6 +903,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much of the picture the captured corners have covered. The "
             "edges are where a lens bends most.")
+      .readonly_property("boardSeen", &PhLensCalibratorResource::getBoardSeen)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "What the frame of the Annotated picture says. None: no board. "
+            "Part: too little of it. Known: this view is already taken. New: "
+            "hold it there.")
       .readonly_property("cornersInView",
                          &PhLensCalibratorResource::getCornersInView)
       .meta(PhMeta::Transient, true)

@@ -1,12 +1,19 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhBoardPrint.hpp"
 #include "PhCalibration.hpp"
 #include "PhTextureResource.hpp"
 #include <memory>
 #include <string>
 
 class PhImage;
+
+// What a board's size follows from.
+//   Paper   a sheet: squares of the largest whole millimetres that fit
+//   Screen  a screen's pixels and its measured width: squares of whole pixels
+//   Custom  the lengths as typed: a board that already exists
+enum class PhCalibrationBoardSizing : uint8_t { Paper, Screen, Custom };
 
 // A calibration board as a project asset. It is a texture: shown on a sprite, a
 // monitor or a projector it is the board itself, and exportImage() writes it
@@ -20,9 +27,25 @@ public:
   PhCalibrationBoardResource();
   ~PhCalibrationBoardResource() override;
 
-  // Safe from any thread.
+  // The board as it stands, however it is sized. Safe from any thread.
   PhCalibrationBoard getBoard() const;
+  // A board of exactly these lengths (Custom).
   void setBoard(const PhCalibrationBoard &board);
+
+  PhCalibrationBoardSizing getSizing() const;
+  void setSizing(PhCalibrationBoardSizing sizing);
+  PhPaperSize getPaper() const;
+  void setPaper(PhPaperSize paper);
+  bool getLandscape() const;
+  void setLandscape(bool landscape);
+  float getMargin() const; // millimetres
+  void setMargin(float millimetres);
+  int getScreenWidth() const;
+  void setScreenWidth(int pixels);
+  int getScreenHeight() const;
+  void setScreenHeight(int pixels);
+  float getScreenWidthMm() const;
+  void setScreenWidthMm(float millimetres);
 
   int getSquaresX() const;
   void setSquaresX(int squares);
@@ -41,7 +64,8 @@ public:
 
   std::string getStatus() const;
 
-  // Writes the board's picture to the export path.
+  // Writes the board to the export path: a PDF at its true size on its sheet,
+  // or a PNG (a page at 300 dpi for paper, the screen's pixels for a screen).
   bool exportImage();
 
   void prepareGpuResources() override;

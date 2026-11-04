@@ -12,8 +12,10 @@ class PhCalibrationBoardResource;
 
 // Calibrating a camera's lens, as a device: it looks through a camera at a
 // calibration board, and what it sees comes out of its "Annotated" sensor, so
-// any Media Player shows it and a scene needs nothing special. Capture what you
-// want counted (or leave autoCapture on and move the board about), then solve.
+// any Media Player shows it and a scene needs nothing special. A net over the
+// board, and the frame of the picture in the colour of what it makes of it.
+// Capture what you want counted (or leave autoCapture on and move the board
+// about), then solve.
 //
 // The views are saved with the asset: a lens can be solved again with other
 // settings without shooting it again. The answer is ordinary data, which a
@@ -88,6 +90,9 @@ public:
   float getCoverage() const;
   // Corners of the board in view now.
   int getCornersInView() const;
+  // What the frame of the Annotated picture says: "None", no board; "Part", too
+  // little of it; "Known", this view is already taken; "New", hold it there.
+  std::string getBoardSeen() const;
 
 protected:
   void onEnable() override;

@@ -20,7 +20,9 @@
 #include <PhUnlitMaterial3dResource.hpp>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
@@ -497,6 +499,118 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
   }
   calibrator->disable();
   boardAsset->disable();
+}
+
+// The printed board: exported as a PDF, turned into a picture by a real PDF
+// renderer at a known resolution, found, and measured. A square has to come out
+// the millimetres the asset says, or nothing downstream is to scale.
+TEST_F(PhCvCalibrationRender, AnExportedPdfIsTheSizeItSays) {
+  if (std::system("pdftoppm -v > /dev/null 2>&1") != 0)
+    GTEST_SKIP() << "pdftoppm is not installed";
+  const auto folder =
+      std::filesystem::temp_directory_path() /
+      ("phantom-board-" +
+       std::to_string(
+           std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::create_directories(folder);
+  const std::filesystem::path pdf = folder / "board.pdf";
+
+  auto boardAsset = std::make_shared<PhCalibrationBoardResource>();
+  boardAsset->setExportPath(pdf.string());
+  ASSERT_TRUE(boardAsset->exportImage());
+  const PhCalibrationBoard board = boardAsset->getBoard();
+  EXPECT_NEAR(board.squareLength, 0.027f, 1e-6f); // A4 landscape, 10 x 7
+
+  constexpr int kDpi = 200;
+  const std::filesystem::path out = folder / "page";
+  const std::string command = "pdftoppm -png -singlefile -r " +
+                              std::to_string(kDpi) + " \"" + pdf.string() +
+                              "\" \"" + out.string() + "\"";
+  ASSERT_EQ(std::system(command.c_str()), 0);
+
+  PhImage page((out.string() + ".png").c_str());
+  ASSERT_TRUE(page.isValid());
+  // A4 landscape at 200 dpi.
+  EXPECT_NEAR(page.width(), 297.0 / 25.4 * kDpi, 1.5);
+  EXPECT_NEAR(page.height(), 210.0 / 25.4 * kDpi, 1.5);
+
+  const PhBoardDetection found = server->detectBoard(page, board);
+  ASSERT_EQ(static_cast<int>(found.ids.size()), board.cornerCount());
+  const float expected = 27.0f / 25.4f * kDpi;
+  for (size_t i = 0; i + 1 < found.ids.size(); ++i)
+    if (found.ids[i + 1] == found.ids[i] + 1 &&
+        found.ids[i] % (board.squaresX - 1) != board.squaresX - 2)
+      EXPECT_NEAR(found.pixels[i + 1].x() - found.pixels[i].x(), expected,
+                  0.5f);
+  // The whole board end to end, where an error would add up.
+  const size_t last = found.ids.size() - 1;
+  EXPECT_NEAR(found.pixels[last].x() - found.pixels[0].x(),
+              expected * (board.squaresX - 2), 1.0f);
+  EXPECT_NEAR(found.pixels[last].y() - found.pixels[0].y(),
+              expected * (board.squaresY - 2), 1.0f);
+  // In the middle of the sheet.
+  EXPECT_NEAR(0.5f * (found.pixels[last].x() + found.pixels[0].x()),
+              0.5f * page.width(), 1.5f);
+  std::filesystem::remove_all(folder);
+}
+
+// A screen: every square exactly its pixels, wherever a screen shows it.
+TEST_F(PhCvCalibrationRender, AScreenBoardIsWholePixelsAndCanBeFound) {
+  auto boardAsset = std::make_shared<PhCalibrationBoardResource>();
+  boardAsset->setSizing(PhCalibrationBoardSizing::Screen);
+  const auto image = boardAsset->acquireImage();
+  ASSERT_NE(image, nullptr);
+  EXPECT_EQ(image->width(), 1920);
+  EXPECT_EQ(image->height(), 1080);
+  const PhCalibrationBoard board = boardAsset->getBoard();
+  const PhBoardDetection found = server->detectBoard(*image, board);
+  ASSERT_EQ(static_cast<int>(found.ids.size()), board.cornerCount());
+  EXPECT_NEAR(found.pixels[1].x() - found.pixels[0].x(), 154.0f, 0.1f);
+}
+
+// To look at: --gtest_also_run_disabled_tests, and PHANTOM_CALIBRATION_DUMP
+// names a folder. What the Annotated picture looks like with the board held
+// there.
+TEST_F(PhCvCalibrationRender, DISABLED_DumpTheAnnotatedPicture) {
+  const char *folder = std::getenv("PHANTOM_CALIBRATION_DUMP");
+  ASSERT_NE(folder, nullptr);
+  auto boardAsset = std::make_shared<PhCalibrationBoardResource>();
+  const auto drawn = boardAsset->acquireImage();
+  ASSERT_NE(drawn, nullptr);
+  const auto soft = softened(*drawn);
+  const PhCalibrationBoard board = boardAsset->getBoard();
+  PhCameraIntrinsics k = truthLens();
+  k.distortion = PhLensDistortion::BrownConrady;
+  k.coeffs = {-0.25f, 0.08f, 0.0f, 0.0f, 0.0f};
+
+  auto device = std::make_shared<FakeCamera>();
+  auto calibrator = std::make_shared<PhLensCalibratorResource>();
+  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+  calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+  calibrator->enable();
+  auto output = calibrator->find<PhCameraSensor>("Annotated");
+
+  const auto showFor = [&](const PhMatrix4f &pose, int milliseconds,
+                           const char *name) {
+    const auto picture = photograph(*soft, board, k, pose);
+    const auto end = std::chrono::steady_clock::now() +
+                     std::chrono::milliseconds(milliseconds);
+    while (std::chrono::steady_clock::now() < end) {
+      PhCameraFrame frame;
+      frame.image = picture;
+      device->sensor->publish(std::move(frame));
+      std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    }
+    ASSERT_NE(output->latest(), nullptr);
+    output->latest()->image->save(
+        (std::string(folder) + "/" + name + ".png").c_str());
+  };
+  const PhMatrix4f left = makePose(0.3f, -0.3f, 0.1f, -0.12f, 0.03f, 0.75f);
+  showFor(left, 200, "1-new-holding");
+  showFor(left, 900, "2-taken");
+  showFor(makePose(0.4f, 0.3f, -0.1f, 0.5f, -0.1f, 0.5f), 200, "3-part");
+  showFor(makePose(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -2.0f), 200, "4-none");
+  calibrator->disable();
 }
 
 // The whole loop, as it is used: a camera that moves the board about, views
