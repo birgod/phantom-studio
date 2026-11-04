@@ -2,6 +2,7 @@
 #include <PhIpAddress.hpp>
 #include <PhOusterLidarResource.hpp>
 #include <PhPointCloud.hpp>
+#include <PhRange.hpp>
 #include <PhUdpSocket.hpp>
 #include <chrono>
 #include <cmath>

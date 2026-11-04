@@ -1,10 +1,10 @@
+#include <PhDepthCamera.hpp>
 #include <PhImage.hpp>
 #include <PhMediaPlayback.hpp>
 #include <PhMediaSource.hpp>
 #include <PhRealsenseDeviceResource.hpp>
 #include <PhRealsenseRegistration.hpp>
 #include <PhSensorComponent3d.hpp>
-#include <PhSensorOps.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -202,7 +202,7 @@ TEST_F(RealsenseTest, StreamsDepthInMetresWithRegisteredColour) {
   EXPECT_LT(baseline, 0.1f);
 
   snapshot(color->image, "realsense_color.png");
-  snapshot(PhSensorOps::colorizeDepth(*frame->depth, 0.2f, 4.0f),
+  snapshot(PhDepthOps::colorizeDepth(*frame->depth, 0.2f, 4.0f),
            "realsense_depth.png");
   snapshot(frame->color, "realsense_color_on_depth.png");
 

@@ -2,6 +2,7 @@
 
 #include <PhImage.hpp>
 #include <PhPointCloud.hpp>
+#include <PhRange.hpp>
 #include <PhSensor.hpp>
 #include <builtin_interfaces/msg/time.hpp>
 #include <memory>

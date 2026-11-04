@@ -1,11 +1,11 @@
 #include "PhDepthToPointCloudNode.hpp"
+#include "PhDepthCamera.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
-#include "PhSensorOps.hpp"
 #include <algorithm>
 
 struct PhDepthToPointCloudNode::Impl {
-  PhSensorOps::PointCloudParams params{.stride = 2};
+  PhDepthOps::PointCloudParams params{.stride = 2};
   // The sample the current cloud was made from: a graph that steps faster
   // than the sensor sees the same sample again, and deprojecting it twice is
   // waste. Held, so its address cannot be reused by a later sample.
@@ -84,7 +84,7 @@ void PhDepthToPointCloudNode::process() {
     _impl->lastFrame.reset();
   } else if (frame != _impl->lastFrame) {
     _impl->cloud = std::make_shared<PhPointCloud>(
-        PhSensorOps::depthToPointCloud(*frame, _impl->params));
+        PhDepthOps::depthToPointCloud(*frame, _impl->params));
     _impl->lastFrame = frame;
   }
 

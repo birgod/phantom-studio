@@ -1,8 +1,8 @@
 #include "PhDepthColorizeNode.hpp"
+#include "PhDepthCamera.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
-#include "PhSensorOps.hpp"
 #include <algorithm>
 
 struct PhDepthColorizeNode::Impl {
@@ -45,9 +45,9 @@ void PhDepthColorizeNode::process() {
   std::shared_ptr<PhImage> depth =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
   std::shared_ptr<PhImage> out =
-      depth ? PhSensorOps::colorizeDepth(*depth, _impl->minDepth,
-                                         _impl->maxDepth)
-            : nullptr;
+      depth
+          ? PhDepthOps::colorizeDepth(*depth, _impl->minDepth, _impl->maxDepth)
+          : nullptr;
   if (!outs.empty())
     outs[0]->setValue(out ? PhVariant(out) : PhVariant());
 }

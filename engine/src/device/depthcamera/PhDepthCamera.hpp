@@ -1,18 +1,44 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhImage.hpp"
 #include "PhPointCloud.hpp"
-#include "PhSensor.hpp"
+#include "PhSensors.hpp"
 #include <memory>
 
-class PhImage;
+// A depth camera's measurement: an image of distances. What sets it apart from
+// a laser measuring range (PhRange.hpp) is the pixel grid and the lens, which
+// are what register it to a colour image and turn it back into points. The
+// sample is the same whoever produced it: a RealSense, a ROS topic, a
+// simulator.
 
-// Conversions from sensor samples to what the rest of the engine consumes --
-// point clouds and viewable images. Dependency free, so they are the common
-// ground every consumer meets on: graph nodes, the 3D view, sensor video for
-// 2D scenes, and adapters in plugins (OpenCV, PCL) that start from the same
-// samples.
-namespace PhSensorOps {
+struct PhDepthFrame {
+  static constexpr const char *kKind = "Depth";
+  PhSensorStamp stamp;
+  // R32F, metres along the optical axis; 0 = no reading.
+  std::shared_ptr<const PhImage> depth;
+  PhSensorIntrinsics intrinsics;
+  // The working range; a reading outside it is noise. 0 = unknown.
+  float minRange = 0.0f;
+  float maxRange = 0.0f;
+  // Colour on the same pixel grid, when the device registers one to the
+  // other: color(x, y) is the colour of the point depth(x, y) measured. What
+  // colours a point cloud. Null when there is none.
+  std::shared_ptr<const PhImage> color;
+};
+
+using PhDepthSensor = PhSensorOf<PhDepthFrame>;
+
+// Depth as colour, warm near and cool far.
+PH_API std::shared_ptr<const PhImage>
+phSensorPicture(const PhDepthFrame &frame, const PhSensorViewParams &params);
+PH_API std::shared_ptr<PhPointCloud>
+phSensorPoints(const PhDepthFrame &frame, const PhSensorViewParams &params);
+inline PhSensorIntrinsics phSensorIntrinsics(const PhDepthFrame &frame) {
+  return frame.intrinsics;
+}
+
+namespace PhDepthOps {
 
 struct PointCloudParams {
   // Take every stride-th pixel in each direction: 2 is a quarter of the
@@ -39,23 +65,10 @@ PH_API PhPointCloud depthToPointCloud(const PhImage &depth,
 PH_API PhPointCloud depthToPointCloud(const PhDepthFrame &frame,
                                       const PointCloudParams &params = {});
 
-// A planar scan -> points. They lie in the scanner's plane (z = 0 of its frame:
-// x forward, y left), which in scene axes is the floor (x, z). Intensity
-// carries the device's intensity, or the range when it reports none.
-PH_API PhPointCloud scanToPointCloud(const PhLaserScanFrame &frame,
-                                     PhSensorAxes axes = PhSensorAxes::Scene);
-
-// A 3D scanner's cloud -> points in the chosen axes: its own frame (x forward,
-// y left, z up) passed through, or turned into scene axes. Colour and
-// intensity kept; a point without intensity takes its distance. Returns
-// outside the sample's working range are dropped.
-PH_API PhPointCloud cloudToPointCloud(const PhPointCloudFrame &frame,
-                                      PhSensorAxes axes = PhSensorAxes::Scene);
-
 // Depth (R32F metres) -> RGBA8 for looking at: near is warm, far is cool,
 // no reading is transparent black. Zero bounds use the image's own min / max.
 PH_API std::shared_ptr<PhImage> colorizeDepth(const PhImage &depth,
                                               float minDepth = 0.0f,
                                               float maxDepth = 0.0f);
 
-} // namespace PhSensorOps
+} // namespace PhDepthOps

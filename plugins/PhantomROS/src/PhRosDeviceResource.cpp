@@ -1,4 +1,6 @@
 #include "PhRosDeviceResource.hpp"
+#include "PhDepthCamera.hpp"
+#include "PhRange.hpp"
 #include "PhRosBackend.hpp"
 #include "PhRosProcess.hpp"
 #include "PhRosRuntime.hpp"
@@ -78,9 +80,8 @@ struct NodeSpec {
 std::vector<NodeSpec> nodesOf(const Config &config) {
   std::vector<NodeSpec> nodes;
   if (!config.node.empty())
-    nodes.push_back(
-        {config.node,
-         PhRosDeviceResource::splitArguments(config.nodeArguments)});
+    nodes.push_back({config.node, PhRosDeviceResource::splitArguments(
+                                      config.nodeArguments)});
   std::istringstream lines(config.moreNodes);
   for (std::string line; std::getline(lines, line);) {
     auto words = PhRosDeviceResource::splitArguments(line);
@@ -262,7 +263,8 @@ struct PhRosDeviceResource::Impl {
 
     for (const NodeSpec &spec : nodesOf(config)) {
       std::string error;
-      if (auto node = backend.loadComponent(spec.className, spec.arguments, error))
+      if (auto node =
+              backend.loadComponent(spec.className, spec.arguments, error))
         nodes.push_back(std::move(node));
       else
         failed(error);
@@ -291,10 +293,9 @@ struct PhRosDeviceResource::Impl {
                              std::shared_ptr<PhSensor> sensor, auto subscribe) {
       std::string error;
       const bool implied = info.empty();
-      auto handle =
-          subscribe(image, implied ? PhRosDeviceResource::siblingCameraInfo(image)
-                                   : info,
-                    error);
+      auto handle = subscribe(
+          image, implied ? PhRosDeviceResource::siblingCameraInfo(image) : info,
+          error);
       if (!handle && implied) {
         error.clear();
         handle = subscribe(image, std::string(), error);
@@ -329,9 +330,9 @@ struct PhRosDeviceResource::Impl {
     }
     if (sensors.scan && !config.scanTopic.empty()) {
       std::string error;
-      keep(backend.subscribeScan(config.scanTopic, sinkFor(sensors.scan),
-                                 error),
-           sensors.scan, error);
+      keep(
+          backend.subscribeScan(config.scanTopic, sinkFor(sensors.scan), error),
+          sensors.scan, error);
     }
     if (sensors.points && !config.pointsTopic.empty()) {
       std::string error;
@@ -487,8 +488,8 @@ void PhRosDeviceResource::declareSensors() {
       sensors.depth =
           old.depth ? old.depth : std::make_shared<PhDepthSensor>("Depth");
     if (!config.imuTopic.empty())
-      sensors.imu = old.imu ? old.imu
-                            : std::make_shared<PhImuSensor>("IMU", kImuHistory);
+      sensors.imu =
+          old.imu ? old.imu : std::make_shared<PhImuSensor>("IMU", kImuHistory);
     if (!config.rangeTopic.empty())
       sensors.range =
           old.range ? old.range : std::make_shared<PhRangeSensor>("Range");
@@ -496,8 +497,9 @@ void PhRosDeviceResource::declareSensors() {
       sensors.scan =
           old.scan ? old.scan : std::make_shared<PhLaserScanSensor>("Scan");
     if (!config.pointsTopic.empty())
-      sensors.points =
-          old.points ? old.points : std::make_shared<PhPointCloudSensor>("Points");
+      sensors.points = old.points
+                           ? old.points
+                           : std::make_shared<PhPointCloudSensor>("Points");
     _impl->sensors = sensors;
   }
   std::vector<std::shared_ptr<PhSensor>> declared;
@@ -546,7 +548,8 @@ PhRosDeviceResource::splitArguments(const std::string &line) {
   return words;
 }
 
-std::string PhRosDeviceResource::siblingCameraInfo(const std::string &imageTopic) {
+std::string
+PhRosDeviceResource::siblingCameraInfo(const std::string &imageTopic) {
   const size_t slash = imageTopic.find_last_of('/');
   if (slash == std::string::npos)
     return "camera_info";

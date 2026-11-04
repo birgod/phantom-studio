@@ -1,4 +1,5 @@
 #include "PhRealsenseDeviceResource.hpp"
+#include "PhDepthCamera.hpp"
 #include "PhRealsenseRegistration.hpp"
 #include <PhImage.hpp>
 #include <PhLog.hpp>
@@ -55,9 +56,8 @@ struct Mode {
     Mode mode;
     char x = 0, at = 0;
     std::istringstream in(text);
-    if (!(in >> mode.width >> x >> mode.height >> at >> mode.fps) ||
-        x != 'x' || at != '@' || mode.width <= 0 || mode.height <= 0 ||
-        mode.fps <= 0)
+    if (!(in >> mode.width >> x >> mode.height >> at >> mode.fps) || x != 'x' ||
+        at != '@' || mode.width <= 0 || mode.height <= 0 || mode.fps <= 0)
       return {};
     return mode;
   }
@@ -142,9 +142,8 @@ PhSensorDistortion toDistortion(rs2_distortion model) {
 }
 
 PhSensorIntrinsics intrinsicsOf(const rs2::frame &frame) {
-  const rs2_intrinsics in = frame.get_profile()
-                                .as<rs2::video_stream_profile>()
-                                .get_intrinsics();
+  const rs2_intrinsics in =
+      frame.get_profile().as<rs2::video_stream_profile>().get_intrinsics();
   PhSensorIntrinsics k;
   k.width = in.width;
   k.height = in.height;
@@ -309,8 +308,7 @@ std::vector<Camera> connectedCameras() {
       if (camera.serial.empty())
         continue;
       camera.name = infoOf(device, RS2_CAMERA_INFO_NAME);
-      camera.depthModes =
-          modesOf(device, RS2_STREAM_DEPTH, -1, RS2_FORMAT_Z16);
+      camera.depthModes = modesOf(device, RS2_STREAM_DEPTH, -1, RS2_FORMAT_Z16);
       camera.infraredModes =
           modesOf(device, RS2_STREAM_INFRARED, 1, RS2_FORMAT_Y8);
       camera.colorModes =
@@ -333,8 +331,8 @@ std::string modeListStr(const std::vector<Mode> &modes, const Mode &chosen) {
   for (const Mode &mode : modes)
     list += "\n" + mode.toString() + "\t" + mode.label();
   if (!chosen.isDefault() && std::ranges::find(modes, chosen) == modes.end())
-    list += "\n" + chosen.toString() + "\t" + chosen.label() +
-            " (not available)";
+    list +=
+        "\n" + chosen.toString() + "\t" + chosen.label() + " (not available)";
   return list;
 }
 
@@ -353,11 +351,9 @@ class Session {
 public:
   // Null when it cannot start; `why` then says so, for the caller to log once
   // rather than once per retry.
-  static std::unique_ptr<Session> start(rs2::context &context,
-                                        const Config &config,
-                                        const Sensors &sensors,
-                                        std::string &deviceName,
-                                        std::string &why) {
+  static std::unique_ptr<Session>
+  start(rs2::context &context, const Config &config, const Sensors &sensors,
+        std::string &deviceName, std::string &why) {
     auto device = findDevice(context, config.serial);
     if (!device) {
       why = config.serial.empty() ? "no camera connected"
@@ -430,8 +426,7 @@ public:
         if (sensor.supports(RS2_OPTION_EMITTER_ENABLED))
           sensor.set_option(RS2_OPTION_EMITTER_ENABLED,
                             options.emitterEnabled ? 1.0f : 0.0f);
-        if (options.emitterEnabled &&
-            sensor.supports(RS2_OPTION_LASER_POWER)) {
+        if (options.emitterEnabled && sensor.supports(RS2_OPTION_LASER_POWER)) {
           const rs2::option_range range =
               sensor.get_option_range(RS2_OPTION_LASER_POWER);
           float power = std::clamp(options.laserPower, range.min, range.max);
@@ -471,10 +466,10 @@ private:
            config.colorMode);
       want(_sensors.depth != nullptr, RS2_STREAM_DEPTH, -1, RS2_FORMAT_Z16,
            config.depthMode);
-      want(_sensors.infrared1 != nullptr, RS2_STREAM_INFRARED, 1,
-           RS2_FORMAT_Y8, config.depthMode);
-      want(_sensors.infrared2 != nullptr, RS2_STREAM_INFRARED, 2,
-           RS2_FORMAT_Y8, config.depthMode);
+      want(_sensors.infrared1 != nullptr, RS2_STREAM_INFRARED, 1, RS2_FORMAT_Y8,
+           config.depthMode);
+      want(_sensors.infrared2 != nullptr, RS2_STREAM_INFRARED, 2, RS2_FORMAT_Y8,
+           config.depthMode);
       want(_sensors.imu != nullptr, RS2_STREAM_ACCEL, -1,
            RS2_FORMAT_MOTION_XYZ32F, {});
       want(_sensors.imu != nullptr, RS2_STREAM_GYRO, -1,
@@ -545,8 +540,8 @@ private:
             colorProfile = stream.as<rs2::video_stream_profile>();
         }
         if (depthProfile && colorProfile)
-          _registration = PhRealsenseColorRegistration::make(*depthProfile,
-                                                             *colorProfile);
+          _registration =
+              PhRealsenseColorRegistration::make(*depthProfile, *colorProfile);
         if (!_registration)
           _align.emplace(RS2_STREAM_DEPTH);
       }
@@ -894,9 +889,7 @@ PhRealsenseDeviceResource::PhRealsenseDeviceResource()
   g_live.push_back(_impl);
 }
 
-PhRealsenseDeviceResource::~PhRealsenseDeviceResource() {
-  _impl->stopDriver();
-}
+PhRealsenseDeviceResource::~PhRealsenseDeviceResource() { _impl->stopDriver(); }
 
 void PhRealsenseDeviceResource::stopAll() {
   std::vector<std::shared_ptr<Impl>> live;
@@ -938,8 +931,8 @@ void PhRealsenseDeviceResource::declareSensors() {
                               : std::make_shared<PhCameraSensor>("Infrared 2");
     }
     if (config.imu)
-      sensors.imu = old.imu ? old.imu
-                            : std::make_shared<PhImuSensor>("IMU", kImuHistory);
+      sensors.imu =
+          old.imu ? old.imu : std::make_shared<PhImuSensor>("IMU", kImuHistory);
     _impl->sensors = sensors;
   }
   for (const std::shared_ptr<PhSensor> &sensor :
@@ -1166,7 +1159,8 @@ PH_REGISTRATION {
       .meta("options_method", "getDeviceListStr")
       .meta(PhMeta::Description,
             "The camera's serial number. Empty takes the first one connected.")
-      .readonly_property("deviceName", &PhRealsenseDeviceResource::getDeviceName)
+      .readonly_property("deviceName",
+                         &PhRealsenseDeviceResource::getDeviceName)
       .meta(PhMeta::Transient, true)
       .property("color", &PhRealsenseDeviceResource::getColor,
                 &PhRealsenseDeviceResource::setColor)

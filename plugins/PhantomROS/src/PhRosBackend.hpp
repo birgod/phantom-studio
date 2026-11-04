@@ -1,5 +1,7 @@
 #pragma once
 
+#include <PhDepthCamera.hpp>
+#include <PhRange.hpp>
 #include <PhSensor.hpp>
 #include <functional>
 #include <memory>
@@ -53,7 +55,7 @@ struct PhRosValue {
   uint64_t unsignedInteger = 0;
   double real = 0.0;
   std::string text;
-  std::vector<PhRosValue> items;                         // Array
+  std::vector<PhRosValue> items;                          // Array
   std::vector<std::pair<std::string, PhRosValue>> fields; // Object
 
   static PhRosValue ofBool(bool value) {
@@ -194,9 +196,10 @@ public:
                    std::string &error) = 0;
   // A publisher on `topic` in `type` (empty: the type the graph carries the
   // topic in).
-  virtual std::unique_ptr<PhRosPublisher>
-  advertise(const std::string &topic, const std::string &type, PhRosQos qos,
-            std::string &error) = 0;
+  virtual std::unique_ptr<PhRosPublisher> advertise(const std::string &topic,
+                                                    const std::string &type,
+                                                    PhRosQos qos,
+                                                    std::string &error) = 0;
 
   // ── TF ─────────────────────────────────────────────────────────────────
   // What /tf and /tf_static have said so far, as this process has heard it.
@@ -206,9 +209,9 @@ public:
   // Where `source` is in `target`, as the newest transforms put it: the
   // matrix that takes a point in `source` to `target` (ROS's frames, right
   // handed, metres). None when the two are not connected yet.
-  virtual std::optional<PhMatrix4f> lookupTransform(const std::string &target,
-                                                    const std::string &source)
-      const = 0;
+  virtual std::optional<PhMatrix4f>
+  lookupTransform(const std::string &target,
+                  const std::string &source) const = 0;
 
   // Loads a composable node into this process, the way `ros2 component load`
   // does into a container. `arguments` are what would follow the executable on

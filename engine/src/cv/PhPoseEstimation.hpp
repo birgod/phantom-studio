@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhDepthCamera.hpp"
 #include "PhMlTypes.hpp"
 #include "PhSensor.hpp"
 #include <memory>

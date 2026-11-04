@@ -1,3 +1,5 @@
+#include "PhDepthCamera.hpp"
+#include "PhRange.hpp"
 #include "PhRosBackend.hpp"
 #include "PhRosConvert.hpp"
 #include "PhRosMessage.hpp"
@@ -254,8 +256,9 @@ public:
       executorOptions.context = ros->context;
       // A few threads, so one busy node -- a camera driver converting frames
       // -- does not hold up the rest.
-      ros->executor = std::make_shared<rclcpp::executors::MultiThreadedExecutor>(
-          executorOptions, 4);
+      ros->executor =
+          std::make_shared<rclcpp::executors::MultiThreadedExecutor>(
+              executorOptions, 4);
       ros->executor->add_node(ros->node);
       ros->tf = std::make_shared<tf2_ros::Buffer>(ros->node->get_clock());
       ros->tfListener = std::make_shared<tf2_ros::TransformListener>(
@@ -270,7 +273,8 @@ public:
         try {
           executor->spin();
         } catch (const std::exception &e) {
-          log(PhRosLogLevel::Error, std::string("executor stopped: ") + e.what());
+          log(PhRosLogLevel::Error,
+              std::string("executor stopped: ") + e.what());
         }
       });
       _ros = std::move(ros);
@@ -374,7 +378,8 @@ public:
       std::shared_ptr<Binding> b = binding;
       binding->subscriptions.push_back(ros->node->create_generic_subscription(
           resolved, resolvedType, adaptedQos(*ros, resolved),
-          [b, loaded, sink](std::shared_ptr<const rclcpp::SerializedMessage> msg) {
+          [b, loaded,
+           sink](std::shared_ptr<const rclcpp::SerializedMessage> msg) {
             PhRosValue value;
             std::string why;
             if (!loaded->read(*msg, value, why)) {
@@ -481,8 +486,7 @@ public:
       // As a command line spells them; "--ros-args" is implied when left out,
       // since nothing else here would read the arguments.
       std::vector<std::string> args = arguments;
-      if (!args.empty() &&
-          std::ranges::find(args, "--ros-args") == args.end())
+      if (!args.empty() && std::ranges::find(args, "--ros-args") == args.end())
         args.insert(args.begin(), "--ros-args");
       rclcpp::NodeOptions options;
       options.context(ros->context);
@@ -491,8 +495,8 @@ public:
           factory->create_node_instance(options));
       auto base = wrapper->get_node_base_interface();
       ros->executor->add_node(base);
-      log(PhRosLogLevel::Info, "loaded " + className + " as " +
-                                   base->get_fully_qualified_name());
+      log(PhRosLogLevel::Info,
+          "loaded " + className + " as " + base->get_fully_qualified_name());
 
       std::weak_ptr<Ros> weak = ros;
       return std::make_unique<Handle>([weak, wrapper, factory, loader,
@@ -662,9 +666,9 @@ private:
       resolved =
           ros.node->get_node_topics_interface()->resolve_topic_name(topic);
       const auto graph = ros.node->get_topic_names_and_types();
-      if (auto it = graph.find(resolved); it != graph.end() &&
-                                          std::ranges::find(it->second, type) ==
-                                              it->second.end()) {
+      if (auto it = graph.find(resolved);
+          it != graph.end() &&
+          std::ranges::find(it->second, type) == it->second.end()) {
         std::string carried;
         for (const auto &t : it->second)
           carried += (carried.empty() ? "" : ", ") + t;
@@ -705,8 +709,8 @@ private:
 
   // The message type, loaded once. Only types the installation lists are
   // looked for: loading an unknown one is rclcpp throwing from deep inside.
-  std::shared_ptr<const PhRosMessageType> messageType(const std::string &type,
-                                                      std::string &error) const {
+  std::shared_ptr<const PhRosMessageType>
+  messageType(const std::string &type, std::string &error) const {
     std::lock_guard<std::mutex> lock(_typesMutex);
     if (auto it = _types.find(type); it != _types.end())
       return it->second;
@@ -740,9 +744,9 @@ private:
             continue;
           const size_t dot = line.find_last_of('.');
           const std::string type =
-              package + "/" + line.substr(0, dot == std::string::npos
-                                                 ? std::string::npos
-                                                 : dot);
+              package + "/" +
+              line.substr(0,
+                          dot == std::string::npos ? std::string::npos : dot);
           if (std::ranges::find(types, type) == types.end())
             types.push_back(type);
         }
@@ -889,8 +893,7 @@ private:
   // ones they may be loaded from. Kept across stop(): a typesupport library
   // is the installation's, not a run's.
   mutable std::mutex _typesMutex;
-  mutable std::map<std::string, std::shared_ptr<const PhRosMessageType>>
-      _types;
+  mutable std::map<std::string, std::shared_ptr<const PhRosMessageType>> _types;
   mutable std::vector<std::string> _installedTypes;
 };
 

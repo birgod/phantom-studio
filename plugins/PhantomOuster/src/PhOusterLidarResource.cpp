@@ -1,4 +1,5 @@
 #include "PhOusterLidarResource.hpp"
+#include "PhRange.hpp"
 #include <PhFilePath.hpp>
 #include <PhLog.hpp>
 #include <PhPointCloud.hpp>

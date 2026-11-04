@@ -1,4 +1,8 @@
+#include <PhGraphPort.hpp>
 #include <PhImage.hpp>
+#include <PhNode3d.hpp>
+#include <PhQuaternion.hpp>
+#include <PhRange.hpp>
 #include <PhRosBackend.hpp>
 #include <PhRosConvert.hpp>
 #include <PhRosDeviceResource.hpp>
@@ -6,10 +10,7 @@
 #include <PhRosRuntime.hpp>
 #include <PhRosTfComponent3d.hpp>
 #include <PhRosTopicNodes.hpp>
-#include <PhNode3d.hpp>
-#include <PhQuaternion.hpp>
 #include <PhRosValues.hpp>
-#include <PhGraphPort.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -20,8 +21,8 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <windows.h>
 #include <tlhelp32.h>
+#include <windows.h>
 #endif
 #include <filesystem>
 #include <fstream>
@@ -179,7 +180,8 @@ TEST(RosConvert, PointCloudKeepsFinitePointsAndTheirColour) {
     return f;
   };
   msg.fields = {field("x", 0, Field::FLOAT32), field("y", 4, Field::FLOAT32),
-                field("z", 8, Field::FLOAT32), field("rgb", 12, Field::FLOAT32)};
+                field("z", 8, Field::FLOAT32),
+                field("rgb", 12, Field::FLOAT32)};
   msg.point_step = 16;
   msg.width = 2;
   msg.height = 1;
@@ -265,11 +267,14 @@ TEST(RosDevice, TurnsTfIntoTheDevicesOpticalFrame) {
 
   // A scanner at the base: its forward is the device's forward, its left the
   // device's -x, its up the device's -y.
-  const PhMatrix4f scanner = PhRosDeviceResource::rosToDevice(
-      PhMatrix4f::Identity());
-  EXPECT_TRUE(apply(scanner, PhVector3f(1, 0, 0)).isApprox(PhVector3f(0, 0, 1)));
-  EXPECT_TRUE(apply(scanner, PhVector3f(0, 1, 0)).isApprox(PhVector3f(-1, 0, 0)));
-  EXPECT_TRUE(apply(scanner, PhVector3f(0, 0, 1)).isApprox(PhVector3f(0, -1, 0)));
+  const PhMatrix4f scanner =
+      PhRosDeviceResource::rosToDevice(PhMatrix4f::Identity());
+  EXPECT_TRUE(
+      apply(scanner, PhVector3f(1, 0, 0)).isApprox(PhVector3f(0, 0, 1)));
+  EXPECT_TRUE(
+      apply(scanner, PhVector3f(0, 1, 0)).isApprox(PhVector3f(-1, 0, 0)));
+  EXPECT_TRUE(
+      apply(scanner, PhVector3f(0, 0, 1)).isApprox(PhVector3f(0, -1, 0)));
 }
 
 // A child process runs from a script that sets up what a sourced ROS shell
@@ -374,9 +379,9 @@ TEST(RosValues, FieldsAreFoundAndPutByPath) {
 
   // A pin carries a number, a flag or text; anything with parts as JSON.
   EXPECT_DOUBLE_EQ(PhRosValues::toVariant(*z).toReal(), 2.0);
-  EXPECT_EQ(PhRosValues::toVariant(*PhRosValues::find(message, "pose"))
-                .toString(),
-            R"({"position":{"z":2.0}})");
+  EXPECT_EQ(
+      PhRosValues::toVariant(*PhRosValues::find(message, "pose")).toString(),
+      R"({"position":{"z":2.0}})");
   EXPECT_EQ(PhRosValues::fromVariant(PhVariant(true)).kind,
             PhRosValue::Kind::Bool);
 }
@@ -401,11 +406,11 @@ TEST(RosTf, PosesTurnIntoTheScenesAxes) {
 
   EXPECT_TRUE(apply(scene, PhVector3f::Zero(), 1.0f)
                   .isApprox(PhVector3f(-1.0f, 0.5f, 2.0f)));
-  EXPECT_TRUE(apply(scene, PhVector3f(0, 0, 1), 0.0f)
-                  .isApprox(PhVector3f(-1, 0, 0)))
+  EXPECT_TRUE(
+      apply(scene, PhVector3f(0, 0, 1), 0.0f).isApprox(PhVector3f(-1, 0, 0)))
       << "the node's forward is now the robot's: its old left";
-  EXPECT_TRUE(apply(scene, PhVector3f(0, 1, 0), 0.0f)
-                  .isApprox(PhVector3f(0, 1, 0)))
+  EXPECT_TRUE(
+      apply(scene, PhVector3f(0, 1, 0), 0.0f).isApprox(PhVector3f(0, 1, 0)))
       << "up stays up";
   const PhMatrix3f turn = scene.block<3, 3>(0, 0);
   EXPECT_NEAR(turn.determinant(), 1.0f, 1e-5f) << "a rotation, not a mirror";
@@ -535,8 +540,7 @@ TEST_F(RosRuntimeTest, PlacesSensorsWhereTfSaysTheyAre) {
 int runningCount(const std::string &program) {
   int count = 0;
 #if defined(_WIN32)
-  const std::wstring exe =
-      std::filesystem::path(program + ".exe").wstring();
+  const std::wstring exe = std::filesystem::path(program + ".exe").wstring();
   HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   PROCESSENTRY32W entry{};
   entry.dwSize = sizeof(entry);
@@ -652,8 +656,8 @@ TEST_F(RosRuntimeTest, PublishNodeReachesSubscribeNode) {
   publisher.setType("geometry_msgs/msg/Twist");
   publisher.setFields({"linear.x"});
   ASSERT_TRUE(publisher.findInput("linear.x"));
-  publisher.findInput("message")
-      ->setValue(PhVariant(std::string(R"({"angular":{"z":-0.25}})")));
+  publisher.findInput("message")->setValue(
+      PhVariant(std::string(R"({"angular":{"z":-0.25}})")));
   publisher.findInput("linear.x")->setValue(PhVariant(1.5));
   EXPECT_NE(publisher.getMessageTemplate().find("\"angular\""),
             std::string::npos);
@@ -670,8 +674,7 @@ TEST_F(RosRuntimeTest, PublishNodeReachesSubscribeNode) {
   ASSERT_TRUE(subscriber.findOutput("linear.x")->value().isValid())
       << publisher.getStatus() << " / " << subscriber.getStatus();
   EXPECT_DOUBLE_EQ(subscriber.findOutput("linear.x")->value().toReal(), 1.5);
-  EXPECT_DOUBLE_EQ(subscriber.findOutput("angular.z")->value().toReal(),
-                   -0.25);
+  EXPECT_DOUBLE_EQ(subscriber.findOutput("angular.z")->value().toReal(), -0.25);
   EXPECT_NE(subscriber.findOutput("message")->value().toString().find(
                 R"("linear":{"x":1.5)"),
             std::string::npos);
@@ -717,9 +720,9 @@ TEST_F(RosRuntimeTest, SubscribeNodeReadsAnotherProcesssTopicOfAnyType) {
   device->disable();
   ASSERT_TRUE(subscriber.findOutput("data")->value().isValid())
       << "subscriber status: " << status;
-  EXPECT_NE(subscriber.findOutput("data")->value().toString().find(
-                "Hello World"),
-            std::string::npos);
+  EXPECT_NE(
+      subscriber.findOutput("data")->value().toString().find("Hello World"),
+      std::string::npos);
 }
 
 // A robot in the world as TF has it -- 2 m ahead, turned a quarter to the

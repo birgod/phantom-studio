@@ -1,3 +1,5 @@
+#include <PhDepthCamera.hpp>
+#include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhNode3d.hpp>
@@ -5,7 +7,6 @@
 #include <PhSceneCapture.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSensorComponent3d.hpp>
-#include <PhDeviceResource.hpp>
 #include <cstdlib>
 #include <filesystem>
 #include <gtest/gtest.h>

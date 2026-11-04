@@ -1,9 +1,10 @@
 #include "PhSensorNodes.hpp"
+#include "PhDepthCamera.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhPointCloud.hpp"
+#include "PhRange.hpp"
 #include "PhReflection.hpp"
-#include "PhSensorOps.hpp"
 #include "PhTensor.hpp"
 
 namespace {
@@ -200,8 +201,8 @@ void PhLaserScanSensorNode::process() {
             ? nullptr
             : PhTensor::fromFloats({static_cast<int64_t>(frame.ranges.size())},
                                    frame.ranges.data());
-    _impl->cloud = std::make_shared<PhPointCloud>(
-        PhSensorOps::scanToPointCloud(frame));
+    _impl->cloud =
+        std::make_shared<PhPointCloud>(PhRangeOps::scanToPointCloud(frame));
   }
 
   auto outs = getOutputs();
@@ -222,8 +223,7 @@ struct PhPointCloudSensorNode::Impl {
 };
 
 PhPointCloudSensorNode::PhPointCloudSensorNode()
-    : PhSensorNode(PhPointCloudSensor::kKind),
-      _impl(std::make_unique<Impl>()) {
+    : PhSensorNode(PhPointCloudSensor::kKind), _impl(std::make_unique<Impl>()) {
   setName("Point Cloud Sensor");
   addOutput("frame", "pointCloudFrame");
   addOutput("pointCloud", "pointCloud");
@@ -239,7 +239,7 @@ void PhPointCloudSensorNode::process() {
   if (received) {
     _impl->frame = sensor->latest();
     _impl->cloud = std::make_shared<PhPointCloud>(
-        PhSensorOps::cloudToPointCloud(*_impl->frame));
+        PhRangeOps::cloudToPointCloud(*_impl->frame));
   }
 
   auto outs = getOutputs();

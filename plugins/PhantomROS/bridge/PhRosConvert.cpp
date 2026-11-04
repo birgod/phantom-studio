@@ -1,4 +1,5 @@
 #include "PhRosConvert.hpp"
+#include "PhRange.hpp"
 #include <PhByteArray.hpp>
 #include <algorithm>
 #include <cmath>
@@ -22,8 +23,8 @@ bool fits(const sensor_msgs::msg::Image &msg, size_t pixelBytes,
   }
   if (msg.step < msg.width * pixelBytes ||
       msg.data.size() < static_cast<size_t>(msg.step) * msg.height) {
-    error = "image buffer shorter than its " + std::to_string(msg.width) +
-            "x" + std::to_string(msg.height) + " " + msg.encoding + " size";
+    error = "image buffer shorter than its " + std::to_string(msg.width) + "x" +
+            std::to_string(msg.height) + " " + msg.encoding + " size";
     return false;
   }
   return true;
@@ -126,8 +127,8 @@ std::shared_ptr<PhImage> phRosCameraImage(const sensor_msgs::msg::Image &msg,
       break;
     case Layout::Mono16:
       for (int x = 0; x < w; ++x)
-        dst[x] = static_cast<uint8_t>(read16(src + x * 2, msg.is_bigendian) >>
-                                      8);
+        dst[x] =
+            static_cast<uint8_t>(read16(src + x * 2, msg.is_bigendian) >> 8);
       break;
     }
   }
@@ -139,8 +140,8 @@ std::shared_ptr<PhImage> phRosDepthImage(const sensor_msgs::msg::Image &msg,
                                          std::string &error) {
   const bool millimetres = msg.encoding == "16UC1" || msg.encoding == "mono16";
   if (!millimetres && msg.encoding != "32FC1") {
-    error = "unsupported depth encoding '" + msg.encoding +
-            "' (16UC1 or 32FC1)";
+    error =
+        "unsupported depth encoding '" + msg.encoding + "' (16UC1 or 32FC1)";
     return nullptr;
   }
   if (!fits(msg, millimetres ? 2 : 4, error))
@@ -155,8 +156,8 @@ std::shared_ptr<PhImage> phRosDepthImage(const sensor_msgs::msg::Image &msg,
     float *row = out + static_cast<size_t>(y) * w;
     if (millimetres) {
       for (int x = 0; x < w; ++x)
-        row[x] = static_cast<float>(read16(src + x * 2, msg.is_bigendian)) *
-                 0.001f;
+        row[x] =
+            static_cast<float>(read16(src + x * 2, msg.is_bigendian)) * 0.001f;
     } else {
       for (int x = 0; x < w; ++x) {
         uint32_t bits;
@@ -184,7 +185,8 @@ PhSensorIntrinsics phRosIntrinsics(const sensor_msgs::msg::CameraInfo &msg) {
   k.cx = static_cast<float>(msg.k[2]);
   k.cy = static_cast<float>(msg.k[5]);
 
-  const bool any = std::ranges::any_of(msg.d, [](double c) { return c != 0.0; });
+  const bool any =
+      std::ranges::any_of(msg.d, [](double c) { return c != 0.0; });
   if (!any)
     return k;
   size_t count = 0;
@@ -269,9 +271,8 @@ phRosPointCloud(const sensor_msgs::msg::PointCloud2 &msg, std::string &error) {
   const size_t count = static_cast<size_t>(msg.width) * msg.height;
   if (count == 0)
     return std::make_shared<PhPointCloud>();
-  if (msg.data.size() <
-      static_cast<size_t>(msg.row_step) * (msg.height - 1) +
-          static_cast<size_t>(msg.point_step) * msg.width) {
+  if (msg.data.size() < static_cast<size_t>(msg.row_step) * (msg.height - 1) +
+                            static_cast<size_t>(msg.point_step) * msg.width) {
     error = "point cloud buffer shorter than its size";
     return nullptr;
   }
@@ -322,7 +323,8 @@ phRosPointCloud(const sensor_msgs::msg::PointCloud2 &msg, std::string &error) {
   auto *points = reinterpret_cast<PhPointCloud::PackedPoint *>(data.data());
   uint32_t kept = 0;
   for (uint32_t row = 0; row < msg.height; ++row) {
-    const uint8_t *rowData = msg.data.data() + static_cast<size_t>(row) * msg.row_step;
+    const uint8_t *rowData =
+        msg.data.data() + static_cast<size_t>(row) * msg.row_step;
     for (uint32_t col = 0; col < msg.width; ++col) {
       const uint8_t *p = rowData + static_cast<size_t>(col) * msg.point_step;
       float px, py, pz;
@@ -342,12 +344,12 @@ phRosPointCloud(const sensor_msgs::msg::PointCloud2 &msg, std::string &error) {
         out.color[0] = static_cast<uint8_t>(packed >> 16);
         out.color[1] = static_cast<uint8_t>(packed >> 8);
         out.color[2] = static_cast<uint8_t>(packed);
-        out.color[3] = rgb->name == "rgba" ? static_cast<uint8_t>(packed >> 24)
-                                           : 255;
+        out.color[3] =
+            rgb->name == "rgba" ? static_cast<uint8_t>(packed >> 24) : 255;
       }
-      out.intensity = intensity ? readScalar(p + intensity->offset,
-                                             intensity->datatype)
-                                : std::sqrt(px * px + py * py + pz * pz);
+      out.intensity =
+          intensity ? readScalar(p + intensity->offset, intensity->datatype)
+                    : std::sqrt(px * px + py * py + pz * pz);
     }
   }
   auto cloud = std::make_shared<PhPointCloud>();

@@ -189,11 +189,7 @@ private:
 };
 
 using PhCameraSensor = PhSensorOf<PhCameraFrame>;
-using PhDepthSensor = PhSensorOf<PhDepthFrame>;
 using PhImuSensor = PhSensorOf<PhImuFrame>;
-using PhRangeSensor = PhSensorOf<PhRangeFrame>;
-using PhLaserScanSensor = PhSensorOf<PhLaserScanFrame>;
-using PhPointCloudSensor = PhSensorOf<PhPointCloudFrame>;
 using PhTagSensor = PhSensorOf<PhTagFrame>;
 using PhSkeletonSensor = PhSensorOf<PhSkeletonFrame>;
 using PhExpressionSensor = PhSensorOf<PhExpressionFrame>;

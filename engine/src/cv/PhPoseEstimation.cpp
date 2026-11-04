@@ -1,4 +1,5 @@
 #include "PhPoseEstimation.hpp"
+#include "PhDepthCamera.hpp"
 #include "PhImage.hpp"
 #include "PhTensor.hpp"
 #include <Eigen/Core>

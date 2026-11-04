@@ -1,24 +1,13 @@
-#include "PhSensorOps.hpp"
-#include "PhImage.hpp"
+#include "PhDepthCamera.hpp"
 #include "PhImageOps.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
 
-namespace PhSensorOps {
+namespace PhDepthOps {
 
 namespace {
-
-// Scanner frame (x forward, y left, z up) -> scene (x right, y up, z forward).
-PhMatrix4f scanToScene() {
-  PhMatrix4f m = PhMatrix4f::Zero();
-  m(0, 1) = -1.0f; // scene x = -left
-  m(1, 2) = 1.0f;  // scene y = up
-  m(2, 0) = 1.0f;  // scene z = forward
-  m(3, 3) = 1.0f;
-  return m;
-}
 
 bool colorUsable(const PhImage *color, const PhImage &depth) {
   if (!color || !color->isValid() || color->width() != depth.width() ||
@@ -160,79 +149,6 @@ PhPointCloud depthToPointCloud(const PhDepthFrame &frame,
   return cloud;
 }
 
-namespace {
-
-uint64_t stampNs(const PhSensorStamp &stamp) {
-  return static_cast<uint64_t>(stamp.deviceTimeNs != 0 ? stamp.deviceTimeNs
-                                                       : stamp.hostTimeNs);
-}
-
-} // namespace
-
-PhPointCloud scanToPointCloud(const PhLaserScanFrame &frame,
-                              PhSensorAxes axes) {
-  const bool scene = axes == PhSensorAxes::Scene;
-  const float maxRange = frame.maxRange > 0.0f
-                             ? frame.maxRange
-                             : std::numeric_limits<float>::infinity();
-  std::vector<PhPointCloud::Point> points;
-  points.reserve(frame.ranges.size());
-  for (size_t i = 0; i < frame.ranges.size(); ++i) {
-    const float range = frame.ranges[i];
-    if (!(range > 0.0f) || range < frame.minRange || range > maxRange)
-      continue;
-    const float angle =
-        frame.angleMin + frame.angleIncrement * static_cast<float>(i);
-    const float forward = range * std::cos(angle);
-    const float left = range * std::sin(angle);
-    PhPointCloud::Point point;
-    point.position = scene ? PhVector3f(-left, 0.0f, forward)
-                           : PhVector3f(forward, left, 0.0f);
-    point.intensity =
-        i < frame.intensities.size() ? frame.intensities[i] : range;
-    points.push_back(point);
-  }
-  PhPointCloud cloud;
-  cloud.setPoints(points);
-  cloud.setSensorToLocal(scene ? scanToScene() : PhMatrix4f::Identity());
-  cloud.setTimestampNs(stampNs(frame.stamp));
-  return cloud;
-}
-
-PhPointCloud cloudToPointCloud(const PhPointCloudFrame &frame,
-                               PhSensorAxes axes) {
-  const bool scene = axes == PhSensorAxes::Scene;
-  const PhMatrix4f toAxes = scene ? scanToScene() : PhMatrix4f::Identity();
-  const float maxRange = frame.maxRange > 0.0f
-                             ? frame.maxRange
-                             : std::numeric_limits<float>::infinity();
-  std::vector<PhPointCloud::Point> points;
-  if (frame.points) {
-    const PhPointCloud &cloud = *frame.points;
-    points.reserve(cloud.getPointCount());
-    PhVector3f p;
-    for (uint32_t i = 0; i < cloud.getPointCount(); ++i) {
-      if (!cloud.readPosition(i, p))
-        continue;
-      const float distance = p.norm();
-      if (distance < frame.minRange || distance > maxRange)
-        continue;
-      PhPointCloud::Point point;
-      const auto q = toAxes * PhVector4f(p.x(), p.y(), p.z(), 1.0f);
-      point.position = PhVector3f(q(0), q(1), q(2));
-      if (!cloud.readColor(i, point.color))
-        point.color = PhColor::White;
-      if (!cloud.readIntensity(i, point.intensity))
-        point.intensity = distance;
-      points.push_back(point);
-    }
-  }
-  PhPointCloud cloud;
-  cloud.setPoints(points);
-  cloud.setSensorToLocal(toAxes);
-  cloud.setTimestampNs(stampNs(frame.stamp));
-  return cloud;
-}
 std::shared_ptr<PhImage> colorizeDepth(const PhImage &depth, float minDepth,
                                        float maxDepth) {
   if (!depth.isValid() || depth.format() != PhPixelFormat::R32F)
@@ -271,76 +187,23 @@ std::shared_ptr<PhImage> colorizeDepth(const PhImage &depth, float minDepth,
   return out;
 }
 
-} // namespace PhSensorOps
-
-// ── Views (PhSensor.hpp) ─────────────────────────────────────────────────
-// Points in each sensor's own frame (the Optical axes above), which is what
-// the 3D view places with the sensor's pose.
-
-std::shared_ptr<const PhImage> phSensorPicture(const PhCameraFrame &frame,
-                                               const PhSensorViewParams &) {
-  if (!frame.image)
-    return nullptr;
-  if (frame.image->format() == PhPixelFormat::RGBA8)
-    return frame.image;
-  return PhImageOps::convert(*frame.image, PhPixelFormat::RGBA8);
-}
+} // namespace PhDepthOps
 
 std::shared_ptr<const PhImage>
 phSensorPicture(const PhDepthFrame &frame, const PhSensorViewParams &params) {
   if (!frame.depth)
     return nullptr;
-  return PhSensorOps::colorizeDepth(*frame.depth, params.minDepth,
-                                    params.maxDepth);
+  return PhDepthOps::colorizeDepth(*frame.depth, params.minDepth,
+                                   params.maxDepth);
 }
 
 std::shared_ptr<PhPointCloud> phSensorPoints(const PhDepthFrame &frame,
                                              const PhSensorViewParams &params) {
-  PhSensorOps::PointCloudParams points;
+  PhDepthOps::PointCloudParams points;
   points.stride = params.stride;
   points.minDepth = params.minDepth;
   points.maxDepth = params.maxDepth;
   points.axes = PhSensorAxes::Optical;
   return std::make_shared<PhPointCloud>(
-      PhSensorOps::depthToPointCloud(frame, points));
-}
-
-std::shared_ptr<PhPointCloud> phSensorPoints(const PhRangeFrame &frame,
-                                             const PhSensorViewParams &) {
-  auto cloud = std::make_shared<PhPointCloud>();
-  if (frame.range > 0.0f) {
-    PhPointCloud::Point hit;
-    hit.position = PhVector3f(0.0f, 0.0f, frame.range);
-    hit.intensity = frame.range;
-    cloud->setPoints({hit});
-  }
-  return cloud;
-}
-
-std::shared_ptr<PhPointCloud> phSensorPoints(const PhLaserScanFrame &frame,
-                                             const PhSensorViewParams &) {
-  return std::make_shared<PhPointCloud>(
-      PhSensorOps::scanToPointCloud(frame, PhSensorAxes::Optical));
-}
-
-std::shared_ptr<PhPointCloud> phSensorPoints(const PhPointCloudFrame &frame,
-                                             const PhSensorViewParams &) {
-  return std::make_shared<PhPointCloud>(
-      PhSensorOps::cloudToPointCloud(frame, PhSensorAxes::Optical));
-}
-std::shared_ptr<PhPointCloud> phSensorPoints(const PhSkeletonFrame &frame,
-                                             const PhSensorViewParams &) {
-  auto cloud = std::make_shared<PhPointCloud>();
-  std::vector<PhPointCloud::Point> points;
-  points.reserve(frame.positions.size());
-  for (size_t j = 0; j < frame.positions.size(); ++j) {
-    if (j < frame.confidence.size() && frame.confidence[j] <= 0.0f)
-      continue;
-    PhPointCloud::Point point;
-    point.position = frame.positions[j];
-    point.intensity = j < frame.confidence.size() ? frame.confidence[j] : 1.0f;
-    points.push_back(point);
-  }
-  cloud->setPoints(std::move(points));
-  return cloud;
+      PhDepthOps::depthToPointCloud(frame, points));
 }

@@ -1,5 +1,6 @@
 #include "PhPoseEstimation.hpp"
 #include "PhBodyTrackerResource.hpp"
+#include "PhDepthCamera.hpp"
 #include "PhEngine.hpp"
 #include "PhHumanoid.hpp"
 #include "PhImage.hpp"

@@ -1,3 +1,4 @@
+#include <PhDepthCamera.hpp>
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhOrbbecDeviceResource.hpp>

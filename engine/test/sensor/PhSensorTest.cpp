@@ -1,3 +1,4 @@
+#include <PhDepthCamera.hpp>
 #include <PhDepthColorizeNode.hpp>
 #include <PhDepthToPointCloudNode.hpp>
 #include <PhDeviceResource.hpp>
@@ -6,9 +7,9 @@
 #include <PhMediaPlayback.hpp>
 #include <PhMediaSource.hpp>
 #include <PhPropertyInfo.hpp>
+#include <PhRange.hpp>
 #include <PhSensorComponent3d.hpp>
 #include <PhSensorNodes.hpp>
-#include <PhSensorOps.hpp>
 #include <PhSensorPictureSource.hpp>
 #include <PhSensors.hpp>
 #include <PhTensor.hpp>
@@ -231,7 +232,7 @@ TEST(PhSensorIntrinsics, DeprojectAndProjectAreInverse) {
   EXPECT_NEAR(uv.y(), 50.0f, 1e-3f);
 }
 
-TEST(PhSensorOps, DepthDeprojectsIntoTheChosenAxes) {
+TEST(PhDepthOps, DepthDeprojectsIntoTheChosenAxes) {
   PhImage depth(4, 4, PhPixelFormat::R32F);
   auto *values = reinterpret_cast<float *>(depth.data());
   for (int i = 0; i < 16; ++i)
@@ -245,11 +246,11 @@ TEST(PhSensorOps, DepthDeprojectsIntoTheChosenAxes) {
   k.fx = k.fy = 2.0f;
   k.cx = k.cy = 2.0f;
 
-  PhSensorOps::PointCloudParams params;
+  PhDepthOps::PointCloudParams params;
   params.maxDepth = 5.0f;
   params.axes = PhSensorAxes::Optical;
   PhPointCloud optical =
-      PhSensorOps::depthToPointCloud(depth, k, nullptr, params);
+      PhDepthOps::depthToPointCloud(depth, k, nullptr, params);
   ASSERT_EQ(optical.getPointCount(), 14u);
   // Pixel (1, 0) is the first kept: its centre is (1, 0), as OpenCV and
   // librealsense count, at 1 m -- up and left of the axis, y down in optical.
@@ -261,8 +262,7 @@ TEST(PhSensorOps, DepthDeprojectsIntoTheChosenAxes) {
 
   // Scene axes are a camera node's: still in front (+z), and above is +y.
   params.axes = PhSensorAxes::Scene;
-  PhPointCloud scene =
-      PhSensorOps::depthToPointCloud(depth, k, nullptr, params);
+  PhPointCloud scene = PhDepthOps::depthToPointCloud(depth, k, nullptr, params);
   ASSERT_TRUE(scene.readPosition(0, p));
   EXPECT_FLOAT_EQ(p.x(), -0.5f);
   EXPECT_FLOAT_EQ(p.y(), 1.0f);
@@ -271,14 +271,14 @@ TEST(PhSensorOps, DepthDeprojectsIntoTheChosenAxes) {
 
   params.stride = 2;
   EXPECT_EQ(
-      PhSensorOps::depthToPointCloud(depth, k, nullptr, params).getPointCount(),
+      PhDepthOps::depthToPointCloud(depth, k, nullptr, params).getPointCount(),
       3u); // (0,0) has no reading
 }
 
-TEST(PhSensorOps, RegisteredColourColoursTheCloud) {
+TEST(PhDepthOps, RegisteredColourColoursTheCloud) {
   TestDevice device;
   device.publishDepth(1.0f, /*withColor=*/true);
-  PhPointCloud cloud = PhSensorOps::depthToPointCloud(*device.depth->latest());
+  PhPointCloud cloud = PhDepthOps::depthToPointCloud(*device.depth->latest());
   ASSERT_EQ(cloud.getPointCount(), 7u);
   PhColor c;
   ASSERT_TRUE(cloud.readColor(0, c));
@@ -287,14 +287,14 @@ TEST(PhSensorOps, RegisteredColourColoursTheCloud) {
   EXPECT_NE(cloud.getTimestampNs(), 0u);
 }
 
-TEST(PhSensorOps, ScanLiesOnTheFloorInSceneAxes) {
+TEST(PhRangeOps, ScanLiesOnTheFloorInSceneAxes) {
   PhLaserScanFrame scan;
   scan.angleMin = 0.0f;
   scan.angleIncrement = 3.14159265f / 2.0f;
   scan.ranges = {2.0f, 1.0f, 0.0f}; // forward, left, no return
   scan.maxRange = 10.0f;
 
-  PhPointCloud cloud = PhSensorOps::scanToPointCloud(scan);
+  PhPointCloud cloud = PhRangeOps::scanToPointCloud(scan);
   ASSERT_EQ(cloud.getPointCount(), 2u);
   PhVector3f p;
   ASSERT_TRUE(cloud.readPosition(0, p));
@@ -305,18 +305,18 @@ TEST(PhSensorOps, ScanLiesOnTheFloorInSceneAxes) {
   EXPECT_NEAR(p.x(), -1.0f, 1e-5f); // left is -x
   EXPECT_NEAR(p.z(), 0.0f, 1e-5f);
 
-  PhPointCloud own = PhSensorOps::scanToPointCloud(scan, PhSensorAxes::Optical);
+  PhPointCloud own = PhRangeOps::scanToPointCloud(scan, PhSensorAxes::Optical);
   ASSERT_TRUE(own.readPosition(1, p));
   EXPECT_NEAR(p.y(), 1.0f, 1e-5f); // the scanner's own y is left
 }
 
-TEST(PhSensorOps, ColorizedDepthIsWarmNearAndClearWhereEmpty) {
+TEST(PhDepthOps, ColorizedDepthIsWarmNearAndClearWhereEmpty) {
   PhImage depth(3, 1, PhPixelFormat::R32F);
   auto *values = reinterpret_cast<float *>(depth.data());
   values[0] = 0.5f;
   values[1] = 3.0f; // not the far end: the fitted map is purple there
   values[2] = 0.0f;
-  auto image = PhSensorOps::colorizeDepth(depth, 0.5f, 4.0f);
+  auto image = PhDepthOps::colorizeDepth(depth, 0.5f, 4.0f);
   ASSERT_TRUE(image);
   EXPECT_EQ(image->format(), PhPixelFormat::RGBA8);
   const uint8_t *px = image->data();

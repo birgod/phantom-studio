@@ -1,4 +1,5 @@
 #include "PhBodyTrackerResource.hpp"
+#include "PhDepthCamera.hpp"
 #include "PhEngine.hpp"
 #include "PhFrameStamp.hpp"
 #include "PhImage.hpp"

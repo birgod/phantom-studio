@@ -16,8 +16,8 @@
 class PhImage;
 class PhPointCloud;
 
-// What the engine knows about sensors: the kinds it ships and what one sample
-// of each holds. Nothing here names a product, a vendor or a setting -- those
+// What the engine knows about sensors: the common kinds and what one sample of
+// each holds. Nothing here names a product, a vendor or a setting -- those
 // belong to the plugin that drives the hardware (or simulates it), which fills
 // these in and publishes them through PhSensors.hpp.
 //
@@ -34,19 +34,18 @@ class PhPointCloud;
 // component and a Media Player show whatever answers, so a new kind needs no
 // change to either.
 //
-// The kinds here:
+// The kinds here, which several sorts of device share:
 //   Camera      images: colour, infrared, anything with a pixel grid
-//   Depth       a depth image in metres, with the colour registered to it when
-//               the device has one
 //   Imu         acceleration and angular velocity
-//   Range       one distance along one beam
-//   LaserScan   distances over a planar fan of beams
-//   PointCloud  a 3D cloud of returns
 //   Tag         an identified object coming and going: an RFID / NFC card
 //   Skeleton    a tracked body's joints: a motion capture suit, markers, a
 //               pose estimated from a camera
 //   Expressions a face's expressions as weights by name: a face tracker, a
 //               performer app
+//
+// And beside the devices that measure them, the same way a plugin's are:
+//   Depth       a depth image (PhDepthCamera.hpp)
+//   Range, LaserScan, PointCloud  distances measured by a beam (PhRange.hpp)
 
 // Which way the axes of a 3D result point.
 //
@@ -67,17 +66,6 @@ enum class PhSensorAxes : uint8_t {
 inline PhMatrix4f phSensorOpticalToScene() {
   PhMatrix4f m = PhMatrix4f::Identity();
   m(1, 1) = -1.0f;
-  return m;
-}
-
-// Scanner (x forward, y left, z up) -> optical (x right, y down, z forward):
-// the pose a scanner mounted at its device's origin takes (PhSensor::toDevice).
-inline PhMatrix4f phSensorScannerToOptical() {
-  PhMatrix4f m = PhMatrix4f::Zero();
-  m(0, 1) = -1.0f; // right = -left
-  m(1, 2) = -1.0f; // down = -up
-  m(2, 0) = 1.0f;  // forward
-  m(3, 3) = 1.0f;
   return m;
 }
 
@@ -168,21 +156,6 @@ struct PhCameraFrame {
   PhSensorIntrinsics intrinsics;
 };
 
-struct PhDepthFrame {
-  static constexpr const char *kKind = "Depth";
-  PhSensorStamp stamp;
-  // R32F, metres along the optical axis; 0 = no reading.
-  std::shared_ptr<const PhImage> depth;
-  PhSensorIntrinsics intrinsics;
-  // The working range; a reading outside it is noise. 0 = unknown.
-  float minRange = 0.0f;
-  float maxRange = 0.0f;
-  // Colour on the same pixel grid, when the device registers one to the
-  // other: color(x, y) is the colour of the point depth(x, y) measured. What
-  // colours a point cloud. Null when there is none.
-  std::shared_ptr<const PhImage> color;
-};
-
 struct PhImuFrame {
   static constexpr const char *kKind = "Imu";
   PhSensorStamp stamp;
@@ -192,41 +165,6 @@ struct PhImuFrame {
   PhVector3f gyro = PhVector3f(0.0f, 0.0f, 0.0f);  // rad/s
   bool hasAccel = false;
   bool hasGyro = false;
-};
-
-struct PhRangeFrame {
-  static constexpr const char *kKind = "Range";
-  PhSensorStamp stamp;
-  float range =
-      0.0f; // metres along the beam (+z of the sensor's optical frame)
-  float minRange = 0.0f;
-  float maxRange = 0.0f;
-};
-
-// A planar scan: ray i is at angleMin + i * angleIncrement, counter-clockwise
-// about +z of the scanner's frame from +x (x forward, y left -- the ROS
-// LaserScan convention most 2D LiDAR drivers already speak).
-struct PhLaserScanFrame {
-  static constexpr const char *kKind = "LaserScan";
-  PhSensorStamp stamp;
-  std::vector<float> ranges;      // 0 = no return
-  std::vector<float> intensities; // empty when the device reports none
-  float angleMin = 0.0f;
-  float angleIncrement = 0.0f;
-  float minRange = 0.0f;
-  float maxRange = 0.0f;
-};
-
-// A 3D scanner's returns (or any cloud a device measures), in the sensor's own
-// frame -- for a scanner x forward, y left, z up; its pose on the device
-// carries the turn into the device frame.
-struct PhPointCloudFrame {
-  static constexpr const char *kKind = "PointCloud";
-  PhSensorStamp stamp;
-  std::shared_ptr<const PhPointCloud> points;
-  // The working range; a return outside it is noise. 0 = unknown.
-  float minRange = 0.0f;
-  float maxRange = 0.0f;
 };
 
 // One edge of a tag reader's field: a tag arrived, or the one there left. A
@@ -307,19 +245,7 @@ struct PhSensorViewParams {
 
 PH_API std::shared_ptr<const PhImage>
 phSensorPicture(const PhCameraFrame &frame, const PhSensorViewParams &params);
-// Depth as colour, warm near and cool far.
-PH_API std::shared_ptr<const PhImage>
-phSensorPicture(const PhDepthFrame &frame, const PhSensorViewParams &params);
 
-PH_API std::shared_ptr<PhPointCloud>
-phSensorPoints(const PhDepthFrame &frame, const PhSensorViewParams &params);
-PH_API std::shared_ptr<PhPointCloud>
-phSensorPoints(const PhRangeFrame &frame, const PhSensorViewParams &params);
-PH_API std::shared_ptr<PhPointCloud>
-phSensorPoints(const PhLaserScanFrame &frame, const PhSensorViewParams &params);
-PH_API std::shared_ptr<PhPointCloud>
-phSensorPoints(const PhPointCloudFrame &frame,
-               const PhSensorViewParams &params);
 // The joints, as points in the sensor frame.
 PH_API std::shared_ptr<PhPointCloud>
 phSensorPoints(const PhSkeletonFrame &frame, const PhSensorViewParams &params);
@@ -327,8 +253,3 @@ phSensorPoints(const PhSkeletonFrame &frame, const PhSensorViewParams &params);
 inline PhSensorIntrinsics phSensorIntrinsics(const PhCameraFrame &frame) {
   return frame.intrinsics;
 }
-inline PhSensorIntrinsics phSensorIntrinsics(const PhDepthFrame &frame) {
-  return frame.intrinsics;
-}
-
-inline float phSensorBeam(const PhRangeFrame &frame) { return frame.range; }
