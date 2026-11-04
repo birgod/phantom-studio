@@ -75,6 +75,12 @@ public:
   // types walk their own objects. See PhSceneObject::updateContent.
   virtual void updateContent() {}
 
+  // A scene that draws for a live picture is stepped by that picture rather
+  // than by a clock (PhScene3d::getPlate): whether it has one, and the count
+  // that rises with each of its frames. Asked between steps.
+  virtual bool hasPlate() const { return false; }
+  virtual uint64_t plateFrameCount() const { return 0; }
+
   // The scene's contents to and from its file. Each scene type writes its own
   // archive; the base has none.
   virtual bool saveToFile(const std::string &path) const;

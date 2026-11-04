@@ -1,4 +1,6 @@
 #include "PhDeckLinkCapture.hpp"
+#include <PhArrivalClock.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhImage.hpp>
 #include <PhLog.hpp>
 #include <PhVideoFramePool.hpp>
@@ -120,6 +122,7 @@ struct PhDeckLinkCapture::Impl {
   mutable std::mutex frameMutex;
   PhVideoFrame latest;
   uint64_t frameCount = 0;
+  PhArrivalClock arrivals;
   // Buffers are recycled: a card produces a frame every field for as long as it
   // is running, and each one is megabytes.
   PhVideoFramePool pool;
@@ -389,6 +392,8 @@ struct PhDeckLinkCapture::Impl {
         }
     }
     std::lock_guard lock(frameMutex);
+    published.sequence = frameCount + 1;
+    published.captureTimeNs = arrivals.note(PhFrameStamp::now());
     latest = std::move(published);
     ++frameCount;
     if (firstFrame)

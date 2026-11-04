@@ -37,6 +37,12 @@ struct PhVideoFrame {
   int height = 0;
   PhPixelFormat format = PhPixelFormat::Unknown;
   double ptsSec = 0.0;
+  // For a live picture: its place in the stream, and when it was taken, on
+  // PhFrameStamp::now()'s clock -- what lets something measured at the same
+  // moment be told from something measured a frame later. 0 when the source
+  // does not say.
+  uint64_t sequence = 0;
+  int64_t captureTimeNs = 0;
   PhVideoFrameMemory memory = PhVideoFrameMemory::Cpu;
   int planeCount = 0;
   const uint8_t *planeData[PhVideoMaxPlanes]{};

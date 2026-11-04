@@ -969,6 +969,10 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
   uint64_t frameDue = 0;
   // Whether the step about to run was scheduled by the display's refresh.
   bool displayScheduled = false;
+  // The plate's frames this loop has taken a step for (see below).
+  uint64_t plateSeen = 0;
+  int64_t plateSeenNs = 0;
+  bool steppedByPlate = false;
   // The loop does not start the scene: play state is driven by Control entries
   // (start/stop/pause/resume) so an opened scene renders while still Stopped.
   refreshLifecycleSnapshot();
@@ -1029,6 +1033,39 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
     // reading it here (on the runtime thread) is safe and picks up property
     // edits applied in stepRuntime.
     const float target = _impl->scene->resolvedFps();
+
+    // A scene drawing for a live picture is stepped by that picture: one step
+    // for each frame, so none is drawn for twice or missed in steady running.
+    // ⚠️ Not a clock locked to the frames. A step on a clock lands wherever the
+    // clock says, and read "the newest frame" there; with a frame's arrival
+    // jittering about that moment it takes the same one twice and then skips
+    // one, and the picture stutters against the CG. Stepping as each arrives
+    // has no such moment. A plate that stops is not waited for: the scene goes
+    // back to its own rate until it returns.
+    if (_impl->scene->hasPlate()) {
+      constexpr int64_t kPlateStalledNs = 250'000'000;
+      for (;;) {
+        const uint64_t count = _impl->scene->plateFrameCount();
+        const int64_t nowNs = PhFrameStamp::now();
+        if (count != plateSeen) {
+          plateSeen = count;
+          plateSeenNs = nowNs;
+          steppedByPlate = true;
+          break;
+        }
+        if (stopToken.stop_requested() ||
+            nowNs - plateSeenNs > kPlateStalledNs) {
+          steppedByPlate = false;
+          break;
+        }
+        sleepUntil(SDL_GetPerformanceCounter() + frequency / 2000);
+      }
+      if (steppedByPlate) {
+        frameDue = 0;
+        _impl->countFrame(now);
+        continue;
+      }
+    }
 
     // A scene that waits for a source at its own rate is stepped by that
     // source, not by its own clock (see followSource).

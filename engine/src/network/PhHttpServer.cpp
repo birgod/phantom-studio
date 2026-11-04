@@ -154,6 +154,19 @@ bool PhHttpServer::start(const PhEndpoint &endpoint) {
     installSse(*_impl->server, route);
   }
 
+  // ⚠️ Not the library's default, SO_REUSEPORT: a second server on the port
+  // would bind happily, and the kernel would hand each connection to either.
+  // Two editors open answered half of every MCP client's calls from the wrong
+  // one ("object not found") with nothing to say why. A port in use is refused.
+  _impl->server->set_socket_options([](socket_t sock) {
+#ifdef _WIN32
+    httplib::set_socket_opt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1);
+#else
+    // Restarting straight after a stop still finds its port free.
+    httplib::set_socket_opt(sock, SOL_SOCKET, SO_REUSEADDR, 1);
+#endif
+  });
+
   const std::string host = endpoint.address().toString();
   int actualPort = 0;
   if (endpoint.port() == 0) {

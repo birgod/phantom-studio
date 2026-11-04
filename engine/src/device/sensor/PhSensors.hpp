@@ -74,6 +74,9 @@ public:
     return std::nullopt;
   }
   virtual std::optional<float> latestBeam() const { return std::nullopt; }
+  // When the newest sample was taken, on PhFrameStamp::now()'s clock; 0 before
+  // the first.
+  virtual int64_t latestTimeNs() const { return 0; }
 
 protected:
   // For PhSensorOf: stamps the host time when the producer left it out and
@@ -181,6 +184,11 @@ public:
         return phSensorBeam(*frame);
     }
     return std::nullopt;
+  }
+
+  int64_t latestTimeNs() const override {
+    FramePtr frame = latest();
+    return frame ? frame->stamp.hostTimeNs : 0;
   }
 
 private:

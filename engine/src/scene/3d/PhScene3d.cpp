@@ -2,6 +2,7 @@
 #include "PhCameraComponent3d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEvent.hpp"
+#include "PhFrameStamp.hpp"
 #include "PhLightComponent3d.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
@@ -11,6 +12,7 @@
 #include "PhReflection.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhScene3dImpl.hpp"
+#include "PhVideoFrame.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -135,6 +137,10 @@ componentTypeCatalogForBase(const std::string &baseName) {
 
 PhScene3d::PhScene3d()
     : PhScene(SceneType::Scene3D), _impl(std::make_unique<Impl>()) {
+  // A recorded plate (a rehearsal) simply runs: nothing else is there to start
+  // it. A live one takes no notice.
+  _impl->plate.setAutoPlay(true);
+  _impl->plate.setLoop(true);
   _impl->rootNode = std::make_unique<PhNode3d>("Root");
   _impl->rootNode->setScene(this);
 }
@@ -224,12 +230,16 @@ PhScene3d::describeComponentType(const std::string &typeName) const {
 }
 
 void PhScene3d::onSceneLoad() {
+  _impl->plate.setActive(true);
   if (_impl->rootNode)
     _impl->rootNode->load();
 }
 void PhScene3d::onSceneUnload() {
   if (_impl->rootNode)
     _impl->rootNode->unload();
+  _impl->plate.setActive(false);
+  _impl->plateFrame.reset();
+  _impl->plateCount = 0;
 }
 void PhScene3d::onSceneStart() {
   if (_impl->rootNode)
@@ -289,7 +299,54 @@ bool nodeHasLiveContent(const PhNode3d *node) {
 } // namespace
 
 bool PhScene3d::hasLiveContent() const {
-  return nodeHasLiveContent(getRootNode());
+  return hasPlate() || nodeHasLiveContent(getRootNode());
+}
+
+PhSharedRef<PhResource> PhScene3d::getPlate() const {
+  return _impl->plate.getSource();
+}
+
+void PhScene3d::setPlate(PhSharedRef<PhResource> plate) {
+  if (!_impl->plate.setSource(std::move(plate)))
+    return;
+  _impl->plateFrame.reset();
+  _impl->plateCount = 0;
+  notifyPropertyChanged("plate");
+}
+
+const std::string &PhScene3d::getPlateSensor() const {
+  return _impl->plate.sensor();
+}
+
+void PhScene3d::setPlateSensor(const std::string &name) {
+  if (_impl->plate.setSensor(name))
+    notifyPropertyChanged("plateSensor");
+}
+
+std::string PhScene3d::getPlateChoices() const {
+  return PhMediaPlayback::sourceChoices();
+}
+
+std::string PhScene3d::getPlateSensorChoices() const {
+  return _impl->plate.sensorChoices();
+}
+
+bool PhScene3d::hasPlateDevice() const { return _impl->plate.isDeviceSource(); }
+
+std::shared_ptr<const PhVideoFrame> PhScene3d::plateFrame() const {
+  return _impl->plateFrame;
+}
+
+int64_t PhScene3d::plateTimeNs() const {
+  return _impl->plateFrame ? _impl->plateFrame->captureTimeNs : 0;
+}
+
+bool PhScene3d::hasPlate() const {
+  return static_cast<bool>(_impl->plate.getSource());
+}
+
+uint64_t PhScene3d::plateFrameCount() const {
+  return _impl->plate.frameCount();
 }
 
 namespace {
@@ -337,6 +394,20 @@ void lateUpdateNodeContent(PhNode3d *node) {
 } // namespace
 
 void PhScene3d::updateContent() {
+  // First: everything below reads the tracker at this frame's time.
+  if (hasPlate()) {
+    const PhVideoFrame frame = _impl->plate.acquire();
+    const uint64_t count = _impl->plate.frameCount();
+    if (count != _impl->plateCount && frame.isValid()) {
+      auto held = std::make_shared<PhVideoFrame>(frame);
+      if (held->sequence == 0)
+        held->sequence = count;
+      if (held->captureTimeNs == 0)
+        held->captureTimeNs = PhFrameStamp::now();
+      _impl->plateFrame = std::move(held);
+      _impl->plateCount = count;
+    }
+  }
   peelNodePoses(getRootNode());
   updateNodeContent(getRootNode());
   lateUpdateNodeContent(getRootNode());
@@ -623,6 +694,28 @@ PH_REGISTRATION {
       .readonly_property("componentTypeCatalog",
                          &PhScene3d::getComponentTypeCatalog)
       .readonly_property("lights", &PhScene3d::getLights)
+      .method("getPlateChoices", &PhScene3d::getPlateChoices)
+      .meta(PhMeta::ReadOnly, true)
+      .method("getPlateSensorChoices", &PhScene3d::getPlateSensorChoices)
+      .meta(PhMeta::ReadOnly, true)
+      .property("plate", &PhScene3d::getPlate, &PhScene3d::setPlate)
+      .meta("options_method", "getPlateChoices")
+      .meta(PhMeta::Description,
+            "The live picture this scene is drawn to lie over: the camera's "
+            "own video, for CG in it. The scene then takes a step for each of "
+            "its frames, trackers are read at that frame's time, and a Plate "
+            "layer showing a camera of this scene shows the very frame that "
+            "camera's picture was drawn for.")
+      .readonly_property("hasPlateDevice", &PhScene3d::hasPlateDevice)
+      .meta(PhMeta::EditorVisible, false)
+      .property(
+          "plateSensor", [](const PhScene3d &s) { return s.getPlateSensor(); },
+          [](PhScene3d &s, const std::string &v) { s.setPlateSensor(v); })
+      .meta("options_method", "getPlateSensorChoices")
+      .meta(PhMeta::EditorVisibleWhen, "hasPlateDevice")
+      .meta(PhMeta::Description,
+            "Which of the device's sensors. Empty is the first with a "
+            "picture.")
       .property(
           "clearColor", [](const PhScene3d &s) { return s.getClearColor(); },
           [](PhScene3d &s, const PhColor &v) { s.setClearColor(v); })

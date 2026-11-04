@@ -37,8 +37,10 @@ public:
   std::string getSensorListStr() const;
 
   // How far behind now to read the tracker, in seconds. 0 is the newest sample
-  // as it stands; more than a sample's time reads between samples, smoothly,
-  // and holds the tracking back to meet a picture that arrives later.
+  // as it stands; more than a sample's time reads between samples, smoothly. In
+  // a scene with a plate (PhScene3d::getPlate) it is behind that frame's time
+  // instead: how much sooner the tracker hears of a moment than the picture of
+  // it arrives.
   double getDelay() const;
   void setDelay(double seconds);
 

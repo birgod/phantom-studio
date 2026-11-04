@@ -1,0 +1,583 @@
+#include <PhCamera3dSourceComponent2d.hpp>
+#include <PhCameraComponent3d.hpp>
+#include <PhCanvasComponent2d.hpp>
+#include <PhDeviceResource.hpp>
+#include <PhEngine.hpp>
+#include <PhFrameStamp.hpp>
+#include <PhGpuCommandBuffer.hpp>
+#include <PhGpuDevice.hpp>
+#include <PhGpuServer.hpp>
+#include <PhGpuTexture.hpp>
+#include <PhImage.hpp>
+#include <PhMediaPlayerComponent2d.hpp>
+#include <PhMediaResource.hpp>
+#include <PhMediaSource.hpp>
+#include <PhMesh3dResource.hpp>
+#include <PhMeshComponent3d.hpp>
+#include <PhMeshRendererComponent3d.hpp>
+#include <PhNode2d.hpp>
+#include <PhNode3d.hpp>
+#include <PhPlateSourceComponent2d.hpp>
+#include <PhPrimitiveMesh3d.hpp>
+#include <PhRendererComponent2d.hpp>
+#include <PhScene2d.hpp>
+#include <PhScene3d.hpp>
+#include <PhSceneBoard.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
+#include <PhSensors.hpp>
+#include <PhTrackedPoseComponent3d.hpp>
+#include <PhUnlitMaterial3dResource.hpp>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <gtest/gtest.h>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <thread>
+
+// Broadcast AR stands or falls here: the CG that goes out has to be the CG for
+// the frame it goes out with. One frame off and the CG slides across the
+// picture on every pan, however good everything else is.
+//
+// No hardware: frame N of a pretend plate is painted with N as its colour, and
+// the pretend tracker's reading for that moment puts a white bar at a column
+// made from N. So one read of the composite says which frame is behind which
+// CG, and the two have to agree on every read, whatever the timing did.
+namespace {
+
+constexpr const char *kStudioPath = "plate_match_studio.scene";
+constexpr const char *kShowPath = "plate_match_show.scene";
+constexpr int kWidth = 320;
+constexpr int kHeight = 180;
+constexpr int kCycle = 30;           // frame numbers repeat after this many
+constexpr int kLevelsPerFrame = 8;   // the red a frame number paints
+constexpr float kPixelsPerFrame = 4; // the columns a frame number moves the bar
+constexpr float kBarDistance = 5.0f;
+constexpr int64_t kFrameNs = 1'000'000'000LL * 1001 / 60000; // 59.94
+
+float focalPixels() {
+  return 0.5f * kHeight / std::tan(0.5f * 60.0f * 3.14159265f / 180.0f);
+}
+
+// The pretend capture: frames are published from outside, as a card's callback
+// does, and acquired as anything live is.
+class PlateSource : public PhMediaSource {
+public:
+  bool open() override { return true; }
+  void close() override {}
+  bool isOpen() const override { return true; }
+  uint64_t frameCount() const override {
+    std::lock_guard lock(_mutex);
+    return _count;
+  }
+  PhVideoFrame acquireFrame() override {
+    std::lock_guard lock(_mutex);
+    return _latest;
+  }
+  void publish(uint64_t number, int64_t takenNs) {
+    auto image =
+        std::make_shared<PhImage>(kWidth, kHeight, PhPixelFormat::RGBA8);
+    const auto red =
+        static_cast<uint8_t>(16 + (number % kCycle) * kLevelsPerFrame);
+    uint8_t *pixels = image->data();
+    for (int i = 0; i < kWidth * kHeight; ++i) {
+      pixels[i * 4] = red;
+      pixels[i * 4 + 1] = 0;
+      pixels[i * 4 + 2] = 0;
+      pixels[i * 4 + 3] = 255;
+    }
+    PhVideoFrame frame = phVideoFrameFromImage(std::move(image));
+    frame.sequence = number;
+    frame.captureTimeNs = takenNs;
+    std::lock_guard lock(_mutex);
+    _latest = std::move(frame);
+    ++_count;
+  }
+
+private:
+  mutable std::mutex _mutex;
+  PhVideoFrame _latest;
+  uint64_t _count = 0;
+};
+
+class PlateResource : public PhMediaResource {
+public:
+  std::shared_ptr<PlateSource> source = std::make_shared<PlateSource>();
+  std::shared_ptr<PhMediaSource> openSource() override { return source; }
+  bool isPositioned() const override { return false; }
+};
+
+class TrackerDevice : public PhDeviceResource {
+public:
+  std::shared_ptr<PhPoseSensor> pose =
+      std::make_shared<PhPoseSensor>("Pose", 256);
+  TrackerDevice() { setSensors({pose}); }
+  // Frame `number`'s moment, as heard at `timeNs`.
+  void publish(uint64_t number, int64_t timeNs) {
+    PhPoseFrame frame;
+    frame.stamp.sequence = number;
+    frame.stamp.hostTimeNs = timeNs;
+    // The camera to the left puts what it looks at to the right.
+    const float column =
+        kPixelsPerFrame * (static_cast<float>(number % kCycle) - kCycle / 2.0f);
+    frame.position =
+        PhVector3f(-column * kBarDistance / focalPixels(), 0.0f, 0.0f);
+    pose->publish(frame);
+  }
+};
+
+class PhPlateMatchRender : public ::testing::Test {
+protected:
+  static bool _ready;
+  static void SetUpTestSuite() {
+    _ready = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_ready)
+      PhEngine::getInstance().finalize();
+  }
+
+  PhSceneServer *_scenes = nullptr;
+  std::shared_ptr<PhScene3d> _studio;
+  std::shared_ptr<PhScene2d> _show;
+  std::shared_ptr<PlateResource> _plate = std::make_shared<PlateResource>();
+  std::shared_ptr<TrackerDevice> _tracker = std::make_shared<TrackerDevice>();
+  std::vector<std::shared_ptr<void>> _keep;
+  PhCameraComponent3d *_camera = nullptr;
+  PhTrackedPoseComponent3d *_tracked = nullptr;
+  PhCamera3dSourceComponent2d *_layer = nullptr;
+  PhPlateSourceComponent2d *_plateLayer = nullptr;
+  PhCanvasComponent2d *_canvas = nullptr;
+
+  void SetUp() override {
+    auto *gs =
+        _ready ? PhEngine::getInstance().getSubsystem<PhGpuServer>() : nullptr;
+    if (!gs || !gs->getDevice())
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    ASSERT_NE(_scenes, nullptr);
+
+    _studio = std::make_shared<PhScene3d>();
+    _studio->setName("Studio");
+    _studio->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+    auto *cameraNode = new PhNode3d("Camera");
+    _studio->getRootNode()->addChild(cameraNode);
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setResolution({kWidth, kHeight});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
+    _camera = camera.get();
+    cameraNode->addComponent(std::move(camera));
+    auto tracked = std::make_shared<PhTrackedPoseComponent3d>();
+    _tracked = tracked.get();
+    tracked->setDevice(PhSharedRef<PhDeviceResource>(_tracker));
+    cameraNode->addComponent(std::move(tracked));
+
+    // A tall white bar straight ahead.
+    auto material = std::make_shared<PhUnlitMaterial3dResource>();
+    material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    material->setDoubleSided(true);
+    _keep.push_back(material);
+    auto bar = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(0.2f, 10.0f, 0.01f));
+    _keep.push_back(bar);
+    auto *barNode = new PhNode3d("Bar");
+    barNode->transform().setPosition(PhVector3f(0.0f, 0.0f, kBarDistance));
+    _studio->getRootNode()->addChild(barNode);
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhSharedRef<PhMesh3dResource>(bar));
+    barNode->addComponent(std::move(mesh));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, material);
+    barNode->addComponent(std::move(renderer));
+    ASSERT_TRUE(_scenes->registerScene(kStudioPath, _studio));
+    ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kStudioPath)));
+
+    _show = std::make_shared<PhScene2d>();
+    _show->setName("Show");
+    auto *canvasNode = new PhNode2d("Program");
+    _show->getRootNode()->addChild(canvasNode);
+    canvasNode->setSize({static_cast<float>(kWidth), kHeight});
+    auto canvas = std::make_shared<PhCanvasComponent2d>();
+    _canvas = canvas.get();
+    canvasNode->addComponent(std::move(canvas));
+    // The last child is the front: the plate goes first.
+    auto *plateNode = new PhNode2d("Plate");
+    canvasNode->addChild(plateNode);
+    plateNode->setSize({static_cast<float>(kWidth), kHeight});
+    auto plateLayer = std::make_shared<PhPlateSourceComponent2d>();
+    _plateLayer = plateLayer.get();
+    plateNode->addComponent(std::move(plateLayer));
+    plateNode->addComponent(std::make_shared<PhRendererComponent2d>());
+    auto *layerNode = new PhNode2d("CG");
+    canvasNode->addChild(layerNode);
+    layerNode->setSize({static_cast<float>(kWidth), kHeight});
+    auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
+    _layer = layer.get();
+    layerNode->addComponent(std::move(layer));
+    layerNode->addComponent(std::make_shared<PhRendererComponent2d>());
+    ASSERT_TRUE(_scenes->registerScene(kShowPath, _show));
+    ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kShowPath)));
+
+    ASSERT_TRUE(studio()->runTaskSync([&](PhScene &) {
+      _studio->setPlate(PhSharedRef<PhResource>(_plate));
+    }));
+    ASSERT_TRUE(show()->runTaskSync(
+        [&](PhScene &) { _layer->setSourceCamera(_camera->getId()); }));
+    // Nothing draws a canvas nobody asks for: this is what an output's request
+    // looks like.
+    PhSceneRenderRequest request;
+    request.viewportId = 1;
+    request.enabled = true;
+    request.width = kWidth;
+    request.height = kHeight;
+    request.canvasId = canvasNode->getId();
+    show()->setRenderRequest(request);
+    PhSceneBoard::refreshDependencies();
+  }
+
+  void TearDown() override {
+    if (!_ready || !_scenes)
+      return;
+    _scenes->unregisterScene(kShowPath);
+    _scenes->unregisterScene(kStudioPath);
+    _show.reset();
+    _studio.reset();
+  }
+
+  std::shared_ptr<PhSceneRuntime> studio() const {
+    return _scenes->getRuntimeForSceneId(_scenes->getSceneId(kStudioPath));
+  }
+  std::shared_ptr<PhSceneRuntime> show() const {
+    return _scenes->getRuntimeForSceneId(_scenes->getSceneId(kShowPath));
+  }
+
+  // What the composite says: which frame's colour is behind it, and which frame
+  // the bar in front of it was drawn for. Empty until both are there.
+  struct Reading {
+    bool valid = false;
+    int plate = -1;
+    int cg = -1;
+  };
+  Reading read() {
+    Reading reading;
+    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    PhGpuTexture *texture = _canvas->getGpuTexture();
+    if (!gs || !texture)
+      return reading;
+    PhImage image(static_cast<int>(texture->width()),
+                  static_cast<int>(texture->height()), PhPixelFormat::RGBA8);
+    {
+      std::lock_guard lock(PhGpuServer::renderMutex());
+      auto cb = gs->getDevice()->acquireCommandBuffer();
+      if (!cb || !texture->download(*cb, image.data()))
+        return reading;
+    }
+    const uint8_t *row =
+        image.data() +
+        static_cast<size_t>(image.height() / 2) * image.width() * 4;
+    float first = -1.0f, last = -1.0f;
+    int red = -1;
+    for (int x = 0; x < image.width(); ++x) {
+      const uint8_t *p = row + static_cast<size_t>(x) * 4;
+      if (p[1] > 128) {
+        if (first < 0.0f)
+          first = static_cast<float>(x);
+        last = static_cast<float>(x);
+      } else if (p[1] < 8 && red < 0) {
+        red = p[0];
+      }
+    }
+    if (first < 0.0f || red < 0 || red < 16)
+      return reading;
+    const float column = 0.5f * (first + last) + 0.5f - 0.5f * kWidth;
+    reading.plate =
+        static_cast<int>(std::lround((red - 16.0f) / kLevelsPerFrame));
+    const float frames = column / kPixelsPerFrame + kCycle / 2.0f;
+    reading.cg = static_cast<int>(std::lround(frames)) % kCycle;
+    reading.valid = true;
+    return reading;
+  }
+
+  // One frame through, the order things happen on the wire: the tracker hears
+  // of the moment first, the picture of it arrives later.
+  void arrive(uint64_t number, int64_t startNs, int64_t delayNs) {
+    const int64_t takenNs = startNs + static_cast<int64_t>(number) * kFrameNs;
+    _tracker->publish(number, takenNs - delayNs);
+    _plate->source->publish(number, takenNs);
+  }
+};
+
+bool PhPlateMatchRender::_ready = false;
+
+} // namespace
+
+// A plate frame and the tracker's reading for it go out together, step by step.
+TEST_F(PhPlateMatchRender, TheCgOverAFrameIsTheCgForThatFrame) {
+  _tracked->setDelay(0.0);
+  const int64_t start = PhFrameStamp::now();
+  int compared = 0;
+  for (uint64_t n = 1; n <= 40; ++n) {
+    arrive(n, start, 0);
+    studio()->stepOnce();
+    show()->stepOnce();
+    const Reading reading = read();
+    if (!reading.valid)
+      continue;
+    ++compared;
+    EXPECT_EQ(reading.plate, static_cast<int>(n % kCycle)) << "at frame " << n;
+    EXPECT_EQ(reading.cg, reading.plate) << "at frame " << n;
+  }
+  ASSERT_GT(compared, 0) << "the composite was never readable";
+  EXPECT_GT(compared, 30);
+  EXPECT_EQ(_plateLayer->getShownSequence(), 40u);
+  EXPECT_EQ(_plateLayer->getSkippedFrames(), 0u);
+}
+
+// Without the delay, frames are read at the wrong moment: what the comparison
+// in the next test would catch.
+TEST_F(PhPlateMatchRender, WithoutTheDelayTheCgIsForAnotherMoment) {
+  const int64_t delay = kFrameNs * 5 / 2;
+  const int64_t start = PhFrameStamp::now();
+  int wrong = 0;
+  for (uint64_t n = 1; n <= 12; ++n) {
+    _tracker->publish(n + 2, start + static_cast<int64_t>(n + 2) * kFrameNs);
+    _plate->source->publish(n,
+                            start + static_cast<int64_t>(n) * kFrameNs + delay);
+    studio()->stepOnce();
+    show()->stepOnce();
+    const Reading reading = read();
+    wrong += reading.valid && reading.cg != reading.plate;
+  }
+  EXPECT_GT(wrong, 5);
+}
+
+// The tracker hears of a moment 2.5 frames before the picture of it arrives.
+TEST_F(PhPlateMatchRender, ADelayMeetsATrackerThatIsAhead) {
+  const int64_t delay = kFrameNs * 5 / 2;
+  ASSERT_TRUE(studio()->runTaskSync([&](PhScene &) {
+    _tracked->setDelay(static_cast<double>(delay) * 1e-9);
+  }));
+  const int64_t start = PhFrameStamp::now();
+  for (uint64_t n = 1; n <= 20; ++n) {
+    _tracker->publish(n, start + static_cast<int64_t>(n) * kFrameNs);
+  }
+  int compared = 0;
+  for (uint64_t n = 4; n <= 20; ++n) {
+    // Taken (and read) 2.5 frames after the tracker heard of it.
+    _plate->source->publish(n,
+                            start + static_cast<int64_t>(n) * kFrameNs + delay);
+    studio()->stepOnce();
+    show()->stepOnce();
+    const Reading reading = read();
+    if (!reading.valid)
+      continue;
+    ++compared;
+    EXPECT_EQ(reading.cg, reading.plate) << "at frame " << n;
+  }
+  ASSERT_GT(compared, 0) << "the composite was never readable";
+}
+
+// A CG scene that misses a frame: the composite stays on the pair it has.
+TEST_F(PhPlateMatchRender, ALateSceneBringsItsFrameLateWithIt) {
+  const int64_t start = PhFrameStamp::now();
+  uint64_t n = 1;
+  for (; n <= 5; ++n) {
+    arrive(n, start, 0);
+    studio()->stepOnce();
+    show()->stepOnce();
+  }
+  Reading before = read();
+  ASSERT_TRUE(before.valid) << "the composite was never readable";
+  // Newer frames arrive and the show steps, but the studio is not stepping.
+  for (int i = 0; i < 3; ++i, ++n) {
+    arrive(n, start, 0);
+    show()->stepOnce();
+    const Reading reading = read();
+    ASSERT_TRUE(reading.valid);
+    EXPECT_EQ(reading.plate, before.plate) << "a newer frame slid under old CG";
+    EXPECT_EQ(reading.cg, before.cg);
+  }
+  // It steps again: on to the newest, still together, and the ones it missed
+  // are counted.
+  studio()->stepOnce();
+  show()->stepOnce();
+  const Reading after = read();
+  ASSERT_TRUE(after.valid);
+  EXPECT_EQ(after.plate, static_cast<int>((n - 1) % kCycle));
+  EXPECT_EQ(after.cg, after.plate);
+  EXPECT_EQ(_plateLayer->getSkippedFrames(), 2u);
+}
+
+// What the Plate layer is for: the same late scene, with the camera's video on
+// a plain Media Player, slides a newer frame under old CG.
+TEST_F(PhPlateMatchRender, APlainPlayerLetsThePairSlip) {
+  ASSERT_TRUE(show()->runTaskSync([&](PhScene &) {
+    PhNode2d *node = _plateLayer->getNode();
+    node->removeComponent(_plateLayer);
+    _plateLayer = nullptr;
+    auto player = std::make_shared<PhMediaPlayerComponent2d>();
+    player->setSource(PhSharedRef<PhResource>(_plate));
+    node->addComponent(std::move(player));
+  }));
+  const int64_t start = PhFrameStamp::now();
+  uint64_t n = 1;
+  for (; n <= 5; ++n) {
+    arrive(n, start, 0);
+    studio()->stepOnce();
+    show()->stepOnce();
+  }
+  arrive(n, start, 0);
+  show()->stepOnce();
+  const Reading reading = read();
+  ASSERT_TRUE(reading.valid);
+  EXPECT_EQ(reading.plate, static_cast<int>(n % kCycle));
+  EXPECT_EQ(reading.cg, static_cast<int>((n - 1) % kCycle));
+}
+
+// A show that is behind the studio: it skips the pictures, never splits a pair.
+TEST_F(PhPlateMatchRender, ASlowCompositeTakesWholePairs) {
+  const int64_t start = PhFrameStamp::now();
+  int compared = 0;
+  for (uint64_t n = 1; n <= 30; ++n) {
+    arrive(n, start, 0);
+    studio()->stepOnce();
+    if (n % 3 != 0)
+      continue;
+    show()->stepOnce();
+    const Reading reading = read();
+    if (!reading.valid)
+      continue;
+    ++compared;
+    EXPECT_EQ(reading.cg, reading.plate) << "at frame " << n;
+    EXPECT_EQ(reading.plate, static_cast<int>(n % kCycle)) << "at frame " << n;
+  }
+  ASSERT_GT(compared, 0) << "the composite was never readable";
+}
+
+// Everything at once, as it runs: both scenes on their own threads, a plate and
+// a tracker delivered with jitter on theirs, scenes that hitch, and the
+// composite looked at as it is.
+TEST_F(PhPlateMatchRender, TheyStayTogetherUnderRealTiming) {
+  const int64_t delay = kFrameNs * 2;
+  ASSERT_TRUE(studio()->runTaskSync([&](PhScene &) {
+    _tracked->setDelay(static_cast<double>(delay) * 1e-9);
+  }));
+  const bool control = std::getenv("PHANTOM_PLATE_CONTROL") != nullptr;
+  if (control)
+    ASSERT_TRUE(show()->runTaskSync([&](PhScene &) {
+      PhNode2d *node = _plateLayer->getNode();
+      node->removeComponent(_plateLayer);
+      _plateLayer = nullptr;
+      auto player = std::make_shared<PhMediaPlayerComponent2d>();
+      player->setSource(PhSharedRef<PhResource>(_plate));
+      node->addComponent(std::move(player));
+    }));
+  studio()->setThreaded(true);
+  show()->setThreaded(true);
+
+  std::atomic<bool> running{true};
+  std::atomic<uint64_t> sent{0};
+  // Far enough apart in time that a late arrival still lands in order.
+  const int64_t start = PhFrameStamp::now();
+  std::thread wire([&] {
+    std::mt19937 random(11);
+    std::uniform_int_distribution<int> jitterUs(0, 5000);
+    for (uint64_t n = 1; running; ++n) {
+      const int64_t takenNs = start + static_cast<int64_t>(n) * kFrameNs;
+      std::this_thread::sleep_until(std::chrono::steady_clock::time_point(
+          std::chrono::nanoseconds(takenNs - delay + jitterUs(random) * 1000)));
+      _tracker->publish(n, takenNs - delay);
+      std::this_thread::sleep_until(std::chrono::steady_clock::time_point(
+          std::chrono::nanoseconds(takenNs + jitterUs(random) * 1000)));
+      _plate->source->publish(n, takenNs);
+      sent = n;
+    }
+  });
+
+  int compared = 0;
+  int mismatched = 0;
+  constexpr int kLooks = 180;
+  for (int look = 0; look < kLooks; ++look) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(13));
+    // Now and then a scene hitches, for most of two frames.
+    if (look % 37 == 36)
+      (look % 2 ? studio() : show())->postTask([](PhScene &) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+      });
+    Reading reading;
+    ASSERT_TRUE(show()->runTaskSync([&](PhScene &) { reading = read(); }));
+    if (!reading.valid)
+      continue;
+    ++compared;
+    if (reading.cg != reading.plate) {
+      ++mismatched;
+      if (!control)
+        ADD_FAILURE() << "look " << look << ": frame " << reading.plate
+                      << " behind the CG for frame " << reading.cg;
+    }
+  }
+  running = false;
+  wire.join();
+  if (control) {
+    std::cout << mismatched << " of " << compared
+              << " looks split without the Plate layer\n";
+    show()->setThreaded(false);
+    studio()->setThreaded(false);
+    return;
+  }
+  const std::string status = _plateLayer->getStatus();
+  const uint64_t shown = _plateLayer->getShownSequence();
+  const uint64_t skipped = _plateLayer->getSkippedFrames();
+  show()->setThreaded(false);
+  studio()->setThreaded(false);
+
+  ASSERT_GT(compared, 0) << "the composite was never readable";
+  EXPECT_GT(compared, kLooks / 2);
+  EXPECT_EQ(mismatched, 0);
+  // It was really moving, not one pair over and over.
+  EXPECT_GT(shown, 60u) << status;
+  // And kept up, the hitches aside.
+  EXPECT_LT(skipped, sent.load() / 4) << status;
+}
+
+// A plate that stops does not stop the scene.
+TEST_F(PhPlateMatchRender, AScenesRateSurvivesAPlateThatStops) {
+  const int64_t start = PhFrameStamp::now();
+  arrive(1, start, 0);
+  studio()->setThreaded(true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  const auto id = _scenes->getSceneId(kStudioPath);
+  const uint64_t before = PhSceneBoard::stepCount(id);
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  const uint64_t stepped = PhSceneBoard::stepCount(id) - before;
+  studio()->setThreaded(false);
+  EXPECT_GT(stepped, 15u) << "a silent plate held the scene back";
+}
+
+// A plate stepping faster than the scene's own rate still gets a step each: the
+// scene is stepped by the picture, not by its clock.
+TEST_F(PhPlateMatchRender, ASceneTakesAStepForEachFrame) {
+  ASSERT_TRUE(studio()->runTaskSync(
+      [&](PhScene &scene) { scene.setFrameRate(PhFrameRate::Fps_30); }));
+  studio()->setThreaded(true);
+  const auto id = _scenes->getSceneId(kStudioPath);
+  const int64_t start = PhFrameStamp::now();
+  for (uint64_t n = 1; n <= 10; ++n)
+    arrive(n, start, 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  const uint64_t before = PhSceneBoard::stepCount(id);
+  constexpr int kFrames = 30;
+  for (uint64_t n = 11; n < 11 + kFrames; ++n) {
+    std::this_thread::sleep_for(std::chrono::nanoseconds(kFrameNs));
+    arrive(n, start, 0);
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  const uint64_t stepped = PhSceneBoard::stepCount(id) - before;
+  studio()->setThreaded(false);
+  EXPECT_GE(stepped, kFrames - 3u);
+  EXPECT_LE(stepped, kFrames + 6u);
+}

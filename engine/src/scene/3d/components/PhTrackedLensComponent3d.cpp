@@ -5,6 +5,7 @@
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include "PhScene3d.hpp"
 #include "PhSensors.hpp"
 #include <algorithm>
 #include <format>
@@ -105,10 +106,14 @@ void PhTrackedLensComponent3d::onUpdateContent() {
     return impl.report("Waiting for the device's lens.");
 
   const int64_t now = PhFrameStamp::now();
+  // With a plate, its frame's time; without, the newest there is unless told to
+  // hang back.
+  const auto *scene = dynamic_cast<const PhScene3d *>(node->getScene());
+  const int64_t plateNs = scene ? scene->plateTimeNs() : 0;
+  const int64_t delayNs = static_cast<int64_t>(impl.delay * 1e9);
   const auto at =
-      impl.delay > 0.0
-          ? phLensEncoderAt(*sensor,
-                            now - static_cast<int64_t>(impl.delay * 1e9))
+      plateNs || impl.delay > 0.0
+          ? phLensEncoderAt(*sensor, (plateNs ? plateNs : now) - delayNs)
           : std::optional<PhLensEncoderFrame>(*newest);
   camera->setLiveRings(at->zoom, at->focus,
                        at->hasIris ? std::optional<float>(at->iris)
@@ -176,8 +181,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, kMostDelay)
       .meta(PhMeta::Step, 0.001)
       .meta(PhMeta::Description,
-            "How far behind now to read the encoder, in seconds. A lens has "
-            "its own delay, apart from the head's.")
+            "How far behind now to read the encoder, in seconds -- or, in a "
+            "scene with a plate, behind that frame's time. A lens has its own "
+            "delay, apart from the head's.")
       .readonly_property("status", &PhTrackedLensComponent3d::getStatus)
       .meta(PhMeta::Transient, true);
 }

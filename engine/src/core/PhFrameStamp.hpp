@@ -2,7 +2,10 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <string>
+
+struct PhVideoFrame;
 
 // When and where a picture was drawn, carried by the texture holding it.
 //
@@ -23,6 +26,14 @@ struct PhFrameStamp {
   std::string originSceneId;
   uint64_t originStep = 0;
   int64_t originTimeNs = 0;
+  // The live picture this one was drawn to lie over (PhScene3d::getPlate): CG
+  // and the camera's own frame have to go out together, so the CG carries it.
+  // Null when it was drawn for no picture. Whoever shows the CG shows this
+  // behind it, and a late CG brings its frame late with it instead of landing
+  // on a newer one.
+  std::shared_ptr<const PhVideoFrame> plate;
+  uint64_t plateSequence = 0;
+  int64_t plateTimeNs = 0;
 
   bool isValid() const { return timeNs != 0; }
 
@@ -52,6 +63,9 @@ struct PhFrameStamp {
       stamp.originSceneId = source.originSceneId;
       stamp.originStep = source.originStep;
       stamp.originTimeNs = source.originTimeNs;
+      stamp.plate = source.plate;
+      stamp.plateSequence = source.plateSequence;
+      stamp.plateTimeNs = source.plateTimeNs;
     }
     return stamp;
   }

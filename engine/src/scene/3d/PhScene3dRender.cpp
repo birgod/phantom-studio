@@ -20,6 +20,7 @@
 #include "PhScene3dImpl.hpp"
 #include "PhSceneBoard.hpp"
 #include "PhTransformGizmoComponent3d.hpp"
+#include "PhVideoFrame.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -993,8 +994,14 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
 
     // This scene's picture of this step, for whoever passes it on to say where
     // it came from (output statistics).
-    color->setContentStamp(
-        PhFrameStamp::drawn(getId(), PhSceneBoard::stepCount(getId())));
+    PhFrameStamp stamp =
+        PhFrameStamp::drawn(getId(), PhSceneBoard::stepCount(getId()));
+    if (_impl->plateFrame) {
+      stamp.plate = _impl->plateFrame;
+      stamp.plateSequence = _impl->plateFrame->sequence;
+      stamp.plateTimeNs = _impl->plateFrame->captureTimeNs;
+    }
+    color->setContentStamp(stamp);
   }
   return true;
 }

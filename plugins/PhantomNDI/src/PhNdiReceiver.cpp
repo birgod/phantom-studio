@@ -1,4 +1,6 @@
 #include "PhNdiReceiver.hpp"
+#include <PhArrivalClock.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhImage.hpp>
 #include <PhLog.hpp>
 #include <PhThread.hpp>
@@ -20,6 +22,7 @@ struct PhNdiReceiver::Impl {
 
   mutable std::mutex frameMutex;
   PhVideoFrame latest;
+  PhArrivalClock arrivals;
   uint64_t frameCount = 0;
   // Buffers are recycled: a 1080p frame is 8MB, and a receiver produces one
   // every 16ms for as long as it runs.
@@ -68,6 +71,8 @@ struct PhNdiReceiver::Impl {
     published.ptsSec = static_cast<double>(frame.timestamp) / 10000000.0;
 
     std::lock_guard lock(frameMutex);
+    published.sequence = frameCount + 1;
+    published.captureTimeNs = arrivals.note(PhFrameStamp::now());
     latest = std::move(published);
     ++frameCount;
   }

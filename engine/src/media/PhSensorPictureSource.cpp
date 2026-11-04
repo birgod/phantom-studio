@@ -49,6 +49,8 @@ PhVideoFrame PhSensorPictureSource::acquireFrame() {
     return _impl->frame;
   _impl->frame = phVideoFrameFromImage(std::move(picture));
   ++_impl->published;
+  _impl->frame.sequence = count;
+  _impl->frame.captureTimeNs = sensor->latestTimeNs();
   return _impl->frame;
 }
 

@@ -5,14 +5,17 @@
 #include "PhPoseOverride3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include "PhScene3d.hpp"
 #include "PhSensors.hpp"
 #include <algorithm>
+#include <format>
 #include <mutex>
 
 namespace {
 
 constexpr double kMostDelay = 2.0;
 constexpr int64_t kQuietNs = 500'000'000;
+constexpr int64_t kPlateAheadNs = 1'000'000;
 
 } // namespace
 
@@ -99,17 +102,28 @@ void PhTrackedPoseComponent3d::onUpdateContent() {
   if (!newest)
     return impl.report("Waiting for the device's pose.");
 
+  // With a plate, its frame's time; without, the newest there is unless told to
+  // hang back.
+  const auto *scene = dynamic_cast<const PhScene3d *>(node->getScene());
+  const int64_t plateNs = scene ? scene->plateTimeNs() : 0;
+  const int64_t delayNs = static_cast<int64_t>(impl.delay * 1e9);
+  const int64_t readNs = plateNs ? plateNs - delayNs : now - delayNs;
   impl.pose.under(*node);
-  if (impl.delay > 0.0) {
-    const auto at =
-        phPoseAt(*sensor, now - static_cast<int64_t>(impl.delay * 1e9));
+  if (plateNs || impl.delay > 0.0) {
+    const auto at = phPoseAt(*sensor, readNs);
     impl.pose.write(*node, at->rotation, at->position);
   } else {
     impl.pose.write(*node, newest->rotation, newest->position);
   }
-  impl.report(now - newest->stamp.hostTimeNs > kQuietNs
-                  ? "The device has gone quiet: holding the last pose."
-                  : "Following.");
+  const int64_t shortNs = readNs - newest->stamp.hostTimeNs;
+  if (now - newest->stamp.hostTimeNs > kQuietNs)
+    impl.report("The device has gone quiet: holding the last pose.");
+  else if (plateNs && shortNs > kPlateAheadNs)
+    impl.report(std::format("The picture is {:.1f} ms ahead of the tracker: "
+                            "raise Delay.",
+                            static_cast<double>(shortNs) * 1e-6));
+  else
+    impl.report("Following.");
 }
 
 void PhTrackedPoseComponent3d::peelPose() { _impl->pose.peel(); }
@@ -157,10 +171,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, kMostDelay)
       .meta(PhMeta::Step, 0.001)
       .meta(PhMeta::Description,
-            "How far behind now to read the tracker, in seconds. 0 is the "
-            "newest sample; more than a sample's time reads between samples, "
-            "smoothly, and holds the tracking back to meet a picture that "
-            "arrives later.")
+            "How far behind now to read the tracker, in seconds -- or, in a "
+            "scene with a plate, behind that frame's time: how much sooner the "
+            "tracker hears of a moment than the picture of it arrives. Without "
+            "a plate, 0 is the newest sample.")
       .readonly_property("status", &PhTrackedPoseComponent3d::getStatus)
       .meta(PhMeta::Transient, true);
 }

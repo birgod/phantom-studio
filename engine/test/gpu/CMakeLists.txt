@@ -522,3 +522,15 @@ set_target_properties(PhSkinnedMeshRenderTest PROPERTIES
 
 # Holds its own GPU device, like the other render tests.
 ph_gtest_discover_tests(PhSkinnedMeshRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhPlateMatchRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPlateMatchRenderTest.cpp)
+
+target_link_libraries(PhPlateMatchRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPlateMatchRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhPlateMatchRenderTest PROPERTIES RUN_SERIAL TRUE)

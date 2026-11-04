@@ -43,6 +43,30 @@ protected:
   void TearDown() override { server.stop(); }
 };
 
+TEST_F(HttpServerFixture, APortInUseIsRefused) {
+  PhHttpServer second;
+  EXPECT_FALSE(
+      second.start(PhEndpoint(PhIpAddress::loopback(), server.port())));
+  EXPECT_FALSE(second.isRunning());
+}
+
+// A port freed by a stop is free at once, even with connections just closed.
+TEST(PhHttpServerRestart, TakesItsPortBackAfterAStop) {
+  PhHttpServer first;
+  first.get("/", [](const PhHttpServer::Request &, PhHttpServer::Reply &r) {
+    r.body = "first";
+  });
+  ASSERT_TRUE(first.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+  const uint16_t port = first.port();
+  PhHttpClient client(loopbackUrl(port));
+  client.setReadTimeout(5);
+  ASSERT_EQ(client.get("/").status, 200);
+  first.stop();
+  PhHttpServer second;
+  EXPECT_TRUE(second.start(PhEndpoint(PhIpAddress::loopback(), port)));
+  second.stop();
+}
+
 TEST_F(HttpServerFixture, GetReturnsBody) {
   PhHttpClient client(loopbackUrl(server.port()));
   client.setReadTimeout(5);

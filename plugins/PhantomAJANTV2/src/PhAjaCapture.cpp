@@ -1,4 +1,6 @@
 #include "PhAjaCapture.hpp"
+#include <PhArrivalClock.hpp>
+#include <PhFrameStamp.hpp>
 
 #include <PhLog.hpp>
 #include <PhThread.hpp>
@@ -112,6 +114,7 @@ struct PhAjaCapture::Impl {
 
   mutable std::mutex frameMutex;
   PhVideoFrame latest;
+  PhArrivalClock arrivals;
   uint64_t frames = 0;
   PhVideoFramePool pool;
 
@@ -173,6 +176,8 @@ struct PhAjaCapture::Impl {
     std::lock_guard lock(frameMutex);
     frame.ptsSec =
         frameRate > 0.0 ? static_cast<double>(frames) / frameRate : 0.0;
+    frame.sequence = frames + 1;
+    frame.captureTimeNs = arrivals.note(PhFrameStamp::now());
     latest = std::move(frame);
     ++frames;
   }

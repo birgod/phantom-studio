@@ -8,6 +8,7 @@
 #include "PhEnvironmentMap.hpp"
 #include "PhMatrix.hpp"
 #include "PhPhysicsTypes.hpp"
+#include "PhRef.hpp"
 #include "PhScene.hpp"
 #include "PhVariant.hpp"
 #include "PhVector.hpp"
@@ -17,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+class PhResource;
+struct PhVideoFrame;
 class PhNode3d;
 class PhPhysicsWorldComponent3d;
 class PhCameraComponent3d;
@@ -177,6 +180,27 @@ public:
   // that is not running.
   bool hasLiveContent() const override;
   void updateContent() override;
+
+  // The live picture this scene is drawn to lie over: the camera's own video,
+  // for CG in it. With one, the scene takes a step for each of its frames, what
+  // follows a tracker reads it at that frame's time, and every picture drawn
+  // carries the frame it was drawn for (PhFrameStamp::plate), for a Plate layer
+  // to show behind the CG. A media input, or a device with a picture.
+  PhSharedRef<PhResource> getPlate() const;
+  void setPlate(PhSharedRef<PhResource> plate);
+  // Which of a device's sensors. Empty: the first with a picture.
+  const std::string &getPlateSensor() const;
+  void setPlateSensor(const std::string &name);
+  std::string getPlateChoices() const;
+  std::string getPlateSensorChoices() const;
+  bool hasPlateDevice() const;
+  // The frame this step is drawn for, and when it was taken. Null and 0 with no
+  // plate, or before its first frame.
+  std::shared_ptr<const PhVideoFrame> plateFrame() const;
+  int64_t plateTimeNs() const;
+  bool hasPlate() const override;
+  uint64_t plateFrameCount() const override;
+
   bool saveToFile(const std::string &path) const override;
   PhArchive saveArchive() const override;
   bool loadFromFile(const std::string &path) override;
