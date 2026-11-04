@@ -5,6 +5,7 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhLensWarp.hpp"
 #include "PhOutlineRenderer.hpp"
 #include "PhPanoramicCameraComponent3d.hpp"
 #include "PhPostProcessChain.hpp"
@@ -58,6 +59,7 @@ struct PhScene3dRenderer::Impl {
   PhColor clearColor{0.0f, 0.0f, 0.0f, 1.0f};
   PhOutlineRenderer outline;
   PhPostProcessChain postProcess;
+  std::unique_ptr<PhLensWarp> lensWarp;
   PhShadingMode shadingMode = PhShadingMode::Full;
   bool pipelinedReadback = false;
   // Where the picture goes instead of being read back (setSharedTarget).
@@ -180,8 +182,8 @@ void PhScene3dRenderer::setClearColor(const PhColor &color) {
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
-  if (auto target = newSceneTarget(*gs->getDevice(), _impl->width,
-                                   _impl->height, linear))
+  if (auto target =
+          newSceneTarget(*gs->getDevice(), _impl->width, _impl->height, linear))
     _impl->sceneTarget = std::move(target);
 }
 
@@ -308,26 +310,49 @@ bool PhScene3dRenderer::renderImpl(
   const auto viewportWidth = static_cast<uint32_t>(_impl->width);
   const auto viewportHeight = static_cast<uint32_t>(_impl->height);
 
+  // A view of what the camera would really record comes through its lens. The
+  // editor's own view is for working in, and its gizmos are drawn straight.
+  PhLensWarp *warp = nullptr;
+  if (!selectedNodes && camera->bendsPicture()) {
+    if (!_impl->lensWarp)
+      _impl->lensWarp = std::make_unique<PhLensWarp>();
+    if (_impl->lensWarp->prepare(
+            *commandBuffer,
+            camera->getIntrinsics().filling(_impl->width, _impl->height),
+            PhGpuSampleCount::Count1))
+      warp = _impl->lensWarp.get();
+  } else {
+    _impl->lensWarp.reset();
+  }
+
   // Pass 1: lit geometry, in linear HDR.
   PhGpuColorTargetInfo colorTarget;
-  colorTarget.texture = _impl->sceneTarget.get();
+  colorTarget.texture = warp ? warp->sceneTarget() : _impl->sceneTarget.get();
   colorTarget.clearColor = toLinear(_impl->clearColor);
   colorTarget.clear = true;
   colorTarget.store = true;
 
   PhGpuDepthStencilTargetInfo depthInfo;
-  depthInfo.texture = _impl->depthTarget.get();
+  depthInfo.texture = warp ? warp->depthTarget() : _impl->depthTarget.get();
   depthInfo.clearDepth = 1.0f;
   depthInfo.clearDepthEnabled = true;
   // The overlay pass reads it back.
-  depthInfo.storeDepth = true;
+  depthInfo.storeDepth = !warp;
 
   if (!commandBuffer->beginRenderPass(&colorTarget, 1, &depthInfo)) {
     return false;
   }
-  scene.renderScene(*commandBuffer, *camera, mode, viewportWidth,
-                    viewportHeight, _impl->shadingMode);
+  if (warp)
+    scene.renderScene(*commandBuffer, *camera, mode,
+                      static_cast<uint32_t>(warp->width()),
+                      static_cast<uint32_t>(warp->height()), _impl->shadingMode,
+                      &warp->overscan());
+  else
+    scene.renderScene(*commandBuffer, *camera, mode, viewportWidth,
+                      viewportHeight, _impl->shadingMode);
   commandBuffer->endRenderPass();
+  if (warp && !warp->render(*commandBuffer, *_impl->sceneTarget))
+    return false;
 
   // Exposure, tone mapping and FXAA, once, into the display image.
   if (!_impl->postProcess.render(*commandBuffer, *_impl->sceneTarget,
@@ -347,7 +372,9 @@ bool PhScene3dRenderer::renderImpl(
   overlayDepth.clearDepthEnabled = false;
   overlayDepth.storeDepth = false;
 
-  if (commandBuffer->beginRenderPass(&overlayTarget, 1, &overlayDepth)) {
+  // Its depth is the straight one in the warp, so nothing to test against here.
+  if (!warp &&
+      commandBuffer->beginRenderPass(&overlayTarget, 1, &overlayDepth)) {
     scene.renderOverlay(
         *commandBuffer, *camera, mode, viewportWidth, viewportHeight,
         selectedNodes ? std::span<PhNode3d *const>(*selectedNodes)

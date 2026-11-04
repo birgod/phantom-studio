@@ -1,0 +1,55 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhLensTable.hpp"
+#include "PhProjection3d.hpp"
+#include "PhRef.hpp"
+#include "PhVector.hpp"
+#include <cstdint>
+
+class PhLensResource;
+
+// What a camera or a projector sees through a Lens asset at its own zoom, focus
+// and iris. What was typed into the component (its field of view, its lens
+// shift) stays as it was, unread while there is a lens, so taking the lens away
+// gives it back, and turning a ring does not rewrite the scene file with what
+// it implies.
+//
+// Used from the thread that owns the component.
+class PH_API PhLensedOptics {
+public:
+  PhSharedRef<PhLensResource> getLens() const { return _lens; }
+  void setLens(PhSharedRef<PhLensResource> lens);
+  // An orthographic component has no lens to look through.
+  bool hasLens() const;
+
+  float getZoom() const { return _zoom; }
+  void setZoom(float zoom) { _zoom = zoom; }
+  float getFocus() const { return _focus; }
+  void setFocus(float focus) { _focus = focus; }
+  float getIris() const { return _iris; }
+  void setIris(float iris) { _iris = iris; }
+
+  // The lens now. Invalid intrinsics when it has nothing measured.
+  const PhLensState &state() const;
+
+  // `typed` with no lens to speak of; otherwise the lens's, for a picture of
+  // this size, between the same clip planes.
+  const PhProjection3d &projection(const PhProjection3d &typed,
+                                   const PhVector2i &resolution) const;
+
+private:
+  PhSharedRef<PhLensResource> _lens;
+  float _zoom = 0.0f;
+  float _focus = 0.0f;
+  float _iris = 0.0f;
+
+  // Read once per position: a frame asks many times, and it is a table.
+  mutable PhLensState _state;
+  mutable uint64_t _stateVersion = 0;
+  mutable const PhLensResource *_stateLens = nullptr;
+  mutable float _stateZoom = -1.0f;
+  mutable float _stateFocus = -1.0f;
+  mutable float _stateIris = -1.0f;
+  mutable PhProjection3d _projection;
+};

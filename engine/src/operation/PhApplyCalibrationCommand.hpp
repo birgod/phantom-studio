@@ -1,19 +1,22 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhCameraIntrinsics.hpp"
 #include "PhCommand.hpp"
 #include "PhRef.hpp"
 #include "PhVector.hpp"
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class PhCameraComponent3d;
 class PhObject;
 class PhSetPropertyCommand;
 
 // Gives a camera the lens its calibrator solved: the resolution, the field of
-// view, the lens shift and the pixel aspect, as one undoable step.
+// view, the lens shift, the pixel aspect and the distortion, as one undoable
+// step.
 class PH_API PhApplyLensCalibrationCommand : public PhCommand {
 public:
   explicit PhApplyLensCalibrationCommand(PhObject *component);
@@ -28,6 +31,8 @@ private:
     float fieldOfView = 0.0f;
     PhVector2f lensShift;
     float pixelAspect = 1.0f;
+    PhLensDistortion distortion = PhLensDistortion::None;
+    std::vector<float> coefficients;
   };
 
   PhRef<PhCameraComponent3d> _camera;

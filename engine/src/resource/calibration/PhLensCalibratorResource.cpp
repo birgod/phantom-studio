@@ -4,6 +4,8 @@
 #include "PhEngine.hpp"
 #include "PhFrameStamp.hpp"
 #include "PhImage.hpp"
+#include "PhImagePainter.hpp"
+#include "PhLensResource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhThread.hpp"
@@ -74,71 +76,29 @@ PhCalibrationServer *calibrationServer() {
   return PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
 }
 
-struct Painter {
-  uint8_t *pixels;
-  int width;
-  int height;
-
-  void put(int x, int y, const std::array<uint8_t, 3> &color) const {
-    if (x < 0 || y < 0 || x >= width || y >= height)
-      return;
-    uint8_t *p = pixels + (static_cast<size_t>(y) * width + x) * 4;
-    std::copy(color.begin(), color.end(), p);
-    p[3] = 255;
-  }
-
-  void cross(float cx, float cy, int size,
-             const std::array<uint8_t, 3> &color) const {
-    const int x = static_cast<int>(std::lround(cx));
-    const int y = static_cast<int>(std::lround(cy));
-    for (int i = -size; i <= size; ++i) {
-      put(x + i, y, color);
-      put(x, y + i, color);
+// Lifts a cell of the frame towards green, so what is still uncovered shows.
+void tintCell(const PhImagePainter &painter, int cellX, int cellY) {
+  const int left = cellX * painter.width / kCoverageColumns;
+  const int right = (cellX + 1) * painter.width / kCoverageColumns;
+  const int top = cellY * painter.height / kCoverageRows;
+  const int bottom = (cellY + 1) * painter.height / kCoverageRows;
+  for (int y = top; y < bottom; ++y)
+    for (int x = left; x < right; ++x) {
+      uint8_t *p =
+          painter.pixels + (static_cast<size_t>(y) * painter.width + x) * 4;
+      p[0] = static_cast<uint8_t>(p[0] * 3 / 4);
+      p[1] = static_cast<uint8_t>(p[1] * 3 / 4 + 64);
+      p[2] = static_cast<uint8_t>(p[2] * 3 / 4);
     }
-  }
+}
 
-  void line(const PhVector2f &a, const PhVector2f &b, int thickness,
-            const std::array<uint8_t, 3> &color) const {
-    const float length = std::hypot(b.x() - a.x(), b.y() - a.y());
-    const int steps = std::max(1, static_cast<int>(std::ceil(length)));
-    for (int i = 0; i <= steps; ++i) {
-      const float t = static_cast<float>(i) / static_cast<float>(steps);
-      const int x = static_cast<int>(std::lround(a.x() + (b.x() - a.x()) * t));
-      const int y = static_cast<int>(std::lround(a.y() + (b.y() - a.y()) * t));
-      for (int dy = 0; dy < thickness; ++dy)
-        for (int dx = 0; dx < thickness; ++dx)
-          put(x + dx, y + dy, color);
-    }
-  }
-
-  void rectangle(int left, int top, int right, int bottom,
-                 const std::array<uint8_t, 3> &color) const {
-    for (int y = top; y < bottom; ++y)
-      for (int x = left; x < right; ++x)
-        put(x, y, color);
-  }
-
-  void flash() const {
-    for (size_t i = 0; i < static_cast<size_t>(width) * height * 4; i += 4)
-      for (int c = 0; c < 3; ++c)
-        pixels[i + c] = static_cast<uint8_t>((pixels[i + c] + 255) / 2);
-  }
-
-  // Lifts a cell of the frame towards green, so what is still uncovered shows.
-  void tint(int cellX, int cellY) const {
-    const int left = cellX * width / kCoverageColumns;
-    const int right = (cellX + 1) * width / kCoverageColumns;
-    const int top = cellY * height / kCoverageRows;
-    const int bottom = (cellY + 1) * height / kCoverageRows;
-    for (int y = top; y < bottom; ++y)
-      for (int x = left; x < right; ++x) {
-        uint8_t *p = pixels + (static_cast<size_t>(y) * width + x) * 4;
-        p[0] = static_cast<uint8_t>(p[0] * 3 / 4);
-        p[1] = static_cast<uint8_t>(p[1] * 3 / 4 + 64);
-        p[2] = static_cast<uint8_t>(p[2] * 3 / 4);
-      }
-  }
-};
+void flash(const PhImagePainter &painter) {
+  const size_t bytes = static_cast<size_t>(painter.width) * painter.height * 4;
+  for (size_t i = 0; i < bytes; i += 4)
+    for (int c = 0; c < 3; ++c)
+      painter.pixels[i + c] =
+          static_cast<uint8_t>((painter.pixels[i + c] + 255) / 2);
+}
 
 std::array<bool, kCoverageColumns * kCoverageRows>
 coverageOf(const std::vector<PhBoardView> &views) {
@@ -176,13 +136,13 @@ std::shared_ptr<PhImage> annotated(const PhImage &source,
   std::memcpy(image->data(), source.data(), image->totalBytes());
   const int width = image->width();
   const int height = image->height();
-  const Painter painter{image->data(), width, height};
+  const PhImagePainter painter{image->data(), width, height};
   for (int y = 0; y < kCoverageRows; ++y)
     for (int x = 0; x < kCoverageColumns; ++x)
       if (what.coverage[y * kCoverageColumns + x])
-        painter.tint(x, y);
+        tintCell(painter, x, y);
   if (what.flash)
-    painter.flash();
+    flash(painter);
 
   // A net over the board: what was found is seen at a glance, and its corners
   // hanging together says the ids are right.
@@ -196,7 +156,8 @@ std::shared_ptr<PhImage> annotated(const PhImage &source,
       const int b = std::max(ids[i], ids[j]);
       const bool sameRow = b == a + 1 && a / what.columns == b / what.columns;
       if (sameRow || b == a + what.columns)
-        painter.line(pixels[i], pixels[j], thickness, colour);
+        painter.line(pixels[i].x(), pixels[i].y(), pixels[j].x(), pixels[j].y(),
+                     thickness, colour);
     }
   const int size = std::max(2, width / 240);
   for (const PhVector2f &pixel : pixels)
@@ -227,6 +188,9 @@ struct PhLensCalibratorResource::Impl {
   PhResourceRef<PhDeviceResource> camera;
   std::string sensor;
   PhSharedRef<PhCalibrationBoardResource> board;
+  PhSharedRef<PhLensResource> lens;
+  float lensZoom = 0.0f;
+  float lensFocus = 0.0f;
   PhIntrinsicsOptions options;
   bool autoCapture = true;
   int minCorners = 12;
@@ -618,6 +582,8 @@ void PhLensCalibratorResource::setBoard(
     notifyPropertyChanged(name);                                               \
   }
 
+PH_CALIBRATOR_FIELD(float, getLensZoom, setLensZoom, lensZoom, "lensZoom")
+PH_CALIBRATOR_FIELD(float, getLensFocus, setLensFocus, lensFocus, "lensFocus")
 PH_CALIBRATOR_FIELD(PhLensModel, getModel, setModel, options.model, "model")
 PH_CALIBRATOR_FIELD(bool, getFixPrincipalPoint, setFixPrincipalPoint,
                     options.fixPrincipalPoint, "fixPrincipalPoint")
@@ -665,6 +631,52 @@ void PhLensCalibratorResource::setIntrinsics(
 bool PhLensCalibratorResource::hasSolution() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->intrinsics.isValid();
+}
+
+PhSharedRef<PhLensResource> PhLensCalibratorResource::getLens() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->lens;
+}
+
+void PhLensCalibratorResource::setLens(PhSharedRef<PhLensResource> lens) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->lens.shared() == lens.shared())
+      return;
+    _impl->lens = std::move(lens);
+  }
+  notifyPropertyChanged("lens");
+}
+
+bool PhLensCalibratorResource::addToLens() {
+  PhSharedRef<PhLensResource> lens;
+  PhCameraIntrinsics intrinsics;
+  float zoom, focus;
+  {
+    std::lock_guard lock(_impl->mutex);
+    lens = _impl->lens;
+    intrinsics = _impl->intrinsics;
+    zoom = _impl->lensZoom;
+    focus = _impl->lensFocus;
+    if (!lens.get()) {
+      _impl->say("Choose a lens to add this to.");
+    } else if (!intrinsics.isValid()) {
+      _impl->say("Solve first: there is nothing to add yet.");
+    }
+  }
+  bool added = false;
+  if (lens.get() && intrinsics.isValid()) {
+    added = lens->addMeasurement(zoom, focus, intrinsics);
+    std::lock_guard lock(_impl->mutex);
+    _impl->say(added
+                   ? std::format("Added at zoom {:.3f}, focus {:.3f}. Now set "
+                                 "the next position and Clear Views.",
+                                 zoom, focus)
+                   : "The lens uses another distortion model: solve with the "
+                     "same one.");
+  }
+  notifyPropertyChanged("status");
+  return added;
 }
 
 bool PhLensCalibratorResource::capture() {
@@ -858,6 +870,25 @@ PH_REGISTRATION {
       .meta("options_method", "getSensorListStr")
       .property("board", &PhLensCalibratorResource::getBoard,
                 &PhLensCalibratorResource::setBoard)
+      .property("lens", &PhLensCalibratorResource::getLens,
+                &PhLensCalibratorResource::setLens)
+      .meta(PhMeta::Description,
+            "The Lens asset Add To Lens adds this solution to, as what the "
+            "lens does at the position below.")
+      .property("lensZoom", &PhLensCalibratorResource::getLensZoom,
+                &PhLensCalibratorResource::setLensZoom)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Description,
+            "Where the zoom ring is for these views, 0 to 1.")
+      .property("lensFocus", &PhLensCalibratorResource::getLensFocus,
+                &PhLensCalibratorResource::setLensFocus)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Description,
+            "Where the focus ring is for these views, 0 to 1.")
       .property("model", &PhLensCalibratorResource::getModel,
                 &PhLensCalibratorResource::setModel)
       .meta(
@@ -932,5 +963,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Drops the view the last solution fitted worst, and solves again.")
       .method("clearViews", &PhLensCalibratorResource::clearViews)
-      .meta(PhMeta::AssetAction, "Clear Views");
+      .meta(PhMeta::AssetAction, "Clear Views")
+      .method("addToLens", &PhLensCalibratorResource::addToLens)
+      .meta(PhMeta::AssetAction, "Add To Lens")
+      .meta(PhMeta::Description,
+            "Adds the solution to the Lens asset, at lensZoom and lensFocus. A "
+            "point already there is replaced.");
 }

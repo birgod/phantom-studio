@@ -154,6 +154,28 @@ TEST(PhCameraIntrinsics, ResizingKeepsThePictureEdgesInPlace) {
   EXPECT_NEAR((a.y() + 0.5f) * 0.5f, b.y() + 0.5f, 1e-3f);
 }
 
+TEST(PhCameraIntrinsics, FillingCropsToTheMiddleOfTheFrame) {
+  const PhCameraIntrinsics k = PhCameraIntrinsics::fromFovY(1920, 1080, 0.6f);
+  // Wider than the frame: its width fits, top and bottom go.
+  const PhCameraIntrinsics wide = k.filling(1920, 800);
+  EXPECT_FLOAT_EQ(wide.fy, k.fy);
+  EXPECT_FLOAT_EQ(wide.cy, 399.5f);
+  // The same shape is a plain resize.
+  const PhCameraIntrinsics half = k.filling(960, 540);
+  EXPECT_FLOAT_EQ(half.fx, k.resized(960, 540).fx);
+  EXPECT_FLOAT_EQ(half.cx, k.resized(960, 540).cx);
+  // A point keeps its place relative to the middle, off-centre lens included.
+  PhCameraIntrinsics shifted = k;
+  shifted.cx += 40.0f;
+  const PhCameraIntrinsics tall = shifted.filling(1000, 1000);
+  const float scale = 1000.0f / 1080.0f;
+  const PhVector3f p(0.1f, -0.05f, 1.0f);
+  const PhVector2f before = shifted.project(p);
+  const PhVector2f after = tall.project(p);
+  EXPECT_NEAR(after.x() - 499.5f, (before.x() - 959.5f) * scale, 1e-2f);
+  EXPECT_NEAR(after.y() - 499.5f, (before.y() - 539.5f) * scale, 1e-2f);
+}
+
 // The whole point: a virtual camera with measured intrinsics draws a point on
 // the pixel the real camera saw it at.
 TEST(PhProjection3d, IntrinsicsDrawAPointOnThePixelTheyProjectItTo) {

@@ -55,6 +55,9 @@ struct PH_API PhCameraIntrinsics {
 
   // The same frame on a grid of another size.
   PhCameraIntrinsics resized(int newWidth, int newHeight) const;
+  // The middle of the frame filling a picture of another shape: scaled until it
+  // covers it, and what overhangs cut off, as a camera crops to its target.
+  PhCameraIntrinsics filling(int newWidth, int newHeight) const;
 
   // An ideal pinhole with a vertical field of view, centred: how a rendered or
   // simulated camera (MuJoCo's fovy) describes itself.

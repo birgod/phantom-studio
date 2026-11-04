@@ -5,6 +5,7 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhHash.hpp"
+#include "PhLensWarp.hpp"
 #include "PhLightComponent3d.hpp"
 #include "PhLightSource3d.hpp"
 #include "PhMesh3dResource.hpp"
@@ -476,15 +477,18 @@ void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
 void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
                             PhCameraComponent3d &camera,
                             PhScene3dRenderMode mode, uint32_t viewportWidth,
-                            uint32_t viewportHeight,
-                            PhShadingMode shadingMode) {
+                            uint32_t viewportHeight, PhShadingMode shadingMode,
+                            const PhMatrix4f *overscan) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   PhMatrix4f viewInv = camera.getViewMatrix().inverse();
   PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
-  renderSceneViewLocked(commandBuffer, camera.getViewProjectionMatrix(),
-                        cameraPos, cameraForwardAxis(camera), mode,
-                        viewportWidth, viewportHeight, shadingMode);
+  const PhMatrix4f viewProjection =
+      overscan ? PhMatrix4f(*overscan * camera.getViewProjectionMatrix())
+               : camera.getViewProjectionMatrix();
+  renderSceneViewLocked(commandBuffer, viewProjection, cameraPos,
+                        cameraForwardAxis(camera), mode, viewportWidth,
+                        viewportHeight, shadingMode);
 }
 
 // The body of a scene pass, given where it is seen from rather than by whom.
@@ -850,29 +854,59 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     const float aspect =
         targetHeight > 0.0f ? targetWidth / targetHeight : 1.0f;
 
+    // Through a lens that bends, the scene goes into a wider target of the
+    // warp's, which then draws the scene target; the rest is the same.
+    PhLensWarp *warp = nullptr;
+    if (cam->bendsPicture()) {
+      warp = &rt->lensWarp();
+      if (!warp->prepare(
+              commandBuffer,
+              cam->getIntrinsics().filling(static_cast<int>(color->width()),
+                                           static_cast<int>(color->height())),
+              sampleCount))
+        warp = nullptr;
+    } else {
+      rt->releaseLensWarp();
+    }
+
     // Multisampled, the pass draws into the MSAA pair and resolves only its
     // colour into the scene target: tone mapping and everything after it are
     // the same either way.
     PhGpuColorTargetInfo colorInfo;
-    colorInfo.texture = msaa ? msaaScene : scene;
-    colorInfo.resolveTexture = msaa ? scene : nullptr;
+    colorInfo.texture =
+        warp   ? (msaa ? warp->msaaSceneTarget() : warp->sceneTarget())
+        : msaa ? msaaScene
+               : scene;
+    colorInfo.resolveTexture = !msaa  ? nullptr
+                               : warp ? warp->sceneTarget()
+                                      : scene;
     colorInfo.clearColor = rt->getSceneClearColor();
     colorInfo.clear = true;
     colorInfo.store = true;
 
     PhGpuDepthStencilTargetInfo depthInfo;
-    depthInfo.texture = msaa ? msaaDepth : depth;
+    depthInfo.texture =
+        warp   ? (msaa ? warp->msaaDepthTarget() : warp->depthTarget())
+        : msaa ? msaaDepth
+               : depth;
     depthInfo.clearDepth = 1.0f;
     depthInfo.clearDepthEnabled = true;
     // Kept for the overlay pass, which draws after tone mapping and still has
     // to be occluded by the geometry in front of it. A multisampled one cannot
     // be resolved for it, so there is nothing to keep.
-    depthInfo.storeDepth = !msaa;
+    depthInfo.storeDepth = !msaa && !warp;
 
     if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
       return false;
     // The camera's frame, cropped to the target's shape when it has another.
-    const PhMatrix4f viewProjection = cam->getViewProjectionMatrix(aspect);
+    const PhMatrix4f viewProjection =
+        warp ? PhMatrix4f(warp->overscan() *
+                          cam->getViewProjectionMatrix(aspect))
+             : cam->getViewProjectionMatrix(aspect);
+    const float passWidth =
+        warp ? static_cast<float>(warp->width()) : targetWidth;
+    const float passHeight =
+        warp ? static_cast<float>(warp->height()) : targetHeight;
     PhMatrix4f viewInv = cam->getViewMatrix().inverse();
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     std::vector<PhProjectorRenderData> projectors;
@@ -898,7 +932,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     PhMeshRenderBatch3d meshBatch;
     PhRender3dContext context{commandBuffer,       viewProjection,
                               cameraPos,           PhRender3dMode::Runtime,
-                              targetWidth,         targetHeight,
+                              passWidth,           passHeight,
                               &projectors,         &lighting,
                               PhShadingMode::Full, PhRender3dPass::Opaque,
                               &meshBatch};
@@ -909,7 +943,20 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     context.pass = PhRender3dPass::Transparent;
     context.meshBatch = nullptr;
     renderNode(getRootNode(), context);
+    // A lens bends what is on top too, and the depth it would be tested against
+    // is only straight in this target. So it is drawn here, and graded with the
+    // scene: a grid placed in a scene is meant to be seen as the camera sees
+    // it.
+    if (warp) {
+      context.pass = PhRender3dPass::Overlay;
+      context.projectors = nullptr;
+      context.overlayFormat = PhPostProcessChain::HdrFormat;
+      renderNode(getRootNode(), context);
+    }
     commandBuffer.endRenderPass();
+
+    if (warp && !warp->render(commandBuffer, *scene))
+      return false;
 
     // Exposure / tone mapping / FXAA from the HDR scene target into the colour
     // target other materials sample, FXAA as the camera asks.
@@ -932,7 +979,8 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     overlayDepth.clearDepthEnabled = msaa;
     overlayDepth.storeDepth = false;
 
-    if (commandBuffer.beginRenderPass(&overlayColor, 1, &overlayDepth)) {
+    if (!warp &&
+        commandBuffer.beginRenderPass(&overlayColor, 1, &overlayDepth)) {
       context.pass = PhRender3dPass::Overlay;
       context.projectors = nullptr;
       context.overlayFormat = color->format();

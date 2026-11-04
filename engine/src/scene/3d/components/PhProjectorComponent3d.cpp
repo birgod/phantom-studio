@@ -4,6 +4,8 @@
 #include "PhGpuSampler.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
+#include "PhLensResource.hpp"
+#include "PhLensedOptics.hpp"
 #include "PhNode3d.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
@@ -184,6 +186,10 @@ float visualizationHitDistance(const ProjectionVisualization &visualization,
 
 struct PhProjectorComponent3d::Impl {
   PhProjection3d projection;
+  PhLensedOptics optics;
+  const PhProjection3d &effective() const {
+    return optics.projection(projection, resolution);
+  }
   PhVector2i resolution = PhVector2i(1920, 1080);
   PhResourceRef<PhTextureResource> texture;
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -248,13 +254,71 @@ PhProjectorComponent3d::getProjectionType() const {
 }
 
 PhMatrix4f PhProjectorComponent3d::getProjectionMatrix() const {
-  return _impl->projection.getMatrix();
+  return _impl->effective().getMatrix();
 }
 
 PhMatrix4f PhProjectorComponent3d::getViewMatrix() const {
   if (!getNode())
     return PhMatrix4f::Identity();
-  return PhProjection3d::getGpuViewMatrix(getNode()->getWorldMatrix());
+  return PhProjection3d::getGpuViewMatrix(getEyeMatrix());
+}
+
+PhMatrix4f PhProjectorComponent3d::getEyeMatrix() const {
+  if (!getNode())
+    return PhMatrix4f::Identity();
+  PhMatrix4f eye = getNode()->getWorldMatrix();
+  const float offset = _impl->optics.state().nodalOffset;
+  if (offset != 0.0f && _impl->optics.hasLens())
+    for (int row = 0; row < 3; ++row)
+      eye(row, 3) += eye(row, 2) * offset;
+  return eye;
+}
+
+PhSharedRef<PhLensResource> PhProjectorComponent3d::getLens() const {
+  return _impl->optics.getLens();
+}
+
+void PhProjectorComponent3d::setLens(PhSharedRef<PhLensResource> lens) {
+  _impl->optics.setLens(std::move(lens));
+  notifyPropertyChanged("lens");
+}
+
+float PhProjectorComponent3d::getZoom() const {
+  return _impl->optics.getZoom();
+}
+
+void PhProjectorComponent3d::setZoom(float zoom) {
+  if (_impl->optics.getZoom() == zoom)
+    return;
+  _impl->optics.setZoom(zoom);
+  notifyPropertyChanged("zoom");
+}
+
+float PhProjectorComponent3d::getFocus() const {
+  return _impl->optics.getFocus();
+}
+
+void PhProjectorComponent3d::setFocus(float focus) {
+  if (_impl->optics.getFocus() == focus)
+    return;
+  _impl->optics.setFocus(focus);
+  notifyPropertyChanged("focus");
+}
+
+float PhProjectorComponent3d::getTypedFieldOfView() const {
+  return _impl->projection.getFieldOfView();
+}
+
+PhVector2f PhProjectorComponent3d::getTypedLensShift() const {
+  return _impl->projection.getLensShift();
+}
+
+float PhProjectorComponent3d::getTypedPixelAspect() const {
+  return _impl->projection.getPixelAspect();
+}
+
+bool PhProjectorComponent3d::isWithoutLens() const {
+  return !_impl->optics.getLens().get();
 }
 
 PhMatrix4f PhProjectorComponent3d::getViewProjectionMatrix() const {
@@ -269,7 +333,7 @@ void PhProjectorComponent3d::setFieldOfView(float fieldOfView) {
 }
 
 float PhProjectorComponent3d::getFieldOfView() const {
-  return _impl->projection.getFieldOfView();
+  return _impl->effective().getFieldOfView();
 }
 
 void PhProjectorComponent3d::setResolution(const PhVector2i &resolution) {
@@ -288,7 +352,7 @@ PhVector2i PhProjectorComponent3d::getResolution() const {
 }
 
 float PhProjectorComponent3d::getAspectRatio() const {
-  return _impl->projection.getAspectRatio();
+  return _impl->effective().getAspectRatio();
 }
 
 void PhProjectorComponent3d::setNearPlane(float nearPlane) {
@@ -321,7 +385,7 @@ void PhProjectorComponent3d::setLensShift(const PhVector2f &shift) {
 }
 
 PhVector2f PhProjectorComponent3d::getLensShift() const {
-  return _impl->projection.getLensShift();
+  return _impl->effective().getLensShift();
 }
 
 void PhProjectorComponent3d::setPixelAspect(float pixelAspect) {
@@ -333,7 +397,7 @@ void PhProjectorComponent3d::setPixelAspect(float pixelAspect) {
 }
 
 float PhProjectorComponent3d::getPixelAspect() const {
-  return _impl->projection.getPixelAspect();
+  return _impl->effective().getPixelAspect();
 }
 
 void PhProjectorComponent3d::setIntrinsics(
@@ -349,8 +413,8 @@ void PhProjectorComponent3d::setIntrinsics(
 }
 
 PhCameraIntrinsics PhProjectorComponent3d::getIntrinsics() const {
-  return _impl->projection.getIntrinsics(_impl->resolution.x(),
-                                         _impl->resolution.y());
+  return _impl->effective().getIntrinsics(_impl->resolution.x(),
+                                       _impl->resolution.y());
 }
 
 void PhProjectorComponent3d::setTexture(
@@ -608,12 +672,39 @@ PH_REGISTRATION {
       .end_enum()
       .property("projectionType", &PhProjectorComponent3d::getProjectionType,
                 &PhProjectorComponent3d::setProjectionType)
-      .property("fieldOfView", &PhProjectorComponent3d::getFieldOfView,
+      .property("lens", &PhProjectorComponent3d::getLens,
+                &PhProjectorComponent3d::setLens)
+      .meta(PhMeta::Description,
+            "A measured lens to throw through at the zoom and focus below.")
+      .property("zoom", &PhProjectorComponent3d::getZoom,
+                &PhProjectorComponent3d::setZoom)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::EditorVisibleWhen, "hasLens")
+      .property("focus", &PhProjectorComponent3d::getFocus,
+                &PhProjectorComponent3d::setFocus)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::EditorVisibleWhen, "hasLens")
+      .readonly_property(
+          "hasLens",
+          [](const PhProjectorComponent3d &p) { return !p.isWithoutLens(); })
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .readonly_property("withoutLens", &PhProjectorComponent3d::isWithoutLens)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .property("fieldOfView", &PhProjectorComponent3d::getTypedFieldOfView,
                 &PhProjectorComponent3d::setFieldOfView)
       .meta(PhMeta::Step, 1.0f)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Max, 179.0f)
       .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .property("resolution", &PhProjectorComponent3d::getResolution,
                 &PhProjectorComponent3d::setResolution)
       .meta(PhMeta::Min, 1)
@@ -628,13 +719,15 @@ PH_REGISTRATION {
                 &PhProjectorComponent3d::setFarPlane)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Min, 0.1f)
-      .property("lensShift", &PhProjectorComponent3d::getLensShift,
+      .property("lensShift", &PhProjectorComponent3d::getTypedLensShift,
                 &PhProjectorComponent3d::setLensShift)
       .meta(PhMeta::Step, 0.01f)
-      .property("pixelAspect", &PhProjectorComponent3d::getPixelAspect,
+      .meta(PhMeta::EditorVisibleWhen, "withoutLens")
+      .property("pixelAspect", &PhProjectorComponent3d::getTypedPixelAspect,
                 &PhProjectorComponent3d::setPixelAspect)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .meta(PhMeta::Description, "fx / fy: how much wider a pixel is than it "
                                  "is tall. One but for anamorphic lenses and "
                                  "what a calibration measures.")

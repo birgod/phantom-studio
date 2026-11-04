@@ -9,6 +9,7 @@
 #include <vector>
 
 class PhCalibrationBoardResource;
+class PhLensResource;
 
 // Calibrating a camera's lens, as a device: it looks through a camera at a
 // calibration board, and what it sees comes out of its "Annotated" sensor, so
@@ -40,6 +41,16 @@ public:
   std::string getSensorListStr() const;
   PhSharedRef<PhCalibrationBoardResource> getBoard() const;
   void setBoard(PhSharedRef<PhCalibrationBoardResource> board);
+
+  // Where Add To Lens puts the solution: which lens, and where its rings were
+  // for these views.
+  PhSharedRef<PhLensResource> getLens() const;
+  void setLens(PhSharedRef<PhLensResource> lens);
+  float getLensZoom() const;
+  void setLensZoom(float zoom);
+  float getLensFocus() const;
+  void setLensFocus(float focus);
+  bool addToLens();
 
   PhLensModel getModel() const;
   void setModel(PhLensModel model);

@@ -7,6 +7,7 @@
 #include <memory>
 
 class PhGpuCommandBuffer;
+class PhLensWarp;
 
 // Format of the colour target: what samplers read and what the post-process
 // chain resolves into. The scene itself always renders in
@@ -75,6 +76,12 @@ public:
   // mapping. Single-sampled, so a single-sampled depth buffer is one the
   // overlay pass can share; a multisampled scene pass resolves into it.
   PhGpuTexture *getSceneTarget() const;
+
+  // What a camera whose lens bends uses between the scene and the scene target,
+  // kept with the targets it feeds. Built on first use; released when a camera
+  // no longer needs it.
+  PhLensWarp &lensWarp();
+  void releaseLensWarp();
 
   // Multisampling of the scene pass, asked for by the camera rendering into
   // this before the frame's syncTargets(), like the other settings. Not a

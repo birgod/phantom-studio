@@ -113,7 +113,8 @@ public:
   void renderScene(PhGpuCommandBuffer &commandBuffer,
                    PhCameraComponent3d &camera, PhScene3dRenderMode mode,
                    uint32_t viewportWidth = 1, uint32_t viewportHeight = 1,
-                   PhShadingMode shadingMode = PhShadingMode::Full);
+                   PhShadingMode shadingMode = PhShadingMode::Full,
+                   const PhMatrix4f *overscan = nullptr);
 
   // Everything drawn on top of the finished image: the grid and any other
   // Overlay-pass component, then the transform gizmo and the editor overlays.

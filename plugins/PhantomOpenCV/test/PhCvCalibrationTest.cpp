@@ -16,7 +16,9 @@
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
+#include <PhSensor.hpp>
 #include <PhSensors.hpp>
+#include <PhTransform.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <chrono>
 #include <cmath>
@@ -164,12 +166,14 @@ PhCalibrationView viewOf(const PhCalibrationBoard &board,
 // The worst two lenses disagree anywhere in the frame, in pixels: coefficients
 // trade off against each other, so what counts is where they put things.
 float worstDisagreement(const PhCameraIntrinsics &a,
-                        const PhCameraIntrinsics &b) {
+                        const PhCameraIntrinsics &b, float inset = 0.0f) {
   float worst = 0.0f;
   for (int v = 0; v <= 8; ++v)
     for (int u = 0; u <= 8; ++u) {
-      const float px = static_cast<float>(u) * (a.width - 1) / 8.0f;
-      const float py = static_cast<float>(v) * (a.height - 1) / 8.0f;
+      const float along = static_cast<float>(u) / 8.0f;
+      const float down = static_cast<float>(v) / 8.0f;
+      const float px = (inset + along * (1.0f - 2.0f * inset)) * (a.width - 1);
+      const float py = (inset + down * (1.0f - 2.0f * inset)) * (a.height - 1);
       const PhVector2f there = b.project(a.deproject(px, py, 1.0f));
       worst = std::max(worst, std::hypot(there.x() - px, there.y() - py));
     }
@@ -566,6 +570,115 @@ TEST_F(PhCvCalibrationRender, AScreenBoardIsWholePixelsAndCanBeFound) {
   const PhBoardDetection found = server->detectBoard(*image, board);
   ASSERT_EQ(static_cast<int>(found.ids.size()), board.cornerCount());
   EXPECT_NEAR(found.pixels[1].x() - found.pixels[0].x(), 154.0f, 0.1f);
+}
+
+// The renderer and the lens model against OpenCV, whole: a board drawn in a
+// real scene through a bending camera, solved. What comes out has to be that
+// lens, so what is drawn through a calibrated camera lies on what the real one
+// saw.
+TEST_F(PhCvCalibrationRender, ASceneDrawnThroughALensIsSolvedBackToIt) {
+  auto boardAsset = std::make_shared<PhCalibrationBoardResource>();
+  boardAsset->setBoard(makeBoard());
+  boardAsset->enable();
+  const PhCalibrationBoard board = boardAsset->getBoard();
+
+  // Twice the size of the other lenses here. Nothing smooths the board's edges
+  // in this picture, and at this size what that does to a corner is out of the
+  // way.
+  PhCameraIntrinsics truth = truthLens().resized(2560, 1440);
+  truth.distortion = PhLensDistortion::BrownConrady;
+  truth.coeffs = {-0.28f, 0.09f, 0.0f, 0.0f, 0.0f};
+
+  PhScene3d scene;
+  auto *holder = new PhNode3d("Board");
+  scene.getRootNode()->addChild(holder);
+  auto *card = new PhNode3d("Card");
+  holder->addChild(card);
+  card->transform().setRotation(
+      PhQuaternionf(PhVector3f(1.0f, 0.0f, 0.0f),
+                    -std::numbers::pi_v<float> / 2.0f) *
+      PhQuaternionf(PhVector3f(0.0f, 1.0f, 0.0f), std::numbers::pi_v<float>));
+  auto mesh = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makePlaneGeometry(board.width(), board.height()));
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColorMap(PhSharedRef<PhTextureResource>(boardAsset));
+  auto meshComponent = std::make_shared<PhMeshComponent3d>();
+  meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  card->addComponent(std::move(meshComponent));
+  auto cardRenderer = std::make_shared<PhMeshRendererComponent3d>();
+  cardRenderer->setMaterialAt(0, material);
+  card->addComponent(std::move(cardRenderer));
+
+  auto *eye = new PhNode3d("Eye");
+  scene.getRootNode()->addChild(eye);
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  camera->setPerspective(50.0f, 0.05f, 50.0f);
+  camera->setIntrinsics(truth);
+  eye->addComponent(camera);
+  ASSERT_TRUE(camera->bendsPicture());
+
+  PhScene3dRenderer renderer;
+  renderer.setSize(truth.width, truth.height);
+  renderer.setClearColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+
+  auto provider = phCreateCvCalibrationProvider();
+  std::vector<PhCalibrationView> views;
+  const PhMatrix4f flip = phSensorOpticalToScene();
+  float sumX = 0.0f, sumY = 0.0f, sumSquared = 0.0f, worstCorner = 0.0f;
+  int corners = 0;
+  for (const PhMatrix4f &pose : coveringPoses(truth, board)) {
+    // The pose says where the board is in the camera's optical frame. The
+    // camera stays at the origin, so the board's node goes there, mirrored into
+    // a scene's axes.
+    holder->transform() = PhTransformf(PhMatrix4f(flip * pose * flip));
+    ASSERT_TRUE(renderer.render(scene, *camera));
+    ASSERT_NE(renderer.image(), nullptr);
+    PhImage picture(truth.width, truth.height, PhPixelFormat::RGBA8);
+    std::memcpy(picture.data(), renderer.image()->data(), picture.totalBytes());
+    const PhBoardDetection detection = provider->detectBoard(picture, board);
+    if (detection.ids.size() >= 12)
+      views.push_back(viewOf(board, detection));
+    // Without a solver in the way: each corner against where this lens says it
+    // goes.
+    for (size_t i = 0; i < detection.ids.size(); ++i) {
+      const PhVector3f corner = board.cornerPosition(detection.ids[i]);
+      const PhVector4f optical(
+          pose * PhVector4f(corner.x(), corner.y(), corner.z(), 1.0f));
+      const PhVector2f expected =
+          truth.project(PhVector3f(optical.x(), optical.y(), optical.z()));
+      const float dx = detection.pixels[i].x() - expected.x();
+      const float dy = detection.pixels[i].y() - expected.y();
+      sumX += dx;
+      sumY += dy;
+      sumSquared += dx * dx + dy * dy;
+      worstCorner = std::max(worstCorner, std::hypot(dx, dy));
+      ++corners;
+    }
+  }
+  ASSERT_GE(views.size(), 12u);
+  ASSERT_GT(corners, 0);
+  // On average nowhere else: a shift, a half pixel, a wrong scale would show
+  // here.
+  EXPECT_NEAR(sumX / corners, 0.0f, 0.05f);
+  EXPECT_NEAR(sumY / corners, 0.0f, 0.05f);
+  EXPECT_LT(std::sqrt(sumSquared / corners), 0.35f);
+
+  PhIntrinsicsOptions options;
+  options.model = PhLensModel::Radial3;
+  const PhIntrinsicsSolution solution =
+      provider->solveIntrinsics(views, truth.width, truth.height, options);
+  ASSERT_TRUE(solution.solved) << solution.error;
+  EXPECT_LT(solution.rms, 0.5);
+  EXPECT_NEAR(solution.intrinsics.fx, truth.fx, truth.fx * 0.005f);
+  EXPECT_NEAR(solution.intrinsics.cx, truth.cx, 3.0f);
+  // Focal length and distortion can make up for each other a little, however
+  // true the pictures, so this is a looser check than the corners above.
+  EXPECT_LT(worstDisagreement(truth, solution.intrinsics), 4.0f);
+  boardAsset->disable();
 }
 
 // To look at: --gtest_also_run_disabled_tests, and PHANTOM_CALIBRATION_DUMP

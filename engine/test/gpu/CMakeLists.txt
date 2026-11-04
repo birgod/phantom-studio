@@ -184,6 +184,18 @@ set_target_properties(PhNamedCameraRenderTest PROPERTIES
 
 ph_gtest_discover_tests(PhNamedCameraRenderTest PROPERTIES RUN_SERIAL TRUE)
 
+add_executable(PhLensWarpRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLensWarpRenderTest.cpp)
+
+target_link_libraries(PhLensWarpRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhLensWarpRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhLensWarpRenderTest PROPERTIES RUN_SERIAL TRUE)
+
 add_executable(PhBlockTextureRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhBlockTextureRenderTest.cpp)
 
 target_link_libraries(PhBlockTextureRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

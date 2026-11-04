@@ -9,6 +9,7 @@
 #include "PhVector.hpp"
 #include <memory>
 
+class PhLensResource;
 class PhTextureResource;
 class PhGpuTexture;
 
@@ -91,6 +92,21 @@ public:
   // planes. The lens's bending is not carried.
   void setIntrinsics(const PhCameraIntrinsics &intrinsics);
   PhCameraIntrinsics getIntrinsics() const;
+
+  // A measured lens to throw through, as PhCameraComponent3d has. Its frustum
+  // and nodal offset take effect; what it bends is not modelled, since the
+  // light is shaded by a matrix.
+  PhSharedRef<PhLensResource> getLens() const;
+  void setLens(PhSharedRef<PhLensResource> lens);
+  float getZoom() const;
+  void setZoom(float zoom);
+  float getFocus() const;
+  void setFocus(float focus);
+  float getTypedFieldOfView() const;
+  PhVector2f getTypedLensShift() const;
+  float getTypedPixelAspect() const;
+  bool isWithoutLens() const;
+  PhMatrix4f getEyeMatrix() const;
 
   void setTexture(PhSharedRef<PhTextureResource> texture);
   PhSharedRef<PhTextureResource> getTexture() const;

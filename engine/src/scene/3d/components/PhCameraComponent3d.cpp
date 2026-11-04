@@ -1,6 +1,8 @@
 #include "PhCameraComponent3d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhLensCalibratorResource.hpp"
+#include "PhLensResource.hpp"
+#include "PhLensedOptics.hpp"
 #include "PhNode3d.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
@@ -67,7 +69,7 @@ bool buildCameraVisualization(const PhCameraComponent3d &camera, float size,
   const float MARKER_BASE_OFFSET = 0.025f * size;
   const float MARKER_HEIGHT = 0.3f * size;
 
-  const PhMatrix4f world = camera.getNode()->getWorldMatrix();
+  const PhMatrix4f world = camera.getEyeMatrix();
   const float fovRadians =
       camera.getFieldOfView() * (std::numbers::pi_v<float> / 180.0f);
   const float halfHeight = std::tan(fovRadians * 0.5f) * DISPLAY_DEPTH;
@@ -206,8 +208,17 @@ float aspectRatioOf(const PhVector2i &resolution) {
 } // namespace
 
 struct PhCameraComponent3d::Impl {
-  PhProjection3d projection;
+  PhProjection3d projection; // as typed
   PhVector2i resolution = PhVector2i(1920, 1080);
+  PhLensedOptics optics;
+  PhLensDistortion distortion = PhLensDistortion::None;
+  std::array<float, 8> coefficients{};
+  bool drawDistortion = true;
+
+  // What is in effect: the typed one, or what the lens makes of it.
+  const PhProjection3d &effective() const {
+    return optics.projection(projection, resolution);
+  }
 
   // Viewport (normalized 0-1)
   PhVector4f viewport = PhVector4f(0.0f, 0.0f, 1.0f, 1.0f);
@@ -272,7 +283,7 @@ void PhCameraComponent3d::setProjectionType(ProjectionType type) {
 }
 
 PhMatrix4f PhCameraComponent3d::getProjectionMatrix() const {
-  return _impl->projection.getMatrix();
+  return _impl->effective().getMatrix();
 }
 
 PhMatrix4f PhCameraComponent3d::getViewMatrix() const {
@@ -280,7 +291,18 @@ PhMatrix4f PhCameraComponent3d::getViewMatrix() const {
     return PhMatrix4f::Identity();
   }
 
-  return PhProjection3d::getGpuViewMatrix(getNode()->getWorldMatrix());
+  return PhProjection3d::getGpuViewMatrix(getEyeMatrix());
+}
+
+PhMatrix4f PhCameraComponent3d::getEyeMatrix() const {
+  if (!getNode())
+    return PhMatrix4f::Identity();
+  PhMatrix4f eye = getNode()->getWorldMatrix();
+  const float offset = _impl->optics.state().nodalOffset;
+  if (offset != 0.0f && _impl->optics.hasLens())
+    for (int row = 0; row < 3; ++row)
+      eye(row, 3) += eye(row, 2) * offset;
+  return eye;
 }
 
 PhMatrix4f PhCameraComponent3d::getViewProjectionMatrix() const {
@@ -310,6 +332,10 @@ void PhCameraComponent3d::setFieldOfView(float fov) {
 }
 
 float PhCameraComponent3d::getFieldOfView() const {
+  return _impl->effective().getFieldOfView();
+}
+
+float PhCameraComponent3d::getTypedFieldOfView() const {
   return _impl->projection.getFieldOfView();
 }
 
@@ -330,7 +356,7 @@ PhVector2i PhCameraComponent3d::getResolution() const {
 }
 
 float PhCameraComponent3d::getAspectRatio() const {
-  return _impl->projection.getAspectRatio();
+  return _impl->effective().getAspectRatio();
 }
 
 void PhCameraComponent3d::setNearPlane(float nearPlane) {
@@ -366,6 +392,10 @@ void PhCameraComponent3d::setLensShift(const PhVector2f &shift) {
 }
 
 PhVector2f PhCameraComponent3d::getLensShift() const {
+  return _impl->effective().getLensShift();
+}
+
+PhVector2f PhCameraComponent3d::getTypedLensShift() const {
   return _impl->projection.getLensShift();
 }
 
@@ -378,6 +408,10 @@ void PhCameraComponent3d::setPixelAspect(float pixelAspect) {
 }
 
 float PhCameraComponent3d::getPixelAspect() const {
+  return _impl->effective().getPixelAspect();
+}
+
+float PhCameraComponent3d::getTypedPixelAspect() const {
   return _impl->projection.getPixelAspect();
 }
 
@@ -387,14 +421,111 @@ void PhCameraComponent3d::setIntrinsics(const PhCameraIntrinsics &intrinsics) {
   _impl->resolution = PhVector2i(intrinsics.width, intrinsics.height);
   _impl->projection.setIntrinsics(intrinsics, _impl->projection.getNearPlane(),
                                   _impl->projection.getFarPlane());
-  for (const char *property : {"projectionType", "resolution", "fieldOfView",
-                               "lensShift", "pixelAspect", "aspectRatio"})
+  _impl->distortion = intrinsics.distortion;
+  _impl->coefficients = intrinsics.coeffs;
+  for (const char *property :
+       {"projectionType", "resolution", "fieldOfView", "lensShift",
+        "pixelAspect", "aspectRatio", "distortion", "distortionCoefficients"})
     notifyPropertyChanged(property);
 }
 
 PhCameraIntrinsics PhCameraComponent3d::getIntrinsics() const {
-  return _impl->projection.getIntrinsics(_impl->resolution.x(),
-                                         _impl->resolution.y());
+  if (_impl->projection.getType() == PhProjection3d::Type::Perspective &&
+      _impl->optics.hasLens())
+    return _impl->optics.state().intrinsics.filling(_impl->resolution.x(),
+                                                    _impl->resolution.y());
+  PhCameraIntrinsics k = _impl->projection.getIntrinsics(_impl->resolution.x(),
+                                                         _impl->resolution.y());
+  k.distortion = _impl->distortion;
+  k.coeffs = _impl->coefficients;
+  return k;
+}
+
+PhSharedRef<PhLensResource> PhCameraComponent3d::getLens() const {
+  return _impl->optics.getLens();
+}
+
+void PhCameraComponent3d::setLens(PhSharedRef<PhLensResource> lens) {
+  _impl->optics.setLens(std::move(lens));
+  notifyPropertyChanged("lens");
+}
+
+float PhCameraComponent3d::getZoom() const { return _impl->optics.getZoom(); }
+
+void PhCameraComponent3d::setZoom(float zoom) {
+  if (_impl->optics.getZoom() == zoom)
+    return;
+  _impl->optics.setZoom(zoom);
+  notifyPropertyChanged("zoom");
+}
+
+float PhCameraComponent3d::getFocus() const { return _impl->optics.getFocus(); }
+
+void PhCameraComponent3d::setFocus(float focus) {
+  if (_impl->optics.getFocus() == focus)
+    return;
+  _impl->optics.setFocus(focus);
+  notifyPropertyChanged("focus");
+}
+
+float PhCameraComponent3d::getIris() const { return _impl->optics.getIris(); }
+
+void PhCameraComponent3d::setIris(float iris) {
+  if (_impl->optics.getIris() == iris)
+    return;
+  _impl->optics.setIris(iris);
+  notifyPropertyChanged("iris");
+}
+
+float PhCameraComponent3d::getFocusDistance() const {
+  return _impl->optics.state().focusDistance;
+}
+
+float PhCameraComponent3d::getAperture() const {
+  return _impl->optics.state().aperture;
+}
+
+PhLensDistortion PhCameraComponent3d::getDistortion() const {
+  return _impl->distortion;
+}
+
+void PhCameraComponent3d::setDistortion(PhLensDistortion model) {
+  if (_impl->distortion == model)
+    return;
+  _impl->distortion = model;
+  notifyPropertyChanged("distortion");
+}
+
+std::vector<float> PhCameraComponent3d::getDistortionCoefficients() const {
+  return {_impl->coefficients.begin(), _impl->coefficients.end()};
+}
+
+void PhCameraComponent3d::setDistortionCoefficients(
+    const std::vector<float> &coefficients) {
+  _impl->coefficients.fill(0.0f);
+  std::copy_n(coefficients.begin(),
+              std::min(coefficients.size(), _impl->coefficients.size()),
+              _impl->coefficients.begin());
+  notifyPropertyChanged("distortionCoefficients");
+}
+
+bool PhCameraComponent3d::getDrawDistortion() const {
+  return _impl->drawDistortion;
+}
+
+void PhCameraComponent3d::setDrawDistortion(bool draw) {
+  if (_impl->drawDistortion == draw)
+    return;
+  _impl->drawDistortion = draw;
+  notifyPropertyChanged("drawDistortion");
+}
+
+bool PhCameraComponent3d::bendsPicture() const {
+  return _impl->drawDistortion && getIntrinsics().hasDistortion();
+}
+
+bool PhCameraComponent3d::isWithoutLens() const {
+  return !_impl->optics.getLens().get();
 }
 
 PhSharedRef<PhLensCalibratorResource>
@@ -524,14 +655,56 @@ PH_REGISTRATION {
       .end_enum()
       .property("projectionType", &PhCameraComponent3d::getProjectionType,
                 &PhCameraComponent3d::setProjectionType)
+      .property("lens", &PhCameraComponent3d::getLens,
+                &PhCameraComponent3d::setLens)
+      .meta(PhMeta::Description,
+            "A measured lens to look through at the zoom and focus below. The "
+            "field of view, lens shift and distortion come from it.")
+      .property("zoom", &PhCameraComponent3d::getZoom,
+                &PhCameraComponent3d::setZoom)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::EditorVisibleWhen, "hasLens")
+      .property("focus", &PhCameraComponent3d::getFocus,
+                &PhCameraComponent3d::setFocus)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::EditorVisibleWhen, "hasLens")
+      .property("iris", &PhCameraComponent3d::getIris,
+                &PhCameraComponent3d::setIris)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::EditorVisibleWhen, "hasLens")
+      .readonly_property("focusDistance",
+                         &PhCameraComponent3d::getFocusDistance)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisibleWhen, "hasLens")
+      .readonly_property("aperture", &PhCameraComponent3d::getAperture)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisibleWhen, "hasLens")
+      .readonly_property(
+          "hasLens",
+          [](const PhCameraComponent3d &c) { return !c.isWithoutLens(); })
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .readonly_property("withoutLens", &PhCameraComponent3d::isWithoutLens)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
       .property(
           "fieldOfView",
-          [](const PhCameraComponent3d &c) { return c.getFieldOfView(); },
+          [](const PhCameraComponent3d &c) { return c.getTypedFieldOfView(); },
           [](PhCameraComponent3d &c, float v) { c.setFieldOfView(v); })
       .meta(PhMeta::Step, 1.0f)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Max, 179.0f)
       .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .property("resolution", &PhCameraComponent3d::getResolution,
                 &PhCameraComponent3d::setResolution)
       .meta(PhMeta::Min, 1)
@@ -549,18 +722,33 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.1f)
       .property(
           "lensShift",
-          [](const PhCameraComponent3d &c) { return c.getLensShift(); },
+          [](const PhCameraComponent3d &c) { return c.getTypedLensShift(); },
           [](PhCameraComponent3d &c, const PhVector2f &v) {
             c.setLensShift(v);
           })
       .meta(PhMeta::Step, 0.01f)
-      .property("pixelAspect", &PhCameraComponent3d::getPixelAspect,
+      .meta(PhMeta::EditorVisibleWhen, "withoutLens")
+      .property("pixelAspect", &PhCameraComponent3d::getTypedPixelAspect,
                 &PhCameraComponent3d::setPixelAspect)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .meta(PhMeta::Description, "fx / fy: how much wider a pixel is than it "
                                  "is tall. One but for anamorphic lenses and "
                                  "what a calibration measures.")
+      .property("distortion", &PhCameraComponent3d::getDistortion,
+                &PhCameraComponent3d::setDistortion)
+      .meta(PhMeta::EditorVisibleWhen, "withoutLens")
+      .property("distortionCoefficients",
+                &PhCameraComponent3d::getDistortionCoefficients,
+                &PhCameraComponent3d::setDistortionCoefficients)
+      .meta(PhMeta::EditorVisibleWhen, "withoutLens")
+      .property("drawDistortion", &PhCameraComponent3d::getDrawDistortion,
+                &PhCameraComponent3d::setDrawDistortion)
+      .meta(
+          PhMeta::Description,
+          "Whether pictures of this camera bend as the lens does, to lie over "
+          "what the real lens saw. Costs a pass.")
       .property("intrinsics", &PhCameraComponent3d::getIntrinsics,
                 &PhCameraComponent3d::setIntrinsics)
       .meta(PhMeta::Transient, true)

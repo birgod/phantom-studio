@@ -5,6 +5,7 @@
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhImage.hpp"
+#include "PhLensWarp.hpp"
 #include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
@@ -122,6 +123,7 @@ struct PhRenderTextureResource::Impl {
   // buffer it never draws into.
   bool sceneTargetsWanted = false;
   PhPostProcessChain postProcess;
+  std::unique_ptr<PhLensWarp> lensWarp;
 
   Settings requestedSettings() const {
     std::lock_guard lock(settingsMutex);
@@ -253,6 +255,14 @@ PhGpuTexture *PhRenderTextureResource::getSceneTarget() const {
 PhColor PhRenderTextureResource::getSceneClearColor() const {
   return toSceneClear(_impl->applied.clearColor);
 }
+
+PhLensWarp &PhRenderTextureResource::lensWarp() {
+  if (!_impl->lensWarp)
+    _impl->lensWarp = std::make_unique<PhLensWarp>();
+  return *_impl->lensWarp;
+}
+
+void PhRenderTextureResource::releaseLensWarp() { _impl->lensWarp.reset(); }
 
 PhPostProcessChain &PhRenderTextureResource::postProcessChain() {
   return _impl->postProcess;
@@ -462,6 +472,7 @@ void PhRenderTextureResource::onDisable() {
   _impl->depthTarget.reset();
   _impl->msaaSceneTarget.reset();
   _impl->msaaDepthTarget.reset();
+  _impl->lensWarp.reset();
   _impl->postProcess.invalidate();
   // Nothing is built any more, so the next build takes the settings as they
   // are by then, and only the targets its users ask for again.

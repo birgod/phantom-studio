@@ -7,8 +7,10 @@
 #include "PhRef.hpp"
 #include "PhVector.hpp"
 #include <memory>
+#include <vector>
 
 class PhLensCalibratorResource;
+class PhLensResource;
 class PhRenderTextureResource;
 
 class PH_API PhCameraComponent3d : public PhComponent3d {
@@ -81,10 +83,52 @@ public:
   float getPixelAspect() const;
 
   // Frames the same thing as measured optics: sets the resolution, the field
-  // of view, the lens shift and the pixel aspect from them, keeping the clip
-  // planes. The lens's bending is not carried.
+  // of view, the lens shift, the pixel aspect and the distortion from them,
+  // keeping the clip planes.
   void setIntrinsics(const PhCameraIntrinsics &intrinsics);
+  // What it looks through now: the lens at its zoom and focus if it has one.
   PhCameraIntrinsics getIntrinsics() const;
+
+  // A measured lens to look through. The field of view, the lens shift, the
+  // pixel aspect and the distortion come from it for as long as it is set; the
+  // ones typed here stay as they were, and the getters above answer with what
+  // is in effect.
+  PhSharedRef<PhLensResource> getLens() const;
+  void setLens(PhSharedRef<PhLensResource> lens);
+  // Where its rings are, 0 to 1.
+  float getZoom() const;
+  void setZoom(float zoom);
+  float getFocus() const;
+  void setFocus(float focus);
+  float getIris() const;
+  void setIris(float iris);
+  // What the lens says at those: metres, and an f-number. 0 when not measured.
+  float getFocusDistance() const;
+  float getAperture() const;
+
+  // The bending of a lens with no asset, as a calibration gave it.
+  PhLensDistortion getDistortion() const;
+  void setDistortion(PhLensDistortion model);
+  std::vector<float> getDistortionCoefficients() const;
+  void setDistortionCoefficients(const std::vector<float> &coefficients);
+
+  // Whether pictures of this camera bend as the lens does. A scene is drawn
+  // straight and resampled after (PhLensWarp), so this costs a pass and some
+  // resolution at the edges, and matters when the picture has to lie over what
+  // the real lens saw.
+  bool getDrawDistortion() const;
+  void setDrawDistortion(bool draw);
+  bool bendsPicture() const;
+
+  // What was typed, read or not: what is saved.
+  float getTypedFieldOfView() const;
+  PhVector2f getTypedLensShift() const;
+  float getTypedPixelAspect() const;
+  bool isWithoutLens() const;
+
+  // Where it really sees from: the node, moved along its axis by the lens's
+  // nodal offset. The view matrix is this one's.
+  PhMatrix4f getEyeMatrix() const;
 
   // Where the card's Apply Calibration and Place From Board take their answers.
   // Only that: nothing follows it by itself, and it can be thrown away after.

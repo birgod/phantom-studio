@@ -46,8 +46,10 @@ void PhApplyLensCalibrationCommand::execute() {
     PH_LOG_WARN("Apply Calibration: the camera has no solved Lens Calibrator.");
     return;
   }
-  _previous = Optics{camera->getResolution(), camera->getFieldOfView(),
-                     camera->getLensShift(), camera->getPixelAspect()};
+  _previous =
+      Optics{camera->getResolution(),     camera->getTypedFieldOfView(),
+             camera->getTypedLensShift(), camera->getTypedPixelAspect(),
+             camera->getDistortion(),     camera->getDistortionCoefficients()};
   camera->setIntrinsics(calibrator->getIntrinsics());
 }
 
@@ -59,6 +61,8 @@ void PhApplyLensCalibrationCommand::undo() {
   camera->setFieldOfView(_previous->fieldOfView);
   camera->setLensShift(_previous->lensShift);
   camera->setPixelAspect(_previous->pixelAspect);
+  camera->setDistortion(_previous->distortion);
+  camera->setDistortionCoefficients(_previous->coefficients);
   _previous.reset();
 }
 

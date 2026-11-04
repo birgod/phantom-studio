@@ -9,3 +9,15 @@ set_target_properties(PhCalibrationTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhCalibrationTest)
+
+add_executable(PhLensTableTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLensTableTest.cpp)
+
+target_link_libraries(PhLensTableTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhLensTableTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhLensTableTest)

@@ -159,6 +159,29 @@ PhCameraIntrinsics PhCameraIntrinsics::resized(int newWidth,
   return k;
 }
 
+PhCameraIntrinsics PhCameraIntrinsics::filling(int newWidth,
+                                               int newHeight) const {
+  PhCameraIntrinsics k = *this;
+  if (width <= 0 || height <= 0)
+    return k;
+  const float scale =
+      std::max(static_cast<float>(newWidth) / static_cast<float>(width),
+               static_cast<float>(newHeight) / static_cast<float>(height));
+  k.width = newWidth;
+  k.height = newHeight;
+  k.fx = fx * scale;
+  k.fy = fy * scale;
+  k.cx = (cx + 0.5f) * scale -
+         0.5f * (static_cast<float>(width) * scale -
+                 static_cast<float>(newWidth)) -
+         0.5f;
+  k.cy = (cy + 0.5f) * scale -
+         0.5f * (static_cast<float>(height) * scale -
+                 static_cast<float>(newHeight)) -
+         0.5f;
+  return k;
+}
+
 PhCameraIntrinsics PhCameraIntrinsics::fromFovY(int width, int height,
                                                 float fovYRadians) {
   PhCameraIntrinsics k;
@@ -208,6 +231,9 @@ PH_REGISTRATION {
       .params({"u", "v", "z"})
       .meta(PhMeta::ReadOnly, true)
       .method("resized", &PhCameraIntrinsics::resized)
+      .params({"width", "height"})
+      .meta(PhMeta::ReadOnly, true)
+      .method("filling", &PhCameraIntrinsics::filling)
       .params({"width", "height"})
       .meta(PhMeta::ReadOnly, true);
 }

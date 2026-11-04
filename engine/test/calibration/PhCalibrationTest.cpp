@@ -11,6 +11,7 @@
 #include <PhFrameStamp.hpp>
 #include <PhImage.hpp>
 #include <PhLensCalibratorResource.hpp>
+#include <PhLensResource.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhScene3d.hpp>
@@ -591,6 +592,40 @@ TEST_F(PhCalibrationFixture, ACameraTakesTheLensAndGivesItBack) {
   apply.undo();
   EXPECT_EQ(component->getResolution(), PhVector2i(1920, 1080));
   EXPECT_FLOAT_EQ(component->getFieldOfView(), 40.0f);
+}
+
+TEST_F(PhCalibrationFixture, ASolutionJoinsALensAtItsPosition) {
+  calibrator->setAutoCapture(false);
+  // Nothing to add to yet, then nothing to add.
+  EXPECT_FALSE(calibrator->addToLens());
+  EXPECT_NE(calibrator->getStatus().find("lens"), std::string::npos);
+  auto lens = std::make_shared<PhLensResource>();
+  calibrator->setLens(PhSharedRef<PhLensResource>(lens));
+  EXPECT_FALSE(calibrator->addToLens());
+  EXPECT_NE(calibrator->getStatus().find("Solve"), std::string::npos);
+
+  calibrator->enable();
+  for (const int where : {4, 8, 12}) {
+    showAndWait(where);
+    ASSERT_TRUE(calibrator->capture());
+  }
+  ASSERT_TRUE(calibrator->solveAndWait());
+  calibrator->setLensZoom(0.25f);
+  calibrator->setLensFocus(0.75f);
+  EXPECT_TRUE(calibrator->addToLens());
+  ASSERT_EQ(lens->getPointCount(), 1);
+  EXPECT_FLOAT_EQ(lens->getPoints()[0].zoom, 0.25f);
+  EXPECT_FLOAT_EQ(lens->getPoints()[0].focus, 0.75f);
+  EXPECT_EQ(lens->intrinsicsAt(0.25f, 0.75f).distortion,
+            PhLensDistortion::BrownConrady);
+  EXPECT_NEAR(lens->intrinsicsAt(0.25f, 0.75f).fy,
+              calibrator->getIntrinsics().fy, 1e-2f);
+
+  // Saying where it was measured is what matters: another position, another
+  // point.
+  calibrator->setLensZoom(0.5f);
+  EXPECT_TRUE(calibrator->addToLens());
+  EXPECT_EQ(lens->getPointCount(), 2);
 }
 
 TEST_F(PhCalibrationFixture, ACameraIsPlacedFromTheBoardAndPutBack) {
