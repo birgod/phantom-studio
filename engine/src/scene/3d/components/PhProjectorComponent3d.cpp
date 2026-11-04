@@ -7,8 +7,10 @@
 #include "PhLensResource.hpp"
 #include "PhLensedOptics.hpp"
 #include "PhNode3d.hpp"
+#include "PhPointAlignResource.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
+#include "PhProjectorCalibratorResource.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhTextureResource.hpp"
@@ -185,6 +187,8 @@ float visualizationHitDistance(const ProjectionVisualization &visualization,
 } // namespace
 
 struct PhProjectorComponent3d::Impl {
+  PhSharedRef<PhProjectorCalibratorResource> calibrator;
+  PhSharedRef<PhPointAlignResource> pointAlign;
   PhProjection3d projection;
   PhLensedOptics optics;
   const PhProjection3d &effective() const {
@@ -261,6 +265,17 @@ PhMatrix4f PhProjectorComponent3d::getViewMatrix() const {
   if (!getNode())
     return PhMatrix4f::Identity();
   return PhProjection3d::getGpuViewMatrix(getEyeMatrix());
+}
+
+PhSharedRef<PhPointAlignResource>
+PhProjectorComponent3d::getPointAlign() const {
+  return _impl->pointAlign;
+}
+
+void PhProjectorComponent3d::setPointAlign(
+    PhSharedRef<PhPointAlignResource> align) {
+  _impl->pointAlign = std::move(align);
+  notifyPropertyChanged("pointAlign");
 }
 
 PhMatrix4f PhProjectorComponent3d::getEyeMatrix() const {
@@ -414,7 +429,7 @@ void PhProjectorComponent3d::setIntrinsics(
 
 PhCameraIntrinsics PhProjectorComponent3d::getIntrinsics() const {
   return _impl->effective().getIntrinsics(_impl->resolution.x(),
-                                       _impl->resolution.y());
+                                          _impl->resolution.y());
 }
 
 void PhProjectorComponent3d::setTexture(
@@ -629,6 +644,17 @@ void PhProjectorComponent3d::onUpdate(double deltaTime) {
     _impl->texture->update();
 }
 
+PhSharedRef<PhProjectorCalibratorResource>
+PhProjectorComponent3d::getCalibrator() const {
+  return _impl->calibrator;
+}
+
+void PhProjectorComponent3d::setCalibrator(
+    PhSharedRef<PhProjectorCalibratorResource> calibrator) {
+  _impl->calibrator = std::move(calibrator);
+  notifyPropertyChanged("calibrator");
+}
+
 PH_REGISTRATION {
   PhType<PhProjectorComponent3d>("ProjectorComponent3d")
       .module("Scene3d")
@@ -636,6 +662,18 @@ PH_REGISTRATION {
       .base_class<PhLightSource3d>()
       .type_meta(PhMeta::NodePreset, "Projector")
       .type_meta(PhMeta::PresetCategory, "Rendering")
+      .type_meta(PhMeta::ComponentCommands,
+                 "ApplyProjectorCalibrationCommand PlaceFromPointsCommand")
+      .property("calibrator", &PhProjectorComponent3d::getCalibrator,
+                &PhProjectorComponent3d::setCalibrator)
+      .meta(PhMeta::Description,
+            "Where the card's Apply Calibration takes its answer. Nothing "
+            "follows it by itself.")
+      .property("pointAlign", &PhProjectorComponent3d::getPointAlign,
+                &PhProjectorComponent3d::setPointAlign)
+      .meta(PhMeta::Description,
+            "Where the card's Place From Points takes its answer. Nothing "
+            "follows it by itself.")
       .begin_enum<PhProjectorComponent3d::BlendMode>("ProjectorBlendMode")
       .value("Normal", PhProjectorComponent3d::BlendMode::Normal)
       .value("Additive", PhProjectorComponent3d::BlendMode::Additive)

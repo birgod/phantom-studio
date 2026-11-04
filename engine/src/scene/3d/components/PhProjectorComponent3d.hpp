@@ -9,7 +9,9 @@
 #include "PhVector.hpp"
 #include <memory>
 
+class PhProjectorCalibratorResource;
 class PhLensResource;
+class PhPointAlignResource;
 class PhTextureResource;
 class PhGpuTexture;
 
@@ -107,6 +109,14 @@ public:
   float getTypedPixelAspect() const;
   bool isWithoutLens() const;
   PhMatrix4f getEyeMatrix() const;
+
+  // Where Place From Points takes its answer. Nothing follows it by itself.
+  PhSharedRef<PhPointAlignResource> getPointAlign() const;
+  void setPointAlign(PhSharedRef<PhPointAlignResource> align);
+
+  // Where the card's commands take their answer. Nothing follows it by itself.
+  PhSharedRef<PhProjectorCalibratorResource> getCalibrator() const;
+  void setCalibrator(PhSharedRef<PhProjectorCalibratorResource> calibrator);
 
   void setTexture(PhSharedRef<PhTextureResource> texture);
   PhSharedRef<PhTextureResource> getTexture() const;

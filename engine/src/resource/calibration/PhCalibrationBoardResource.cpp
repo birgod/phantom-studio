@@ -301,6 +301,26 @@ bool PhCalibrationBoardResource::exportImage() {
   return true;
 }
 
+bool PhCalibrationBoardResource::screenPixelOfCorner(int id,
+                                                     PhVector2f &pixel) const {
+  if (getSizing() != PhCalibrationBoardSizing::Screen)
+    return false;
+  const PhCalibrationBoard board = getBoard();
+  const int width = getScreenWidth();
+  const int height = getScreenHeight();
+  const int pixels = phScreenPixelsPerSquare(board, width, height);
+  if (pixels <= 0 || id < 0 || id >= board.cornerCount())
+    return false;
+  const int across = board.squaresX - 1;
+  // phBoardOnPage puts the board in the middle, by whole pixels.
+  const int left = (width - board.squaresX * pixels) / 2;
+  const int top = (height - board.squaresY * pixels) / 2;
+  pixel =
+      PhVector2f(static_cast<float>(left + (id % across + 1) * pixels) - 0.5f,
+                 static_cast<float>(top + (id / across + 1) * pixels) - 0.5f);
+  return true;
+}
+
 void PhCalibrationBoardResource::prepareGpuResources() {
   _impl->enabled = true;
   if (const auto image = _impl->drawn())

@@ -1,25 +1,22 @@
 #include "PhReflectedCommand.hpp"
-#include "PhBaseClassInfo.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionRpc.hpp"
+#include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 
 namespace {
 
-// The command inside a reflected instance: the registered base-class cast is
-// what turns the concrete type back into the one the history understands.
+// The command inside a reflected instance: the registered base-class casts turn
+// the concrete type back into the one the history understands, however many
+// bases it goes through.
 PhCommand *commandOf(const PhTypeInfo &type, void *instance) {
   if (!instance)
     return nullptr;
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Command");
-  for (size_t i = 0; i < type.getBaseClassCount(); ++i) {
-    const PhBaseClassInfo *info = type.getBaseClassAt(i);
-    if (info && info->getType() == base)
-      return static_cast<PhCommand *>(info->cast(instance));
-  }
-  return nullptr;
+  return static_cast<PhCommand *>(
+      PhTypeChain::upcast(const_cast<PhTypeInfo *>(&type),
+                          PhTypeRegistry::getTypeByName("Command"), instance));
 }
 
 // Keeps the reflected instance alive for as long as the history holds the step.

@@ -1,0 +1,110 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhCalibration.hpp"
+#include "PhCameraIntrinsics.hpp"
+#include "PhMatrix.hpp"
+#include "PhVector.hpp"
+#include <string>
+#include <vector>
+
+// The geometry of relating one thing to another: closed forms and small
+// refinements, with nothing here to find or to see, so they need no vision
+// library and no hardware to be checked.
+
+// `to = pose * from`, the rotation and translation that best lay one set of
+// points on another (Kabsch): a tracker's space on a scene, two scanners.
+struct PhRigidSolution {
+  bool solved = false;
+  std::string error;
+  PhMatrix4f toFromFrom = PhMatrix4f::Identity();
+  double rms = 0.0; // metres
+};
+PH_API PhRigidSolution phSolveRigid(const std::vector<PhVector3f> &from,
+                                    const std::vector<PhVector3f> &to);
+
+// A camera or a projector known only by where known points land, all of it at
+// once: its lens as well as its pose, as a matrix fitted directly and then
+// refined. Takes a lens shift of any size, which is what a projector has. The
+// points have to surround a volume: on one plane they say nothing of the focal
+// length without other views.
+struct PhProjectionSolution {
+  bool solved = false;
+  std::string error;
+  PhCameraIntrinsics intrinsics;
+  PhMatrix4f opticalFromObject = PhMatrix4f::Identity();
+  double rms = 0.0; // pixels
+};
+PH_API PhProjectionSolution phSolveProjection(
+    const std::vector<PhVector3f> &objectPoints,
+    const std::vector<PhVector2f> &imagePoints, int width, int height);
+
+// Something rigidly carried by what is tracked -- a camera on a robot's hand or
+// on a tracked head -- seen from several places. Each view is where the carrier
+// was in its base's frame and where the object in view was in the camera's, and
+// the object stayed put. Rotations have to differ about at least two axes: a
+// carrier that only pans says nothing along its pan axis.
+struct PhHandEyeSolution {
+  bool solved = false;
+  std::string error;
+  PhMatrix4f toolFromOptical = PhMatrix4f::Identity();
+  // Where the object stood, in the base's frame.
+  PhMatrix4f baseFromObject = PhMatrix4f::Identity();
+  double positionRms = 0.0; // metres: how far the views disagree on the object
+  double rotationRms = 0.0; // radians
+};
+PH_API PhHandEyeSolution
+phSolveHandEye(const std::vector<PhMatrix4f> &baseFromTool,
+               const std::vector<PhMatrix4f> &opticalFromObject);
+
+// The same answer, moved until the corners of every view land where they were
+// seen. A board far away says little of its own tilt in any one view, and
+// solving from those poses alone carries that into the answer as centimetres;
+// all the views' pixels together pin it down. `rms` is what is left, in pixels.
+struct PhHandEyeRefinement {
+  PhHandEyeSolution solution;
+  double rms = 0.0;
+};
+PH_API PhHandEyeRefinement phRefineHandEye(
+    const PhHandEyeSolution &start, const std::vector<PhMatrix4f> &baseFromTool,
+    const std::vector<PhCalibrationView> &views,
+    const std::vector<PhCameraIntrinsics> &lenses);
+
+// A plane: the points with dot(normal, x) = distance.
+struct PhPlane {
+  PhVector3f normal = PhVector3f(0.0f, 0.0f, 1.0f);
+  float distance = 0.0f;
+};
+
+// The plane most of these points lie on, within `tolerance` metres, and how
+// many do. Fitted through all of them at the end, not just the few that found
+// it.
+struct PhPlaneFit {
+  bool found = false;
+  PhPlane plane;
+  size_t inliers = 0;
+  double rms = 0.0; // metres
+};
+PH_API PhPlaneFit phFitPlane(const std::vector<PhVector3f> &points,
+                             float tolerance);
+
+// `a = pose * b`, from one plane seen in each frame at several attitudes. Two
+// sensors that share no feature they can both name still both see a board's
+// face. Takes at least three planes whose normals span all three directions.
+PH_API PhRigidSolution phSolveFromPlanes(const std::vector<PhPlane> &a,
+                                         const std::vector<PhPlane> &b);
+
+// The plane a board's face lies on (z = 0 in its own frame), in the frame
+// `pose` takes the board into: how a camera that sees a board sees a plane.
+PH_API PhPlane phBoardPlane(const PhMatrix4f &opticalFromBoard);
+
+// Where a ray from the camera through this pixel meets the plane z = 0 of the
+// frame `opticalFromPlane` is the pose of. What makes a camera that knows where
+// a surface is able to say where on it a projector's pattern landed. False when
+// it runs parallel or points away.
+PH_API bool phPixelOnPlane(const PhCameraIntrinsics &intrinsics,
+                           const PhMatrix4f &opticalFromPlane, float u, float v,
+                           PhVector3f &onPlane);
+
+// The average of rigid poses: what several views say of one relation.
+PH_API PhMatrix4f phAveragePose(const std::vector<PhMatrix4f> &poses);

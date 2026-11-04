@@ -64,6 +64,11 @@ public:
 
   std::string getStatus() const;
 
+  // Where a corner falls on a Screen board's own picture, in pixels with their
+  // centres at whole coordinates: what a projector showing it throws from
+  // there. False for a board not sized to a screen.
+  bool screenPixelOfCorner(int id, PhVector2f &pixel) const;
+
   // Writes the board to the export path: a PDF at its true size on its sheet,
   // or a PNG (a page at 300 dpi for paper, the screen's pixels for a screen).
   bool exportImage();

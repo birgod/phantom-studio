@@ -47,6 +47,10 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry);
 // a row cannot be on one and missing from the other.
 QVariantList phGraphNodeProperties(PhGraphNode *node);
 
+// A resource's rows: each class it derives from, down from Resource, then its
+// own. A property moved to a base stays on the panel.
+QVariantList phResourceProperties(PhResource *resource);
+
 // What a reference picker offers for a type: scene objects for "Object",
 // otherwise the opened resources and project assets of that type.
 QVariantList phRefCandidates(const QString &typeName,

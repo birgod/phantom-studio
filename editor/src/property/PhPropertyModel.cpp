@@ -3045,7 +3045,7 @@ QString PhPropertyModel::resourceTypeName() const {
 }
 
 QVariantList PhPropertyModel::resourceProperties() const {
-  return phReflectedProperties(_resource.get());
+  return phResourceProperties(_resource.get());
 }
 
 QVariantList PhPropertyModel::resourceActions() const {
@@ -4517,6 +4517,35 @@ QVariantList phGraphNodeProperties(PhGraphNode *node) {
   if (node)
     appendGraphNodeRows(node->getTypeInfo(), node,
                         PhTypeRegistry::getType<PhGraphNode>(), rows, seen);
+  return rows;
+}
+
+namespace {
+
+// Bases first: what kind of thing it is, then what this one adds.
+void appendResourceRows(PhTypeInfo *type, void *object, PhTypeInfo *stopAt,
+                        QVariantList &rows, QSet<QString> &seen) {
+  if (!type || !object || type == stopAt || !type->isDerivedFrom(stopAt))
+    return;
+  for (size_t i = 0; i < type->getBaseClassCount(); ++i)
+    if (auto *base = type->getBaseClassAt(i))
+      appendResourceRows(base->getType(), base->cast(object), stopAt, rows,
+                         seen);
+  for (const QVariant &row : phReflectedPropertiesFor(object, type))
+    if (!seen.contains(row.toMap().value("name").toString())) {
+      seen.insert(row.toMap().value("name").toString());
+      rows.append(row);
+    }
+}
+
+} // namespace
+
+QVariantList phResourceProperties(PhResource *resource) {
+  QVariantList rows;
+  QSet<QString> seen;
+  if (resource)
+    appendResourceRows(resource->getTypeInfo(), resource,
+                       PhTypeRegistry::getType<PhResource>(), rows, seen);
   return rows;
 }
 

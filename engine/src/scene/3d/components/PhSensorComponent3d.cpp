@@ -1,6 +1,7 @@
 #include "PhSensorComponent3d.hpp"
 #include "PhActuatorGlyph.hpp"
 #include "PhDeviceResource.hpp"
+#include "PhLidarCameraCalibratorResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhPointCloudResource.hpp"
 #include "PhPrimitiveBatch.hpp"
@@ -55,6 +56,7 @@ struct Visual {
 } // namespace
 
 struct PhSensorComponent3d::Impl {
+  PhSharedRef<PhLidarCameraCalibratorResource> cameraCalibrator;
   PhResourceRef<PhDeviceResource> device;
   std::string sensor;
 
@@ -408,6 +410,17 @@ bool PhSensorComponent3d::pickRect(const PhRectPickContext &context) const {
       .containsPoint(PhVector3f(0, 0, 0));
 }
 
+PhSharedRef<PhLidarCameraCalibratorResource>
+PhSensorComponent3d::getCameraCalibrator() const {
+  return _impl->cameraCalibrator;
+}
+
+void PhSensorComponent3d::setCameraCalibrator(
+    PhSharedRef<PhLidarCameraCalibratorResource> calibrator) {
+  _impl->cameraCalibrator = std::move(calibrator);
+  notifyPropertyChanged("cameraCalibrator");
+}
+
 PH_REGISTRATION {
   PhType<PhSensorComponent3d>("SensorComponent3d")
       .module("Scene3d")
@@ -415,6 +428,12 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Sensor")
       .type_meta(PhMeta::PresetCategory, "Sensor")
+      .type_meta(PhMeta::ComponentCommands, "PlaceScannerFromCalibratorCommand")
+      .property("cameraCalibrator", &PhSensorComponent3d::getCameraCalibrator,
+                &PhSensorComponent3d::setCameraCalibrator)
+      .meta(PhMeta::Description,
+            "Where the card's Place From Camera takes its answer. Nothing "
+            "follows it by itself.")
       .property("device", &PhSensorComponent3d::getDevice,
                 &PhSensorComponent3d::setDevice)
       .method("getSensorListStr", &PhSensorComponent3d::getSensorListStr)

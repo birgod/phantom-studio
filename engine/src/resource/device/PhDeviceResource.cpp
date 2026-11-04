@@ -166,13 +166,18 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
       .readonly_property("isStreaming", &PhDeviceResource::isStreaming)
+      .meta(PhMeta::EditorVisible, false)
       .readonly_property("isSimulated", &PhDeviceResource::isSimulated)
+      .meta(PhMeta::EditorVisible, false)
       .readonly_property("sensorNames", &PhDeviceResource::getSensorNames)
+      .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true)
       .readonly_property("actuatorNames", &PhDeviceResource::getActuatorNames)
+      .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true)
       .method("commandActuator", &PhDeviceResource::commandActuator)
       .params({"name", "value"})
       .readonly_property("serviceNames", &PhDeviceResource::getServiceNames)
+      .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true);
 }

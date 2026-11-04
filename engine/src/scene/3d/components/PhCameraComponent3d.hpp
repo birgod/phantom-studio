@@ -10,8 +10,10 @@
 #include <optional>
 #include <vector>
 
+class PhHandEyeCalibratorResource;
 class PhLensCalibratorResource;
 class PhLensResource;
+class PhPointAlignResource;
 class PhRenderTextureResource;
 
 class PH_API PhCameraComponent3d : public PhComponent3d {
@@ -134,6 +136,14 @@ public:
   // Where it really sees from: the node, moved along its axis by the lens's
   // nodal offset. The view matrix is this one's.
   PhMatrix4f getEyeMatrix() const;
+
+  // Where Place From Points takes its answer. Nothing follows it by itself.
+  PhSharedRef<PhPointAlignResource> getPointAlign() const;
+  void setPointAlign(PhSharedRef<PhPointAlignResource> align);
+
+  // Where the card's commands take their answer. Nothing follows it by itself.
+  PhSharedRef<PhHandEyeCalibratorResource> getHandEye() const;
+  void setHandEye(PhSharedRef<PhHandEyeCalibratorResource> calibrator);
 
   // Where the card's Apply Calibration and Place From Board take their answers.
   // Only that: nothing follows it by itself, and it can be thrown away after.

@@ -1,23 +1,36 @@
 #include "PhCvCalibration.hpp"
 #include "PhCvImage.hpp"
 #include <PhApplyCalibrationCommand.hpp>
+#include <PhBoardCalibratorResource.hpp>
 #include <PhCalibrationBoardComponent3d.hpp>
 #include <PhCalibrationBoardResource.hpp>
 #include <PhCalibrationServer.hpp>
+#include <PhCalibrationSolve.hpp>
 #include <PhCameraComponent3d.hpp>
 #include <PhEngine.hpp>
+#include <PhHandEyeCalibratorResource.hpp>
 #include <PhImage.hpp>
 #include <PhLensCalibratorResource.hpp>
+#include <PhLidarCameraCalibratorResource.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode3d.hpp>
+#include <PhPlaceFromCalibratorCommands.hpp>
+#include <PhPlaceFromPointsCommand.hpp>
+#include <PhPointAlignResource.hpp>
+#include <PhPointCloud.hpp>
 #include <PhPostProcessChain.hpp>
 #include <PhPrimitiveMesh3d.hpp>
+#include <PhProjectorCalibratorResource.hpp>
+#include <PhProjectorComponent3d.hpp>
+#include <PhRange.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <PhSensor.hpp>
+#include <PhSensorComponent3d.hpp>
 #include <PhSensors.hpp>
+#include <PhTrackedPoseComponent3d.hpp>
 #include <PhTransform.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <chrono>
@@ -30,7 +43,9 @@
 #include <numbers>
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgproc.hpp>
+#include <random>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 // Calibrating, whole: a board drawn by the provider, seen through a camera
@@ -787,4 +802,647 @@ TEST_F(PhCvCalibrationRender, AutoCaptureThroughToACamerasLens) {
   EXPECT_NEAR(given.fx, truth.fx, truth.fx * 0.003f);
   EXPECT_NEAR(given.cx, truth.cx, 2.0f);
   calibrator->disable();
+}
+
+// ── Relating a camera to something else ────────────────────────────────────
+// Every picture here is made from a truth set beforehand, and solved back to
+// it.
+namespace {
+
+// A flat surface: a printed board on it at its origin, and on the rest of it
+// whatever the projector throws. What a camera sees of that, for each pixel:
+// the ray to the surface, then either the board there or the ray back up to the
+// projector and what it was showing.
+std::shared_ptr<PhImage> photographProjection(
+    const PhImage &printedImage, const PhCalibrationBoard &printed,
+    const PhImage &thrownImage, const PhCameraIntrinsics &camera,
+    const PhCameraIntrinsics &projector, const PhMatrix4f &opticalFromSurface,
+    const PhMatrix4f &projectorFromCamera) {
+  const PhMatrix4f projectorFromSurface(projectorFromCamera.toEigen() *
+                                        opticalFromSurface.toEigen());
+  auto image = std::make_shared<PhImage>(camera.width, camera.height,
+                                         PhPixelFormat::RGBA8);
+  const float bx = printed.width() * 0.5f;
+  const float by = printed.height() * 0.5f;
+  const float sx = static_cast<float>(printedImage.width()) / printed.width();
+  const float sy = static_cast<float>(printedImage.height()) / printed.height();
+  const auto sample = [](const PhImage &from, float x, float y,
+                         float fallback) {
+    if (x < 0.0f || y < 0.0f || x >= from.width() - 1 || y >= from.height() - 1)
+      return fallback;
+    const int ix = static_cast<int>(x);
+    const int iy = static_cast<int>(y);
+    const float fx = x - ix;
+    const float fy = y - iy;
+    const auto at = [&](int px, int py) {
+      return static_cast<float>(
+          from.data()[(static_cast<size_t>(py) * from.width() + px) * 4]);
+    };
+    return (at(ix, iy) * (1 - fx) + at(ix + 1, iy) * fx) * (1 - fy) +
+           (at(ix, iy + 1) * (1 - fx) + at(ix + 1, iy + 1) * fx) * fy;
+  };
+  for (int v = 0; v < camera.height; ++v)
+    for (int u = 0; u < camera.width; ++u) {
+      float value = 90.0f; // a wall the projector does not reach
+      PhVector3f place;
+      if (phPixelOnPlane(camera, opticalFromSurface, static_cast<float>(u),
+                         static_cast<float>(v), place)) {
+        if (std::abs(place.x()) <= bx && std::abs(place.y()) <= by) {
+          value = sample(printedImage, (place.x() + bx) * sx - 0.5f,
+                         (place.y() + by) * sy - 0.5f, 255.0f);
+        } else {
+          const Eigen::Vector4f seen =
+              projectorFromSurface.toEigen() *
+              Eigen::Vector4f(place.x(), place.y(), 0.0f, 1.0f);
+          if (seen.z() > 0.0f) {
+            const PhVector2f pixel =
+                projector.project(PhVector3f(seen.x(), seen.y(), seen.z()));
+            value = sample(thrownImage, pixel.x(), pixel.y(), 90.0f);
+          }
+        }
+      }
+      uint8_t *p =
+          image->data() + (static_cast<size_t>(v) * camera.width + u) * 4;
+      p[0] = p[1] = p[2] = static_cast<uint8_t>(value + 0.5f);
+      p[3] = 255;
+    }
+  return image;
+}
+
+void publishUntilSeen(FakeCamera &camera, PhBoardCalibratorResource &calibrator,
+                      const std::shared_ptr<PhImage> &picture) {
+  const uint64_t before = calibrator.getPicturesSeen();
+  PhCameraFrame frame;
+  frame.image = picture;
+  camera.sensor->publish(std::move(frame));
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (calibrator.getPicturesSeen() == before &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+}
+
+// The lens handed over the way an asset has it: as a solved Lens Calibrator.
+std::shared_ptr<PhLensCalibratorResource>
+solvedLens(const PhCameraIntrinsics &truth) {
+  auto lens = std::make_shared<PhLensCalibratorResource>();
+  lens->setIntrinsics(truth);
+  return lens;
+}
+
+} // namespace
+
+TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedThroughACamera) {
+  PhCameraIntrinsics camera;
+  camera.width = 1280;
+  camera.height = 720;
+  camera.fx = camera.fy = 880.0f;
+  camera.cx = 639.5f;
+  camera.cy = 359.5f;
+
+  // The truth: a projector off to the right, its lens shifted up, as they are.
+  PhCameraIntrinsics projector;
+  projector.width = 1280;
+  projector.height = 800;
+  projector.fx = projector.fy = 1500.0f;
+  projector.cx = 639.5f;
+  projector.cy = 720.0f;
+  const PhMatrix4f projectorFromCamera =
+      makePose(0.05f, -0.28f, 0.02f, -0.45f, 0.12f, 0.08f);
+
+  auto printedAsset = std::make_shared<PhCalibrationBoardResource>();
+  printedAsset->setBoard(makeBoard());
+  auto thrownAsset = std::make_shared<PhCalibrationBoardResource>();
+  thrownAsset->setSizing(PhCalibrationBoardSizing::Screen);
+  thrownAsset->setScreenWidth(projector.width);
+  thrownAsset->setScreenHeight(projector.height);
+  thrownAsset->setSquaresX(10);
+  thrownAsset->setSquaresY(7);
+  thrownAsset->setDictionary(PhArucoDictionary::Dict6x6_100);
+  const auto printedImage = softened(*printedAsset->acquireImage());
+  const auto thrownImage = softened(*thrownAsset->acquireImage());
+
+  auto device = std::make_shared<FakeCamera>();
+  auto calibrator = std::make_shared<PhProjectorCalibratorResource>();
+  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+  calibrator->setLensCalibrator(
+      PhSharedRef<PhLensCalibratorResource>(solvedLens(camera)));
+  calibrator->setPrintedBoard(
+      PhSharedRef<PhCalibrationBoardResource>(printedAsset));
+  calibrator->setProjectedBoard(
+      PhSharedRef<PhCalibrationBoardResource>(thrownAsset));
+  calibrator->enable();
+
+  // A flat surface moved about in front of both. The printed board is at its
+  // origin, off to the left of where the projector lands.
+  int taken = 0;
+  for (const PhMatrix4f &surface :
+       {makePose(0.25f, 0.2f, 0.0f, -0.34f, 0.02f, 1.35f),
+        makePose(-0.3f, 0.15f, 0.05f, -0.32f, 0.0f, 1.45f),
+        makePose(0.1f, -0.25f, -0.05f, -0.3f, -0.02f, 1.3f),
+        makePose(0.35f, -0.1f, 0.03f, -0.36f, 0.05f, 1.5f),
+        makePose(-0.15f, 0.35f, -0.03f, -0.33f, 0.0f, 1.55f),
+        makePose(-0.35f, -0.2f, 0.02f, -0.3f, -0.05f, 1.4f),
+        makePose(0.2f, 0.35f, 0.08f, -0.38f, 0.03f, 1.6f),
+        makePose(0.0f, 0.1f, 0.0f, -0.35f, 0.0f, 1.25f)}) {
+    publishUntilSeen(*device, *calibrator,
+                     photographProjection(
+                         *printedImage, printedAsset->getBoard(), *thrownImage,
+                         camera, projector, surface, projectorFromCamera));
+    taken += calibrator->capture();
+  }
+  EXPECT_GE(taken, 5) << calibrator->getStatus();
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  EXPECT_LT(calibrator->getRms(), 1.0);
+
+  const PhCameraIntrinsics found = calibrator->getIntrinsics();
+  EXPECT_NEAR(found.fx, projector.fx, projector.fx * 0.01f);
+  EXPECT_NEAR(found.fy, projector.fy, projector.fy * 0.01f);
+  EXPECT_NEAR(found.cx, projector.cx, 5.0f);
+  EXPECT_NEAR(found.cy, projector.cy, 5.0f) << "the lens shift";
+  const PhMatrix4f relation = calibrator->getOpticalFromCamera();
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(relation(r, 3), projectorFromCamera(r, 3), 0.01f) << r;
+
+  // What counts: it throws a place on the surface to the pixel it really does.
+  const PhMatrix4f surface = makePose(0.1f, 0.2f, 0.0f, -0.3f, 0.0f, 1.4f);
+  for (const PhVector3f &place :
+       {PhVector3f(0.4f, 0.0f, 0.0f), PhVector3f(0.6f, 0.15f, 0.0f),
+        PhVector3f(0.5f, -0.15f, 0.0f)}) {
+    const Eigen::Vector4f inCamera =
+        surface.toEigen() * Eigen::Vector4f(place.x(), place.y(), 0.0f, 1.0f);
+    const Eigen::Vector4f trulyAt = projectorFromCamera.toEigen() * inCamera;
+    const Eigen::Vector4f foundAt = relation.toEigen() * inCamera;
+    const PhVector2f wanted =
+        projector.project(PhVector3f(trulyAt.x(), trulyAt.y(), trulyAt.z()));
+    const PhVector2f got =
+        found.project(PhVector3f(foundAt.x(), foundAt.y(), foundAt.z()));
+    EXPECT_LT(std::hypot(got.x() - wanted.x(), got.y() - wanted.y()), 1.0f);
+  }
+
+  // Handed to a scene: the projector is where the camera says.
+  PhScene3d scene;
+  auto *cameraNode = new PhNode3d("Camera");
+  cameraNode->transform().setPosition(PhVector3f(1.0f, 2.0f, -3.0f));
+  scene.getRootNode()->addChild(cameraNode);
+  auto cameraComponent = std::make_shared<PhCameraComponent3d>();
+  cameraComponent->setCalibrator(calibrator->getLensCalibrator());
+  cameraNode->addComponent(cameraComponent);
+  auto *projectorNode = new PhNode3d("Projector");
+  scene.getRootNode()->addChild(projectorNode);
+  auto projectorComponent = std::make_shared<PhProjectorComponent3d>();
+  projectorComponent->setCalibrator(
+      PhSharedRef<PhProjectorCalibratorResource>(calibrator));
+  projectorNode->addComponent(projectorComponent);
+  PhApplyProjectorCalibrationCommand apply(projectorComponent.get());
+  apply.execute();
+  EXPECT_NEAR(projectorComponent->getIntrinsics().fx, found.fx, 1.0f);
+  // A mark in front of the camera: both say the same of where it is. The
+  // camera's optical frame is the node's, mirrored.
+  const PhMatrix4f inProjector(projectorNode->getWorldMatrix().inverse() *
+                               cameraNode->getWorldMatrix());
+  const PhMatrix4f mirror = phSensorOpticalToScene();
+  const PhMatrix4f expected(mirror * relation * mirror);
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(inProjector(r, 3), expected(r, 3), 1e-3f) << r;
+  apply.undo();
+  EXPECT_EQ(projectorNode->transform().position(), PhVector3f::Zero());
+  calibrator->disable();
+}
+
+// Boards start out alike, and nothing else would notice: the printed markers
+// read as thrown ones give an answer, and it is wrong.
+TEST_F(PhCvCalibrationRender, TwoBoardsAlikeAreRefused) {
+  auto printed = std::make_shared<PhCalibrationBoardResource>();
+  auto thrown = std::make_shared<PhCalibrationBoardResource>();
+  thrown->setSizing(PhCalibrationBoardSizing::Screen);
+  PhProjectorCalibratorResource calibrator;
+  calibrator.setPrintedBoard(PhSharedRef<PhCalibrationBoardResource>(printed));
+  calibrator.setProjectedBoard(PhSharedRef<PhCalibrationBoardResource>(thrown));
+  EXPECT_FALSE(calibrator.capture());
+  EXPECT_NE(calibrator.getStatus().find("dictionary"), std::string::npos)
+      << calibrator.getStatus();
+
+  thrown->setDictionary(PhArucoDictionary::Dict6x6_100);
+  thrown->setSizing(PhCalibrationBoardSizing::Paper);
+  EXPECT_FALSE(calibrator.capture());
+  EXPECT_NE(calibrator.getStatus().find("Screen"), std::string::npos)
+      << calibrator.getStatus();
+}
+
+TEST_F(PhCvCalibrationRender, TheProjectedBoardKnowsItsPixels) {
+  PhCalibrationBoardResource asset;
+  asset.setSizing(PhCalibrationBoardSizing::Screen);
+  asset.setScreenWidth(1280);
+  asset.setScreenHeight(800);
+  asset.setSquaresX(10);
+  asset.setSquaresY(7);
+  // The picture itself is the check: what the detector finds on it is what the
+  // asset says it drew.
+  const auto image = softened(*asset.acquireImage());
+  const PhBoardDetection found = server->detectBoard(*image, asset.getBoard());
+  ASSERT_GE(found.ids.size(), 40u);
+  for (size_t i = 0; i < found.ids.size(); ++i) {
+    PhVector2f pixel;
+    ASSERT_TRUE(asset.screenPixelOfCorner(found.ids[i], pixel));
+    EXPECT_NEAR(pixel.x(), found.pixels[i].x(), 0.3f) << found.ids[i];
+    EXPECT_NEAR(pixel.y(), found.pixels[i].y(), 0.3f) << found.ids[i];
+  }
+  PhCalibrationBoardResource paper;
+  PhVector2f ignored;
+  EXPECT_FALSE(paper.screenPixelOfCorner(0, ignored));
+}
+
+TEST_F(PhCvCalibrationRender, ACameraIsFoundOnWhatCarriesIt) {
+  const PhCameraIntrinsics lens = truthLens();
+  auto boardAsset = std::make_shared<PhCalibrationBoardResource>();
+  boardAsset->setBoard(makeBoard());
+  const auto boardImage = softened(*boardAsset->acquireImage());
+  const PhCalibrationBoard board = boardAsset->getBoard();
+
+  auto device = std::make_shared<FakeCamera>();
+  auto calibrator = std::make_shared<PhHandEyeCalibratorResource>();
+  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+  calibrator->setLensCalibrator(
+      PhSharedRef<PhLensCalibratorResource>(solvedLens(lens)));
+  calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+  calibrator->enable();
+
+  // The truth, in the scene's axes: a camera 12 cm forward and 6 cm up of the
+  // head's reference, a little turned; a board somewhere in the studio.
+  const PhMatrix4f mirror = phSensorOpticalToScene();
+  const PhMatrix4f cameraInCarrier =
+      PhTransformf(PhVector3f(0.03f, 0.06f, 0.12f),
+                   PhQuaternionf(Eigen::Quaternionf(
+                       Eigen::AngleAxisf(0.08f, Eigen::Vector3f::UnitX()))))
+          .toMatrix();
+  const PhMatrix4f boardWorld =
+      PhTransformf(PhVector3f(0.0f, 1.2f, 2.0f)).toMatrix();
+
+  // The head pans and tilts and rolls, and the pedestal moves.
+  int taken = 0;
+  for (const auto &[pan, tilt, roll, x, y] :
+       {std::tuple{0.0f, 0.0f, 0.0f, 0.0f, 1.2f},
+        std::tuple{0.25f, 0.1f, 0.0f, -0.5f, 1.25f},
+        std::tuple{-0.25f, -0.1f, 0.05f, 0.5f, 1.15f},
+        std::tuple{0.1f, 0.2f, -0.2f, -0.15f, 1.0f},
+        std::tuple{-0.15f, -0.2f, 0.25f, 0.2f, 1.4f},
+        std::tuple{0.2f, -0.15f, 0.2f, -0.35f, 1.3f},
+        std::tuple{-0.2f, 0.15f, -0.25f, 0.35f, 1.05f}}) {
+    const PhVector3f carrierAt(x, y, 0.0f);
+    const PhQuaternionf carrierTurn =
+        PhQuaternionf::fromEulerYXZ(PhVector3f(tilt, pan, roll));
+    const PhMatrix4f carrierWorld =
+        PhTransformf(carrierAt, carrierTurn).toMatrix();
+    // The camera's node, then its optical frame and the board's are both that
+    // node's, mirrored.
+    const PhMatrix4f opticalFromBoard(
+        mirror *
+        PhMatrix4f((carrierWorld * cameraInCarrier).inverse() * boardWorld) *
+        mirror);
+    publishUntilSeen(*device, *calibrator,
+                     photograph(*boardImage, board, lens, opticalFromBoard));
+    taken += calibrator->captureAt(carrierAt, carrierTurn);
+  }
+  EXPECT_GE(taken, 6) << calibrator->getStatus();
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  EXPECT_LT(calibrator->getRms(), 0.5);
+
+  const PhMatrix4f found = calibrator->getCameraInCarrier();
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(found(r, 3), cameraInCarrier(r, 3), 0.005f) << r;
+  const PhMatrix4f boardFound = calibrator->getBoardInBase();
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(boardFound(r, 3), boardWorld(r, 3), 0.01f) << r;
+
+  // On a child of what follows the carrier, it lands in the right place.
+  PhNode3d world{"World"};
+  PhNode3d *carrier = world.createChild("Carrier");
+  carrier->transform().setPosition(PhVector3f(5.0f, 1.0f, 0.0f));
+  PhNode3d *cameraNode = carrier->createChild("Camera");
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  camera->setHandEye(PhSharedRef<PhHandEyeCalibratorResource>(calibrator));
+  cameraNode->addComponent(camera);
+  PhPlaceCameraOnCarrierCommand place(camera.get());
+  place.execute();
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(cameraNode->transform().position()(r), cameraInCarrier(r, 3),
+                0.005f);
+  place.undo();
+  EXPECT_EQ(cameraNode->transform().position(), PhVector3f::Zero());
+
+  // On the node that follows it, it would be overwritten every step: refused.
+  auto tracked = std::make_shared<PhTrackedPoseComponent3d>();
+  cameraNode->addComponent(tracked);
+  PhPlaceCameraOnCarrierCommand refused(camera.get());
+  refused.execute();
+  EXPECT_EQ(cameraNode->transform().position(), PhVector3f::Zero());
+  calibrator->disable();
+}
+
+// A head has no roll: pan and tilt are all it can say, and they are enough.
+TEST_F(PhCvCalibrationRender, PanAndTiltAloneFindTheCamera) {
+  const PhCameraIntrinsics lens = truthLens();
+  auto boardAsset = std::make_shared<PhCalibrationBoardResource>();
+  boardAsset->setBoard(makeBoard());
+  const auto boardImage = softened(*boardAsset->acquireImage());
+  auto device = std::make_shared<FakeCamera>();
+  auto calibrator = std::make_shared<PhHandEyeCalibratorResource>();
+  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+  calibrator->setLensCalibrator(
+      PhSharedRef<PhLensCalibratorResource>(solvedLens(lens)));
+  calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+  calibrator->enable();
+
+  const PhMatrix4f mirror = phSensorOpticalToScene();
+  const PhMatrix4f cameraInCarrier =
+      PhTransformf(PhVector3f(0.02f, 0.08f, 0.15f)).toMatrix();
+  // In the room, a metre and a half ahead of the head.
+  const PhMatrix4f boardWorld =
+      PhTransformf(PhVector3f(0.0f, 1.3f, 1.5f)).toMatrix();
+  const PhVector3f headAt(0.0f, 1.2f, 0.0f);
+  int taken = 0;
+  for (const auto &[pan, tilt] :
+       {std::pair{0.0f, 0.0f}, std::pair{0.1f, 0.05f}, std::pair{-0.1f, -0.05f},
+        std::pair{0.1f, -0.08f}, std::pair{-0.1f, 0.08f}, std::pair{0.0f, 0.1f},
+        std::pair{0.12f, 0.0f}, std::pair{-0.12f, 0.0f},
+        std::pair{0.0f, -0.1f}}) {
+    const PhQuaternionf turn =
+        PhQuaternionf::fromEulerYXZ(PhVector3f(tilt, pan, 0.0f));
+    const PhMatrix4f carrierWorld = PhTransformf(headAt, turn).toMatrix();
+    const PhMatrix4f opticalFromBoard(
+        mirror *
+        PhMatrix4f((carrierWorld * cameraInCarrier).inverse() * boardWorld) *
+        mirror);
+    publishUntilSeen(*device, *calibrator,
+                     photograph(*boardImage, boardAsset->getBoard(), lens,
+                                opticalFromBoard));
+    taken += calibrator->captureAt(headAt, turn);
+  }
+  EXPECT_EQ(taken, 9) << calibrator->getStatus();
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  EXPECT_LT(calibrator->getRms(), 0.5);
+  const PhMatrix4f found = calibrator->getCameraInCarrier();
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(found(r, 3), cameraInCarrier(r, 3), 0.01f) << r;
+
+  // A pan alone is refused, and says what is missing.
+  auto panOnly = std::make_shared<PhHandEyeCalibratorResource>();
+  panOnly->setCamera(PhSharedRef<PhDeviceResource>(device));
+  panOnly->setLensCalibrator(
+      PhSharedRef<PhLensCalibratorResource>(solvedLens(lens)));
+  panOnly->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+  panOnly->enable();
+  for (const float pan : {0.0f, 0.1f, -0.1f, 0.05f}) {
+    const PhQuaternionf turn =
+        PhQuaternionf::fromEulerYXZ(PhVector3f(0.0f, pan, 0.0f));
+    const PhMatrix4f carrierWorld = PhTransformf(headAt, turn).toMatrix();
+    const PhMatrix4f opticalFromBoard(
+        mirror *
+        PhMatrix4f((carrierWorld * cameraInCarrier).inverse() * boardWorld) *
+        mirror);
+    publishUntilSeen(*device, *panOnly,
+                     photograph(*boardImage, boardAsset->getBoard(), lens,
+                                opticalFromBoard));
+    panOnly->captureAt(headAt, turn);
+  }
+  EXPECT_FALSE(panOnly->solve());
+  EXPECT_NE(panOnly->getStatus().find("two different axes"), std::string::npos)
+      << panOnly->getStatus();
+  panOnly->disable();
+  calibrator->disable();
+}
+
+// Somebody bumped the board between two views: nothing fails, but what is left
+// over says so. Without this the number would be no use to go by.
+TEST_F(PhCvCalibrationRender, ABumpedBoardShowsInWhatIsLeftOver) {
+  const PhCameraIntrinsics lens = truthLens();
+  auto boardAsset = std::make_shared<PhCalibrationBoardResource>();
+  boardAsset->setBoard(makeBoard());
+  const auto boardImage = softened(*boardAsset->acquireImage());
+  const PhMatrix4f mirror = phSensorOpticalToScene();
+  const PhMatrix4f cameraInCarrier =
+      PhTransformf(PhVector3f(0.03f, 0.06f, 0.12f)).toMatrix();
+  const PhVector3f headAt(0.0f, 1.2f, 0.0f);
+
+  const auto leftOver = [&](float bump) {
+    auto device = std::make_shared<FakeCamera>();
+    auto calibrator = std::make_shared<PhHandEyeCalibratorResource>();
+    calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+    calibrator->setLensCalibrator(
+        PhSharedRef<PhLensCalibratorResource>(solvedLens(lens)));
+    calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+    calibrator->enable();
+    int view = 0;
+    for (const auto &[pan, tilt] :
+         {std::pair{0.0f, 0.0f}, std::pair{0.1f, 0.05f},
+          std::pair{-0.1f, -0.05f}, std::pair{0.1f, -0.08f},
+          std::pair{-0.1f, 0.08f}, std::pair{0.0f, 0.1f}}) {
+      const PhMatrix4f boardWorld =
+          PhTransformf(PhVector3f(view++ < 3 ? 0.0f : bump, 1.3f, 1.5f))
+              .toMatrix();
+      const PhQuaternionf turn =
+          PhQuaternionf::fromEulerYXZ(PhVector3f(tilt, pan, 0.0f));
+      const PhMatrix4f opticalFromBoard(
+          mirror *
+          PhMatrix4f((PhTransformf(headAt, turn).toMatrix() * cameraInCarrier)
+                         .inverse() *
+                     boardWorld) *
+          mirror);
+      publishUntilSeen(*device, *calibrator,
+                       photograph(*boardImage, boardAsset->getBoard(), lens,
+                                  opticalFromBoard));
+      calibrator->captureAt(headAt, turn);
+    }
+    EXPECT_TRUE(calibrator->solve()) << calibrator->getStatus();
+    const double rms = calibrator->getRms();
+    calibrator->disable();
+    return rms;
+  };
+  const double still = leftOver(0.0f);
+  const double bumped = leftOver(0.05f);
+  EXPECT_LT(still, 0.5);
+  EXPECT_GT(bumped, 2.0) << "a 5 cm bump left only " << bumped << " px";
+}
+
+namespace {
+
+class FakeScanner final : public PhDeviceResource {
+public:
+  std::shared_ptr<PhPointCloudSensor> sensor =
+      std::make_shared<PhPointCloudSensor>("Points");
+  FakeScanner() {
+    setSensors({sensor});
+    sensor->setToDevice(phSensorScannerToOptical());
+  }
+};
+
+} // namespace
+
+TEST_F(PhCvCalibrationRender, AScannerIsFoundFromTheFaceOfABoard) {
+  const PhCameraIntrinsics lens = truthLens();
+  auto boardAsset = std::make_shared<PhCalibrationBoardResource>();
+  boardAsset->setBoard(makeBoard());
+  const auto boardImage = softened(*boardAsset->acquireImage());
+  const PhCalibrationBoard board = boardAsset->getBoard();
+
+  auto device = std::make_shared<FakeCamera>();
+  auto scanner = std::make_shared<FakeScanner>();
+  auto calibrator = std::make_shared<PhLidarCameraCalibratorResource>();
+  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+  calibrator->setLensCalibrator(
+      PhSharedRef<PhLensCalibratorResource>(solvedLens(lens)));
+  calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+  calibrator->setScanner(PhSharedRef<PhDeviceResource>(scanner));
+  calibrator->setRegionMin(PhVector3f(0.2f, -2.0f, -2.0f));
+  calibrator->setRegionMax(PhVector3f(5.0f, 2.0f, 2.0f));
+  calibrator->setTolerance(0.01f);
+  calibrator->enable();
+
+  // The truth: the scanner (x forward, y left, z up) 15 cm above the camera and
+  // a little turned, as a rig has them.
+  const PhMatrix4f deviceFromCameraOptical =
+      makePose(0.03f, -0.05f, 0.02f, 0.02f, 0.15f, -0.04f);
+  const PhMatrix4f scannerFromCamera(phSensorScannerToOptical().inverse() *
+                                     deviceFromCameraOptical);
+
+  std::mt19937 random(2);
+  std::uniform_real_distribution<float> rangeNoise(-0.004f, 0.004f);
+  std::uniform_real_distribution<float> scatter(-3.0f, 3.0f);
+  int taken = 0;
+  for (const PhMatrix4f &boardPose :
+       {makePose(0.4f, 0.1f, 0.0f, 0.0f, 0.05f, 0.75f),
+        makePose(-0.4f, 0.2f, 0.05f, 0.05f, -0.05f, 0.8f),
+        makePose(0.1f, 0.5f, -0.05f, -0.05f, 0.0f, 0.7f),
+        makePose(0.1f, -0.5f, 0.05f, 0.05f, 0.0f, 0.85f),
+        makePose(0.5f, -0.3f, 0.1f, 0.0f, 0.05f, 0.9f),
+        makePose(-0.5f, -0.3f, -0.1f, -0.03f, -0.05f, 0.8f),
+        makePose(-0.3f, 0.5f, 0.1f, 0.0f, 0.0f, 0.75f)}) {
+    // What the scanner returns off the board, and from all over the room.
+    std::vector<PhPointCloud::Point> points;
+    const PhMatrix4f scannerFromBoard(scannerFromCamera.toEigen() *
+                                      boardPose.toEigen());
+    for (float y = -0.13f; y <= 0.13f; y += 0.02f)
+      for (float x = -0.19f; x <= 0.19f; x += 0.02f) {
+        const Eigen::Vector4f p =
+            scannerFromBoard.toEigen() *
+            Eigen::Vector4f(x, y, rangeNoise(random), 1.0f);
+        PhPointCloud::Point point;
+        point.position = PhVector3f(p.x(), p.y(), p.z());
+        points.push_back(point);
+      }
+    for (int i = 0; i < 100; ++i) {
+      PhPointCloud::Point point;
+      point.position =
+          PhVector3f(scatter(random), scatter(random), scatter(random));
+      points.push_back(point);
+    }
+    auto cloud = std::make_shared<PhPointCloud>();
+    cloud->setPoints(points);
+    PhPointCloudFrame frame;
+    frame.points = cloud;
+    scanner->sensor->publish(std::move(frame));
+
+    publishUntilSeen(*device, *calibrator,
+                     photograph(*boardImage, board, lens, boardPose));
+    taken += calibrator->capture();
+  }
+  EXPECT_GE(taken, 6) << calibrator->getStatus();
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  EXPECT_LT(calibrator->getRms(), 0.01);
+
+  // What counts: a point the scanner sees lands on the pixel the camera sees
+  // it.
+  const PhMatrix4f cameraFromScanner = calibrator->getCameraFromScanner();
+  const PhMatrix4f trueCameraFromScanner(scannerFromCamera.inverse());
+  for (const Eigen::Vector4f &inScanner :
+       {Eigen::Vector4f(1.5f, 0.2f, -0.3f, 1.0f),
+        Eigen::Vector4f(2.5f, -0.4f, 0.1f, 1.0f),
+        Eigen::Vector4f(4.0f, 0.5f, 0.4f, 1.0f)}) {
+    const Eigen::Vector4f truly = trueCameraFromScanner.toEigen() * inScanner;
+    const Eigen::Vector4f found = cameraFromScanner.toEigen() * inScanner;
+    const PhVector2f wanted =
+        lens.project(PhVector3f(truly.x(), truly.y(), truly.z()));
+    const PhVector2f got =
+        lens.project(PhVector3f(found.x(), found.y(), found.z()));
+    EXPECT_LT(std::hypot(got.x() - wanted.x(), got.y() - wanted.y()), 1.5f);
+  }
+
+  // Handed to a scene: the node stands for the device frame.
+  PhScene3d scene;
+  auto *cameraNode = new PhNode3d("Camera");
+  cameraNode->transform().setPosition(PhVector3f(0.0f, 1.0f, 0.0f));
+  scene.getRootNode()->addChild(cameraNode);
+  auto cameraComponent = std::make_shared<PhCameraComponent3d>();
+  cameraComponent->setCalibrator(calibrator->getLensCalibrator());
+  cameraNode->addComponent(cameraComponent);
+  auto *scannerNode = new PhNode3d("Scanner");
+  scene.getRootNode()->addChild(scannerNode);
+  auto sensor = std::make_shared<PhSensorComponent3d>();
+  sensor->setCameraCalibrator(
+      PhSharedRef<PhLidarCameraCalibratorResource>(calibrator));
+  scannerNode->addComponent(sensor);
+  PhPlaceScannerFromCalibratorCommand place(sensor.get());
+  place.execute();
+  const PhMatrix4f mirror = phSensorOpticalToScene();
+  const PhMatrix4f deviceInWorld = scannerNode->getWorldMatrix();
+  const PhMatrix4f expected(cameraNode->getWorldMatrix() * mirror *
+                            PhMatrix4f(deviceFromCameraOptical.inverse()) *
+                            mirror);
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(deviceInWorld(r, 3), expected(r, 3), 0.01f) << r;
+  // And by the road the sensor draws its points: through the node, then seen by
+  // the camera, a point lands on the pixel it truly does.
+  const Eigen::Matrix4f drawn = deviceInWorld.toEigen() * mirror.toEigen() *
+                                scanner->sensor->toDevice().toEigen();
+  const Eigen::Matrix4f opticalFromWorld =
+      mirror.toEigen() * cameraNode->getWorldMatrix().toEigen().inverse();
+  for (const Eigen::Vector4f &inScanner :
+       {Eigen::Vector4f(1.5f, 0.2f, -0.3f, 1.0f),
+        Eigen::Vector4f(3.0f, -0.4f, 0.1f, 1.0f)}) {
+    const Eigen::Vector4f seen = opticalFromWorld * drawn * inScanner;
+    const Eigen::Vector4f truly = trueCameraFromScanner.toEigen() * inScanner;
+    const PhVector2f got =
+        lens.project(PhVector3f(seen.x(), seen.y(), seen.z()));
+    const PhVector2f wanted =
+        lens.project(PhVector3f(truly.x(), truly.y(), truly.z()));
+    EXPECT_LT(std::hypot(got.x() - wanted.x(), got.y() - wanted.y()), 1.5f);
+  }
+  calibrator->disable();
+}
+
+// Point Align with the lens known: places on one flat wall are enough.
+TEST_F(PhCvCalibrationRender, PointsOnAWallPlaceACameraOfKnownLens) {
+  const PhCameraIntrinsics lens = truthLens();
+  PhScene3d scene;
+  auto *node = new PhNode3d("Camera");
+  scene.getRootNode()->addChild(node);
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  node->addComponent(camera);
+  camera->setIntrinsics(lens);
+  auto align = std::make_shared<PhPointAlignResource>();
+  align->setWidth(lens.width);
+  align->setHeight(lens.height);
+  camera->setPointAlign(PhSharedRef<PhPointAlignResource>(align));
+
+  const PhMatrix4f pose = makePose(0.2f, -0.3f, 0.05f, 0.4f, -0.2f, 3.0f);
+  for (const PhVector3f &wall :
+       {PhVector3f(-1.0f, 0.5f, 1.0f), PhVector3f(1.0f, 0.5f, 1.0f),
+        PhVector3f(1.0f, -0.5f, 1.0f), PhVector3f(-1.0f, -0.5f, 1.0f),
+        PhVector3f(0.0f, 0.2f, 1.0f)}) {
+    const Eigen::Vector4f seen =
+        pose.toEigen() * Eigen::Vector4f(wall.x(), -wall.y(), wall.z(), 1.0f);
+    align->setCursor(lens.project(PhVector3f(seen.x(), seen.y(), seen.z())));
+    align->setCursorPosition(wall);
+    align->addPoint();
+  }
+  PhPlaceFromPointsCommand place(camera.get());
+  place.execute();
+  EXPECT_NE(align->getStatus().find("Placed from 5 points"), std::string::npos)
+      << align->getStatus();
+  const PhMatrix4f expected =
+      phCameraWorldFromPose(pose, PhMatrix4f::Identity());
+  const PhMatrix4f got = node->getWorldMatrix();
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(got(r, 3), expected(r, 3), 0.01f) << r;
 }

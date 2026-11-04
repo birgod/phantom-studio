@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 
+class PhLidarCameraCalibratorResource;
 class PhDeviceResource;
 
 // Places a device in a 3D scene and shows what it measures, and where its
@@ -46,6 +47,11 @@ public:
   PhSensorComponent3d &operator=(const PhSensorComponent3d &) = delete;
 
   PhSharedRef<PhDeviceResource> getDevice() const;
+
+  // Where the card's commands take their answer. Nothing follows it by itself.
+  PhSharedRef<PhLidarCameraCalibratorResource> getCameraCalibrator() const;
+  void
+  setCameraCalibrator(PhSharedRef<PhLidarCameraCalibratorResource> calibrator);
   void setDevice(PhSharedRef<PhDeviceResource> device);
 
   // Show only this sensor of the device, by name; empty shows them all.

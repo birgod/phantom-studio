@@ -1,0 +1,36 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhCameraIntrinsics.hpp"
+#include "PhCommand.hpp"
+#include "PhRef.hpp"
+#include <memory>
+#include <optional>
+#include <string>
+
+class PhObject;
+class PhSetPropertyCommand;
+
+// Puts a camera or a projector where its Point Align says it has to be for each
+// of the places marked to land on its pixel, as one undoable step. With Solve
+// Lens, gives it the lens as well.
+class PH_API PhPlaceFromPointsCommand : public PhCommand {
+public:
+  explicit PhPlaceFromPointsCommand(PhObject *component);
+  ~PhPlaceFromPointsCommand() override;
+
+  void execute() override;
+  void undo() override;
+  std::string getName() const override { return "Place From Points"; }
+
+private:
+  PhRef<PhObject> _component;
+  // Made on the first execute: redo puts it where it was put, wherever the
+  // points have gone since.
+  std::unique_ptr<PhSetPropertyCommand> _position;
+  std::unique_ptr<PhSetPropertyCommand> _rotation;
+  std::optional<PhCameraIntrinsics> _lens;
+  std::optional<PhCameraIntrinsics> _previousLens;
+
+  void setLens(const PhCameraIntrinsics &lens);
+};

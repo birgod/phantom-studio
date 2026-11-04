@@ -160,6 +160,9 @@ public:
           flags |= cv::CALIB_FIX_ASPECT_RATIO;
         if (options.zeroTangent)
           flags |= cv::CALIB_ZERO_TANGENT_DIST;
+        if (options.noDistortion)
+          flags |= cv::CALIB_ZERO_TANGENT_DIST | cv::CALIB_FIX_K1 |
+                   cv::CALIB_FIX_K2 | cv::CALIB_FIX_K3;
         // calibrateCamera wants single precision object points for a planar
         // start, and takes them as they come otherwise.
         std::vector<std::vector<cv::Point3f>> objectsF;

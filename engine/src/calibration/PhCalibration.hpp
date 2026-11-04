@@ -113,6 +113,9 @@ struct PhIntrinsicsOptions {
   bool fixPrincipalPoint = false;
   bool fixAspectRatio = false;
   bool zeroTangent = false;
+  // A straight lens, no coefficients at all: what a renderer that throws light
+  // through a matrix can take from a projector.
+  bool noDistortion = false;
 };
 
 struct PhIntrinsicsSolution {

@@ -1,9 +1,11 @@
 #include "PhCameraComponent3d.hpp"
 #include "PhComponent3d.hpp"
+#include "PhHandEyeCalibratorResource.hpp"
 #include "PhLensCalibratorResource.hpp"
 #include "PhLensResource.hpp"
 #include "PhLensedOptics.hpp"
 #include "PhNode3d.hpp"
+#include "PhPointAlignResource.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
 #include "PhReflection.hpp"
@@ -208,6 +210,8 @@ float aspectRatioOf(const PhVector2i &resolution) {
 } // namespace
 
 struct PhCameraComponent3d::Impl {
+  PhSharedRef<PhHandEyeCalibratorResource> handEye;
+  PhSharedRef<PhPointAlignResource> pointAlign;
   PhProjection3d projection; // as typed
   PhVector2i resolution = PhVector2i(1920, 1080);
   PhLensedOptics optics;
@@ -292,6 +296,16 @@ PhMatrix4f PhCameraComponent3d::getViewMatrix() const {
   }
 
   return PhProjection3d::getGpuViewMatrix(getEyeMatrix());
+}
+
+PhSharedRef<PhPointAlignResource> PhCameraComponent3d::getPointAlign() const {
+  return _impl->pointAlign;
+}
+
+void PhCameraComponent3d::setPointAlign(
+    PhSharedRef<PhPointAlignResource> align) {
+  _impl->pointAlign = std::move(align);
+  notifyPropertyChanged("pointAlign");
 }
 
 PhMatrix4f PhCameraComponent3d::getEyeMatrix() const {
@@ -646,6 +660,17 @@ bool PhCameraComponent3d::pickRect(const PhRectPickContext &context) const {
 
 void PhCameraComponent3d::onUpdate(double deltaTime) { (void)deltaTime; }
 
+PhSharedRef<PhHandEyeCalibratorResource>
+PhCameraComponent3d::getHandEye() const {
+  return _impl->handEye;
+}
+
+void PhCameraComponent3d::setHandEye(
+    PhSharedRef<PhHandEyeCalibratorResource> calibrator) {
+  _impl->handEye = std::move(calibrator);
+  notifyPropertyChanged("handEye");
+}
+
 PH_REGISTRATION {
   PhType<PhCameraComponent3d>("CameraComponent3d")
       .module("Scene3d")
@@ -655,7 +680,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Rendering")
       .type_meta(PhMeta::Unique, true)
       .type_meta(PhMeta::ComponentCommands,
-                 "ApplyLensCalibrationCommand PlaceCameraFromBoardCommand")
+                 "ApplyLensCalibrationCommand PlaceCameraFromBoardCommand "
+                 "PlaceFromPointsCommand PlaceCameraOnCarrierCommand")
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)
@@ -785,6 +811,16 @@ PH_REGISTRATION {
             "1920x1200 camera takes about 110 MB more.")
       .property("targetTexture", &PhCameraComponent3d::getTargetTexture,
                 &PhCameraComponent3d::setTargetTexture)
+      .property("handEye", &PhCameraComponent3d::getHandEye,
+                &PhCameraComponent3d::setHandEye)
+      .meta(PhMeta::Description,
+            "Where the card's Place On Carrier takes its answer. Nothing "
+            "follows it by itself.")
+      .property("pointAlign", &PhCameraComponent3d::getPointAlign,
+                &PhCameraComponent3d::setPointAlign)
+      .meta(PhMeta::Description,
+            "Where the card's Place From Points takes its answer. Nothing "
+            "follows it by itself.")
       .property("calibrator", &PhCameraComponent3d::getCalibrator,
                 &PhCameraComponent3d::setCalibrator)
       .meta(PhMeta::Description,

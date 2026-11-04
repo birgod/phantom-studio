@@ -16,6 +16,7 @@
 #include <PhEngine.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGuideComponent2d.hpp>
+#include <PhLitMaterial3dResource.hpp>
 #include <PhLookupNode.hpp>
 #include <PhMediaPlayerComponent2d.hpp>
 #include <PhMediaPlayerComponent3d.hpp>
@@ -23,6 +24,7 @@
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPrimitiveMeshResources.hpp>
+#include <PhProjectorCalibratorResource.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhRef.hpp>
 #include <PhReflection.hpp>
@@ -1144,4 +1146,34 @@ TEST(PhPropertyEdits, AModelAssetRowSaysWhatItsDefaultIs) {
         << row.value("emptyName").toString().toStdString();
     EXPECT_TRUE(row.contains("candidateIds"));
   }
+}
+
+// A property moved to a base has to stay on the panel: a material's
+// two-sidedness is in the surface they share, a depth camera's serial in the
+// camera they share.
+TEST(PhResourceRows, TheyComeFromEveryClassDownToResource) {
+  const auto names = [](PhResource &resource) {
+    std::vector<std::string> out;
+    for (const QVariant &row : phResourceProperties(&resource))
+      out.push_back(row.toMap().value("name").toString().toStdString());
+    return out;
+  };
+  const auto has = [](const std::vector<std::string> &all, const char *name) {
+    return std::find(all.begin(), all.end(), name) != all.end();
+  };
+  PhLitMaterial3dResource material;
+  const auto rows = names(material);
+  EXPECT_TRUE(has(rows, "baseColor")) << "its own";
+  EXPECT_TRUE(has(rows, "doubleSided")) << "the base's";
+  EXPECT_FALSE(has(rows, "enabled")) << "Resource's own are not for the panel";
+  EXPECT_EQ(std::count(rows.begin(), rows.end(), std::string("doubleSided")),
+            1);
+
+  PhProjectorCalibratorResource calibrator;
+  const auto first = names(calibrator);
+  EXPECT_TRUE(has(first, "camera"));
+  EXPECT_TRUE(has(first, "printedBoard"));
+  EXPECT_LT(std::find(first.begin(), first.end(), "camera"),
+            std::find(first.begin(), first.end(), "printedBoard"))
+      << "what it is, then what this one adds";
 }

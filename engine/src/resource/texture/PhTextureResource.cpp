@@ -158,10 +158,10 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
 
   auto *device = gs->getDevice();
 
-  const bool needsCreate =
-      !_impl->gpuReady || !_impl->gpuTexture ||
-      _impl->gpuWidth != image.width() || _impl->gpuHeight != image.height() ||
-      _impl->imageFormat != image.format();
+  const bool needsCreate = !_impl->gpuReady || !_impl->gpuTexture ||
+                           _impl->gpuWidth != image.width() ||
+                           _impl->gpuHeight != image.height() ||
+                           _impl->imageFormat != image.format();
 
   if (needsCreate) {
     if (_impl->gpuTexture) {
@@ -217,11 +217,10 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
 
   const int planeCount = phImagePlaneCount(image.format());
 
-  const bool needsCreate = !_impl->gpuReady || !_impl->gpuTexture ||
-                           !_impl->stagingTexture[0] ||
-                           _impl->gpuWidth != image.width() ||
-                           _impl->gpuHeight != image.height() ||
-                           _impl->imageFormat != image.format();
+  const bool needsCreate =
+      !_impl->gpuReady || !_impl->gpuTexture || !_impl->stagingTexture[0] ||
+      _impl->gpuWidth != image.width() || _impl->gpuHeight != image.height() ||
+      _impl->imageFormat != image.format();
 
   if (needsCreate) {
     for (auto *texture : {&_impl->gpuTexture, &_impl->stagingTexture[0],
@@ -317,10 +316,10 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
   auto *device = gs->getDevice();
 
   const bool needsCreate =
-      !_impl->gpuReady || !_impl->gpuTexture ||
-      !_impl->stagingTexture[0] || !_impl->stagingTexture[1] ||
-      !_impl->stagingSampler || !_impl->chromaSampler ||
-      _impl->gpuWidth != image.width() || _impl->gpuHeight != image.height() ||
+      !_impl->gpuReady || !_impl->gpuTexture || !_impl->stagingTexture[0] ||
+      !_impl->stagingTexture[1] || !_impl->stagingSampler ||
+      !_impl->chromaSampler || _impl->gpuWidth != image.width() ||
+      _impl->gpuHeight != image.height() ||
       _impl->imageFormat != image.format();
 
   if (needsCreate) {
@@ -346,9 +345,9 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
       staging->setType(PhGpuTextureType::Texture2D);
       staging->setFormat(plane == 0 ? PhGpuTextureFormat::R8
                                     : PhGpuTextureFormat::RG8);
-      staging->setSize(phImagePlaneWidth(image.width(), image.format(), plane),
-                       phImagePlaneHeight(image.height(), image.format(),
-                                          plane));
+      staging->setSize(
+          phImagePlaneWidth(image.width(), image.format(), plane),
+          phImagePlaneHeight(image.height(), image.format(), plane));
       staging->setUsage(PhGpuTextureUsage::Sampler);
       staging->setMipLevels(1);
       if (!staging->create())
@@ -554,8 +553,7 @@ namespace {
 
 // The sampler settings are read under gpuMutex by whoever fetches the sampler,
 // on the render thread, so they are written under it too.
-template <typename T>
-bool assignLocked(std::mutex &mutex, T &field, T value) {
+template <typename T> bool assignLocked(std::mutex &mutex, T &field, T value) {
   std::lock_guard lock(mutex);
   if (field == value)
     return false;
@@ -683,6 +681,7 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .method("prepareGpuResources", &PhTextureResource::prepareGpuResources)
       .readonly_property("isGpuReady", &PhTextureResource::isGpuReady)
+      .meta(PhMeta::EditorVisible, false)
       .property("wrapU", &PhTextureResource::getWrapU,
                 &PhTextureResource::setWrapU)
       .meta(PhMeta::Description,
