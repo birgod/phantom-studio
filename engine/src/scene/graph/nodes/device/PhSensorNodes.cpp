@@ -6,6 +6,7 @@
 #include "PhRange.hpp"
 #include "PhReflection.hpp"
 #include "PhTensor.hpp"
+#include <numbers>
 
 namespace {
 
@@ -15,6 +16,8 @@ namespace {
 template <typename T> PhVariant pin(const std::shared_ptr<const T> &value) {
   return value ? PhVariant(std::const_pointer_cast<T>(value)) : PhVariant();
 }
+
+constexpr float kDegreesPerRadian = 180.0f / std::numbers::pi_v<float>;
 
 double seconds(const PhSensorStamp &stamp) {
   return static_cast<double>(stamp.hostTimeNs) * 1e-9;
@@ -130,6 +133,73 @@ void PhImuSensorNode::process() {
   outs[1]->setValue(PhVariant(std::make_shared<PhVector3f>(_impl->gyro)));
   outs[2]->setValue(static_cast<double>(samples));
   outs[3]->setValue(_impl->timestamp);
+  if (received)
+    trigger("received");
+}
+
+// ── Pose ───────────────────────────────────────────────────────────────────
+
+struct PhPoseSensorNode::Impl {
+  PhPoseSensor::FramePtr frame;
+};
+
+PhPoseSensorNode::PhPoseSensorNode()
+    : PhSensorNode(PhPoseSensor::kKind), _impl(std::make_unique<Impl>()) {
+  setName("Pose Sensor");
+  addOutput("position", "vec3");
+  addOutput("rotation", "vec3");
+  addOutput("timestamp", "number");
+  addExecOutput("received");
+}
+
+PhPoseSensorNode::~PhPoseSensorNode() = default;
+
+void PhPoseSensorNode::process() {
+  auto sensor = current<PhPoseSensor>();
+  const bool received = takeNew(sensor);
+  if (received)
+    _impl->frame = sensor->latest();
+  const auto &frame = _impl->frame;
+  const PhPoseFrame pose = frame ? *frame : PhPoseFrame{};
+  auto outs = getOutputs();
+  outs[0]->setValue(PhVariant(std::make_shared<PhVector3f>(pose.position)));
+  outs[1]->setValue(PhVariant(std::make_shared<PhVector3f>(
+      PhVector3f(pose.rotation.toEulerYXZ().toEigen() * kDegreesPerRadian))));
+  outs[2]->setValue(frame ? seconds(frame->stamp) : 0.0);
+  if (received)
+    trigger("received");
+}
+
+// ── Lens encoder ───────────────────────────────────────────────────────────
+
+struct PhLensEncoderSensorNode::Impl {
+  PhLensEncoderSensor::FramePtr frame;
+};
+
+PhLensEncoderSensorNode::PhLensEncoderSensorNode()
+    : PhSensorNode(PhLensEncoderSensor::kKind),
+      _impl(std::make_unique<Impl>()) {
+  setName("Lens Encoder Sensor");
+  addOutput("zoom", "number");
+  addOutput("focus", "number");
+  addOutput("iris", "number");
+  addOutput("timestamp", "number");
+  addExecOutput("received");
+}
+
+PhLensEncoderSensorNode::~PhLensEncoderSensorNode() = default;
+
+void PhLensEncoderSensorNode::process() {
+  auto sensor = current<PhLensEncoderSensor>();
+  const bool received = takeNew(sensor);
+  if (received)
+    _impl->frame = sensor->latest();
+  const auto &frame = _impl->frame;
+  auto outs = getOutputs();
+  outs[0]->setValue(frame ? static_cast<double>(frame->zoom) : 0.0);
+  outs[1]->setValue(frame ? static_cast<double>(frame->focus) : 0.0);
+  outs[2]->setValue(frame ? static_cast<double>(frame->iris) : 0.0);
+  outs[3]->setValue(frame ? seconds(frame->stamp) : 0.0);
   if (received)
     trigger("received");
 }
@@ -262,6 +332,16 @@ PH_REGISTRATION {
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Device");
   PhType<PhImuSensorNode>("ImuSensorNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhSensorNode>()
+      .type_meta(PhMeta::Category, "Device");
+  PhType<PhPoseSensorNode>("PoseSensorNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhSensorNode>()
+      .type_meta(PhMeta::Category, "Device");
+  PhType<PhLensEncoderSensorNode>("LensEncoderSensorNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()

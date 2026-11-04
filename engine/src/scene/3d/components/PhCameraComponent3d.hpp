@@ -7,6 +7,7 @@
 #include "PhRef.hpp"
 #include "PhVector.hpp"
 #include <memory>
+#include <optional>
 #include <vector>
 
 class PhLensCalibratorResource;
@@ -102,6 +103,10 @@ public:
   void setFocus(float focus);
   float getIris() const;
   void setIris(float iris);
+  // Rings an encoder is moving (PhTrackedLensComponent3d): looked through in
+  // place of the three above, and not saved.
+  void setLiveRings(float zoom, float focus, const std::optional<float> &iris);
+  void clearLiveRings();
   // What the lens says at those: metres, and an f-number. 0 when not measured.
   float getFocusDistance() const;
   float getAperture() const;

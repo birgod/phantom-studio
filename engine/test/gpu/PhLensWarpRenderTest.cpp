@@ -6,6 +6,7 @@
 #include <PhGpuServer.hpp>
 #include <PhImage.hpp>
 #include <PhLensResource.hpp>
+#include <PhLensWarp.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
@@ -235,6 +236,33 @@ TEST_F(PhLensWarpRender, ATextureTargetBendsTheSame) {
 }
 
 // A camera's zoom through a lens asset: it reaches the picture.
+// A tracked zoom moves the lens every frame: the targets have to survive that.
+TEST_F(PhLensWarpRender, AZoomBeingTurnedKeepsItsTargets) {
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  ASSERT_NE(gs, nullptr);
+  PhLensWarp warp;
+  auto cb = gs->getDevice()->acquireCommandBuffer();
+  PhCameraIntrinsics k = bentLens();
+  ASSERT_TRUE(warp.prepare(*cb, k, PhGpuSampleCount::Count1));
+  const PhGpuTexture *target = warp.sceneTarget();
+  const int width = warp.width();
+  const int height = warp.height();
+  EXPECT_EQ(width % 64, 0);
+  EXPECT_EQ(height % 64, 0);
+  int reallocations = 0;
+  for (int i = 0; i < 60; ++i) {
+    k.fx += 0.1f;
+    k.fy += 0.1f;
+    ASSERT_TRUE(warp.prepare(*cb, k, PhGpuSampleCount::Count1));
+    if (warp.sceneTarget() != target)
+      ++reallocations;
+    target = warp.sceneTarget();
+  }
+  // Six pixels of focal length in a second's worth of frames: a few at most.
+  EXPECT_LE(reallocations, 2);
+  cb->submit();
+}
+
 TEST_F(PhLensWarpRender, TheZoomOfALensAssetReachesThePicture) {
   PhCameraIntrinsics wide = bentLens();
   PhCameraIntrinsics tele = wide;

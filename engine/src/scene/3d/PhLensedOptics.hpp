@@ -6,6 +6,7 @@
 #include "PhRef.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
+#include <optional>
 
 class PhLensResource;
 
@@ -30,6 +31,11 @@ public:
   float getIris() const { return _iris; }
   void setIris(float iris) { _iris = iris; }
 
+  // Rings something is moving (a tracked lens), read in place of the ones above
+  // and never saved: following an encoder does not edit the scene.
+  void setLiveRings(float zoom, float focus, const std::optional<float> &iris);
+  void clearLiveRings() { _live = false; }
+
   // The lens now. Invalid intrinsics when it has nothing measured.
   const PhLensState &state() const;
 
@@ -43,6 +49,10 @@ private:
   float _zoom = 0.0f;
   float _focus = 0.0f;
   float _iris = 0.0f;
+  bool _live = false;
+  float _liveZoom = 0.0f;
+  float _liveFocus = 0.0f;
+  std::optional<float> _liveIris;
 
   // Read once per position: a frame asks many times, and it is a table.
   mutable PhLensState _state;

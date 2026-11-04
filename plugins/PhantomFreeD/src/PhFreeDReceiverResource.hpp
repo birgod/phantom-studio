@@ -1,0 +1,78 @@
+#pragma once
+
+#include <PhDeviceResource.hpp>
+#include <memory>
+#include <string>
+
+class PhNetworkServer;
+
+// A tracked camera sending FreeD over UDP, as a device: where it is as a Pose
+// sensor ("Pose"), and its lens as a LensEncoder sensor ("Lens"). A Tracked
+// Pose component on a node follows the first and a Tracked Lens beside a camera
+// the second.
+//
+// The message says nothing of when it was taken, so its time is its arrival,
+// evened out over the stream's rhythm (PhArrivalClock).
+//
+// Zoom and focus come in the encoder's own units. The device maps them to the
+// ring positions a Lens asset is measured at: from the raw values at each end
+// of the ring, which the mark actions take from wherever the rings are now.
+//
+// Streaming while the camera sends; quiet for two seconds, it is not.
+class PhFreeDReceiverResource : public PhDeviceResource {
+public:
+  struct Impl;
+
+private:
+  std::shared_ptr<Impl> _impl;
+
+public:
+  PhFreeDReceiverResource();
+  ~PhFreeDReceiverResource() override;
+
+  int getPort() const;
+  void setPort(int port);
+  // Which camera on the port to follow. 255, FreeD's own "any": the first
+  // heard.
+  int getCameraId() const;
+  void setCameraId(int id);
+
+  // The raw value at each end of a ring: a range may run either way.
+  int getZoomWide() const;
+  void setZoomWide(int raw);
+  int getZoomTele() const;
+  void setZoomTele(int raw);
+  int getFocusNear() const;
+  void setFocusNear(int raw);
+  int getFocusFar() const;
+  void setFocusFar(int raw);
+  // Whether the message's spare field carries the iris, as some senders' does.
+  bool getIrisInSpare() const;
+  void setIrisInSpare(bool inSpare);
+  int getIrisOpen() const;
+  void setIrisOpen(int raw);
+  int getIrisClosed() const;
+  void setIrisClosed(int raw);
+
+  // Where the rings are now, in the encoder's units.
+  int getRawZoom() const;
+  int getRawFocus() const;
+  int getRawSpare() const;
+  // Takes where the ring is now as that end of it.
+  void markZoomWide();
+  void markZoomTele();
+  void markFocusNear();
+  void markFocusFar();
+
+  std::string getStatus() const;
+
+  // Testing: a network server other than the engine's.
+  void setNetworkServer(PhNetworkServer *server);
+
+  // Every receiver stops listening: the plugin's code is about to go.
+  static void stopAll();
+
+protected:
+  void onEnable() override;
+  void onDisable() override;
+};

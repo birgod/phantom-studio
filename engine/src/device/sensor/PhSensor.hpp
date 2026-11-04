@@ -43,6 +43,10 @@ class PhPointCloud;
 //               pose estimated from a camera
 //   Expressions a face's expressions as weights by name: a face tracker, a
 //               performer app
+//   Pose        where a tracked thing is and how it is turned: a camera
+//   tracker,
+//               a robotic head, a headset
+//   LensEncoder where a lens's rings are: a tracked camera's zoom and focus
 //
 // And beside the devices that measure them, the same way a plugin's are:
 //   Depth       a depth image (PhDepthCamera.hpp)
@@ -162,6 +166,29 @@ struct PhExpressionFrame {
   static constexpr const char *kKind = "Expressions";
   PhSensorStamp stamp;
   std::map<std::string, float> weights;
+};
+
+// Where a tracked thing is, in the tracker's own space, in a scene's axes: x
+// right, y up, z forward, left handed, metres. At no rotation it looks down +z,
+// as a camera node does -- so a node under one standing for the tracker's
+// origin takes these as they are.
+struct PhPoseFrame {
+  static constexpr const char *kKind = "Pose";
+  PhSensorStamp stamp;
+  PhVector3f position = PhVector3f::Zero();
+  PhQuaternionf rotation = PhQuaternionf::Identity();
+};
+
+// Where a lens's rings are, 0 to 1 -- the positions a Lens asset's measurements
+// are made at. An encoder's own units are the device's business: it knows the
+// range it was shown.
+struct PhLensEncoderFrame {
+  static constexpr const char *kKind = "LensEncoder";
+  PhSensorStamp stamp;
+  float zoom = 0.0f;
+  float focus = 0.0f;
+  float iris = 0.0f;
+  bool hasIris = false; // most trackers report only the other two
 };
 
 // ── Views ──────────────────────────────────────────────────────────────────

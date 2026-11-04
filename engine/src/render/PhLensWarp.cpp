@@ -22,6 +22,7 @@ constexpr int kMapRows = 37;
 // see beyond is left empty.
 constexpr float kMostOverscan = 2.0f;
 constexpr int kLargestTarget = 8192;
+constexpr int kTargetStep = 64;
 
 struct PipelineCache {
   std::unique_ptr<PhGpuShader> shader;
@@ -169,13 +170,22 @@ struct PhLensWarp::Impl {
     bottom = std::min(bottom, frameBottom + spareY);
 
     // The straight frame's pixels keep their size, so nothing is lost at the
-    // centre; a whole number of them, with the frame's edges moved to match.
-    width =
-        std::min(kLargestTarget,
-                 static_cast<int>(std::ceil(w * (right - left) / frameWidth)));
-    height =
-        std::min(kLargestTarget,
-                 static_cast<int>(std::ceil(h * (bottom - top) / frameHeight)));
+    // centre. Whole steps of them with the edges moved to match, so a lens
+    // whose zoom is being turned does not reallocate its targets each frame.
+    const auto fit = [](float &low, float &high, float frame, float pixels) {
+      const float range = high - low;
+      const int steps = static_cast<int>(
+          std::ceil(pixels * range / frame / static_cast<float>(kTargetStep)));
+      const int size = steps * kTargetStep;
+      if (size > kLargestTarget)
+        return kLargestTarget;
+      const float spare = static_cast<float>(size) * frame / pixels - range;
+      low -= 0.5f * spare;
+      high += 0.5f * spare;
+      return size;
+    };
+    width = fit(left, right, frameWidth, w);
+    height = fit(top, bottom, frameHeight, h);
 
     // From the camera's clip space, where the straight frame is -1 to 1 (y up),
     // to one where this wider one is.

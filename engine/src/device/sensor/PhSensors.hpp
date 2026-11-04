@@ -193,6 +193,18 @@ using PhImuSensor = PhSensorOf<PhImuFrame>;
 using PhTagSensor = PhSensorOf<PhTagFrame>;
 using PhSkeletonSensor = PhSensorOf<PhSkeletonFrame>;
 using PhExpressionSensor = PhSensorOf<PhExpressionFrame>;
+using PhPoseSensor = PhSensorOf<PhPoseFrame>;
+using PhLensEncoderSensor = PhSensorOf<PhLensEncoderFrame>;
+
+// The sensor as it read at `timeNs` (PhFrameStamp::now()'s clock, against each
+// sample's host time), between the two kept samples around it: a pose turns the
+// short way, so a pan through +-180 degrees does not swing back through zero.
+// Before the oldest kept sample, that sample; after the newest, the newest --
+// nothing is guessed ahead. Empty before the first sample.
+PH_API std::optional<PhPoseFrame> phPoseAt(const PhPoseSensor &sensor,
+                                           int64_t timeNs);
+PH_API std::optional<PhLensEncoderFrame>
+phLensEncoderAt(const PhLensEncoderSensor &sensor, int64_t timeNs);
 
 // Downcast by kind. The kind is checked rather than the C++ type, so a sensor
 // made in a plugin's module converts the same as one made here.

@@ -1,0 +1,10 @@
+[plugin]
+id = "FreeD"
+name = "FreeD"
+version = "0.1.0"
+module = "FreeD"
+api = "1"
+author = "Phantom Studio contributors"
+description = "The FreeD camera tracking protocol over UDP: a tracked camera's pose and lens as a device, for broadcast AR and virtual production."
+category = "Hardware"
+default_enabled = true

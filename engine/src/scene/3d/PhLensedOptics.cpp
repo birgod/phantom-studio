@@ -7,19 +7,30 @@ void PhLensedOptics::setLens(PhSharedRef<PhLensResource> lens) {
   _stateLens = nullptr;
 }
 
+void PhLensedOptics::setLiveRings(float zoom, float focus,
+                                  const std::optional<float> &iris) {
+  _live = true;
+  _liveZoom = zoom;
+  _liveFocus = focus;
+  _liveIris = iris;
+}
+
 const PhLensState &PhLensedOptics::state() const {
   const PhLensResource *lens = _lens.get();
   if (!lens)
     return _state;
   const uint64_t version = lens->getVersion();
-  if (lens != _stateLens || version != _stateVersion || _zoom != _stateZoom ||
-      _focus != _stateFocus || _iris != _stateIris) {
-    _state = lens->evaluate(_zoom, _focus, _iris);
+  const float zoom = _live ? _liveZoom : _zoom;
+  const float focus = _live ? _liveFocus : _focus;
+  const float iris = _live ? _liveIris.value_or(_iris) : _iris;
+  if (lens != _stateLens || version != _stateVersion || zoom != _stateZoom ||
+      focus != _stateFocus || iris != _stateIris) {
+    _state = lens->evaluate(zoom, focus, iris);
     _stateLens = lens;
     _stateVersion = version;
-    _stateZoom = _zoom;
-    _stateFocus = _focus;
-    _stateIris = _iris;
+    _stateZoom = zoom;
+    _stateFocus = focus;
+    _stateIris = iris;
   }
   return _state;
 }

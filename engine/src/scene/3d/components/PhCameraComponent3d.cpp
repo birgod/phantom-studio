@@ -477,6 +477,13 @@ void PhCameraComponent3d::setIris(float iris) {
   notifyPropertyChanged("iris");
 }
 
+void PhCameraComponent3d::setLiveRings(float zoom, float focus,
+                                       const std::optional<float> &iris) {
+  _impl->optics.setLiveRings(zoom, focus, iris);
+}
+
+void PhCameraComponent3d::clearLiveRings() { _impl->optics.clearLiveRings(); }
+
 float PhCameraComponent3d::getFocusDistance() const {
   return _impl->optics.state().focusDistance;
 }

@@ -93,3 +93,30 @@ public:
   ~PhPointCloudSensorNode() override;
   void process() override;
 };
+
+// Pose (a camera tracker, a headset): where the tracked thing is, "position" in
+// metres and "rotation" as Euler angles in degrees, in the order the property
+// panel shows (R = Ry * Rx * Rz), in the tracker's space in scene axes.
+class PH_API PhPoseSensorNode : public PhSensorNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhPoseSensorNode();
+  ~PhPoseSensorNode() override;
+  void process() override;
+};
+
+// Lens encoder: where a lens's rings are, 0 to 1. "iris" is 0 on a device that
+// does not report one.
+class PH_API PhLensEncoderSensorNode : public PhSensorNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhLensEncoderSensorNode();
+  ~PhLensEncoderSensorNode() override;
+  void process() override;
+};

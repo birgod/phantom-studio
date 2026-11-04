@@ -30,6 +30,8 @@
 !PhantomDotNet/**
 !PhantomFeetech/
 !PhantomFeetech/**
+!PhantomFreeD/
+!PhantomFreeD/**
 !PhantomFtdi/
 !PhantomFtdi/**
 !PhantomEDSDK/

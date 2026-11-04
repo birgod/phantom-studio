@@ -3,6 +3,7 @@
 #include "PhImage.hpp"
 #include "PhImageOps.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
 
 PhSensor::PhSensor(std::string kind, std::string name)
     : _kind(std::move(kind)), _name(std::move(name)) {}
@@ -58,6 +59,61 @@ std::shared_ptr<PhPointCloud> phSensorPoints(const PhSkeletonFrame &frame,
   }
   cloud->setPoints(std::move(points));
   return cloud;
+}
+
+namespace {
+
+template <typename Frame, typename Mix>
+std::optional<Frame> frameAt(const PhSensorOf<Frame> &sensor, int64_t timeNs,
+                             Mix mix) {
+  const auto frames = sensor.since(0);
+  if (frames.empty())
+    return std::nullopt;
+  const auto after = std::upper_bound(
+      frames.begin(), frames.end(), timeNs,
+      [](int64_t time, const auto &f) { return time < f->stamp.hostTimeNs; });
+  if (after == frames.begin())
+    return *frames.front();
+  if (after == frames.end())
+    return *frames.back();
+  const Frame &a = **(after - 1);
+  const Frame &b = **after;
+  const float t = static_cast<float>(
+      static_cast<double>(timeNs - a.stamp.hostTimeNs) /
+      static_cast<double>(b.stamp.hostTimeNs - a.stamp.hostTimeNs));
+  Frame mixed = mix(a, b, t);
+  mixed.stamp = a.stamp;
+  mixed.stamp.hostTimeNs = timeNs;
+  return mixed;
+}
+
+} // namespace
+
+std::optional<PhPoseFrame> phPoseAt(const PhPoseSensor &sensor,
+                                    int64_t timeNs) {
+  return frameAt(
+      sensor, timeNs, [](const PhPoseFrame &a, const PhPoseFrame &b, float t) {
+        PhPoseFrame frame;
+        frame.position = PhVector3f(a.position.toEigen() * (1 - t) +
+                                    b.position.toEigen() * t);
+        frame.rotation =
+            PhQuaternionf(a.rotation.toEigen().slerp(t, b.rotation.toEigen()));
+        return frame;
+      });
+}
+
+std::optional<PhLensEncoderFrame>
+phLensEncoderAt(const PhLensEncoderSensor &sensor, int64_t timeNs) {
+  return frameAt(
+      sensor, timeNs,
+      [](const PhLensEncoderFrame &a, const PhLensEncoderFrame &b, float t) {
+        PhLensEncoderFrame frame;
+        frame.zoom = a.zoom + (b.zoom - a.zoom) * t;
+        frame.focus = a.focus + (b.focus - a.focus) * t;
+        frame.iris = a.iris + (b.iris - a.iris) * t;
+        frame.hasIris = a.hasIris && b.hasIris;
+        return frame;
+      });
 }
 
 // Shared sensor enums, reflected once for every sensor node's and component's
