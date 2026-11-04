@@ -9,6 +9,7 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
+#include <PhLightComponent3d.hpp>
 #include <PhMediaPlayerComponent2d.hpp>
 #include <PhMediaResource.hpp>
 #include <PhMediaSource.hpp>
@@ -26,6 +27,7 @@
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSensors.hpp>
+#include <PhShadowCatcherMaterial3dResource.hpp>
 #include <PhTrackedPoseComponent3d.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <atomic>
@@ -542,6 +544,76 @@ TEST_F(PhPlateMatchRender, TheyStayTogetherUnderRealTiming) {
   EXPECT_GT(shown, 60u) << status;
   // And kept up, the hitches aside.
   EXPECT_LT(skipped, sent.load() / 4) << status;
+}
+
+// All the way into the composite: the stand-in of a real wall behind the bar
+// takes its shadow, and the frame darkens there by the light the wall lost.
+TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
+  constexpr float kAmbient = 0.5f;
+  constexpr float kDirect = 1.0f;
+  // The sun 20 degrees off the wall's normal: the bar's shadow lands to the
+  // side.
+  constexpr float kAngle = 20.0f * 3.14159265f / 180.0f;
+  ASSERT_TRUE(studio()->runTaskSync([&](PhScene &) {
+    _studio->setAmbientLight(PhColor(kAmbient, kAmbient, kAmbient, 1.0f));
+    auto catcher = std::make_shared<PhShadowCatcherMaterial3dResource>();
+    _keep.push_back(catcher);
+    auto wallMesh = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(40.0f, 40.0f, 0.1f));
+    _keep.push_back(wallMesh);
+    auto *wall = new PhNode3d("Wall");
+    wall->transform().setPosition(PhVector3f(0.0f, 0.0f, kBarDistance + 2.0f));
+    _studio->getRootNode()->addChild(wall);
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhSharedRef<PhMesh3dResource>(wallMesh));
+    wall->addComponent(std::move(mesh));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, catcher);
+    wall->addComponent(std::move(renderer));
+
+    auto *sunNode = new PhNode3d("Sun");
+    sunNode->transform().setRotation(PhQuaternionf(Eigen::Quaternionf(
+        Eigen::AngleAxisf(kAngle, Eigen::Vector3f::UnitY()))));
+    _studio->getRootNode()->addChild(sunNode);
+    auto sun = std::make_shared<PhLightComponent3d>();
+    sun->setLightType(PhLightComponent3d::LightType::Directional);
+    sun->setIntensity(kDirect);
+    sun->setCastShadows(true);
+    sunNode->addComponent(std::move(sun));
+  }));
+
+  // Frame 15: the camera in the middle, and a colour with room to darken.
+  const int64_t start = PhFrameStamp::now();
+  constexpr uint64_t kFrame = 75; // 75 % 30 == 15: the column at the centre
+  for (uint64_t n = kFrame - 3; n <= kFrame; ++n) {
+    arrive(n, start, 0);
+    studio()->stepOnce();
+    show()->stepOnce();
+  }
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  PhGpuTexture *texture = _canvas->getGpuTexture();
+  ASSERT_NE(texture, nullptr);
+  PhImage image(kWidth, kHeight, PhPixelFormat::RGBA8);
+  {
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    auto cb = gs->getDevice()->acquireCommandBuffer();
+    ASSERT_TRUE(texture->download(*cb, image.data()));
+  }
+  // The red a row shows: the frame's, and darkened in the shadow two metres
+  // behind the bar. Shadow columns are found from the light, not looked for.
+  const uint8_t *row =
+      image.data() + static_cast<size_t>(kHeight / 2) * kWidth * 4;
+  const int shadowColumn = static_cast<int>(
+      kWidth / 2.0f +
+      focalPixels() * (2.0f * std::tan(kAngle)) / (kBarDistance + 2.0f));
+  const int clearColumn = 8;
+  const float plate = row[clearColumn * 4];
+  const float shadowed = row[shadowColumn * 4];
+  const float direct = kDirect * std::cos(kAngle);
+  const float remaining = kAmbient / (kAmbient + direct);
+  EXPECT_EQ(plate, 16.0f + 15.0f * kLevelsPerFrame) << "unshadowed: untouched";
+  EXPECT_NEAR(shadowed, plate * std::pow(remaining, 1.0f / 2.2f), 3.0f)
+      << "the frame darkens by the light lost, in the frame's own encoding";
 }
 
 // A plate that stops does not stop the scene.

@@ -25,8 +25,8 @@ struct CropUniform {
 struct BlendUniform {
   float widths[4]; // L, R, T, B
   float gammas[4]; // L, R, T, B
+  float signal[4]; // x = PhLayerSignal
 };
-
 
 } // namespace
 
@@ -82,8 +82,8 @@ bool PhLayerCompositor::Impl::ensureShared(PhGpuDevice *device) {
   idxBuf->setSize(sizeof(indices));
   if (!idxBuf->create())
     return false;
-  idxBuf->update(PhByteArray(reinterpret_cast<const uint8_t *>(indices),
-                             sizeof(indices)));
+  idxBuf->update(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices), sizeof(indices)));
 
   auto smp = device->newSampler();
   smp->setMinFilter(PhGpuSamplerFilter::Linear);
@@ -129,7 +129,8 @@ PhLayerCompositor::Impl::ensurePipeline(PhGpuDevice *device,
   desc.vertexBindings.push_back(vbind);
 
   desc.colorAttachmentFormats.push_back(targetFormat);
-  desc.sampleCount = PhGpuSampleCount::Count1; // composited targets are single-sample
+  desc.sampleCount =
+      PhGpuSampleCount::Count1; // composited targets are single-sample
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
   desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
@@ -268,9 +269,9 @@ bool PhLayerCompositor::render(PhGpuCommandBuffer &commandBuffer,
     vp.w = placed->w;
     vp.h = placed->h;
     commandBuffer.setViewport(vp);
-    commandBuffer.setScissor(PhGpuScissor{
-        static_cast<int32_t>(vp.x), static_cast<int32_t>(vp.y),
-        static_cast<int32_t>(vp.w), static_cast<int32_t>(vp.h)});
+    commandBuffer.setScissor(
+        PhGpuScissor{static_cast<int32_t>(vp.x), static_cast<int32_t>(vp.y),
+                     static_cast<int32_t>(vp.w), static_cast<int32_t>(vp.h)});
 
     CropUniform cu{{offX, offY, scaleX, scaleY}};
     commandBuffer.pushVertexUniformData(
@@ -278,7 +279,8 @@ bool PhLayerCompositor::render(PhGpuCommandBuffer &commandBuffer,
 
     BlendUniform bu{
         {l.blend.widthL, l.blend.widthR, l.blend.widthT, l.blend.widthB},
-        {l.blend.gammaL, l.blend.gammaR, l.blend.gammaT, l.blend.gammaB}};
+        {l.blend.gammaL, l.blend.gammaR, l.blend.gammaT, l.blend.gammaB},
+        {static_cast<float>(l.signal), 0.0f, 0.0f, 0.0f}};
     commandBuffer.pushFragmentUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&bu), sizeof(bu)));
 

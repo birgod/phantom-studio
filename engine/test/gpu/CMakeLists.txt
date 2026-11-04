@@ -534,3 +534,27 @@ set_target_properties(PhPlateMatchRenderTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhPlateMatchRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhHoldoutRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhHoldoutRenderTest.cpp)
+
+target_link_libraries(PhHoldoutRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhHoldoutRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhHoldoutRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhFillKeyRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhFillKeyRenderTest.cpp)
+
+target_link_libraries(PhFillKeyRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhFillKeyRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhFillKeyRenderTest PROPERTIES RUN_SERIAL TRUE)

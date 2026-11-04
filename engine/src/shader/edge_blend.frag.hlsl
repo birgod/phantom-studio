@@ -7,6 +7,7 @@ cbuffer BlendBlock : register(b0, space3)
 {
     float4 widths; // L, R, T, B blend widths (normalized; 0 = off)
     float4 gammas; // L, R, T, B ramp gammas
+    float4 signal; // x = PhLayerSignal: 0 picture, 1 fill, 2 unshaped fill, 3 key
 };
 
 struct Input
@@ -19,5 +20,15 @@ float4 main(Input input) : SV_Target
 {
     float4 texColor = colorMap.Sample(colorSmp, input.texCoord);
     float factor = phEdgeBlend(input.blendCoord, widths, gammas);
+    // Fill and key are opaque pictures of their own, on cables that carry no
+    // alpha. A canvas holds its colour premultiplied, so a fill is that as it is.
+    int mode = (int)signal.x;
+    if (mode == 1)
+        return float4(texColor.rgb * factor, 1.0);
+    if (mode == 2)
+        return float4((texColor.a > 0.0 ? saturate(texColor.rgb / texColor.a)
+                                        : (float3)0.0) * factor, 1.0);
+    if (mode == 3)
+        return float4((float3)(texColor.a * factor), 1.0);
     return float4(texColor.rgb * factor, texColor.a);
 }

@@ -4,7 +4,10 @@
 #include "PhCompositeWindow.hpp"
 #include "PhDisplayClock.hpp"
 #include "PhEngine.hpp"
+#include "PhGpuCommandBuffer.hpp"
+#include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
+#include "PhGpuTexture.hpp"
 #include "PhLayerCompositor.hpp"
 #include "PhLog.hpp"
 #include "PhOutputBindings.hpp"
@@ -157,6 +160,23 @@ struct LayoutOutput {
   // destination yet, so it is skipped rather than defaulted -- guessing would
   // put an unrigged surface on a display.
   std::string targetId;
+  PhLayerSignal signal = PhLayerSignal::Picture;
+};
+
+// One still copy of a canvas whose outputs have to agree: a fill and its key.
+//
+// ⚠️ A canvas is read live, and each device is composited under its own hold of
+// the GPU lock. Between two of them the scene can draw, and the fill of one
+// frame would go out with the key of the next: at the edge of anything moving,
+// the keyer punches a hole a frame off the picture. So the frame is copied once
+// for each pass over the targets, and all of a canvas's outputs read the copy.
+// Devices presented on different threads (a window, a card) take a copy each.
+struct CanvasCopy {
+  std::shared_ptr<PhGpuTexture> texture;
+  int64_t sourceTimeNs = 0; // the stamp of the picture copied
+  PhFrameStamp stamp;
+  uint64_t version = 0;
+  uint64_t pass = 0;
 };
 
 // What lastFrameIndex holds before anything has been shown.
@@ -251,6 +271,9 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
       continue;
 
     LayoutOutput screen;
+    if (auto it = entry.propertyValues.find("signal");
+        it != entry.propertyValues.end())
+      screen.signal = static_cast<PhLayerSignal>(it->second.toInt32());
     screen.sceneId = sceneId;
     screen.componentId = entry.id;
     screen.canvasId = entry.parentId;
@@ -314,6 +337,75 @@ struct PhOutputServer::Impl {
   // that comes and goes does not rebuild it.
   PhLayerCompositor compositor;
   uint64_t nextId = 1;
+  std::map<std::pair<std::string, std::string>, CanvasCopy> canvasCopies;
+  uint64_t presentPass = 0;
+
+  // A frame of this output's canvas as a copy that holds still, when the canvas
+  // has outputs that have to agree. Otherwise the frame as it came. Called with
+  // the server lock held; takes the GPU lock itself unless told it is held.
+  std::shared_ptr<const PhSceneRenderGpuFrame>
+  agreedFrame(const Output &output,
+              std::shared_ptr<const PhSceneRenderGpuFrame> frame) {
+    const bool split =
+        std::any_of(outputs.begin(), outputs.end(), [&](const Output &o) {
+          return o.sceneId == output.sceneId && o.canvasId == output.canvasId &&
+                 o.layout.signal != PhLayerSignal::Picture;
+        });
+    if (!split)
+      return frame;
+    CanvasCopy &copy = canvasCopies[{output.sceneId, output.canvasId}];
+    if (copy.pass != presentPass) {
+      copy.pass = presentPass;
+      copyCanvas(copy, *frame);
+    }
+    if (!copy.texture)
+      return frame;
+    auto agreed = std::make_shared<PhSceneRenderGpuFrame>(*frame);
+    agreed->texture = copy.texture;
+    agreed->frameIndex = copy.version;
+    agreed->stamp = copy.stamp;
+    return agreed;
+  }
+
+  void copyCanvas(CanvasCopy &copy, const PhSceneRenderGpuFrame &frame) {
+    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *device = gs ? gs->getDevice() : nullptr;
+    if (!device)
+      return;
+    std::lock_guard gpuLock(PhGpuServer::renderMutex());
+    // Under the lock: nothing can draw the canvas between these two lines.
+    const PhFrameStamp stamp = frame.texture->contentStamp();
+    if (copy.texture && copy.sourceTimeNs == stamp.timeNs && stamp.isValid() &&
+        copy.texture->width() == frame.texture->width() &&
+        copy.texture->height() == frame.texture->height())
+      return;
+    if (!copy.texture || copy.texture->width() != frame.texture->width() ||
+        copy.texture->height() != frame.texture->height()) {
+      std::shared_ptr<PhGpuTexture> texture = device->newTexture();
+      texture->setType(PhGpuTextureType::Texture2D);
+      texture->setFormat(frame.texture->format());
+      texture->setUsage(PhGpuTextureUsage::ColorTarget |
+                        PhGpuTextureUsage::Sampler);
+      texture->setSize(frame.texture->width(), frame.texture->height());
+      texture->setMipLevels(1);
+      texture->setSampleCount(PhGpuSampleCount::Count1);
+      if (!texture->create())
+        return;
+      copy.texture = std::move(texture);
+    }
+    auto cb = device->acquireCommandBuffer();
+    if (!cb)
+      return;
+    cb->blitTexture(*frame.texture, *copy.texture, 0, 0,
+                    static_cast<int>(copy.texture->width()),
+                    static_cast<int>(copy.texture->height()),
+                    PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+    cb->submit(/*waitForIdle=*/false);
+    copy.texture->setContentStamp(stamp);
+    copy.sourceTimeNs = stamp.timeNs;
+    copy.stamp = stamp;
+    ++copy.version;
+  }
 
   Output *findOutput(uint64_t id) {
     for (auto &o : outputs)
@@ -586,6 +678,7 @@ void PhOutputServer::clear() {
       t.target->close();
   }
   _impl->targets.clear();
+  _impl->canvasCopies.clear();
   // After the targets, before the device: the compositor's pipelines outlive
   // any one target but not the GPU.
   _impl->compositor.invalidate();
@@ -627,6 +720,8 @@ void PhOutputServer::syncOutputs() {
       stale.push_back(o.id);
       continue;
     }
+    if (auto *output = _impl->findOutput(o.id))
+      output->layout.signal = declared->signal;
     auto resource = resourceFor(o.targetId);
     if (!resource || resource->getVersion() != o.builtVersion ||
         bindingFor(o.targetId) != o.builtBinding)
@@ -646,8 +741,10 @@ void PhOutputServer::syncOutputs() {
     if (!resource)
       continue;
 
-    const uint64_t id = addOutput(screen.sceneId, screen.canvasId,
-                                  std::move(resource), PhOutputLayout{});
+    PhOutputLayout layout;
+    layout.signal = screen.signal;
+    const uint64_t id =
+        addOutput(screen.sceneId, screen.canvasId, std::move(resource), layout);
     if (auto *added = _impl->findOutput(id))
       added->componentId = screen.componentId;
   }
@@ -806,6 +903,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
   };
 
   std::unique_lock lock(_impl->mutex);
+  ++_impl->presentPass;
 
   std::vector<uint64_t> toRemove;
 
@@ -851,6 +949,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
       auto frame = runtime->latestGpuFrame(o.viewportId);
       if (!frame || !frame->isValid())
         continue;
+      frame = _impl->agreedFrame(o, std::move(frame));
       frameOwners.push_back(frame);
       if (frame->frameIndex != o.lastFrameIndex) {
         changed = true;
@@ -869,6 +968,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
       layer.dstW = o.layout.dstW;
       layer.dstH = o.layout.dstH;
       layer.blend = o.layout.blend;
+      layer.signal = o.layout.signal;
       layers.push_back(layer);
       TargetEntry::Placed placed;
       placed.layer = layer;

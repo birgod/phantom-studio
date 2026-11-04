@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhEdgeBlend.hpp"
+#include "PhLayerSignal.hpp"
 
 // Where one source lands inside its target: which part of the source is shown
 // (crop) and where in the target image it is placed (dst), plus the soft-edge
@@ -27,4 +28,8 @@ struct PhOutputLayout {
 
   // Soft-edge blend for multi-projector overlap. Default off.
   PhEdgeBlend blend;
+
+  // What of the picture goes out: all of it, or the fill or the key of it for
+  // an external keyer.
+  PhLayerSignal signal = PhLayerSignal::Picture;
 };

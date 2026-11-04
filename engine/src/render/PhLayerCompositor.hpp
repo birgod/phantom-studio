@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhEdgeBlend.hpp"
+#include "PhLayerSignal.hpp"
 #include <memory>
 #include <optional>
 #include <vector>
@@ -17,6 +18,7 @@ struct PhCompositeLayer {
   float srcX = 0.0f, srcY = 0.0f, srcW = 1.0f, srcH = 1.0f;
   float dstX = 0.0f, dstY = 0.0f, dstW = 1.0f, dstH = 1.0f;
   PhEdgeBlend blend; // soft-edge blend, applied per layer
+  PhLayerSignal signal = PhLayerSignal::Picture;
 };
 
 // Where a layer lands in a target, in target pixels: its dst cell, with the

@@ -678,6 +678,9 @@ bool PhMeshRendererComponent3d::drawsInPass(PhRender3dPass pass) const {
 }
 
 uint64_t PhMeshRendererComponent3d::depthSignature() const {
+  // Not in the depth pass: one that stops casting has to clear what is cached.
+  if (!_impl->castShadows)
+    return 0;
   PhMesh3dResource *mesh = _impl->resolveMesh(*this);
   if (!mesh || mesh->getTopology() != PhMesh3d::Topology::Triangles)
     return 0;
@@ -695,6 +698,8 @@ uint64_t PhMeshRendererComponent3d::depthSignature() const {
 
 void PhMeshRendererComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
+  if (!_impl->castShadows)
+    return;
   PhMesh3dResource *mesh = _impl->resolveMesh(*this);
   // Lines occlude nothing: a depth map is surfaces seen from the light.
   if (!mesh || mesh->getTopology() != PhMesh3d::Topology::Triangles ||
