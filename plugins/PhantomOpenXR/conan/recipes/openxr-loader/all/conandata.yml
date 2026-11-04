@@ -1,0 +1,4 @@
+sources:
+  "1.1.65":
+    url: "https://github.com/KhronosGroup/OpenXR-SDK/archive/refs/tags/release-1.1.65.tar.gz"
+    sha256: "27aa797baf680c5f836b6138e78e59e2f72d6becfef6d4587ed9a57756d6d3b3"

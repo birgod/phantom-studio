@@ -2500,6 +2500,10 @@ QString PhPropertyModel::headerTypeName() const {
   case HeaderKind::Object:
     return phStripTypePrefix(objectTypeName());
   case HeaderKind::Resource:
+    // A type that says what it is called, as the New menu shows it.
+    if (const PhTypeInfo *type = _resource ? _resource->getTypeInfo() : nullptr;
+        type && type->hasMetadata("label"))
+      return QString::fromStdString(type->metaString("label"));
     return phDisplayTypeName(resourceTypeName());
   case HeaderKind::Scene:
     return phStripTypePrefix(_sceneTypeSnapshot);

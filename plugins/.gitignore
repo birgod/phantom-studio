@@ -62,6 +62,8 @@
 !PhantomOpenAI/**
 !PhantomOpenCV/
 !PhantomOpenCV/**
+!PhantomOpenXR/
+!PhantomOpenXR/**
 !PhantomOrbbec/
 !PhantomOrbbec/**
 !PhantomOuster/

@@ -12,6 +12,8 @@
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhTransform.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -194,6 +196,103 @@ TEST_F(PhNamedCameraRender, IntrinsicsDrawThingsOnThePixelsTheyProjectTo) {
   EXPECT_EQ(right, 185);
   EXPECT_EQ(top, 33);
   EXPECT_EQ(bottom, 60);
+}
+
+// A request that says where the eye is and what its lens is: the same to the
+// pixel as a camera there, with no camera in the scene, on a node somewhere
+// else. The picture says which place it was drawn from, and a new place draws
+// anew although nothing else has changed.
+TEST_F(PhNamedCameraRender, AnEyeDrawsFromWhereTheRequestSays) {
+  PhCameraIntrinsics k;
+  k.width = 256;
+  k.height = 144;
+  k.fx = 300.0f;
+  k.fy = 280.0f;
+  k.cx = 140.25f;
+  k.cy = 60.5f;
+  const PhVector3f a = k.deproject(155.25f, 32.25f, 2.0f);
+  const PhVector3f b = k.deproject(185.75f, 60.75f, 2.0f);
+
+  auto scene = std::make_shared<PhScene3d>();
+  auto mesh = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makePlaneGeometry(b.x() - a.x(), b.y() - a.y()));
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  material->setDoubleSided(true);
+
+  // The rig is moved and turned about; the eye on it ends up at the origin of
+  // the world, looking as a fresh camera does.
+  auto *rig = new PhNode3d("Rig");
+  scene->getRootNode()->addChild(rig);
+  const PhQuaternionf turn(PhVector3f(0.0f, 1.0f, 0.0f), 0.7f);
+  rig->transform().setPosition(PhVector3f(3.0f, 1.0f, -2.0f));
+  rig->transform().setRotation(turn);
+  rig->transform().setScale(PhVector3f(2.0f, 2.0f, 2.0f));
+  const PhMatrix4f eyeOnRig(rig->getWorldMatrix().inverse());
+
+  auto *card = new PhNode3d("Card");
+  scene->getRootNode()->addChild(card);
+  card->transform().setPosition(
+      PhVector3f(0.5f * (a.x() + b.x()), -0.5f * (a.y() + b.y()), 2.0f));
+  card->transform().setRotation(PhQuaternionf(
+      PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
+  auto meshComp = std::make_shared<PhMeshComponent3d>();
+  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  card->addComponent(std::move(meshComp));
+  auto cardRenderer = std::make_shared<PhMeshRendererComponent3d>();
+  cardRenderer->setMaterialAt(0, material);
+  card->addComponent(std::move(cardRenderer));
+
+  PhSceneRuntime runtime(scene);
+  PhSceneRenderRequest request;
+  request.viewportId = 1;
+  request.width = k.width;
+  request.height = k.height;
+  request.clearColor = kClearColor;
+  request.editorView = false;
+  request.cameraId = rig->getId();
+  request.eye.enabled = true;
+  request.eye.anchorFromEye = eyeOnRig;
+  request.eye.lens = k;
+  request.eye.nearPlane = 0.1f;
+  request.eye.farPlane = 100.0f;
+  request.eye.tag = 101;
+  runtime.setRenderRequest(request);
+  runtime.update();
+  auto frame = runtime.latestFrame(1);
+  // A read-back picked up on a later step.
+  for (int i = 0; i < 40 && (!frame || frame->frameIndex != 101); ++i) {
+    runtime.update();
+    frame = runtime.latestFrame(1);
+  }
+  if (!frame)
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_EQ(frame->frameIndex, 101u);
+  ASSERT_EQ(frame->width, 256);
+
+  int left = frame->width, right = -1, top = frame->height, bottom = -1;
+  for (int y = 0; y < frame->height; ++y)
+    for (int x = 0; x < frame->width; ++x)
+      if (frame->rgba[(static_cast<size_t>(y) * frame->width + x) * 4] > 127) {
+        left = std::min(left, x);
+        right = std::max(right, x);
+        top = std::min(top, y);
+        bottom = std::max(bottom, y);
+      }
+  // FXAA runs here, as it does for any view: within a pixel, not to it.
+  EXPECT_NEAR(left, 156, 1);
+  EXPECT_NEAR(right, 185, 1);
+  EXPECT_NEAR(top, 33, 1);
+  EXPECT_NEAR(bottom, 60, 1);
+
+  // A step of the head: the same scene, a picture from there.
+  request.eye.anchorFromEye = PhMatrix4f(
+      eyeOnRig * PhTransformf(PhVector3f(0.02f, 0.0f, 0.0f)).toMatrix());
+  request.eye.tag = 102;
+  runtime.setRenderRequest(request);
+  for (int i = 0; i < 40 && runtime.latestFrame(1)->frameIndex != 102; ++i)
+    runtime.update();
+  EXPECT_EQ(runtime.latestFrame(1)->frameIndex, 102u);
 }
 
 // The camera passed in is the one used, not the scene's. Setting the scene's

@@ -1,0 +1,10 @@
+[plugin]
+id = "OpenXR"
+name = "OpenXR"
+version = "0.1.0"
+module = "OpenXR"
+api = "1"
+author = "Phantom Studio contributors"
+description = "VR headsets through OpenXR: a 3D scene drawn for both eyes, and where the head and hands are as a device."
+category = "Hardware"
+default_enabled = true

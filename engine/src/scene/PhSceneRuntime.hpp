@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhCameraIntrinsics.hpp"
 #include "PhColor.hpp"
 #include "PhEvent.hpp"
 #include "PhFrameRate.hpp"
@@ -27,6 +28,26 @@ class PhGpuTexture;
 class PhGpuSharedSwapchain;
 struct PhSceneObjectDirectory;
 
+// Draws from here, with this lens, instead of from a camera in the scene: an
+// eye of a headset, where the place is known only as the picture is about to be
+// drawn and has changed by the next one. The request is set anew for each of
+// them.
+struct PH_API PhSceneRenderEye {
+  bool enabled = false;
+  // Where the eye is on the node `cameraId` names (empty: in the world). In the
+  // scene's axes, looking along +z as a camera does; the node's scale scales
+  // the distance between the eyes with everything else.
+  PhMatrix4f anchorFromEye = PhMatrix4f::Identity();
+  PhCameraIntrinsics lens;
+  float nearPlane = 0.05f;
+  float farPlane = 1000.0f;
+  // Which place this is: the picture drawn from it is published as this frame
+  // (PhGpuSharedSwapchain::Shown::frameIndex). Whoever asks can so tell where a
+  // picture was drawn from, however late it comes. A new one draws anew,
+  // whether or not anything in the scene changed.
+  uint64_t tag = 0;
+};
+
 struct PH_API PhSceneRenderRequest {
   uint64_t viewportId = 0;
   int width = 0;
@@ -51,6 +72,10 @@ struct PH_API PhSceneRenderRequest {
   // the swapchain is marked rejected and the frames arrive as pixels after
   // all, so a view that offers these still has to take both.
   std::shared_ptr<PhGpuSharedSwapchain> sharedTargets;
+  // Set for a picture from an eye, with cameraId the node it is on. Goes out as
+  // soon as the GPU has drawn it, as the outputs do, ahead of the editor's
+  // views.
+  PhSceneRenderEye eye;
 };
 
 struct PH_API PhSceneRenderFrame {
@@ -188,6 +213,13 @@ public:
                          PhCommandServer *commandServer,
                          bool enforceLock = true, std::string label = {});
   void endPropertyEdit(uint64_t sessionId, PhCommandServer *commandServer);
+  // Steps once per requestStep() for as long as this is on, instead of on the
+  // scene's own clock: whatever draws for a clock it cannot be told about (a
+  // headset's) says when. Requests that stop coming for a quarter of a second
+  // are not waited for: the scene goes back to its own rate until they return.
+  void setStepsOnRequest(bool on);
+  void requestStep();
+
   void setRenderRequest(PhSceneRenderRequest request);
   void removeRenderRequest(uint64_t viewportId);
   // The views currently asking to be drawn -- what the editor shows.

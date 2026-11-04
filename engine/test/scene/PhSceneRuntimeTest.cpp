@@ -465,6 +465,46 @@ TEST(PhSceneRuntimeTest, ThreadedRuntimeHoldsTargetRate) {
   EXPECT_NEAR(rate, 60.0, 0.2);
 }
 
+// A clock the runtime cannot be told about says when, one step for each time:
+// the scene's own rate is far off what it asks, either way.
+TEST(PhSceneRuntimeTest, StepsOncePerRequestAndGoesBackWhenTheyStop) {
+  auto scene = std::make_shared<CountingScene>();
+  scene->setAutoStart(false);
+  scene->setFrameRate(PhFrameRate::Fps_24);
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  runtime.start();
+  runtime.setStepsOnRequest(true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  runtime.runTaskSync([](PhScene &) {});
+
+  // Faster than the scene's rate: every request a step of its own.
+  size_t before = 0;
+  runtime.runTaskSync([&](PhScene &) { before = scene->updates.size(); });
+  constexpr int kAsked = 60;
+  for (int i = 0; i < kAsked; ++i) {
+    runtime.requestStep();
+    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+  }
+  size_t asked = 0;
+  runtime.runTaskSync(
+      [&](PhScene &) { asked = scene->updates.size() - before; });
+  EXPECT_GE(asked, kAsked - 3u) << "at 24 fps this would have been ~11";
+  EXPECT_LE(asked, kAsked + 1u);
+
+  // Silence: not a wait for ever. Back on its own clock after a quarter second.
+  std::this_thread::sleep_for(std::chrono::milliseconds(350));
+  runtime.runTaskSync([&](PhScene &) { before = scene->updates.size(); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  size_t ownRate = 0;
+  runtime.runTaskSync(
+      [&](PhScene &) { ownRate = scene->updates.size() - before; });
+  EXPECT_GE(ownRate, 5u);
+  EXPECT_LE(ownRate, 16u);
+  runtime.stop();
+  runtime.setThreaded(false);
+}
+
 TEST(PhSceneRuntimeTest, RunsLoadUnloadOnThreadedRuntime) {
   auto scene = std::make_shared<LifecycleScene>();
   scene->setAutoStart(false);

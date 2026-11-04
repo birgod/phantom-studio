@@ -117,6 +117,9 @@ struct RuntimeViewportRenderState {
   // picture that may be on its way into one of them (PhGpuSharedSwapchain).
   // Not open when the device could not open them: the view is read back then.
   PhGpuSharedSwapchainWriter sharedWriter;
+  // What a request's eye is drawn through: a camera the scene never sees, moved
+  // to where the eye is for each picture (as a capture does).
+  std::unique_ptr<PhNode3d> eyeRig;
 };
 
 // Whether two requests would produce the same image, so an unchanged static
@@ -127,7 +130,8 @@ bool sameRenderOutput(const PhSceneRenderRequest &a,
          a.clearColor == b.clearColor && a.cameraId == b.cameraId &&
          a.editorView == b.editorView &&
          a.selectedObjectIds == b.selectedObjectIds &&
-         a.canvasId == b.canvasId && a.sharedTargets == b.sharedTargets;
+         a.canvasId == b.canvasId && a.sharedTargets == b.sharedTargets &&
+         a.eye.enabled == b.eye.enabled && a.eye.tag == b.eye.tag;
 }
 
 // Whether the last picture made for `a` is still a picture of what `b` asks
@@ -211,6 +215,32 @@ T *findSceneObjectById(PhScene &scene, const std::string &id) {
   return dynamic_cast<T *>(scene.findObjectById(id));
 }
 
+// The camera a request's eye is drawn through, at the eye for this picture.
+// Null when the node it is on has gone.
+PhCameraComponent3d *eyeCamera(RuntimeViewportRenderState &state,
+                               PhScene3d &scene,
+                               const PhSceneRenderRequest &request) {
+  PhMatrix4f world = request.eye.anchorFromEye;
+  if (!request.cameraId.empty()) {
+    auto *anchor = findSceneObjectById<PhNode3d>(scene, request.cameraId);
+    if (!anchor)
+      return nullptr;
+    world = PhMatrix4f(anchor->getWorldMatrix() * request.eye.anchorFromEye);
+  }
+  if (!state.eyeRig) {
+    state.eyeRig = std::make_unique<PhNode3d>("RuntimeEye");
+    state.eyeRig->addComponent(std::make_shared<PhCameraComponent3d>());
+  }
+  PhTransformf eye(world);
+  eye.setScale(PhVector3f::Ones());
+  state.eyeRig->transform() = eye;
+  auto *camera = state.eyeRig->getComponent<PhCameraComponent3d>();
+  camera->setIntrinsics(request.eye.lens);
+  camera->setNearPlane(request.eye.nearPlane);
+  camera->setFarPlane(request.eye.farPlane);
+  return camera;
+}
+
 // Result of one off-thread simulation tick.
 struct StepResult {
   PhPhysicsWriteBack writeBack;
@@ -279,6 +309,8 @@ struct PhSceneRuntime::Impl {
   // Set when tasks ran between steps, so the next step still redraws and
   // republishes what they changed.
   std::atomic<bool> ranSinceStep{false};
+  std::atomic<bool> stepsOnRequest{false};
+  std::atomic<uint64_t> stepRequests{0};
   std::unordered_map<uint64_t, PhPropertyEditSession> propertyEditSessions;
 
   std::jthread thread;
@@ -969,6 +1001,9 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
   uint64_t frameDue = 0;
   // Whether the step about to run was scheduled by the display's refresh.
   bool displayScheduled = false;
+  // The requests for a step this loop has taken one for (see below).
+  uint64_t requestsSeen = 0;
+  int64_t requestSeenNs = 0;
   // The plate's frames this loop has taken a step for (see below).
   uint64_t plateSeen = 0;
   int64_t plateSeenNs = 0;
@@ -1042,6 +1077,30 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
     // one, and the picture stutters against the CG. Stepping as each arrives
     // has no such moment. A plate that stops is not waited for: the scene goes
     // back to its own rate until it returns.
+    if (_impl->stepsOnRequest.load()) {
+      constexpr int64_t kRequestsStalledNs = 250'000'000;
+      bool asked = false;
+      for (;;) {
+        const uint64_t count = _impl->stepRequests.load();
+        const int64_t nowNs = PhFrameStamp::now();
+        if (count != requestsSeen) {
+          requestsSeen = count;
+          requestSeenNs = nowNs;
+          asked = true;
+          break;
+        }
+        if (stopToken.stop_requested() || !_impl->stepsOnRequest.load() ||
+            nowNs - requestSeenNs > kRequestsStalledNs)
+          break;
+        sleepUntil(SDL_GetPerformanceCounter() + frequency / 2000);
+      }
+      if (asked) {
+        frameDue = 0;
+        _impl->countFrame(now);
+        continue;
+      }
+    }
+
     if (_impl->scene->hasPlate()) {
       constexpr int64_t kPlateStalledNs = 250'000'000;
       for (;;) {
@@ -1239,7 +1298,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   const bool feedsOutput =
       std::any_of(requests.begin(), requests.end(),
                   [](const auto &request) {
-                    return request.enabled && !request.canvasId.empty();
+                    return request.enabled &&
+                           (!request.canvasId.empty() || request.eye.enabled);
                   }) ||
       PhSceneBoard::feedsOutput(_impl->scene->getId());
 
@@ -1291,8 +1351,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // the output met the frames at uneven intervals: two in one refresh of the
   // display, none in the next.
   std::stable_partition(
-      requests.begin(), requests.end(),
-      [](const auto &request) { return !request.canvasId.empty(); });
+      requests.begin(), requests.end(), [](const auto &request) {
+        return !request.canvasId.empty() || request.eye.enabled;
+      });
   bool sharedPublished = false;
   const auto publishShared = [&] {
     if (sharedPublished)
@@ -1438,7 +1499,10 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       if (dynamic_cast<PhScene3d *>(_impl->scene.get()))
         collected = state.renderer3d.image();
       if (collected) {
-        auto frame = makeFrame(state.renderingRequest, state.nextFrameIndex++,
+        auto frame = makeFrame(state.renderingRequest,
+                               state.renderingRequest.eye.enabled
+                                   ? state.renderingRequest.eye.tag
+                                   : state.nextFrameIndex++,
                                *collected, state.framePool);
         {
           std::lock_guard lock(_impl->renderMutex);
@@ -1543,7 +1607,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         !sameRenderShape(state.lastRenderedRequest, request);
     const bool pipelineReadback = continuousRendering || !wrongPicture;
 
-    const uint64_t frameIndex = state.nextFrameIndex++;
+    const uint64_t frameIndex =
+        request.eye.enabled ? request.eye.tag : state.nextFrameIndex++;
     const PhImage *image = nullptr;
     std::shared_ptr<PhGpuTexture> canvasGpuTexture;
     int canvasGpuWidth = 0, canvasGpuHeight = 0;
@@ -1552,7 +1617,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     PhGpuTexture *sharedTarget = nullptr;
     bool rendered = false;
 
-    if (!canvasOutput)
+    if (!canvasOutput && !request.eye.enabled)
       yieldToOutputs(state.costNs);
     const int64_t viewRenderNs = PhFrameStamp::now();
 
@@ -1633,12 +1698,15 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         // camera is not a PhCameraComponent3d -- it has no frustum -- but a
         // request still just says "render from this thing", so the request has
         // one field for it rather than one per kind.
-        auto *camera = findSceneObjectById<PhCameraComponent3d>(
-            *scene3d, request.cameraId);
+        auto *camera = request.eye.enabled
+                           ? eyeCamera(state, *scene3d, request)
+                           : findSceneObjectById<PhCameraComponent3d>(
+                                 *scene3d, request.cameraId);
         auto *panoramic =
-            camera ? nullptr
-                   : findSceneObjectById<PhPanoramicCameraComponent3d>(
-                         *scene3d, request.cameraId);
+            camera || request.eye.enabled
+                ? nullptr
+                : findSceneObjectById<PhPanoramicCameraComponent3d>(
+                      *scene3d, request.cameraId);
         if (panoramic) {
           state.renderer3d.setSize(request.width, request.height);
           state.renderer3d.setClearColor(request.clearColor);
@@ -1688,7 +1756,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       // Shown on this very step when what the view has is the wrong picture
       // (see wrongPicture above), and a step later otherwise -- the GPU
       // finishes it while the scene gets on with the next.
-      if (rendered && !pipelineReadback)
+      // An eye's is shown at once as well: a step later is a frame the headset
+      // has to make up for.
+      if (rendered && (!pipelineReadback || request.eye.enabled))
         publishSharedPicture(state, /*wait=*/true);
     } else if (!canvasOutput && (state.renderer2d.readbackSkipped() ||
                                  state.renderer3d.readbackSkipped())) {
@@ -2135,6 +2205,12 @@ void PhSceneRuntime::endPropertyEdit(uint64_t sessionId,
       _impl->propertyEditSessions.erase(it);
   });
 }
+
+void PhSceneRuntime::setStepsOnRequest(bool on) {
+  _impl->stepsOnRequest.store(on);
+}
+
+void PhSceneRuntime::requestStep() { _impl->stepRequests.fetch_add(1); }
 
 void PhSceneRuntime::setRenderRequest(PhSceneRenderRequest request) {
   if (request.viewportId == 0)
