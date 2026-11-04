@@ -4,6 +4,63 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <mutex>
+#include <set>
+#include <sstream>
+
+std::string PhDepthCameraMode::toString() const {
+  if (isDefault())
+    return {};
+  return std::to_string(width) + "x" + std::to_string(height) + "@" +
+         std::to_string(fps);
+}
+
+PhDepthCameraMode PhDepthCameraMode::parse(const std::string &text) {
+  PhDepthCameraMode mode;
+  char x = 0, at = 0;
+  std::istringstream in(text);
+  if (!(in >> mode.width >> x >> mode.height >> at >> mode.fps) || x != 'x' ||
+      at != '@' || mode.width <= 0 || mode.height <= 0 || mode.fps <= 0)
+    return {};
+  return mode;
+}
+
+std::string PhDepthCameraMode::label() const {
+  return std::to_string(width) + " x " + std::to_string(height) + "  " +
+         std::to_string(fps) + " fps";
+}
+
+bool PhDepthCameraMode::operator<(const PhDepthCameraMode &other) const {
+  const long long area = 1LL * width * height;
+  const long long otherArea = 1LL * other.width * other.height;
+  if (area != otherArea)
+    return area > otherArea;
+  if (width != other.width)
+    return width > other.width;
+  return fps > other.fps;
+}
+
+namespace {
+
+std::mutex g_claimsMutex;
+std::set<std::string> g_claims;
+
+} // namespace
+
+bool phDepthCameraClaim(const std::string &serial) {
+  std::lock_guard<std::mutex> lock(g_claimsMutex);
+  return g_claims.insert(serial).second;
+}
+
+void phDepthCameraRelease(const std::string &serial) {
+  std::lock_guard<std::mutex> lock(g_claimsMutex);
+  g_claims.erase(serial);
+}
+
+bool phDepthCameraIsClaimed(const std::string &serial) {
+  std::lock_guard<std::mutex> lock(g_claimsMutex);
+  return g_claims.contains(serial);
+}
 
 namespace PhDepthOps {
 

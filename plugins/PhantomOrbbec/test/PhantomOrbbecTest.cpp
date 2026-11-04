@@ -2,6 +2,7 @@
 #include <PhFilePath.hpp>
 #include <PhImage.hpp>
 #include <PhOrbbecDeviceResource.hpp>
+#include <PhReflectionArchive.hpp>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -58,6 +59,34 @@ void expectDepth(PhOrbbecDeviceResource &device) {
 }
 
 } // namespace
+
+// What the base holds and what the plugin adds, under the keys an asset already
+// has: the settings moved to PhDepthCameraResource, and their names did not.
+TEST(PhantomOrbbec, ItsSettingsSurviveAnAsset) {
+  PhOrbbecDeviceResource saved;
+  saved.setSerial("CL123");
+  saved.setInfrared(true);
+  saved.setDepthMode("640x576@30");
+  saved.setRegisterColor(false);
+  saved.setInput(PhOrbbecInput::Recording);
+  saved.setRecordingPath("project://take.bag");
+  saved.setRecordingRepeat(false);
+  const PhArchive node = PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  for (const char *key : {"serial", "infrared", "depthMode", "registerColor",
+                          "input", "recordingPath", "recordingRepeat"})
+    EXPECT_TRUE(node.has(key)) << key;
+
+  PhOrbbecDeviceResource loaded;
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), node));
+  EXPECT_EQ(loaded.getSerial(), "CL123");
+  EXPECT_TRUE(loaded.getInfrared());
+  EXPECT_TRUE(loaded.find<PhCameraSensor>("Infrared 1"));
+  EXPECT_EQ(loaded.getDepthMode(), "640x576@30");
+  EXPECT_FALSE(loaded.getRegisterColor());
+  EXPECT_EQ(loaded.getInput(), PhOrbbecInput::Recording);
+  EXPECT_EQ(loaded.getRecordingPath(), "project://take.bag");
+  EXPECT_FALSE(loaded.getRecordingRepeat());
+}
 
 TEST(PhantomOrbbec, DeclaresTheSensorsItsSettingsAskFor) {
   PhOrbbecDeviceResource device;

@@ -7,111 +7,30 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstring>
 #include <filesystem>
 #include <mutex>
 #include <optional>
-#include <set>
-#include <sstream>
 #include <thread>
 
 #include <libobsensor/ObSensor.hpp>
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
+using Config = PhDepthCameraConfig;
+using ImagePool = PhDepthCameraImagePool;
+using Mode = PhDepthCameraMode;
+using Sensors = PhDepthCameraSensors;
 
-// How long one frame pull blocks before the driver looks at its settings
-// again: the bound on how long a settings change waits to apply.
-constexpr uint32_t kPollTimeoutMs = 100;
-// How long a camera that would not start waits before it is tried again: long
-// enough not to hammer a USB stack still enumerating it, short enough that
-// plugging it back in looks immediate.
-constexpr auto kRetryInterval = std::chrono::seconds(1);
-// A streaming camera silent for this long has gone (unplugged, or the link
-// reset), and is started again from scratch.
-constexpr auto kStallTimeout = std::chrono::seconds(3);
-// IMU samples kept on the sensor: about a second at 500 Hz.
-constexpr size_t kImuHistory = 512;
 // A network camera's control port, as Orbbec ships them.
 constexpr uint16_t kNetworkPort = 8090;
 
-// One stream profile: a size and a rate. All zero is the camera's own choice,
-// which is also what the SDK reads zeros as (OB_WIDTH_ANY ...).
-struct Mode {
-  int width = 0;
-  int height = 0;
-  int fps = 0;
-
-  bool isDefault() const { return width == 0 && height == 0 && fps == 0; }
-
-  // "640x576@30", the form a scene stores; empty for the default.
-  std::string toString() const {
-    if (isDefault())
-      return {};
-    return std::to_string(width) + "x" + std::to_string(height) + "@" +
-           std::to_string(fps);
-  }
-
-  // Anything that does not read as a mode is the default.
-  static Mode parse(const std::string &text) {
-    Mode mode;
-    char x = 0, at = 0;
-    std::istringstream in(text);
-    if (!(in >> mode.width >> x >> mode.height >> at >> mode.fps) || x != 'x' ||
-        at != '@' || mode.width <= 0 || mode.height <= 0 || mode.fps <= 0)
-      return {};
-    return mode;
-  }
-
-  std::string label() const {
-    return std::to_string(width) + " x " + std::to_string(height) + "  " +
-           std::to_string(fps) + " fps";
-  }
-
-  bool operator==(const Mode &) const = default;
-  // Biggest first, then fastest: the order the dropdown lists them in.
-  bool operator<(const Mode &other) const {
-    const long long area = 1LL * width * height;
-    const long long otherArea = 1LL * other.width * other.height;
-    if (area != otherArea)
-      return area > otherArea;
-    if (width != other.width)
-      return width > other.width;
-    return fps > other.fps;
-  }
-};
-
-// What a driver is started with. A change restarts the stream.
-struct Config {
+// Where the frames come from, beside what every depth camera is started with.
+struct Source {
   PhOrbbecInput input = PhOrbbecInput::Camera;
-  std::string serial;
   std::string address;
   std::string recordingPath;
   bool recordingRepeat = true;
-  bool color = true;
-  bool depth = true;
-  bool infrared = false;
-  bool imu = false;
-  // Depth and infrared share the imager, so they share a mode.
-  Mode depthMode;
-  Mode colorMode;
-  bool registerColor = true;
-  bool alignDepthToColor = false;
-
-  bool operator==(const Config &) const = default;
-};
-
-// The sensors a config declares, created by the resource on its own thread
-// and published into by the driver. A stereo camera's two infrared imagers
-// are both declared; a single-imager camera only publishes the first.
-struct Sensors {
-  std::shared_ptr<PhCameraSensor> color;
-  std::shared_ptr<PhDepthSensor> depth;
-  std::shared_ptr<PhCameraSensor> infrared1;
-  std::shared_ptr<PhCameraSensor> infrared2;
-  std::shared_ptr<PhImuSensor> imu;
 };
 
 // ── The SDK, once per process ──────────────────────────────────────────────
@@ -172,10 +91,6 @@ void releaseContext() {
   }
 }
 
-// One camera, one driver: the serials being streamed by this module.
-std::mutex g_claimsMutex;
-std::set<std::string> g_claims;
-
 PhSensorDistortion toDistortion(OBCameraDistortionModel model) {
   switch (model) {
   case OB_DISTORTION_MODIFIED_BROWN_CONRADY:
@@ -229,29 +144,6 @@ PhSensorStamp stampOf(const std::shared_ptr<ob::Frame> &frame) {
   stamp.deviceTimeNs = static_cast<int64_t>(frame->getTimeStampUs()) * 1000;
   return stamp;
 }
-
-// Frame buffers, kept for the next frame: a multi-megabyte allocation is
-// fresh pages from the OS every time. A buffer is handed out again once
-// nothing but the pool holds it.
-class ImagePool {
-public:
-  std::shared_ptr<PhImage> acquire(int width, int height,
-                                   PhPixelFormat format) {
-    for (const auto &image : _images)
-      if (image.use_count() == 1 && image->width() == width &&
-          image->height() == height && image->format() == format)
-        return image;
-    auto image = std::make_shared<PhImage>(width, height, format);
-    if (_images.size() >= kCapacity)
-      _images.erase(_images.begin());
-    _images.push_back(image);
-    return image;
-  }
-
-private:
-  static constexpr size_t kCapacity = 6;
-  std::vector<std::shared_ptr<PhImage>> _images;
-};
 
 // An 8-bit picture of a frame that is RGB or single-channel 8-bit, row by
 // row (the SDK packs rows tightly).
@@ -383,72 +275,19 @@ std::vector<Mode> modesOf(ob::Pipeline &pipeline, OBSensorType sensor) {
   return modes;
 }
 
-// A mode dropdown (options_method): the camera's default first, then every
-// mode in `modes`. The chosen one stays listed when this camera cannot run it,
-// so the panel still shows what is set.
-std::string modeListStr(const std::vector<Mode> &modes, const Mode &chosen) {
-  std::string list = "\tCamera default";
-  for (const Mode &mode : modes)
-    list += "\n" + mode.toString() + "\t" + mode.label();
-  if (!chosen.isDefault() && std::ranges::find(modes, chosen) == modes.end())
-    list +=
-        "\n" + chosen.toString() + "\t" + chosen.label() + " (not available)";
-  return list;
-}
-
-// Connected cameras, as the property panel asks for them. Listing does not
-// open anything, but it is asked on every refresh, so kept for a moment.
-struct Camera {
-  std::string serial;
-  std::string name;
-};
-
-std::vector<Camera> connectedCameras() {
-  constexpr auto kFresh = std::chrono::seconds(2);
-  static std::mutex mutex;
-  static std::vector<Camera> cached;
-  static Clock::time_point taken;
-  std::lock_guard<std::mutex> lock(mutex);
-  if (taken != Clock::time_point{} && Clock::now() - taken < kFresh)
-    return cached;
-  std::vector<Camera> cameras;
-  try {
-    auto list = context()->queryDeviceList();
-    for (uint32_t i = 0; list && i < list->getCount(); ++i) {
-      Camera camera;
-      camera.serial = list->getSerialNumber(i);
-      camera.name = list->getName(i);
-      if (!camera.serial.empty())
-        cameras.push_back(std::move(camera));
-    }
-  } catch (const std::exception &e) {
-    PH_LOG_WARN("orbbec: could not enumerate cameras: {}", e.what());
-  }
-  cached = cameras;
-  taken = Clock::now();
-  return cameras;
-}
-
-// What a running camera offers, kept for the mode dropdowns: the SDK can only
-// say once a camera is open, and the panel must not open one.
-struct Offered {
-  std::vector<Mode> depthModes;
-  std::vector<Mode> colorModes;
-};
-
 // A running camera: its pipeline, its claim, and the turn from what it hands
 // over to what the sensors publish. Made and destroyed on the driver thread.
-class Session {
+class Session : public PhDepthCamera {
 public:
   // Null when it cannot start; `why` then says so, for the caller to log once
   // rather than once per retry.
   static std::unique_ptr<Session> start(const Config &config,
+                                        const Source &source,
                                         const Sensors &sensors,
-                                        std::string &deviceName,
-                                        Offered &offered, std::string &why) {
+                                        std::string &why) {
     auto session = std::unique_ptr<Session>(new Session(sensors));
     try {
-      if (!session->open(config, deviceName, offered, why))
+      if (!session->open(config, source, why))
         return nullptr;
     } catch (const std::exception &e) {
       why = (session->_serial.empty() ? std::string("the camera")
@@ -459,7 +298,7 @@ public:
     return session;
   }
 
-  ~Session() {
+  ~Session() override {
     for (auto &sensor : _imuSensors) {
       try {
         sensor->stop();
@@ -473,28 +312,30 @@ public:
         PH_LOG_WARN("orbbec: {} failed to stop: {}", _serial, e.what());
       }
     }
-    if (_claimed) {
-      std::lock_guard<std::mutex> lock(g_claimsMutex);
-      g_claims.erase(_serial);
-    }
+    if (_claimed)
+      phDepthCameraRelease(_serial);
   }
 
-  const std::string &serial() const { return _serial; }
+  const std::string &serial() const override { return _serial; }
+  const std::string &name() const override { return _name; }
 
   // A recording played to its end.
-  bool ended() const { return _ended.load(); }
+  bool ended() const override { return _ended.load(); }
+
+  PhDepthCameraInfo modes() const override { return _modes; }
 
   // One frame set, published. False when none arrived in time.
-  bool pump() {
+  bool pump(std::chrono::milliseconds timeout) override {
     if (!_hasVideo) {
       // Motion only: the IMU publishes from its own callback.
-      std::this_thread::sleep_for(std::chrono::milliseconds(kPollTimeoutMs));
+      std::this_thread::sleep_for(timeout);
       std::lock_guard<std::mutex> lock(_motionMutex);
       const bool arrived = _motionCount != _motionSeen;
       _motionSeen = _motionCount;
       return arrived;
     }
-    auto set = _pipeline->waitForFrameset(kPollTimeoutMs);
+    auto set =
+        _pipeline->waitForFrameset(static_cast<uint32_t>(timeout.count()));
     if (!set)
       return false;
     publish(set);
@@ -504,19 +345,18 @@ public:
 private:
   explicit Session(const Sensors &sensors) : _sensors(sensors) {}
 
-  bool open(const Config &config, std::string &deviceName, Offered &offered,
-            std::string &why) {
+  bool open(const Config &config, const Source &source, std::string &why) {
     std::shared_ptr<ob::Device> device;
-    if (config.input == PhOrbbecInput::Recording) {
-      if (config.recordingPath.empty()) {
+    if (source.input == PhOrbbecInput::Recording) {
+      if (source.recordingPath.empty()) {
         why = "no recording chosen";
         return false;
       }
       const std::filesystem::path file =
-          PhFilePath::resolve(config.recordingPath);
+          PhFilePath::resolve(source.recordingPath);
       std::error_code error;
       if (!std::filesystem::is_regular_file(file, error)) {
-        why = config.recordingPath + " does not exist";
+        why = source.recordingPath + " does not exist";
         return false;
       }
       auto playback =
@@ -528,17 +368,17 @@ private:
             flag->store(true);
       });
       device = playback;
-      _serial = config.recordingPath;
+      _serial = source.recordingPath;
     } else {
       auto ctx = context();
-      if (!config.address.empty()) {
-        device = ctx->createNetDevice(config.address.c_str(), kNetworkPort);
+      if (!source.address.empty()) {
+        device = ctx->createNetDevice(source.address.c_str(), kNetworkPort);
       } else {
         auto list = ctx->queryDeviceList();
         for (uint32_t i = 0; list && i < list->getCount(); ++i) {
           const std::string serial = list->getSerialNumber(i);
           if (!config.serial.empty() ? serial == config.serial
-                                     : !isClaimed(serial)) {
+                                     : !phDepthCameraIsClaimed(serial)) {
             device = list->getDevice(i);
             break;
           }
@@ -550,18 +390,17 @@ private:
         return false;
       }
       _serial = device->getDeviceInfo()->getSerialNumber();
-      std::lock_guard<std::mutex> lock(g_claimsMutex);
-      if (!g_claims.insert(_serial).second) {
+      if (!phDepthCameraClaim(_serial)) {
         why = _serial + " is already driven by another asset";
         return false;
       }
       _claimed = true;
     }
-    deviceName = device->getDeviceInfo()->getName();
+    _name = device->getDeviceInfo()->getName();
 
     _pipeline = std::make_shared<ob::Pipeline>(device);
-    offered.depthModes = modesOf(*_pipeline, OB_SENSOR_DEPTH);
-    offered.colorModes = modesOf(*_pipeline, OB_SENSOR_COLOR);
+    _modes.depthModes = modesOf(*_pipeline, OB_SENSOR_DEPTH);
+    _modes.colorModes = modesOf(*_pipeline, OB_SENSOR_COLOR);
 
     // Only what the camera has: a camera asked for an IMU it lacks still
     // gives depth.
@@ -646,11 +485,6 @@ private:
       startImu(*device);
     placeSensors(config);
     return true;
-  }
-
-  static bool isClaimed(const std::string &serial) {
-    std::lock_guard<std::mutex> lock(g_claimsMutex);
-    return g_claims.contains(serial);
   }
 
   void startImu(ob::Device &device) {
@@ -824,6 +658,8 @@ private:
 
   Sensors _sensors;
   std::string _serial;
+  std::string _name;
+  PhDepthCameraInfo _modes;
   bool _claimed = false;
   std::shared_ptr<ob::Pipeline> _pipeline;
   std::shared_ptr<ob::VideoStreamProfile> _colorProfile;
@@ -859,370 +695,110 @@ private:
 } // namespace
 
 struct PhOrbbecDeviceResource::Impl {
-  PhOrbbecDeviceResource *owner = nullptr;
-
   mutable std::mutex mutex;
-  Config config;
-  uint64_t configRevision = 0;
-  Sensors sensors;
-  std::string deviceName;
-  Offered offered;
-
-  std::condition_variable_any wake;
-  std::jthread driver;
-
-  Config snapshot() const {
-    std::lock_guard<std::mutex> lock(mutex);
-    return config;
-  }
-
-  template <typename T> T get(T Config::*field) const {
-    std::lock_guard<std::mutex> lock(mutex);
-    return config.*field;
-  }
-
-  // False when nothing changed, so a setter only restarts on a real edit.
-  template <typename T> bool assign(T Config::*field, T value) {
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      if (config.*field == value)
-        return false;
-      config.*field = std::move(value);
-      ++configRevision;
-    }
-    wake.notify_all();
-    return true;
-  }
-
-  void startDriver() {
-    if (driver.joinable())
-      return;
-    driver = std::jthread([this](std::stop_token stop) { run(stop); });
-  }
-
-  void stopDriver() {
-    if (!driver.joinable())
-      return;
-    driver.request_stop();
-    wake.notify_all();
-    driver.join();
-    driver = {};
-  }
-
-  // The driver thread: (re)start the camera when its config changes or it
-  // goes away, and pump frames in between.
-  void run(std::stop_token stop) {
-    std::unique_ptr<Session> session;
-    uint64_t runningRevision = 0;
-    bool failing = false;
-    std::string failure;
-    auto nextAttempt = Clock::time_point{};
-    auto lastFrame = Clock::now();
-
-    auto wait = [&](std::chrono::milliseconds duration) {
-      std::unique_lock<std::mutex> lock(mutex);
-      wake.wait_for(lock, stop, duration, [] { return false; });
-    };
-
-    while (!stop.stop_requested()) {
-      Config config;
-      Sensors current;
-      uint64_t revision;
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        config = this->config;
-        current = sensors;
-        revision = configRevision;
-      }
-
-      // An edit is tried at once, even while waiting out a failure.
-      if (revision != runningRevision) {
-        session.reset();
-        owner->setStreaming(false);
-        nextAttempt = {};
-      }
-
-      if (session && session->ended()) {
-        session.reset();
-        owner->setStreaming(false);
-        if (!config.recordingRepeat) {
-          PH_LOG_INFO("orbbec: {} played to the end", config.recordingPath);
-          // Idle until the settings change.
-          runningRevision = revision;
-          while (!stop.stop_requested()) {
-            {
-              std::lock_guard<std::mutex> lock(mutex);
-              if (configRevision != runningRevision)
-                break;
-            }
-            wait(std::chrono::milliseconds(kPollTimeoutMs));
-          }
-          continue;
-        }
-      }
-
-      if (!session) {
-        if (Clock::now() < nextAttempt) {
-          wait(std::chrono::milliseconds(kPollTimeoutMs));
-          continue;
-        }
-        std::string name, why;
-        Offered offered;
-        session = Session::start(config, current, name, offered, why);
-        runningRevision = revision;
-        if (!session) {
-          // Once per reason: a camera that stays unplugged says so once, and
-          // a different failure after it is news again.
-          if (!failing || why != failure)
-            PH_LOG_WARN("orbbec: {} -- retrying every second", why);
-          failing = true;
-          failure = why;
-          nextAttempt = Clock::now() + kRetryInterval;
-          continue;
-        }
-        PH_LOG_INFO("orbbec: streaming {} ({})", name, session->serial());
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          deviceName = name;
-          this->offered = std::move(offered);
-        }
-        failing = false;
-        lastFrame = Clock::now();
-        owner->setStreaming(true);
-      }
-
-      bool got = false;
-      try {
-        got = session->pump();
-      } catch (const std::exception &e) {
-        PH_LOG_WARN("orbbec: {} dropped a frame: {}", session->serial(),
-                    e.what());
-      }
-      if (got) {
-        lastFrame = Clock::now();
-      } else if (Clock::now() - lastFrame > kStallTimeout &&
-                 !session->ended()) {
-        PH_LOG_WARN("orbbec: {} stopped sending frames -- restarting",
-                    session->serial());
-        session.reset();
-        owner->setStreaming(false);
-      }
-    }
-    session.reset();
-    owner->setStreaming(false);
-  }
+  Source source;
 };
 
-namespace {
-
-// Every resource whose driver may be running, for stopAll().
-std::mutex g_liveMutex;
-std::vector<std::weak_ptr<PhOrbbecDeviceResource::Impl>> g_live;
-
-} // namespace
-
 PhOrbbecDeviceResource::PhOrbbecDeviceResource()
-    : _impl(std::make_shared<Impl>()) {
-  _impl->owner = this;
-  declareSensors();
-  std::lock_guard<std::mutex> lock(g_liveMutex);
-  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
-  g_live.push_back(_impl);
-}
+    : _impl(std::make_unique<Impl>()) {}
 
-PhOrbbecDeviceResource::~PhOrbbecDeviceResource() { _impl->stopDriver(); }
+PhOrbbecDeviceResource::~PhOrbbecDeviceResource() { stopCamera(); }
 
 void PhOrbbecDeviceResource::stopAll() {
-  std::vector<std::shared_ptr<Impl>> live;
-  {
-    std::lock_guard<std::mutex> lock(g_liveMutex);
-    for (const auto &weak : g_live)
-      if (auto impl = weak.lock())
-        live.push_back(std::move(impl));
-  }
-  for (auto &impl : live)
-    impl->stopDriver();
+  PhDepthCameraResource::stopAll([](PhDepthCameraResource &camera) {
+    return dynamic_cast<PhOrbbecDeviceResource *>(&camera) != nullptr;
+  });
   releaseContext();
 }
 
-void PhOrbbecDeviceResource::onEnable() { _impl->startDriver(); }
-
-void PhOrbbecDeviceResource::onDisable() { _impl->stopDriver(); }
-
-void PhOrbbecDeviceResource::declareSensors() {
-  Sensors sensors;
-  std::vector<std::shared_ptr<PhSensor>> declared;
-  {
-    std::lock_guard<std::mutex> lock(_impl->mutex);
-    const Config &config = _impl->config;
-    // Kept across a redeclaration when still wanted, so a consumer holding one
-    // keeps receiving from it.
-    const Sensors &old = _impl->sensors;
-    if (config.color)
-      sensors.color =
-          old.color ? old.color : std::make_shared<PhCameraSensor>("Color");
-    if (config.depth)
-      sensors.depth =
-          old.depth ? old.depth : std::make_shared<PhDepthSensor>("Depth");
-    if (config.infrared) {
-      sensors.infrared1 = old.infrared1
-                              ? old.infrared1
-                              : std::make_shared<PhCameraSensor>("Infrared 1");
-      sensors.infrared2 = old.infrared2
-                              ? old.infrared2
-                              : std::make_shared<PhCameraSensor>("Infrared 2");
-    }
-    if (config.imu)
-      sensors.imu =
-          old.imu ? old.imu : std::make_shared<PhImuSensor>("IMU", kImuHistory);
-    _impl->sensors = sensors;
-    ++_impl->configRevision;
+std::vector<PhDepthCameraInfo> PhOrbbecDeviceResource::listCameras() const {
+  std::vector<PhDepthCameraInfo> cameras;
+  auto list = context()->queryDeviceList();
+  for (uint32_t i = 0; list && i < list->getCount(); ++i) {
+    PhDepthCameraInfo camera;
+    camera.serial = list->getSerialNumber(i);
+    camera.name = list->getName(i);
+    if (!camera.serial.empty())
+      cameras.push_back(std::move(camera));
   }
-  _impl->wake.notify_all();
-  for (const std::shared_ptr<PhSensor> &sensor :
-       {std::static_pointer_cast<PhSensor>(sensors.color),
-        std::static_pointer_cast<PhSensor>(sensors.depth),
-        std::static_pointer_cast<PhSensor>(sensors.infrared1),
-        std::static_pointer_cast<PhSensor>(sensors.infrared2),
-        std::static_pointer_cast<PhSensor>(sensors.imu)})
-    if (sensor)
-      declared.push_back(sensor);
-  setSensors(std::move(declared));
+  return cameras;
 }
 
-// A setting that changes what streams: restart (the assignment did), and
-// redeclare the sensors when it adds or removes one.
-void PhOrbbecDeviceResource::configured(const char *property, bool redeclare) {
-  if (redeclare)
-    declareSensors();
-  notifyPropertyChanged(property);
+std::unique_ptr<PhDepthCamera>
+PhOrbbecDeviceResource::openCamera(const PhDepthCameraConfig &config,
+                                   const PhDepthCameraSensors &sensors,
+                                   std::string &why) {
+  Source source;
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    source = _impl->source;
+  }
+  return Session::start(config, source, sensors, why);
+}
+
+bool PhOrbbecDeviceResource::repeatsWhenEnded() const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->source.recordingRepeat;
 }
 
 PhOrbbecInput PhOrbbecDeviceResource::getInput() const {
-  return _impl->get(&Config::input);
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->source.input;
 }
 void PhOrbbecDeviceResource::setInput(PhOrbbecInput input) {
-  if (_impl->assign(&Config::input, input))
-    configured("input", false);
-}
-
-const std::string &PhOrbbecDeviceResource::getSerial() const {
-  return _impl->config.serial;
-}
-void PhOrbbecDeviceResource::setSerial(const std::string &serial) {
-  if (_impl->assign(&Config::serial, serial))
-    configured("serial", false);
-}
-
-std::string PhOrbbecDeviceResource::getDeviceListStr() const {
-  std::string list;
-  for (const Camera &camera : connectedCameras()) {
-    if (!list.empty())
-      list += '\n';
-    list += camera.serial + "\t" + camera.name + " (" + camera.serial + ")";
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    if (_impl->source.input == input)
+      return;
+    _impl->source.input = input;
   }
-  return list;
+  restartCamera();
+  notifyPropertyChanged("input");
 }
 
-const std::string &PhOrbbecDeviceResource::getAddress() const {
-  return _impl->config.address;
+std::string PhOrbbecDeviceResource::getAddress() const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->source.address;
 }
 void PhOrbbecDeviceResource::setAddress(const std::string &address) {
-  if (_impl->assign(&Config::address, address))
-    configured("address", false);
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    if (_impl->source.address == address)
+      return;
+    _impl->source.address = address;
+  }
+  restartCamera();
+  notifyPropertyChanged("address");
 }
 
-std::string PhOrbbecDeviceResource::getDeviceName() const {
+std::string PhOrbbecDeviceResource::getRecordingPath() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
-  return _impl->deviceName;
-}
-
-const std::string &PhOrbbecDeviceResource::getRecordingPath() const {
-  return _impl->config.recordingPath;
+  return _impl->source.recordingPath;
 }
 void PhOrbbecDeviceResource::setRecordingPath(const std::string &path) {
-  if (_impl->assign(&Config::recordingPath, path))
-    configured("recordingPath", false);
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    if (_impl->source.recordingPath == path)
+      return;
+    _impl->source.recordingPath = path;
+  }
+  restartCamera();
+  notifyPropertyChanged("recordingPath");
 }
 
 bool PhOrbbecDeviceResource::getRecordingRepeat() const {
-  return _impl->get(&Config::recordingRepeat);
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->source.recordingRepeat;
 }
 void PhOrbbecDeviceResource::setRecordingRepeat(bool repeat) {
-  if (_impl->assign(&Config::recordingRepeat, repeat))
-    configured("recordingRepeat", false);
-}
-
-bool PhOrbbecDeviceResource::getColor() const {
-  return _impl->get(&Config::color);
-}
-void PhOrbbecDeviceResource::setColor(bool enabled) {
-  if (_impl->assign(&Config::color, enabled))
-    configured("color", true);
-}
-
-bool PhOrbbecDeviceResource::getDepth() const {
-  return _impl->get(&Config::depth);
-}
-void PhOrbbecDeviceResource::setDepth(bool enabled) {
-  if (_impl->assign(&Config::depth, enabled))
-    configured("depth", true);
-}
-
-bool PhOrbbecDeviceResource::getInfrared() const {
-  return _impl->get(&Config::infrared);
-}
-void PhOrbbecDeviceResource::setInfrared(bool enabled) {
-  if (_impl->assign(&Config::infrared, enabled))
-    configured("infrared", true);
-}
-
-bool PhOrbbecDeviceResource::getImu() const { return _impl->get(&Config::imu); }
-void PhOrbbecDeviceResource::setImu(bool enabled) {
-  if (_impl->assign(&Config::imu, enabled))
-    configured("imu", true);
-}
-
-std::string PhOrbbecDeviceResource::getDepthMode() const {
-  return _impl->get(&Config::depthMode).toString();
-}
-void PhOrbbecDeviceResource::setDepthMode(const std::string &mode) {
-  if (_impl->assign(&Config::depthMode, Mode::parse(mode)))
-    configured("depthMode", false);
-}
-
-std::string PhOrbbecDeviceResource::getColorMode() const {
-  return _impl->get(&Config::colorMode).toString();
-}
-void PhOrbbecDeviceResource::setColorMode(const std::string &mode) {
-  if (_impl->assign(&Config::colorMode, Mode::parse(mode)))
-    configured("colorMode", false);
-}
-
-std::string PhOrbbecDeviceResource::getDepthModeListStr() const {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  return modeListStr(_impl->offered.depthModes, _impl->config.depthMode);
-}
-
-std::string PhOrbbecDeviceResource::getColorModeListStr() const {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  return modeListStr(_impl->offered.colorModes, _impl->config.colorMode);
-}
-
-bool PhOrbbecDeviceResource::getRegisterColor() const {
-  return _impl->get(&Config::registerColor);
-}
-void PhOrbbecDeviceResource::setRegisterColor(bool enabled) {
-  if (_impl->assign(&Config::registerColor, enabled))
-    configured("registerColor", false);
-}
-
-bool PhOrbbecDeviceResource::getAlignDepthToColor() const {
-  return _impl->get(&Config::alignDepthToColor);
-}
-void PhOrbbecDeviceResource::setAlignDepthToColor(bool enabled) {
-  if (_impl->assign(&Config::alignDepthToColor, enabled))
-    configured("alignDepthToColor", false);
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    if (_impl->source.recordingRepeat == repeat)
+      return;
+    _impl->source.recordingRepeat = repeat;
+  }
+  restartCamera();
+  notifyPropertyChanged("recordingRepeat");
 }
 
 PH_REGISTRATION {
@@ -1238,7 +814,7 @@ PH_REGISTRATION {
   PhType<PhOrbbecDeviceResource>("OrbbecDeviceResource")
       .module("Orbbec")
       .constructor<>()
-      .base_class<PhDeviceResource>()
+      .base_class<PhDepthCameraResource>()
       .type_meta(PhMeta::Category, "Device")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
@@ -1246,19 +822,6 @@ PH_REGISTRATION {
                 &PhOrbbecDeviceResource::setInput)
       .meta(PhMeta::Description,
             "A camera on USB or the network, or a .bag recorded from one.")
-      .method("getDeviceListStr", &PhOrbbecDeviceResource::getDeviceListStr)
-      .meta(PhMeta::ReadOnly, true)
-      .property(
-          "serial",
-          [](const PhOrbbecDeviceResource &r) { return r.getSerial(); },
-          [](PhOrbbecDeviceResource &r, const std::string &v) {
-            r.setSerial(v);
-          })
-      .meta("options_method", "getDeviceListStr")
-      .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCamera)
-      .meta(PhMeta::Description,
-            "The camera's serial number. Empty takes the first one connected.")
       .property(
           "address",
           [](const PhOrbbecDeviceResource &r) { return r.getAddress(); },
@@ -1270,8 +833,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A network camera's IP address, for one not found on its own. "
             "Wins over the serial number.")
-      .readonly_property("deviceName", &PhOrbbecDeviceResource::getDeviceName)
-      .meta(PhMeta::Transient, true)
       .property(
           "recordingPath",
           [](const PhOrbbecDeviceResource &r) { return r.getRecordingPath(); },
@@ -1288,41 +849,5 @@ PH_REGISTRATION {
                 &PhOrbbecDeviceResource::setRecordingRepeat)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kRecording)
-      .meta(PhMeta::Description, "Play the recording again when it ends.")
-      .property("color", &PhOrbbecDeviceResource::getColor,
-                &PhOrbbecDeviceResource::setColor)
-      .property("depth", &PhOrbbecDeviceResource::getDepth,
-                &PhOrbbecDeviceResource::setDepth)
-      .property("infrared", &PhOrbbecDeviceResource::getInfrared,
-                &PhOrbbecDeviceResource::setInfrared)
-      .property("imu", &PhOrbbecDeviceResource::getImu,
-                &PhOrbbecDeviceResource::setImu)
-      .method("getDepthModeListStr",
-              &PhOrbbecDeviceResource::getDepthModeListStr)
-      .meta(PhMeta::ReadOnly, true)
-      .property("depthMode", &PhOrbbecDeviceResource::getDepthMode,
-                &PhOrbbecDeviceResource::setDepthMode)
-      .meta("options_method", "getDepthModeListStr")
-      .meta(PhMeta::Description,
-            "Depth (and infrared) resolution and frame rate. The camera's "
-            "modes are listed once it has streamed.")
-      .method("getColorModeListStr",
-              &PhOrbbecDeviceResource::getColorModeListStr)
-      .meta(PhMeta::ReadOnly, true)
-      .property("colorMode", &PhOrbbecDeviceResource::getColorMode,
-                &PhOrbbecDeviceResource::setColorMode)
-      .meta("options_method", "getColorModeListStr")
-      .meta(PhMeta::Description,
-            "Colour resolution and frame rate. The camera's modes are listed "
-            "once it has streamed.")
-      .property("registerColor", &PhOrbbecDeviceResource::getRegisterColor,
-                &PhOrbbecDeviceResource::setRegisterColor)
-      .meta(PhMeta::Description,
-            "Hand the colour image over on the depth grid, to colour points.")
-      .property("alignDepthToColor",
-                &PhOrbbecDeviceResource::getAlignDepthToColor,
-                &PhOrbbecDeviceResource::setAlignDepthToColor)
-      .meta(PhMeta::Description,
-            "Resample depth onto the colour grid instead, for overlays in "
-            "2D.");
+      .meta(PhMeta::Description, "Play the recording again when it ends.");
 }

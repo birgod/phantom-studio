@@ -7,94 +7,18 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <condition_variable>
 #include <cstring>
 #include <librealsense2/rs.hpp>
 #include <mutex>
 #include <optional>
-#include <set>
-#include <sstream>
 #include <thread>
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
-// How long one frame pull blocks before the driver looks at its settings
-// again: the bound on how long a settings change waits to apply.
-constexpr auto kPollTimeout = std::chrono::milliseconds(100);
-// How long a camera that would not start waits before it is tried again: long
-// enough not to hammer a USB stack still enumerating it, short enough that
-// plugging it back in looks immediate.
-constexpr auto kRetryInterval = std::chrono::seconds(1);
-// A streaming camera silent for this long has gone (unplugged, or the USB
-// link reset), and is started again from scratch.
-constexpr auto kStallTimeout = std::chrono::seconds(3);
-// IMU samples kept on the sensor: about a second at 400 Hz, so a graph that
-// integrates them loses none between steps.
-constexpr size_t kImuHistory = 512;
-
-// One stream profile: a size and a rate. All zero is the camera's own choice,
-// which is also what librealsense reads zeros as.
-struct Mode {
-  int width = 0;
-  int height = 0;
-  int fps = 0;
-
-  bool isDefault() const { return width == 0 && height == 0 && fps == 0; }
-
-  // "848x480@30", the form a scene stores; empty for the default.
-  std::string toString() const {
-    if (isDefault())
-      return {};
-    return std::to_string(width) + "x" + std::to_string(height) + "@" +
-           std::to_string(fps);
-  }
-
-  // Anything that does not read as a mode is the default.
-  static Mode parse(const std::string &text) {
-    Mode mode;
-    char x = 0, at = 0;
-    std::istringstream in(text);
-    if (!(in >> mode.width >> x >> mode.height >> at >> mode.fps) || x != 'x' ||
-        at != '@' || mode.width <= 0 || mode.height <= 0 || mode.fps <= 0)
-      return {};
-    return mode;
-  }
-
-  std::string label() const {
-    return std::to_string(width) + " x " + std::to_string(height) + "  " +
-           std::to_string(fps) + " fps";
-  }
-
-  bool operator==(const Mode &) const = default;
-  // Biggest first, then fastest: the order the dropdown lists them in.
-  bool operator<(const Mode &other) const {
-    const long long area = 1LL * width * height;
-    const long long otherArea = 1LL * other.width * other.height;
-    if (area != otherArea)
-      return area > otherArea;
-    if (width != other.width)
-      return width > other.width;
-    return fps > other.fps;
-  }
-};
-
-// What a driver is started with. A change restarts the stream.
-struct Config {
-  std::string serial;
-  bool color = true;
-  bool depth = true;
-  bool infrared = false;
-  bool imu = false;
-  // Depth and infrared share the stereo imagers, so they share a mode.
-  Mode depthMode;
-  Mode colorMode;
-  bool registerColor = true;
-  bool alignDepthToColor = false;
-
-  bool operator==(const Config &) const = default;
-};
+using Config = PhDepthCameraConfig;
+using ImagePool = PhDepthCameraImagePool;
+using Mode = PhDepthCameraMode;
+using Sensors = PhDepthCameraSensors;
 
 // What a driver applies to a running camera, without restarting it.
 struct Options {
@@ -104,20 +28,6 @@ struct Options {
   // expose longer (RS2_OPTION_AUTO_EXPOSURE_PRIORITY off).
   bool steadyColorRate = true;
 };
-
-// The sensors a config declares, created by the resource on its own thread
-// and published into by the driver.
-struct Sensors {
-  std::shared_ptr<PhCameraSensor> color;
-  std::shared_ptr<PhDepthSensor> depth;
-  std::shared_ptr<PhCameraSensor> infrared1;
-  std::shared_ptr<PhCameraSensor> infrared2;
-  std::shared_ptr<PhImuSensor> imu;
-};
-
-// One camera, one driver: the serials being streamed by this module.
-std::mutex g_claimsMutex;
-std::set<std::string> g_claims;
 
 std::string infoOf(const rs2::device &device, rs2_camera_info info) {
   return device.supports(info) ? device.get_info(info) : std::string();
@@ -174,33 +84,6 @@ PhSensorStamp stampOf(const rs2::frame &frame) {
   return stamp;
 }
 
-// Frame buffers, kept for the next frame. A multi-megabyte allocation is fresh
-// pages from the OS every time, and touching them for the first time costs
-// more than the copy into them: on a 1080p colour stream, most of the time a
-// frame took. A buffer is handed out again once nothing but the pool holds
-// it -- every consumer has let the frame go.
-class ImagePool {
-public:
-  std::shared_ptr<PhImage> acquire(int width, int height,
-                                   PhPixelFormat format) {
-    for (const auto &image : _images)
-      if (image.use_count() == 1 && image->width() == width &&
-          image->height() == height && image->format() == format)
-        return image;
-    auto image = std::make_shared<PhImage>(width, height, format);
-    // Bounded: a consumer that holds on to many frames gets fresh ones rather
-    // than the pool growing with it. Ones still in use are only forgotten.
-    if (_images.size() >= kCapacity)
-      _images.erase(_images.begin());
-    _images.push_back(image);
-    return image;
-  }
-
-private:
-  static constexpr size_t kCapacity = 6;
-  std::vector<std::shared_ptr<PhImage>> _images;
-};
-
 std::shared_ptr<PhImage> copyImage(const rs2::video_frame &frame,
                                    PhPixelFormat format, ImagePool &pool) {
   const int w = frame.get_width();
@@ -241,8 +124,7 @@ std::optional<rs2::device> findDevice(rs2::context &context,
       continue;
     if (serial.empty()) {
       // The first camera nobody else here is streaming.
-      std::lock_guard<std::mutex> lock(g_claimsMutex);
-      if (!g_claims.contains(found))
+      if (!phDepthCameraIsClaimed(found))
         return device;
     } else if (found == serial) {
       return device;
@@ -280,80 +162,16 @@ std::vector<Mode> modesOf(const rs2::device &device, rs2_stream stream,
   return modes;
 }
 
-// What the connected cameras are and what they can run, as the property
-// panel asks for it. The panel asks on every refresh and enumerating USB
-// devices is not free, so the answer is kept for a moment.
-struct Camera {
-  std::string serial;
-  std::string name;
-  std::vector<Mode> depthModes;    // Z16
-  std::vector<Mode> infraredModes; // Y8 of the left imager
-  std::vector<Mode> colorModes;    // RGB8
-};
-
-std::vector<Camera> connectedCameras() {
-  constexpr auto kFresh = std::chrono::seconds(2);
-  static std::mutex mutex;
-  static std::vector<Camera> cached;
-  static Clock::time_point taken;
-  std::lock_guard<std::mutex> lock(mutex);
-  if (taken != Clock::time_point{} && Clock::now() - taken < kFresh)
-    return cached;
-  std::vector<Camera> cameras;
-  try {
-    rs2::context context;
-    for (auto &&device : context.query_devices()) {
-      Camera camera;
-      camera.serial = infoOf(device, RS2_CAMERA_INFO_SERIAL_NUMBER);
-      if (camera.serial.empty())
-        continue;
-      camera.name = infoOf(device, RS2_CAMERA_INFO_NAME);
-      camera.depthModes = modesOf(device, RS2_STREAM_DEPTH, -1, RS2_FORMAT_Z16);
-      camera.infraredModes =
-          modesOf(device, RS2_STREAM_INFRARED, 1, RS2_FORMAT_Y8);
-      camera.colorModes =
-          modesOf(device, RS2_STREAM_COLOR, -1, RS2_FORMAT_RGB8);
-      cameras.push_back(std::move(camera));
-    }
-  } catch (const rs2::error &e) {
-    PH_LOG_WARN("realsense: could not enumerate cameras: {}", e.what());
-  }
-  cached = cameras;
-  taken = Clock::now();
-  return cameras;
-}
-
-// A mode dropdown (options_method): the camera's default first, then every
-// mode in `modes`. The chosen one stays listed when this camera cannot run it
-// (another camera, or none plugged in), so the panel still shows what is set.
-std::string modeListStr(const std::vector<Mode> &modes, const Mode &chosen) {
-  std::string list = "\tCamera default";
-  for (const Mode &mode : modes)
-    list += "\n" + mode.toString() + "\t" + mode.label();
-  if (!chosen.isDefault() && std::ranges::find(modes, chosen) == modes.end())
-    list +=
-        "\n" + chosen.toString() + "\t" + chosen.label() + " (not available)";
-  return list;
-}
-
-// The camera a resource names, or the first connected when it names none.
-const Camera *cameraFor(const std::vector<Camera> &cameras,
-                        const std::string &serial) {
-  for (const Camera &camera : cameras)
-    if (serial.empty() || camera.serial == serial)
-      return &camera;
-  return nullptr;
-}
-
 // A running camera: its pipeline, its claim, and the turn from what it hands
 // over to what the sensors publish. Made and destroyed on the driver thread.
-class Session {
+class Session : public PhDepthCamera {
 public:
   // Null when it cannot start; `why` then says so, for the caller to log once
   // rather than once per retry.
-  static std::unique_ptr<Session>
-  start(rs2::context &context, const Config &config, const Sensors &sensors,
-        std::string &deviceName, std::string &why) {
+  static std::unique_ptr<Session> start(rs2::context &context,
+                                        const Config &config,
+                                        const Sensors &sensors,
+                                        std::string &why) {
     auto device = findDevice(context, config.serial);
     if (!device) {
       why = config.serial.empty() ? "no camera connected"
@@ -361,21 +179,18 @@ public:
       return nullptr;
     }
     const std::string serial = infoOf(*device, RS2_CAMERA_INFO_SERIAL_NUMBER);
-    deviceName = infoOf(*device, RS2_CAMERA_INFO_NAME);
-    {
-      std::lock_guard<std::mutex> lock(g_claimsMutex);
-      if (!g_claims.insert(serial).second) {
-        why = serial + " is already driven by another asset";
-        return nullptr;
-      }
+    if (!phDepthCameraClaim(serial)) {
+      why = serial + " is already driven by another asset";
+      return nullptr;
     }
-    auto session = std::unique_ptr<Session>(new Session(serial, sensors));
+    auto session = std::unique_ptr<Session>(
+        new Session(serial, infoOf(*device, RS2_CAMERA_INFO_NAME), sensors));
     if (!session->open(context, *device, config, why))
       return nullptr; // the destructor gives the claim back
     return session;
   }
 
-  ~Session() {
+  ~Session() override {
     if (_pipeline) {
       try {
         _pipeline->stop();
@@ -383,14 +198,14 @@ public:
         PH_LOG_WARN("realsense: {} failed to stop: {}", _serial, e.what());
       }
     }
-    std::lock_guard<std::mutex> lock(g_claimsMutex);
-    g_claims.erase(_serial);
+    phDepthCameraRelease(_serial);
   }
 
-  const std::string &serial() const { return _serial; }
+  const std::string &serial() const override { return _serial; }
+  const std::string &name() const override { return _name; }
 
   // One frame set, published. False when none arrived in `timeout`.
-  bool pump(std::chrono::milliseconds timeout) {
+  bool pump(std::chrono::milliseconds timeout) override {
     if (!_hasVideo) {
       // Motion only: the IMU publishes from its own callback.
       std::this_thread::sleep_for(timeout);
@@ -443,8 +258,8 @@ public:
   }
 
 private:
-  Session(std::string serial, const Sensors &sensors)
-      : _serial(std::move(serial)), _sensors(sensors) {}
+  Session(std::string serial, std::string name, const Sensors &sensors)
+      : _serial(std::move(serial)), _name(std::move(name)), _sensors(sensors) {}
 
   bool open(rs2::context &context, const rs2::device &device,
             const Config &config, std::string &why) {
@@ -699,6 +514,7 @@ private:
   }
 
   std::string _serial;
+  std::string _name;
   Sensors _sensors;
   std::optional<rs2::pipeline> _pipeline;
   rs2::frame_queue _queue{2, true};
@@ -728,368 +544,63 @@ private:
 } // namespace
 
 struct PhRealsenseDeviceResource::Impl {
-  PhRealsenseDeviceResource *owner = nullptr;
-
   mutable std::mutex mutex;
-  Config config;
   Options options;
-  uint64_t configRevision = 0;
-  uint64_t optionsRevision = 0;
-  Sensors sensors;
-  std::string deviceName;
-
-  std::condition_variable_any wake;
-  std::jthread driver;
-
-  Config snapshot() const {
-    std::lock_guard<std::mutex> lock(mutex);
-    return config;
-  }
-
-  template <typename T> T get(T Config::*field) const {
-    std::lock_guard<std::mutex> lock(mutex);
-    return config.*field;
-  }
-
-  // False when nothing changed, so a setter only restarts on a real edit.
-  template <typename T> bool assign(T Config::*field, T value) {
-    std::lock_guard<std::mutex> lock(mutex);
-    if (config.*field == value)
-      return false;
-    config.*field = value;
-    return true;
-  }
-
-  void startDriver() {
-    if (driver.joinable())
-      return;
-    driver = std::jthread([this](std::stop_token stop) { run(stop); });
-  }
-
-  void stopDriver() {
-    if (!driver.joinable())
-      return;
-    driver.request_stop();
-    wake.notify_all();
-    driver.join();
-    driver = {};
-  }
-
-  // The driver thread: (re)start the camera when its config changes or it
-  // goes away, apply settings when they change, and pump frames in between.
-  void run(std::stop_token stop) {
-    rs2::context context;
-    std::unique_ptr<Session> session;
-    uint64_t runningRevision = 0;
-    uint64_t appliedOptions = 0;
-    bool failing = false;
-    std::string failure;
-    auto nextAttempt = Clock::time_point{};
-    auto lastFrame = Clock::now();
-
-    auto wait = [&](std::chrono::milliseconds duration) {
-      std::unique_lock<std::mutex> lock(mutex);
-      wake.wait_for(lock, stop, duration, [] { return false; });
-    };
-
-    while (!stop.stop_requested()) {
-      Config config;
-      Options options;
-      Sensors current;
-      uint64_t revision, optionsRevisionNow;
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        config = this->config;
-        options = this->options;
-        current = sensors;
-        revision = configRevision;
-        optionsRevisionNow = optionsRevision;
-      }
-
-      if (session && revision != runningRevision) {
-        session.reset();
-        owner->setStreaming(false);
-      }
-
-      if (!session) {
-        if (Clock::now() < nextAttempt) {
-          wait(kPollTimeout);
-          continue;
-        }
-        std::string name, why;
-        try {
-          session = Session::start(context, config, current, name, why);
-        } catch (const rs2::error &e) {
-          why = e.what();
-        }
-        if (!session) {
-          // Once per reason: a camera that stays unplugged says so once, and
-          // a different failure after it is news again.
-          if (!failing || why != failure)
-            PH_LOG_WARN("realsense: {} -- retrying every second", why);
-          failing = true;
-          failure = why;
-          nextAttempt = Clock::now() + kRetryInterval;
-          continue;
-        }
-        PH_LOG_INFO("realsense: streaming {} ({})", name, session->serial());
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          deviceName = name;
-        }
-        failing = false;
-        runningRevision = revision;
-        appliedOptions = 0;
-        lastFrame = Clock::now();
-        owner->setStreaming(true);
-      }
-
-      if (optionsRevisionNow != appliedOptions) {
-        session->apply(options);
-        appliedOptions = optionsRevisionNow;
-      }
-
-      bool got = false;
-      try {
-        got = session->pump(kPollTimeout);
-      } catch (const rs2::error &e) {
-        PH_LOG_WARN("realsense: {} dropped a frame: {}", session->serial(),
-                    e.what());
-      }
-      if (got) {
-        lastFrame = Clock::now();
-      } else if (Clock::now() - lastFrame > kStallTimeout) {
-        PH_LOG_WARN("realsense: {} stopped sending frames -- restarting",
-                    session->serial());
-        session.reset();
-        owner->setStreaming(false);
-      }
-    }
-    session.reset();
-    owner->setStreaming(false);
-  }
+  // Made on the driver thread when a camera is first wanted: making one starts
+  // the SDK's device watcher, so not once per retry.
+  std::optional<rs2::context> context;
 };
 
-namespace {
-
-// Every resource whose driver may be running, for stopAll().
-std::mutex g_liveMutex;
-std::vector<std::weak_ptr<PhRealsenseDeviceResource::Impl>> g_live;
-
-} // namespace
-
 PhRealsenseDeviceResource::PhRealsenseDeviceResource()
-    : _impl(std::make_shared<Impl>()) {
-  _impl->owner = this;
-  // Options start at revision 1 so a fresh driver applies them once.
-  _impl->optionsRevision = 1;
-  declareSensors();
-  std::lock_guard<std::mutex> lock(g_liveMutex);
-  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
-  g_live.push_back(_impl);
-}
+    : _impl(std::make_unique<Impl>()) {}
 
-PhRealsenseDeviceResource::~PhRealsenseDeviceResource() { _impl->stopDriver(); }
+PhRealsenseDeviceResource::~PhRealsenseDeviceResource() { stopCamera(); }
 
 void PhRealsenseDeviceResource::stopAll() {
-  std::vector<std::shared_ptr<Impl>> live;
-  {
-    std::lock_guard<std::mutex> lock(g_liveMutex);
-    for (const auto &weak : g_live)
-      if (auto impl = weak.lock())
-        live.push_back(std::move(impl));
-  }
-  for (auto &impl : live)
-    impl->stopDriver();
+  PhDepthCameraResource::stopAll([](PhDepthCameraResource &camera) {
+    return dynamic_cast<PhRealsenseDeviceResource *>(&camera) != nullptr;
+  });
 }
 
-void PhRealsenseDeviceResource::onEnable() { _impl->startDriver(); }
-
-void PhRealsenseDeviceResource::onDisable() { _impl->stopDriver(); }
-
-void PhRealsenseDeviceResource::declareSensors() {
-  Sensors sensors;
-  std::vector<std::shared_ptr<PhSensor>> declared;
-  {
-    std::lock_guard<std::mutex> lock(_impl->mutex);
-    const Config &config = _impl->config;
-    // Kept across a redeclaration when still wanted, so a consumer holding one
-    // keeps receiving from it.
-    const Sensors &old = _impl->sensors;
-    if (config.color)
-      sensors.color =
-          old.color ? old.color : std::make_shared<PhCameraSensor>("Color");
-    if (config.depth)
-      sensors.depth =
-          old.depth ? old.depth : std::make_shared<PhDepthSensor>("Depth");
-    if (config.infrared) {
-      sensors.infrared1 = old.infrared1
-                              ? old.infrared1
-                              : std::make_shared<PhCameraSensor>("Infrared 1");
-      sensors.infrared2 = old.infrared2
-                              ? old.infrared2
-                              : std::make_shared<PhCameraSensor>("Infrared 2");
-    }
-    if (config.imu)
-      sensors.imu =
-          old.imu ? old.imu : std::make_shared<PhImuSensor>("IMU", kImuHistory);
-    _impl->sensors = sensors;
-  }
-  for (const std::shared_ptr<PhSensor> &sensor :
-       {std::static_pointer_cast<PhSensor>(sensors.color),
-        std::static_pointer_cast<PhSensor>(sensors.depth),
-        std::static_pointer_cast<PhSensor>(sensors.infrared1),
-        std::static_pointer_cast<PhSensor>(sensors.infrared2),
-        std::static_pointer_cast<PhSensor>(sensors.imu)})
-    if (sensor)
-      declared.push_back(sensor);
-  setSensors(std::move(declared));
+void PhRealsenseDeviceResource::onDisable() {
+  PhDepthCameraResource::onDisable();
+  _impl->context.reset();
 }
 
-void PhRealsenseDeviceResource::configChanged() {
+std::vector<PhDepthCameraInfo> PhRealsenseDeviceResource::listCameras() const {
+  std::vector<PhDepthCameraInfo> cameras;
+  rs2::context context;
+  for (auto &&device : context.query_devices()) {
+    PhDepthCameraInfo camera;
+    camera.serial = infoOf(device, RS2_CAMERA_INFO_SERIAL_NUMBER);
+    if (camera.serial.empty())
+      continue;
+    camera.name = infoOf(device, RS2_CAMERA_INFO_NAME);
+    camera.depthModes = modesOf(device, RS2_STREAM_DEPTH, -1, RS2_FORMAT_Z16);
+    camera.infraredModes =
+        modesOf(device, RS2_STREAM_INFRARED, 1, RS2_FORMAT_Y8);
+    camera.colorModes = modesOf(device, RS2_STREAM_COLOR, -1, RS2_FORMAT_RGB8);
+    cameras.push_back(std::move(camera));
+  }
+  return cameras;
+}
+
+std::unique_ptr<PhDepthCamera>
+PhRealsenseDeviceResource::openCamera(const PhDepthCameraConfig &config,
+                                      const PhDepthCameraSensors &sensors,
+                                      std::string &why) {
+  if (!_impl->context)
+    _impl->context.emplace();
+  return Session::start(*_impl->context, config, sensors, why);
+}
+
+void PhRealsenseDeviceResource::applyLiveSettings(PhDepthCamera &camera) {
+  Options options;
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
-    ++_impl->configRevision;
+    options = _impl->options;
   }
-  _impl->wake.notify_all();
-}
-
-void PhRealsenseDeviceResource::optionsChanged() {
-  {
-    std::lock_guard<std::mutex> lock(_impl->mutex);
-    ++_impl->optionsRevision;
-  }
-  _impl->wake.notify_all();
-}
-
-const std::string &PhRealsenseDeviceResource::getSerial() const {
-  return _impl->config.serial;
-}
-
-void PhRealsenseDeviceResource::setSerial(const std::string &serial) {
-  {
-    std::lock_guard<std::mutex> lock(_impl->mutex);
-    if (_impl->config.serial == serial)
-      return;
-    _impl->config.serial = serial;
-  }
-  configChanged();
-  notifyPropertyChanged("serial");
-}
-
-std::string PhRealsenseDeviceResource::getDeviceListStr() const {
-  std::string list;
-  for (const Camera &camera : connectedCameras()) {
-    if (!list.empty())
-      list += '\n';
-    list += camera.serial + "\t" + camera.name + " (" + camera.serial + ")";
-  }
-  return list;
-}
-
-std::string PhRealsenseDeviceResource::getDepthMode() const {
-  return _impl->get(&Config::depthMode).toString();
-}
-
-void PhRealsenseDeviceResource::setDepthMode(const std::string &mode) {
-  if (_impl->assign(&Config::depthMode, Mode::parse(mode)))
-    configured("depthMode", false);
-}
-
-std::string PhRealsenseDeviceResource::getDepthModeListStr() const {
-  const Config config = _impl->snapshot();
-  const auto cameras = connectedCameras();
-  const Camera *camera = cameraFor(cameras, config.serial);
-  if (!camera)
-    return modeListStr({}, config.depthMode);
-  // With infrared on, only what both can run: they share the imagers.
-  std::vector<Mode> modes = camera->depthModes;
-  if (config.infrared)
-    std::erase_if(modes, [&](const Mode &mode) {
-      return std::ranges::find(camera->infraredModes, mode) ==
-             camera->infraredModes.end();
-    });
-  return modeListStr(modes, config.depthMode);
-}
-
-std::string PhRealsenseDeviceResource::getColorMode() const {
-  return _impl->get(&Config::colorMode).toString();
-}
-
-void PhRealsenseDeviceResource::setColorMode(const std::string &mode) {
-  if (_impl->assign(&Config::colorMode, Mode::parse(mode)))
-    configured("colorMode", false);
-}
-
-std::string PhRealsenseDeviceResource::getColorModeListStr() const {
-  const Config config = _impl->snapshot();
-  const auto cameras = connectedCameras();
-  const Camera *camera = cameraFor(cameras, config.serial);
-  return modeListStr(camera ? camera->colorModes : std::vector<Mode>{},
-                     config.colorMode);
-}
-
-std::string PhRealsenseDeviceResource::getDeviceName() const {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  return _impl->deviceName;
-}
-
-// A setting that changes what streams: restart, and redeclare the sensors when
-// it adds or removes one.
-void PhRealsenseDeviceResource::configured(const char *property,
-                                           bool redeclare) {
-  if (redeclare)
-    declareSensors();
-  configChanged();
-  notifyPropertyChanged(property);
-}
-
-bool PhRealsenseDeviceResource::getColor() const {
-  return _impl->get(&Config::color);
-}
-void PhRealsenseDeviceResource::setColor(bool enabled) {
-  if (_impl->assign(&Config::color, enabled))
-    configured("color", true);
-}
-
-bool PhRealsenseDeviceResource::getDepth() const {
-  return _impl->get(&Config::depth);
-}
-void PhRealsenseDeviceResource::setDepth(bool enabled) {
-  if (_impl->assign(&Config::depth, enabled))
-    configured("depth", true);
-}
-
-bool PhRealsenseDeviceResource::getInfrared() const {
-  return _impl->get(&Config::infrared);
-}
-void PhRealsenseDeviceResource::setInfrared(bool enabled) {
-  if (_impl->assign(&Config::infrared, enabled))
-    configured("infrared", true);
-}
-
-bool PhRealsenseDeviceResource::getImu() const {
-  return _impl->get(&Config::imu);
-}
-void PhRealsenseDeviceResource::setImu(bool enabled) {
-  if (_impl->assign(&Config::imu, enabled))
-    configured("imu", true);
-}
-
-bool PhRealsenseDeviceResource::getRegisterColor() const {
-  return _impl->get(&Config::registerColor);
-}
-void PhRealsenseDeviceResource::setRegisterColor(bool enabled) {
-  if (_impl->assign(&Config::registerColor, enabled))
-    configured("registerColor", false);
-}
-
-bool PhRealsenseDeviceResource::getAlignDepthToColor() const {
-  return _impl->get(&Config::alignDepthToColor);
-}
-void PhRealsenseDeviceResource::setAlignDepthToColor(bool enabled) {
-  if (_impl->assign(&Config::alignDepthToColor, enabled))
-    configured("alignDepthToColor", false);
+  static_cast<Session &>(camera).apply(options);
 }
 
 bool PhRealsenseDeviceResource::getEmitterEnabled() const {
@@ -1104,7 +615,7 @@ void PhRealsenseDeviceResource::setEmitterEnabled(bool enabled) {
       return;
     _impl->options.emitterEnabled = enabled;
   }
-  optionsChanged();
+  liveSettingsChanged();
   notifyPropertyChanged("emitterEnabled");
 }
 
@@ -1120,7 +631,7 @@ void PhRealsenseDeviceResource::setSteadyColorRate(bool steady) {
       return;
     _impl->options.steadyColorRate = steady;
   }
-  optionsChanged();
+  liveSettingsChanged();
   notifyPropertyChanged("steadyColorRate");
 }
 
@@ -1137,7 +648,7 @@ void PhRealsenseDeviceResource::setLaserPower(float milliwatts) {
       return;
     _impl->options.laserPower = milliwatts;
   }
-  optionsChanged();
+  liveSettingsChanged();
   notifyPropertyChanged("laserPower");
 }
 
@@ -1145,53 +656,10 @@ PH_REGISTRATION {
   PhType<PhRealsenseDeviceResource>("RealsenseDeviceResource")
       .module("Realsense")
       .constructor<>()
-      .base_class<PhDeviceResource>()
+      .base_class<PhDepthCameraResource>()
       .type_meta(PhMeta::Category, "Device")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .method("getDeviceListStr", &PhRealsenseDeviceResource::getDeviceListStr)
-      .property(
-          "serial",
-          [](const PhRealsenseDeviceResource &r) { return r.getSerial(); },
-          [](PhRealsenseDeviceResource &r, const std::string &v) {
-            r.setSerial(v);
-          })
-      .meta("options_method", "getDeviceListStr")
-      .meta(PhMeta::Description,
-            "The camera's serial number. Empty takes the first one connected.")
-      .readonly_property("deviceName",
-                         &PhRealsenseDeviceResource::getDeviceName)
-      .meta(PhMeta::Transient, true)
-      .property("color", &PhRealsenseDeviceResource::getColor,
-                &PhRealsenseDeviceResource::setColor)
-      .property("depth", &PhRealsenseDeviceResource::getDepth,
-                &PhRealsenseDeviceResource::setDepth)
-      .property("infrared", &PhRealsenseDeviceResource::getInfrared,
-                &PhRealsenseDeviceResource::setInfrared)
-      .property("imu", &PhRealsenseDeviceResource::getImu,
-                &PhRealsenseDeviceResource::setImu)
-      .method("getDepthModeListStr",
-              &PhRealsenseDeviceResource::getDepthModeListStr)
-      .property("depthMode", &PhRealsenseDeviceResource::getDepthMode,
-                &PhRealsenseDeviceResource::setDepthMode)
-      .meta("options_method", "getDepthModeListStr")
-      .meta(PhMeta::Description,
-            "Depth (and infrared) resolution and frame rate, as the camera "
-            "offers them.")
-      .method("getColorModeListStr",
-              &PhRealsenseDeviceResource::getColorModeListStr)
-      .property("colorMode", &PhRealsenseDeviceResource::getColorMode,
-                &PhRealsenseDeviceResource::setColorMode)
-      .meta("options_method", "getColorModeListStr")
-      .meta(PhMeta::Description,
-            "Colour resolution and frame rate, as the camera offers them.")
-      .property("registerColor", &PhRealsenseDeviceResource::getRegisterColor,
-                &PhRealsenseDeviceResource::setRegisterColor)
-      .meta(PhMeta::Description,
-            "Hand the colour image over on the depth grid, to colour points.")
-      .property("alignDepthToColor",
-                &PhRealsenseDeviceResource::getAlignDepthToColor,
-                &PhRealsenseDeviceResource::setAlignDepthToColor)
       .property("emitterEnabled", &PhRealsenseDeviceResource::getEmitterEnabled,
                 &PhRealsenseDeviceResource::setEmitterEnabled)
       .property("laserPower", &PhRealsenseDeviceResource::getLaserPower,

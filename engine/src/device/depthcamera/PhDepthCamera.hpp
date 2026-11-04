@@ -4,7 +4,11 @@
 #include "PhImage.hpp"
 #include "PhPointCloud.hpp"
 #include "PhSensors.hpp"
+#include <chrono>
+#include <cstdint>
 #include <memory>
+#include <string>
+#include <vector>
 
 // A depth camera's measurement: an image of distances. What sets it apart from
 // a laser measuring range (PhRange.hpp) is the pixel grid and the lens, which
@@ -72,3 +76,116 @@ PH_API std::shared_ptr<PhImage> colorizeDepth(const PhImage &depth,
                                               float maxDepth = 0.0f);
 
 } // namespace PhDepthOps
+
+// ── The camera ─────────────────────────────────────────────────────────────
+// What every RGB-D camera has, whichever SDK drives it. A plugin implements
+// PhDepthCamera and derives a PhDepthCameraResource; the thread, reconnecting
+// and the settings are written once there.
+
+// One stream profile: a size and a rate. All zero is the camera's own choice.
+struct PH_API PhDepthCameraMode {
+  int width = 0;
+  int height = 0;
+  int fps = 0;
+
+  bool isDefault() const { return width == 0 && height == 0 && fps == 0; }
+  // "848x480@30", the form an asset stores; empty for the default.
+  std::string toString() const;
+  // Anything that does not read as a mode is the default.
+  static PhDepthCameraMode parse(const std::string &text);
+  std::string label() const;
+
+  bool operator==(const PhDepthCameraMode &) const = default;
+  // Biggest first, then fastest: the order a dropdown lists them in.
+  bool operator<(const PhDepthCameraMode &other) const;
+};
+
+// What a camera is started with. A change restarts the stream.
+struct PhDepthCameraConfig {
+  // Empty takes the first connected camera no other asset is driving.
+  std::string serial;
+  bool color = true;
+  bool depth = true;
+  bool infrared = false;
+  bool imu = false;
+  // Depth and infrared come off the same imagers, so they share a mode.
+  PhDepthCameraMode depthMode;
+  PhDepthCameraMode colorMode;
+  bool registerColor = true;
+  bool alignDepthToColor = false;
+
+  bool operator==(const PhDepthCameraConfig &) const = default;
+};
+
+// The sensors a config declares. Made by the resource, published into by the
+// driver. Null for what is switched off. A stereo camera publishes both
+// infrared imagers; a single imager only the first.
+struct PhDepthCameraSensors {
+  std::shared_ptr<PhCameraSensor> color;
+  std::shared_ptr<PhDepthSensor> depth;
+  std::shared_ptr<PhCameraSensor> infrared1;
+  std::shared_ptr<PhCameraSensor> infrared2;
+  std::shared_ptr<PhImuSensor> imu;
+};
+
+// A connected camera. The modes are what is known without opening it; an SDK
+// that only says once a camera is open leaves them empty
+// (PhDepthCamera::modes).
+struct PhDepthCameraInfo {
+  std::string serial;
+  std::string name;
+  std::vector<PhDepthCameraMode> depthModes;
+  std::vector<PhDepthCameraMode> infraredModes;
+  std::vector<PhDepthCameraMode> colorModes;
+};
+
+// Reused frame buffers: a stream allocates what its first frames took. A buffer
+// is handed out again once nothing but the pool holds it.
+class PhDepthCameraImagePool {
+public:
+  std::shared_ptr<PhImage> acquire(int width, int height,
+                                   PhPixelFormat format) {
+    for (const auto &image : _images)
+      if (image.use_count() == 1 && image->width() == width &&
+          image->height() == height && image->format() == format)
+        return image;
+    auto image = std::make_shared<PhImage>(width, height, format);
+    // Bounded: a consumer that holds on to many frames gets fresh ones rather
+    // than the pool growing with it. Ones still in use are only forgotten.
+    if (_images.size() >= kCapacity)
+      _images.erase(_images.begin());
+    _images.push_back(image);
+    return image;
+  }
+
+private:
+  static constexpr size_t kCapacity = 6;
+  std::vector<std::shared_ptr<PhImage>> _images;
+};
+
+// One camera, one driver, across every plugin in the process: the serials being
+// streamed. A driver claims before it starts and gives it back when it stops.
+PH_API bool phDepthCameraClaim(const std::string &serial);
+PH_API void phDepthCameraRelease(const std::string &serial);
+PH_API bool phDepthCameraIsClaimed(const std::string &serial);
+
+// A running camera. Made, used and destroyed on the resource's driver thread.
+// An SDK's exceptions may pass through pump: the thread logs them and carries
+// on.
+class PhDepthCamera {
+public:
+  virtual ~PhDepthCamera() = default;
+
+  virtual const std::string &serial() const = 0;
+  virtual const std::string &name() const = 0;
+
+  // One frame set, published. False when none arrived in `timeout`. Silence for
+  // long enough and the camera is started again from scratch.
+  virtual bool pump(std::chrono::milliseconds timeout) = 0;
+
+  // A source with an end (a recording) has reached it.
+  virtual bool ended() const { return false; }
+
+  // What this camera offers, for an SDK that cannot say until it is open.
+  virtual PhDepthCameraInfo modes() const { return {}; }
+};
