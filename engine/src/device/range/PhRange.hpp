@@ -3,7 +3,10 @@
 #include "PhApi.hpp"
 #include "PhPointCloud.hpp"
 #include "PhSensors.hpp"
+#include <chrono>
+#include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 // Distances measured by a beam: one (a laser rangefinder, an ultrasonic), a fan
@@ -86,3 +89,56 @@ PH_API PhPointCloud cloudToPointCloud(const PhPointCloudFrame &frame,
                                       PhSensorAxes axes = PhSensorAxes::Scene);
 
 } // namespace PhRangeOps
+
+// ── The scanner ────────────────────────────────────────────────────────────
+// What every LiDAR has, whichever SDK drives it. A plugin implements PhLidar
+// and derives a PhLidarResource; the thread, retrying and the common settings
+// are written once there.
+
+// Where the packets come from. Stored in assets by name, so new inputs are
+// appended, never inserted.
+enum class PhLidarInput : uint8_t {
+  Network, // the scanner itself, over UDP
+  Capture, // a packet capture recorded from one, replayed
+};
+
+// What every scanner is started with. A change restarts it.
+struct PhLidarConfig {
+  PhLidarInput input = PhLidarInput::Network;
+  std::string capturePath;
+  bool captureRepeat = true;
+  float captureRate = 1.0f; // 1 is as recorded
+
+  bool operator==(const PhLidarConfig &) const = default;
+};
+
+// The sensors a scanner publishes into. Null for an IMU it was not asked for.
+struct PhLidarSensors {
+  std::shared_ptr<PhPointCloudSensor> points;
+  std::shared_ptr<PhImuSensor> imu;
+};
+
+// A running scanner. Made and destroyed on the resource's driver thread.
+class PH_API PhLidar {
+public:
+  virtual ~PhLidar() = default;
+
+  // Where the packets come from, for the log and the status.
+  virtual const std::string &source() const = 0;
+
+  // Move packets along for up to `timeout`. An SDK with threads of its own has
+  // nothing to do here and leaves the default, which waits. False when the
+  // source has failed and wants starting again. May throw.
+  virtual bool pump(std::chrono::milliseconds timeout);
+
+  // When the last cloud or IMU sample arrived; the epoch before any did.
+  // Silence is not a failure: a scanner away on the network comes back on its
+  // own.
+  virtual std::chrono::steady_clock::time_point lastData() const = 0;
+
+  // What the scanner says it is. Empty until it has said.
+  virtual std::string serialNumber() const { return {}; }
+
+  // A capture played to its end, not to be played again.
+  virtual bool finished() const { return false; }
+};

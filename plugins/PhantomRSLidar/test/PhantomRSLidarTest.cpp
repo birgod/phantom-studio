@@ -3,6 +3,7 @@
 #include <PhPointCloud.hpp>
 #include <PhRSLidarResource.hpp>
 #include <PhRange.hpp>
+#include <PhReflectionArchive.hpp>
 #include <PhUdpSocket.hpp>
 #include <chrono>
 #include <cmath>
@@ -206,6 +207,47 @@ std::filesystem::path scratchFile(const std::string &name) {
 
 } // namespace
 
+// What the base holds and what the plugin adds, under the keys an asset already
+// has: the settings moved to PhLidarResource, and their names did not.
+TEST(PhantomRSLidar, ItsSettingsSurviveAnAsset) {
+  PhRSLidarResource saved;
+  saved.setModel("RS16");
+  saved.setInput(PhLidarInput::Capture);
+  saved.setCapturePath("project://take.pcap");
+  saved.setCaptureRepeat(false);
+  saved.setCaptureRate(2.0f);
+  saved.setMinDistance(0.5f);
+  saved.setMaxDistance(40.0f);
+  saved.setImuPort(6688);
+  saved.setMinIntensity(10);
+  const PhArchive node = PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  for (const char *key :
+       {"model", "input", "capturePath", "captureRepeat", "captureRate",
+        "minDistance", "maxDistance", "imuPort", "minIntensity"})
+    EXPECT_TRUE(node.has(key)) << key;
+  // By name, as an asset written before the base has it.
+  EXPECT_EQ(node.find("input")->asString(), "Capture");
+
+  PhRSLidarResource loaded;
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), node));
+  EXPECT_EQ(loaded.getModel(), "RS16");
+  EXPECT_EQ(loaded.getInput(), PhLidarInput::Capture);
+  EXPECT_EQ(loaded.getCapturePath(), "project://take.pcap");
+  EXPECT_FALSE(loaded.getCaptureRepeat());
+  EXPECT_FLOAT_EQ(loaded.getCaptureRate(), 2.0f);
+  EXPECT_FLOAT_EQ(loaded.getMinDistance(), 0.5f);
+  EXPECT_FLOAT_EQ(loaded.getMaxDistance(), 40.0f);
+  EXPECT_EQ(loaded.getImuPort(), 6688);
+  EXPECT_TRUE(loaded.find<PhImuSensor>("IMU"));
+  EXPECT_EQ(loaded.getMinIntensity(), 10);
+}
+
+TEST(PhantomRSLidar, RateIsBoundedByTheDriver) {
+  PhRSLidarResource lidar;
+  lidar.setCaptureRate(50.0f);
+  EXPECT_FLOAT_EQ(lidar.getCaptureRate(), 10.0f);
+}
+
 TEST(PhantomRSLidar, DeclaresItsPointsInTheScannersFrame) {
   PhRSLidarResource lidar;
   auto points = lidar.find<PhPointCloudSensor>("Points");
@@ -259,7 +301,7 @@ TEST(PhantomRSLidar, ReplaysACapture) {
 
   PhRSLidarResource lidar;
   lidar.setModel("RS16");
-  lidar.setInput(PhRSLidarInput::Capture);
+  lidar.setInput(PhLidarInput::Capture);
   lidar.setCapturePath(PhFilePath::toUtf8(path));
   lidar.setMinIntensity(100);
   auto points = lidar.find<PhPointCloudSensor>("Points");
@@ -344,7 +386,7 @@ TEST(PhantomRSLidar, HearsAScannerOnTheNetwork) {
 TEST(PhantomRSLidar, AMissingCaptureIsNotStreaming) {
   PhRSLidarResource lidar;
   lidar.setModel("RS16");
-  lidar.setInput(PhRSLidarInput::Capture);
+  lidar.setInput(PhLidarInput::Capture);
   lidar.setCapturePath(PhFilePath::toUtf8(scratchFile("missing.pcap")));
   lidar.enable();
   std::this_thread::sleep_for(300ms);

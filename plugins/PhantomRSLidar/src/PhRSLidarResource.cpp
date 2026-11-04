@@ -8,7 +8,6 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <condition_variable>
 #include <cstring>
 #include <filesystem>
 #include <mutex>
@@ -25,17 +24,6 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Cloud = PointCloudT<PointXYZI>;
 
-// How long the driver thread sleeps before it looks at its settings again:
-// the bound on how long a settings change waits to apply.
-constexpr auto kPollTimeout = std::chrono::milliseconds(100);
-// How long a driver that would not start waits before it is tried again.
-constexpr auto kRetryInterval = std::chrono::seconds(1);
-// A scanner silent for this long is not streaming. Nothing is restarted: the
-// sockets stay open, and it streams again as soon as it is back.
-constexpr auto kSilence = std::chrono::seconds(2);
-// IMU samples kept on the sensor: a second at 200 Hz and then some, so a graph
-// that integrates them loses none between steps.
-constexpr size_t kImuHistory = 512;
 // rs_driver's accelerations are in g (its Airy decoder scales the raw counts
 // by the full-scale range in g).
 constexpr float kStandardGravity = 9.80665f;
@@ -80,17 +68,13 @@ const Model *findModel(const std::string &name) {
 }
 
 // What a driver is started with. A change restarts it.
-struct Config {
+struct Config : PhLidarConfig {
   std::string model = "RSAIRY";
-  PhRSLidarInput input = PhRSLidarInput::Network;
   std::string hostAddress = "0.0.0.0";
   std::string groupAddress = "0.0.0.0";
   int msopPort = 6699;
   int difopPort = 7788;
   int imuPort = 0;
-  std::string capturePath;
-  bool captureRepeat = true;
-  float captureRate = 1.0f;
   float minDistance = 0.0f;
   float maxDistance = 0.0f;
   bool useLidarClock = false;
@@ -98,14 +82,11 @@ struct Config {
   bool operator==(const Config &) const = default;
 };
 
-struct Sensors {
-  std::shared_ptr<PhPointCloudSensor> points;
-  std::shared_ptr<PhImuSensor> imu;
-};
+using Sensors = PhLidarSensors;
 
 // "where the packets come from", for the log.
 std::string sourceOf(const Config &config) {
-  if (config.input == PhRSLidarInput::Capture)
+  if (config.input == PhLidarInput::Capture)
     return config.capturePath;
   return config.hostAddress + ":" + std::to_string(config.msopPort);
 }
@@ -139,7 +120,7 @@ int64_t toNs(double seconds) {
 
 // A running driver: rs_driver's threads and the turn from what they decode to
 // what the sensors publish. Made and destroyed on the driver thread.
-class Session {
+class Session : public PhLidar {
 public:
   // Null when it cannot start; `why` then says so, for the caller to log once
   // rather than once per retry.
@@ -151,7 +132,7 @@ public:
       why = "'" + config.model + "' is not a RoboSense model";
       return nullptr;
     }
-    if (config.input == PhRSLidarInput::Capture) {
+    if (config.input == PhLidarInput::Capture) {
       if (config.capturePath.empty()) {
         why = "no capture file chosen";
         return nullptr;
@@ -174,15 +155,17 @@ public:
     return session;
   }
 
-  ~Session() { _driver.stop(); }
+  ~Session() override { _driver.stop(); }
+
+  const std::string &source() const override { return _source; }
 
   // When the last cloud or IMU sample arrived; the epoch before any did.
-  Clock::time_point lastData() const {
+  Clock::time_point lastData() const override {
     return Clock::time_point(Clock::duration(_lastData.load()));
   }
 
   // The scanner's serial number, once its DIFOP has been decoded.
-  std::string serialNumber() {
+  std::string serialNumber() const override {
     rs::DeviceInfo info;
     if (!_driver.getDeviceInfo(info))
       return {};
@@ -192,12 +175,13 @@ public:
 private:
   Session(const Config &config, const Sensors &sensors,
           const std::atomic<int> &minIntensity)
-      : _config(config), _sensors(sensors), _minIntensity(minIntensity) {}
+      : _config(config), _source(config.model + " on " + sourceOf(config)),
+        _sensors(sensors), _minIntensity(minIntensity) {}
 
   bool open(const Model &model, std::string &why) {
     rs::RSDriverParam param;
     param.lidar_type = model.type;
-    param.input_type = _config.input == PhRSLidarInput::Capture
+    param.input_type = _config.input == PhLidarInput::Capture
                            ? rs::InputType::PCAP_FILE
                            : rs::InputType::ONLINE_LIDAR;
     param.frame_id = "rslidar";
@@ -231,7 +215,7 @@ private:
       std::lock_guard<std::mutex> lock(_mutex);
       if (!_initError.empty())
         why = _initError;
-      else if (_config.input == PhRSLidarInput::Capture)
+      else if (_config.input == PhLidarInput::Capture)
         why = "could not open " + _config.capturePath;
       else
         why = "could not listen on " + _config.hostAddress + " ports " +
@@ -368,6 +352,7 @@ private:
   }
 
   const Config _config;
+  const std::string _source;
   const Sensors _sensors;
   const std::atomic<int> &_minIntensity;
   std::atomic<Clock::rep> _lastData{0};
@@ -379,23 +364,15 @@ private:
   std::string _initError;
 
   // Last: its threads call into everything above, and stop() joins them.
-  rs::LidarDriver<Cloud> _driver;
+  mutable rs::LidarDriver<Cloud> _driver;
 };
 
 } // namespace
 
 struct PhRSLidarResource::Impl {
-  PhRSLidarResource *owner = nullptr;
-
   mutable std::mutex mutex;
   Config config;
-  uint64_t configRevision = 0;
-  Sensors sensors;
-  std::string serialNumber;
   std::atomic<int> minIntensity{0};
-
-  std::condition_variable_any wake;
-  std::jthread driver;
 
   template <typename T> T get(T Config::*field) const {
     std::lock_guard<std::mutex> lock(mutex);
@@ -404,201 +381,40 @@ struct PhRSLidarResource::Impl {
 
   // False when nothing changed, so a setter only restarts on a real edit.
   template <typename T> bool assign(T Config::*field, T value) {
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      if (config.*field == value)
-        return false;
-      config.*field = std::move(value);
-      ++configRevision;
-    }
-    wake.notify_all();
-    return true;
-  }
-
-  void startDriver() {
-    if (driver.joinable())
-      return;
-    driver = std::jthread([this](std::stop_token stop) { run(stop); });
-  }
-
-  void stopDriver() {
-    if (!driver.joinable())
-      return;
-    driver.request_stop();
-    wake.notify_all();
-    driver.join();
-    driver = {};
-  }
-
-  // The driver thread: (re)start rs_driver when the config changes or it would
-  // not start, and say whether the scanner is being heard from.
-  void run(std::stop_token stop) {
-    std::unique_ptr<Session> session;
-    uint64_t runningRevision = 0;
-    bool failing = false;
-    std::string failure;
-    bool streaming = false;
-    bool silenceReported = false;
-    auto nextAttempt = Clock::time_point{};
-    auto startedAt = Clock::now();
-
-    auto wait = [&](std::chrono::milliseconds duration) {
-      std::unique_lock<std::mutex> lock(mutex);
-      wake.wait_for(lock, stop, duration, [] { return false; });
-    };
-    auto setStreaming = [&](bool now) {
-      if (streaming == now)
-        return;
-      streaming = now;
-      owner->setStreaming(now);
-    };
-
-    while (!stop.stop_requested()) {
-      Config config;
-      Sensors current;
-      uint64_t revision;
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        config = this->config;
-        current = sensors;
-        revision = configRevision;
-      }
-
-      // An edit is tried at once, even while waiting out a failure.
-      if (revision != runningRevision) {
-        session.reset();
-        setStreaming(false);
-        nextAttempt = {};
-      }
-
-      if (!session) {
-        if (Clock::now() < nextAttempt) {
-          wait(kPollTimeout);
-          continue;
-        }
-        std::string why;
-        session = Session::start(config, current, minIntensity, why);
-        if (!session) {
-          // Once per reason: a file that stays missing says so once, and a
-          // different failure after it is news again.
-          if (!failing || why != failure)
-            PH_LOG_WARN("rslidar: {} -- retrying every second", why);
-          failing = true;
-          failure = why;
-          nextAttempt = Clock::now() + kRetryInterval;
-          runningRevision = revision;
-          continue;
-        }
-        PH_LOG_INFO("rslidar: listening for a {} on {}", config.model,
-                    sourceOf(config));
-        failing = false;
-        silenceReported = false;
-        runningRevision = revision;
-        startedAt = Clock::now();
-      }
-
-      const auto last = session->lastData();
-      const bool heard =
-          last != Clock::time_point{} && Clock::now() - last < kSilence;
-      setStreaming(heard);
-      if (heard) {
-        silenceReported = false;
-      } else if (!silenceReported && Clock::now() - startedAt > kSilence) {
-        PH_LOG_WARN("rslidar: nothing from {} yet -- is the {} streaming "
-                    "there?",
-                    sourceOf(config), config.model);
-        silenceReported = true;
-      }
-
-      if (heard) {
-        std::string serial = session->serialNumber();
-        bool changed = false;
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          if (!serial.empty() && serial != serialNumber) {
-            serialNumber = std::move(serial);
-            changed = true;
-          }
-        }
-        if (changed)
-          PH_LOG_INFO("rslidar: {} is serial number {}", sourceOf(config),
-                      getSerial());
-      }
-      wait(kPollTimeout);
-    }
-    session.reset();
-    setStreaming(false);
-  }
-
-  std::string getSerial() const {
     std::lock_guard<std::mutex> lock(mutex);
-    return serialNumber;
+    if (config.*field == value)
+      return false;
+    config.*field = std::move(value);
+    return true;
   }
 };
 
-namespace {
+PhRSLidarResource::PhRSLidarResource() : _impl(std::make_unique<Impl>()) {}
 
-// Every resource whose driver may be running, for stopAll().
-std::mutex g_liveMutex;
-std::vector<std::weak_ptr<PhRSLidarResource::Impl>> g_live;
-
-} // namespace
-
-PhRSLidarResource::PhRSLidarResource() : _impl(std::make_shared<Impl>()) {
-  _impl->owner = this;
-  declareSensors();
-  std::lock_guard<std::mutex> lock(g_liveMutex);
-  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
-  g_live.push_back(_impl);
-}
-
-PhRSLidarResource::~PhRSLidarResource() { _impl->stopDriver(); }
+PhRSLidarResource::~PhRSLidarResource() { stopLidar(); }
 
 void PhRSLidarResource::stopAll() {
-  std::vector<std::shared_ptr<Impl>> live;
-  {
-    std::lock_guard<std::mutex> lock(g_liveMutex);
-    for (const auto &weak : g_live)
-      if (auto impl = weak.lock())
-        live.push_back(std::move(impl));
-  }
-  for (auto &impl : live)
-    impl->stopDriver();
+  PhLidarResource::stopAll([](PhLidarResource &lidar) {
+    return dynamic_cast<PhRSLidarResource *>(&lidar) != nullptr;
+  });
 }
 
-void PhRSLidarResource::onEnable() { _impl->startDriver(); }
-
-void PhRSLidarResource::onDisable() { _impl->stopDriver(); }
-
-void PhRSLidarResource::declareSensors() {
-  Sensors sensors;
+std::unique_ptr<PhLidar>
+PhRSLidarResource::openLidar(const PhLidarConfig &common,
+                             const PhLidarSensors &sensors, std::string &why) {
+  Config config;
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
-    // Kept across a redeclaration, so a consumer holding one keeps receiving
-    // from it.
-    const Sensors &old = _impl->sensors;
-    sensors.points = old.points
-                         ? old.points
-                         : std::make_shared<PhPointCloudSensor>("Points");
-    if (_impl->config.imuPort != 0)
-      sensors.imu =
-          old.imu ? old.imu : std::make_shared<PhImuSensor>("IMU", kImuHistory);
-    _impl->sensors = sensors;
+    config = _impl->config;
   }
-  // The scanner is the device: its frame, turned into the device's optical
-  // convention. The IMU is reported in the scanner's frame too.
-  sensors.points->setToDevice(phSensorScannerToOptical());
-  std::vector<std::shared_ptr<PhSensor>> declared{sensors.points};
-  if (sensors.imu) {
-    sensors.imu->setToDevice(phSensorScannerToOptical());
-    declared.push_back(sensors.imu);
-  }
-  setSensors(std::move(declared));
+  static_cast<PhLidarConfig &>(config) = common;
+  config.minDistance = getMinDistance();
+  config.maxDistance = getMaxDistance();
+  return Session::start(config, sensors, _impl->minIntensity, why);
 }
 
-void PhRSLidarResource::configured(const char *property, bool redeclare) {
-  if (redeclare)
-    declareSensors();
+void PhRSLidarResource::configured(const char *property) {
+  restartLidar();
   notifyPropertyChanged(property);
 }
 
@@ -612,7 +428,7 @@ void PhRSLidarResource::setModel(const std::string &model) {
     return;
   }
   if (_impl->assign(&Config::model, model))
-    configured("model", false);
+    configured("model");
 }
 
 std::string PhRSLidarResource::modelChoices() const {
@@ -625,15 +441,6 @@ std::string PhRSLidarResource::modelChoices() const {
   return list;
 }
 
-PhRSLidarInput PhRSLidarResource::getInput() const {
-  return _impl->get(&Config::input);
-}
-
-void PhRSLidarResource::setInput(PhRSLidarInput input) {
-  if (_impl->assign(&Config::input, input))
-    configured("input", false);
-}
-
 const std::string &PhRSLidarResource::getHostAddress() const {
   return _impl->config.hostAddress;
 }
@@ -641,7 +448,7 @@ const std::string &PhRSLidarResource::getHostAddress() const {
 void PhRSLidarResource::setHostAddress(const std::string &address) {
   if (_impl->assign(&Config::hostAddress,
                     address.empty() ? std::string("0.0.0.0") : address))
-    configured("hostAddress", false);
+    configured("hostAddress");
 }
 
 const std::string &PhRSLidarResource::getGroupAddress() const {
@@ -651,7 +458,7 @@ const std::string &PhRSLidarResource::getGroupAddress() const {
 void PhRSLidarResource::setGroupAddress(const std::string &address) {
   if (_impl->assign(&Config::groupAddress,
                     address.empty() ? std::string("0.0.0.0") : address))
-    configured("groupAddress", false);
+    configured("groupAddress");
 }
 
 int PhRSLidarResource::getMsopPort() const {
@@ -660,7 +467,7 @@ int PhRSLidarResource::getMsopPort() const {
 
 void PhRSLidarResource::setMsopPort(int port) {
   if (_impl->assign(&Config::msopPort, std::clamp(port, 1, 65535)))
-    configured("msopPort", false);
+    configured("msopPort");
 }
 
 int PhRSLidarResource::getDifopPort() const {
@@ -669,7 +476,7 @@ int PhRSLidarResource::getDifopPort() const {
 
 void PhRSLidarResource::setDifopPort(int port) {
   if (_impl->assign(&Config::difopPort, std::clamp(port, 0, 65535)))
-    configured("difopPort", false);
+    configured("difopPort");
 }
 
 int PhRSLidarResource::getImuPort() const {
@@ -678,54 +485,11 @@ int PhRSLidarResource::getImuPort() const {
 
 void PhRSLidarResource::setImuPort(int port) {
   // The IMU sensor exists while there is a port to hear it on.
-  if (_impl->assign(&Config::imuPort, std::clamp(port, 0, 65535)))
-    configured("imuPort", true);
-}
-
-const std::string &PhRSLidarResource::getCapturePath() const {
-  return _impl->config.capturePath;
-}
-
-void PhRSLidarResource::setCapturePath(const std::string &path) {
-  if (_impl->assign(&Config::capturePath, path))
-    configured("capturePath", false);
-}
-
-bool PhRSLidarResource::getCaptureRepeat() const {
-  return _impl->get(&Config::captureRepeat);
-}
-
-void PhRSLidarResource::setCaptureRepeat(bool repeat) {
-  if (_impl->assign(&Config::captureRepeat, repeat))
-    configured("captureRepeat", false);
-}
-
-float PhRSLidarResource::getCaptureRate() const {
-  return _impl->get(&Config::captureRate);
-}
-
-void PhRSLidarResource::setCaptureRate(float rate) {
-  // rs_driver's own bounds: past 10 it plays as fast as it reads.
-  if (_impl->assign(&Config::captureRate, std::clamp(rate, 0.01f, 10.0f)))
-    configured("captureRate", false);
-}
-
-float PhRSLidarResource::getMinDistance() const {
-  return _impl->get(&Config::minDistance);
-}
-
-void PhRSLidarResource::setMinDistance(float metres) {
-  if (_impl->assign(&Config::minDistance, std::max(0.0f, metres)))
-    configured("minDistance", false);
-}
-
-float PhRSLidarResource::getMaxDistance() const {
-  return _impl->get(&Config::maxDistance);
-}
-
-void PhRSLidarResource::setMaxDistance(float metres) {
-  if (_impl->assign(&Config::maxDistance, std::max(0.0f, metres)))
-    configured("maxDistance", false);
+  port = std::clamp(port, 0, 65535);
+  if (_impl->assign(&Config::imuPort, port)) {
+    declareImu(port != 0);
+    configured("imuPort");
+  }
 }
 
 int PhRSLidarResource::getMinIntensity() const {
@@ -744,27 +508,16 @@ bool PhRSLidarResource::getUseLidarClock() const {
 
 void PhRSLidarResource::setUseLidarClock(bool enabled) {
   if (_impl->assign(&Config::useLidarClock, enabled))
-    configured("useLidarClock", false);
-}
-
-std::string PhRSLidarResource::getSerialNumber() const {
-  return _impl->getSerial();
+    configured("useLidarClock");
 }
 
 PH_REGISTRATION {
-  // Stored in assets by name, so new inputs are appended, never inserted.
-  PhEnum<PhRSLidarInput>("RSLidarInput")
-      .module("RSLidar")
-      .value("Network", PhRSLidarInput::Network)
-      .value("Capture", PhRSLidarInput::Capture);
-
-  constexpr int kNetwork = static_cast<int>(PhRSLidarInput::Network);
-  constexpr int kCapture = static_cast<int>(PhRSLidarInput::Capture);
+  constexpr int kNetwork = static_cast<int>(PhLidarInput::Network);
 
   PhType<PhRSLidarResource>("RSLidarResource")
       .module("RSLidar")
       .constructor<>()
-      .base_class<PhDeviceResource>()
+      .base_class<PhLidarResource>()
       .type_meta(PhMeta::Category, "Device")
       .method("modelChoices", &PhRSLidarResource::modelChoices)
       .meta(PhMeta::ReadOnly, true)
@@ -775,11 +528,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which scanner it is. The packets do not say, and each model's "
             "are laid out differently.")
-      .property("input", &PhRSLidarResource::getInput,
-                &PhRSLidarResource::setInput)
-      .meta(PhMeta::Description,
-            "The scanner over the network, or a packet capture recorded from "
-            "one.")
       .property(
           "hostAddress",
           [](const PhRSLidarResource &r) { return r.getHostAddress(); },
@@ -822,46 +570,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The port the scanner sends its IMU to (6688 on an Airy). 0: no "
             "IMU sensor.")
-      .property(
-          "capturePath",
-          [](const PhRSLidarResource &r) { return r.getCapturePath(); },
-          [](PhRSLidarResource &r, const std::string &v) {
-            r.setCapturePath(v);
-          })
-      .meta(PhMeta::Widget, "path")
-      .meta(PhMeta::PathFilter, "Packet capture (*.pcap *.pcapng)")
-      .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCapture)
-      .meta(PhMeta::Description,
-            "A capture of the scanner's packets, as Wireshark or tcpdump "
-            "record it.")
-      .property("captureRepeat", &PhRSLidarResource::getCaptureRepeat,
-                &PhRSLidarResource::setCaptureRepeat)
-      .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCapture)
-      .meta(PhMeta::Description, "Play the capture again when it ends.")
-      .property("captureRate", &PhRSLidarResource::getCaptureRate,
-                &PhRSLidarResource::setCaptureRate)
-      .meta(PhMeta::Min, 0.01)
-      .meta(PhMeta::Max, 10.0)
-      .meta(PhMeta::Step, 0.1)
-      .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCapture)
-      .meta(PhMeta::Description, "How fast to play it: 1 is as recorded.")
-      .property("minDistance", &PhRSLidarResource::getMinDistance,
-                &PhRSLidarResource::setMinDistance)
-      .meta(PhMeta::Min, 0.0)
-      .meta(PhMeta::Step, 0.1)
-      .meta(PhMeta::Description,
-            "Returns closer than this are dropped, in metres. 0: the "
-            "scanner's own minimum.")
-      .property("maxDistance", &PhRSLidarResource::getMaxDistance,
-                &PhRSLidarResource::setMaxDistance)
-      .meta(PhMeta::Min, 0.0)
-      .meta(PhMeta::Step, 1.0)
-      .meta(PhMeta::Description,
-            "Returns further than this are dropped, in metres. 0: the "
-            "scanner's own maximum.")
       .property("minIntensity", &PhRSLidarResource::getMinIntensity,
                 &PhRSLidarResource::setMinIntensity)
       .meta(PhMeta::Min, 0.0)
@@ -872,7 +580,5 @@ PH_REGISTRATION {
                 &PhRSLidarResource::setUseLidarClock)
       .meta(PhMeta::Description,
             "Stamp samples with the scanner's clock (synchronised by PTP or "
-            "GPS) rather than when they arrived.")
-      .readonly_property("serialNumber", &PhRSLidarResource::getSerialNumber)
-      .meta(PhMeta::Transient, true);
+            "GPS) rather than when they arrived.");
 }

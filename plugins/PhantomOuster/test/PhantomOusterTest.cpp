@@ -3,6 +3,7 @@
 #include <PhOusterLidarResource.hpp>
 #include <PhPointCloud.hpp>
 #include <PhRange.hpp>
+#include <PhReflectionArchive.hpp>
 #include <PhUdpSocket.hpp>
 #include <chrono>
 #include <cmath>
@@ -101,6 +102,35 @@ void expectAtRest(const PhImuSensor &imu) {
 
 } // namespace
 
+// What the base holds and what the plugin adds, under the keys an asset already
+// has: the settings moved to PhLidarResource, and their names did not.
+TEST(PhantomOuster, ItsSettingsSurviveAnAsset) {
+  PhOusterLidarResource saved;
+  saved.setInput(PhLidarInput::Capture);
+  saved.setCapturePath("project://take.pcap");
+  saved.setCaptureRate(50.0f);
+  saved.setHostname("os-1.local");
+  saved.setMinDistance(1.0f);
+  saved.setIntensity(PhOusterIntensity::Signal);
+  saved.setImu(false);
+  const PhArchive node = PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  for (const char *key : {"input", "capturePath", "captureRate", "hostname",
+                          "minDistance", "intensity", "imu"})
+    EXPECT_TRUE(node.has(key)) << key;
+  EXPECT_EQ(node.find("input")->asString(), "Capture");
+
+  PhOusterLidarResource loaded;
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), node));
+  EXPECT_EQ(loaded.getInput(), PhLidarInput::Capture);
+  EXPECT_EQ(loaded.getCapturePath(), "project://take.pcap");
+  EXPECT_FLOAT_EQ(loaded.getCaptureRate(), 50.0f);
+  EXPECT_EQ(loaded.getHostname(), "os-1.local");
+  EXPECT_FLOAT_EQ(loaded.getMinDistance(), 1.0f);
+  EXPECT_EQ(loaded.getIntensity(), PhOusterIntensity::Signal);
+  EXPECT_FALSE(loaded.getImu());
+  EXPECT_FALSE(loaded.find<PhImuSensor>("IMU"));
+}
+
 TEST(PhantomOuster, DeclaresItsSensorsInTheSensorsFrame) {
   PhOusterLidarResource lidar;
   auto points = lidar.find<PhPointCloudSensor>("Points");
@@ -141,7 +171,7 @@ TEST(PhantomOuster, ReplaysACapture) {
   ASSERT_GT(reference.size(), 1000u);
 
   PhOusterLidarResource lidar;
-  lidar.setInput(PhOusterInput::Capture);
+  lidar.setInput(PhLidarInput::Capture);
   // Its metadata is found beside it.
   lidar.setCapturePath(utf8(kCapture));
   auto points = lidar.find<PhPointCloudSensor>("Points");
@@ -232,7 +262,7 @@ TEST(PhantomOuster, HearsASensorOnTheNetwork) {
 
 TEST(PhantomOuster, ACaptureWithoutItsFileIsNotStreaming) {
   PhOusterLidarResource lidar;
-  lidar.setInput(PhOusterInput::Capture);
+  lidar.setInput(PhLidarInput::Capture);
   lidar.setCapturePath(utf8(kData / "missing.pcap"));
   lidar.enable();
   std::this_thread::sleep_for(300ms);

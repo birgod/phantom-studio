@@ -1,6 +1,13 @@
 #include "PhRange.hpp"
+#include "PhReflection.hpp"
 #include <cmath>
 #include <limits>
+#include <thread>
+
+bool PhLidar::pump(std::chrono::milliseconds timeout) {
+  std::this_thread::sleep_for(timeout);
+  return true;
+}
 
 namespace PhRangeOps {
 
@@ -112,4 +119,11 @@ std::shared_ptr<PhPointCloud> phSensorPoints(const PhPointCloudFrame &frame,
                                              const PhSensorViewParams &) {
   return std::make_shared<PhPointCloud>(
       PhRangeOps::cloudToPointCloud(frame, PhSensorAxes::Optical));
+}
+
+PH_REGISTRATION {
+  PhEnum<PhLidarInput>("LidarInput")
+      .module("Sensor")
+      .value("Network", PhLidarInput::Network)
+      .value("Capture", PhLidarInput::Capture);
 }
