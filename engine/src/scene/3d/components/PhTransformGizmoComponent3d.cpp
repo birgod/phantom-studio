@@ -551,7 +551,7 @@ void PhTransformGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
   // perspective frustum exactly at the gizmo's depth, so the gizmo keeps its
   // screen position and size but loses perspective foreshortening.
   const float halfH = (ortho ? 1.0f : camDepth) / p11;
-  const float halfW = halfH * cam->getAspectRatio();
+  const float halfW = halfH * cam->getAspectRatio() / cam->getPixelAspect();
 
   // World size mapping the gizmo span to GIZMO_PIXELS pixels.
   outScale = GIZMO_PIXELS * 2.0f * halfH / vpH;

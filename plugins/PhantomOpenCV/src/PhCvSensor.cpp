@@ -23,8 +23,8 @@ std::shared_ptr<PhImage> depthFromMat(const cv::Mat &mat, double scale) {
   else
     return nullptr;
 
-  auto image = std::make_shared<PhImage>(mat.cols, mat.rows,
-                                         PhPixelFormat::R32F);
+  auto image =
+      std::make_shared<PhImage>(mat.cols, mat.rows, PhPixelFormat::R32F);
   if (!image->isValid())
     return nullptr;
   const size_t rowBytes = static_cast<size_t>(mat.cols) * sizeof(float);
@@ -33,22 +33,27 @@ std::shared_ptr<PhImage> depthFromMat(const cv::Mat &mat, double scale) {
   return image;
 }
 
-cv::Matx33d cameraMatrix(const PhSensorIntrinsics &k) {
+cv::Matx33d cameraMatrix(const PhCameraIntrinsics &k) {
   return cv::Matx33d(k.fx, 0.0, k.cx, //
                      0.0, k.fy, k.cy, //
                      0.0, 0.0, 1.0);
 }
 
-cv::Mat distortionCoeffs(const PhSensorIntrinsics &k) {
+cv::Mat distortionCoeffs(const PhCameraIntrinsics &k) {
   switch (k.distortion) {
-  case PhSensorDistortion::BrownConrady:
-  case PhSensorDistortion::InverseBrownConrady: {
-    cv::Mat coeffs(1, 5, CV_64F);
-    for (int i = 0; i < 5; ++i)
+  case PhLensDistortion::BrownConrady:
+  case PhLensDistortion::InverseBrownConrady: {
+    // The rational model only when it is one: five coefficients is what most
+    // of OpenCV's own results and most tools expect.
+    const bool rational =
+        k.coeffs[5] != 0.0f || k.coeffs[6] != 0.0f || k.coeffs[7] != 0.0f;
+    const int count = rational ? 8 : 5;
+    cv::Mat coeffs(1, count, CV_64F);
+    for (int i = 0; i < count; ++i)
       coeffs.at<double>(i) = k.coeffs[i];
     return coeffs;
   }
-  case PhSensorDistortion::KannalaBrandt4: {
+  case PhLensDistortion::KannalaBrandt4: {
     cv::Mat coeffs(1, 4, CV_64F);
     for (int i = 0; i < 4; ++i)
       coeffs.at<double>(i) = k.coeffs[i];

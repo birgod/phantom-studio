@@ -70,7 +70,7 @@ public:
     (void)params;
     return nullptr;
   }
-  virtual std::optional<PhSensorIntrinsics> latestIntrinsics() const {
+  virtual std::optional<PhCameraIntrinsics> latestIntrinsics() const {
     return std::nullopt;
   }
   virtual std::optional<float> latestBeam() const { return std::nullopt; }
@@ -167,7 +167,7 @@ public:
     return nullptr;
   }
 
-  std::optional<PhSensorIntrinsics> latestIntrinsics() const override {
+  std::optional<PhCameraIntrinsics> latestIntrinsics() const override {
     if constexpr (kHasIntrinsics) {
       if (FramePtr frame = latest())
         return phSensorIntrinsics(*frame);

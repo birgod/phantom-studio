@@ -80,7 +80,7 @@ public:
     auto image = std::make_shared<PhImage>(4, 2, PhPixelFormat::RGB8);
     image->fill(10, 20, 30);
     frame.image = image;
-    frame.intrinsics = PhSensorIntrinsics::fromFovY(4, 2, 1.0f);
+    frame.intrinsics = PhCameraIntrinsics::fromFovY(4, 2, 1.0f);
     color->publish(std::move(frame));
   }
 
@@ -221,15 +221,41 @@ TEST(PhDeviceResource, BaseTypeIsNotCreatable) {
 
 // ── Conversions ──────────────────────────────────────────────────────────
 
-TEST(PhSensorIntrinsics, DeprojectAndProjectAreInverse) {
-  const PhSensorIntrinsics k = PhSensorIntrinsics::fromFovY(640, 480, 1.0f);
-  EXPECT_FLOAT_EQ(k.cx, 319.5f); // pixel centres at whole coordinates
-  EXPECT_FLOAT_EQ(k.fx, k.fy);
-  const PhVector3f p = k.deproject(100.0f, 50.0f, 2.5f);
-  EXPECT_FLOAT_EQ(p.z(), 2.5f);
-  const PhVector2f uv = k.project(p);
-  EXPECT_NEAR(uv.x(), 100.0f, 1e-3f);
-  EXPECT_NEAR(uv.y(), 50.0f, 1e-3f);
+// A time-of-flight camera's depth image is not rectified: its points have to
+// come out where deproject says, in either set of axes.
+TEST(PhDepthOps, AnUnrectifiedDepthImageDeprojectsThroughItsLens) {
+  PhImage depth(16, 12, PhPixelFormat::R32F);
+  auto *values = reinterpret_cast<float *>(depth.data());
+  for (int i = 0; i < 16 * 12; ++i)
+    values[i] = 2.0f;
+
+  PhCameraIntrinsics k;
+  k.width = 16;
+  k.height = 12;
+  k.fx = k.fy = 10.0f;
+  k.cx = 7.5f;
+  k.cy = 5.5f;
+  k.distortion = PhLensDistortion::BrownConrady;
+  k.coeffs = {-0.2f, 0.05f, 0.001f, -0.001f, 0.0f, 0.1f, 0.0f, 0.0f};
+
+  PhDepthOps::PointCloudParams params;
+  params.axes = PhSensorAxes::Optical;
+  const PhPointCloud optical =
+      PhDepthOps::depthToPointCloud(depth, k, nullptr, params);
+  ASSERT_EQ(optical.getPointCount(), 16u * 12u);
+  const int index = 3 * 16 + 2; // pixel (2, 3)
+  PhVector3f point;
+  ASSERT_TRUE(optical.readPosition(index, point));
+  const PhVector3f expected = k.deproject(2.0f, 3.0f, 2.0f);
+  EXPECT_NEAR(point.x(), expected.x(), 1e-5f);
+  EXPECT_NEAR(point.y(), expected.y(), 1e-5f);
+
+  params.axes = PhSensorAxes::Scene;
+  const PhPointCloud scene =
+      PhDepthOps::depthToPointCloud(depth, k, nullptr, params);
+  ASSERT_TRUE(scene.readPosition(index, point));
+  EXPECT_NEAR(point.x(), expected.x(), 1e-5f);
+  EXPECT_NEAR(point.y(), -expected.y(), 1e-5f);
 }
 
 TEST(PhDepthOps, DepthDeprojectsIntoTheChosenAxes) {
@@ -240,7 +266,7 @@ TEST(PhDepthOps, DepthDeprojectsIntoTheChosenAxes) {
   values[0] = 0.0f;  // no reading
   values[15] = 9.0f; // beyond the cut below
 
-  PhSensorIntrinsics k;
+  PhCameraIntrinsics k;
   k.width = 4;
   k.height = 4;
   k.fx = k.fy = 2.0f;
@@ -607,12 +633,12 @@ TEST(PhWebCameraResource, IsACameraDevice) {
   PhWebCameraResource webcam;
   ASSERT_TRUE(webcam.find<PhCameraSensor>("Color"));
   // A 70 degree pinhole, centred in whole-coordinate pixel centres.
-  const PhSensorIntrinsics k = webcam.intrinsicsFor(64, 48);
+  const PhCameraIntrinsics k = webcam.intrinsicsFor(64, 48);
   EXPECT_NEAR(k.fx, 32.0f / std::tan(35.0f * 3.14159265f / 180.0f), 1e-3f);
   EXPECT_FLOAT_EQ(k.fy, k.fx);
   EXPECT_FLOAT_EQ(k.cx, 31.5f);
   EXPECT_FLOAT_EQ(k.cy, 23.5f);
-  EXPECT_EQ(k.distortion, PhSensorDistortion::None);
+  EXPECT_EQ(k.distortion, PhLensDistortion::None);
 }
 
 TEST(PhWebCameraResource, ACalibrationReplacesTheFieldOfView) {
@@ -622,12 +648,12 @@ TEST(PhWebCameraResource, ACalibrationReplacesTheFieldOfView) {
   webcam.setCx(30.0f);
   webcam.setK1(0.1f);
   webcam.setP2(-0.01f);
-  const PhSensorIntrinsics k = webcam.intrinsicsFor(64, 48);
+  const PhCameraIntrinsics k = webcam.intrinsicsFor(64, 48);
   EXPECT_FLOAT_EQ(k.fx, 100.0f);
   EXPECT_FLOAT_EQ(k.fy, 101.0f);
   EXPECT_FLOAT_EQ(k.cx, 30.0f);
   EXPECT_FLOAT_EQ(k.cy, 23.5f); // not entered: the middle
-  EXPECT_EQ(k.distortion, PhSensorDistortion::BrownConrady);
+  EXPECT_EQ(k.distortion, PhLensDistortion::BrownConrady);
   EXPECT_FLOAT_EQ(k.coeffs[0], 0.1f);
   EXPECT_FLOAT_EQ(k.coeffs[3], -0.01f);
 }

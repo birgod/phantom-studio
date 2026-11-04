@@ -75,7 +75,7 @@ public:
   void setK3(float k);
 
   // What a frame of this size is published with, from the settings above.
-  PhSensorIntrinsics intrinsicsFor(int width, int height) const;
+  PhCameraIntrinsics intrinsicsFor(int width, int height) const;
 
 protected:
   void onEnable() override;

@@ -56,7 +56,7 @@ std::shared_ptr<PhImage> phRosDepthImage(const sensor_msgs::msg::Image &msg,
 // K and D of a camera_info. plumb_bob and rational_polynomial are OpenCV's
 // model (rational's k4..k6 are dropped: the engine keeps five coefficients),
 // equidistant is Kannala-Brandt. Invalid (all zero) when K is unset.
-PhSensorIntrinsics phRosIntrinsics(const sensor_msgs::msg::CameraInfo &msg);
+PhCameraIntrinsics phRosIntrinsics(const sensor_msgs::msg::CameraInfo &msg);
 
 // An IMU sample. A field whose covariance starts with -1 was not measured
 // (REP 145) and is left out.

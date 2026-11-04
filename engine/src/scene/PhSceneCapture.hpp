@@ -48,6 +48,7 @@ struct PhSceneCaptureResult {
   float fieldOfView = 0.0f;
   float aspect = 0.0f;
   PhVector2f lensShift = PhVector2f::Zero();
+  float pixelAspect = 1.0f;
   // 2D: the world rectangle shown. +y is up: the image's top row is at
   // region.y + region.height.
   PhRectf region;

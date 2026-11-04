@@ -1,7 +1,7 @@
 #include "PhCameraComponent3d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
@@ -70,7 +70,8 @@ bool buildCameraVisualization(const PhCameraComponent3d &camera, float size,
   const float fovRadians =
       camera.getFieldOfView() * (std::numbers::pi_v<float> / 180.0f);
   const float halfHeight = std::tan(fovRadians * 0.5f) * DISPLAY_DEPTH;
-  const float halfWidth = halfHeight * camera.getAspectRatio();
+  const float halfWidth =
+      halfHeight * camera.getAspectRatio() / camera.getPixelAspect();
 
   // Lens shift moves the frustum centre off-axis by a fraction of the frame
   // half-extent, matching the off-axis projection matrix.
@@ -366,6 +367,34 @@ PhVector2f PhCameraComponent3d::getLensShift() const {
   return _impl->projection.getLensShift();
 }
 
+void PhCameraComponent3d::setPixelAspect(float pixelAspect) {
+  if (!(pixelAspect > 0.0f) ||
+      _impl->projection.getPixelAspect() == pixelAspect)
+    return;
+  _impl->projection.setPixelAspect(pixelAspect);
+  notifyPropertyChanged("pixelAspect");
+}
+
+float PhCameraComponent3d::getPixelAspect() const {
+  return _impl->projection.getPixelAspect();
+}
+
+void PhCameraComponent3d::setIntrinsics(const PhCameraIntrinsics &intrinsics) {
+  if (!intrinsics.isValid())
+    return;
+  _impl->resolution = PhVector2i(intrinsics.width, intrinsics.height);
+  _impl->projection.setIntrinsics(intrinsics, _impl->projection.getNearPlane(),
+                                  _impl->projection.getFarPlane());
+  for (const char *property : {"projectionType", "resolution", "fieldOfView",
+                               "lensShift", "pixelAspect", "aspectRatio"})
+    notifyPropertyChanged(property);
+}
+
+PhCameraIntrinsics PhCameraComponent3d::getIntrinsics() const {
+  return _impl->projection.getIntrinsics(_impl->resolution.x(),
+                                         _impl->resolution.y());
+}
+
 void PhCameraComponent3d::setViewport(float x, float y, float width,
                                       float height) {
   PhVector4f viewport(x, y, width, height);
@@ -510,6 +539,17 @@ PH_REGISTRATION {
             c.setLensShift(v);
           })
       .meta(PhMeta::Step, 0.01f)
+      .property("pixelAspect", &PhCameraComponent3d::getPixelAspect,
+                &PhCameraComponent3d::setPixelAspect)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::Description, "fx / fy: how much wider a pixel is than it "
+                                 "is tall. One but for anamorphic lenses and "
+                                 "what a calibration measures.")
+      .property("intrinsics", &PhCameraComponent3d::getIntrinsics,
+                &PhCameraComponent3d::setIntrinsics)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
       .readonly_property(
           "aspectRatio",
           [](const PhCameraComponent3d &c) { return c.getAspectRatio(); })

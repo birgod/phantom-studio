@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhCameraIntrinsics.hpp"
 #include "PhMatrix.hpp"
 #include "PhVector.hpp"
 
@@ -19,6 +20,7 @@ private:
   float _orthoBottom = -10.0f;
   float _orthoTop = 10.0f;
   PhVector2f _lensShift = PhVector2f(0.0f, 0.0f);
+  float _pixelAspect = 1.0f;
 
 public:
   void setPerspective(float fieldOfView, float aspectRatio, float nearPlane,
@@ -43,6 +45,19 @@ public:
 
   void setLensShift(const PhVector2f &shift);
   PhVector2f getLensShift() const;
+
+  // fx / fy: how much wider a pixel is than it is tall. One but for anamorphic
+  // lenses and what a calibration measures.
+  void setPixelAspect(float pixelAspect);
+  float getPixelAspect() const;
+
+  // A perspective projection framing exactly what these optics frame: a point
+  // lands where project() says, the lens's bending apart. The distortion is not
+  // carried: a projection matrix takes straight lines to straight lines.
+  void setIntrinsics(const PhCameraIntrinsics &intrinsics, float nearPlane,
+                     float farPlane);
+  // The same read back for an image of this size. Invalid when orthographic.
+  PhCameraIntrinsics getIntrinsics(int width, int height) const;
 
   float getOrthographicLeft() const;
   float getOrthographicRight() const;

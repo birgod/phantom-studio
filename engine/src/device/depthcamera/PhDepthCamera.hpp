@@ -21,7 +21,7 @@ struct PhDepthFrame {
   PhSensorStamp stamp;
   // R32F, metres along the optical axis; 0 = no reading.
   std::shared_ptr<const PhImage> depth;
-  PhSensorIntrinsics intrinsics;
+  PhCameraIntrinsics intrinsics;
   // The working range; a reading outside it is noise. 0 = unknown.
   float minRange = 0.0f;
   float maxRange = 0.0f;
@@ -38,7 +38,7 @@ PH_API std::shared_ptr<const PhImage>
 phSensorPicture(const PhDepthFrame &frame, const PhSensorViewParams &params);
 PH_API std::shared_ptr<PhPointCloud>
 phSensorPoints(const PhDepthFrame &frame, const PhSensorViewParams &params);
-inline PhSensorIntrinsics phSensorIntrinsics(const PhDepthFrame &frame) {
+inline PhCameraIntrinsics phSensorIntrinsics(const PhDepthFrame &frame) {
   return frame.intrinsics;
 }
 
@@ -59,7 +59,7 @@ struct PointCloudParams {
 // of the same size as the depth: registered), each point takes its pixel's
 // colour; otherwise points are white. Intensity carries the depth.
 PH_API PhPointCloud depthToPointCloud(const PhImage &depth,
-                                      const PhSensorIntrinsics &intrinsics,
+                                      const PhCameraIntrinsics &intrinsics,
                                       const PhImage *color,
                                       const PointCloudParams &params = {});
 

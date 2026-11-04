@@ -123,20 +123,19 @@ TEST(RosConvert, IntrinsicsFromCameraInfo) {
   info.k = {600.0, 0.0, 319.5, 0.0, 601.0, 239.5, 0.0, 0.0, 1.0};
   info.distortion_model = "plumb_bob";
   info.d = {0.1, -0.2, 0.001, 0.002, 0.05};
-  const PhSensorIntrinsics k = phRosIntrinsics(info);
+  const PhCameraIntrinsics k = phRosIntrinsics(info);
   ASSERT_TRUE(k.isValid());
   EXPECT_EQ(k.width, 640);
   EXPECT_FLOAT_EQ(k.fx, 600.0f);
   EXPECT_FLOAT_EQ(k.fy, 601.0f);
   EXPECT_FLOAT_EQ(k.cx, 319.5f);
   EXPECT_FLOAT_EQ(k.cy, 239.5f);
-  EXPECT_EQ(k.distortion, PhSensorDistortion::BrownConrady);
+  EXPECT_EQ(k.distortion, PhLensDistortion::BrownConrady);
   EXPECT_FLOAT_EQ(k.coeffs[4], 0.05f);
 
   info.distortion_model = "equidistant";
   info.d = {0.1, 0.2, 0.3, 0.4};
-  EXPECT_EQ(phRosIntrinsics(info).distortion,
-            PhSensorDistortion::KannalaBrandt4);
+  EXPECT_EQ(phRosIntrinsics(info).distortion, PhLensDistortion::KannalaBrandt4);
 
   // A camera_info nobody calibrated says nothing.
   EXPECT_FALSE(phRosIntrinsics(sensor_msgs::msg::CameraInfo{}).isValid());

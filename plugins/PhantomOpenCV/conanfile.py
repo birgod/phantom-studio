@@ -9,15 +9,14 @@ class PhantomOpenCVConan(ConanFile):
         self.requires("opencv/4.14.0")
 
     def configure(self):
-        # The nodes only use cv::Mat / cvtColor / GaussianBlur / Canny /
-        # threshold, all in core + imgproc. Disable every other module and its
-        # third-party deps to keep the build small and fast. (Re-enable a module
-        # here when a node needs it, e.g. objdetect/dnn for face detection.)
+        # The nodes use core + imgproc; camera calibration adds calib3d and
+        # objdetect (ChArUco), which bring features2d and flann. Disable every
+        # other module and its third-party deps to keep the build small and
+        # fast. (Re-enable a module here when something needs it.)
         o = self.options["opencv"]
         for module in (
-            "calib3d", "dnn", "features2d", "flann", "gapi", "highgui",
-            "imgcodecs", "ml", "objdetect", "photo", "stitching", "video",
-            "videoio",
+            "dnn", "gapi", "highgui", "imgcodecs", "ml", "photo", "stitching",
+            "video", "videoio",
         ):
             setattr(o, module, False)
         # Third-party deps pulled by the now-disabled modules.

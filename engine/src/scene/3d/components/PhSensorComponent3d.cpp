@@ -1,11 +1,11 @@
 #include "PhSensorComponent3d.hpp"
 #include "PhActuatorGlyph.hpp"
+#include "PhDeviceResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhPointCloudResource.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
-#include "PhDeviceResource.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -48,7 +48,7 @@ struct Visual {
   uint64_t frameCount = 0;
   // In the sensor's own frame; null for a kind without points.
   std::shared_ptr<PhPointCloudResource> cloud;
-  PhSensorIntrinsics intrinsics; // a kind with a camera model: the frustum
+  PhCameraIntrinsics intrinsics; // a kind with a camera model: the frustum
   float range = 0.0f;            // a kind with a beam: its length
 };
 
@@ -133,8 +133,7 @@ PhSharedRef<PhDeviceResource> PhSensorComponent3d::getDevice() const {
   return _impl->device.shared();
 }
 
-void PhSensorComponent3d::setDevice(
-    PhSharedRef<PhDeviceResource> device) {
+void PhSensorComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device.set(device.shared());

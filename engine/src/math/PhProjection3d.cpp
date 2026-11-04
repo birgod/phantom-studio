@@ -53,6 +53,46 @@ void PhProjection3d::setLensShift(const PhVector2f &shift) {
 
 PhVector2f PhProjection3d::getLensShift() const { return _lensShift; }
 
+void PhProjection3d::setPixelAspect(float pixelAspect) {
+  _pixelAspect = pixelAspect;
+}
+
+float PhProjection3d::getPixelAspect() const { return _pixelAspect; }
+
+void PhProjection3d::setIntrinsics(const PhCameraIntrinsics &k, float nearPlane,
+                                   float farPlane) {
+  if (!k.isValid())
+    return;
+  const float w = static_cast<float>(k.width);
+  const float h = static_cast<float>(k.height);
+  _type = Type::Perspective;
+  _nearPlane = nearPlane;
+  _farPlane = farPlane;
+  _fieldOfView =
+      2.0f * std::atan(0.5f * h / k.fy) * (180.0f / std::numbers::pi_v<float>);
+  _aspectRatio = w / h;
+  _pixelAspect = k.fx / k.fy;
+  // The picture's edges are half a pixel outside the outer pixel centres.
+  _lensShift = PhVector2f(1.0f - 2.0f * (k.cx + 0.5f) / w,
+                          2.0f * (k.cy + 0.5f) / h - 1.0f);
+}
+
+PhCameraIntrinsics PhProjection3d::getIntrinsics(int width, int height) const {
+  PhCameraIntrinsics k;
+  if (_type != Type::Perspective || width <= 0 || height <= 0)
+    return k;
+  const PhMatrix4f m = getMatrix();
+  const float w = static_cast<float>(width);
+  const float h = static_cast<float>(height);
+  k.width = width;
+  k.height = height;
+  k.fx = 0.5f * m(0, 0) * w;
+  k.fy = 0.5f * m(1, 1) * h;
+  k.cx = 0.5f * (1.0f - _lensShift.x()) * w - 0.5f;
+  k.cy = 0.5f * (1.0f + _lensShift.y()) * h - 0.5f;
+  return k;
+}
+
 float PhProjection3d::getOrthographicLeft() const { return _orthoLeft; }
 
 float PhProjection3d::getOrthographicRight() const { return _orthoRight; }
@@ -67,7 +107,7 @@ PhMatrix4f PhProjection3d::getMatrix() const {
     const float tanHalfFov = std::tan(fovRad * 0.5f);
 
     PhMatrix4f matrix = PhMatrix4f::Zero();
-    matrix(0, 0) = 1.0f / (_aspectRatio * tanHalfFov);
+    matrix(0, 0) = _pixelAspect / (_aspectRatio * tanHalfFov);
     matrix(1, 1) = 1.0f / tanHalfFov;
     matrix(2, 2) = -_farPlane / (_farPlane - _nearPlane);
     matrix(2, 3) = -(_farPlane * _nearPlane) / (_farPlane - _nearPlane);

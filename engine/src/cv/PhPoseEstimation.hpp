@@ -170,7 +170,7 @@ phLiftKeypoints(std::span<const PhKeypoint2d> keypoints,
 // field of view is taken. The distance is the weak part -- a crouch or a limb
 // pointing at the camera both shorten what the picture shows.
 PH_API std::vector<PhKeypoint3d>
-phPlaceLandmarks(const PhLandmarks &landmarks, PhSensorIntrinsics intrinsics,
+phPlaceLandmarks(const PhLandmarks &landmarks, PhCameraIntrinsics intrinsics,
                  int pictureWidth, int pictureHeight,
                  const PhCameraPlacement &camera, float threshold = 0.5f);
 

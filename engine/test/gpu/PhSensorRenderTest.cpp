@@ -60,7 +60,7 @@ public:
     PhDepthFrame frame;
     frame.depth = metres;
     frame.color = color;
-    frame.intrinsics = PhSensorIntrinsics::fromFovY(w, h, 1.0f);
+    frame.intrinsics = PhCameraIntrinsics::fromFovY(w, h, 1.0f);
     depth->publish(std::move(frame));
   }
 };

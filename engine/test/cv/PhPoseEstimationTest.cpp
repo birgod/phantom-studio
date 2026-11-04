@@ -199,7 +199,7 @@ TEST(PhPoseEstimation, LiftsAKeypointOntoTheFloorFromTheCamera) {
     for (int x = 30; x < 35; ++x)
       metres[y * 64 + x] = 2.0f;
   frame.depth = depth;
-  frame.intrinsics = PhSensorIntrinsics::fromFovY(64, 48, kPi / 2.0f);
+  frame.intrinsics = PhCameraIntrinsics::fromFovY(64, 48, kPi / 2.0f);
   const PhKeypoint2d centre{frame.intrinsics.cx, frame.intrinsics.cy, 0.9f};
   const PhKeypoint2d unsure{10, 10, 0.1f};
   PhCameraPlacement camera{1.5f, 0.0f};
@@ -427,7 +427,7 @@ TEST(PhPoseEstimation, ReadsBlazePosesLandmarksBackIntoThePicture) {
 TEST(PhPoseEstimation, PutsABlazePoseBodyAsFarAwayAsItsSizeSays) {
   // A body 3 m in front of a camera 1.2 m up: its metric shape, and where a
   // pinhole camera sees it.
-  const auto k = PhSensorIntrinsics::fromFovY(640, 480, kPi / 3.0f);
+  const auto k = PhCameraIntrinsics::fromFovY(640, 480, kPi / 3.0f);
   PhLandmarks landmarks;
   landmarks.presence = 1.0f;
   landmarks.image.resize(39);

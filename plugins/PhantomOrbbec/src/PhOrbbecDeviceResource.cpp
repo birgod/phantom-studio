@@ -91,23 +91,23 @@ void releaseContext() {
   }
 }
 
-PhSensorDistortion toDistortion(OBCameraDistortionModel model) {
+PhLensDistortion toDistortion(OBCameraDistortionModel model) {
   switch (model) {
   case OB_DISTORTION_MODIFIED_BROWN_CONRADY:
   case OB_DISTORTION_BROWN_CONRADY:
   case OB_DISTORTION_BROWN_CONRADY_K6:
-    return PhSensorDistortion::BrownConrady;
+    return PhLensDistortion::BrownConrady;
   case OB_DISTORTION_INVERSE_BROWN_CONRADY:
-    return PhSensorDistortion::InverseBrownConrady;
+    return PhLensDistortion::InverseBrownConrady;
   case OB_DISTORTION_KANNALA_BRANDT4:
-    return PhSensorDistortion::KannalaBrandt4;
+    return PhLensDistortion::KannalaBrandt4;
   default:
-    return PhSensorDistortion::None;
+    return PhLensDistortion::None;
   }
 }
 
-PhSensorIntrinsics intrinsicsOf(const std::shared_ptr<ob::VideoFrame> &frame) {
-  PhSensorIntrinsics k;
+PhCameraIntrinsics intrinsicsOf(const std::shared_ptr<ob::VideoFrame> &frame) {
+  PhCameraIntrinsics k;
   auto profile = frame->getStreamProfile()->as<ob::VideoStreamProfile>();
   const OBCameraIntrinsic in = profile->getIntrinsic();
   const OBCameraDistortion d = profile->getDistortion();
@@ -118,11 +118,11 @@ PhSensorIntrinsics intrinsicsOf(const std::shared_ptr<ob::VideoFrame> &frame) {
   k.cx = in.cx;
   k.cy = in.cy;
   k.distortion = toDistortion(d.model);
-  if (k.distortion == PhSensorDistortion::KannalaBrandt4)
-    k.coeffs = {d.k1, d.k2, d.k3, d.k4, 0.0f};
+  if (k.distortion == PhLensDistortion::KannalaBrandt4)
+    k.coeffs = {d.k1, d.k2, d.k3, d.k4};
   else
-    // OpenCV's order. The rational model's k4..k6 have no place here.
-    k.coeffs = {d.k1, d.k2, d.p1, d.p2, d.k3};
+    // OpenCV's order, rational model included.
+    k.coeffs = {d.k1, d.k2, d.p1, d.p2, d.k3, d.k4, d.k5, d.k6};
   return k;
 }
 

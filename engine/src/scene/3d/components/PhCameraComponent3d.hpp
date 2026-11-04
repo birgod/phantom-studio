@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhCameraIntrinsics.hpp"
 #include "PhComponent3d.hpp"
 #include "PhMatrix.hpp"
 #include "PhRef.hpp"
@@ -73,6 +74,16 @@ public:
   // x=1 shifts the image by a half-frame horizontally, y=1 vertically.
   void setLensShift(const PhVector2f &shift);
   PhVector2f getLensShift() const;
+
+  // fx / fy (PhProjection3d::setPixelAspect).
+  void setPixelAspect(float pixelAspect);
+  float getPixelAspect() const;
+
+  // Frames the same thing as measured optics: sets the resolution, the field
+  // of view, the lens shift and the pixel aspect from them, keeping the clip
+  // planes. The lens's bending is not carried.
+  void setIntrinsics(const PhCameraIntrinsics &intrinsics);
+  PhCameraIntrinsics getIntrinsics() const;
 
   void setViewport(float x, float y, float width, float height);
   PhVector4f getViewport() const;

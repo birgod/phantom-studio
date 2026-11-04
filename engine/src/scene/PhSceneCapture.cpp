@@ -131,6 +131,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
       eye->setPerspective(projector->getFieldOfView(),
                           projector->getNearPlane(), projector->getFarPlane());
       eye->setLensShift(projector->getLensShift());
+      eye->setPixelAspect(projector->getPixelAspect());
     } else {
       rig->transform().setPosition(request.position);
       rig->transform().lookAt(request.target);
@@ -182,6 +183,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
     result.fieldOfView = camera->getFieldOfView();
     result.aspect = aspect;
     result.lensShift = camera->getLensShift();
+    result.pixelAspect = camera->getPixelAspect();
   }
   return result;
 }

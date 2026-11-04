@@ -1,11 +1,11 @@
 #include "PhProjectorComponent3d.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuDevice.hpp"
-#include "PhPrimitiveBatch.hpp"
 #include "PhGpuSampler.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhNode3d.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
@@ -80,7 +80,8 @@ bool buildProjectionVisualization(const PhProjectorComponent3d &projector,
   const float fovRadians =
       projector.getFieldOfView() * (std::numbers::pi_v<float> / 180.0f);
   const float halfHeight = std::tan(fovRadians * 0.5f) * DISPLAY_DEPTH;
-  const float halfWidth = halfHeight * projector.getAspectRatio();
+  const float halfWidth =
+      halfHeight * projector.getAspectRatio() / projector.getPixelAspect();
   const PhVector2f lensShift = projector.getLensShift();
   const float shiftX = lensShift.x() * halfWidth;
   const float shiftY = lensShift.y() * halfHeight;
@@ -321,6 +322,35 @@ void PhProjectorComponent3d::setLensShift(const PhVector2f &shift) {
 
 PhVector2f PhProjectorComponent3d::getLensShift() const {
   return _impl->projection.getLensShift();
+}
+
+void PhProjectorComponent3d::setPixelAspect(float pixelAspect) {
+  if (!(pixelAspect > 0.0f) ||
+      _impl->projection.getPixelAspect() == pixelAspect)
+    return;
+  _impl->projection.setPixelAspect(pixelAspect);
+  notifyPropertyChanged("pixelAspect");
+}
+
+float PhProjectorComponent3d::getPixelAspect() const {
+  return _impl->projection.getPixelAspect();
+}
+
+void PhProjectorComponent3d::setIntrinsics(
+    const PhCameraIntrinsics &intrinsics) {
+  if (!intrinsics.isValid())
+    return;
+  _impl->resolution = PhVector2i(intrinsics.width, intrinsics.height);
+  _impl->projection.setIntrinsics(intrinsics, _impl->projection.getNearPlane(),
+                                  _impl->projection.getFarPlane());
+  for (const char *property : {"projectionType", "resolution", "fieldOfView",
+                               "lensShift", "pixelAspect", "aspectRatio"})
+    notifyPropertyChanged(property);
+}
+
+PhCameraIntrinsics PhProjectorComponent3d::getIntrinsics() const {
+  return _impl->projection.getIntrinsics(_impl->resolution.x(),
+                                         _impl->resolution.y());
 }
 
 void PhProjectorComponent3d::setTexture(
@@ -601,6 +631,17 @@ PH_REGISTRATION {
       .property("lensShift", &PhProjectorComponent3d::getLensShift,
                 &PhProjectorComponent3d::setLensShift)
       .meta(PhMeta::Step, 0.01f)
+      .property("pixelAspect", &PhProjectorComponent3d::getPixelAspect,
+                &PhProjectorComponent3d::setPixelAspect)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::Description, "fx / fy: how much wider a pixel is than it "
+                                 "is tall. One but for anamorphic lenses and "
+                                 "what a calibration measures.")
+      .property("intrinsics", &PhProjectorComponent3d::getIntrinsics,
+                &PhProjectorComponent3d::setIntrinsics)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
       .property("texture", &PhProjectorComponent3d::getTexture,
                 &PhProjectorComponent3d::setTexture)
       .property("color", &PhProjectorComponent3d::getColor,

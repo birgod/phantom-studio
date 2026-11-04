@@ -67,10 +67,4 @@ PH_REGISTRATION {
       .module("Sensor")
       .value("Optical", PhSensorAxes::Optical)
       .value("Scene", PhSensorAxes::Scene);
-  PhEnum<PhSensorDistortion>("SensorDistortion")
-      .module("Sensor")
-      .value("None", PhSensorDistortion::None)
-      .value("BrownConrady", PhSensorDistortion::BrownConrady)
-      .value("InverseBrownConrady", PhSensorDistortion::InverseBrownConrady)
-      .value("KannalaBrandt4", PhSensorDistortion::KannalaBrandt4);
 }

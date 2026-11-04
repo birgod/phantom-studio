@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhCameraIntrinsics.hpp"
 #include "PhMatrix.hpp"
 #include "PhQuaternion.hpp"
 #include "PhRfid.hpp"
@@ -69,62 +70,6 @@ inline PhMatrix4f phSensorOpticalToScene() {
   return m;
 }
 
-// How an image sensor's lens bends rays. The models OpenCV and the ROS
-// camera_info share, so coefficients pass through unchanged.
-enum class PhSensorDistortion : uint8_t {
-  None,
-  BrownConrady,        // OpenCV's k1 k2 p1 p2 k3
-  InverseBrownConrady, // the same model, applied the other way
-  KannalaBrandt4,      // fisheye: k1 k2 k3 k4
-};
-
-// Pinhole intrinsics of an image, in pixels: the five numbers an OpenCV camera
-// matrix holds, so an adapter builds K from them without reinterpretation; a
-// simulator derives them from a field of view (fromFovY).
-//
-// Pixel centres are at whole coordinates -- pixel (0, 0) covers -0.5..0.5 --
-// as OpenCV and librealsense have them. A half-pixel slip here is millimetres
-// at arm's length, between two things that both look right on their own.
-struct PhSensorIntrinsics {
-  int width = 0;
-  int height = 0;
-  float fx = 0.0f;
-  float fy = 0.0f;
-  float cx = 0.0f;
-  float cy = 0.0f;
-  PhSensorDistortion distortion = PhSensorDistortion::None;
-  std::array<float, 5> coeffs{};
-
-  bool isValid() const { return width > 0 && height > 0 && fx > 0 && fy > 0; }
-
-  // Pixel (u, v) seen at depth `z` -> a point in the optical frame. Ignores
-  // distortion: depth sensors rectify their depth image.
-  PhVector3f deproject(float u, float v, float z) const {
-    return PhVector3f((u - cx) / fx * z, (v - cy) / fy * z, z);
-  }
-
-  // Optical-frame point -> pixel. Undefined for z <= 0.
-  PhVector2f project(const PhVector3f &p) const {
-    return PhVector2f(p.x() / p.z() * fx + cx, p.y() / p.z() * fy + cy);
-  }
-
-  // An ideal pinhole with a vertical field of view, centred: how a rendered or
-  // simulated camera (MuJoCo's fovy) describes itself.
-  static PhSensorIntrinsics fromFovY(int width, int height, float fovYRadians) {
-    PhSensorIntrinsics k;
-    k.width = width;
-    k.height = height;
-    k.fy = 0.5f * static_cast<float>(height) / std::tan(0.5f * fovYRadians);
-    k.fx = k.fy;
-    // The middle of the image, in whole-coordinate pixel centres.
-    k.cx = 0.5f * static_cast<float>(width - 1);
-    k.cy = 0.5f * static_cast<float>(height - 1);
-    return k;
-  }
-
-  bool operator==(const PhSensorIntrinsics &) const = default;
-};
-
 // When a sample was taken, carried by every sample type.
 struct PhSensorStamp {
   // The device's own counter, when it has one.
@@ -153,7 +98,7 @@ struct PhCameraFrame {
   // RGB8 for colour, R8 for monochrome / infrared; other 8-bit formats are
   // allowed and converted by whoever displays them.
   std::shared_ptr<const PhImage> image;
-  PhSensorIntrinsics intrinsics;
+  PhCameraIntrinsics intrinsics;
 };
 
 struct PhImuFrame {
@@ -250,6 +195,6 @@ phSensorPicture(const PhCameraFrame &frame, const PhSensorViewParams &params);
 PH_API std::shared_ptr<PhPointCloud>
 phSensorPoints(const PhSkeletonFrame &frame, const PhSensorViewParams &params);
 
-inline PhSensorIntrinsics phSensorIntrinsics(const PhCameraFrame &frame) {
+inline PhCameraIntrinsics phSensorIntrinsics(const PhCameraFrame &frame) {
   return frame.intrinsics;
 }

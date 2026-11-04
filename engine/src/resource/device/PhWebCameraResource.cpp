@@ -14,10 +14,10 @@ namespace {
 struct Lens {
   float horizontalFov = 70.0f; // degrees
   float fx = 0.0f, fy = 0.0f, cx = 0.0f, cy = 0.0f;
-  std::array<float, 5> coeffs{}; // k1 k2 p1 p2 k3
+  std::array<float, 8> coeffs{}; // k1 k2 p1 p2 k3, unset k4..k6
 
-  PhSensorIntrinsics intrinsicsFor(int width, int height) const {
-    PhSensorIntrinsics k;
+  PhCameraIntrinsics intrinsicsFor(int width, int height) const {
+    PhCameraIntrinsics k;
     k.width = width;
     k.height = height;
     if (fx > 0.0f && fy > 0.0f) {
@@ -34,7 +34,7 @@ struct Lens {
     k.cy = cy != 0.0f ? cy : 0.5f * static_cast<float>(height - 1);
     if (std::any_of(coeffs.begin(), coeffs.end(),
                     [](float c) { return c != 0.0f; })) {
-      k.distortion = PhSensorDistortion::BrownConrady;
+      k.distortion = PhLensDistortion::BrownConrady;
       k.coeffs = coeffs;
     }
     return k;
@@ -174,7 +174,7 @@ PH_WEBCAM_LENS(getK3, setK3, coeffs[4], "k3")
 
 #undef PH_WEBCAM_LENS
 
-PhSensorIntrinsics PhWebCameraResource::intrinsicsFor(int width,
+PhCameraIntrinsics PhWebCameraResource::intrinsicsFor(int width,
                                                       int height) const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->lens.intrinsicsFor(width, height);

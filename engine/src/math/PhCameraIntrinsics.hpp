@@ -1,0 +1,64 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhVector.hpp"
+#include <array>
+#include <cstdint>
+
+// How a lens bends rays: the models OpenCV and ROS's camera_info share, so
+// coefficients pass through unchanged. They act on normalized image coordinates
+// (x / z, y / z).
+//
+//   BrownConrady         k1 k2 p1 p2 k3 k4 k5 k6: ideal -> distorted. Zero
+//                        k4..k6 is OpenCV's five coefficient model.
+//   InverseBrownConrady  the same polynomial, distorted -> ideal
+//   KannalaBrandt4       fisheye, k1 k2 k3 k4: OpenCV's cv::fisheye
+enum class PhLensDistortion : uint8_t {
+  None,
+  BrownConrady,
+  InverseBrownConrady,
+  KannalaBrandt4,
+};
+
+// A camera's or a projector's optics, in pixels of the image it was measured
+// on: what a calibration yields and what every part of the engine that relates
+// pixels to rays reads.
+//
+// Points are in the optical frame: x right, y down, z forward, right handed.
+// Pixel centres are at whole coordinates -- pixel (0, 0) covers -0.5..0.5 -- as
+// OpenCV and librealsense have them. A half-pixel slip here is millimetres at
+// arm's length, between two things that both look right on their own.
+struct PH_API PhCameraIntrinsics {
+  int width = 0;
+  int height = 0;
+  float fx = 0.0f;
+  float fy = 0.0f;
+  float cx = 0.0f;
+  float cy = 0.0f;
+  PhLensDistortion distortion = PhLensDistortion::None;
+  std::array<float, 8> coeffs{};
+
+  bool isValid() const { return width > 0 && height > 0 && fx > 0 && fy > 0; }
+  // Whether the lens bends anything: a model with every coefficient zero (what
+  // many depth cameras report) does not.
+  bool hasDistortion() const;
+
+  // Normalized image coordinates, ideal <-> what the lens makes of them. A
+  // fisheye's undistort cannot reach 90 degrees off axis and stops just short.
+  PhVector2f distort(const PhVector2f &ideal) const;
+  PhVector2f undistort(const PhVector2f &distorted) const;
+
+  // Optical-frame point -> pixel, through the lens. Undefined for z <= 0.
+  PhVector2f project(const PhVector3f &point) const;
+  // Pixel seen at depth `z` -> optical-frame point, through the lens.
+  PhVector3f deproject(float u, float v, float z) const;
+
+  // The same frame on a grid of another size.
+  PhCameraIntrinsics resized(int newWidth, int newHeight) const;
+
+  // An ideal pinhole with a vertical field of view, centred: how a rendered or
+  // simulated camera (MuJoCo's fovy) describes itself.
+  static PhCameraIntrinsics fromFovY(int width, int height, float fovYRadians);
+
+  bool operator==(const PhCameraIntrinsics &) const = default;
+};

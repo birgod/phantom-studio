@@ -174,8 +174,8 @@ std::shared_ptr<PhImage> phRosDepthImage(const sensor_msgs::msg::Image &msg,
   return image;
 }
 
-PhSensorIntrinsics phRosIntrinsics(const sensor_msgs::msg::CameraInfo &msg) {
-  PhSensorIntrinsics k;
+PhCameraIntrinsics phRosIntrinsics(const sensor_msgs::msg::CameraInfo &msg) {
+  PhCameraIntrinsics k;
   if (msg.k[0] <= 0.0 || msg.k[4] <= 0.0)
     return k;
   k.width = static_cast<int>(msg.width);
@@ -192,10 +192,10 @@ PhSensorIntrinsics phRosIntrinsics(const sensor_msgs::msg::CameraInfo &msg) {
   size_t count = 0;
   if (msg.distortion_model == "plumb_bob" ||
       msg.distortion_model == "rational_polynomial") {
-    k.distortion = PhSensorDistortion::BrownConrady;
-    count = 5;
+    k.distortion = PhLensDistortion::BrownConrady;
+    count = msg.distortion_model == "plumb_bob" ? 5 : 8;
   } else if (msg.distortion_model == "equidistant") {
-    k.distortion = PhSensorDistortion::KannalaBrandt4;
+    k.distortion = PhLensDistortion::KannalaBrandt4;
     count = 4;
   }
   for (size_t i = 0; i < count && i < msg.d.size(); ++i)

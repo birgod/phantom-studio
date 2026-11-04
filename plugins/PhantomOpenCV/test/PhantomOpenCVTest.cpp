@@ -6,8 +6,11 @@
 #include "PhCvThresholdNode.hpp"
 #include <PhGraphPort.hpp>
 #include <PhImage.hpp>
+#include <array>
 #include <gtest/gtest.h>
 #include <memory>
+#include <opencv2/calib3d.hpp>
+#include <vector>
 
 namespace {
 
@@ -151,12 +154,12 @@ TEST(PhCvSensorTest, DepthRoundTripsInMetres) {
 }
 
 TEST(PhCvSensorTest, IntrinsicsBecomeTheCameraMatrix) {
-  PhSensorIntrinsics k;
+  PhCameraIntrinsics k;
   k.fx = 600.0f;
   k.fy = 610.0f;
   k.cx = 320.0f;
   k.cy = 240.0f;
-  k.distortion = PhSensorDistortion::BrownConrady;
+  k.distortion = PhLensDistortion::BrownConrady;
   k.coeffs = {0.1f, -0.2f, 0.0f, 0.0f, 0.05f};
 
   const cv::Matx33d K = PhCv::cameraMatrix(k);
@@ -168,8 +171,99 @@ TEST(PhCvSensorTest, IntrinsicsBecomeTheCameraMatrix) {
   ASSERT_EQ(d.total(), 5u);
   EXPECT_NEAR(d.at<double>(4), 0.05, 1e-6);
 
-  k.distortion = PhSensorDistortion::None;
+  k.coeffs = {0.1f, -0.2f, 0.0f, 0.0f, 0.05f, 0.3f, 0.0f, 0.0f};
+  const cv::Mat rational = PhCv::distortionCoeffs(k);
+  ASSERT_EQ(rational.total(), 8u);
+  EXPECT_NEAR(rational.at<double>(5), 0.3, 1e-6);
+
+  k.distortion = PhLensDistortion::None;
   EXPECT_TRUE(PhCv::distortionCoeffs(k).empty());
+}
+
+// The engine's camera model has to be OpenCV's, number for number: coefficients
+// from a cv::calibrateCamera and a pixel from cv::projectPoints mean the same
+// thing on both sides.
+namespace {
+
+PhCameraIntrinsics lensOf(PhLensDistortion model, std::array<float, 8> coeffs) {
+  PhCameraIntrinsics k;
+  k.width = 1920;
+  k.height = 1080;
+  k.fx = 1510.0f;
+  k.fy = 1495.0f;
+  k.cx = 972.5f;
+  k.cy = 528.25f;
+  k.distortion = model;
+  k.coeffs = coeffs;
+  return k;
+}
+
+std::vector<cv::Point3d> samplePoints() {
+  std::vector<cv::Point3d> points;
+  for (double x = -1.0; x <= 1.0; x += 0.25)
+    for (double y = -0.6; y <= 0.6; y += 0.2)
+      points.emplace_back(x, y, 2.0 + 0.5 * x * y);
+  return points;
+}
+
+} // namespace
+
+TEST(PhCvSensorTest, ProjectingMatchesOpenCv) {
+  const PhCameraIntrinsics lenses[] = {
+      lensOf(PhLensDistortion::None, {}),
+      lensOf(PhLensDistortion::BrownConrady,
+             {-0.28f, 0.09f, 0.0012f, -0.0021f, -0.012f}),
+      lensOf(PhLensDistortion::BrownConrady,
+             {0.42f, -0.11f, 0.0005f, 0.0007f, 0.02f, 0.31f, -0.05f, 0.01f}),
+  };
+  const auto points = samplePoints();
+  for (const PhCameraIntrinsics &k : lenses) {
+    std::vector<cv::Point2d> expected;
+    cv::projectPoints(points, cv::Vec3d(), cv::Vec3d(), PhCv::cameraMatrix(k),
+                      PhCv::distortionCoeffs(k), expected);
+    for (size_t i = 0; i < points.size(); ++i) {
+      const PhVector2f uv = k.project(PhVector3f(
+          float(points[i].x), float(points[i].y), float(points[i].z)));
+      EXPECT_NEAR(uv.x(), expected[i].x, 2e-3);
+      EXPECT_NEAR(uv.y(), expected[i].y, 2e-3);
+    }
+  }
+}
+
+TEST(PhCvSensorTest, FisheyeProjectingMatchesOpenCv) {
+  const PhCameraIntrinsics k = lensOf(PhLensDistortion::KannalaBrandt4,
+                                      {0.03f, -0.01f, 0.004f, -0.001f});
+  const auto points = samplePoints();
+  std::vector<cv::Point2d> expected;
+  cv::fisheye::projectPoints(points, expected, cv::Vec3d(), cv::Vec3d(),
+                             PhCv::cameraMatrix(k), PhCv::distortionCoeffs(k));
+  for (size_t i = 0; i < points.size(); ++i) {
+    const PhVector2f uv = k.project(
+        PhVector3f(float(points[i].x), float(points[i].y), float(points[i].z)));
+    EXPECT_NEAR(uv.x(), expected[i].x, 2e-3);
+    EXPECT_NEAR(uv.y(), expected[i].y, 2e-3);
+  }
+}
+
+TEST(PhCvSensorTest, UndistortingMatchesOpenCv) {
+  const PhCameraIntrinsics k =
+      lensOf(PhLensDistortion::BrownConrady,
+             {-0.28f, 0.09f, 0.0012f, -0.0021f, -0.012f});
+  std::vector<cv::Point2d> pixels, normalized;
+  for (double u = 100.0; u < 1900.0; u += 300.0)
+    for (double v = 100.0; v < 1000.0; v += 200.0)
+      pixels.emplace_back(u, v);
+  cv::undistortPoints(
+      pixels, normalized, PhCv::cameraMatrix(k), PhCv::distortionCoeffs(k),
+      cv::noArray(), cv::noArray(),
+      cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 100,
+                       1e-12));
+  for (size_t i = 0; i < pixels.size(); ++i) {
+    const PhVector3f p =
+        k.deproject(float(pixels[i].x), float(pixels[i].y), 1.0f);
+    EXPECT_NEAR(p.x(), normalized[i].x, 1e-5);
+    EXPECT_NEAR(p.y(), normalized[i].y, 1e-5);
+  }
 }
 
 TEST(PhCvNodeTest, DepthMaskKeepsTheBandAndDropsNoReading) {

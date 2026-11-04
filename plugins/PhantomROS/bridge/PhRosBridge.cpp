@@ -107,7 +107,7 @@ struct Binding {
   rclcpp::CallbackGroup::SharedPtr group;
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions;
   PhRosImagePool pool;
-  PhSensorIntrinsics intrinsics;
+  PhCameraIntrinsics intrinsics;
   uint64_t sequence = 0;
   std::string topic;
   std::string lastError;

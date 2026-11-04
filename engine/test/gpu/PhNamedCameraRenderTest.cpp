@@ -1,4 +1,5 @@
 #include <PhCameraComponent3d.hpp>
+#include <PhCameraIntrinsics.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhGridRendererComponent3d.hpp>
@@ -12,8 +13,10 @@
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 // Rendering a scene from a camera the caller names, as the runtime would.
@@ -120,6 +123,78 @@ void configure(PhScene3dRenderer &renderer) {
 }
 
 } // namespace
+
+// A virtual camera given measured optics draws a thing on the pixels the real
+// camera saw it on. Off-centre, with non-square pixels, and to the pixel: each
+// edge sits a quarter of a pixel from a pixel centre, on the side that makes
+// half a pixel's slip either way change which pixels are lit.
+TEST_F(PhNamedCameraRender, IntrinsicsDrawThingsOnThePixelsTheyProjectTo) {
+  PhCameraIntrinsics k;
+  k.width = 256;
+  k.height = 144;
+  k.fx = 300.0f;
+  k.fy = 280.0f;
+  k.cx = 140.25f;
+  k.cy = 60.5f;
+
+  // Optical frame (y down) -> this camera node's frame (y up).
+  const PhVector3f a = k.deproject(155.25f, 32.25f, 2.0f);
+  const PhVector3f b = k.deproject(185.75f, 60.75f, 2.0f);
+
+  PhScene3d scene;
+  auto mesh = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makePlaneGeometry(b.x() - a.x(), b.y() - a.y()));
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  material->setDoubleSided(true);
+
+  auto *card = new PhNode3d("Card");
+  scene.getRootNode()->addChild(card);
+  card->transform().setPosition(
+      PhVector3f(0.5f * (a.x() + b.x()), -0.5f * (a.y() + b.y()), 2.0f));
+  // The plane lies flat; stood up, it is square on to the camera.
+  card->transform().setRotation(PhQuaternionf(
+      PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
+  auto meshComp = std::make_shared<PhMeshComponent3d>();
+  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  card->addComponent(std::move(meshComp));
+  auto cardRenderer = std::make_shared<PhMeshRendererComponent3d>();
+  cardRenderer->setMaterialAt(0, material);
+  card->addComponent(std::move(cardRenderer));
+
+  auto *eye = new PhNode3d("Eye");
+  scene.getRootNode()->addChild(eye);
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  camera->setPerspective(60.0f, 0.1f, 100.0f);
+  camera->setIntrinsics(k);
+  eye->addComponent(camera);
+  ASSERT_EQ(camera->getResolution(), PhVector2i(256, 144));
+
+  PhScene3dRenderer renderer;
+  renderer.setSize(256, 144);
+  renderer.setClearColor(kClearColor);
+  renderer.postProcess().setToneMapping(PhToneMapping::None);
+  renderer.postProcess().setFxaaEnabled(false);
+  if (!renderer.isReady())
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(renderer.render(scene, *camera));
+  const PhImage *image = renderer.image();
+  ASSERT_NE(image, nullptr);
+
+  int left = image->width(), right = -1, top = image->height(), bottom = -1;
+  for (int y = 0; y < image->height(); ++y)
+    for (int x = 0; x < image->width(); ++x)
+      if (image->getPixel(x, y).r > 0.5f) {
+        left = std::min(left, x);
+        right = std::max(right, x);
+        top = std::min(top, y);
+        bottom = std::max(bottom, y);
+      }
+  EXPECT_EQ(left, 156);
+  EXPECT_EQ(right, 185);
+  EXPECT_EQ(top, 33);
+  EXPECT_EQ(bottom, 60);
+}
 
 // The camera passed in is the one used, not the scene's. Setting the scene's
 // runtime camera to the other one is the whole point: a caller that names a

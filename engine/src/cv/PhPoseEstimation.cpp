@@ -784,7 +784,7 @@ std::optional<PhPoseRoi> phLandmarkRoiOfLandmarks(const PhLandmarks &landmarks,
 }
 
 std::vector<PhKeypoint3d> phPlaceLandmarks(const PhLandmarks &landmarks,
-                                           PhSensorIntrinsics k,
+                                           PhCameraIntrinsics k,
                                            int pictureWidth, int pictureHeight,
                                            const PhCameraPlacement &camera,
                                            float threshold) {
@@ -793,7 +793,7 @@ std::vector<PhKeypoint3d> phPlaceLandmarks(const PhLandmarks &landmarks,
   if (count < 29 || landmarks.image.size() < count)
     return out;
   if (!k.isValid() || k.width != pictureWidth)
-    k = PhSensorIntrinsics::fromFovY(pictureWidth, pictureHeight,
+    k = PhCameraIntrinsics::fromFovY(pictureWidth, pictureHeight,
                                      50.0f * std::numbers::pi_v<float> /
                                          180.0f);
   // How far away: each limb seen, its length across the picture against the

@@ -37,24 +37,24 @@ std::string infoOf(const rs2::sensor &sensor, rs2_camera_info info) {
   return sensor.supports(info) ? sensor.get_info(info) : std::string();
 }
 
-PhSensorDistortion toDistortion(rs2_distortion model) {
+PhLensDistortion toDistortion(rs2_distortion model) {
   switch (model) {
   case RS2_DISTORTION_BROWN_CONRADY:
   case RS2_DISTORTION_MODIFIED_BROWN_CONRADY:
-    return PhSensorDistortion::BrownConrady;
+    return PhLensDistortion::BrownConrady;
   case RS2_DISTORTION_INVERSE_BROWN_CONRADY:
-    return PhSensorDistortion::InverseBrownConrady;
+    return PhLensDistortion::InverseBrownConrady;
   case RS2_DISTORTION_KANNALA_BRANDT4:
-    return PhSensorDistortion::KannalaBrandt4;
+    return PhLensDistortion::KannalaBrandt4;
   default:
-    return PhSensorDistortion::None;
+    return PhLensDistortion::None;
   }
 }
 
-PhSensorIntrinsics intrinsicsOf(const rs2::frame &frame) {
+PhCameraIntrinsics intrinsicsOf(const rs2::frame &frame) {
   const rs2_intrinsics in =
       frame.get_profile().as<rs2::video_stream_profile>().get_intrinsics();
-  PhSensorIntrinsics k;
+  PhCameraIntrinsics k;
   k.width = in.width;
   k.height = in.height;
   k.fx = in.fx;

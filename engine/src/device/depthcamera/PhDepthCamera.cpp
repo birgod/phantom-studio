@@ -101,7 +101,7 @@ void turbo(float t, uint8_t *rgb) {
 } // namespace
 
 PhPointCloud depthToPointCloud(const PhImage &depth,
-                               const PhSensorIntrinsics &intrinsics,
+                               const PhCameraIntrinsics &intrinsics,
                                const PhImage *color,
                                const PointCloudParams &params) {
   PhPointCloud cloud;
@@ -127,7 +127,7 @@ PhPointCloud depthToPointCloud(const PhImage &depth,
   // on every frame of a live depth camera, for up to a few hundred thousand
   // pixels, so nothing is built twice. A ray's x and y per unit depth depend
   // only on its column and its row, so they are worked out once each.
-  // Pixel centres at whole coordinates (see PhSensorIntrinsics), carried
+  // Pixel centres at whole coordinates (see PhCameraIntrinsics), carried
   // into the intrinsics' grid when the depth image is another size.
   std::vector<float> rayX, rayY;
   for (int x = 0; x < w; x += stride)
@@ -135,6 +135,31 @@ PhPointCloud depthToPointCloud(const PhImage &depth,
   for (int y = 0; y < h; y += stride)
     rayY.push_back(((y + 0.5f) * sy - 0.5f - intrinsics.cy) / intrinsics.fy *
                    (scene ? -1.0f : 1.0f));
+  // Through a lens a ray depends on both, so an unrectified depth image (a
+  // time-of-flight camera's) has a table of them, kept from frame to frame.
+  const std::vector<PhVector2f> *lensRays = nullptr;
+  if (intrinsics.hasDistortion()) {
+    thread_local struct {
+      PhCameraIntrinsics intrinsics;
+      std::vector<float> rayX, rayY;
+      std::vector<PhVector2f> rays;
+    } cached;
+    if (!(cached.intrinsics == intrinsics) || cached.rayX != rayX ||
+        cached.rayY != rayY) {
+      const float sign = scene ? -1.0f : 1.0f;
+      cached.intrinsics = intrinsics;
+      cached.rayX = rayX;
+      cached.rayY = rayY;
+      cached.rays.clear();
+      cached.rays.reserve(rayX.size() * rayY.size());
+      for (const float y : rayY)
+        for (const float x : rayX) {
+          const PhVector2f ray = intrinsics.undistort(PhVector2f(x, y * sign));
+          cached.rays.emplace_back(ray.x(), ray.y() * sign);
+        }
+    }
+    lensRays = &cached.rays;
+  }
 
   // Where r, g and b sit in a pixel of the colour image, and its size.
   int ri = 0, gi = 0, bi = 0, pixelBytes = 0;
@@ -170,7 +195,12 @@ PhPointCloud depthToPointCloud(const PhImage &depth,
       if (!(z > 0.0f) || z < minDepth || z > maxDepth)
         continue;
       PhPointCloud::PackedPoint &point = out[count++];
-      point.position = PhVector3f(rayX[col] * z, rayY[row] * z, z);
+      if (lensRays) {
+        const PhVector2f &ray = (*lensRays)[row * rayX.size() + col];
+        point.position = PhVector3f(ray.x() * z, ray.y() * z, z);
+      } else {
+        point.position = PhVector3f(rayX[col] * z, rayY[row] * z, z);
+      }
       if (colorRow) {
         const uint8_t *px = colorRow + static_cast<size_t>(x) * pixelBytes;
         point.color[0] = px[ri];

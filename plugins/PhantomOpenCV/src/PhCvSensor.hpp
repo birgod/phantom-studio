@@ -24,10 +24,10 @@ cv::Mat depthToMat(const PhImage &depth);
 std::shared_ptr<PhImage> depthFromMat(const cv::Mat &mat, double scale = 1.0);
 
 // The 3x3 camera matrix K.
-cv::Matx33d cameraMatrix(const PhSensorIntrinsics &intrinsics);
+cv::Matx33d cameraMatrix(const PhCameraIntrinsics &intrinsics);
 
 // Distortion coefficients in OpenCV's order (k1 k2 p1 p2 k3), or the four of
 // its fisheye model for KannalaBrandt4. Empty for no distortion.
-cv::Mat distortionCoeffs(const PhSensorIntrinsics &intrinsics);
+cv::Mat distortionCoeffs(const PhCameraIntrinsics &intrinsics);
 
 } // namespace PhCv

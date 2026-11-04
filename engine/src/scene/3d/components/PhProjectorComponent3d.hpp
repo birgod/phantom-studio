@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhCameraIntrinsics.hpp"
 #include "PhColor.hpp"
 #include "PhLightSource3d.hpp"
 #include "PhMatrix.hpp"
@@ -80,6 +81,16 @@ public:
 
   void setLensShift(const PhVector2f &shift);
   PhVector2f getLensShift() const;
+
+  // fx / fy (PhProjection3d::setPixelAspect).
+  void setPixelAspect(float pixelAspect);
+  float getPixelAspect() const;
+
+  // Frames the same thing as measured optics: sets the resolution, the field
+  // of view, the lens shift and the pixel aspect from them, keeping the clip
+  // planes. The lens's bending is not carried.
+  void setIntrinsics(const PhCameraIntrinsics &intrinsics);
+  PhCameraIntrinsics getIntrinsics() const;
 
   void setTexture(PhSharedRef<PhTextureResource> texture);
   PhSharedRef<PhTextureResource> getTexture() const;
