@@ -1,0 +1,46 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhCalibrationProvider.hpp"
+#include "PhObject.hpp"
+#include "PhSubsystem.hpp"
+#include <memory>
+#include <string>
+#include <vector>
+
+// The ways of solving camera calibration there are, and the way to ask. Nobody
+// holds a provider: it is a plugin's code, so a question is put through here,
+// and unregistering waits for the questions under way. Safe from any thread.
+class PH_API PhCalibrationServer : public PhSubsystem, public PhObject {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhCalibrationServer();
+  ~PhCalibrationServer() override;
+
+  PhCalibrationServer(const PhCalibrationServer &) = delete;
+  PhCalibrationServer &operator=(const PhCalibrationServer &) = delete;
+
+  bool initialize() override;
+  void finalize() override;
+
+  // Replaces a provider of the same name.
+  void registerProvider(std::shared_ptr<PhCalibrationProvider> provider);
+  void unregisterProvider(const std::string &name);
+  std::vector<std::string> getProviderNames() const;
+  bool hasProvider() const;
+
+  // What PhCalibrationProvider answers, from the first provider registered.
+  // With none: nothing drawn, nothing found, and unsolved with the reason.
+  std::shared_ptr<PhImage> drawBoard(const PhCalibrationBoard &board,
+                                     int pixelsPerSquare) const;
+  PhBoardDetection detectBoard(const PhImage &image,
+                               const PhCalibrationBoard &board) const;
+  PhIntrinsicsSolution
+  solveIntrinsics(const std::vector<PhCalibrationView> &views, int width,
+                  int height, const PhIntrinsicsOptions &options) const;
+  PhPoseSolution solvePose(const PhCameraIntrinsics &intrinsics,
+                           const PhCalibrationView &view) const;
+};

@@ -8,6 +8,7 @@
 #include "PhVector.hpp"
 #include <memory>
 
+class PhLensCalibratorResource;
 class PhRenderTextureResource;
 
 class PH_API PhCameraComponent3d : public PhComponent3d {
@@ -84,6 +85,11 @@ public:
   // planes. The lens's bending is not carried.
   void setIntrinsics(const PhCameraIntrinsics &intrinsics);
   PhCameraIntrinsics getIntrinsics() const;
+
+  // Where the card's Apply Calibration and Place From Board take their answers.
+  // Only that: nothing follows it by itself, and it can be thrown away after.
+  PhSharedRef<PhLensCalibratorResource> getCalibrator() const;
+  void setCalibrator(PhSharedRef<PhLensCalibratorResource> calibrator);
 
   void setViewport(float x, float y, float width, float height);
   PhVector4f getViewport() const;

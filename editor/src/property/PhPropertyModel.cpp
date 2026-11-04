@@ -1,4 +1,5 @@
 #include "PhPropertyModel.hpp"
+#include "PhAssetAction.hpp"
 #include "PhDragItem.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorUiState.hpp"
@@ -3045,6 +3046,33 @@ QString PhPropertyModel::resourceTypeName() const {
 
 QVariantList PhPropertyModel::resourceProperties() const {
   return phReflectedProperties(_resource.get());
+}
+
+QVariantList PhPropertyModel::resourceActions() const {
+  QVariantList actions;
+  PhTypeInfo *type = _resource ? _resource->getTypeInfo() : nullptr;
+  if (!type)
+    return actions;
+  for (const PhAssetAction &action : PhAssetActions::forType(type->getName())) {
+    if (action.parameterCount != 0 || !action.condition.empty())
+      continue;
+    QVariantMap row;
+    row[QStringLiteral("method")] = QString::fromStdString(action.methodName);
+    row[QStringLiteral("label")] = QString::fromStdString(action.label);
+    actions.append(row);
+  }
+  return actions;
+}
+
+void PhPropertyModel::runResourceAction(const QString &method) {
+  PhTypeInfo *type = _resource ? _resource->getTypeInfo() : nullptr;
+  if (!type)
+    return;
+  for (const PhAssetAction &action : PhAssetActions::forType(type->getName()))
+    if (action.methodName == method.toStdString()) {
+      PhAssetActions::invoke(action, *_resource);
+      return;
+    }
 }
 
 quintptr PhPropertyModel::resourceKey() const {

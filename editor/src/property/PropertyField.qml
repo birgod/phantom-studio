@@ -273,8 +273,12 @@ RowLayout {
     }
 
     Component { id: readonlyEditor
+        // Wrapped in a panel, where a status or a path has to be read whole. A
+        // compact row is one line high, however long its value.
         Text { text: field.readonlyText(); color: theme.color.textSubtle; font.pixelSize: theme.font.size.small
-               verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
+               verticalAlignment: Text.AlignVCenter
+               wrapMode: field.compact ? Text.NoWrap : Text.Wrap
+               elide: field.compact ? Text.ElideMiddle : Text.ElideNone
                // Say why it cannot be edited, when the reason is not obvious
                // from the value itself (an unsupported physics backend, say).
                PhToolTip { text: pUnsupportedReason } } }

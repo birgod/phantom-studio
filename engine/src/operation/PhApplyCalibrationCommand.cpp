@@ -1,0 +1,141 @@
+#include "PhApplyCalibrationCommand.hpp"
+#include "PhCalibrationBoardComponent3d.hpp"
+#include "PhCalibrationBoardResource.hpp"
+#include "PhCameraComponent3d.hpp"
+#include "PhLensCalibratorResource.hpp"
+#include "PhLog.hpp"
+#include "PhNode3d.hpp"
+#include "PhQuaternion.hpp"
+#include "PhReflection.hpp"
+#include "PhScene3d.hpp"
+#include "PhSetPropertyCommand.hpp"
+#include "PhTransform.hpp"
+#include <functional>
+
+namespace {
+
+PhCameraComponent3d *asCamera(PhObject *object) {
+  return dynamic_cast<PhCameraComponent3d *>(object);
+}
+
+// The node in `scene` holding this board, or null.
+PhNode3d *nodeHolding(PhNode3d *node, const PhCalibrationBoardResource *board) {
+  if (!node)
+    return nullptr;
+  for (auto *component : node->getComponents<PhCalibrationBoardComponent3d>())
+    if (component->getBoard().get() == board)
+      return node;
+  for (PhNode3d *child : node->getChildren())
+    if (PhNode3d *found = nodeHolding(child, board))
+      return found;
+  return nullptr;
+}
+
+} // namespace
+
+PhApplyLensCalibrationCommand::PhApplyLensCalibrationCommand(
+    PhObject *component)
+    : _camera(asCamera(component)) {}
+
+void PhApplyLensCalibrationCommand::execute() {
+  PhCameraComponent3d *camera = _camera.get();
+  if (!camera)
+    return;
+  auto calibrator = camera->getCalibrator();
+  if (!calibrator.get() || !calibrator->hasSolution()) {
+    PH_LOG_WARN("Apply Calibration: the camera has no solved Lens Calibrator.");
+    return;
+  }
+  _previous = Optics{camera->getResolution(), camera->getFieldOfView(),
+                     camera->getLensShift(), camera->getPixelAspect()};
+  camera->setIntrinsics(calibrator->getIntrinsics());
+}
+
+void PhApplyLensCalibrationCommand::undo() {
+  PhCameraComponent3d *camera = _camera.get();
+  if (!camera || !_previous)
+    return;
+  camera->setResolution(_previous->resolution);
+  camera->setFieldOfView(_previous->fieldOfView);
+  camera->setLensShift(_previous->lensShift);
+  camera->setPixelAspect(_previous->pixelAspect);
+  _previous.reset();
+}
+
+PhPlaceCameraFromBoardCommand::PhPlaceCameraFromBoardCommand(
+    PhObject *component)
+    : _camera(asCamera(component)) {}
+
+PhPlaceCameraFromBoardCommand::~PhPlaceCameraFromBoardCommand() = default;
+
+void PhPlaceCameraFromBoardCommand::execute() {
+  PhCameraComponent3d *camera = _camera.get();
+  PhNode3d *node = camera ? camera->getNode() : nullptr;
+  if (!node)
+    return;
+  if (_position) {
+    _position->execute();
+    _rotation->execute();
+    return;
+  }
+  auto calibrator = camera->getCalibrator();
+  if (!calibrator.get()) {
+    PH_LOG_WARN("Place From Board: the camera has no Lens Calibrator.");
+    return;
+  }
+  // What the calibrator solved knows the lens; otherwise this camera's frame is
+  // the best there is.
+  const PhPoseSolution pose = calibrator->solveBoardPose(
+      calibrator->hasSolution() ? calibrator->getIntrinsics()
+                                : camera->getIntrinsics());
+  if (!pose.solved) {
+    PH_LOG_WARN("Place From Board: {}", pose.error);
+    return;
+  }
+
+  PhMatrix4f boardWorld = PhMatrix4f::Identity();
+  auto *scene = dynamic_cast<PhScene3d *>(node->getScene());
+  if (scene)
+    if (const PhNode3d *holder =
+            nodeHolding(scene->getRootNode(), calibrator->getBoard().get()))
+      boardWorld = holder->getWorldMatrix();
+
+  const PhMatrix4f world =
+      phCameraWorldFromPose(pose.opticalFromObject, boardWorld);
+  const PhMatrix4f local =
+      node->getParent()
+          ? PhMatrix4f(node->getParent()->getWorldMatrix().inverse() * world)
+          : world;
+  const PhTransformf transform(local);
+  _position = std::make_unique<PhSetPropertyCommand>(
+      node, "position",
+      PhVariant(std::make_shared<PhVector3f>(transform.position())));
+  _rotation = std::make_unique<PhSetPropertyCommand>(
+      node, "rotation",
+      PhVariant(std::make_shared<PhQuaternionf>(transform.rotation())));
+  _position->execute();
+  _rotation->execute();
+}
+
+void PhPlaceCameraFromBoardCommand::undo() {
+  if (!_position)
+    return;
+  _rotation->undo();
+  _position->undo();
+}
+
+PH_REGISTRATION {
+  PhType<PhApplyLensCalibrationCommand>("ApplyLensCalibrationCommand")
+      .module("Operation")
+      .base_class<PhCommand>()
+      .type_meta("label", std::string("Apply Calibration"))
+      .constructor<PhObject *>()
+      .params({"component"});
+
+  PhType<PhPlaceCameraFromBoardCommand>("PlaceCameraFromBoardCommand")
+      .module("Operation")
+      .base_class<PhCommand>()
+      .type_meta("label", std::string("Place From Board"))
+      .constructor<PhObject *>()
+      .params({"component"});
+}

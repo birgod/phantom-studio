@@ -5,6 +5,6 @@ version = "0.1.0"
 module = "OpenCV"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
-description = "OpenCV image processing nodes for the node graph."
+description = "OpenCV image processing nodes for the node graph, and camera calibration."
 category = "Vision"
 default_enabled = false

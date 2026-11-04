@@ -1,5 +1,6 @@
 #include "PhCameraComponent3d.hpp"
 #include "PhComponent3d.hpp"
+#include "PhLensCalibratorResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
@@ -218,6 +219,7 @@ struct PhCameraComponent3d::Impl {
 
   // Render target (null = main viewport)
   PhSharedRef<PhRenderTextureResource> targetTexture;
+  PhSharedRef<PhLensCalibratorResource> calibrator;
 };
 
 PhCameraComponent3d::PhCameraComponent3d() : _impl(std::make_unique<Impl>()) {
@@ -395,6 +397,17 @@ PhCameraIntrinsics PhCameraComponent3d::getIntrinsics() const {
                                          _impl->resolution.y());
 }
 
+PhSharedRef<PhLensCalibratorResource>
+PhCameraComponent3d::getCalibrator() const {
+  return _impl->calibrator;
+}
+
+void PhCameraComponent3d::setCalibrator(
+    PhSharedRef<PhLensCalibratorResource> calibrator) {
+  _impl->calibrator = std::move(calibrator);
+  notifyPropertyChanged("calibrator");
+}
+
 void PhCameraComponent3d::setViewport(float x, float y, float width,
                                       float height) {
   PhVector4f viewport(x, y, width, height);
@@ -503,6 +516,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Camera")
       .type_meta(PhMeta::PresetCategory, "Rendering")
       .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::ComponentCommands,
+                 "ApplyLensCalibrationCommand PlaceCameraFromBoardCommand")
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)
@@ -574,5 +589,10 @@ PH_REGISTRATION {
             "one for projection mapping -- at the cost of memory: 4x on a "
             "1920x1200 camera takes about 110 MB more.")
       .property("targetTexture", &PhCameraComponent3d::getTargetTexture,
-                &PhCameraComponent3d::setTargetTexture);
+                &PhCameraComponent3d::setTargetTexture)
+      .property("calibrator", &PhCameraComponent3d::getCalibrator,
+                &PhCameraComponent3d::setCalibrator)
+      .meta(PhMeta::Description,
+            "Where the card's Apply Calibration and Place From Board take "
+            "their answers. Nothing follows it by itself.");
 }

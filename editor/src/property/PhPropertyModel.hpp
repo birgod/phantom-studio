@@ -103,6 +103,8 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(QVariantList resourceProperties READ resourceProperties NOTIFY
                  resourceChanged)
   Q_PROPERTY(quintptr resourceKey READ resourceKey NOTIFY resourceChanged)
+  Q_PROPERTY(QVariantList resourceActions READ resourceActions NOTIFY
+                 resourceChanged)
   Q_PROPERTY(
       bool hasScriptResource READ hasScriptResource NOTIFY resourceChanged)
   Q_PROPERTY(QString scriptRunStatus READ scriptRunStatus NOTIFY
@@ -248,6 +250,11 @@ public:
   QString resourceName() const;
   QString resourceTypeName() const;
   QVariantList resourceProperties() const;
+  // The verbs the resource's type declares (PhMeta::AssetAction) that always
+  // apply and take nothing: { method, label }. The asset browser's menu has the
+  // rest.
+  QVariantList resourceActions() const;
+  Q_INVOKABLE void runResourceAction(const QString &method);
   quintptr resourceKey() const;
   bool hasScriptResource() const;
   QString scriptRunStatus() const { return _scriptRunStatus; }

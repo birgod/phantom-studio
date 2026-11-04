@@ -694,6 +694,20 @@ Rectangle {
             }
         }
 
+        Flow {
+            visible: propertyModel.hasResource && propertyModel.resourceActions.length > 0
+            Layout.fillWidth: true
+            spacing: theme.metric.spacingSmall
+            Repeater {
+                model: propertyModel.hasResource ? propertyModel.resourceActions : []
+                delegate: PhButton {
+                    required property var modelData
+                    text: modelData.label
+                    onClicked: propertyModel.runResourceAction(modelData.method)
+                }
+            }
+        }
+
         // ── 2D Node ──────────────────────────────────────────────────────
 
         // Transform: a card like the components below, so the values line up.

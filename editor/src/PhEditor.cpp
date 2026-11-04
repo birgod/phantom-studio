@@ -170,6 +170,9 @@ PhEditor &PhEditor::getInstance() {
 PhEditor::~PhEditor() { finalize(); }
 
 void PhEditor::configureQtQuickGraphicsApi() {
+  // Asked for by name: a virtual display has no Vulkan to present with.
+  if (qEnvironmentVariableIsSet("QSG_RHI_BACKEND"))
+    return;
 #if defined(Q_OS_MACOS)
   QQuickWindow::setGraphicsApi(QSGRendererInterface::MetalRhi);
 #elif defined(Q_OS_WIN)
