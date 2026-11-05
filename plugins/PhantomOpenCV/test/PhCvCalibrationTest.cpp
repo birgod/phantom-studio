@@ -1,5 +1,6 @@
 #include "PhCvCalibration.hpp"
 #include "PhCvImage.hpp"
+#include "PhCvSensor.hpp"
 #include <PhApplyCalibrationCommand.hpp>
 #include <PhBoardCalibratorResource.hpp>
 #include <PhCalibrationBoardComponent3d.hpp>
@@ -35,6 +36,7 @@
 #include <PhSensors.hpp>
 #include <PhTrackedPoseComponent3d.hpp>
 #include <PhTransform.hpp>
+#include <PhUndistort.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <PhZoomSweepCalibratorResource.hpp>
 #include <chrono>
@@ -60,9 +62,9 @@ namespace {
 
 PhCalibrationBoard makeBoard() {
   PhCalibrationBoard board;
-  board.squaresX = 10;
-  board.squaresY = 7;
-  board.squareLength = 0.04f;
+  board.columns = 10;
+  board.rows = 7;
+  board.spacing = 0.04f;
   board.markerLength = 0.03f;
   return board;
 }
@@ -176,7 +178,7 @@ PhCalibrationView viewOf(const PhCalibrationBoard &board,
                          const PhBoardDetection &detection) {
   PhCalibrationView view;
   for (size_t i = 0; i < detection.ids.size(); ++i) {
-    view.objectPoints.push_back(board.cornerPosition(detection.ids[i]));
+    view.objectPoints.push_back(board.pointPosition(detection.ids[i]));
     view.imagePoints.push_back(detection.pixels[i]);
   }
   return view;
@@ -256,10 +258,10 @@ TEST(PhCvCalibration, TheBoardsCornersAreWhereItsFrameSays) {
   const PhMatrix4f pose = makePose(0, 0, 0, 0, 0, 1.0f);
   const auto picture = photograph(*softened(*image), board, k, pose);
   const PhBoardDetection detection = provider->detectBoard(*picture, board);
-  ASSERT_EQ(static_cast<int>(detection.ids.size()), board.cornerCount());
+  ASSERT_EQ(static_cast<int>(detection.ids.size()), board.pointCount());
   for (size_t i = 0; i < detection.ids.size(); ++i) {
     const PhVector2f expected = k.project(
-        board.cornerPosition(detection.ids[i]) + PhVector3f(0.0f, 0.0f, 1.0f));
+        board.pointPosition(detection.ids[i]) + PhVector3f(0.0f, 0.0f, 1.0f));
     EXPECT_NEAR(detection.pixels[i].x(), expected.x(), 0.2f)
         << detection.ids[i];
     EXPECT_NEAR(detection.pixels[i].y(), expected.y(), 0.2f)
@@ -284,9 +286,9 @@ TEST(PhCvCalibration, PartOfTheBoardStillNamesItsCorners) {
   const auto picture = photograph(*softened(*image), board, k, pose);
   const PhBoardDetection detection = provider->detectBoard(*picture, board);
   ASSERT_GT(detection.ids.size(), 4u);
-  ASSERT_LT(static_cast<int>(detection.ids.size()), board.cornerCount());
+  ASSERT_LT(static_cast<int>(detection.ids.size()), board.pointCount());
   for (size_t i = 0; i < detection.ids.size(); ++i) {
-    const PhVector3f corner = board.cornerPosition(detection.ids[i]);
+    const PhVector3f corner = board.pointPosition(detection.ids[i]);
     const PhVector2f expected =
         k.project(corner + PhVector3f(0.42f, 0.0f, 0.6f));
     EXPECT_NEAR(detection.pixels[i].x(), expected.x(), 0.3f);
@@ -504,7 +506,7 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
     device->sensor->publish(std::move(frame));
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
-  ASSERT_GT(calibrator->getCornersInView(), board.cornerCount() / 2)
+  ASSERT_GT(calibrator->getCornersInView(), board.pointCount() / 2)
       << "the board was not found in the rendered picture";
 
   // Lost, then placed from what it sees.
@@ -542,7 +544,7 @@ TEST_F(PhCvCalibrationRender, AnExportedPdfIsTheSizeItSays) {
   boardAsset->setExportPath(pdf.string());
   ASSERT_TRUE(boardAsset->exportImage());
   const PhCalibrationBoard board = boardAsset->getBoard();
-  EXPECT_NEAR(board.squareLength, 0.027f, 1e-6f); // A4 landscape, 10 x 7
+  EXPECT_NEAR(board.spacing, 0.027f, 1e-6f); // A4 landscape, 10 x 7
 
   constexpr int kDpi = 200;
   const std::filesystem::path out = folder / "page";
@@ -558,19 +560,19 @@ TEST_F(PhCvCalibrationRender, AnExportedPdfIsTheSizeItSays) {
   EXPECT_NEAR(page.height(), 210.0 / 25.4 * kDpi, 1.5);
 
   const PhBoardDetection found = server->detectBoard(page, board);
-  ASSERT_EQ(static_cast<int>(found.ids.size()), board.cornerCount());
+  ASSERT_EQ(static_cast<int>(found.ids.size()), board.pointCount());
   const float expected = 27.0f / 25.4f * kDpi;
   for (size_t i = 0; i + 1 < found.ids.size(); ++i)
     if (found.ids[i + 1] == found.ids[i] + 1 &&
-        found.ids[i] % (board.squaresX - 1) != board.squaresX - 2)
+        found.ids[i] % board.pointColumns() != board.pointColumns() - 1)
       EXPECT_NEAR(found.pixels[i + 1].x() - found.pixels[i].x(), expected,
                   0.5f);
   // The whole board end to end, where an error would add up.
   const size_t last = found.ids.size() - 1;
   EXPECT_NEAR(found.pixels[last].x() - found.pixels[0].x(),
-              expected * (board.squaresX - 2), 1.0f);
+              expected * (board.columns - 2), 1.0f);
   EXPECT_NEAR(found.pixels[last].y() - found.pixels[0].y(),
-              expected * (board.squaresY - 2), 1.0f);
+              expected * (board.rows - 2), 1.0f);
   // In the middle of the sheet.
   EXPECT_NEAR(0.5f * (found.pixels[last].x() + found.pixels[0].x()),
               0.5f * page.width(), 1.5f);
@@ -587,7 +589,7 @@ TEST_F(PhCvCalibrationRender, AScreenBoardIsWholePixelsAndCanBeFound) {
   EXPECT_EQ(image->height(), 1080);
   const PhCalibrationBoard board = boardAsset->getBoard();
   const PhBoardDetection found = server->detectBoard(*image, board);
-  ASSERT_EQ(static_cast<int>(found.ids.size()), board.cornerCount());
+  ASSERT_EQ(static_cast<int>(found.ids.size()), board.pointCount());
   EXPECT_NEAR(found.pixels[1].x() - found.pixels[0].x(), 154.0f, 0.1f);
 }
 
@@ -664,7 +666,7 @@ TEST_F(PhCvCalibrationRender, ASceneDrawnThroughALensIsSolvedBackToIt) {
     // Without a solver in the way: each corner against where this lens says it
     // goes.
     for (size_t i = 0; i < detection.ids.size(); ++i) {
-      const PhVector3f corner = board.cornerPosition(detection.ids[i]);
+      const PhVector3f corner = board.pointPosition(detection.ids[i]);
       const PhVector4f optical(
           pose * PhVector4f(corner.x(), corner.y(), corner.z(), 1.0f));
       const PhVector2f expected =
@@ -920,8 +922,8 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedThroughACamera) {
   thrownAsset->setSizing(PhCalibrationBoardSizing::Screen);
   thrownAsset->setScreenWidth(projector.width);
   thrownAsset->setScreenHeight(projector.height);
-  thrownAsset->setSquaresX(10);
-  thrownAsset->setSquaresY(7);
+  thrownAsset->setColumns(10);
+  thrownAsset->setRows(7);
   thrownAsset->setDictionary(PhArucoDictionary::Dict6x6_100);
   const auto printedImage = softened(*printedAsset->acquireImage());
   const auto thrownImage = softened(*thrownAsset->acquireImage());
@@ -1039,8 +1041,8 @@ TEST_F(PhCvCalibrationRender, TheProjectedBoardKnowsItsPixels) {
   asset.setSizing(PhCalibrationBoardSizing::Screen);
   asset.setScreenWidth(1280);
   asset.setScreenHeight(800);
-  asset.setSquaresX(10);
-  asset.setSquaresY(7);
+  asset.setColumns(10);
+  asset.setRows(7);
   // The picture itself is the check: what the detector finds on it is what the
   // asset says it drew.
   const auto image = softened(*asset.acquireImage());
@@ -1048,13 +1050,13 @@ TEST_F(PhCvCalibrationRender, TheProjectedBoardKnowsItsPixels) {
   ASSERT_GE(found.ids.size(), 40u);
   for (size_t i = 0; i < found.ids.size(); ++i) {
     PhVector2f pixel;
-    ASSERT_TRUE(asset.screenPixelOfCorner(found.ids[i], pixel));
+    ASSERT_TRUE(asset.screenPixelOfPoint(found.ids[i], pixel));
     EXPECT_NEAR(pixel.x(), found.pixels[i].x(), 0.3f) << found.ids[i];
     EXPECT_NEAR(pixel.y(), found.pixels[i].y(), 0.3f) << found.ids[i];
   }
   PhCalibrationBoardResource paper;
   PhVector2f ignored;
-  EXPECT_FALSE(paper.screenPixelOfCorner(0, ignored));
+  EXPECT_FALSE(paper.screenPixelOfPoint(0, ignored));
 }
 
 TEST_F(PhCvCalibrationRender, ACameraIsFoundOnWhatCarriesIt) {
@@ -1482,9 +1484,9 @@ float zoomNodalAt(float zoom) { return 0.15f * zoom; }
 
 PhCalibrationBoard wideBoard() {
   PhCalibrationBoard board;
-  board.squaresX = 12;
-  board.squaresY = 8;
-  board.squareLength = 0.09f;
+  board.columns = 12;
+  board.rows = 8;
+  board.spacing = 0.09f;
   board.markerLength = 0.07f;
   return board;
 }
@@ -1654,4 +1656,357 @@ TEST_F(PhCvCalibrationRender, ASweepSaysWhatItNeeds) {
       PhReflectionArchive::save(rig.sweep.get(), rig.sweep->getTypeInfo())));
   EXPECT_EQ(back.getViews(), rig.sweep->getViews());
   EXPECT_EQ(back.getViewCount(), 2);
+}
+
+// Every pattern, through the same lens: what was found has to be the point it
+// says it is, however the board is turned. A grid found the wrong way round
+// still solves a lens, so this is the only place that would show it.
+namespace {
+
+PhCalibrationBoard patternBoard(PhBoardPattern pattern, int columns, int rows) {
+  PhCalibrationBoard board;
+  board.pattern = pattern;
+  board.columns = columns;
+  board.rows = rows;
+  board.spacing = 0.03f;
+  board.circleDiameter = 0.015f;
+  board.markerLength = 0.0225f;
+  return board;
+}
+
+PhCameraIntrinsics bendingLens() {
+  PhCameraIntrinsics k = truthLens();
+  k.distortion = PhLensDistortion::BrownConrady;
+  k.coeffs = {-0.18f, 0.05f, 0.0008f, -0.0006f, 0.0f, 0.0f, 0.0f, 0.0f};
+  return k;
+}
+
+float worstPointError(const PhBoardDetection &found,
+                      const PhCalibrationBoard &board,
+                      const PhCameraIntrinsics &k, const PhMatrix4f &pose) {
+  float worst = 0.0f;
+  for (size_t i = 0; i < found.ids.size(); ++i) {
+    const PhVector3f p = board.pointPosition(found.ids[i]);
+    const PhVector4f seen(pose * PhVector4f(p.x(), p.y(), p.z(), 1.0f));
+    const PhVector2f expected =
+        k.project(PhVector3f(seen.x(), seen.y(), seen.z()));
+    worst = std::max(worst, std::hypot(expected.x() - found.pixels[i].x(),
+                                       expected.y() - found.pixels[i].y()));
+  }
+  return worst;
+}
+
+struct PatternCase {
+  const char *name;
+  PhCalibrationBoard board;
+  float tolerance; // pixels
+};
+
+std::vector<PatternCase> patternCases() {
+  return {
+      {"Chessboard", patternBoard(PhBoardPattern::Chessboard, 11, 8), 0.35f},
+      {"Circles", patternBoard(PhBoardPattern::Circles, 9, 6), 0.8f},
+      {"AsymmetricCircles",
+       patternBoard(PhBoardPattern::AsymmetricCircles, 5, 9), 0.8f},
+  };
+}
+
+} // namespace
+
+TEST(PhCvBoardPatterns, EveryPointIsThePointItSaysAtAnyTurn) {
+  auto provider = phCreateCvCalibrationProvider();
+  const PhCameraIntrinsics k = bendingLens();
+  for (const PatternCase &c : patternCases()) {
+    const auto drawn = provider->drawBoard(c.board, 48);
+    ASSERT_NE(drawn, nullptr) << c.name;
+    const auto image = softened(*drawn);
+    std::vector<float> turns = {0.0f, 0.4f, -0.4f, 0.9f};
+    if (c.board.hasWayUp())
+      turns.insert(turns.end(), {1.6f, -1.6f, 3.1f, 2.4f, -2.4f});
+    for (const float turn : turns) {
+      // Rodrigues of a roll, then a tilt.
+      const PhMatrix4f roll = makePose(0, 0, turn, 0, 0, 0);
+      const PhMatrix4f tilt = makePose(0.3f, -0.25f, 0, 0.02f, -0.01f, 0.55f);
+      const PhMatrix4f pose(tilt * roll);
+      const auto picture = photograph(*image, c.board, k, pose);
+      const PhBoardDetection found = provider->detectBoard(*picture, c.board);
+      ASSERT_EQ(static_cast<int>(found.ids.size()), c.board.pointCount())
+          << c.name << " at " << turn;
+      const float worst = worstPointError(found, c.board, k, pose);
+      EXPECT_LT(worst, c.tolerance) << c.name << " at " << turn;
+    }
+  }
+}
+
+// A board that looks the same upside down is taken the way up it is nearest to,
+// so a view of it held roughly upright is right, and always the same.
+TEST(PhCvBoardPatterns, ABoardWithoutAWayUpIsTakenTheWayUpItIsNearest) {
+  auto provider = phCreateCvCalibrationProvider();
+  const PhCameraIntrinsics k = truthLens();
+  const PhCalibrationBoard even =
+      patternBoard(PhBoardPattern::Chessboard, 10, 8);
+  EXPECT_FALSE(even.hasWayUp());
+  const auto image = softened(*provider->drawBoard(even, 48));
+  for (const float turn : {0.0f, 0.5f, -0.5f}) {
+    const PhMatrix4f pose(makePose(0.2f, 0.2f, 0, 0, 0, 0.55f) *
+                          makePose(0, 0, turn, 0, 0, 0));
+    const PhBoardDetection found =
+        provider->detectBoard(*photograph(*image, even, k, pose), even);
+    ASSERT_EQ(static_cast<int>(found.ids.size()), even.pointCount());
+    EXPECT_LT(worstPointError(found, even, k, pose), 0.35f) << turn;
+  }
+}
+
+// Part of a board without ids is no board at all.
+TEST(PhCvBoardPatterns, PartOfABoardWithoutIdsIsNotFound) {
+  auto provider = phCreateCvCalibrationProvider();
+  const PhCameraIntrinsics k = truthLens();
+  for (const PatternCase &c : patternCases()) {
+    EXPECT_FALSE(c.board.isFoundInPart());
+    const auto image = softened(*provider->drawBoard(c.board, 48));
+    const auto picture = photograph(*image, c.board, k,
+                                    makePose(0, 0, 0, 0.5f * 0.75f, 0, 0.5f));
+    EXPECT_TRUE(provider->detectBoard(*picture, c.board).ids.empty()) << c.name;
+  }
+}
+
+// A lens from each: the part that the whole of this asks for.
+TEST(PhCvBoardPatterns, EveryPatternSolvesTheLens) {
+  auto provider = phCreateCvCalibrationProvider();
+  const PhCameraIntrinsics truth = bendingLens();
+  for (const PatternCase &c : patternCases()) {
+    const auto image = softened(*provider->drawBoard(c.board, 48));
+    std::vector<PhCalibrationView> views;
+    float tilt = 0.35f;
+    for (const float v : {0.32f, 0.5f, 0.68f})
+      for (const float u : {0.3f, 0.5f, 0.7f}) {
+        const PhVector3f at =
+            truth.deproject(u * truth.width, v * truth.height, 0.75f);
+        for (const float turn : {tilt, -tilt}) {
+          const PhMatrix4f pose =
+              makePose(turn, -0.7f * turn, 0.1f, at.x(), at.y(), at.z());
+          const PhBoardDetection found = provider->detectBoard(
+              *photograph(*image, c.board, truth, pose), c.board);
+          if (!found.ids.empty())
+            views.push_back(viewOf(c.board, found));
+        }
+        tilt = -tilt;
+      }
+    ASSERT_GE(views.size(), 12u) << c.name;
+    PhIntrinsicsOptions options;
+    options.model = PhLensModel::Radial2;
+    const PhIntrinsicsSolution solution =
+        provider->solveIntrinsics(views, truth.width, truth.height, options);
+    ASSERT_TRUE(solution.solved) << c.name << ": " << solution.error;
+    const float apart = worstDisagreement(solution.intrinsics, truth, 0.15f);
+    EXPECT_LT(solution.rms, 0.5) << c.name;
+    EXPECT_LT(apart, 2.0f) << c.name;
+    EXPECT_NEAR(solution.intrinsics.fx, truth.fx, 0.01f * truth.fx) << c.name;
+  }
+}
+
+// A position, which is where a board found the wrong way round would show: the
+// camera behind a board held upside down.
+TEST(PhCvBoardPatterns, APoseFromAnUpsideDownBoardIsTheRightOne) {
+  auto provider = phCreateCvCalibrationProvider();
+  const PhCameraIntrinsics k = bendingLens();
+  for (const PatternCase &c : patternCases()) {
+    if (!c.board.hasWayUp())
+      continue;
+    const auto image = softened(*provider->drawBoard(c.board, 48));
+    const PhMatrix4f pose(makePose(0.25f, 0.2f, 0, 0.02f, 0, 0.55f) *
+                          makePose(0, 0, 3.0f, 0, 0, 0));
+    const PhBoardDetection found =
+        provider->detectBoard(*photograph(*image, c.board, k, pose), c.board);
+    ASSERT_EQ(static_cast<int>(found.ids.size()), c.board.pointCount())
+        << c.name;
+    const PhPoseSolution solved =
+        provider->solvePose(k, viewOf(c.board, found));
+    ASSERT_TRUE(solved.solved) << c.name;
+    EXPECT_NEAR(solved.opticalFromObject(2, 3), pose(2, 3), 0.005f) << c.name;
+    EXPECT_NEAR(solved.opticalFromObject(0, 0), pose(0, 0), 0.02f) << c.name;
+    EXPECT_NEAR(solved.opticalFromObject(1, 1), pose(1, 1), 0.02f) << c.name;
+  }
+}
+
+// What a chessboard OpenCV calls 10 x 7, of 24 mm squares, is here. It is what
+// had been printed in the older tool this replaces.
+TEST(PhCvBoardPatterns, AChessboardCountsItsSquaresNotItsCorners) {
+  PhCalibrationBoard board = patternBoard(PhBoardPattern::Chessboard, 11, 8);
+  board.spacing = 0.024f;
+  EXPECT_EQ(board.pointColumns(), 10);
+  EXPECT_EQ(board.pointRows(), 7);
+  EXPECT_TRUE(board.hasWayUp());
+  auto provider = phCreateCvCalibrationProvider();
+  const PhCameraIntrinsics k = truthLens();
+  const auto image = softened(*provider->drawBoard(board, 64));
+  EXPECT_EQ(image->width(), 13 * 64);
+  EXPECT_EQ(image->height(), 10 * 64);
+  const PhMatrix4f pose = makePose(0, 0, 0, 0, 0, 0.5f);
+  const PhBoardDetection found =
+      provider->detectBoard(*photograph(*image, board, k, pose), board);
+  ASSERT_EQ(found.ids.size(), 70u);
+  // The nearest corner to the top left is the first, at 24 mm steps.
+  EXPECT_NEAR(found.pixels[1].x() - found.pixels[0].x(), 900.0f * 0.048f, 0.5f);
+  EXPECT_LT(worstPointError(found, board, k, pose), 0.35f);
+}
+
+// Two boards in one picture are refused only when they would be mixed up.
+TEST(PhCvBoardPatterns, TwoPatternsCanShareAPicture) {
+  auto provider = phCreateCvCalibrationProvider();
+  const PhCalibrationBoard charuco =
+      patternBoard(PhBoardPattern::ChArUco, 8, 6);
+  const PhCalibrationBoard chess =
+      patternBoard(PhBoardPattern::Chessboard, 8, 5);
+  EXPECT_FALSE(phBoardsConfusable(charuco, chess));
+  PhCalibrationBoard other = chess;
+  other.columns = 9;
+  EXPECT_TRUE(phBoardsConfusable(chess, other));
+  // A ChArUco board is not read as a chessboard, nor the reverse.
+  const auto chessImage = softened(*provider->drawBoard(chess, 48));
+  const auto charucoImage = softened(*provider->drawBoard(charuco, 48));
+  EXPECT_TRUE(provider->detectBoard(*chessImage, charuco).ids.empty());
+  EXPECT_TRUE(provider->detectBoard(*charucoImage, chess).ids.empty());
+}
+
+// A camera's picture rather than a drawing: out of focus, grainy and flat.
+TEST(PhCvBoardPatterns, ABlurredGrainyBoardIsStillFound) {
+  auto provider = phCreateCvCalibrationProvider();
+  const PhCameraIntrinsics k = bendingLens();
+  for (const PatternCase &c : patternCases()) {
+    const PhMatrix4f pose(makePose(0.3f, -0.24f, 0, 0.02f, -0.01f, 0.55f) *
+                          makePose(0, 0, 0.3f, 0, 0, 0));
+    const auto sharp = photograph(*softened(*provider->drawBoard(c.board, 48)),
+                                  c.board, k, pose);
+    // Grain is what decides it, so one draw of it proves little.
+    for (uint64_t draw = 1; draw <= 8; ++draw) {
+      cv::setRNGSeed(static_cast<int>(draw));
+      cv::Mat picture = PhCv::toMat(*sharp).clone();
+      cv::GaussianBlur(picture, picture, cv::Size(), 2.0);
+      cv::Mat values;
+      picture.convertTo(values, CV_32FC4);
+      values = values * 0.35 + cv::Scalar(30, 30, 30, 0);
+      cv::Mat grain(values.size(), values.type());
+      cv::randn(grain, cv::Scalar::all(0), cv::Scalar(8, 8, 8, 0));
+      values += grain;
+      values.convertTo(picture, CV_8UC4);
+      const PhBoardDetection found =
+          provider->detectBoard(*PhCv::toImage(picture), c.board);
+      ASSERT_EQ(static_cast<int>(found.ids.size()), c.board.pointCount())
+          << c.name << ", draw " << draw;
+      EXPECT_LT(worstPointError(found, c.board, k, pose), 1.2f)
+          << c.name << ", draw " << draw;
+    }
+  }
+}
+
+// Grain on a white wall is thousands of blobs. Looking for a grid among them
+// took seconds a frame, with the live view standing still.
+TEST(PhCvBoardPatterns, APictureOfNoBoardIsNotSearchedForLong) {
+  auto provider = phCreateCvCalibrationProvider();
+  const PhCalibrationBoard board = patternBoard(PhBoardPattern::Circles, 9, 6);
+  cv::Mat grain(360, 640, CV_8UC4);
+  cv::randu(grain, cv::Scalar::all(0), cv::Scalar::all(255));
+  const auto started = std::chrono::steady_clock::now();
+  EXPECT_TRUE(provider->detectBoard(*PhCv::toImage(grain), board).ids.empty());
+  EXPECT_LT(
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
+          .count(),
+      3.0);
+}
+
+// The engine's undistort against OpenCV's, pixel by pixel: the same lens has to
+// send every pixel to the same place, for every model.
+TEST(PhCvUndistort, AgreesWithOpenCV) {
+  cv::Mat picture(360, 640, CV_8UC3);
+  cv::randu(picture, cv::Scalar::all(0), cv::Scalar::all(255));
+  cv::GaussianBlur(picture, picture, cv::Size(), 3.0);
+  // Back to the full range after smoothing, so a pixel off would show.
+  cv::normalize(picture, picture, 0, 255, cv::NORM_MINMAX);
+  const auto image = PhCv::toImage(picture);
+
+  PhCameraIntrinsics k = bendingLens();
+  k = k.resized(640, 360);
+  for (const auto coefficients :
+       {std::array<float, 8>{-0.18f, 0.05f, 0.0008f, -0.0006f, 0, 0, 0, 0},
+        std::array<float, 8>{-0.3f, 0.1f, 0.0005f, 0.0005f, 0.01f, 0.05f, 0.01f,
+                             0.0f}}) {
+    k.coeffs = coefficients;
+    cv::Mat expected;
+    cv::undistort(picture, expected, cv::Mat(PhCv::cameraMatrix(k)),
+                  PhCv::distortionCoeffs(k));
+    PhUndistorter undistorter;
+    const auto out = undistorter.apply(*image, k, PhUndistortFit::SameLens);
+    ASSERT_NE(out, nullptr);
+    double sum = 0.0;
+    int worst = 0;
+    size_t counted = 0;
+    for (int y = 8; y < k.height - 8; ++y)
+      for (int x = 8; x < k.width - 8; ++x) {
+        const uint8_t *ours = out->data() + (y * k.width + x) * 3;
+        const cv::Vec3b theirs = expected.at<cv::Vec3b>(y, x);
+        for (int c = 0; c < 3; ++c) {
+          const int d = std::abs(static_cast<int>(ours[c]) - theirs[c]);
+          sum += d;
+          worst = std::max(worst, d);
+          ++counted;
+        }
+      }
+    const double mean = sum / static_cast<double>(counted);
+    EXPECT_LT(mean, 1.0);
+    EXPECT_LE(worst, 8);
+  }
+}
+
+// Printed, every pattern comes out the size it says: a PDF made into a picture
+// at a known resolution, the points found in it and measured, in the middle of
+// the sheet.
+TEST_F(PhCvCalibrationRender, EveryPatternPrintsTheSizeItSays) {
+  if (std::system("pdftoppm -v > /dev/null 2>&1") != 0)
+    GTEST_SKIP() << "pdftoppm is not installed";
+  auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+  ASSERT_NE(server, nullptr);
+  const auto folder =
+      std::filesystem::temp_directory_path() /
+      ("phantom-patterns-" +
+       std::to_string(
+           std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::create_directories(folder);
+
+  constexpr int kDpi = 200;
+  const float pixelsPerMetre = kDpi / 0.0254f;
+  for (const PatternCase &c : patternCases()) {
+    PhCalibrationBoardResource asset;
+    asset.setPattern(c.board.pattern);
+    asset.setColumns(c.board.columns);
+    asset.setRows(c.board.rows);
+    const std::filesystem::path pdf = folder / (std::string(c.name) + ".pdf");
+    asset.setExportPath(pdf.string());
+    ASSERT_TRUE(asset.exportImage()) << c.name;
+    const PhCalibrationBoard board = asset.getBoard();
+    ASSERT_TRUE(board.isValid()) << c.name;
+
+    const std::filesystem::path out = folder / c.name;
+    const std::string command = "pdftoppm -png -singlefile -r " +
+                                std::to_string(kDpi) + " \"" + pdf.string() +
+                                "\" \"" + out.string() + "\"";
+    ASSERT_EQ(std::system(command.c_str()), 0) << c.name;
+    PhImage page((out.string() + ".png").c_str());
+    ASSERT_TRUE(page.isValid()) << c.name;
+
+    const PhBoardDetection found = server->detectBoard(page, board);
+    ASSERT_EQ(static_cast<int>(found.ids.size()), board.pointCount()) << c.name;
+    const PhVector2f middle(0.5f * (page.width() - 1.0f),
+                            0.5f * (page.height() - 1.0f));
+    for (size_t i = 0; i < found.ids.size(); ++i) {
+      const PhVector3f at = board.pointPosition(found.ids[i]);
+      EXPECT_NEAR(found.pixels[i].x(), middle.x() + at.x() * pixelsPerMetre,
+                  1.5f)
+          << c.name << " " << found.ids[i];
+      EXPECT_NEAR(found.pixels[i].y(), middle.y() + at.y() * pixelsPerMetre,
+                  1.5f)
+          << c.name << " " << found.ids[i];
+    }
+  }
+  std::filesystem::remove_all(folder);
 }

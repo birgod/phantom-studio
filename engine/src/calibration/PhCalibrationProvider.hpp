@@ -18,10 +18,10 @@ public:
 
   virtual std::string name() const = 0;
 
-  // The board as a picture, `pixelsPerSquare` to a square and nothing around
+  // The board as a picture, `pixelsPerCell` to a square and nothing around
   // it, RGBA8. Null when it cannot be drawn.
   virtual std::shared_ptr<PhImage> drawBoard(const PhCalibrationBoard &board,
-                                             int pixelsPerSquare) = 0;
+                                             int pixelsPerCell) = 0;
 
   // The corners of the board found in a picture. Empty ids when it is not
   // there.

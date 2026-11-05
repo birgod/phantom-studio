@@ -191,7 +191,7 @@ bool PhHandEyeCalibratorResource::solve() {
     }
     PhCalibrationView seen;
     for (size_t i = 0; i < view.board.ids.size(); ++i) {
-      seen.objectPoints.push_back(board.cornerPosition(view.board.ids[i]));
+      seen.objectPoints.push_back(board.pointPosition(view.board.ids[i]));
       seen.imagePoints.emplace_back(view.board.pixels[2 * i],
                                     view.board.pixels[2 * i + 1]);
     }

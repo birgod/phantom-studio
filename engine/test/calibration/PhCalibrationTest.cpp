@@ -33,9 +33,9 @@ public:
   std::string name() const override { return "scripted"; }
 
   std::shared_ptr<PhImage> drawBoard(const PhCalibrationBoard &board,
-                                     int pixelsPerSquare) override {
-    return std::make_shared<PhImage>(board.squaresX * pixelsPerSquare,
-                                     board.squaresY * pixelsPerSquare,
+                                     int pixelsPerCell) override {
+    return std::make_shared<PhImage>(board.cellsAcross() * pixelsPerCell,
+                                     board.cellsDown() * pixelsPerCell,
                                      PhPixelFormat::RGBA8);
   }
 
@@ -46,7 +46,7 @@ public:
     const int where = image.data()[0];
     if (where == 0)
       return detection;
-    for (int id = 0; id < board.cornerCount(); ++id) {
+    for (int id = 0; id < board.pointCount(); ++id) {
       detection.ids.push_back(id);
       detection.pixels.emplace_back(
           static_cast<float>(where * 4 + id % 7 * 10),
@@ -152,7 +152,7 @@ protected:
 
   // Shows the board at `where` until the calibrator has looked at it.
   void showAndWait(int where) {
-    const int corners = where == 0 ? 0 : board->getBoard().cornerCount();
+    const int corners = where == 0 ? 0 : board->getBoard().pointCount();
     camera->show(where);
     ASSERT_TRUE(waitFor([&] {
       camera->show(where);
@@ -174,40 +174,40 @@ bool PhCalibrationFixture::_ready = false;
 
 TEST(PhCalibrationBoard, CornersRunAlongTheRowsAboutTheMiddle) {
   PhCalibrationBoard board;
-  board.squaresX = 5;
-  board.squaresY = 4;
-  board.squareLength = 0.1f;
-  EXPECT_EQ(board.cornerCount(), 12);
+  board.columns = 5;
+  board.rows = 4;
+  board.spacing = 0.1f;
+  EXPECT_EQ(board.pointCount(), 12);
   EXPECT_FLOAT_EQ(board.width(), 0.5f);
 
   // The first is one square in from the top left, y down.
-  const PhVector3f first = board.cornerPosition(0);
+  const PhVector3f first = board.pointPosition(0);
   EXPECT_NEAR(first.x(), -0.15f, 1e-6f);
   EXPECT_NEAR(first.y(), -0.1f, 1e-6f);
   // Row 1 starts after the 4 corners of row 0.
-  const PhVector3f next = board.cornerPosition(4);
+  const PhVector3f next = board.pointPosition(4);
   EXPECT_NEAR(next.x(), -0.15f, 1e-6f);
   EXPECT_NEAR(next.y(), 0.0f, 1e-6f);
   // The middle of the board is the origin.
-  const PhVector3f last = board.cornerPosition(11);
+  const PhVector3f last = board.pointPosition(11);
   EXPECT_NEAR(last.x(), 0.15f, 1e-6f);
   EXPECT_NEAR(last.y(), 0.1f, 1e-6f);
   // On a node, y is up.
-  EXPECT_NEAR(phBoardCornerInNode(board, 0).y(), 0.1f, 1e-6f);
+  EXPECT_NEAR(phBoardPointInNode(board, 0).y(), 0.1f, 1e-6f);
 }
 
 TEST(PhCalibrationBoard, OnlyABoardThatCanExistIsValid) {
   PhCalibrationBoard board;
   EXPECT_TRUE(board.isValid());
-  board.markerLength = board.squareLength;
+  board.markerLength = board.spacing;
   EXPECT_FALSE(board.isValid());
   board = {};
-  board.squaresX = 2;
+  board.columns = 2;
   EXPECT_FALSE(board.isValid());
   // 100 white squares need a dictionary of at least 100 markers.
   board = {};
-  board.squaresX = 20;
-  board.squaresY = 10;
+  board.columns = 20;
+  board.rows = 10;
   board.dictionary = PhArucoDictionary::Dict5x5_50;
   EXPECT_FALSE(board.isValid());
   board.dictionary = PhArucoDictionary::Dict5x5_100;
@@ -248,13 +248,13 @@ TEST(PhCalibration, ACameraPlacedFromAPoseSeesTheBoardTheSame) {
 
   const PhMatrix4f toCamera(cameraWorld.inverse());
   for (const int id : {0, 6, 20, 34}) {
-    const PhVector3f corner = board.cornerPosition(id);
+    const PhVector3f corner = board.pointPosition(id);
     const PhVector4f optical(
         pose * PhVector4f(corner.x(), corner.y(), corner.z(), 1.0f));
     const PhVector2f expected =
         k.project(PhVector3f(optical.x(), optical.y(), optical.z()));
 
-    const PhVector3f onNode = phBoardCornerInNode(board, id);
+    const PhVector3f onNode = phBoardPointInNode(board, id);
     const PhVector4f world(
         boardWorld * PhVector4f(onNode.x(), onNode.y(), onNode.z(), 1.0f));
     // A camera node's frame: x right, y up, z forward.
@@ -268,20 +268,20 @@ TEST(PhCalibration, ACameraPlacedFromAPoseSeesTheBoardTheSame) {
 
 TEST(PhBoardPrint, APageGivesSquaresOfWholeMillimetres) {
   PhCalibrationBoard board;
-  board.squaresX = 10;
-  board.squaresY = 7;
+  board.columns = 10;
+  board.rows = 7;
   // A4 landscape less 10 mm all round: 277 / 10 and 190 / 7.
   PhCalibrationBoard sized =
       phBoardForPaper(board, PhPaperSize::A4, true, 10.0f);
-  EXPECT_NEAR(sized.squareLength, 0.027f, 1e-6f);
+  EXPECT_NEAR(sized.spacing, 0.027f, 1e-6f);
   EXPECT_NEAR(sized.markerLength, 0.02025f, 1e-6f);
   EXPECT_TRUE(sized.isValid());
   // Portrait, the width decides: 190 / 10.
   sized = phBoardForPaper(board, PhPaperSize::A4, false, 10.0f);
-  EXPECT_NEAR(sized.squareLength, 0.019f, 1e-6f);
+  EXPECT_NEAR(sized.spacing, 0.019f, 1e-6f);
   // Larger paper, larger squares: A2 landscape, 574 / 10 and 400 / 7.
   sized = phBoardForPaper(board, PhPaperSize::A2, true, 10.0f);
-  EXPECT_NEAR(sized.squareLength, 0.057f, 1e-6f);
+  EXPECT_NEAR(sized.spacing, 0.057f, 1e-6f);
   // A margin that leaves nothing is not a board.
   sized = phBoardForPaper(board, PhPaperSize::A4, true, 200.0f);
   EXPECT_FALSE(sized.isValid());
@@ -289,11 +289,11 @@ TEST(PhBoardPrint, APageGivesSquaresOfWholeMillimetres) {
 
 TEST(PhBoardPrint, AScreenGivesSquaresOfWholePixels) {
   PhCalibrationBoard board;
-  board.squaresX = 10;
-  board.squaresY = 7;
-  EXPECT_EQ(phScreenPixelsPerSquare(board, 1920, 1080), 154); // 1080 / 7
+  board.columns = 10;
+  board.rows = 7;
+  EXPECT_EQ(phScreenPixelsPerCell(board, 1920, 1080), 154); // 1080 / 7
   const PhCalibrationBoard sized = phBoardForScreen(board, 1920, 1080, 600.0f);
-  EXPECT_NEAR(sized.squareLength, 154.0f * 0.6f / 1920.0f, 1e-6f);
+  EXPECT_NEAR(sized.spacing, 154.0f * 0.6f / 1920.0f, 1e-6f);
 }
 
 TEST(PhBoardPrint, ABoardGoesInTheMiddleOfAWhitePage) {
@@ -316,8 +316,8 @@ TEST(PhBoardPrint, ABoardGoesInTheMiddleOfAWhitePage) {
 // is the board's true size, in points.
 TEST(PhBoardPrint, APdfSaysItsSizeInPoints) {
   PhCalibrationBoard board;
-  board.squaresX = 10;
-  board.squaresY = 7;
+  board.columns = 10;
+  board.rows = 7;
   board = phBoardForPaper(board, PhPaperSize::A4, true, 10.0f);
   PhImage image(1000, 700, PhPixelFormat::RGBA8);
   image.fill(255, 255, 255, 255);
@@ -420,7 +420,7 @@ TEST_F(PhCalibrationFixture, TheBoardIsATextureThatRedrawsWhenItChanges) {
   EXPECT_EQ(first->width(), 1000);
   EXPECT_EQ(first->height(), 700);
   EXPECT_EQ(board->acquireImage(), first) << "drawn again for nothing";
-  board->setSquaresX(12);
+  board->setColumns(12);
   auto second = board->acquireImage();
   ASSERT_NE(second, nullptr);
   EXPECT_EQ(second->width(), 1200);
@@ -514,7 +514,7 @@ TEST_F(PhCalibrationFixture, SolvingAsksForTheBoardsPointsAndKeepsTheAnswer) {
   EXPECT_EQ(provider->lastOptions.model, PhLensModel::Rational);
   const PhCalibrationBoard description = board->getBoard();
   EXPECT_EQ(provider->lastViews[0].objectPoints[3],
-            description.cornerPosition(3));
+            description.pointPosition(3));
 
   // The worst of the last solution goes, and it is solved again.
   calibrator->removeWorstView();
@@ -670,4 +670,181 @@ TEST_F(PhCalibrationFixture, WithNoBoardInViewACameraStaysPut) {
   EXPECT_NEAR(node->getWorldMatrix()(0, 3), 1.0f, 1e-5f);
   place.undo();
   EXPECT_NEAR(node->getWorldMatrix()(0, 3), 1.0f, 1e-5f);
+}
+
+// Every pattern says where its points are from one place, and the sizes that
+// follow from a sheet or a screen count what the pattern needs around it.
+TEST(PhCalibrationBoard, EachPatternLaysOutItsPoints) {
+  PhCalibrationBoard board;
+  board.columns = 11;
+  board.rows = 8;
+  board.spacing = 0.024f;
+
+  // Named by its inner corners elsewhere, 10 x 7.
+  board.pattern = PhBoardPattern::Chessboard;
+  EXPECT_EQ(board.pointColumns(), 10);
+  EXPECT_EQ(board.pointRows(), 7);
+  EXPECT_EQ(board.pointCount(), 70);
+  EXPECT_EQ(board.cellsAcross(), 13); // a square of white each side
+  EXPECT_EQ(board.cellsDown(), 10);
+  // The corner between the first four squares.
+  EXPECT_NEAR(board.pointPosition(0).x(), -4.5f * 0.024f, 1e-6f);
+  EXPECT_NEAR(board.pointPosition(0).y(), -3.0f * 0.024f, 1e-6f);
+  EXPECT_NEAR(board.pointPosition(69).x(), 4.5f * 0.024f, 1e-6f);
+  EXPECT_NEAR(board.pointPosition(69).y(), 3.0f * 0.024f, 1e-6f);
+
+  board.pattern = PhBoardPattern::Circles;
+  EXPECT_EQ(board.pointCount(), 88);
+  EXPECT_EQ(board.cellsAcross(), 11);
+  EXPECT_NEAR(board.pointPosition(0).x(), -5.0f * 0.024f, 1e-6f);
+  EXPECT_NEAR(board.pointPosition(1).x() - board.pointPosition(0).x(), 0.024f,
+              1e-6f);
+  EXPECT_NEAR(board.pointPosition(87).y(), 3.5f * 0.024f, 1e-6f);
+
+  // Every other row shifted a step, with the circles of a row two steps apart.
+  board.pattern = PhBoardPattern::AsymmetricCircles;
+  board.columns = 4;
+  board.rows = 11;
+  EXPECT_EQ(board.pointCount(), 44);
+  EXPECT_EQ(board.cellsAcross(), 8);
+  EXPECT_NEAR(board.pointPosition(1).x() - board.pointPosition(0).x(),
+              2.0f * 0.024f, 1e-6f);
+  EXPECT_NEAR(board.pointPosition(4).x() - board.pointPosition(0).x(), 0.024f,
+              1e-6f);
+  EXPECT_NEAR(board.pointPosition(4).y() - board.pointPosition(0).y(), 0.024f,
+              1e-6f);
+  // Symmetric about the middle overall, as a picture of it has to be.
+  EXPECT_NEAR(board.pointPosition(0).x(), -3.5f * 0.024f, 1e-6f);
+  EXPECT_NEAR(board.pointPosition(7).x(), 3.5f * 0.024f, 1e-6f);
+}
+
+TEST(PhCalibrationBoard, SaysWhichWayUpItHasAndWhenItCannotExist) {
+  PhCalibrationBoard board;
+  board.columns = 11;
+  board.rows = 8;
+  EXPECT_TRUE(board.hasWayUp());
+  EXPECT_TRUE(board.isFoundInPart());
+
+  board.pattern = PhBoardPattern::Chessboard;
+  EXPECT_TRUE(board.isValid());
+  EXPECT_TRUE(board.hasWayUp());
+  EXPECT_FALSE(board.isFoundInPart());
+  board.columns = 10;
+  EXPECT_TRUE(board.isValid());
+  EXPECT_FALSE(board.hasWayUp()); // half a turn keeps the colours
+  board.rows = 10;
+  EXPECT_FALSE(board.isValid()); // and a quarter turn keeps the shape
+
+  board.pattern = PhBoardPattern::Circles;
+  board.rows = 7;
+  EXPECT_TRUE(board.isValid());
+  EXPECT_FALSE(board.hasWayUp());
+  board.circleDiameter = board.spacing;
+  EXPECT_FALSE(board.isValid());
+  board.circleDiameter = 0.5f * board.spacing;
+
+  board.pattern = PhBoardPattern::AsymmetricCircles;
+  board.columns = 4;
+  board.rows = 11;
+  EXPECT_TRUE(board.hasWayUp());
+  board.rows = 10;
+  EXPECT_FALSE(board.hasWayUp());
+  board.columns = 10;
+  EXPECT_TRUE(board.isValid()); // as many across as down, and still not square
+}
+
+TEST(PhCalibrationBoard, ASheetCountsWhatThePatternNeedsAroundIt) {
+  PhCalibrationBoard board;
+  board.columns = 11;
+  board.rows = 8;
+  board.pattern = PhBoardPattern::Chessboard;
+  // A4 landscape, 277 x 190 inside the margins: 13 x 10 cells, so 19 mm.
+  const PhCalibrationBoard chess =
+      phBoardForPaper(board, PhPaperSize::A4, true, 10.0f);
+  EXPECT_NEAR(chess.spacing, 0.019f, 1e-6f);
+  EXPECT_NEAR(chess.width(), 0.247f, 1e-5f);
+
+  board.pattern = PhBoardPattern::AsymmetricCircles;
+  board.columns = 4;
+  board.rows = 11;
+  // 8 x 11 cells: 17 mm, and circles half of that.
+  const PhCalibrationBoard circles =
+      phBoardForPaper(board, PhPaperSize::A4, true, 10.0f);
+  EXPECT_NEAR(circles.spacing, 0.017f, 1e-6f);
+  EXPECT_NEAR(circles.circleDiameter, 0.0085f, 1e-6f);
+  EXPECT_TRUE(circles.isValid());
+
+  const PhCalibrationBoard screen = phBoardForScreen(board, 1920, 1080, 600.0f);
+  EXPECT_EQ(phScreenPixelsPerCell(screen, 1920, 1080), 98); // 1080 / 11
+  EXPECT_NEAR(screen.spacing, 98.0f * 0.6f / 1920.0f, 1e-6f);
+}
+
+TEST_F(PhCalibrationFixture, AProjectedPointIsWhereTheScreenShowsIt) {
+  board->setPattern(PhBoardPattern::Chessboard);
+  board->setColumns(11);
+  board->setRows(8);
+  board->setSizing(PhCalibrationBoardSizing::Screen);
+  board->setScreenWidth(1920);
+  board->setScreenHeight(1080);
+  const PhCalibrationBoard description = board->getBoard();
+  const int cell = phScreenPixelsPerCell(description, 1920, 1080);
+  ASSERT_EQ(cell, 108); // 10 cells down
+  PhVector2f pixel;
+  ASSERT_TRUE(board->screenPixelOfPoint(0, pixel));
+  const int left = (1920 - 13 * cell) / 2;
+  EXPECT_FLOAT_EQ(pixel.x(), static_cast<float>(left + 2 * cell) - 0.5f);
+  EXPECT_FLOAT_EQ(pixel.y(), static_cast<float>(2 * cell) - 0.5f);
+  EXPECT_FALSE(board->screenPixelOfPoint(70, pixel));
+}
+
+TEST(PhCalibrationBoardAsset, ItsPatternSurvivesAnAsset) {
+  PhCalibrationBoardResource asset;
+  asset.setPattern(PhBoardPattern::AsymmetricCircles);
+  asset.setColumns(4);
+  asset.setRows(11);
+  asset.setSizing(PhCalibrationBoardSizing::Custom);
+  asset.setSpacing(0.02f);
+  asset.setCircleDiameter(0.012f);
+  PhCalibrationBoardResource back;
+  PhReflectionArchive::load(
+      &back, back.getTypeInfo(),
+      PhReflectionArchive::save(&asset, asset.getTypeInfo()));
+  EXPECT_EQ(back.getBoard(), asset.getBoard());
+  EXPECT_EQ(back.getBoard().pattern, PhBoardPattern::AsymmetricCircles);
+  EXPECT_FLOAT_EQ(back.getBoard().circleDiameter, 0.012f);
+}
+
+// With the toggle on the picture is the straight one, and the lens it comes
+// with says so. Off, or with nothing solved, it is the annotated one.
+TEST_F(PhCalibrationFixture, ShowsTheStraightPictureOnceSolvedWhenAsked) {
+  calibrator->enable();
+  calibrator->setShowUndistorted(true);
+  const auto output = calibrator->find<PhCameraSensor>("Annotated");
+  showAndWait(0);
+  ASSERT_TRUE(waitFor([&] {
+    camera->show(0);
+    const auto frame = output->latest();
+    return frame && frame->image;
+  }));
+  EXPECT_FALSE(output->latest()->intrinsics.isValid()); // nothing solved yet
+
+  PhCameraIntrinsics lens = PhCameraIntrinsics::fromFovY(64, 48, 0.8f);
+  lens.distortion = PhLensDistortion::BrownConrady;
+  lens.coeffs[0] = -0.2f;
+  calibrator->setIntrinsics(lens);
+  EXPECT_TRUE(waitFor([&] {
+    camera->show(0);
+    const auto frame = output->latest();
+    return frame && frame->intrinsics.isValid() &&
+           frame->intrinsics.distortion == PhLensDistortion::None;
+  }));
+  const auto straight = output->latest();
+  ASSERT_NE(straight->image, nullptr);
+  EXPECT_EQ(straight->image->width(), 64);
+
+  calibrator->setShowUndistorted(false);
+  EXPECT_TRUE(waitFor([&] {
+    camera->show(0);
+    return !output->latest()->intrinsics.isValid();
+  }));
 }

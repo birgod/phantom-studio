@@ -10,14 +10,14 @@
 class PhImage;
 
 // What a board's size follows from.
-//   Paper   a sheet: squares of the largest whole millimetres that fit
-//   Screen  a screen's pixels and its measured width: squares of whole pixels
+//   Paper   a sheet: cells of the largest whole millimetres that fit
+//   Screen  a screen's pixels and its measured width: cells of whole pixels
 //   Custom  the lengths as typed: a board that already exists
 enum class PhCalibrationBoardSizing : uint8_t { Paper, Screen, Custom };
 
 // A calibration board as a project asset. It is a texture: shown on a sprite, a
 // monitor or a projector it is the board itself, and exportImage() writes it
-// for printing. What counts is that the squares come out the size it says.
+// for printing. What counts is that the cells come out the size it says.
 class PH_API PhCalibrationBoardResource : public PhTextureResource {
 private:
   struct Impl;
@@ -47,27 +47,31 @@ public:
   float getScreenWidthMm() const;
   void setScreenWidthMm(float millimetres);
 
-  int getSquaresX() const;
-  void setSquaresX(int squares);
-  int getSquaresY() const;
-  void setSquaresY(int squares);
-  float getSquareLength() const;
-  void setSquareLength(float metres);
+  PhBoardPattern getPattern() const;
+  void setPattern(PhBoardPattern pattern);
+  int getColumns() const;
+  void setColumns(int count);
+  int getRows() const;
+  void setRows(int count);
+  float getSpacing() const;
+  void setSpacing(float metres);
   float getMarkerLength() const;
   void setMarkerLength(float metres);
+  float getCircleDiameter() const;
+  void setCircleDiameter(float metres);
   PhArucoDictionary getDictionary() const;
   void setDictionary(PhArucoDictionary dictionary);
-  int getPixelsPerSquare() const;
-  void setPixelsPerSquare(int pixels);
+  int getPixelsPerCell() const;
+  void setPixelsPerCell(int pixels);
   const std::string &getExportPath() const;
   void setExportPath(const std::string &path);
 
   std::string getStatus() const;
 
-  // Where a corner falls on a Screen board's own picture, in pixels with their
+  // Where a point falls on a Screen board's own picture, in pixels with their
   // centres at whole coordinates: what a projector showing it throws from
   // there. False for a board not sized to a screen.
-  bool screenPixelOfCorner(int id, PhVector2f &pixel) const;
+  bool screenPixelOfPoint(int id, PhVector2f &pixel) const;
 
   // Writes the board to the export path: a PDF at its true size on its sheet,
   // or a PNG (a page at 300 dpi for paper, the screen's pixels for a screen).

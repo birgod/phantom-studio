@@ -11,10 +11,17 @@
 namespace {
 
 constexpr float kMarkerShare = 0.75f;
+constexpr float kCircleShare = 0.5f;
 constexpr float kPointsPerMillimetre = 72.0f / 25.4f;
 // Room under the board for the line and its caption.
 constexpr float kNoteMillimetres = 7.0f;
 constexpr float kCheckLineMillimetres = 100.0f;
+
+void setSpacing(PhCalibrationBoard &board, float metres) {
+  board.spacing = metres;
+  board.markerLength = metres * kMarkerShare;
+  board.circleDiameter = metres * kCircleShare;
+}
 
 } // namespace
 
@@ -56,27 +63,25 @@ PhCalibrationBoard phBoardForPaper(PhCalibrationBoard board, PhPaperSize paper,
   const PhPaperMillimetres page = phPaperMillimetres(paper, landscape);
   const float width = page.width - 2.0f * marginMillimetres;
   const float height = page.height - 2.0f * marginMillimetres;
-  const float square = std::floor(
-      std::min(width / static_cast<float>(std::max(board.squaresX, 1)),
-               height / static_cast<float>(std::max(board.squaresY, 1))));
-  board.squareLength = std::max(square, 0.0f) * 0.001f;
-  board.markerLength = board.squareLength * kMarkerShare;
+  const float cell = std::floor(
+      std::min(width / static_cast<float>(std::max(board.cellsAcross(), 1)),
+               height / static_cast<float>(std::max(board.cellsDown(), 1))));
+  setSpacing(board, std::max(cell, 0.0f) * 0.001f);
   return board;
 }
 
-int phScreenPixelsPerSquare(const PhCalibrationBoard &board, int screenWidth,
-                            int screenHeight) {
-  return std::min(screenWidth / std::max(board.squaresX, 1),
-                  screenHeight / std::max(board.squaresY, 1));
+int phScreenPixelsPerCell(const PhCalibrationBoard &board, int screenWidth,
+                          int screenHeight) {
+  return std::min(screenWidth / std::max(board.cellsAcross(), 1),
+                  screenHeight / std::max(board.cellsDown(), 1));
 }
 
 PhCalibrationBoard phBoardForScreen(PhCalibrationBoard board, int screenWidth,
                                     int screenHeight, float widthMillimetres) {
-  const int pixels = phScreenPixelsPerSquare(board, screenWidth, screenHeight);
+  const int pixels = phScreenPixelsPerCell(board, screenWidth, screenHeight);
   const float metresPerPixel =
       0.001f * widthMillimetres / static_cast<float>(std::max(screenWidth, 1));
-  board.squareLength = static_cast<float>(pixels) * metresPerPixel;
-  board.markerLength = board.squareLength * kMarkerShare;
+  setSpacing(board, static_cast<float>(pixels) * metresPerPixel);
   return board;
 }
 
@@ -117,11 +122,13 @@ std::string phBoardPdf(const PhImage &image, const PhCalibrationBoard &board,
                            "{0:.3f} {3:.3f} m {0:.3f} {4:.3f} l S "
                            "{2:.3f} {3:.3f} m {2:.3f} {4:.3f} l S\n",
                            x, y, x + line, y - kTick, y + kTick);
+    const bool squares = board.pattern == PhBoardPattern::ChArUco ||
+                         board.pattern == PhBoardPattern::Chessboard;
     content += std::format(
-        "BT /F1 7 Tf {:.3f} {:.3f} Td ({} x {} squares of {:.1f} mm. Print at "
-        "100%, not fitted to the page: this line must measure 100 mm.) Tj ET\n",
-        x - 30.0f, y + 6.0f, board.squaresX, board.squaresY,
-        board.squareLength * 1000.0f);
+        "BT /F1 7 Tf {:.3f} {:.3f} Td ({} x {} {} {:.1f} mm. Print at 100%, "
+        "not fitted to the page: this line must measure 100 mm.) Tj ET\n",
+        x - 30.0f, y + 6.0f, board.columns, board.rows,
+        squares ? "squares of" : "circles, spaced", board.spacing * 1000.0f);
   }
 
   // The picture as grey, a byte a pixel, drawn without smoothing so a square's

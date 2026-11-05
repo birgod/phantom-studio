@@ -64,11 +64,11 @@ bool PhCalibrationServer::hasProvider() const {
 
 std::shared_ptr<PhImage>
 PhCalibrationServer::drawBoard(const PhCalibrationBoard &board,
-                               int pixelsPerSquare) const {
+                               int pixelsPerCell) const {
   std::shared_lock lock(_impl->mutex);
   if (_impl->providers.empty() || !board.isValid())
     return nullptr;
-  return _impl->providers.front()->drawBoard(board, pixelsPerSquare);
+  return _impl->providers.front()->drawBoard(board, pixelsPerCell);
 }
 
 PhBoardDetection

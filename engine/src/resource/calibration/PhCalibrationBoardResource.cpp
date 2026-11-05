@@ -21,11 +21,12 @@ constexpr int kPrintDpi = 300;
 
 struct PhCalibrationBoardResource::Impl {
   mutable std::mutex mutex;
-  // The squares and the dictionary; the lengths only count for Custom.
+  // The pattern, its counts and the dictionary; the lengths only count for
+  // Custom.
   PhCalibrationBoard board = [] {
     PhCalibrationBoard start;
-    start.squaresX = 10;
-    start.squaresY = 7;
+    start.columns = 10;
+    start.rows = 7;
     return start;
   }();
   PhCalibrationBoardSizing sizing = PhCalibrationBoardSizing::Paper;
@@ -35,7 +36,7 @@ struct PhCalibrationBoardResource::Impl {
   int screenWidth = 1920;
   int screenHeight = 1080;
   float screenWidthMm = 600.0f;
-  int pixelsPerSquare = 100;
+  int pixelsPerCell = 100;
   std::string exportPath;
   // Null until drawn, and again when the board changes.
   std::shared_ptr<const PhImage> image;
@@ -66,13 +67,13 @@ struct PhCalibrationBoardResource::Impl {
         return image;
       description = current();
       how = sizing;
-      pixels = pixelsPerSquare;
+      pixels = pixelsPerCell;
       pageWidth = screenWidth;
       pageHeight = screenHeight;
     }
     auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
     if (how == PhCalibrationBoardSizing::Screen)
-      pixels = phScreenPixelsPerSquare(description, pageWidth, pageHeight);
+      pixels = phScreenPixelsPerCell(description, pageWidth, pageHeight);
     std::shared_ptr<const PhImage> picture =
         server && pixels > 0 ? server->drawBoard(description, pixels) : nullptr;
     // A whole screen, so shown across one it stays pixel for pixel.
@@ -135,27 +136,29 @@ PH_BOARD_SETTING(int, getScreenHeight, setScreenHeight, screenHeight,
                  "screenHeight")
 PH_BOARD_SETTING(float, getScreenWidthMm, setScreenWidthMm, screenWidthMm,
                  "screenWidthMm")
-PH_BOARD_SETTING(int, getSquaresX, setSquaresX, board.squaresX, "squaresX")
-PH_BOARD_SETTING(int, getSquaresY, setSquaresY, board.squaresY, "squaresY")
+PH_BOARD_SETTING(PhBoardPattern, getPattern, setPattern, board.pattern,
+                 "pattern")
+PH_BOARD_SETTING(int, getColumns, setColumns, board.columns, "columns")
+PH_BOARD_SETTING(int, getRows, setRows, board.rows, "rows")
 PH_BOARD_SETTING(PhArucoDictionary, getDictionary, setDictionary,
                  board.dictionary, "dictionary")
 
 #undef PH_BOARD_SETTING
 
 // The lengths read as they stand, and what is typed is for Custom.
-float PhCalibrationBoardResource::getSquareLength() const {
-  return getBoard().squareLength;
+float PhCalibrationBoardResource::getSpacing() const {
+  return getBoard().spacing;
 }
 
-void PhCalibrationBoardResource::setSquareLength(float metres) {
+void PhCalibrationBoardResource::setSpacing(float metres) {
   {
     std::lock_guard lock(_impl->mutex);
-    if (_impl->board.squareLength == metres)
+    if (_impl->board.spacing == metres)
       return;
-    _impl->board.squareLength = metres;
+    _impl->board.spacing = metres;
     _impl->stale = true;
   }
-  notifyPropertyChanged("squareLength");
+  notifyPropertyChanged("spacing");
 }
 
 float PhCalibrationBoardResource::getMarkerLength() const {
@@ -173,21 +176,36 @@ void PhCalibrationBoardResource::setMarkerLength(float metres) {
   notifyPropertyChanged("markerLength");
 }
 
-int PhCalibrationBoardResource::getPixelsPerSquare() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->pixelsPerSquare;
+float PhCalibrationBoardResource::getCircleDiameter() const {
+  return getBoard().circleDiameter;
 }
 
-void PhCalibrationBoardResource::setPixelsPerSquare(int pixels) {
+void PhCalibrationBoardResource::setCircleDiameter(float metres) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->board.circleDiameter == metres)
+      return;
+    _impl->board.circleDiameter = metres;
+    _impl->stale = true;
+  }
+  notifyPropertyChanged("circleDiameter");
+}
+
+int PhCalibrationBoardResource::getPixelsPerCell() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->pixelsPerCell;
+}
+
+void PhCalibrationBoardResource::setPixelsPerCell(int pixels) {
   pixels = std::clamp(pixels, 8, 1024);
   {
     std::lock_guard lock(_impl->mutex);
-    if (_impl->pixelsPerSquare == pixels)
+    if (_impl->pixelsPerCell == pixels)
       return;
-    _impl->pixelsPerSquare = pixels;
+    _impl->pixelsPerCell = pixels;
     _impl->stale = true;
   }
-  notifyPropertyChanged("pixelsPerSquare");
+  notifyPropertyChanged("pixelsPerCell");
 }
 
 const std::string &PhCalibrationBoardResource::getExportPath() const {
@@ -204,29 +222,46 @@ void PhCalibrationBoardResource::setExportPath(const std::string &path) {
 std::string PhCalibrationBoardResource::getStatus() const {
   const PhCalibrationBoard board = getBoard();
   const PhCalibrationBoardSizing sizing = getSizing();
-  if (!board.isValid())
-    return sizing == PhCalibrationBoardSizing::Custom
+  if (!board.isValid()) {
+    if (board.columns == board.rows && board.pattern != PhBoardPattern::ChArUco)
+      return "This pattern looks the same turned a quarter when it is as many "
+             "across as down, so nothing could tell its rows from its columns. "
+             "Make the two different.";
+    if (sizing != PhCalibrationBoardSizing::Custom)
+      return "This many do not fit, or the dictionary has too few markers for "
+             "them.";
+    return board.pattern == PhBoardPattern::ChArUco
                ? "This board cannot exist: it needs at least 3 x 3 squares, a "
                  "marker smaller than its square, and a dictionary with a "
                  "marker for each white square."
-               : "This many squares do not fit, or the dictionary has too few "
-                 "markers for them.";
+               : "This board cannot exist: it needs at least 3 x 3, and "
+                 "circles smaller than the spacing.";
+  }
   auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
   if (!server || !server->hasProvider())
     return "Nothing here can draw it: enable the OpenCV plugin.";
-  const float square = board.squareLength * 1000.0f;
+  const float cell = board.spacing * 1000.0f;
+  const bool squares = board.pattern == PhBoardPattern::ChArUco ||
+                       board.pattern == PhBoardPattern::Chessboard;
+  const std::string size = squares
+                               ? std::format("Squares of {:.1f} mm", cell)
+                               : std::format("Circles {:.1f} mm apart", cell);
+  std::string status;
   if (sizing == PhCalibrationBoardSizing::Paper)
-    return std::format("Squares of {:.0f} mm, {} corners. Print at 100%, then "
-                       "check a square with a ruler.",
-                       square, board.cornerCount());
-  if (sizing == PhCalibrationBoardSizing::Screen)
-    return std::format(
-        "Squares of {} px, {:.1f} mm if the width is right: "
-        "check one with a ruler. {} corners.",
-        phScreenPixelsPerSquare(board, getScreenWidth(), getScreenHeight()),
-        square, board.cornerCount());
-  return std::format("Squares of {:.1f} mm, {} corners.", square,
-                     board.cornerCount());
+    status = std::format("{}, {} points. Print at 100%, then check with a "
+                         "ruler.",
+                         size, board.pointCount());
+  else if (sizing == PhCalibrationBoardSizing::Screen)
+    status = std::format(
+        "{} ({} px if the width is right: check with a ruler), {} points.",
+        size, phScreenPixelsPerCell(board, getScreenWidth(), getScreenHeight()),
+        board.pointCount());
+  else
+    status = std::format("{}, {} points.", size, board.pointCount());
+  if (!board.hasWayUp())
+    status += " It looks the same upside down: good for a lens, but to place "
+              "anything from it keep it the way up.";
+  return status;
 }
 
 bool PhCalibrationBoardResource::exportImage() {
@@ -280,7 +315,7 @@ bool PhCalibrationBoardResource::exportImage() {
   if (sizing == PhCalibrationBoardSizing::Paper) {
     const float pixelsPerMillimetre = static_cast<float>(kPrintDpi) / 25.4f;
     const int pixels = static_cast<int>(
-        std::lround(board.squareLength * 1000.0f * pixelsPerMillimetre));
+        std::lround(board.spacing * 1000.0f * pixelsPerMillimetre));
     const auto drawn = server->drawBoard(board, pixels);
     if (drawn)
       image = phBoardOnPage(
@@ -301,23 +336,23 @@ bool PhCalibrationBoardResource::exportImage() {
   return true;
 }
 
-bool PhCalibrationBoardResource::screenPixelOfCorner(int id,
-                                                     PhVector2f &pixel) const {
+bool PhCalibrationBoardResource::screenPixelOfPoint(int id,
+                                                    PhVector2f &pixel) const {
   if (getSizing() != PhCalibrationBoardSizing::Screen)
     return false;
   const PhCalibrationBoard board = getBoard();
   const int width = getScreenWidth();
   const int height = getScreenHeight();
-  const int pixels = phScreenPixelsPerSquare(board, width, height);
-  if (pixels <= 0 || id < 0 || id >= board.cornerCount())
+  const int pixels = phScreenPixelsPerCell(board, width, height);
+  if (pixels <= 0 || id < 0 || id >= board.pointCount())
     return false;
-  const int across = board.squaresX - 1;
   // phBoardOnPage puts the board in the middle, by whole pixels.
-  const int left = (width - board.squaresX * pixels) / 2;
-  const int top = (height - board.squaresY * pixels) / 2;
-  pixel =
-      PhVector2f(static_cast<float>(left + (id % across + 1) * pixels) - 0.5f,
-                 static_cast<float>(top + (id / across + 1) * pixels) - 0.5f);
+  const int left = (width - board.cellsAcross() * pixels) / 2;
+  const int top = (height - board.cellsDown() * pixels) / 2;
+  const PhVector2f cell = board.pointCell(id);
+  pixel = PhVector2f(
+      static_cast<float>(left) + cell.x() * static_cast<float>(pixels) - 0.5f,
+      static_cast<float>(top) + cell.y() * static_cast<float>(pixels) - 0.5f);
   return true;
 }
 
@@ -360,14 +395,23 @@ PH_REGISTRATION {
       .property("sizing", &PhCalibrationBoardResource::getSizing,
                 &PhCalibrationBoardResource::setSizing)
       .meta(PhMeta::Description,
-            "What the size of a square follows from: a sheet of paper, a "
+            "What the size of a cell follows from: a sheet of paper, a "
             "screen, or lengths you type for a board you already have.")
-      .property("squaresX", &PhCalibrationBoardResource::getSquaresX,
-                &PhCalibrationBoardResource::setSquaresX)
+      .property("pattern", &PhCalibrationBoardResource::getPattern,
+                &PhCalibrationBoardResource::setPattern)
+      .meta(PhMeta::Description,
+            "What is printed. ChArUco can be partly out of view, which gets "
+            "the corners of a lens. The others have to be wholly in view.")
+      .property("columns", &PhCalibrationBoardResource::getColumns,
+                &PhCalibrationBoardResource::setColumns)
       .meta(PhMeta::Min, 3)
-      .property("squaresY", &PhCalibrationBoardResource::getSquaresY,
-                &PhCalibrationBoardResource::setSquaresY)
+      .meta(PhMeta::Description,
+            "Squares across, or circles across. Not inner corners: a "
+            "chessboard OpenCV calls 10 x 7 is 11 x 8 here.")
+      .property("rows", &PhCalibrationBoardResource::getRows,
+                &PhCalibrationBoardResource::setRows)
       .meta(PhMeta::Min, 3)
+      .meta(PhMeta::Description, "Squares down, or rows of circles.")
       .property("paper", &PhCalibrationBoardResource::getPaper,
                 &PhCalibrationBoardResource::setPaper)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
@@ -404,26 +448,51 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The width of the picture on the screen, in millimetres. Measure "
             "it: everything a calibration says about distance comes from it.")
-      .property("squareLength", &PhCalibrationBoardResource::getSquareLength,
-                &PhCalibrationBoardResource::setSquareLength)
+      .property("spacing", &PhCalibrationBoardResource::getSpacing,
+                &PhCalibrationBoardResource::setSpacing)
       .meta(PhMeta::Step, 0.001f)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
       .meta(PhMeta::Description,
-            "One square, in metres, as it actually measures. Everything a "
-            "calibration says about distance comes from this number.")
+            "One square, or the distance between neighbouring rows of circles, "
+            "in metres, as it actually measures. Everything a calibration says "
+            "about distance comes from this number.")
       .property("markerLength", &PhCalibrationBoardResource::getMarkerLength,
                 &PhCalibrationBoardResource::setMarkerLength)
       .meta(PhMeta::Step, 0.001f)
       .meta(PhMeta::Min, 0.001f)
-      .meta(PhMeta::EditorVisibleWhen, "sizing")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleWhen, "typesMarker")
+      .readonly_property("typesMarker",
+                         [](const PhCalibrationBoardResource &r) {
+                           return r.getSizing() ==
+                                      PhCalibrationBoardSizing::Custom &&
+                                  r.getPattern() == PhBoardPattern::ChArUco;
+                         })
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .property("circleDiameter",
+                &PhCalibrationBoardResource::getCircleDiameter,
+                &PhCalibrationBoardResource::setCircleDiameter)
+      .meta(PhMeta::Step, 0.001f)
+      .meta(PhMeta::Min, 0.001f)
+      .meta(PhMeta::EditorVisibleWhen, "typesCircle")
+      .readonly_property(
+          "typesCircle",
+          [](const PhCalibrationBoardResource &r) {
+            return r.getSizing() == PhCalibrationBoardSizing::Custom &&
+                   (r.getPattern() == PhBoardPattern::Circles ||
+                    r.getPattern() == PhBoardPattern::AsymmetricCircles);
+          })
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
       .property("dictionary", &PhCalibrationBoardResource::getDictionary,
                 &PhCalibrationBoardResource::setDictionary)
-      .property("pixelsPerSquare",
-                &PhCalibrationBoardResource::getPixelsPerSquare,
-                &PhCalibrationBoardResource::setPixelsPerSquare)
+      .meta(PhMeta::EditorVisibleWhen, "pattern")
+      .meta(PhMeta::EditorVisibleEquals,
+            static_cast<int>(PhBoardPattern::ChArUco))
+      .property("pixelsPerCell", &PhCalibrationBoardResource::getPixelsPerCell,
+                &PhCalibrationBoardResource::setPixelsPerCell)
       .meta(PhMeta::Min, 8)
       .meta(PhMeta::Max, 1024)
       .meta(PhMeta::EditorVisibleWhen, "drawnAtItsOwnPixels")

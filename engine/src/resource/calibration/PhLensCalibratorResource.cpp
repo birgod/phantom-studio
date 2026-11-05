@@ -9,6 +9,7 @@
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
 #include "PhThread.hpp"
+#include "PhUndistort.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -193,6 +194,7 @@ struct PhLensCalibratorResource::Impl {
   float lensFocus = 0.0f;
   PhIntrinsicsOptions options;
   bool autoCapture = true;
+  bool showUndistorted = false;
   int minCorners = 12;
   std::vector<PhBoardView> views;
   PhCameraIntrinsics intrinsics;
@@ -328,6 +330,7 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
   int64_t steadySinceNs = 0;
   BoardSeen reported = BoardSeen::None;
   bool everReported = false;
+  PhUndistorter undistorter;
 
   while (!stop.stop_requested()) {
     std::shared_ptr<PhCameraSensor> picture;
@@ -435,9 +438,20 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
     PhCameraFrame out;
     out.stamp = frame->stamp;
     out.intrinsics = frame->intrinsics;
-    out.image = annotated(*image, {detection, coverage,
-                                   std::max(1, description.squaresX - 1), state,
-                                   held, flash});
+    PhCameraIntrinsics solved;
+    {
+      std::lock_guard lock(mutex);
+      if (showUndistorted)
+        solved = intrinsics;
+    }
+    if (solved.isValid()) {
+      out.image = undistorter.apply(*image, solved, PhUndistortFit::Whole);
+      out.intrinsics = undistorter.straightLens();
+    } else {
+      out.image = annotated(*image, {detection, coverage,
+                                     std::max(1, description.pointColumns()),
+                                     state, held, flash});
+    }
     output->publish(std::move(out));
     if (!streaming) {
       streaming = true;
@@ -473,9 +487,9 @@ bool PhLensCalibratorResource::Impl::solveViews() {
   for (const PhBoardView &view : input) {
     PhCalibrationView &out = known.emplace_back();
     for (size_t i = 0; i < view.ids.size(); ++i) {
-      if (view.ids[i] < 0 || view.ids[i] >= description.cornerCount())
+      if (view.ids[i] < 0 || view.ids[i] >= description.pointCount())
         continue;
-      out.objectPoints.push_back(description.cornerPosition(view.ids[i]));
+      out.objectPoints.push_back(description.pointPosition(view.ids[i]));
       out.imagePoints.emplace_back(view.pixels[2 * i], view.pixels[2 * i + 1]);
     }
   }
@@ -593,6 +607,8 @@ PH_CALIBRATOR_FIELD(bool, getZeroTangent, setZeroTangent, options.zeroTangent,
                     "zeroTangent")
 PH_CALIBRATOR_FIELD(bool, getAutoCapture, setAutoCapture, autoCapture,
                     "autoCapture")
+PH_CALIBRATOR_FIELD(bool, getShowUndistorted, setShowUndistorted,
+                    showUndistorted, "showUndistorted")
 PH_CALIBRATOR_FIELD(int, getMinCorners, setMinCorners, minCorners, "minCorners")
 PH_CALIBRATOR_FIELD(double, getRms, setRms, rms, "rms")
 
@@ -778,7 +794,7 @@ PhPoseSolution PhLensCalibratorResource::solveBoardPose(
   }
   PhCalibrationView view;
   for (size_t i = 0; i < detection.ids.size(); ++i) {
-    view.objectPoints.push_back(description.cornerPosition(detection.ids[i]));
+    view.objectPoints.push_back(description.pointPosition(detection.ids[i]));
     view.imagePoints.push_back(detection.pixels[i]);
   }
   auto *server = calibrationServer();
@@ -907,6 +923,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Square pixels: fx and fy are one number.")
       .property("zeroTangent", &PhLensCalibratorResource::getZeroTangent,
                 &PhLensCalibratorResource::setZeroTangent)
+      .property("showUndistorted",
+                &PhLensCalibratorResource::getShowUndistorted,
+                &PhLensCalibratorResource::setShowUndistorted)
+      .meta(PhMeta::Description,
+            "Shows the picture with the solved lens taken out. Lines in the "
+            "world coming out straight, out to the corners, are how to see "
+            "that a solution is good.")
       .property("autoCapture", &PhLensCalibratorResource::getAutoCapture,
                 &PhLensCalibratorResource::setAutoCapture)
       .meta(PhMeta::Description,

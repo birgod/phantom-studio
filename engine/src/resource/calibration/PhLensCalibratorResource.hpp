@@ -63,6 +63,11 @@ public:
   // Takes a view by itself when the board holds still somewhere new.
   bool getAutoCapture() const;
   void setAutoCapture(bool capture);
+  // Shows the picture with the solved lens taken out instead of the annotated
+  // one: lines in the world that come out straight, out to the corners, are how
+  // to see that a solution is good.
+  bool getShowUndistorted() const;
+  void setShowUndistorted(bool show);
   // The fewest corners a view has to show to count.
   int getMinCorners() const;
   void setMinCorners(int corners);

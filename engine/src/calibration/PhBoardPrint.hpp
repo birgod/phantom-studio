@@ -21,20 +21,20 @@ struct PhPaperMillimetres {
 // Portrait, or landscape when asked.
 PH_API PhPaperMillimetres phPaperMillimetres(PhPaperSize paper, bool landscape);
 
-// The board's squares and dictionary, with squares of the largest whole
-// millimetres that fit on the sheet inside its margin: a number to check with a
-// ruler. A marker is three quarters of its square.
+// The board with cells of the largest whole millimetres that fit on the sheet
+// inside its margin: a number to check with a ruler. A marker is three quarters
+// of its square, a circle half of its cell.
 PH_API PhCalibrationBoard phBoardForPaper(PhCalibrationBoard board,
                                           PhPaperSize paper, bool landscape,
                                           float marginMillimetres);
 
 // The same for a screen of this many pixels and this visible width, with
-// squares of a whole number of pixels, so each is drawn exactly.
+// cells of a whole number of pixels, so each is drawn exactly.
 PH_API PhCalibrationBoard phBoardForScreen(PhCalibrationBoard board,
                                            int screenWidth, int screenHeight,
                                            float widthMillimetres);
-PH_API int phScreenPixelsPerSquare(const PhCalibrationBoard &board,
-                                   int screenWidth, int screenHeight);
+PH_API int phScreenPixelsPerCell(const PhCalibrationBoard &board,
+                                 int screenWidth, int screenHeight);
 
 // `image` (RGBA8, the board edge to edge) in the middle of a white one of this
 // size.

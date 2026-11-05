@@ -224,12 +224,18 @@ bool PhZoomSweepCalibratorResource::capture() {
 bool PhZoomSweepCalibratorResource::captureAt(float zoom, float focus) {
   const auto found = detections();
   int fewest;
+  bool wholeBoard = false;
   {
     std::lock_guard lock(_impl->mutex);
     fewest = _impl->minCorners;
+    if (auto *board = _impl->board.get())
+      wholeBoard = !board->getBoard().isFoundInPart();
   }
   if (found.empty() || static_cast<int>(found.front().ids.size()) < fewest) {
-    say(std::format("A stop needs {} corners of the board.", fewest));
+    say(wholeBoard
+            ? "This pattern has to be wholly in view, and zooming in "
+              "takes it out of the frame: a sweep wants ChArUco."
+            : std::format("A stop needs {} corners of the board.", fewest));
     return false;
   }
   size_t count;
@@ -327,7 +333,7 @@ bool PhZoomSweepCalibratorResource::solve() {
   const auto viewOf = [&](const PhZoomStopView &stop) {
     PhCalibrationView seen;
     for (size_t i = 0; i < stop.board.ids.size(); ++i) {
-      seen.objectPoints.push_back(board.cornerPosition(stop.board.ids[i]));
+      seen.objectPoints.push_back(board.pointPosition(stop.board.ids[i]));
       seen.imagePoints.emplace_back(stop.board.pixels[2 * i],
                                     stop.board.pixels[2 * i + 1]);
     }

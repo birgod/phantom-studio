@@ -32,34 +32,77 @@ enum class PhArucoDictionary : uint8_t {
   Dict7x7_1000,
 };
 
-// A ChArUco board: a chessboard with a marker in each white square, so a corner
-// is known by its id even when only part of the board is in view.
+// What is printed on a board.
+//   ChArUco            squares with a marker in each white one: every corner
+//                      has an id, so part of the board is enough
+//   Chessboard         plain squares with a white border of one square, the
+//                      first corner square black: the whole board has to be in
+//                      view
+//   Circles            dark circles in a grid, found as blobs: the whole board
+//   AsymmetricCircles  every other row shifted by a step: the rows a step
+//                      apart, the circles in a row two steps apart
+enum class PhBoardPattern : uint8_t {
+  ChArUco,
+  Chessboard,
+  Circles,
+  AsymmetricCircles,
+};
+
+// A calibration board. `columns` and `rows` count squares on a board of squares
+// and circles on a board of circles, as you would count them on the print: a
+// chessboard OpenCV calls 10 x 7, by its inner corners, is 11 x 8 here.
 //
 // Its frame is the optical convention's (x right, y down, z into the board, as
 // looked at), with the origin at the middle of the board. In a scene, a node
 // holding the board has the board's x, -y, z: seen by someone looking along the
-// node's +z, x runs right and y up (phBoardCornerInNode).
+// node's +z, x runs right and y up (phBoardPointInNode).
 struct PH_API PhCalibrationBoard {
-  int squaresX = 8;
-  int squaresY = 6;
-  float squareLength = 0.04f; // metres
-  float markerLength = 0.03f; // metres
+  PhBoardPattern pattern = PhBoardPattern::ChArUco;
+  int columns = 8;
+  int rows = 6;
+  // Metres between neighbouring corners, or between neighbouring rows of
+  // circles. One cell of the picture is this big.
+  float spacing = 0.04f;
+  float markerLength = 0.03f;   // metres, ChArUco
+  float circleDiameter = 0.02f; // metres, circles
   PhArucoDictionary dictionary = PhArucoDictionary::Dict5x5_100;
 
-  // The inner corners, numbered along the rows from the top left.
-  int cornerCount() const { return (squaresX - 1) * (squaresY - 1); }
-  float width() const { return static_cast<float>(squaresX) * squareLength; }
-  float height() const { return static_cast<float>(squaresY) * squareLength; }
-  PhVector3f cornerPosition(int id) const;
-  // Whether it can exist: enough squares, a marker smaller than its square, and
-  // a dictionary with a marker for each white square.
+  // The points that are found: corners or the middles of circles, numbered
+  // along the rows from the top left.
+  int pointColumns() const;
+  int pointRows() const;
+  int pointCount() const { return pointColumns() * pointRows(); }
+  // Where a point is on the picture, in cells from its top left. The one place
+  // that says how a pattern is laid out.
+  PhVector2f pointCell(int id) const;
+  PhVector3f pointPosition(int id) const;
+
+  // The picture, in cells: the pattern with whatever it needs around it.
+  int cellsAcross() const;
+  int cellsDown() const;
+  float width() const { return static_cast<float>(cellsAcross()) * spacing; }
+  float height() const { return static_cast<float>(cellsDown()) * spacing; }
+
+  // Whether it can be found when only part of it is in view.
+  bool isFoundInPart() const { return pattern == PhBoardPattern::ChArUco; }
+  // Whether turning it upside down gives a different picture. If not, nothing
+  // can say which way up a view of it is: a lens does not care, but a position
+  // solved from it holds only while it is kept the way up it was meant to be.
+  bool hasWayUp() const;
+  // Whether it can exist: enough cells, something that fits in a cell, a
+  // dictionary with a marker for each white square, and for a board without
+  // ids, a shape that does not look the same turned a quarter.
   bool isValid() const;
 
   bool operator==(const PhCalibrationBoard &) const = default;
 };
 
-// A board corner in the frame of a scene node holding the board.
-PH_API PhVector3f phBoardCornerInNode(const PhCalibrationBoard &board, int id);
+// A board point in the frame of a scene node holding the board.
+PH_API PhVector3f phBoardPointInNode(const PhCalibrationBoard &board, int id);
+
+// Whether a picture holding both could read one as the other.
+PH_API bool phBoardsConfusable(const PhCalibrationBoard &a,
+                               const PhCalibrationBoard &b);
 
 // What of a board was found in one picture: pixels with their centres at whole
 // coordinates, as PhCameraIntrinsics has them.

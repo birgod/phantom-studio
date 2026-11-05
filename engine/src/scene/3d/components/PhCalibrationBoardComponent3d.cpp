@@ -51,15 +51,36 @@ void PhCalibrationBoardComponent3d::renderGizmo(
   const PhColor &color = context.selected ? kSelectedColor : kColor;
   const float halfWidth = 0.5f * board.width();
   const float halfHeight = 0.5f * board.height();
-  for (int i = 0; i <= board.squaresX; ++i) {
-    const float x = static_cast<float>(i) * board.squareLength - halfWidth;
-    context.batch.addLine(place(x, -halfHeight), place(x, halfHeight),
-                          kLineWidth, color);
+  const auto line = [&](float x0, float y0, float x1, float y1) {
+    context.batch.addLine(place(x0, y0), place(x1, y1), kLineWidth, color);
+  };
+  if (board.pattern == PhBoardPattern::ChArUco ||
+      board.pattern == PhBoardPattern::Chessboard) {
+    // The squares, without the white around them.
+    const float border =
+        0.5f * static_cast<float>(board.cellsAcross() - board.columns) *
+        board.spacing;
+    for (int i = 0; i <= board.columns; ++i) {
+      const float x =
+          static_cast<float>(i) * board.spacing - halfWidth + border;
+      line(x, -halfHeight + border, x, halfHeight - border);
+    }
+    for (int i = 0; i <= board.rows; ++i) {
+      const float y =
+          static_cast<float>(i) * board.spacing - halfHeight + border;
+      line(-halfWidth + border, y, halfWidth - border, y);
+    }
+    return;
   }
-  for (int i = 0; i <= board.squaresY; ++i) {
-    const float y = static_cast<float>(i) * board.squareLength - halfHeight;
-    context.batch.addLine(place(-halfWidth, y), place(halfWidth, y), kLineWidth,
-                          color);
+  line(-halfWidth, -halfHeight, halfWidth, -halfHeight);
+  line(-halfWidth, halfHeight, halfWidth, halfHeight);
+  line(-halfWidth, -halfHeight, -halfWidth, halfHeight);
+  line(halfWidth, -halfHeight, halfWidth, halfHeight);
+  const float reach = 0.5f * board.circleDiameter;
+  for (int id = 0; id < board.pointCount(); ++id) {
+    const PhVector3f p = phBoardPointInNode(board, id);
+    line(p.x() - reach, p.y(), p.x() + reach, p.y());
+    line(p.x(), p.y() - reach, p.x(), p.y() + reach);
   }
 }
 

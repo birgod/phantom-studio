@@ -98,16 +98,16 @@ PhProjectorCalibratorResource::boardsToFind() const {
 }
 
 bool PhProjectorCalibratorResource::capture() {
-  // Neither fails by itself: one reads the printed markers as the thrown ones
+  // Neither fails by itself: one reads the printed board as the thrown one
   // and the answer is simply wrong, the other has no pixels to solve from.
   {
     std::lock_guard lock(_impl->mutex);
     auto *printed = _impl->printed.get();
     auto *projected = _impl->projected.get();
     if (printed && projected &&
-        printed->getBoard().dictionary == projected->getBoard().dictionary) {
-      say("The two boards share a dictionary, so each would be read as the "
-          "other. Give the projected board another one.");
+        phBoardsConfusable(printed->getBoard(), projected->getBoard())) {
+      say("Each of the two boards would be read as the other. Give the "
+          "projected board another dictionary, or another pattern.");
       return false;
     }
     if (projected &&
@@ -201,7 +201,7 @@ bool PhProjectorCalibratorResource::solve() {
     }
     PhCalibrationView seen;
     for (size_t i = 0; i < view.printed.ids.size(); ++i) {
-      seen.objectPoints.push_back(printed.cornerPosition(view.printed.ids[i]));
+      seen.objectPoints.push_back(printed.pointPosition(view.printed.ids[i]));
       seen.imagePoints.emplace_back(view.printed.pixels[2 * i],
                                     view.printed.pixels[2 * i + 1]);
     }
@@ -212,8 +212,8 @@ bool PhProjectorCalibratorResource::solve() {
     for (size_t i = 0; i < view.projected.ids.size(); ++i) {
       PhVector2f source;
       PhVector3f place;
-      if (projectedResource->screenPixelOfCorner(view.projected.ids[i],
-                                                 source) &&
+      if (projectedResource->screenPixelOfPoint(view.projected.ids[i],
+                                                source) &&
           phPixelOnPlane(camera, pose.opticalFromObject,
                          view.projected.pixels[2 * i],
                          view.projected.pixels[2 * i + 1], place)) {

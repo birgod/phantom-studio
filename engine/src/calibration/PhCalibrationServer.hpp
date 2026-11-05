@@ -35,7 +35,7 @@ public:
   // What PhCalibrationProvider answers, from the first provider registered.
   // With none: nothing drawn, nothing found, and unsolved with the reason.
   std::shared_ptr<PhImage> drawBoard(const PhCalibrationBoard &board,
-                                     int pixelsPerSquare) const;
+                                     int pixelsPerCell) const;
   PhBoardDetection detectBoard(const PhImage &image,
                                const PhCalibrationBoard &board) const;
   PhIntrinsicsSolution
