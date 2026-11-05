@@ -13,7 +13,7 @@ class PhantomCPeripheryConan(ConanFile):
     }
 
     def requirements(self):
-        self.requires("c-periphery/2.5.1")
+        self.requires("c-periphery/2.5.2")
 
     def generate(self):
         CMakeDeps(self).generate()
