@@ -34,6 +34,8 @@
 #include <PhSensor.hpp>
 #include <PhSensorComponent3d.hpp>
 #include <PhSensors.hpp>
+#include <PhStructuredLightResource.hpp>
+#include <PhTestPatternResource.hpp>
 #include <PhTrackedPoseComponent3d.hpp>
 #include <PhTransform.hpp>
 #include <PhUndistort.hpp>
@@ -1851,6 +1853,38 @@ TEST(PhCvBoardPatterns, AChessboardCountsItsSquaresNotItsCorners) {
   EXPECT_LT(worstPointError(found, board, k, pose), 0.35f);
 }
 
+// What a projector throws: light circles on dark. Looked for as what they are,
+// and not found by looking for the other kind.
+TEST(PhCvBoardPatterns, LightCirclesAreFoundOnDark) {
+  auto provider = phCreateCvCalibrationProvider();
+  const PhCameraIntrinsics k = bendingLens();
+  for (const PhBoardPattern pattern :
+       {PhBoardPattern::Circles, PhBoardPattern::AsymmetricCircles}) {
+    PhCalibrationBoard board =
+        patternBoard(pattern, pattern == PhBoardPattern::Circles ? 9 : 5,
+                     pattern == PhBoardPattern::Circles ? 6 : 9);
+    board.lightOnDark = true;
+    const auto image = provider->drawBoard(board, 48);
+    ASSERT_NE(image, nullptr);
+    // Between the circles it is dark, and in the middle of the first, light.
+    EXPECT_EQ(image->data()[0], 0);
+    EXPECT_EQ(image->data()[(24 * image->width() + 24) * 4], 255);
+
+    const PhMatrix4f pose = makePose(0.3f, -0.25f, 0, 0.02f, -0.01f, 0.55f);
+    const auto picture = photograph(*softened(*image), board, k, pose);
+    const PhBoardDetection found = provider->detectBoard(*picture, board);
+    ASSERT_EQ(static_cast<int>(found.ids.size()), board.pointCount());
+    EXPECT_LT(worstPointError(found, board, k, pose), 0.8f);
+    if (board.hasWayUp()) {
+      const PhMatrix4f upsideDown(pose * makePose(0, 0, 3.1f, 0, 0, 0));
+      const auto turned = photograph(*softened(*image), board, k, upsideDown);
+      const PhBoardDetection again = provider->detectBoard(*turned, board);
+      ASSERT_EQ(static_cast<int>(again.ids.size()), board.pointCount());
+      EXPECT_LT(worstPointError(again, board, k, upsideDown), 0.8f);
+    }
+  }
+}
+
 // Two boards in one picture are refused only when they would be mixed up.
 TEST(PhCvBoardPatterns, TwoPatternsCanShareAPicture) {
   auto provider = phCreateCvCalibrationProvider();
@@ -2009,4 +2043,245 @@ TEST_F(PhCvCalibrationRender, EveryPatternPrintsTheSizeItSays) {
     }
   }
   std::filesystem::remove_all(folder);
+}
+
+// A flat surface, moved about in a room with a projector and a camera whose
+// truth the test knows: a board printed on it, lit by whatever the Test Pattern
+// shows now. Read off the camera, solved by way of the scans.
+namespace {
+
+class ScannedRoom final : public PhDeviceResource {
+public:
+  ScannedRoom(std::shared_ptr<PhTestPatternResource> pattern,
+              std::shared_ptr<const PhImage> printedImage,
+              PhCalibrationBoard printed, PhCameraIntrinsics camera,
+              PhCameraIntrinsics projector, PhMatrix4f projectorFromCamera)
+      : _pattern(std::move(pattern)), _printedImage(std::move(printedImage)),
+        _printed(printed), _camera(camera), _projector(projector),
+        _projectorFromCamera(projectorFromCamera) {
+    setSensors({sensor});
+  }
+  ~ScannedRoom() override { stop(); }
+
+  void setSurface(const PhMatrix4f &opticalFromSurface) {
+    std::lock_guard lock(_mutex);
+    _surface = opticalFromSurface;
+  }
+
+  void onEnable() override {
+    // A camera with no delay of its own: a picture it was in the middle of when
+    // the pattern changed is taken again. PhStructuredLightTest has the delays.
+    _thread = std::jthread([this](std::stop_token stop) {
+      while (!stop.stop_requested()) {
+        const auto shown = _pattern->acquireImage();
+        PhCameraFrame frame = photographNow(*shown);
+        if (_pattern->acquireImage() == shown)
+          sensor->publish(std::move(frame));
+      }
+    });
+  }
+  void onDisable() override { stop(); }
+  std::shared_ptr<PhCameraSensor> sensor =
+      std::make_shared<PhCameraSensor>("Color");
+
+private:
+  void stop() {
+    if (_thread.joinable()) {
+      _thread.request_stop();
+      _thread.join();
+    }
+  }
+
+  PhCameraFrame photographNow(const PhImage &shown) {
+    PhMatrix4f surface;
+    {
+      std::lock_guard lock(_mutex);
+      surface = _surface;
+    }
+    const PhMatrix4f projectorFromSurface(_projectorFromCamera.toEigen() *
+                                          surface.toEigen());
+    auto image = std::make_shared<PhImage>(_camera.width, _camera.height,
+                                           PhPixelFormat::RGBA8);
+    const float bx = 0.5f * _printed.width();
+    const float by = 0.5f * _printed.height();
+    const float sx =
+        static_cast<float>(_printedImage->width()) / _printed.width();
+    const float sy =
+        static_cast<float>(_printedImage->height()) / _printed.height();
+    for (int v = 0; v < _camera.height; ++v)
+      for (int u = 0; u < _camera.width; ++u) {
+        float value = 10.0f;
+        PhVector3f place;
+        if (phPixelOnPlane(_camera, surface, static_cast<float>(u),
+                           static_cast<float>(v), place)) {
+          float albedo = 0.85f;
+          if (std::abs(place.x()) <= bx && std::abs(place.y()) <= by) {
+            const int ix = std::clamp(static_cast<int>((place.x() + bx) * sx),
+                                      0, _printedImage->width() - 1);
+            const int iy = std::clamp(static_cast<int>((place.y() + by) * sy),
+                                      0, _printedImage->height() - 1);
+            albedo =
+                0.08f + 0.8f *
+                            _printedImage->data()[(static_cast<size_t>(iy) *
+                                                       _printedImage->width() +
+                                                   ix) *
+                                                  4] /
+                            255.0f;
+          }
+          const Eigen::Vector4f seen =
+              projectorFromSurface.toEigen() *
+              Eigen::Vector4f(place.x(), place.y(), 0.0f, 1.0f);
+          float light = 0.0f;
+          if (seen.z() > 0.0f) {
+            const PhVector2f pixel =
+                _projector.project(PhVector3f(seen.x(), seen.y(), seen.z()));
+            const int px = static_cast<int>(std::lround(pixel.x()));
+            const int py = static_cast<int>(std::lround(pixel.y()));
+            if (px >= 0 && py >= 0 && px < shown.width() && py < shown.height())
+              light =
+                  shown.data()[(static_cast<size_t>(py) * shown.width() + px) *
+                               4] /
+                  255.0f;
+          }
+          value = 10.0f + albedo * (20.0f + 200.0f * light);
+        }
+        uint8_t *p =
+            image->data() + (static_cast<size_t>(v) * _camera.width + u) * 4;
+        p[0] = p[1] = p[2] = static_cast<uint8_t>(value + 0.5f);
+        p[3] = 255;
+      }
+    PhCameraFrame frame;
+    frame.image = image;
+    return frame;
+  }
+
+  std::shared_ptr<PhTestPatternResource> _pattern;
+  std::shared_ptr<const PhImage> _printedImage;
+  PhCalibrationBoard _printed;
+  PhCameraIntrinsics _camera;
+  PhCameraIntrinsics _projector;
+  PhMatrix4f _projectorFromCamera;
+  std::mutex _mutex;
+  PhMatrix4f _surface = PhMatrix4f::Identity();
+  std::jthread _thread;
+};
+
+// A surface tilted so, with its middle where this projector pixel falls at this
+// far from the camera.
+PhMatrix4f surfaceUnder(const PhCameraIntrinsics &projector,
+                        const PhMatrix4f &projectorFromCamera, float u, float v,
+                        float depth, float tiltX, float tiltY) {
+  const PhVector3f ray = projector.deproject(u, v, depth);
+  const Eigen::Vector4f inCamera =
+      projectorFromCamera.inverse().toEigen() *
+      Eigen::Vector4f(ray.x(), ray.y(), ray.z(), 1.0f);
+  return makePose(tiltX, tiltY, 0.05f, inCamera.x(), inCamera.y(),
+                  inCamera.z());
+}
+
+} // namespace
+
+TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedByScanningIt) {
+  PhCameraIntrinsics camera;
+  camera.width = 960;
+  camera.height = 540;
+  camera.fx = camera.fy = 660.0f;
+  camera.cx = 479.5f;
+  camera.cy = 269.5f;
+
+  PhCameraIntrinsics projector;
+  projector.width = 1280;
+  projector.height = 800;
+  projector.fx = projector.fy = 1500.0f;
+  projector.cx = 639.5f;
+  projector.cy = 720.0f;
+  // Off to one side and turned towards what the camera is looking at, so the
+  // two share a wall at about this far.
+  PhMatrix4f projectorFromCamera = makePose(0.05f, -0.28f, 0.02f, 0, 0, 0);
+  {
+    const PhVector3f middle = projector.deproject(640.0f, 400.0f, 1.4f);
+    const Eigen::Vector4f turned =
+        projectorFromCamera.toEigen() * Eigen::Vector4f(0.0f, 0.0f, 1.4f, 1.0f);
+    projectorFromCamera(0, 3) = middle.x() - turned.x();
+    projectorFromCamera(1, 3) = middle.y() - turned.y();
+    projectorFromCamera(2, 3) = middle.z() - turned.z();
+  }
+
+  auto printedAsset = std::make_shared<PhCalibrationBoardResource>();
+  PhCalibrationBoard printed = makeBoard();
+  printed.spacing = 0.06f;
+  printed.markerLength = 0.045f;
+  printedAsset->setBoard(printed);
+  const std::shared_ptr<const PhImage> printedImage =
+      softened(*printedAsset->acquireImage());
+
+  auto pattern = std::make_shared<PhTestPatternResource>();
+  pattern->setWidth(projector.width);
+  pattern->setHeight(projector.height);
+  auto room = std::make_shared<ScannedRoom>(
+      pattern, printedImage, printed, camera, projector, projectorFromCamera);
+  auto scanner = std::make_shared<PhStructuredLightResource>();
+  scanner->setCamera(PhSharedRef<PhDeviceResource>(room));
+  scanner->setPattern(PhSharedRef<PhTestPatternResource>(pattern));
+  scanner->setSettle(0.001f);
+  scanner->setFramesPerStep(1);
+
+  auto calibrator = std::make_shared<PhProjectorCalibratorResource>();
+  calibrator->setLensCalibrator(
+      PhSharedRef<PhLensCalibratorResource>(solvedLens(camera)));
+  calibrator->setPrintedBoard(
+      PhSharedRef<PhCalibrationBoardResource>(printedAsset));
+  calibrator->setStructuredLight(
+      PhSharedRef<PhStructuredLightResource>(scanner));
+  calibrator->enable();
+
+  int taken = 0;
+  for (const auto &[u, v, depth, tiltX, tiltY] :
+       std::vector<std::tuple<float, float, float, float, float>>{
+           {640.0f, 400.0f, 1.3f, 0.3f, 0.25f},
+           {380.0f, 260.0f, 1.2f, -0.3f, 0.2f},
+           {900.0f, 260.0f, 1.4f, 0.25f, -0.3f},
+           {380.0f, 540.0f, 1.45f, -0.25f, -0.25f},
+           {900.0f, 540.0f, 1.25f, 0.35f, 0.1f},
+           {640.0f, 220.0f, 1.5f, -0.1f, 0.35f}}) {
+    const PhMatrix4f surface =
+        surfaceUnder(projector, projectorFromCamera, u, v, depth, tiltX, tiltY);
+    room->setSurface(surface);
+    const PhVector2f middle =
+        camera.project(PhVector3f(surface(0, 3), surface(1, 3), surface(2, 3)));
+    std::cout << "the board's middle is at " << middle.x() << "," << middle.y()
+              << " in the camera\n";
+    const int before = calibrator->getViewCount();
+    ASSERT_TRUE(calibrator->scanView()) << calibrator->getStatus();
+    while (scanner->isScanning())
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    taken += calibrator->getViewCount() - before;
+    std::cout << calibrator->getStatus() << "\n";
+  }
+  EXPECT_GE(taken, 5) << calibrator->getStatus();
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  EXPECT_LT(calibrator->getRms(), 0.5) << calibrator->getStatus();
+
+  const PhCameraIntrinsics found = calibrator->getIntrinsics();
+  const PhMatrix4f relation = calibrator->getOpticalFromCamera();
+  std::cout << "rms " << calibrator->getRms() << " fx " << found.fx << " fy "
+            << found.fy << " cx " << found.cx << " cy " << found.cy << " t "
+            << relation(0, 3) << " " << relation(1, 3) << " " << relation(2, 3)
+            << "\n";
+  EXPECT_NEAR(found.fx, projector.fx, projector.fx * 0.003f);
+  EXPECT_NEAR(found.fy, projector.fy, projector.fy * 0.003f);
+  EXPECT_NEAR(found.cx, projector.cx, 3.0f);
+  EXPECT_NEAR(found.cy, projector.cy, 3.0f) << "the lens shift";
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(relation(r, 3), projectorFromCamera(r, 3), 0.005f) << r;
+
+  // Saved and opened again it solves the same.
+  PhProjectorCalibratorResource back;
+  PhReflectionArchive::load(
+      &back, back.getTypeInfo(),
+      PhReflectionArchive::save(calibrator.get(), calibrator->getTypeInfo()));
+  EXPECT_EQ(back.getViews(), calibrator->getViews());
+  EXPECT_FALSE(back.getViews().front().scanned.empty());
+
+  calibrator->disable();
 }

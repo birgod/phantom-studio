@@ -2,9 +2,12 @@
 #include "PhComponentRules.hpp"
 #include "PhReflection.hpp"
 #include "PhShape2d.hpp"
+#include "PhStructuredLightResource.hpp"
 
 struct PhWarpComponent2d::Impl {
   PhWarp2d warp;
+  PhSharedRef<PhStructuredLightResource> scanner;
+  PhVector4f scanRegion = PhVector4f::Zero();
   PhShape2d shape; // cached warp mesh (PosUV)
   bool meshDirty = true;
   uint64_t revision = 0;
@@ -81,6 +84,28 @@ void PhWarpComponent2d::setTessellation(int tessellation) {
   notifyPropertyChanged("warp");
 }
 
+PhSharedRef<PhStructuredLightResource>
+PhWarpComponent2d::getStructuredLight() const {
+  return _impl->scanner;
+}
+
+void PhWarpComponent2d::setStructuredLight(
+    PhSharedRef<PhStructuredLightResource> scanner) {
+  if (_impl->scanner.shared() == scanner.shared())
+    return;
+  _impl->scanner = std::move(scanner);
+  notifyPropertyChanged("structuredLight");
+}
+
+PhVector4f PhWarpComponent2d::getScanRegion() const {
+  return _impl->scanRegion;
+}
+
+void PhWarpComponent2d::setScanRegion(const PhVector4f &region) {
+  _impl->scanRegion = region;
+  notifyPropertyChanged("scanRegion");
+}
+
 const PhShape2d *PhWarpComponent2d::shape() const { return &_impl->shape; }
 
 void PhWarpComponent2d::onUpdateContent() {
@@ -102,6 +127,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhShapeProvider2d::Role))
       .type_meta(PhMeta::EditComponent, "WarpEditComponent2d")
+      .type_meta(PhMeta::ComponentCommands, "FitWarpToScanCommand")
       // Flat warp settings shown in the inspector (enum dropdowns / ints). The
       // data lives in the `warp` object below, so these are not serialized.
       .property("warpMode", &PhWarpComponent2d::getWarpMode,
@@ -132,5 +158,17 @@ PH_REGISTRATION {
       // be an empty row.
       .property("warp", &PhWarpComponent2d::getWarp,
                 &PhWarpComponent2d::setWarp)
-      .meta(PhMeta::EditorVisible, false);
+      .meta(PhMeta::EditorVisible, false)
+      .property("structuredLight", &PhWarpComponent2d::getStructuredLight,
+                &PhWarpComponent2d::setStructuredLight)
+      .meta(PhMeta::Description,
+            "A scan of the projector this layer goes out through, which Fit "
+            "Warp To Scan fits it to: seen from where the camera was, the "
+            "picture is then flat and square whatever it falls on.")
+      .property("scanRegion", &PhWarpComponent2d::getScanRegion,
+                &PhWarpComponent2d::setScanRegion)
+      .meta(PhMeta::Description,
+            "Which part of the camera's picture this picture should fill: x, "
+            "y, width, height in its pixels. Empty is all that the scan "
+            "found.");
 }

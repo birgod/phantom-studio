@@ -41,6 +41,7 @@ struct PhCalibrationBoardResource::Impl {
   // Null until drawn, and again when the board changes.
   std::shared_ptr<const PhImage> image;
   std::atomic<bool> stale{true};
+  std::atomic<bool> uploaded{false};
   std::atomic<bool> enabled{false};
 
   // Called with `mutex` held.
@@ -78,10 +79,12 @@ struct PhCalibrationBoardResource::Impl {
         server && pixels > 0 ? server->drawBoard(description, pixels) : nullptr;
     // A whole screen, so shown across one it stays pixel for pixel.
     if (picture && how == PhCalibrationBoardSizing::Screen)
-      picture = phBoardOnPage(*picture, pageWidth, pageHeight);
+      picture = phBoardOnPage(*picture, pageWidth, pageHeight,
+                              description.lightOnDark ? 0 : 255);
     std::lock_guard lock(mutex);
     // A provider that has not arrived yet is asked again next time.
     stale = !picture;
+    uploaded = false;
     image = picture;
     return image;
   }
@@ -138,6 +141,8 @@ PH_BOARD_SETTING(float, getScreenWidthMm, setScreenWidthMm, screenWidthMm,
                  "screenWidthMm")
 PH_BOARD_SETTING(PhBoardPattern, getPattern, setPattern, board.pattern,
                  "pattern")
+PH_BOARD_SETTING(bool, getLightOnDark, setLightOnDark, board.lightOnDark,
+                 "lightOnDark")
 PH_BOARD_SETTING(int, getColumns, setColumns, board.columns, "columns")
 PH_BOARD_SETTING(int, getRows, setRows, board.rows, "rows")
 PH_BOARD_SETTING(PhArucoDictionary, getDictionary, setDictionary,
@@ -321,7 +326,8 @@ bool PhCalibrationBoardResource::exportImage() {
       image = phBoardOnPage(
           *drawn,
           static_cast<int>(std::lround(page.width * pixelsPerMillimetre)),
-          static_cast<int>(std::lround(page.height * pixelsPerMillimetre)));
+          static_cast<int>(std::lround(page.height * pixelsPerMillimetre)),
+          board.lightOnDark ? 0 : 255);
   } else {
     image = _impl->drawn();
   }
@@ -358,12 +364,15 @@ bool PhCalibrationBoardResource::screenPixelOfPoint(int id,
 
 void PhCalibrationBoardResource::prepareGpuResources() {
   _impl->enabled = true;
-  if (const auto image = _impl->drawn())
+  if (const auto image = _impl->drawn()) {
     uploadImageToGpu(*image);
+    _impl->uploaded = true;
+  }
 }
 
 void PhCalibrationBoardResource::update() {
-  if (_impl->enabled && _impl->stale) {
+  // Whoever else read the picture first has not put it on the GPU.
+  if (_impl->enabled && (_impl->stale || !_impl->uploaded)) {
     markGpuDirty();
     prepareGpuResources();
   }
@@ -484,6 +493,20 @@ PH_REGISTRATION {
                    (r.getPattern() == PhBoardPattern::Circles ||
                     r.getPattern() == PhBoardPattern::AsymmetricCircles);
           })
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .property("lightOnDark", &PhCalibrationBoardResource::getLightOnDark,
+                &PhCalibrationBoardResource::setLightOnDark)
+      .meta(PhMeta::EditorVisibleWhen, "hasCircles")
+      .meta(PhMeta::Description,
+            "Light circles on dark, for a board a projector throws: it lights "
+            "only what it has to.")
+      .readonly_property("hasCircles",
+                         [](const PhCalibrationBoardResource &r) {
+                           return r.getPattern() == PhBoardPattern::Circles ||
+                                  r.getPattern() ==
+                                      PhBoardPattern::AsymmetricCircles;
+                         })
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .property("dictionary", &PhCalibrationBoardResource::getDictionary,

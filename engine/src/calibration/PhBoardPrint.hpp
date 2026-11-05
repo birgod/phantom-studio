@@ -36,10 +36,10 @@ PH_API PhCalibrationBoard phBoardForScreen(PhCalibrationBoard board,
 PH_API int phScreenPixelsPerCell(const PhCalibrationBoard &board,
                                  int screenWidth, int screenHeight);
 
-// `image` (RGBA8, the board edge to edge) in the middle of a white one of this
-// size.
+// `image` (RGBA8, the board edge to edge) in the middle of one of this size, of
+// this grey around it.
 PH_API std::shared_ptr<PhImage> phBoardOnPage(const PhImage &image, int width,
-                                              int height);
+                                              int height, uint8_t around = 255);
 
 // A one page PDF of this size with the board in the middle at its true size.
 // A PDF rather than a picture because a page size is what it is made of: a

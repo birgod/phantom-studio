@@ -1,13 +1,11 @@
 #include "PhUndistort.hpp"
 #include "PhImageOps.hpp"
+#include "PhParallel.hpp"
 #include "PhReflection.hpp"
-#include "PhThread.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <thread>
-#include <vector>
 
 namespace {
 
@@ -16,24 +14,6 @@ constexpr int kEdgeSamples = 33;
 // A fisheye reaches nearly 90 degrees, which a flat picture holds only at a
 // vanishing scale: past this there is nothing left to look at.
 constexpr float kSmallestScale = 0.1f;
-
-// Below this a thread costs more than it brings.
-constexpr int kFewestPixelsToShare = 250000;
-
-// `work(first, last)` over the rows, on this thread and a few others. A 1080p
-// picture on one thread is most of a frame, and it arrives every frame.
-template <typename Work> void overRows(int width, int height, Work work) {
-  const int shares =
-      width * height < kFewestPixelsToShare
-          ? 1
-          : std::min(static_cast<int>(PhThread::backgroundComputeThreads()),
-                     height);
-  std::vector<std::jthread> others;
-  others.reserve(static_cast<size_t>(shares - 1));
-  for (int i = 1; i < shares; ++i)
-    others.emplace_back(work, height * i / shares, height * (i + 1) / shares);
-  work(0, height / shares);
-}
 
 template <int Channels>
 void sampleInto(const uint8_t *in, uint8_t *out, size_t width, uint32_t pixel,
@@ -124,7 +104,7 @@ void PhUndistorter::build(const PhCameraIntrinsics &lens, PhUndistortFit fit) {
   _table.assign(static_cast<size_t>(width) * height, Sample{});
   const float edgeX = static_cast<float>(width) - 0.5f;
   const float edgeY = static_cast<float>(height) - 0.5f;
-  overRows(width, height, [&](int firstRow, int lastRow) {
+  phParallelRows(width, height, [&](int firstRow, int lastRow) {
     Sample *sample = _table.data() + static_cast<size_t>(firstRow) * width;
     for (int v = firstRow; v < lastRow; ++v) {
       const float y = (static_cast<float>(v) - _straight.cy) / _straight.fy;
@@ -179,12 +159,13 @@ std::shared_ptr<PhImage> PhUndistorter::apply(const PhImage &picture,
   const Sample *table = _table.data();
 
   const auto eachSample = [&](auto writeOne) {
-    overRows(picture.width(), picture.height(), [&](int firstRow, int lastRow) {
-      const size_t end = static_cast<size_t>(lastRow) * width;
-      for (size_t i = static_cast<size_t>(firstRow) * width; i < end; ++i)
-        if (table[i].pixel != kOutside)
-          writeOne(i, table[i]);
-    });
+    phParallelRows(
+        picture.width(), picture.height(), [&](int firstRow, int lastRow) {
+          const size_t end = static_cast<size_t>(lastRow) * width;
+          for (size_t i = static_cast<size_t>(firstRow) * width; i < end; ++i)
+            if (table[i].pixel != kOutside)
+              writeOne(i, table[i]);
+        });
   };
   const auto blended = [&]<int Channels>() {
     eachSample([&](size_t i, const Sample &sample) {

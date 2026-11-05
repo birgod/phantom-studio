@@ -1,0 +1,92 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhDeviceResource.hpp"
+#include "PhGrayCode.hpp"
+#include "PhRef.hpp"
+#include <functional>
+#include <memory>
+#include <string>
+
+class PhImage;
+class PhTestPatternResource;
+
+// Finding out which projector pixel each camera pixel sees, by showing it: the
+// Test Pattern goes through its Gray code on the projector and the camera is
+// read after each. Point the camera at what is lit, show the Test Pattern
+// through the projector's output, and scan. It takes as long as the sequence is
+// (about 40 pictures, each waiting for the projector and the camera to catch
+// up), and nothing may move in that time.
+//
+// Fix the camera's exposure first: a camera that adjusts itself between a
+// picture and its inverse reads them as something else.
+//
+// The answer is what a Projector Calibrator takes for a view of its surface
+// (scanView), and what a warp fits itself to (PhFitWarpToScanCommand).
+class PH_API PhStructuredLightResource : public PhDeviceResource {
+public:
+  struct Impl;
+
+private:
+  std::shared_ptr<Impl> _impl;
+
+public:
+  PhStructuredLightResource();
+  ~PhStructuredLightResource() override;
+
+  PhSharedRef<PhDeviceResource> getCamera() const;
+  void setCamera(PhSharedRef<PhDeviceResource> camera);
+  const std::string &getSensor() const;
+  void setSensor(const std::string &name);
+  std::string getSensorListStr() const;
+  PhSharedRef<PhTestPatternResource> getPattern() const;
+  void setPattern(PhSharedRef<PhTestPatternResource> pattern);
+
+  // Seconds to wait after changing the picture, for it to have left the
+  // projector and reached the camera. Zero measures it at the start of a scan.
+  float getSettle() const;
+  void setSettle(float seconds);
+  // What was measured last.
+  float getMeasuredSettle() const;
+  // Pictures averaged for each step, against the camera's grain.
+  int getFramesPerStep() const;
+  void setFramesPerStep(int frames);
+  float getMinContrast() const;
+  void setMinContrast(float levels);
+  int getWindow() const;
+  void setWindow(int pixels);
+  int getSampleSpacing() const;
+  void setSampleSpacing(int pixels);
+  // Shows what was found rather than the camera's picture.
+  bool getShowMap() const;
+  void setShowMap(bool show);
+
+  // On its own thread: the status says when it is done, and `done`, if given,
+  // is called there with whether it worked, before isScanning() turns false.
+  // False if one is already running.
+  bool scan(std::function<void(bool)> done = {});
+  void startScan() { scan(); }
+  // The same, here. True when it worked.
+  bool scanAndWait();
+  void cancelScan();
+  bool isScanning() const;
+  float getProgress() const; // 0 to 1
+
+  // The last scan whole, while this asset has been open since. Null after it
+  // is opened again: what is kept with the project is getSamples().
+  std::shared_ptr<const PhGrayCodeMap> getMap() const;
+  // The camera's picture with the projector showing white: what is lit, as it
+  // was during the last scan. Null as for getMap().
+  std::shared_ptr<const PhImage> getWhiteFrame() const;
+  PhProjectionSamples getSamples() const;
+  void setSamples(const PhProjectionSamples &samples);
+  void clearScan();
+
+  std::string getStatus() const;
+  // Scans that have worked since this was opened.
+  uint64_t getScanCount() const;
+
+protected:
+  void onEnable() override;
+  void onDisable() override;
+};

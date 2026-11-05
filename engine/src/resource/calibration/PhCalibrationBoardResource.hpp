@@ -59,6 +59,8 @@ public:
   void setMarkerLength(float metres);
   float getCircleDiameter() const;
   void setCircleDiameter(float metres);
+  bool getLightOnDark() const;
+  void setLightOnDark(bool light);
   PhArucoDictionary getDictionary() const;
   void setDictionary(PhArucoDictionary dictionary);
   int getPixelsPerCell() const;

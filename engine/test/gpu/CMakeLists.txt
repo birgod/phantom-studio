@@ -336,6 +336,18 @@ set_target_properties(PhCrop2dRenderTest PROPERTIES
 
 ph_gtest_discover_tests(PhCrop2dRenderTest PROPERTIES RUN_SERIAL TRUE)
 
+add_executable(PhStructuredLightRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStructuredLightRenderTest.cpp)
+
+target_link_libraries(PhStructuredLightRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhStructuredLightRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhStructuredLightRenderTest PROPERTIES RUN_SERIAL TRUE)
+
 add_executable(PhProceduralLayer2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProceduralLayer2dRenderTest.cpp)
 
 target_link_libraries(PhProceduralLayer2dRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

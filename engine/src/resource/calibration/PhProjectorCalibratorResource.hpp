@@ -2,11 +2,17 @@
 
 #include "PhBoardCalibratorResource.hpp"
 
-// One view: a printed board and a projected one, seen together on one flat
-// wall.
+class PhStructuredLightResource;
+
+// One view of one flat surface: a printed board, and what the projector puts on
+// it: either a projected board, or what a scan found of it, as camera x, y and
+// projector u, v of each point.
 struct PH_API PhProjectorView {
   PhBoardView printed;
   PhBoardView projected;
+  std::vector<float> scanned;
+  int scanWidth = 0;
+  int scanHeight = 0;
   bool operator==(const PhProjectorView &) const = default;
 };
 
@@ -20,6 +26,10 @@ struct PH_API PhProjectorView {
 // The projector shows the Projected Board (sized to its screen, and of another
 // marker dictionary than the printed one, or one is taken for the other). Keep
 // the two side by side on the surface; each view needs both in sight.
+//
+// Or it is scanned with a Structured Light asset (scanView): no board to show,
+// and thousands of points on the printed board rather than some dozens beside
+// it. It takes longer, and the surface has to hold still through the scan.
 //
 // The answer is a lens with a lens shift and a place relative to the camera,
 // which a projector takes from here (PhApplyProjectorCalibrationCommand).
@@ -38,6 +48,8 @@ public:
   void setPrintedBoard(PhSharedRef<PhCalibrationBoardResource> board);
   PhSharedRef<PhCalibrationBoardResource> getProjectedBoard() const;
   void setProjectedBoard(PhSharedRef<PhCalibrationBoardResource> board);
+  PhSharedRef<PhStructuredLightResource> getStructuredLight() const;
+  void setStructuredLight(PhSharedRef<PhStructuredLightResource> scanner);
   // The fewest corners of each board a view has to show.
   int getMinCorners() const;
   void setMinCorners(int corners);
@@ -47,6 +59,9 @@ public:
   int getViewCount() const;
 
   bool capture();
+  // Scans, on the scan's own thread, and takes what it finds as a view. The
+  // status says how it went. False if it could not start.
+  bool scanView();
   void clearViews();
   bool solve();
   bool hasSolution() const;

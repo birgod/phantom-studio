@@ -48,7 +48,10 @@ std::shared_ptr<PhImage> drawGrid(const PhCalibrationBoard &board,
     p[0] = p[1] = p[2] = value;
     p[3] = 255;
   };
-  image->fill(255, 255, 255, 255);
+  const bool light =
+      board.lightOnDark && board.pattern != PhBoardPattern::Chessboard;
+  const uint8_t ground = light ? 0 : 255;
+  image->fill(ground, ground, ground, 255);
   if (board.pattern == PhBoardPattern::Chessboard) {
     for (int row = 0; row < board.rows; ++row)
       for (int column = 0; column < board.columns; ++column)
@@ -74,9 +77,10 @@ std::shared_ptr<PhImage> drawGrid(const PhCalibrationBoard &board,
            x <= std::min(width - 1, static_cast<int>(cx) + reach); ++x) {
         const float edge = radius - std::hypot(static_cast<float>(x) - cx,
                                                static_cast<float>(y) - cy);
+        const float inside = std::clamp(edge + 0.5f, 0.0f, 1.0f);
         put(x, y,
-            static_cast<uint8_t>(std::lround(
-                255.0f * (1.0f - std::clamp(edge + 0.5f, 0.0f, 1.0f)))));
+            static_cast<uint8_t>(
+                std::lround(255.0f * (light ? inside : 1.0f - inside))));
       }
   }
   return image;
@@ -485,6 +489,7 @@ private:
     params.minThreshold = static_cast<float>(dark) + 0.25f * (light - dark);
     params.maxThreshold = static_cast<float>(dark) + 0.75f * (light - dark);
     params.thresholdStep = (params.maxThreshold - params.minThreshold) / 5.0f;
+    params.blobColor = board.lightOnDark ? 255 : 0;
     params.minArea = 9.0f;
     params.maxArea = static_cast<float>(gray.total()) /
                      static_cast<float>(std::max(board.pointCount(), 1));

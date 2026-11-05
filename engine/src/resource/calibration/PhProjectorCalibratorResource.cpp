@@ -3,16 +3,23 @@
 #include "PhCalibrationServer.hpp"
 #include "PhCalibrationSolve.hpp"
 #include "PhEngine.hpp"
+#include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceRef.hpp"
+#include "PhStructuredLightResource.hpp"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <mutex>
+#include <thread>
 
 namespace {
 
 constexpr size_t kFewestViews = 4;
+// Far more than a solver needs from a view, and each is saved with the project.
+constexpr size_t kMostScannedPoints = 1500;
 
 PhCalibrationServer *calibrationServer() {
   return PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
@@ -24,7 +31,9 @@ struct PhProjectorCalibratorResource::Impl {
   mutable std::mutex mutex;
   PhResourceRef<PhCalibrationBoardResource> printed;
   PhResourceRef<PhCalibrationBoardResource> projected;
+  PhSharedRef<PhStructuredLightResource> scanner;
   int minCorners = 12;
+  std::atomic<bool> scanInProgress{false};
   std::vector<PhProjectorView> views;
   PhCameraIntrinsics intrinsics;
   PhMatrix4f opticalFromCamera = PhMatrix4f::Identity();
@@ -34,7 +43,29 @@ struct PhProjectorCalibratorResource::Impl {
 PhProjectorCalibratorResource::PhProjectorCalibratorResource()
     : _impl(std::make_shared<Impl>()) {}
 
-PhProjectorCalibratorResource::~PhProjectorCalibratorResource() = default;
+PhProjectorCalibratorResource::~PhProjectorCalibratorResource() {
+  // A scan it started comes back to it when it finishes.
+  auto *scanner = _impl->scanner.get();
+  if (scanner && _impl->scanInProgress) {
+    scanner->cancelScan();
+    while (_impl->scanInProgress)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
+
+PhSharedRef<PhStructuredLightResource>
+PhProjectorCalibratorResource::getStructuredLight() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->scanner;
+}
+void PhProjectorCalibratorResource::setStructuredLight(
+    PhSharedRef<PhStructuredLightResource> scanner) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->scanner = std::move(scanner);
+  }
+  notifyPropertyChanged("structuredLight");
+}
 
 PhSharedRef<PhCalibrationBoardResource>
 PhProjectorCalibratorResource::getPrintedBoard() const {
@@ -92,8 +123,10 @@ PhProjectorCalibratorResource::boardsToFind() const {
   std::lock_guard lock(_impl->mutex);
   auto *printed = _impl->printed.get();
   auto *projected = _impl->projected.get();
-  if (!printed || !projected)
+  if (!printed)
     return {};
+  if (!projected)
+    return {printed->getBoard()};
   return {printed->getBoard(), projected->getBoard()};
 }
 
@@ -147,6 +180,113 @@ bool PhProjectorCalibratorResource::capture() {
   return true;
 }
 
+bool PhProjectorCalibratorResource::scanView() {
+  auto *server = calibrationServer();
+  PhSharedRef<PhStructuredLightResource> scanner;
+  bool hasPrinted;
+  {
+    std::lock_guard lock(_impl->mutex);
+    scanner = _impl->scanner;
+    hasPrinted = _impl->printed.get() != nullptr;
+  }
+  if (!server || !server->hasProvider()) {
+    say("Nothing here can find a board: enable the OpenCV plugin.");
+    return false;
+  }
+  if (!scanner.get() || !hasPrinted) {
+    say("Choose a printed board and a Structured Light asset.");
+    return false;
+  }
+  say("Scanning: hold the surface still.");
+  _impl->scanInProgress = true;
+  auto *scanning = scanner.get();
+  const bool started = scanning->scan([this, scanning](bool worked) {
+    if (worked) {
+      PhCalibrationBoard printed;
+      int least;
+      {
+        std::lock_guard lock(_impl->mutex);
+        if (auto *board = _impl->printed.get())
+          printed = board->getBoard();
+        least = _impl->minCorners;
+      }
+      const auto white = scanning->getWhiteFrame();
+      auto *server = calibrationServer();
+      PhBoardDetection found;
+      if (white && server) {
+        found = server->detectBoard(*white, printed);
+        found.width = white->width();
+        found.height = white->height();
+      }
+      if (static_cast<int>(found.ids.size()) < least) {
+        say(std::format("Scanned, but {} corners of the printed board could be "
+                        "found; a view needs {}.",
+                        found.ids.size(), least));
+      } else {
+        float left = found.pixels[0].x(), right = left;
+        float top = found.pixels[0].y(), bottom = top;
+        for (const PhVector2f &pixel : found.pixels) {
+          left = std::min(left, pixel.x());
+          right = std::max(right, pixel.x());
+          top = std::min(top, pixel.y());
+          bottom = std::max(bottom, pixel.y());
+        }
+        const float marginX = 0.1f * (right - left);
+        const float marginY = 0.1f * (bottom - top);
+        const PhProjectionSamples samples = scanning->getSamples();
+        std::vector<float> points;
+        for (int row = 0; row < samples.rows(); ++row)
+          for (int column = 0; column < samples.columns(); ++column) {
+            const float x = static_cast<float>(column * samples.spacing);
+            const float y = static_cast<float>(row * samples.spacing);
+            const float *value =
+                samples.values.data() +
+                (static_cast<size_t>(row) * samples.columns() + column) * 2;
+            if (value[0] >= 0.0f && x >= left - marginX &&
+                x <= right + marginX && y >= top - marginY &&
+                y <= bottom + marginY)
+              points.insert(points.end(), {x, y, value[0], value[1]});
+          }
+        const size_t count = points.size() / 4;
+        if (count > kMostScannedPoints) {
+          std::vector<float> fewer;
+          fewer.reserve(kMostScannedPoints * 4);
+          for (size_t i = 0; i < kMostScannedPoints; ++i) {
+            const size_t from = i * count / kMostScannedPoints;
+            fewer.insert(fewer.end(), points.begin() + from * 4,
+                         points.begin() + (from + 1) * 4);
+          }
+          points = std::move(fewer);
+        }
+        size_t views;
+        {
+          std::lock_guard lock(_impl->mutex);
+          PhProjectorView view;
+          view.printed = phBoardViewOf(found);
+          view.scanned = std::move(points);
+          view.scanWidth = samples.projectorWidth;
+          view.scanHeight = samples.projectorHeight;
+          _impl->views.push_back(std::move(view));
+          views = _impl->views.size();
+        }
+        say(std::format("{} views, the last of {} points. Move and tilt the "
+                        "surface between each.",
+                        views, count));
+        notifyPropertyChanged("views");
+      }
+    } else {
+      say("The scan did not work: " + scanning->getStatus());
+    }
+    _impl->scanInProgress = false;
+  });
+  if (!started) {
+    _impl->scanInProgress = false;
+    say("A scan is already running.");
+    return false;
+  }
+  return true;
+}
+
 void PhProjectorCalibratorResource::clearViews() {
   {
     std::lock_guard lock(_impl->mutex);
@@ -172,8 +312,8 @@ bool PhProjectorCalibratorResource::solve() {
     projectedResource = _impl->projected.get();
     views = _impl->views;
   }
-  if (!printedResource || !projectedResource) {
-    say("Choose both boards.");
+  if (!printedResource) {
+    say("Choose the printed board.");
     return false;
   }
   if (views.size() < kFewestViews) {
@@ -181,12 +321,40 @@ bool PhProjectorCalibratorResource::solve() {
     return false;
   }
   const PhCalibrationBoard printed = printedResource->getBoard();
-  if (projectedResource->getSizing() != PhCalibrationBoardSizing::Screen) {
-    say("The projected board has to be sized to the projector's screen.");
-    return false;
+  // How many pixels the projector has: said by the scans, or by the board it
+  // was shown.
+  int width = 0;
+  int height = 0;
+  bool anyBoards = false;
+  for (const PhProjectorView &view : views) {
+    if (view.scanned.empty()) {
+      anyBoards = true;
+      continue;
+    }
+    if (width != 0 && (width != view.scanWidth || height != view.scanHeight)) {
+      say("These views were scanned at different sizes.");
+      return false;
+    }
+    width = view.scanWidth;
+    height = view.scanHeight;
   }
-  const int width = projectedResource->getScreenWidth();
-  const int height = projectedResource->getScreenHeight();
+  if (anyBoards) {
+    if (!projectedResource) {
+      say("Choose the projected board.");
+      return false;
+    }
+    if (projectedResource->getSizing() != PhCalibrationBoardSizing::Screen) {
+      say("The projected board has to be sized to the projector's screen.");
+      return false;
+    }
+    if (width != 0 && (width != projectedResource->getScreenWidth() ||
+                       height != projectedResource->getScreenHeight())) {
+      say("The scans and the projected board are of different sizes.");
+      return false;
+    }
+    width = projectedResource->getScreenWidth();
+    height = projectedResource->getScreenHeight();
+  }
 
   // Each view: where the surface is, from the printed board, and then where on
   // it each thrown corner fell.
@@ -209,7 +377,21 @@ bool PhProjectorCalibratorResource::solve() {
     if (!pose.solved)
       continue;
     PhCalibrationView onSurface;
-    for (size_t i = 0; i < view.projected.ids.size(); ++i) {
+    // What a scan found on the board: off it, a camera pixel may be on
+    // anything, and only the board says where a surface is.
+    for (size_t i = 0; i + 3 < view.scanned.size(); i += 4) {
+      PhVector3f place;
+      if (phPixelOnPlane(camera, pose.opticalFromObject, view.scanned[i],
+                         view.scanned[i + 1], place) &&
+          std::abs(place.x()) <= 0.5f * printed.width() &&
+          std::abs(place.y()) <= 0.5f * printed.height()) {
+        onSurface.objectPoints.push_back(place);
+        onSurface.imagePoints.emplace_back(view.scanned[i + 2],
+                                           view.scanned[i + 3]);
+      }
+    }
+    for (size_t i = 0; projectedResource && i < view.projected.ids.size();
+         ++i) {
       PhVector2f source;
       PhVector3f place;
       if (projectedResource->screenPixelOfPoint(view.projected.ids[i],
@@ -295,7 +477,10 @@ PH_REGISTRATION {
       .module("Calibration")
       .constructor<>()
       .property("printed", &PhProjectorView::printed)
-      .property("projected", &PhProjectorView::projected);
+      .property("projected", &PhProjectorView::projected)
+      .property("scanned", &PhProjectorView::scanned)
+      .property("scanWidth", &PhProjectorView::scanWidth)
+      .property("scanHeight", &PhProjectorView::scanHeight);
 
   PhType<PhProjectorCalibratorResource>("ProjectorCalibratorResource")
       .module("Resource")
@@ -317,6 +502,13 @@ PH_REGISTRATION {
             "The board the projector shows, sized to its screen, with another "
             "dictionary than the printed one. Show it through the projector's "
             "output on a Sprite.")
+      .property("structuredLight",
+                &PhProjectorCalibratorResource::getStructuredLight,
+                &PhProjectorCalibratorResource::setStructuredLight)
+      .meta(PhMeta::Description,
+            "Scans what the projector puts on the printed board, instead of "
+            "showing a projected board: thousands of points in place of some "
+            "dozens, and the surface has to hold still through each.")
       .property("minCorners", &PhProjectorCalibratorResource::getMinCorners,
                 &PhProjectorCalibratorResource::setMinCorners)
       .meta(PhMeta::Min, 4)
@@ -332,6 +524,11 @@ PH_REGISTRATION {
       .method("capture", &PhProjectorCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")
       .meta(PhMeta::Description, "Counts what is in view now.")
+      .method("scanView", &PhProjectorCalibratorResource::scanView)
+      .meta(PhMeta::AssetAction, "Scan View")
+      .meta(PhMeta::Description,
+            "Scans the surface through the Structured Light asset, and counts "
+            "what it finds on the printed board. Hold it still until it says.")
       .method("solve", &PhProjectorCalibratorResource::solve)
       .meta(PhMeta::AssetAction, "Solve")
       .method("clearViews", &PhProjectorCalibratorResource::clearViews)

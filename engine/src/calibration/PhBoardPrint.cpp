@@ -86,9 +86,9 @@ PhCalibrationBoard phBoardForScreen(PhCalibrationBoard board, int screenWidth,
 }
 
 std::shared_ptr<PhImage> phBoardOnPage(const PhImage &image, int width,
-                                       int height) {
+                                       int height, uint8_t around) {
   auto page = std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
-  std::memset(page->data(), 255, page->totalBytes());
+  page->fill(around, around, around, 255);
   const int columns = std::min(image.width(), width);
   const int rows = std::min(image.height(), height);
   const int left = (width - columns) / 2;

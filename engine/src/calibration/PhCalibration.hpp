@@ -65,6 +65,9 @@ struct PH_API PhCalibrationBoard {
   float spacing = 0.04f;
   float markerLength = 0.03f;   // metres, ChArUco
   float circleDiameter = 0.02f; // metres, circles
+  // Light circles on dark, for a board a projector throws: it lights only what
+  // it has to, and the rest of the room stays dark.
+  bool lightOnDark = false;
   PhArucoDictionary dictionary = PhArucoDictionary::Dict5x5_100;
 
   // The points that are found: corners or the middles of circles, numbered

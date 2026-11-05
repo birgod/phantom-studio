@@ -45,3 +45,15 @@ set_target_properties(PhDelayMeasureTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhDelayMeasureTest)
+
+add_executable(PhStructuredLightTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStructuredLightTest.cpp)
+
+target_link_libraries(PhStructuredLightTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhStructuredLightTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhStructuredLightTest)

@@ -2,17 +2,19 @@
 
 #include "PhApi.hpp"
 #include "PhComponent2d.hpp"
+#include "PhRef.hpp"
 #include "PhShapeProvider2d.hpp"
 #include "PhWarp2d.hpp"
 #include <memory>
 
 class PhShape2d;
+class PhStructuredLightResource;
 
 // Contributes a deformed shape (keystone / spline warp) to the node's renderer.
-// A PhShapeProvider2d: it builds a warp mesh from a PhWarp2d; PhRendererComponent2d
-// on the same node draws it with the node's texture (e.g. a media player), so a
-// media source under a warp shows warped video. Editing flows through the warp
-// mutators (used by the editor overlay).
+// A PhShapeProvider2d: it builds a warp mesh from a PhWarp2d;
+// PhRendererComponent2d on the same node draws it with the node's texture (e.g.
+// a media player), so a media source under a warp shows warped video. Editing
+// flows through the warp mutators (used by the editor overlay).
 class PH_API PhWarpComponent2d : public PhComponent2d,
                                  public PhShapeProvider2d {
 private:
@@ -37,13 +39,22 @@ public:
   void setWarpInterpolation(PhSplineInterpolation interp);
   void setControlPoint(int col, int row, const PhVector2f &p);
 
-  // Flat accessors mirroring the warp's fields, exposed as inspector properties.
+  // Flat accessors mirroring the warp's fields, exposed as inspector
+  // properties.
   PhWarpMode getWarpMode() const;
   PhSplineInterpolation getWarpInterpolation() const;
   PhVector2i getGrid() const;
   void setGrid(const PhVector2i &grid);
   int getTessellation() const;
   void setTessellation(int tessellation);
+
+  // What a scan of this projector said, for fitting to (Fit Warp To Scan).
+  PhSharedRef<PhStructuredLightResource> getStructuredLight() const;
+  void setStructuredLight(PhSharedRef<PhStructuredLightResource> scanner);
+  // Which part of the camera's picture this picture should fill: x, y, width,
+  // height in its pixels. Empty is all that the scan found.
+  PhVector4f getScanRegion() const;
+  void setScanRegion(const PhVector4f &region);
 
   // PhShapeProvider2d: the warp mesh (rebuilt in onUpdateContent when dirty).
   const PhShape2d *shape() const override;
