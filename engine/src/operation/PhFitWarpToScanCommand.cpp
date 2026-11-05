@@ -37,10 +37,17 @@ void PhFitWarpToScanCommand::execute() {
     const bool plain = warp.gridCols() <= 2 && warp.gridRows() <= 2;
     const int columns = plain ? kColumns : warp.gridCols();
     const int rows = plain ? kRows : warp.gridRows();
-    std::vector<PhVector2f> grid = phFitGridToProjection(
-        samples, warpComponent->getScanRegion(), columns, rows);
+    const bool onModel = warpComponent->getScanFit() == PhWarpScanFit::ModelUv;
+    std::vector<PhVector2f> grid =
+        onModel ? phFitGridToSurface(scanner->getSurfacePoints(), samples,
+                                     columns, rows)
+                : phFitGridToProjection(samples, warpComponent->getScanRegion(),
+                                        columns, rows);
     if (grid.empty()) {
-      PH_LOG_WARN("Fit Warp To Scan: the scan has nothing to fit to.");
+      PH_LOG_WARN(
+          "Fit Warp To Scan: {}.",
+          onModel ? "nothing has been baked: Bake Scan To UV, on the projector"
+                  : "the scan has nothing to fit to");
       return;
     }
     if (const PhNode2d *node = warpComponent->getNode()) {

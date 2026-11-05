@@ -8,6 +8,7 @@ struct PhWarpComponent2d::Impl {
   PhWarp2d warp;
   PhSharedRef<PhStructuredLightResource> scanner;
   PhVector4f scanRegion = PhVector4f::Zero();
+  PhWarpScanFit scanFit = PhWarpScanFit::CameraView;
   PhShape2d shape; // cached warp mesh (PosUV)
   bool meshDirty = true;
   uint64_t revision = 0;
@@ -106,6 +107,15 @@ void PhWarpComponent2d::setScanRegion(const PhVector4f &region) {
   notifyPropertyChanged("scanRegion");
 }
 
+PhWarpScanFit PhWarpComponent2d::getScanFit() const { return _impl->scanFit; }
+
+void PhWarpComponent2d::setScanFit(PhWarpScanFit fit) {
+  if (_impl->scanFit == fit)
+    return;
+  _impl->scanFit = fit;
+  notifyPropertyChanged("scanFit");
+}
+
 const PhShape2d *PhWarpComponent2d::shape() const { return &_impl->shape; }
 
 void PhWarpComponent2d::onUpdateContent() {
@@ -117,6 +127,11 @@ void PhWarpComponent2d::onLoad() { _impl->warp.ensureConsistent(); }
 void PhWarpComponent2d::onStart() { _impl->meshDirty = true; }
 
 PH_REGISTRATION {
+  PhEnum<PhWarpScanFit>("WarpScanFit")
+      .module("Scene2d")
+      .value("CameraView", PhWarpScanFit::CameraView)
+      .value("ModelUv", PhWarpScanFit::ModelUv);
+
   PhType<PhWarpComponent2d>("WarpComponent2d")
       .module("Scene2d")
       .constructor<>()
@@ -165,6 +180,12 @@ PH_REGISTRATION {
             "A scan of the projector this layer goes out through, which Fit "
             "Warp To Scan fits it to: seen from where the camera was, the "
             "picture is then flat and square whatever it falls on.")
+      .property("scanFit", &PhWarpComponent2d::getScanFit,
+                &PhWarpComponent2d::setScanFit)
+      .meta(PhMeta::Description,
+            "CameraView: right from where the camera was. ModelUv: the picture "
+            "lies on the model by its texture coordinates, right from "
+            "anywhere; bake the scan on the projector's card first.")
       .property("scanRegion", &PhWarpComponent2d::getScanRegion,
                 &PhWarpComponent2d::setScanRegion)
       .meta(PhMeta::Description,

@@ -1,17 +1,22 @@
 #include "PhPlaceFromCalibratorCommands.hpp"
 #include "PhCalibration.hpp"
+#include "PhCalibrationServer.hpp"
+#include "PhCalibrationSolve.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhEngine.hpp"
 #include "PhHandEyeCalibratorResource.hpp"
 #include "PhLensCalibratorResource.hpp"
 #include "PhLidarCameraCalibratorResource.hpp"
 #include "PhLog.hpp"
 #include "PhNode3d.hpp"
+#include "PhProjectionScan3d.hpp"
 #include "PhProjectorCalibratorResource.hpp"
 #include "PhProjectorComponent3d.hpp"
 #include "PhReflection.hpp"
 #include "PhScene3d.hpp"
 #include "PhSensorComponent3d.hpp"
 #include "PhSetPropertyCommand.hpp"
+#include "PhStructuredLightResource.hpp"
 #include "PhTrackedPoseComponent3d.hpp"
 #include "PhTransform.hpp"
 
@@ -85,6 +90,149 @@ void PhPlaceFromCalibratorCommand::undo() {
   apply(*component, false);
   _rotation->undo();
   _position->undo();
+}
+
+PhNode3d *PhPlaceProjectorFromScanCommand::nodeOf(PhObject &component) const {
+  auto *projector = dynamic_cast<PhProjectorComponent3d *>(&component);
+  return projector ? projector->getNode() : nullptr;
+}
+
+bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
+                                           PhMatrix4f &world) {
+  // A place from every part of what was seen, with some rays to spare for those
+  // the model is wrong about.
+  constexpr size_t kRays = 3000;
+  constexpr const char *kName = "Place From Scan";
+  auto *projector = dynamic_cast<PhProjectorComponent3d *>(&component);
+  PhNode3d *node = projector->getNode();
+  auto *scene = dynamic_cast<PhScene3d *>(node->getScene());
+  const auto scanner = projector->getStructuredLight();
+  const auto camera = projector->getScanCamera();
+  if (!scene || !scanner.get() || !camera.get()) {
+    PH_LOG_WARN("{}: choose a Structured Light asset and the camera's node.",
+                kName);
+    return false;
+  }
+  const PhProjectionSamples samples = scanner->getSamples();
+  const PhScanTrace trace = phTraceScan(*scene, *camera.get(), samples, kRays);
+  if (!trace.error.empty()) {
+    PH_LOG_WARN("{}: {}.", kName, trace.error);
+    return false;
+  }
+  // The pose is of an object in the optical convention, and a scene's y is the
+  // other way (phCameraWorldFromPose).
+  std::vector<PhVector3f> objects;
+  std::vector<PhVector2f> pixels;
+  objects.reserve(trace.hits.size());
+  pixels.reserve(trace.hits.size());
+  for (const PhScanHit &hit : trace.hits) {
+    objects.emplace_back(hit.world.x(), -hit.world.y(), hit.world.z());
+    pixels.push_back(hit.projector);
+  }
+
+  PhMatrix4f pose;
+  double rms = 0.0;
+  size_t agreed = 0;
+  if (projector->getScanSolvesLens()) {
+    const PhProjectionSolution solution = phSolveProjectionAllowingStrays(
+        objects, pixels, samples.projectorWidth, samples.projectorHeight);
+    if (!solution.solved) {
+      PH_LOG_WARN("{}: {} of {} rays hit the model, and no lens fits them: {}.",
+                  kName, trace.hits.size(), trace.rays, solution.error);
+      return false;
+    }
+    pose = solution.opticalFromObject;
+    rms = solution.rms;
+    agreed = objects.size();
+    _lens = solution.intrinsics;
+    _previous = projector->getIntrinsics();
+  } else {
+    auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+    if (!server || !server->hasProvider()) {
+      PH_LOG_WARN("{}: nothing here can solve: enable the OpenCV plugin.",
+                  kName);
+      return false;
+    }
+    PhCalibrationView view;
+    view.objectPoints = std::move(objects);
+    view.imagePoints = std::move(pixels);
+    const PhPoseSolution solution = server->solvePoseAllowingStrays(
+        projector->getIntrinsics().resized(samples.projectorWidth,
+                                           samples.projectorHeight),
+        view);
+    if (!solution.solved) {
+      PH_LOG_WARN("{}: {} of {} rays hit the model, and no place fits them: "
+                  "{}.",
+                  kName, trace.hits.size(), trace.rays, solution.error);
+      return false;
+    }
+    pose = solution.opticalFromObject;
+    rms = solution.rms;
+    agreed = solution.inliers;
+  }
+  PH_LOG_INFO("{}: {} rays, {} on the model, {} agreeing to {:.2f} px.", kName,
+              trace.rays, trace.hits.size(), agreed, rms);
+
+  const PhMatrix4f eye(phCameraWorldFromPose(pose, PhMatrix4f::Identity()));
+  const PhMatrix4f eyeInNode(node->getWorldMatrix().inverse() *
+                             projector->getEyeMatrix());
+  world = PhMatrix4f(eye * eyeInNode.inverse());
+  return true;
+}
+
+void PhPlaceProjectorFromScanCommand::apply(PhObject &component, bool done) {
+  auto *projector = dynamic_cast<PhProjectorComponent3d *>(&component);
+  if (projector && _lens && _previous)
+    projector->setIntrinsics(done ? *_lens : *_previous);
+}
+
+PhBakeScanToUvCommand::PhBakeScanToUvCommand(PhObject *component)
+    : _component(component) {}
+
+void PhBakeScanToUvCommand::execute() {
+  // Dense: a warp's grid is fitted from those nearest each node.
+  constexpr size_t kRays = 20000;
+  constexpr const char *kName = "Bake Scan To UV";
+  auto *projector = dynamic_cast<PhProjectorComponent3d *>(_component.get());
+  if (!projector || !projector->getNode())
+    return;
+  const auto scanner = projector->getStructuredLight();
+  if (!_worked) {
+    const auto camera = projector->getScanCamera();
+    auto *scene = dynamic_cast<PhScene3d *>(projector->getNode()->getScene());
+    if (!scene || !scanner.get() || !camera.get()) {
+      PH_LOG_WARN("{}: choose a Structured Light asset and the camera's node.",
+                  kName);
+      return;
+    }
+    const PhScanTrace trace =
+        phTraceScan(*scene, *camera.get(), scanner->getSamples(), kRays);
+    if (!trace.error.empty()) {
+      PH_LOG_WARN("{}: {}.", kName, trace.error);
+      return;
+    }
+    if (trace.hits.empty()) {
+      PH_LOG_WARN("{}: none of {} rays hit the model.", kName, trace.rays);
+      return;
+    }
+    _points.reserve(trace.hits.size() * 4);
+    for (const PhScanHit &hit : trace.hits)
+      _points.insert(_points.end(), {hit.uv.x(), hit.uv.y(), hit.projector.x(),
+                                     hit.projector.y()});
+    _previous = scanner->getSurfacePoints();
+    _worked = true;
+    PH_LOG_INFO("{}: {} rays, {} on the model.", kName, trace.rays,
+                trace.hits.size());
+  }
+  scanner->setSurfacePoints(_points);
+}
+
+void PhBakeScanToUvCommand::undo() {
+  auto *projector = dynamic_cast<PhProjectorComponent3d *>(_component.get());
+  if (!_worked || !projector)
+    return;
+  if (const auto scanner = projector->getStructuredLight(); scanner.get())
+    scanner->setSurfacePoints(_previous);
 }
 
 PhNode3d *
@@ -176,6 +324,20 @@ PH_REGISTRATION {
   PhType<PhPlaceFromCalibratorCommand>("PlaceFromCalibratorCommand")
       .module("Operation")
       .base_class<PhCommand>();
+
+  PhType<PhPlaceProjectorFromScanCommand>("PlaceProjectorFromScanCommand")
+      .module("Operation")
+      .base_class<PhPlaceFromCalibratorCommand>()
+      .type_meta("label", std::string("Place From Scan"))
+      .constructor<PhObject *>()
+      .params({"component"});
+
+  PhType<PhBakeScanToUvCommand>("BakeScanToUvCommand")
+      .module("Operation")
+      .base_class<PhCommand>()
+      .type_meta("label", std::string("Bake Scan To UV"))
+      .constructor<PhObject *>()
+      .params({"component"});
 
   PhType<PhApplyProjectorCalibrationCommand>("ApplyProjectorCalibrationCommand")
       .module("Operation")

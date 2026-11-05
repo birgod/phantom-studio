@@ -596,6 +596,7 @@ PhScene3d::RayHit PhScene3d::castRay(const PhVector3f &origin,
         bestT = hit.t;
         best.node = node;
         best.distance = hit.t;
+        best.uv = hit.uv;
         best.normal =
             hit.normal.dot(ctx.rayDirection) > 0.0f ? -hit.normal : hit.normal;
       }

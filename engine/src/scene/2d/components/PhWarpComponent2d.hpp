@@ -10,6 +10,11 @@
 class PhShape2d;
 class PhStructuredLightResource;
 
+// What a warp fitted to a scan makes the picture right from.
+//   CameraView  where the camera was: the picture fills a part of what it saw
+//   ModelUv     everywhere: the picture lies on the model by its texture
+enum class PhWarpScanFit : uint8_t { CameraView, ModelUv };
+
 // Contributes a deformed shape (keystone / spline warp) to the node's renderer.
 // A PhShapeProvider2d: it builds a warp mesh from a PhWarp2d;
 // PhRendererComponent2d on the same node draws it with the node's texture (e.g.
@@ -55,6 +60,9 @@ public:
   // height in its pixels. Empty is all that the scan found.
   PhVector4f getScanRegion() const;
   void setScanRegion(const PhVector4f &region);
+
+  PhWarpScanFit getScanFit() const;
+  void setScanFit(PhWarpScanFit fit);
 
   // PhShapeProvider2d: the warp mesh (rebuilt in onUpdateContent when dirty).
   const PhShape2d *shape() const override;

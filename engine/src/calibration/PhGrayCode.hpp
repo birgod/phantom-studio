@@ -136,3 +136,12 @@ PH_API PhProjectionSamples phSampleProjection(const PhGrayCodeMap &map,
 PH_API std::vector<PhVector2f>
 phFitGridToProjection(const PhProjectionSamples &samples, PhVector4f region,
                       int columns, int rows);
+
+// Where a picture's points went, from scattered pairs rather than a grid: each
+// of `points` is the u, v of a place on a model's surface (from the top left of
+// its texture) and the projector pixel that lights it. The same control grid,
+// so the picture lies on the model by its own texture coordinates, wherever
+// anyone stands. `samples` says the projector's area and picture.
+PH_API std::vector<PhVector2f>
+phFitGridToSurface(const std::vector<float> &points,
+                   const PhProjectionSamples &samples, int columns, int rows);

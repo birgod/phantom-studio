@@ -39,6 +39,13 @@ PH_API PhProjectionSolution phSolveProjection(
     const std::vector<PhVector3f> &objectPoints,
     const std::vector<PhVector2f> &imagePoints, int width, int height);
 
+// The same with some of the points wrong: the lens and pose most of them agree
+// on to within `tolerance` pixels, from those that do.
+PH_API PhProjectionSolution phSolveProjectionAllowingStrays(
+    const std::vector<PhVector3f> &objectPoints,
+    const std::vector<PhVector2f> &imagePoints, int width, int height,
+    float tolerance = 3.0f, int attempts = 200);
+
 // Something rigidly carried by what is tracked -- a camera on a robot's hand or
 // on a tracked head -- seen from several places. Each view is where the carrier
 // was in its base's frame and where the object in view was in the camera's, and

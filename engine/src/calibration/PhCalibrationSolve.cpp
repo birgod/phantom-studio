@@ -838,3 +838,75 @@ PhMatrix4f phAveragePose(const std::vector<PhMatrix4f> &poses) {
   return toPh(
       poseOf(bestRotation(sum), position / static_cast<double>(poses.size())));
 }
+
+PhProjectionSolution
+phSolveProjectionAllowingStrays(const std::vector<PhVector3f> &objectPoints,
+                                const std::vector<PhVector2f> &imagePoints,
+                                int width, int height, float tolerance,
+                                int attempts) {
+  constexpr size_t kSubset = 14;
+  const size_t count = objectPoints.size();
+  if (count < kSubset || count != imagePoints.size())
+    return phSolveProjection(objectPoints, imagePoints, width, height);
+  const auto within = [&](const PhProjectionSolution &tried,
+                          std::vector<uint8_t> &agreeing) {
+    agreeing.assign(count, 0);
+    size_t total = 0;
+    for (size_t i = 0; i < count; ++i) {
+      const PhVector3f &p = objectPoints[i];
+      const PhVector4f seen(tried.opticalFromObject *
+                            PhVector4f(p.x(), p.y(), p.z(), 1.0f));
+      if (seen.z() <= 0.0f)
+        continue;
+      const PhVector2f pixel =
+          tried.intrinsics.project(PhVector3f(seen.x(), seen.y(), seen.z()));
+      if (std::hypot(pixel.x() - imagePoints[i].x(),
+                     pixel.y() - imagePoints[i].y()) <= tolerance) {
+        agreeing[i] = 1;
+        ++total;
+      }
+    }
+    return total;
+  };
+  std::mt19937 random(0x5eed);
+  std::uniform_int_distribution<size_t> pick(0, count - 1);
+  std::vector<uint8_t> best;
+  std::vector<uint8_t> agreeing;
+  size_t bestTotal = 0;
+  PhProjectionSolution lastError;
+  for (int attempt = 0; attempt < attempts; ++attempt) {
+    std::vector<PhVector3f> someObjects;
+    std::vector<PhVector2f> someImages;
+    for (size_t i = 0; i < kSubset; ++i) {
+      const size_t at = pick(random);
+      someObjects.push_back(objectPoints[at]);
+      someImages.push_back(imagePoints[at]);
+    }
+    const PhProjectionSolution tried =
+        phSolveProjection(someObjects, someImages, width, height);
+    if (!tried.solved) {
+      lastError = tried;
+      continue;
+    }
+    const size_t total = within(tried, agreeing);
+    if (total > bestTotal) {
+      bestTotal = total;
+      best = agreeing;
+      if (bestTotal * 100 >= count * 95)
+        break;
+    }
+  }
+  if (bestTotal < kSubset) {
+    if (lastError.error.empty())
+      lastError.error = "no lens fits enough of the points";
+    return lastError;
+  }
+  std::vector<PhVector3f> objects;
+  std::vector<PhVector2f> images;
+  for (size_t i = 0; i < count; ++i)
+    if (best[i]) {
+      objects.push_back(objectPoints[i]);
+      images.push_back(imagePoints[i]);
+    }
+  return phSolveProjection(objects, images, width, height);
+}

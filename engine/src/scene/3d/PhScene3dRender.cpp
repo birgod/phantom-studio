@@ -808,8 +808,25 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   for (const auto &feed : PhCameraFeed::forScene(getId())) {
-    auto *camera =
-        dynamic_cast<PhCameraComponent3d *>(findObjectById(feed->cameraId()));
+    PhObject *source = findObjectById(feed->cameraId());
+    // What a projector should be sent: the scene from where it stands, through
+    // its lens. It is drawn by a camera outside the scene, and without the
+    // light any projector throws, which here is only a preview of the real
+    // one: lit by itself, its picture would have the preview in it.
+    if (auto *projector = dynamic_cast<PhProjectorComponent3d *>(source)) {
+      PhNode3d *on = projector->getNode();
+      if (!projector->isEnabled() || !on || !on->isActiveInHierarchy())
+        continue;
+      PhNode3d rig("ProjectorEye");
+      auto eye = std::make_shared<PhCameraComponent3d>();
+      rig.addComponent(eye);
+      projector->aimEye(rig, *eye);
+      if (renderCameraIntoLocked(commandBuffer, *eye, feed->texture(),
+                                 /*withProjectors=*/false))
+        feed->markFrame();
+      continue;
+    }
+    auto *camera = dynamic_cast<PhCameraComponent3d *>(source);
     PhNode3d *node = camera ? camera->getNode() : nullptr;
     if (!camera || !camera->isEnabled() || !node ||
         !node->isActiveInHierarchy())
@@ -824,7 +841,8 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
 
 bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                                        PhCameraComponent3d &camera,
-                                       PhRenderTextureResource &target) {
+                                       PhRenderTextureResource &target,
+                                       bool withProjectors) {
   auto *cam = &camera;
   auto *rt = &target;
   {
@@ -911,10 +929,11 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     PhMatrix4f viewInv = cam->getViewMatrix().inverse();
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     std::vector<PhProjectorRenderData> projectors;
-    collectProjectors(getRootNode(), PhScene3dRenderMode::Runtime,
-                      _impl->frameProjectorTiles, _impl->framePanoramicTiles,
-                      static_cast<float>(_impl->lightMaps.depthTilesPerSide()),
-                      projectors);
+    if (withProjectors)
+      collectProjectors(
+          getRootNode(), PhScene3dRenderMode::Runtime,
+          _impl->frameProjectorTiles, _impl->framePanoramicTiles,
+          static_cast<float>(_impl->lightMaps.depthTilesPerSide()), projectors);
     PhFrameLighting lighting;
     collectLighting(getRootNode(), PhScene3dRenderMode::Runtime,
                     _impl->ambientLight, cameraPos, cameraForwardAxis(*cam),
@@ -923,6 +942,15 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     // still looking at this scene, so it is lit and occluded by the same maps.
     applyLightMaps(_impl->frameShadows, _impl->frameCookies, lighting);
     _impl->lightMaps.applyTo(lighting);
+    // After the maps, which go by a light's place in the list.
+    if (!withProjectors) {
+      std::erase_if(lighting.lights, [](const PhLightRenderData &light) {
+        return light.kind == PhLightKind::Projector;
+      });
+      if (lighting.lights.empty())
+        lighting.lights.push_back(
+            defaultHeadlight(cameraPos, cameraForwardAxis(*cam)));
+    }
     if (_impl->hasFrameEnvironment)
       lighting.environment = &_impl->frameEnvironment;
 

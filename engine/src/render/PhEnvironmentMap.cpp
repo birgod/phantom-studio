@@ -286,3 +286,57 @@ void PhEnvironmentMap::invalidate() {
   _impl->convolvedVersion = 0;
   _impl->dirty = true;
 }
+
+bool phEnvUvToDirection(const PhVector2f &uv, PhEnvironmentLayout layout,
+                        PhVector3f &direction) {
+  constexpr float kPi = std::numbers::pi_v<float>;
+  switch (layout) {
+  case PhEnvironmentLayout::Equirectangular: {
+    const float phi = (uv.x() - 0.5f) * 2.0f * kPi;
+    const float theta = uv.y() * kPi;
+    const float sinTheta = std::sin(theta);
+    direction = PhVector3f(-sinTheta * std::sin(phi), std::cos(theta),
+                           -sinTheta * std::cos(phi));
+    return true;
+  }
+  case PhEnvironmentLayout::Domemaster: {
+    const float px = (uv.x() - 0.5f) * 2.0f;
+    const float py = (uv.y() - 0.5f) * 2.0f;
+    const float r = std::hypot(px, py);
+    if (r > 1.0f)
+      return false;
+    const float theta = r * 0.5f * kPi;
+    const float phi = std::atan2(py, px);
+    const float sinTheta = std::sin(theta);
+    direction = PhVector3f(sinTheta * std::cos(phi), std::cos(theta),
+                           sinTheta * std::sin(phi));
+    return true;
+  }
+  case PhEnvironmentLayout::CubemapCross: {
+    const float gridX = uv.x() * 4.0f;
+    const float gridY = uv.y() * 3.0f;
+    const float cellX = std::floor(gridX);
+    const float cellY = std::floor(gridY);
+    const float fx = (gridX - cellX) * 2.0f - 1.0f;
+    const float fy = (gridY - cellY) * 2.0f - 1.0f;
+    PhVector3f d;
+    if (cellY == 1.0f) {
+      if (cellX == 0.0f)
+        d = PhVector3f(-1.0f, -fy, fx);
+      else if (cellX == 1.0f)
+        d = PhVector3f(fx, -fy, 1.0f);
+      else if (cellX == 2.0f)
+        d = PhVector3f(1.0f, -fy, -fx);
+      else
+        d = PhVector3f(-fx, -fy, -1.0f);
+    } else if (cellX == 1.0f) {
+      d = cellY == 0.0f ? PhVector3f(fx, 1.0f, fy) : PhVector3f(fx, -1.0f, -fy);
+    } else {
+      return false;
+    }
+    direction = PhVector3f(d.normalized());
+    return true;
+  }
+  }
+  return false;
+}

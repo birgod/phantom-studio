@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhToneMapping.hpp"
+#include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
 
@@ -38,6 +39,12 @@ constexpr float phEnvLayoutAspect(PhEnvironmentLayout layout) {
   }
   return 2.0f;
 }
+
+// The direction a point of a layout stands for, as `environment.hlsli` has it:
+// uv from the top left. False where the layout has none (a domemaster's
+// corners, the blank cells of a cross).
+PH_API bool phEnvUvToDirection(const PhVector2f &uv, PhEnvironmentLayout layout,
+                               PhVector3f &direction);
 
 // The environment as the renderer sees it for one frame. Filled by
 // PhEnvironmentComponent3d; read by the background pass and by lit materials.

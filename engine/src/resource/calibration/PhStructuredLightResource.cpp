@@ -88,6 +88,7 @@ struct PhStructuredLightResource::Impl {
   std::shared_ptr<const PhImage> mapPicture;
   std::shared_ptr<const PhImage> white;
   PhProjectionSamples samples;
+  std::vector<float> surfacePoints;
   std::atomic<uint64_t> scans{0};
 
   std::jthread preview;
@@ -246,6 +247,14 @@ struct PhStructuredLightResource::Impl {
       shown->setStep(step);
       std::this_thread::sleep_for(std::chrono::duration<float>(wait));
       uint64_t seen = picture->frameCount();
+      // The picture on its way now may have been started before the change, if
+      // anything held things up: one such among forty still reads as a scan, a
+      // little wrong. The one after it cannot have been.
+      if (!nextFrame(stop, *picture, seen) && !stop.stop_requested()) {
+        putBack();
+        say("The camera stopped sending pictures.");
+        return false;
+      }
       std::vector<std::shared_ptr<const PhImage>> taken;
       for (int i = 0; i < frames; ++i) {
         const auto frame = nextFrame(stop, *picture, seen);
@@ -298,6 +307,7 @@ struct PhStructuredLightResource::Impl {
       mapPicture = colour;
       white = pictures[1];
       samples = samplesFound;
+      surfacePoints.clear(); // of the last scan, which this one replaces
     }
     ++scans;
     say(std::format(
@@ -502,6 +512,20 @@ void PhStructuredLightResource::setSamples(const PhProjectionSamples &samples) {
   notifyPropertyChanged("samples");
 }
 
+std::vector<float> PhStructuredLightResource::getSurfacePoints() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->surfacePoints;
+}
+
+void PhStructuredLightResource::setSurfacePoints(
+    const std::vector<float> &points) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->surfacePoints = points;
+  }
+  notifyPropertyChanged("surfacePoints");
+}
+
 void PhStructuredLightResource::clearScan() {
   {
     std::lock_guard lock(_impl->mutex);
@@ -509,6 +533,7 @@ void PhStructuredLightResource::clearScan() {
     _impl->mapPicture.reset();
     _impl->white.reset();
     _impl->samples = {};
+    _impl->surfacePoints.clear();
   }
   _impl->say("Cleared.");
   notifyPropertyChanged("samples");
@@ -611,6 +636,9 @@ PH_REGISTRATION {
             "camera's picture.")
       .property("samples", &PhStructuredLightResource::getSamples,
                 &PhStructuredLightResource::setSamples)
+      .meta(PhMeta::EditorVisible, false)
+      .property("surfacePoints", &PhStructuredLightResource::getSurfacePoints,
+                &PhStructuredLightResource::setSurfacePoints)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isScanning", &PhStructuredLightResource::isScanning)
       .meta(PhMeta::Transient, true)

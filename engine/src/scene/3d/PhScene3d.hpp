@@ -244,6 +244,7 @@ public:
     PhNode3d *node = nullptr;
     PhVector3f point = PhVector3f::Zero();
     PhVector3f normal = PhVector3f::UnitY();
+    PhVector2f uv = PhVector2f::Zero();
     float distance = 0.0f;
   };
   RayHit castRay(const PhVector3f &origin, const PhVector3f &direction,
@@ -330,5 +331,6 @@ private:
   // renderMutex held.
   bool renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                               PhCameraComponent3d &camera,
-                              PhRenderTextureResource &target);
+                              PhRenderTextureResource &target,
+                              bool withProjectors = true);
 };

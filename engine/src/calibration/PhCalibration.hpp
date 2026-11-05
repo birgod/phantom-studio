@@ -177,7 +177,8 @@ struct PhPoseSolution {
   std::string error;
   // Object frame -> optical frame.
   PhMatrix4f opticalFromObject = PhMatrix4f::Identity();
-  double rms = 0.0; // pixels
+  double rms = 0.0;   // pixels
+  size_t inliers = 0; // of the points, when it was solved allowing for strays
 };
 
 // Where a camera node has to be for a pose it solved to hold: its world matrix,

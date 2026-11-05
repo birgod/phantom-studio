@@ -9,12 +9,15 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
+#include <PhImageTextureResource.hpp>
+#include <PhLitMaterial3dResource.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPrimitiveMesh3d.hpp>
+#include <PhProjectorComponent3d.hpp>
 #include <PhRenderTextureResource.hpp>
 #include <PhRendererComponent2d.hpp>
 #include <PhScene2d.hpp>
@@ -591,4 +594,136 @@ TEST_F(PhCamera3dSourceRender, AnotherCameraIsAnotherPicture) {
   EXPECT_LT(picture->getPixel(picture->width() / 2, picture->height() / 4).r,
             0.1f)
       << "still showing the first camera";
+}
+
+// What is sent to a projector: the scene from where it stands, through its
+// lens, shift and all. A ball placed by that lens has to come out at that
+// pixel.
+TEST_F(PhCamera3dSourceRender, ALayerShowsWhatAProjectorWouldThrow) {
+  PhProjectorComponent3d *projector = nullptr;
+  PhCameraIntrinsics lens;
+  lens.width = kLayerWidth;
+  lens.height = kLayerHeight;
+  lens.fx = lens.fy = static_cast<float>(kLayerWidth);
+  lens.cx = 0.5f * kLayerWidth;
+  lens.cy = 0.8f * kLayerHeight; // shifted, as a projector's is
+  editStudio([&] {
+    auto ball = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeSphereGeometry(0.12f, 24, 16));
+    auto material = std::make_shared<PhUnlitMaterial3dResource>();
+    material->setBaseColor(kRed);
+    _keepAlive.push_back(ball);
+    _keepAlive.push_back(material);
+    auto *target = new PhNode3d("Target");
+    _studio->getRootNode()->addChild(target);
+    target->transform().setPosition({0.0f, 0.0f, 3.0f}); // straight ahead of it
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+    target->addComponent(std::move(mesh));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, material);
+    target->addComponent(std::move(renderer));
+
+    auto *node = new PhNode3d("Projector");
+    _studio->getRootNode()->addChild(node);
+    auto component = std::make_shared<PhProjectorComponent3d>();
+    projector = component.get();
+    node->addComponent(std::move(component));
+    projector->setIntrinsics(lens);
+  });
+  frames(2);
+  ASSERT_TRUE(PhCameraFeed::findCamera(projector->getId()).has_value())
+      << "a projector is offered like a camera";
+  _layer->setSourceCamera(projector->getId());
+  frames(6);
+
+  const auto picture = pictureOf(_layer);
+  ASSERT_NE(picture, nullptr);
+  ASSERT_EQ(picture->width(), kLayerWidth);
+  // Straight ahead is the lens's centre, not the picture's.
+  const int x = static_cast<int>(lens.cx);
+  const int y = static_cast<int>(lens.cy);
+  const PhColor there = picture->getPixel(x, y);
+  EXPECT_GT(there.r, 0.8f);
+  EXPECT_LT(there.g, 0.2f);
+  const PhColor middle = picture->getPixel(x, kLayerHeight / 2);
+  EXPECT_LT(middle.r, 0.2f) << "the shift was not taken";
+}
+
+// A projector in a scene is a preview of the real one. The picture sent to the
+// real one must not have the preview in it, or what it throws lights itself.
+TEST_F(PhCamera3dSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
+  PhProjectorComponent3d *projector = nullptr;
+  editStudio([&] {
+    auto ball = std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeSphereGeometry(4.0f, 32, 16));
+    auto material = std::make_shared<PhLitMaterial3dResource>();
+    _keepAlive.push_back(ball);
+    _keepAlive.push_back(material);
+    auto *wall = new PhNode3d("Wall");
+    _studio->getRootNode()->addChild(wall);
+    // Filling the view, its outside towards the camera and the projector.
+    wall->transform().setPosition({0.0f, 0.0f, 7.0f});
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+    wall->addComponent(std::move(mesh));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterialAt(0, material);
+    wall->addComponent(std::move(renderer));
+
+    auto *node = new PhNode3d("Projector");
+    _studio->getRootNode()->addChild(node);
+    auto component = std::make_shared<PhProjectorComponent3d>();
+    projector = component.get();
+    node->addComponent(std::move(component));
+    // A preview only shows what it is given to throw.
+    auto white = std::make_shared<PhImage>(4, 4, PhPixelFormat::RGBA8);
+    white->fill(255, 255, 255, 255);
+    auto image = std::make_shared<PhImageTextureResource>();
+    image->enable();
+    image->pushImage(white);
+    image->update();
+    _keepAlive.push_back(image);
+    projector->setTexture(PhSharedRef<PhTextureResource>(image));
+    projector->setIntensity(0.0f);
+    node->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
+    _camera->getNode()->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
+  });
+  point(_layer);
+  frames(6);
+  const auto cameraDark = pictureOf(_layer);
+  ASSERT_NE(cameraDark, nullptr);
+  const PhColor cameraBefore =
+      cameraDark->getPixel(cameraDark->width() / 2, cameraDark->height() / 2);
+
+  _layer->setSourceCamera(projector->getId());
+  frames(6);
+  const auto dark = pictureOf(_layer);
+  ASSERT_NE(dark, nullptr);
+  const PhColor without = dark->getPixel(dark->width() / 2, dark->height() / 2);
+
+  editStudio([&] { projector->setIntensity(40.0f); });
+
+  // A camera does see it: there is a preview here to leave out. Both are looked
+  // at through new feeds, each owed a frame of the scene as it is now.
+  point(_layer);
+  frames(6);
+  const auto cameraBright = pictureOf(_layer);
+  ASSERT_NE(cameraBright, nullptr);
+  EXPECT_GT(
+      cameraBright
+          ->getPixel(cameraBright->width() / 2, cameraBright->height() / 2)
+          .r,
+      cameraBefore.r + 0.1f);
+
+  _layer->setSourceCamera(projector->getId());
+  frames(6);
+  const auto bright = pictureOf(_layer);
+  ASSERT_NE(bright, nullptr);
+  const PhColor with =
+      bright->getPixel(bright->width() / 2, bright->height() / 2);
+  EXPECT_GT(with.r, 0.1f) << "the wall is in front of it";
+  EXPECT_NEAR(with.r, without.r, 0.02f);
+  EXPECT_NEAR(with.g, without.g, 0.02f);
+  EXPECT_NEAR(with.b, without.b, 0.02f);
 }

@@ -1,6 +1,7 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
+#include <PhEnvironmentMap.hpp>
 #include <PhImage.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
@@ -145,10 +146,11 @@ TEST_F(PhPanoramicCameraRender, EquirectangularPutsEachDirectionInItsPlace) {
   EXPECT_GT(back.r, 0.4f) << "the -Z plate is not at the middle of the image";
   EXPECT_LT(back.g, back.r * 0.5f);
 
-  // +X is a quarter turn on: u=0.75.
-  const PhColor right = image->getPixel(192, 64);
-  EXPECT_GT(right.g, 0.4f) << "the +X plate is not a quarter turn along";
-  EXPECT_LT(right.r, right.g * 0.5f);
+  // Facing -Z the right hand is -X, so +X is a quarter turn to the left:
+  // u=0.25.
+  const PhColor left = image->getPixel(64, 64);
+  EXPECT_GT(left.g, 0.4f) << "the +X plate is not a quarter turn to the left";
+  EXPECT_LT(left.r, left.g * 0.5f);
 
   // +Y is the zenith, the top of the image, wherever u is.
   const PhColor up = image->getPixel(128, 6);
@@ -339,9 +341,9 @@ TEST_F(PhPanoramicCameraRender, RendersIntoAViewersFrameWithNoTargetTexture) {
   EXPECT_GT(back.r, 0.4f) << "the -Z plate is not at the middle of the image";
   EXPECT_LT(back.g, back.r * 0.5f);
 
-  const PhColor right = image->getPixel(192, 64);
-  EXPECT_GT(right.g, 0.4f) << "the +X plate is not a quarter turn along";
-  EXPECT_LT(right.r, right.g * 0.5f);
+  const PhColor left = image->getPixel(64, 64);
+  EXPECT_GT(left.g, 0.4f) << "the +X plate is not a quarter turn to the left";
+  EXPECT_LT(left.r, left.g * 0.5f);
 
   const PhColor up = image->getPixel(128, 6);
   EXPECT_GT(up.b, 0.4f) << "the +Y plate is not at the top";
@@ -357,4 +359,99 @@ TEST(PhEnvironmentLayoutAspect, EachLayoutHasItsOwnShape) {
   EXPECT_FLOAT_EQ(phEnvLayoutAspect(PhEnvironmentLayout::CubemapCross),
                   4.0f / 3.0f);
   EXPECT_FLOAT_EQ(phEnvLayoutAspect(PhEnvironmentLayout::Domemaster), 1.0f);
+}
+
+// Every layout has to say the same thing about the world, and the same as a
+// plain camera does: a thing to the right of what you face is to the right of
+// the picture. A 360 degree photograph is taken of the real world, so one read
+// the other way round is a mirror image of the room.
+TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
+  PhScene3d scene;
+  auto ball = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeSphereGeometry(0.3f, 24, 16));
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  auto *target = new PhNode3d("Target");
+  scene.getRootNode()->addChild(target);
+  // Ahead and to the right, facing -z, and up a little: looking along -z with y
+  // up, the right hand is -x.
+  const PhVector3f where(-2.0f, 1.0f, -4.0f);
+  target->transform().setPosition(where);
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+  target->addComponent(std::move(mesh));
+  auto meshRenderer = std::make_shared<PhMeshRendererComponent3d>();
+  meshRenderer->setMaterialAt(0, material);
+  target->addComponent(std::move(meshRenderer));
+  scene.load();
+
+  // A plain camera, as the anchor.
+  {
+    auto *node = new PhNode3d("Eye");
+    scene.getRootNode()->addChild(node);
+    node->transform().lookAt(PhVector3f(0.0f, 0.0f, -1.0f));
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setResolution({320, 180});
+    camera->setPerspective(90.0f, 0.1f, 100.0f);
+    auto *raw = camera.get();
+    node->addComponent(std::move(camera));
+    PhScene3dRenderer renderer;
+    renderer.setSize(320, 180);
+    ASSERT_TRUE(renderer.render(scene, *raw));
+    const auto picture = renderer.image();
+    ASSERT_NE(picture, nullptr);
+    const PhImage &image = *picture;
+    double sum = 0.0, count = 0.0;
+    for (int y = 0; y < image.height(); ++y)
+      for (int x = 0; x < image.width(); ++x)
+        if (image.getPixel(x, y).r > 0.5f) {
+          sum += x;
+          count += 1.0;
+        }
+    ASSERT_GT(count, 0.0);
+    EXPECT_GT(sum / count, 160.0) << "the plain camera's right";
+  }
+
+  auto *node = new PhNode3d("Panorama");
+  scene.getRootNode()->addChild(node);
+  auto panorama = std::make_shared<PhPanoramicCameraComponent3d>();
+  auto *raw = panorama.get();
+  node->addComponent(std::move(panorama));
+  const PhVector3f wanted(where.normalized());
+  for (const PhEnvironmentLayout layout :
+       {PhEnvironmentLayout::Equirectangular, PhEnvironmentLayout::CubemapCross,
+        PhEnvironmentLayout::Domemaster}) {
+    raw->setLayout(layout);
+    const int height = 512;
+    const int width = static_cast<int>(static_cast<float>(height) *
+                                       phEnvLayoutAspect(layout));
+    PhScene3dRenderer renderer;
+    renderer.setSize(width, height);
+    ASSERT_TRUE(renderer.render(scene, *raw));
+    const auto picture = renderer.image();
+    ASSERT_NE(picture, nullptr);
+    const PhImage &image = *picture;
+    double sx = 0.0, sy = 0.0, count = 0.0;
+    for (int y = 0; y < height; ++y)
+      for (int x = 0; x < width; ++x)
+        if (image.getPixel(x, y).r > 0.5f && image.getPixel(x, y).g < 0.3f) {
+          sx += x + 0.5;
+          sy += y + 0.5;
+          count += 1.0;
+        }
+    ASSERT_GT(count, 4.0) << static_cast<int>(layout);
+    // What the plain camera has to its right, a panorama has to the right of
+    // what it faces. Both directions could agree with each other and be a
+    // mirror image of the room, so this is said by itself.
+    if (layout == PhEnvironmentLayout::Equirectangular)
+      EXPECT_GT(sx / count, 0.5 * width);
+    PhVector3f direction;
+    ASSERT_TRUE(
+        phEnvUvToDirection(PhVector2f(static_cast<float>(sx / count / width),
+                                      static_cast<float>(sy / count / height)),
+                           layout, direction));
+    // What the shader wrote and what the engine reads it as agree, on the
+    // truth.
+    EXPECT_GT(direction.dot(wanted), 0.995f) << static_cast<int>(layout);
+  }
 }

@@ -47,6 +47,7 @@ public:
     float t = -1.0f;
     uint32_t materialSlot = 0;
     PhVector3f normal = PhVector3f::UnitY();
+    PhVector2f uv = PhVector2f::Zero();
   };
   SurfaceHit pickSurface(const PhPickContext &context) const;
 

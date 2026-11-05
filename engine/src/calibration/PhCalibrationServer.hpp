@@ -43,4 +43,11 @@ public:
                   int height, const PhIntrinsicsOptions &options) const;
   PhPoseSolution solvePose(const PhCameraIntrinsics &intrinsics,
                            const PhCalibrationView &view) const;
+  // The same with some of the points wrong: the pose most of them agree on to
+  // within `tolerance` pixels, from those that do. What rays cast into a model
+  // need, which is never all of it right about the room.
+  PhPoseSolution solvePoseAllowingStrays(const PhCameraIntrinsics &intrinsics,
+                                         const PhCalibrationView &view,
+                                         float tolerance = 3.0f,
+                                         int attempts = 300) const;
 };

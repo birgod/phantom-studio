@@ -9,6 +9,9 @@
 #include "PhVector.hpp"
 #include <memory>
 
+class PhStructuredLightResource;
+class PhCameraComponent3d;
+class PhNode3d;
 class PhProjectorCalibratorResource;
 class PhLensResource;
 class PhPointAlignResource;
@@ -117,6 +120,22 @@ public:
   // Where the card's commands take their answer. Nothing follows it by itself.
   PhSharedRef<PhProjectorCalibratorResource> getCalibrator() const;
   void setCalibrator(PhSharedRef<PhProjectorCalibratorResource> calibrator);
+
+  // Where Place From Scan and Bake Scan To UV take their answers: what a scan
+  // found, and the node of the camera it looked through (a Camera, or a
+  // Panoramic Camera for a 360 degree one), where the camera was in this scene.
+  PhSharedRef<PhStructuredLightResource> getStructuredLight() const;
+  void setStructuredLight(PhSharedRef<PhStructuredLightResource> scanner);
+  PhRef<PhNode3d> getScanCamera() const;
+  void setScanCamera(PhRef<PhNode3d> camera);
+  // Place From Scan works out the lens too, rather than taking this one's.
+  // Needs a model with depth to it: on one flat wall a lens cannot be told from
+  // a distance.
+  bool getScanSolvesLens() const;
+  void setScanSolvesLens(bool solves);
+
+  // Makes `eye` see what this does, from `rig`: both outside any scene.
+  void aimEye(PhNode3d &rig, PhCameraComponent3d &eye) const;
 
   void setTexture(PhSharedRef<PhTextureResource> texture);
   PhSharedRef<PhTextureResource> getTexture() const;

@@ -125,13 +125,8 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
         result.error = "the projector is not on a node";
         return result;
       }
-      rig->transform() = PhTransformf(projector->getEyeMatrix());
-      eye->setResolution(projector->getResolution());
+      projector->aimEye(*rig, *eye);
       aspect = eye->getAspectRatio();
-      eye->setPerspective(projector->getFieldOfView(),
-                          projector->getNearPlane(), projector->getFarPlane());
-      eye->setLensShift(projector->getLensShift());
-      eye->setPixelAspect(projector->getPixelAspect());
     } else {
       rig->transform().setPosition(request.position);
       rig->transform().lookAt(request.target);

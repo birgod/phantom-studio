@@ -2,6 +2,7 @@
 #include "PhImage.hpp"
 #include "PhParallel.hpp"
 #include "PhReflection.hpp"
+#include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -13,9 +14,11 @@ namespace {
 // black on average, for the camera to be reading that bit. Stripes finer than
 // its pixels blur to the same grey in both.
 constexpr float kReadableBit = 0.25f;
+constexpr double kCoherentShare = 0.85; // of neighbours, to a stripe
 constexpr int kFewestCrossings = 6;
 constexpr int kWidestWindow = 32;
-constexpr float kWorstFit = 0.75f; // of a stripe, or of a pixel if more
+constexpr float kWorstFit = 0.75f;       // of a stripe, or of a pixel if more
+constexpr double kWorstSurfaceFit = 6.0; // projector pixels
 
 bool isBright(int position, int bits, int bit, bool inverted) {
   return (((phGrayEncode(position) >> (bits - 1 - bit)) & 1) != 0) != inverted;
@@ -73,6 +76,61 @@ public:
         break;
       readBits = bit + 1;
     }
+    trimToCoherentBits();
+  }
+
+  // Stripes finer than a camera's pixels should blur away, and through a sharp
+  // lens they alias instead: moire, as bright and dark as anything, that spells
+  // out codes jumping about from pixel to pixel. The surface is smooth nearly
+  // everywhere, so neighbours have to agree to a stripe; where they mostly do
+  // not, the finest bits are not being read.
+  void trimToCoherentBits() {
+    if (readBits == 0)
+      return;
+    const size_t count = static_cast<size_t>(width) * height;
+    std::vector<int> grays(count, -1);
+    std::vector<const uint8_t *> bright(readBits);
+    std::vector<const uint8_t *> dark(readBits);
+    for (int bit = 0; bit < readBits; ++bit) {
+      bright[bit] = frame(bit, false);
+      dark[bit] = frame(bit, true);
+    }
+    phParallelRows(width, height, [&](int first, int last) {
+      for (size_t i = static_cast<size_t>(first) * width;
+           i < static_cast<size_t>(last) * width; ++i) {
+        if (static_cast<float>(white[i]) - black[i] < minContrast)
+          continue;
+        int gray = 0;
+        for (int bit = 0; bit < readBits; ++bit)
+          gray = (gray << 1) | (bright[bit][i] > dark[bit][i] ? 1 : 0);
+        grays[i] = gray;
+      }
+    });
+    for (int keep = readBits; keep > 1; --keep) {
+      const int shift = readBits - keep;
+      size_t agreeing = 0;
+      size_t pairs = 0;
+      const auto compare = [&](int a, int b) {
+        if (a < 0 || b < 0)
+          return;
+        ++pairs;
+        agreeing +=
+            std::abs(phGrayDecode(a >> shift) - phGrayDecode(b >> shift)) <= 1;
+      };
+      for (int y = 0; y + 1 < height; y += 2) {
+        const size_t row = static_cast<size_t>(y) * width;
+        for (int x = 0; x + 1 < width; x += 2) {
+          compare(grays[row + x], grays[row + x + 1]);
+          compare(grays[row + x], grays[row + x + width]);
+        }
+      }
+      if (pairs == 0 ||
+          static_cast<double>(agreeing) >= kCoherentShare * pairs) {
+        readBits = keep;
+        return;
+      }
+    }
+    readBits = 1;
   }
 
   void readCodes() {
@@ -434,60 +492,12 @@ PhProjectionSamples phSampleProjection(const PhGrayCodeMap &map,
   return samples;
 }
 
-std::vector<PhVector2f>
-phFitGridToProjection(const PhProjectionSamples &samples, PhVector4f region,
-                      int columns, int rows) {
-  if (!samples.isValid() || columns < 2 || rows < 2 ||
-      samples.pictureWidth <= 0 || samples.pictureHeight <= 0)
-    return {};
-  if (!(region.z() > 0.0f) || !(region.w() > 0.0f)) {
-    int left = samples.columns(), right = -1, top = samples.rows(), bottom = -1;
-    for (int row = 0; row < samples.rows(); ++row)
-      for (int column = 0; column < samples.columns(); ++column)
-        if (samples.values[(static_cast<size_t>(row) * samples.columns() +
-                            column) *
-                           2] >= 0.0f) {
-          left = std::min(left, column);
-          right = std::max(right, column);
-          top = std::min(top, row);
-          bottom = std::max(bottom, row);
-        }
-    if (right < left)
-      return {};
-    region = PhVector4f(static_cast<float>(left * samples.spacing),
-                        static_cast<float>(top * samples.spacing),
-                        static_cast<float>((right - left) * samples.spacing),
-                        static_cast<float>((bottom - top) * samples.spacing));
-    if (!(region.z() > 0.0f) || !(region.w() > 0.0f))
-      return {};
-  }
+namespace {
 
-  std::vector<PhVector2f> grid(static_cast<size_t>(columns) * rows);
-  std::vector<uint8_t> known(grid.size(), 0);
-  size_t missing = 0;
-  for (int row = 0; row < rows; ++row)
-    for (int column = 0; column < columns; ++column) {
-      // Up from the bottom of the picture; the camera's y is down from the top.
-      const float across = static_cast<float>(column) / (columns - 1);
-      const float up = static_cast<float>(row) / (rows - 1);
-      PhVector2f projector;
-      const size_t i = static_cast<size_t>(row) * columns + column;
-      if (samples.at(region.x() + across * region.z(),
-                     region.y() + (1.0f - up) * region.w(), projector)) {
-        grid[i] = PhVector2f(
-            (projector.x() + static_cast<float>(samples.left) + 0.5f) /
-                static_cast<float>(samples.pictureWidth),
-            1.0f - (projector.y() + static_cast<float>(samples.top) + 0.5f) /
-                       static_cast<float>(samples.pictureHeight));
-        known[i] = 1;
-      } else {
-        ++missing;
-      }
-    }
-  if (missing == grid.size())
-    return {};
-
-  // Filled inwards from what is known, carrying the slope on where it can.
+// Filled inwards from what is known, carrying the slope on where it can.
+void fillUnknownNodes(std::vector<PhVector2f> &grid,
+                      std::vector<uint8_t> &known, int columns, int rows,
+                      size_t missing) {
   while (missing > 0) {
     std::vector<std::pair<size_t, PhVector2f>> filled;
     for (int row = 0; row < rows; ++row)
@@ -529,6 +539,148 @@ phFitGridToProjection(const PhProjectionSamples &samples, PhVector4f region,
       --missing;
     }
   }
+}
+
+// The middle of a projector pixel of the area, as a share of the picture from
+// the bottom left.
+PhVector2f pictureShare(const PhProjectionSamples &samples, float u, float v) {
+  return PhVector2f((u + static_cast<float>(samples.left) + 0.5f) /
+                        static_cast<float>(samples.pictureWidth),
+                    1.0f - (v + static_cast<float>(samples.top) + 0.5f) /
+                               static_cast<float>(samples.pictureHeight));
+}
+
+} // namespace
+
+std::vector<PhVector2f>
+phFitGridToProjection(const PhProjectionSamples &samples, PhVector4f region,
+                      int columns, int rows) {
+  if (!samples.isValid() || columns < 2 || rows < 2 ||
+      samples.pictureWidth <= 0 || samples.pictureHeight <= 0)
+    return {};
+  if (!(region.z() > 0.0f) || !(region.w() > 0.0f)) {
+    int left = samples.columns(), right = -1, top = samples.rows(), bottom = -1;
+    for (int row = 0; row < samples.rows(); ++row)
+      for (int column = 0; column < samples.columns(); ++column)
+        if (samples.values[(static_cast<size_t>(row) * samples.columns() +
+                            column) *
+                           2] >= 0.0f) {
+          left = std::min(left, column);
+          right = std::max(right, column);
+          top = std::min(top, row);
+          bottom = std::max(bottom, row);
+        }
+    if (right < left)
+      return {};
+    region = PhVector4f(static_cast<float>(left * samples.spacing),
+                        static_cast<float>(top * samples.spacing),
+                        static_cast<float>((right - left) * samples.spacing),
+                        static_cast<float>((bottom - top) * samples.spacing));
+    if (!(region.z() > 0.0f) || !(region.w() > 0.0f))
+      return {};
+  }
+
+  std::vector<PhVector2f> grid(static_cast<size_t>(columns) * rows);
+  std::vector<uint8_t> known(grid.size(), 0);
+  size_t missing = 0;
+  for (int row = 0; row < rows; ++row)
+    for (int column = 0; column < columns; ++column) {
+      // Up from the bottom of the picture; the camera's y is down from the top.
+      const float across = static_cast<float>(column) / (columns - 1);
+      const float up = static_cast<float>(row) / (rows - 1);
+      PhVector2f projector;
+      const size_t i = static_cast<size_t>(row) * columns + column;
+      if (samples.at(region.x() + across * region.z(),
+                     region.y() + (1.0f - up) * region.w(), projector)) {
+        grid[i] = pictureShare(samples, projector.x(), projector.y());
+        known[i] = 1;
+      } else {
+        ++missing;
+      }
+    }
+  if (missing == grid.size())
+    return {};
+
+  fillUnknownNodes(grid, known, columns, rows, missing);
+  return grid;
+}
+
+std::vector<PhVector2f> phFitGridToSurface(const std::vector<float> &points,
+                                           const PhProjectionSamples &samples,
+                                           int columns, int rows) {
+  constexpr size_t kNeighbours = 24;
+  const size_t count = points.size() / 4;
+  if (count < kNeighbours || columns < 2 || rows < 2 ||
+      samples.pictureWidth <= 0 || samples.pictureHeight <= 0)
+    return {};
+
+  std::vector<PhVector2f> grid(static_cast<size_t>(columns) * rows);
+  std::vector<uint8_t> known(grid.size(), 0);
+  size_t missing = 0;
+  // How far apart points are, for when a node has none anywhere near it.
+  const double typical = std::sqrt(1.0 / static_cast<double>(count));
+  std::vector<std::pair<double, size_t>> nearest;
+  nearest.reserve(count);
+  for (int row = 0; row < rows; ++row)
+    for (int column = 0; column < columns; ++column) {
+      const size_t node = static_cast<size_t>(row) * columns + column;
+      // Up from the bottom of the picture; a texture's v is down from the top.
+      const double su = static_cast<double>(column) / (columns - 1);
+      const double sv = 1.0 - static_cast<double>(row) / (rows - 1);
+      nearest.clear();
+      for (size_t i = 0; i < count; ++i) {
+        const double du = points[i * 4] - su;
+        const double dv = points[i * 4 + 1] - sv;
+        nearest.emplace_back(du * du + dv * dv, i);
+      }
+      std::nth_element(nearest.begin(), nearest.begin() + kNeighbours - 1,
+                       nearest.end());
+      // Out on its own, it has nothing to say about this node.
+      if (std::sqrt(nearest[kNeighbours - 1].first) > 8.0 * typical + 0.02) {
+        ++missing;
+        continue;
+      }
+      // A local plane each for u and v of the projector, about the node.
+      Eigen::Matrix3d normal = Eigen::Matrix3d::Zero();
+      Eigen::Vector3d alongU = Eigen::Vector3d::Zero();
+      Eigen::Vector3d alongV = Eigen::Vector3d::Zero();
+      for (size_t k = 0; k < kNeighbours; ++k) {
+        const size_t i = nearest[k].second;
+        const Eigen::Vector3d row3(points[i * 4] - su, points[i * 4 + 1] - sv,
+                                   1.0);
+        normal += row3 * row3.transpose();
+        alongU += row3 * points[i * 4 + 2];
+        alongV += row3 * points[i * 4 + 3];
+      }
+      const Eigen::ColPivHouseholderQR<Eigen::Matrix3d> solver(normal);
+      if (solver.rank() < 3) {
+        ++missing;
+        continue;
+      }
+      const Eigen::Vector3d u = solver.solve(alongU);
+      const Eigen::Vector3d v = solver.solve(alongV);
+      // Parts of the texture lying in two places (mirrored, a seam): the plane
+      // fits neither.
+      double squares = 0.0;
+      for (size_t k = 0; k < kNeighbours; ++k) {
+        const size_t i = nearest[k].second;
+        const Eigen::Vector3d row3(points[i * 4] - su, points[i * 4 + 1] - sv,
+                                   1.0);
+        const double eu = u.dot(row3) - points[i * 4 + 2];
+        const double ev = v.dot(row3) - points[i * 4 + 3];
+        squares += eu * eu + ev * ev;
+      }
+      if (std::sqrt(squares / kNeighbours) > kWorstSurfaceFit) {
+        ++missing;
+        continue;
+      }
+      grid[node] = pictureShare(samples, static_cast<float>(u.z()),
+                                static_cast<float>(v.z()));
+      known[node] = 1;
+    }
+  if (missing == grid.size())
+    return {};
+  fillUnknownNodes(grid, known, columns, rows, missing);
   return grid;
 }
 

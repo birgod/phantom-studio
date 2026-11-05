@@ -59,8 +59,15 @@ PhMeshComponent3d::SurfaceHit raycastMeshLocal(const PhMesh3dResource &mesh,
     if (v < 0.0f || u + v > 1.0f)
       return;
     const float t = e2.dot(q) * inv;
-    if (t > eps && (best.t < 0.0f || t < best.t))
-      best = {t, slot, e1.cross(e2)};
+    if (t > eps && (best.t < 0.0f || t < best.t)) {
+      const auto vertex = [&](uint32_t idx) {
+        return reinterpret_cast<const PhMesh3dResource::Vertex *>(
+            vbytes + idx * vstride);
+      };
+      const PhVector2f uv((1.0f - u - v) * vertex(i0)->texCoord +
+                          u * vertex(i1)->texCoord + v * vertex(i2)->texCoord);
+      best = {t, slot, e1.cross(e2), uv};
+    }
   };
 
   // Sub-mesh index ranges are relative to each sub-mesh's vertexOffset (the GPU

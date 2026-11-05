@@ -21,6 +21,7 @@
 #include "PhPhysicsServer.hpp"
 #include "PhPhysicsWorld.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
+#include "PhProjectorComponent3d.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhScene.hpp"
 #include "PhScene2d.hpp"
@@ -2342,7 +2343,8 @@ void PhSceneRuntime::publishObjectDirectory() {
     const std::string &sceneName = _impl->scene->getName();
     std::vector<PhCameraFeedSource> cameras;
     for (const auto &entry : directory->objects) {
-      if (entry.typeName != "CameraComponent3d")
+      if (entry.typeName != "CameraComponent3d" &&
+          entry.typeName != "ProjectorComponent3d")
         continue;
       // A component is known by the node it is on.
       const auto *node = directory->findObject(entry.parentId);
@@ -2352,6 +2354,9 @@ void PhSceneRuntime::publishObjectDirectory() {
       if (auto *camera =
               findSceneObjectById<PhCameraComponent3d>(*_impl->scene, entry.id))
         resolution = camera->getResolution();
+      else if (auto *projector = findSceneObjectById<PhProjectorComponent3d>(
+                   *_impl->scene, entry.id))
+        resolution = projector->getResolution();
       cameras.push_back({entry.id, _impl->scene->getId(),
                          sceneName.empty() ? name : sceneName + " / " + name,
                          entry.parentId, resolution.x(), resolution.y()});

@@ -2,6 +2,8 @@
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
+#include <cmath>
+#include <random>
 #include <shared_mutex>
 
 namespace {
@@ -118,4 +120,82 @@ PH_REGISTRATION {
       .method("unregisterProvider", &PhCalibrationServer::unregisterProvider)
       .params({"name"})
       .meta(PhMeta::Internal, true);
+}
+
+PhPoseSolution PhCalibrationServer::solvePoseAllowingStrays(
+    const PhCameraIntrinsics &intrinsics, const PhCalibrationView &view,
+    float tolerance, int attempts) const {
+  constexpr size_t kSubset = 8;
+  PhPoseSolution solution;
+  const size_t count = view.objectPoints.size();
+  if (count < kSubset || count != view.imagePoints.size()) {
+    solution.error = "a pose needs at least 8 points";
+    return solution;
+  }
+  const auto within = [&](const PhMatrix4f &pose) {
+    std::vector<uint8_t> agreeing(count, 0);
+    size_t total = 0;
+    for (size_t i = 0; i < count; ++i) {
+      const PhVector3f &p = view.objectPoints[i];
+      const PhVector4f seen(pose * PhVector4f(p.x(), p.y(), p.z(), 1.0f));
+      if (seen.z() <= 0.0f)
+        continue;
+      const PhVector2f pixel =
+          intrinsics.project(PhVector3f(seen.x(), seen.y(), seen.z()));
+      if (std::hypot(pixel.x() - view.imagePoints[i].x(),
+                     pixel.y() - view.imagePoints[i].y()) <= tolerance) {
+        agreeing[i] = 1;
+        ++total;
+      }
+    }
+    return std::make_pair(total, agreeing);
+  };
+
+  // A fixed seed: the same points give the same answer, every time.
+  std::mt19937 random(0x5eed);
+  std::uniform_int_distribution<size_t> pick(0, count - 1);
+  std::vector<uint8_t> best;
+  size_t bestTotal = 0;
+  for (int attempt = 0; attempt < attempts; ++attempt) {
+    PhCalibrationView some;
+    for (size_t i = 0; i < kSubset; ++i) {
+      const size_t at = pick(random);
+      some.objectPoints.push_back(view.objectPoints[at]);
+      some.imagePoints.push_back(view.imagePoints[at]);
+    }
+    const PhPoseSolution tried = solvePose(intrinsics, some);
+    if (!tried.solved)
+      continue;
+    auto [total, agreeing] = within(tried.opticalFromObject);
+    if (total > bestTotal) {
+      bestTotal = total;
+      best = std::move(agreeing);
+      // Nearly all of them: nothing better is going to turn up.
+      if (bestTotal * 100 >= count * 95)
+        break;
+    }
+  }
+  if (bestTotal < kSubset) {
+    solution.error = "no pose fits enough of the points";
+    return solution;
+  }
+  // From all that agree, twice: more of them agree with the better pose.
+  for (int round = 0; round < 2; ++round) {
+    PhCalibrationView agreed;
+    for (size_t i = 0; i < count; ++i)
+      if (best[i]) {
+        agreed.objectPoints.push_back(view.objectPoints[i]);
+        agreed.imagePoints.push_back(view.imagePoints[i]);
+      }
+    solution = solvePose(intrinsics, agreed);
+    if (!solution.solved)
+      return solution;
+    auto [total, agreeing] = within(solution.opticalFromObject);
+    solution.inliers = agreed.objectPoints.size();
+    if (total <= bestTotal)
+      break;
+    bestTotal = total;
+    best = std::move(agreeing);
+  }
+  return solution;
 }

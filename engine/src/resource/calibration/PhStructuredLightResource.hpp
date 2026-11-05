@@ -80,6 +80,10 @@ public:
   std::shared_ptr<const PhImage> getWhiteFrame() const;
   PhProjectionSamples getSamples() const;
   void setSamples(const PhProjectionSamples &samples);
+  // What of the scan fell on a model's surface: u, v of its texture and u, v of
+  // the projector, for each place. Baked by the projector's Bake Scan To UV.
+  std::vector<float> getSurfacePoints() const;
+  void setSurfacePoints(const std::vector<float> &points);
   void clearScan();
 
   std::string getStatus() const;

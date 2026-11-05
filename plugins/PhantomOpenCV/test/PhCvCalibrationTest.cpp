@@ -9,6 +9,7 @@
 #include <PhCalibrationSolve.hpp>
 #include <PhCameraComponent3d.hpp>
 #include <PhEngine.hpp>
+#include <PhFitWarpToScanCommand.hpp>
 #include <PhHandEyeCalibratorResource.hpp>
 #include <PhImage.hpp>
 #include <PhLensCalibratorResource.hpp>
@@ -18,17 +19,21 @@
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
+#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
+#include <PhPanoramicCameraComponent3d.hpp>
 #include <PhPlaceFromCalibratorCommands.hpp>
 #include <PhPlaceFromPointsCommand.hpp>
 #include <PhPointAlignResource.hpp>
 #include <PhPointCloud.hpp>
 #include <PhPostProcessChain.hpp>
 #include <PhPrimitiveMesh3d.hpp>
+#include <PhProjectionScan3d.hpp>
 #include <PhProjectorCalibratorResource.hpp>
 #include <PhProjectorComponent3d.hpp>
 #include <PhRange.hpp>
 #include <PhReflectionArchive.hpp>
+#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <PhSensor.hpp>
@@ -40,12 +45,14 @@
 #include <PhTransform.hpp>
 #include <PhUndistort.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
+#include <PhWarpComponent2d.hpp>
 #include <PhZoomSweepCalibratorResource.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
@@ -2284,4 +2291,478 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedByScanningIt) {
   EXPECT_FALSE(back.getViews().front().scanned.empty());
 
   calibrator->disable();
+}
+
+// A room this test knows the truth of: a curved wall, in a scene as a mesh and
+// here as a formula, so what the code finds by casting rays at the mesh is held
+// to what the wall really is. A scan of it is the real thing: the pattern
+// through a table of which projector pixel each camera pixel sees.
+namespace {
+
+constexpr float kWallRadius = 3.0f;
+constexpr float kWallHalfTurn = 1.05f; // radians either side of +z
+constexpr float kWallHeight = 2.2f;    // from y = 0
+
+// The wall's texture: u along the arc left to right as you face it (+x), v down
+// from the top.
+PhVector3f wallAt(float u, float v) {
+  const float turn = (u - 0.5f) * 2.0f * kWallHalfTurn;
+  return PhVector3f(kWallRadius * std::sin(turn), (1.0f - v) * kWallHeight,
+                    kWallRadius * std::cos(turn));
+}
+
+std::shared_ptr<PhMesh3dResource> wallMesh() {
+  constexpr int kAcross = 120;
+  constexpr int kDown = 20;
+  using Vertex = PhMesh3d::Vertex;
+  std::vector<Vertex> vertices;
+  std::vector<uint32_t> indices;
+  for (int row = 0; row <= kDown; ++row)
+    for (int column = 0; column <= kAcross; ++column) {
+      Vertex vertex{};
+      const float u = static_cast<float>(column) / kAcross;
+      const float v = static_cast<float>(row) / kDown;
+      vertex.position = wallAt(u, v);
+      vertex.normal = PhVector3f(0, 0, -1);
+      vertex.color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+      vertex.texCoord = PhVector2f(u, v);
+      vertices.push_back(vertex);
+    }
+  for (int row = 0; row < kDown; ++row)
+    for (int column = 0; column < kAcross; ++column) {
+      const uint32_t a = row * (kAcross + 1) + column;
+      const uint32_t b = a + 1;
+      const uint32_t c = a + kAcross + 1;
+      const uint32_t d = c + 1;
+      indices.insert(indices.end(), {a, b, c, b, d, c});
+    }
+  auto geometry = std::make_shared<PhMesh3d>();
+  geometry->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  vertices.size() * sizeof(Vertex)),
+      static_cast<uint32_t>(vertices.size()));
+  geometry->setIndexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                  indices.size() * sizeof(uint32_t)),
+      static_cast<uint32_t>(indices.size()));
+  return std::make_shared<PhMesh3dResource>(geometry);
+}
+
+// Where a ray from inside meets the wall, or nothing.
+bool hitWall(const PhVector3f &from, const PhVector3f &along, PhVector3f &hit) {
+  const float a = along.x() * along.x() + along.z() * along.z();
+  const float b = 2.0f * (from.x() * along.x() + from.z() * along.z());
+  const float c =
+      from.x() * from.x() + from.z() * from.z() - kWallRadius * kWallRadius;
+  const float inside = b * b - 4.0f * a * c;
+  if (a <= 0.0f || inside < 0.0f)
+    return false;
+  const float t = (-b + std::sqrt(inside)) / (2.0f * a);
+  if (t <= 0.0f)
+    return false;
+  hit = PhVector3f(from + t * along);
+  return std::abs(std::atan2(hit.x(), hit.z())) <= kWallHalfTurn &&
+         hit.y() >= 0.0f && hit.y() <= kWallHeight;
+}
+
+// A scene position, through a projector that is at `eye`, to its pixel.
+PhVector2f throughProjector(const PhCameraIntrinsics &lens,
+                            const PhMatrix4f &eyeInverse, const PhVector3f &p) {
+  const PhVector4f local(eyeInverse * PhVector4f(p.x(), p.y(), p.z(), 1.0f));
+  return lens.project(PhVector3f(local.x(), -local.y(), local.z()));
+}
+
+using RayOf = std::function<bool(float x, float y, PhVector3f &direction)>;
+
+// A camera seeing the wall by the projector's light: a table of which projector
+// pixel each sample of each camera pixel falls on, and the pattern read through
+// it, a whole picture at a time.
+class WallRoom final : public PhDeviceResource {
+public:
+  WallRoom(std::shared_ptr<PhTestPatternResource> pattern, int width,
+           int height, PhVector3f origin, const RayOf &ray,
+           const PhCameraIntrinsics &projector, const PhMatrix4f &eyeInverse)
+      : _pattern(std::move(pattern)), _width(width), _height(height) {
+    setSensors({sensor});
+    constexpr int kInside = 2;
+    _table.resize(static_cast<size_t>(width) * height * kInside * kInside, -1);
+    size_t at = 0;
+    const int stride = projector.width;
+    for (int y = 0; y < height; ++y)
+      for (int x = 0; x < width; ++x)
+        for (int sy = 0; sy < kInside; ++sy)
+          for (int sx = 0; sx < kInside; ++sx, ++at) {
+            PhVector3f along;
+            PhVector3f hit;
+            if (!ray(x - 0.25f + 0.5f * sx, y - 0.25f + 0.5f * sy, along) ||
+                !hitWall(origin, along, hit))
+              continue;
+            const PhVector4f local(eyeInverse *
+                                   PhVector4f(hit.x(), hit.y(), hit.z(), 1.0f));
+            if (local.z() <= 0.0f)
+              continue;
+            const PhVector2f pixel =
+                throughProjector(projector, eyeInverse, hit);
+            const int px = static_cast<int>(std::lround(pixel.x()));
+            const int py = static_cast<int>(std::lround(pixel.y()));
+            if (px >= 0 && py >= 0 && px < projector.width &&
+                py < projector.height)
+              _table[at] = py * stride + px;
+          }
+  }
+  ~WallRoom() override { stop(); }
+
+  void onEnable() override {
+    _thread = std::jthread([this](std::stop_token stop) {
+      while (!stop.stop_requested()) {
+        const auto shown = _pattern->acquireImage();
+        auto image =
+            std::make_shared<PhImage>(_width, _height, PhPixelFormat::R8);
+        uint8_t *out = image->data();
+        const uint8_t *in = shown->data();
+        size_t at = 0;
+        for (int i = 0; i < _width * _height; ++i) {
+          int light = 0;
+          for (int s = 0; s < 4; ++s, ++at)
+            if (_table[at] >= 0)
+              light += in[static_cast<size_t>(_table[at]) * 4];
+          out[i] = static_cast<uint8_t>(10 + light * 200 / (4 * 255));
+        }
+        if (_pattern->acquireImage() == shown) {
+          PhCameraFrame frame;
+          frame.image = image;
+          sensor->publish(std::move(frame));
+        }
+      }
+    });
+  }
+  void onDisable() override { stop(); }
+
+  std::shared_ptr<PhCameraSensor> sensor =
+      std::make_shared<PhCameraSensor>("Color");
+
+private:
+  void stop() {
+    if (_thread.joinable()) {
+      _thread.request_stop();
+      _thread.join();
+    }
+  }
+  std::shared_ptr<PhTestPatternResource> _pattern;
+  int _width;
+  int _height;
+  std::vector<int> _table;
+  std::jthread _thread;
+};
+
+struct WallRig {
+  PhScene3d scene;
+  std::shared_ptr<PhMesh3dResource> mesh = wallMesh();
+  PhNode3d *wall = nullptr;
+  PhNode3d *projectorNode = nullptr;
+  PhProjectorComponent3d *projector = nullptr;
+  PhCameraIntrinsics truthLens;
+  PhMatrix4f truthEye = PhMatrix4f::Identity();
+  PhMatrix4f truthInverse = PhMatrix4f::Identity();
+  std::shared_ptr<PhTestPatternResource> pattern =
+      std::make_shared<PhTestPatternResource>();
+  std::shared_ptr<PhStructuredLightResource> scanner =
+      std::make_shared<PhStructuredLightResource>();
+  std::shared_ptr<WallRoom> room;
+
+  WallRig() {
+    wall = new PhNode3d("Wall");
+    scene.getRootNode()->addChild(wall);
+    auto meshComponent = std::make_shared<PhMeshComponent3d>();
+    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    wall->addComponent(std::move(meshComponent));
+
+    // The truth: off to one side and above, looking at the wall, the lens
+    // shifted as a projector's is.
+    truthLens.width = 1280;
+    truthLens.height = 800;
+    truthLens.fx = truthLens.fy = 1100.0f;
+    truthLens.cx = 650.0f;
+    truthLens.cy = 620.0f;
+    PhTransformf place;
+    place.setPosition(PhVector3f(0.5f, 0.6f, -0.3f));
+    place.lookAt(PhVector3f(-0.1f, 1.45f, 3.0f));
+    truthEye = place.toMatrix();
+    truthInverse = PhMatrix4f(truthEye.inverse());
+
+    pattern->setWidth(truthLens.width);
+    pattern->setHeight(truthLens.height);
+    scanner->setPattern(PhSharedRef<PhTestPatternResource>(pattern));
+    scanner->setSettle(0.001f);
+    scanner->setFramesPerStep(1);
+
+    // The projector in the scene: its lens is known, and it starts elsewhere.
+    projectorNode = new PhNode3d("Projector");
+    scene.getRootNode()->addChild(projectorNode);
+    auto component = std::make_shared<PhProjectorComponent3d>();
+    projector = component.get();
+    projectorNode->addComponent(std::move(component));
+    projector->setIntrinsics(truthLens);
+    projector->setStructuredLight(
+        PhSharedRef<PhStructuredLightResource>(scanner));
+    projectorNode->transform().setPosition(PhVector3f(-1.0f, 0.2f, 0.4f));
+  }
+
+  void scanThrough(int width, int height, const PhVector3f &origin,
+                   const RayOf &ray) {
+    room = std::make_shared<WallRoom>(pattern, width, height, origin, ray,
+                                      truthLens, truthInverse);
+    scanner->setCamera(PhSharedRef<PhDeviceResource>(room));
+    ASSERT_TRUE(scanner->scanAndWait()) << scanner->getStatus();
+    std::cout << scanner->getStatus() << "\n";
+  }
+
+  // The camera, facing the wall from the middle of the room.
+  PhNode3d *scanWithACamera() {
+    PhCameraIntrinsics k;
+    k.width = 960;
+    k.height = 540;
+    k.fx = k.fy = 520.0f;
+    k.cx = 480.0f;
+    k.cy = 270.0f;
+    const PhVector3f origin(0.0f, 1.1f, 0.0f);
+    scanThrough(k.width, k.height, origin,
+                [k](float x, float y, PhVector3f &direction) {
+                  const PhVector3f ray = k.deproject(x, y, 1.0f);
+                  direction = PhVector3f(ray.x(), -ray.y(), ray.z());
+                  return true;
+                });
+    auto *node = new PhNode3d("Camera");
+    scene.getRootNode()->addChild(node);
+    node->transform().setPosition(origin);
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    camera->setIntrinsics(k);
+    node->addComponent(std::move(camera));
+    projector->setScanCamera(PhRef<PhNode3d>(node));
+    return node;
+  }
+
+  // Worst a place on the wall is from where the projector really lights it.
+  float worstFromTheTruth() const {
+    const PhCameraIntrinsics found = projector->getIntrinsics();
+    const PhMatrix4f eyeInverse(projector->getEyeMatrix().inverse());
+    float worst = 0.0f;
+    for (float v : {0.2f, 0.5f, 0.8f})
+      for (float u : {0.35f, 0.5f, 0.65f}) {
+        const PhVector3f place = wallAt(u, v);
+        const PhVector2f want =
+            throughProjector(truthLens, truthInverse, place);
+        const PhVector2f got = throughProjector(found, eyeInverse, place);
+        worst =
+            std::max(worst, std::hypot(want.x() - got.x(), want.y() - got.y()));
+      }
+    return worst;
+  }
+};
+
+} // namespace
+
+TEST_F(PhCvCalibrationRender, AProjectorIsPlacedByAScanOfAModel) {
+  WallRig rig;
+  rig.scanWithACamera();
+  const PhVector3f before = rig.projectorNode->transform().position();
+  EXPECT_GT(rig.worstFromTheTruth(), 100.0f);
+
+  PhPlaceProjectorFromScanCommand place(rig.projector);
+  place.execute();
+  const PhMatrix4f eye = rig.projector->getEyeMatrix();
+  const float off =
+      std::hypot(eye(0, 3) - rig.truthEye(0, 3), eye(1, 3) - rig.truthEye(1, 3),
+                 eye(2, 3) - rig.truthEye(2, 3));
+  std::cout << "off by " << off * 1000.0f << " mm, " << rig.worstFromTheTruth()
+            << " px\n";
+  EXPECT_LT(off, 0.01f);
+  EXPECT_LT(rig.worstFromTheTruth(), 0.5f);
+
+  place.undo();
+  EXPECT_NEAR((rig.projectorNode->transform().position() - before).norm(), 0.0f,
+              1e-5f);
+}
+
+// The model is never quite the room: something in it that is not there sends
+// its rays to the wrong places. A pose from all of them is wrong, and from
+// those that agree is not.
+TEST_F(PhCvCalibrationRender, WhatTheModelGetsWrongIsLeftOut) {
+  WallRig rig;
+  PhNode3d *cameraNode = rig.scanWithACamera();
+
+  auto ball = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeSphereGeometry(0.45f, 24, 16));
+  auto *thing = new PhNode3d("Pillar");
+  rig.scene.getRootNode()->addChild(thing);
+  thing->transform().setPosition(PhVector3f(0.15f, 1.25f, 1.7f));
+  auto meshComponent = std::make_shared<PhMeshComponent3d>();
+  meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+  thing->addComponent(std::move(meshComponent));
+
+  const PhScanTrace trace =
+      phTraceScan(rig.scene, *cameraNode, rig.scanner->getSamples(), 3000);
+  PhCalibrationView view;
+  for (const PhScanHit &hit : trace.hits) {
+    view.objectPoints.emplace_back(hit.world.x(), -hit.world.y(),
+                                   hit.world.z());
+    view.imagePoints.push_back(hit.projector);
+  }
+  const auto worstPixel = [&](const PhMatrix4f &pose) {
+    float worst = 0.0f;
+    for (float v : {0.2f, 0.8f})
+      for (float u : {0.35f, 0.65f}) {
+        const PhVector3f p = wallAt(u, v);
+        const PhVector4f seen(pose * PhVector4f(p.x(), -p.y(), p.z(), 1.0f));
+        const PhVector2f got =
+            rig.truthLens.project(PhVector3f(seen.x(), seen.y(), seen.z()));
+        const PhVector2f want =
+            throughProjector(rig.truthLens, rig.truthInverse, p);
+        worst =
+            std::max(worst, std::hypot(want.x() - got.x(), want.y() - got.y()));
+      }
+    return worst;
+  };
+  const PhPoseSolution everything = server->solvePose(rig.truthLens, view);
+  ASSERT_TRUE(everything.solved);
+  const PhPoseSolution agreeing =
+      server->solvePoseAllowingStrays(rig.truthLens, view);
+  ASSERT_TRUE(agreeing.solved) << agreeing.error;
+  std::cout << "of " << view.objectPoints.size() << ", " << agreeing.inliers
+            << " agree. All: " << worstPixel(everything.opticalFromObject)
+            << " px. Agreeing: " << worstPixel(agreeing.opticalFromObject)
+            << " px\n";
+  EXPECT_GT(worstPixel(everything.opticalFromObject), 5.0f);
+  EXPECT_LT(worstPixel(agreeing.opticalFromObject), 1.0f);
+  EXPECT_LT(agreeing.inliers, view.objectPoints.size());
+}
+
+TEST_F(PhCvCalibrationRender, TheLensCanBeWorkedOutFromAModelWithDepth) {
+  WallRig rig;
+  rig.scanWithACamera();
+  // What it starts out believing is nowhere near.
+  PhCameraIntrinsics wrong = rig.truthLens;
+  wrong.fx = wrong.fy = 700.0f;
+  wrong.cx = 640.0f;
+  wrong.cy = 400.0f;
+  rig.projector->setIntrinsics(wrong);
+  rig.projector->setScanSolvesLens(true);
+
+  PhPlaceProjectorFromScanCommand place(rig.projector);
+  place.execute();
+  const PhCameraIntrinsics found = rig.projector->getIntrinsics();
+  std::cout << "fx " << found.fx << " fy " << found.fy << " cx " << found.cx
+            << " cy " << found.cy << ", " << rig.worstFromTheTruth() << " px\n";
+  EXPECT_NEAR(found.fx, rig.truthLens.fx, 0.02f * rig.truthLens.fx);
+  EXPECT_NEAR(found.cy, rig.truthLens.cy, 12.0f);
+  EXPECT_LT(rig.worstFromTheTruth(), 1.0f);
+  place.undo();
+  EXPECT_NEAR(rig.projector->getIntrinsics().fx, 700.0f, 1e-3f);
+}
+
+// A flat wall says nothing of a lens: it has to say so, not make one up.
+TEST(PhCvBoardPatterns, AFlatWallCannotSayWhatTheLensIs) {
+  std::vector<PhVector3f> objects;
+  std::vector<PhVector2f> pixels;
+  PhCameraIntrinsics k = truthLens();
+  for (int y = 0; y < 20; ++y)
+    for (int x = 0; x < 30; ++x) {
+      const PhVector3f p(0.1f * x - 1.5f, 0.1f * y - 1.0f, 3.0f);
+      objects.push_back(p);
+      pixels.push_back(k.project(p));
+    }
+  const PhProjectionSolution solution =
+      phSolveProjectionAllowingStrays(objects, pixels, k.width, k.height);
+  EXPECT_FALSE(solution.solved);
+  EXPECT_FALSE(solution.error.empty());
+}
+
+// A 360 degree camera in the middle of the room. Its node can be turned any
+// way.
+TEST_F(PhCvCalibrationRender, AProjectorIsPlacedThroughA360DegreeCamera) {
+  WallRig rig;
+  const PhVector3f origin(0.05f, 1.15f, -0.1f);
+  // Turned half way round about y, so the middle of its picture faces the wall.
+  const float pi = std::numbers::pi_v<float>;
+  rig.scanThrough(
+      1280, 640, origin, [pi](float x, float y, PhVector3f &direction) {
+        const float phi = ((x + 0.5f) / 1280.0f - 0.5f) * 2.0f * pi;
+        const float theta = (y + 0.5f) / 640.0f * pi;
+        const PhVector3f inNode(-std::sin(theta) * std::sin(phi),
+                                std::cos(theta),
+                                -std::sin(theta) * std::cos(phi));
+        // The node's half turn about y.
+        direction = PhVector3f(-inNode.x(), inNode.y(), -inNode.z());
+        return true;
+      });
+  auto *node = new PhNode3d("360");
+  rig.scene.getRootNode()->addChild(node);
+  node->transform().setPosition(origin);
+  node->transform().setRotation(PhQuaternionf(0.0f, 0.0f, 1.0f, 0.0f));
+  auto camera = std::make_shared<PhPanoramicCameraComponent3d>();
+  camera->setLayout(PhEnvironmentLayout::Equirectangular);
+  node->addComponent(std::move(camera));
+  rig.projector->setScanCamera(PhRef<PhNode3d>(node));
+
+  PhPlaceProjectorFromScanCommand place(rig.projector);
+  place.execute();
+  std::cout << rig.worstFromTheTruth() << " px\n";
+  EXPECT_LT(rig.worstFromTheTruth(), 1.5f);
+}
+
+// The picture lies on the model by its own texture coordinates, however anyone
+// looks at it: each point of the picture has to come out of the projector at
+// the pixel that lights that place on the wall.
+TEST_F(PhCvCalibrationRender, AWarpIsFittedToAModelsTexture) {
+  WallRig rig;
+  rig.scanWithACamera();
+
+  PhBakeScanToUvCommand bake(rig.projector);
+  bake.execute();
+  const auto points = rig.scanner->getSurfacePoints();
+  ASSERT_GT(points.size() / 4, 2000u);
+
+  PhScene2d mapping;
+  auto *canvas = new PhNode2d("Canvas");
+  mapping.getRootNode()->addChild(canvas);
+  canvas->setSize(PhVector2f(1280.0f, 800.0f));
+  auto *layer = new PhNode2d("Layer");
+  canvas->addChild(layer);
+  layer->setSize(PhVector2f(1280.0f, 800.0f));
+  auto warp = std::make_shared<PhWarpComponent2d>();
+  auto *warpComponent = warp.get();
+  layer->addComponent(std::move(warp));
+  warpComponent->setStructuredLight(
+      PhSharedRef<PhStructuredLightResource>(rig.scanner));
+  warpComponent->setScanFit(PhWarpScanFit::ModelUv);
+
+  PhFitWarpToScanCommand fit(warpComponent);
+  fit.execute();
+  ASSERT_EQ(warpComponent->getGrid().x(), 17);
+
+  // Compared where the projector lights the wall and the camera sees it.
+  float worst = 0.0f;
+  int compared = 0;
+  const PhWarp2d warped = warpComponent->getWarp();
+  for (float s = 0.3f; s <= 0.71f; s += 0.05f)
+    for (float t = 0.2f; t <= 0.81f; t += 0.05f) {
+      const PhVector3f place = wallAt(s, 1.0f - t);
+      const PhVector2f want =
+          throughProjector(rig.truthLens, rig.truthInverse, place);
+      if (want.x() < 20.0f || want.y() < 20.0f || want.x() > 1260.0f ||
+          want.y() > 780.0f)
+        continue;
+      const PhVector2f at = warped.evaluate(s, t);
+      const PhVector2f got(at.x() * 1280.0f - 0.5f,
+                           (1.0f - at.y()) * 800.0f - 0.5f);
+      worst =
+          std::max(worst, std::hypot(want.x() - got.x(), want.y() - got.y()));
+      ++compared;
+    }
+  std::cout << compared << " compared, worst " << worst << " px\n";
+  EXPECT_GT(compared, 30);
+  EXPECT_LT(worst, 2.0f);
+
+  bake.undo();
+  EXPECT_TRUE(rig.scanner->getSurfacePoints().empty());
 }

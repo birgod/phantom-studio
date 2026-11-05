@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class PhNode3d;
 class PhObject;
@@ -40,6 +41,42 @@ protected:
 private:
   std::unique_ptr<PhSetPropertyCommand> _position;
   std::unique_ptr<PhSetPropertyCommand> _rotation;
+};
+
+// Puts a projector where the room's model and a scan agree it is: each place
+// the camera saw its pixels land, by the camera's place in the scene and what
+// the rays from it hit. Takes the lens from the projector, or works it out too.
+class PH_API PhPlaceProjectorFromScanCommand
+    : public PhPlaceFromCalibratorCommand {
+public:
+  using PhPlaceFromCalibratorCommand::PhPlaceFromCalibratorCommand;
+  std::string getName() const override { return "Place From Scan"; }
+
+protected:
+  bool work(PhObject &component, PhMatrix4f &world) override;
+  void apply(PhObject &component, bool done) override;
+  PhNode3d *nodeOf(PhObject &component) const override;
+
+private:
+  std::optional<PhCameraIntrinsics> _lens;
+  std::optional<PhCameraIntrinsics> _previous;
+};
+
+// Keeps with the scan which place on the model's texture each projector pixel
+// lights, for a warp to fit itself to. One undoable step.
+class PH_API PhBakeScanToUvCommand : public PhCommand {
+public:
+  explicit PhBakeScanToUvCommand(PhObject *component);
+
+  void execute() override;
+  void undo() override;
+  std::string getName() const override { return "Bake Scan To UV"; }
+
+private:
+  PhRef<PhObject> _component;
+  bool _worked = false;
+  std::vector<float> _points;
+  std::vector<float> _previous;
 };
 
 // Gives a projector the lens its calibrator solved, and puts it where it is

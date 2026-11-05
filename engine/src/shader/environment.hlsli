@@ -17,7 +17,9 @@ static const float PH_ENV_PI = 3.14159265359;
 // Latitude/longitude. u wraps around Y, v runs from the zenith down.
 float2 phEnvEquirectangularUv(float3 dir)
 {
-    float u = atan2(dir.x, -dir.z) / (2.0 * PH_ENV_PI) + 0.5;
+    // Looking along -z the right hand is -x: left handed, as a cube's -Z face
+    // has it, and as a photograph's right is the world's right.
+    float u = atan2(-dir.x, -dir.z) / (2.0 * PH_ENV_PI) + 0.5;
     float v = acos(clamp(dir.y, -1.0, 1.0)) / PH_ENV_PI;
     return float2(u, v);
 }
@@ -111,7 +113,7 @@ float3 phEnvEquirectangularDirection(float2 uv)
     float phi = (uv.x - 0.5) * 2.0 * PH_ENV_PI;
     float theta = uv.y * PH_ENV_PI;
     float sinTheta = sin(theta);
-    return float3(sinTheta * sin(phi), cos(theta), -sinTheta * cos(phi));
+    return float3(-sinTheta * sin(phi), cos(theta), -sinTheta * cos(phi));
 }
 
 float3 phEnvCubemapCrossDirection(float2 uv, out bool valid)
