@@ -588,7 +588,9 @@ TEST(PhStructuredLight, FindsOutHowLongItTakesAndReadsTheRoom) {
 // Told to wait less than it takes, each picture is read as the one before. It
 // must not pass for a good scan: this is what the measuring is for.
 TEST(PhStructuredLight, ReadingTooSoonIsNotAGoodAnswer) {
-  Rig rig(0.12);
+  // The lag is wall-clock time: on a loaded machine one photograph can take
+  // longer than a short lag and the scan catches up, so keep it long.
+  Rig rig(1.0);
   rig.scanner.setSettle(0.001f);
   const bool worked = rig.scanner.scanAndWait();
   if (worked) {
