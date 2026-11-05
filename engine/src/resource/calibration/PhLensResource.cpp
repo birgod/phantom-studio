@@ -105,7 +105,8 @@ void PhLensResource::setDistortion(PhLensDistortion model) {
 }
 
 bool PhLensResource::addMeasurement(float zoom, float focus,
-                                    const PhCameraIntrinsics &intrinsics) {
+                                    const PhCameraIntrinsics &intrinsics,
+                                    float nodalOffset) {
   if (!intrinsics.isValid())
     return false;
   {
@@ -127,6 +128,7 @@ bool PhLensResource::addMeasurement(float zoom, float focus,
     point.cx = k.cx;
     point.cy = k.cy;
     point.coeffs.assign(k.coeffs.begin(), k.coeffs.end());
+    point.nodalOffset = nodalOffset;
     table.addPoint(point);
   }
   incrementVersion();

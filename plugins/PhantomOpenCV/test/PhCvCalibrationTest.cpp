@@ -11,6 +11,8 @@
 #include <PhHandEyeCalibratorResource.hpp>
 #include <PhImage.hpp>
 #include <PhLensCalibratorResource.hpp>
+#include <PhLensResource.hpp>
+#include <PhLensTable.hpp>
 #include <PhLidarCameraCalibratorResource.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
@@ -25,6 +27,7 @@
 #include <PhProjectorCalibratorResource.hpp>
 #include <PhProjectorComponent3d.hpp>
 #include <PhRange.hpp>
+#include <PhReflectionArchive.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
 #include <PhSensor.hpp>
@@ -33,6 +36,7 @@
 #include <PhTrackedPoseComponent3d.hpp>
 #include <PhTransform.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
+#include <PhZoomSweepCalibratorResource.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -1445,4 +1449,209 @@ TEST_F(PhCvCalibrationRender, PointsOnAWallPlaceACameraOfKnownLens) {
   const PhMatrix4f got = node->getWorldMatrix();
   for (int r = 0; r < 3; ++r)
     EXPECT_NEAR(got(r, 3), expected(r, 3), 0.01f) << r;
+}
+
+// ── A zoom lens swept on a tripod ──────────────────────────────────────────
+namespace {
+
+class FakeEncoder final : public PhDeviceResource {
+public:
+  std::shared_ptr<PhLensEncoderSensor> sensor =
+      std::make_shared<PhLensEncoderSensor>("Lens");
+  FakeEncoder() { setSensors({sensor}); }
+};
+
+// A lens that does all a zoom does: 4x, its centre wandering, its bending going
+// from barrel to almost nothing, and the point it sees from sliding 15 cm
+// forward.
+PhCameraIntrinsics zoomLensAt(float zoom) {
+  PhCameraIntrinsics k;
+  k.width = 1280;
+  k.height = 720;
+  k.fx = 900.0f * std::pow(4.0f, zoom);
+  k.fy = k.fx * 1.002f;
+  k.cx = 645.0f + 18.0f * zoom;
+  k.cy = 352.0f - 12.0f * zoom;
+  k.distortion = PhLensDistortion::BrownConrady;
+  k.coeffs.fill(0.0f);
+  k.coeffs[0] = -0.22f + 0.2f * zoom;
+  k.coeffs[1] = 0.05f * (1.0f - zoom);
+  return k;
+}
+float zoomNodalAt(float zoom) { return 0.15f * zoom; }
+
+PhCalibrationBoard wideBoard() {
+  PhCalibrationBoard board;
+  board.squaresX = 12;
+  board.squaresY = 8;
+  board.squareLength = 0.09f;
+  board.markerLength = 0.07f;
+  return board;
+}
+
+struct ZoomSweepRig {
+  PhCalibrationServer *server = nullptr;
+  std::shared_ptr<PhCalibrationBoardResource> asset;
+  std::shared_ptr<PhImage> boardImage;
+  std::shared_ptr<FakeCamera> camera = std::make_shared<FakeCamera>();
+  std::shared_ptr<FakeEncoder> encoder = std::make_shared<FakeEncoder>();
+  std::shared_ptr<PhLensResource> lens = std::make_shared<PhLensResource>();
+  std::shared_ptr<PhLensCalibratorResource> known;
+  std::shared_ptr<PhZoomSweepCalibratorResource> sweep =
+      std::make_shared<PhZoomSweepCalibratorResource>();
+  PhMatrix4f pose = makePose(0.4f, -0.5f, 0.05f, 0.0f, 0.0f, 2.6f);
+
+  explicit ZoomSweepRig(PhCalibrationServer *calibration)
+      : server(calibration) {
+    asset = std::make_shared<PhCalibrationBoardResource>();
+    asset->setBoard(wideBoard());
+    // Sharp enough for the long end, where it is drawn 2000 pixels across.
+    boardImage = softened(*server->drawBoard(asset->getBoard(), 180), 2.0);
+    known = solvedLens(zoomLensAt(0.0f));
+    known->setLensZoom(0.0f);
+    known->setLensFocus(0.5f);
+    sweep->setCamera(PhSharedRef<PhDeviceResource>(camera));
+    sweep->setEncoder(PhSharedRef<PhDeviceResource>(encoder));
+    sweep->setBoard(PhSharedRef<PhCalibrationBoardResource>(asset));
+    sweep->setLensCalibrator(PhSharedRef<PhLensCalibratorResource>(known));
+    sweep->setLens(PhSharedRef<PhLensResource>(lens));
+    sweep->setRestSeconds(0.0f);
+    sweep->setStopSpacing(0.05f);
+    sweep->enable();
+  }
+  ~ZoomSweepRig() { sweep->disable(); }
+
+  // The camera at this ring: nothing moved but the lens.
+  std::shared_ptr<PhImage>
+  pictureAt(float zoom, const PhMatrix4f &movedBy = PhMatrix4f::Identity()) {
+    PhMatrix4f slid = PhMatrix4f::Identity();
+    slid(2, 3) = -zoomNodalAt(zoom);
+    const PhMatrix4f opticalFromBoard(movedBy.toEigen() * slid.toEigen() *
+                                      pose.toEigen());
+    return photograph(*boardImage, asset->getBoard(), zoomLensAt(zoom),
+                      opticalFromBoard);
+  }
+
+  void stopAt(float zoom, const PhMatrix4f &movedBy = PhMatrix4f::Identity()) {
+    PhLensEncoderFrame ring;
+    ring.zoom = zoom;
+    ring.focus = 0.5f;
+    encoder->sensor->publish(std::move(ring));
+    publishUntilSeen(*camera, *sweep, pictureAt(zoom, movedBy));
+  }
+};
+
+} // namespace
+
+TEST_F(PhCvCalibrationRender, TurningAZoomRingFillsTheLensTable) {
+  ZoomSweepRig rig(server);
+  constexpr int kStops = 11;
+  for (int i = 0; i < kStops; ++i) {
+    const float zoom = static_cast<float>(i) / (kStops - 1);
+    rig.stopAt(zoom);
+    // Twice: a resting ring is seen before it counts, and the corners of this
+    // very picture are what is to be taken.
+    rig.stopAt(zoom);
+  }
+  EXPECT_EQ(rig.sweep->getViewCount(), kStops) << rig.sweep->getStatus();
+  ASSERT_TRUE(rig.sweep->solve()) << rig.sweep->getStatus();
+  std::cout << rig.sweep->getSolution() << "\n";
+  EXPECT_EQ(rig.sweep->getStopsSolved(), kStops);
+  EXPECT_EQ(rig.sweep->getStopsLeftOut(), 0);
+  EXPECT_EQ(rig.lens->getPointCount(), kStops);
+
+  const PhLensTable table = rig.lens->getTable();
+  // What counts: at stops and between them, what a place in the room falls on
+  // -- on the board's plane, and a metre nearer, which is where a longer lens
+  // and a nearer eye stop looking alike.
+  double worstOnBoard = 0.0;
+  double worstOffBoard = 0.0;
+  double worstFocal = 0.0;
+  double worstNodal = 0.0;
+  const Eigen::Matrix4f pose = rig.pose.toEigen();
+  for (const float zoom :
+       {0.0f, 0.1f, 0.25f, 0.5f, 0.55f, 0.75f, 0.85f, 1.0f}) {
+    const PhLensState state = table.evaluate(zoom, 0.5f, 0.0f);
+    ASSERT_TRUE(state.intrinsics.isValid());
+    const PhCameraIntrinsics truth = zoomLensAt(zoom);
+    worstFocal = std::max<double>(
+        worstFocal, std::abs(state.intrinsics.fx - truth.fx) / truth.fx);
+    worstNodal = std::max<double>(
+        worstNodal, std::abs(state.nodalOffset - zoomNodalAt(zoom)));
+    const auto seenBy = [&](const PhCameraIntrinsics &lens, float nodal,
+                            const Eigen::Vector3f &inBase) {
+      return lens.project(
+          PhVector3f(inBase.x(), inBase.y(), inBase.z() - nodal));
+    };
+    for (const float x : {-0.3f, 0.0f, 0.3f})
+      for (const float y : {-0.2f, 0.0f, 0.2f}) {
+        const Eigen::Vector4f board = pose * Eigen::Vector4f(x, y, 0.0f, 1.0f);
+        const Eigen::Vector3f on = board.head<3>();
+        const PhVector2f wanted = seenBy(truth, zoomNodalAt(zoom), on);
+        const PhVector2f got = seenBy(state.intrinsics, state.nodalOffset, on);
+        if (wanted.x() < 0.0f || wanted.x() >= 1280.0f || wanted.y() < 0.0f ||
+            wanted.y() >= 720.0f)
+          continue;
+        worstOnBoard =
+            std::max<double>(worstOnBoard, std::hypot(wanted.x() - got.x(),
+                                                      wanted.y() - got.y()));
+        const Eigen::Vector3f nearer = on - Eigen::Vector3f(0, 0, 1.0f);
+        const PhVector2f wantedNear = seenBy(truth, zoomNodalAt(zoom), nearer);
+        const PhVector2f gotNear =
+            seenBy(state.intrinsics, state.nodalOffset, nearer);
+        if (wantedNear.x() < 0.0f || wantedNear.x() >= 1280.0f ||
+            wantedNear.y() < 0.0f || wantedNear.y() >= 720.0f)
+          continue;
+        worstOffBoard = std::max<double>(
+            worstOffBoard, std::hypot(wantedNear.x() - gotNear.x(),
+                                      wantedNear.y() - gotNear.y()));
+      }
+  }
+  std::cout << "focal " << worstFocal * 100.0 << "%, nodal " << worstNodal * 1e3
+            << " mm, on the board " << worstOnBoard << " px, a metre nearer "
+            << worstOffBoard << " px\n";
+  EXPECT_LT(worstOnBoard, 1.5);
+  EXPECT_LT(worstOffBoard, 6.0);
+  EXPECT_LT(worstFocal, 0.01);
+}
+
+// Somebody leaned on the tripod. The stops after it fit nothing, and do not go
+// into the table to spoil it.
+TEST_F(PhCvCalibrationRender, ASweepLeavesOutStopsWhereTheCameraMoved) {
+  ZoomSweepRig rig(server);
+  for (const float zoom : {0.0f, 0.2f, 0.4f})
+    rig.stopAt(zoom);
+  const PhMatrix4f bumped = makePose(0.0f, 0.03f, 0.0f, 0.02f, 0.0f, 0.0f);
+  rig.stopAt(0.6f, bumped);
+  rig.stopAt(0.8f, bumped);
+  ASSERT_EQ(rig.sweep->getViewCount(), 5) << rig.sweep->getStatus();
+  ASSERT_TRUE(rig.sweep->solve()) << rig.sweep->getStatus();
+  std::cout << rig.sweep->getSolution() << "\n";
+  EXPECT_EQ(rig.sweep->getStopsLeftOut(), 2);
+  EXPECT_EQ(rig.lens->getPointCount(), 3);
+  EXPECT_NE(rig.sweep->getSolution().find("did the camera"), std::string::npos);
+}
+
+TEST_F(PhCvCalibrationRender, ASweepSaysWhatItNeeds) {
+  ZoomSweepRig rig(server);
+  // Nothing taken yet.
+  EXPECT_FALSE(rig.sweep->solve());
+  EXPECT_NE(rig.sweep->getStatus().find("at least 2"), std::string::npos);
+  // No stop near where the lens is known.
+  rig.stopAt(0.5f);
+  rig.stopAt(0.7f);
+  EXPECT_FALSE(rig.sweep->solve());
+  EXPECT_NE(rig.sweep->getStatus().find("take one there"), std::string::npos)
+      << rig.sweep->getStatus();
+  // No Lens Calibrator at all.
+  rig.sweep->setLensCalibrator({});
+  EXPECT_FALSE(rig.sweep->solve());
+  EXPECT_NE(rig.sweep->getStatus().find("Lens Calibrator"), std::string::npos);
+  // Stops survive the asset, nested views and all.
+  PhZoomSweepCalibratorResource back;
+  ASSERT_TRUE(PhReflectionArchive::load(
+      &back, back.getTypeInfo(),
+      PhReflectionArchive::save(rig.sweep.get(), rig.sweep->getTypeInfo())));
+  EXPECT_EQ(back.getViews(), rig.sweep->getViews());
+  EXPECT_EQ(back.getViewCount(), 2);
 }

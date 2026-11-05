@@ -62,8 +62,14 @@ struct PhNetworkServer::Impl {
       const PhSocket::Handle wakeHandle = wake->handle();
       poller.add(wakeHandle, PhSocketPoller::Read);
 
+      // ⚠️ Never without a limit. The wake is one UDP datagram, which is not
+      // promised to arrive: loopback drops them under load. Waiting for ever, one
+      // lost at the wrong moment left finalize() joining this thread for good --
+      // a test passed and then hung in the engine's shutdown, once in some hundred
+      // runs under load. Losing a wake now costs this long, and no more.
+      constexpr int kLongestSleepMs = 100;
       std::vector<PhSocketPoller::Entry> ready;
-      if (poller.poll(-1, ready) <= 0) {
+      if (poller.poll(kLongestSleepMs, ready) <= 0) {
         continue;
       }
 

@@ -45,7 +45,8 @@ public:
   // frame is scaled onto it. False when its distortion is of another model: the
   // numbers would mean something else.
   bool addMeasurement(float zoom, float focus,
-                      const PhCameraIntrinsics &intrinsics);
+                      const PhCameraIntrinsics &intrinsics,
+                      float nodalOffset = 0.0f);
 
   int getPointCount() const;
   std::string getStatus() const;

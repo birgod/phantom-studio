@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+class PhTrackingDelayResource;
 class PhDeviceResource;
 
 // Turns the rings of this node's camera from a device's LensEncoder sensor: a
@@ -35,6 +36,10 @@ public:
 
   // How far behind now to read the encoder, in seconds. A lens has its own
   // delay, apart from the head's: see PhTrackedPoseComponent3d::getDelay.
+  // Where the card's Apply Measured Delay takes its answer. Nothing follows it
+  // by itself.
+  PhSharedRef<PhTrackingDelayResource> getDelayMeter() const;
+  void setDelayMeter(PhSharedRef<PhTrackingDelayResource> meter);
   double getDelay() const;
   void setDelay(double seconds);
 

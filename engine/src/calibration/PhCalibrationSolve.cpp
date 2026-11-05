@@ -1,7 +1,9 @@
 #include "PhCalibrationSolve.hpp"
 #include <Eigen/Dense>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <format>
 #include <random>
 
 namespace {
@@ -446,6 +448,220 @@ phRefineHandEye(const PhHandEyeSolution &start,
   refined.rms =
       std::sqrt(current.squaredNorm() / static_cast<double>(corners.size()));
   return refined;
+}
+
+PhZoomStopSolution phSolveZoomStop(const PhCalibrationView &view,
+                                   const PhMatrix4f &opticalFromObject,
+                                   const PhCameraIntrinsics &previous,
+                                   float previousShift) {
+  PhZoomStopSolution solution;
+  if (previous.distortion != PhLensDistortion::None &&
+      previous.distortion != PhLensDistortion::BrownConrady) {
+    solution.error = "only a lens with the Brown-Conrady model can be swept";
+    return solution;
+  }
+  const size_t n = std::min(view.objectPoints.size(), view.imagePoints.size());
+  if (n < 6) {
+    solution.error = "it takes at least 6 corners";
+    return solution;
+  }
+  const Mat4 pose = toMat(opticalFromObject);
+  const Mat3 R = pose.topLeftCorner<3, 3>();
+  const Vec3 t = pose.topRightCorner<3, 1>();
+  const double aspect = previous.fy / previous.fx;
+  const double width = previous.width;
+  const double height = previous.height;
+
+  // ln f, cx, cy, slide, k1, k2. The logarithm: a zoom moves f by ratios, and
+  // the steps are then of a like size at either end.
+  using Params = Eigen::Matrix<double, 6, 1>;
+  std::vector<Vec3> objects;
+  std::vector<Vec2> images;
+  for (size_t i = 0; i < n; ++i) {
+    objects.push_back(R * toVec(view.objectPoints[i]) + t);
+    images.emplace_back(view.imagePoints[i].x(), view.imagePoints[i].y());
+  }
+  const auto project = [&](const Params &p, const Vec3 &inCamera) {
+    const double z = inCamera.z() - p(3);
+    const double x = inCamera.x() / z;
+    const double y = inCamera.y() / z;
+    const double r2 = x * x + y * y;
+    const double bend = 1.0 + r2 * (p(4) + r2 * p(5));
+    const double f = std::exp(p(0));
+    return Vec2(f * x * bend + p(1), f * aspect * y * bend + p(2));
+  };
+  const auto errors = [&](const Params &p, Eigen::VectorXd &out) {
+    for (size_t i = 0; i < n; ++i)
+      out.segment<2>(2 * static_cast<Eigen::Index>(i)) =
+          project(p, objects[i]) - images[i];
+  };
+
+  Params p;
+  const double k1 = previous.distortion == PhLensDistortion::BrownConrady
+                        ? previous.coeffs[0]
+                        : 0.0;
+  const double k2 = previous.distortion == PhLensDistortion::BrownConrady
+                        ? previous.coeffs[1]
+                        : 0.0;
+  p << 0.0, 0.0, 0.0, previousShift, k1, k2;
+  // First the three that are linear, with the rest held: from wherever this
+  // stop is, however far from the last.
+  {
+    Eigen::MatrixXd A(2 * n, 3);
+    Eigen::VectorXd b(2 * n);
+    for (size_t i = 0; i < n; ++i) {
+      const Vec3 &c = objects[i];
+      const double z = c.z() - p(3);
+      const double x = c.x() / z;
+      const double y = c.y() / z;
+      const double r2 = x * x + y * y;
+      const double bend = 1.0 + r2 * (k1 + r2 * k2);
+      const auto row = static_cast<Eigen::Index>(i);
+      A.row(2 * row) << x * bend, 1.0, 0.0;
+      A.row(2 * row + 1) << aspect * y * bend, 0.0, 1.0;
+      b(2 * row) = images[i].x();
+      b(2 * row + 1) = images[i].y();
+    }
+    const Vec3 linear = A.colPivHouseholderQr().solve(b);
+    if (!(linear.x() > 0.0)) {
+      solution.error = "these corners do not fit a lens at this place";
+      return solution;
+    }
+    p(0) = std::log(linear.x());
+    p(1) = linear.y();
+    p(2) = linear.z();
+  }
+
+  // Nothing to read the bending from unless the corners reach out from the
+  // middle.
+  double reach = 0.0;
+  for (const Vec2 &image : images)
+    reach = std::max(reach, std::hypot(image.x() - p(1), image.y() - p(2)));
+  constexpr double kLeastReach = 0.4;
+  solution.bendHeld = reach < kLeastReach * 0.5 * std::hypot(width, height);
+
+  const auto fit = [&](const std::array<bool, 6> &free) {
+    const auto size = static_cast<Eigen::Index>(2 * n);
+    Eigen::VectorXd current(size), next(size);
+    errors(p, current);
+    double damping = 1e-3;
+    constexpr int kIterations = 60;
+    Eigen::MatrixXd J = Eigen::MatrixXd::Zero(size, 6);
+    for (int iteration = 0; iteration < kIterations; ++iteration) {
+      for (int c = 0; c < 6; ++c) {
+        if (!free[c]) {
+          J.col(c).setZero();
+          continue;
+        }
+        Params nudged = p;
+        const double h = c == 1 || c == 2 ? 1e-3 : 1e-6;
+        nudged(c) += h;
+        errors(nudged, next);
+        J.col(c) = (next - current) / h;
+      }
+      Eigen::Matrix<double, 6, 6> normal = J.transpose() * J;
+      const Params gradient = J.transpose() * current;
+      bool improved = false;
+      while (damping < 1e10) {
+        Eigen::Matrix<double, 6, 6> damped = normal;
+        for (int c = 0; c < 6; ++c)
+          damped(c, c) = free[c] ? normal(c, c) * (1.0 + damping) + 1e-12 : 1.0;
+        Params step = damped.ldlt().solve(-gradient);
+        for (int c = 0; c < 6; ++c)
+          if (!free[c])
+            step(c) = 0.0;
+        const Params trial = p + step;
+        errors(trial, next);
+        if (next.allFinite() && next.squaredNorm() < current.squaredNorm()) {
+          const double before = current.squaredNorm();
+          p = trial;
+          current = next;
+          damping = std::max(damping * 0.3, 1e-9);
+          improved = before - current.squaredNorm() > 1e-10 * before;
+          break;
+        }
+        damping *= 4.0;
+      }
+      if (!improved)
+        break;
+    }
+    return J;
+  };
+
+  std::array<bool, 6> free = {
+      true, true, true, true, !solution.bendHeld, !solution.bendHeld};
+  const Params start = p;
+  Eigen::MatrixXd J = fit(free);
+  // How well the view says the slide. A corner read to a third of a pixel, as a
+  // board's are; a nearer board and a longer lens differ only by the depth
+  // across the board, which at the long end is next to nothing in the picture.
+  {
+    constexpr double kCornerPixels = 0.3;
+    constexpr double kMostSlideDoubt = 0.02; // metres
+    Eigen::MatrixXd active(2 * n, 0);
+    Eigen::Index slideColumn = -1;
+    for (int c = 0; c < 6; ++c)
+      if (free[c]) {
+        active.conservativeResize(Eigen::NoChange, active.cols() + 1);
+        active.col(active.cols() - 1) = J.col(c);
+        if (c == 3)
+          slideColumn = active.cols() - 1;
+      }
+    const Eigen::MatrixXd normal = active.transpose() * active;
+    const Eigen::MatrixXd inverse =
+        normal.completeOrthogonalDecomposition().pseudoInverse();
+    const double doubt =
+        kCornerPixels *
+        std::sqrt(std::max(inverse(slideColumn, slideColumn), 0.0));
+    if (doubt > kMostSlideDoubt) {
+      solution.nodalHeld = true;
+      p = start;
+      p(3) = previousShift;
+      free[3] = false;
+      J = fit(free);
+    }
+  }
+
+  Eigen::VectorXd finalErrors(static_cast<Eigen::Index>(2 * n));
+  errors(p, finalErrors);
+  solution.rms = std::sqrt(finalErrors.squaredNorm() / static_cast<double>(n));
+  constexpr double kMostRms = 2.0;
+  if (solution.rms > kMostRms) {
+    solution.error =
+        std::format("the corners land {:.1f} px off: did the camera "
+                    "or the board move?",
+                    solution.rms);
+    return solution;
+  }
+  // ⚠️ A camera that turned does not show in that number: a small turn at a
+  // narrow angle is a shift of the picture, which the centre takes up without
+  // complaint (1.7 degrees leaves 0.8 px). What it does show as is the axis
+  // jumping between stops, by more than a lens's own wander: its elements tilt
+  // by a fraction of this over a whole zoom.
+  constexpr double kMostAxisTurn = 0.012; // radians between neighbouring stops
+  const double axisX = (p(1) - 0.5 * width) / std::exp(p(0));
+  const double axisY = (p(2) - 0.5 * height) / (std::exp(p(0)) * aspect);
+  const double wasX = (previous.cx - 0.5 * width) / previous.fx;
+  const double wasY = (previous.cy - 0.5 * height) / previous.fy;
+  if (std::hypot(axisX - wasX, axisY - wasY) > kMostAxisTurn) {
+    solution.error = std::format(
+        "the axis jumped {:.1f} degrees from the last stop: did the camera or "
+        "the board move?",
+        std::hypot(axisX - wasX, axisY - wasY) * 57.29578);
+    return solution;
+  }
+  solution.intrinsics = previous;
+  solution.intrinsics.distortion = PhLensDistortion::BrownConrady;
+  solution.intrinsics.fx = static_cast<float>(std::exp(p(0)));
+  solution.intrinsics.fy = static_cast<float>(std::exp(p(0)) * aspect);
+  solution.intrinsics.cx = static_cast<float>(p(1));
+  solution.intrinsics.cy = static_cast<float>(p(2));
+  solution.intrinsics.coeffs.fill(0.0f);
+  solution.intrinsics.coeffs[0] = static_cast<float>(p(4));
+  solution.intrinsics.coeffs[1] = static_cast<float>(p(5));
+  solution.nodalShift = static_cast<float>(p(3));
+  solution.solved = true;
+  return solution;
 }
 
 PhPlaneFit phFitPlane(const std::vector<PhVector3f> &points, float tolerance) {

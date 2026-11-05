@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+class PhTrackingDelayResource;
 class PhDeviceResource;
 
 // Keeps this node where a device's Pose sensor says: a camera on a tracked
@@ -41,6 +42,10 @@ public:
   // a scene with a plate (PhScene3d::getPlate) it is behind that frame's time
   // instead: how much sooner the tracker hears of a moment than the picture of
   // it arrives.
+  // Where the card's Apply Measured Delay takes its answer. Nothing follows it
+  // by itself.
+  PhSharedRef<PhTrackingDelayResource> getDelayMeter() const;
+  void setDelayMeter(PhSharedRef<PhTrackingDelayResource> meter);
   double getDelay() const;
   void setDelay(double seconds);
 

@@ -70,6 +70,31 @@ PH_API PhHandEyeRefinement phRefineHandEye(
     const std::vector<PhCalibrationView> &views,
     const std::vector<PhCameraIntrinsics> &lenses);
 
+// A zoom lens at one more of its stops, the camera having stayed put: where the
+// board is was found at a stop whose lens is known, and only what a zoom
+// changes is left to find -- the focal length, the centre, how far along its
+// axis the point the camera sees from has slid, and the bending. No stop leans
+// on the one before, so nothing builds up over a sweep, and it does not matter
+// how little of the board a stop sees.
+//
+// What the view cannot tell is taken from `previous`, and said: the slide of
+// the entrance pupil when the board's depth does not show in the view (at the
+// long end a board looks flat, and a nearer board and a longer lens look
+// alike), the bending when the corners stay near the middle of the picture.
+struct PhZoomStopSolution {
+  bool solved = false;
+  std::string error;
+  PhCameraIntrinsics intrinsics;
+  float nodalShift = 0.0f; // metres forward of where the known stop sees from
+  double rms = 0.0;        // pixels
+  bool nodalHeld = false;
+  bool bendHeld = false;
+};
+PH_API PhZoomStopSolution phSolveZoomStop(const PhCalibrationView &view,
+                                          const PhMatrix4f &opticalFromObject,
+                                          const PhCameraIntrinsics &previous,
+                                          float previousShift);
+
 // A plane: the points with dot(normal, x) = distance.
 struct PhPlane {
   PhVector3f normal = PhVector3f(0.0f, 0.0f, 1.0f);
