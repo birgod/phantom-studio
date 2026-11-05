@@ -84,6 +84,8 @@
 !PhantomROS/**
 !PhantomRSLidar/
 !PhantomRSLidar/**
+!PhantomURG/
+!PhantomURG/**
 !PhantomRust/
 !PhantomRust/**
 !PhantomSpout/

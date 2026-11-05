@@ -7,6 +7,7 @@
 #include "PhMlServer.hpp"
 #include "PhModelResource.hpp"
 #include "PhPoseEstimation.hpp"
+#include "PhOneEuroFilter.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceClaim.hpp"
 #include "PhThread.hpp"
@@ -18,34 +19,6 @@
 #include <numbers>
 #include <optional>
 #include <thread>
-
-namespace {
-
-// A One Euro filter (Casiez et al.): little smoothing when a point moves fast,
-// much when it is still, so it is steady without lagging a quick move.
-struct OneEuro {
-  bool primed = false;
-  float value = 0.0f, rate = 0.0f;
-
-  float operator()(float x, float dt, float minCutoff, float beta) {
-    if (!primed || dt <= 0.0f) {
-      primed = true;
-      value = x;
-      rate = 0.0f;
-      return x;
-    }
-    const auto alpha = [dt](float cutoff) {
-      const float tau = 1.0f / (2.0f * std::numbers::pi_v<float> * cutoff);
-      return 1.0f / (1.0f + tau / dt);
-    };
-    const float raw = (x - value) / dt;
-    rate += alpha(1.0f) * (raw - rate);
-    value += alpha(minCutoff + beta * std::abs(rate)) * (x - value);
-    return value;
-  }
-};
-
-} // namespace
 
 struct PhBodyTrackerResource::Impl {
   PhBodyTrackerResource *owner = nullptr;
@@ -143,7 +116,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
     return true;
   };
 
-  std::vector<OneEuro> filters;
+  std::vector<PhOneEuroFilter> filters;
   PhBodyLengths lengths;
   PhBodyLengths restLengths;
   std::shared_ptr<const std::vector<PhSkeletonJoint>> rest;

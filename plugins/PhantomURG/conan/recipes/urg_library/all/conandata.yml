@@ -1,0 +1,4 @@
+sources:
+  "1.2.10":
+    url: "https://github.com/UrgNetwork/urg_library/archive/refs/tags/ver.1.2.10.tar.gz"
+    sha256: "43bc1a6178abef410d24c88cdf513d2715721b230ec9f02f95952b58c7eca944"

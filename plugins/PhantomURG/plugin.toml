@@ -1,0 +1,10 @@
+[plugin]
+id = "URG"
+name = "Hokuyo URG"
+version = "0.1.0"
+module = "URG"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Hokuyo 2D LiDARs (URG, UST, UTM, UAM and others that speak SCIP 2.0) as devices, over USB or Ethernet."
+category = "Hardware"
+default_enabled = false
