@@ -18,14 +18,14 @@ PhAudioPlayerComponent2d::PhAudioPlayerComponent2d()
 
 PhAudioPlayerComponent2d::~PhAudioPlayerComponent2d() = default;
 
-void PhAudioPlayerComponent2d::setClip(PhSharedRef<PhAudioClipResource> clip) {
+void PhAudioPlayerComponent2d::setClip(PhRef<PhAudioClipResource> clip) {
   if (_impl->player.getClip().shared() == clip.shared())
     return;
   _impl->player.setClip(clip);
   notifyPropertyChanged("clip");
 }
 
-PhSharedRef<PhAudioClipResource> PhAudioPlayerComponent2d::getClip() const {
+PhRef<PhAudioClipResource> PhAudioPlayerComponent2d::getClip() const {
   return _impl->player.getClip();
 }
 

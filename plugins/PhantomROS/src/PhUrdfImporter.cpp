@@ -76,10 +76,10 @@ std::shared_ptr<PhImage> toImage(const Ph3dDecodeTexture &texture) {
 std::shared_ptr<PhPbrMaterial3dResource>
 toMaterial(const Ph3dDecodeMaterial &src,
            const std::vector<std::shared_ptr<PhTextureResource>> &textures) {
-  auto mapAt = [&textures](int index) -> PhSharedRef<PhTextureResource> {
+  auto mapAt = [&textures](int index) -> PhRef<PhTextureResource> {
     if (index < 0 || index >= static_cast<int>(textures.size()))
       return {};
-    return PhSharedRef<PhTextureResource>(textures[index]);
+    return PhRef<PhTextureResource>(textures[index]);
   };
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setName(src.name);
@@ -335,7 +335,7 @@ bool PhUrdfContainer3dResource::loadSource(const std::string &path) {
         auto texture = std::make_shared<PhImageTextureResource>();
         texture->setImage(std::move(image));
         addTexture("material/" + name + "/texture", name, texture);
-        material->setBaseColorMap(PhSharedRef<PhTextureResource>(texture));
+        material->setBaseColorMap(PhRef<PhTextureResource>(texture));
       } else {
         PH_LOG_WARN("URDF: material '{}' names texture '{}', which is not on "
                     "this machine",
@@ -525,7 +525,7 @@ PhNode3d *importUrdfScene(const std::string &path,
             resources->getMaterial(PhUrdfContainer3dResource::visualMaterialId(
                 link.name, v, static_cast<int>(s))));
       auto meshComponent = std::make_shared<PhMeshComponent3d>();
-      meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+      meshComponent->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
       visualNode->addComponent(std::move(meshComponent));
       auto renderer = std::make_shared<PhMeshRendererComponent3d>();
       renderer->setMaterials(std::move(materials));

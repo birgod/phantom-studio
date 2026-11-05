@@ -15,7 +15,7 @@ const PhColor kSelectedColor{1.0f, 0.6f, 0.1f, 1.0f};
 } // namespace
 
 struct PhCalibrationBoardComponent3d::Impl {
-  PhSharedRef<PhCalibrationBoardResource> board;
+  PhRef<PhCalibrationBoardResource> board;
 };
 
 PhCalibrationBoardComponent3d::PhCalibrationBoardComponent3d()
@@ -23,13 +23,13 @@ PhCalibrationBoardComponent3d::PhCalibrationBoardComponent3d()
 
 PhCalibrationBoardComponent3d::~PhCalibrationBoardComponent3d() = default;
 
-PhSharedRef<PhCalibrationBoardResource>
+PhRef<PhCalibrationBoardResource>
 PhCalibrationBoardComponent3d::getBoard() const {
   return _impl->board;
 }
 
 void PhCalibrationBoardComponent3d::setBoard(
-    PhSharedRef<PhCalibrationBoardResource> board) {
+    PhRef<PhCalibrationBoardResource> board) {
   if (_impl->board.shared() == board.shared())
     return;
   _impl->board = std::move(board);

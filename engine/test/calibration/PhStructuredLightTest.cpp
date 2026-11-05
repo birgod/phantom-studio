@@ -550,8 +550,8 @@ struct Rig {
     pattern->setHeight(160);
     sees = curvedWall(0.33f, 128.0f, 80.0f);
     camera = std::make_shared<RoomCamera>(pattern, sees, delay, room);
-    scanner.setCamera(PhSharedRef<PhDeviceResource>(camera));
-    scanner.setPattern(PhSharedRef<PhTestPatternResource>(pattern));
+    scanner.setCamera(PhRef<PhDeviceResource>(camera));
+    scanner.setPattern(PhRef<PhTestPatternResource>(pattern));
   }
 };
 
@@ -611,7 +611,7 @@ TEST(PhStructuredLight, SaysWhatIsMissing) {
   EXPECT_NE(scanner.getStatus().find("camera"), std::string::npos);
 
   Rig rig(0.0);
-  rig.scanner.setPattern(PhSharedRef<PhTestPatternResource>());
+  rig.scanner.setPattern(PhRef<PhTestPatternResource>());
   EXPECT_FALSE(rig.scanner.scanAndWait());
   EXPECT_NE(rig.scanner.getStatus().find("Test Pattern"), std::string::npos);
 }

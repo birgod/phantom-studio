@@ -4,7 +4,7 @@
 #include "PhReflection.hpp"
 
 struct PhPointCloudToResourceNode::Impl {
-  PhSharedRef<PhPointCloudResource> pointCloud;
+  PhRef<PhPointCloudResource> pointCloud;
   PhPointCloud *lastPushed = nullptr; // identity only; not dereferenced
 };
 
@@ -17,13 +17,12 @@ PhPointCloudToResourceNode::PhPointCloudToResourceNode()
 
 PhPointCloudToResourceNode::~PhPointCloudToResourceNode() = default;
 
-PhSharedRef<PhPointCloudResource>
-PhPointCloudToResourceNode::pointCloud() const {
+PhRef<PhPointCloudResource> PhPointCloudToResourceNode::pointCloud() const {
   return _impl->pointCloud;
 }
 
 void PhPointCloudToResourceNode::setPointCloud(
-    PhSharedRef<PhPointCloudResource> pointCloud) {
+    PhRef<PhPointCloudResource> pointCloud) {
   _impl->pointCloud = std::move(pointCloud);
   _impl->lastPushed = nullptr;
   notifyPropertyChanged("pointCloud");

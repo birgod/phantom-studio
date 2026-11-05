@@ -24,12 +24,12 @@ PhMediaPlayerComponent2d::PhMediaPlayerComponent2d()
 
 PhMediaPlayerComponent2d::~PhMediaPlayerComponent2d() = default;
 
-void PhMediaPlayerComponent2d::setSource(PhSharedRef<PhResource> source) {
+void PhMediaPlayerComponent2d::setSource(PhRef<PhResource> source) {
   if (_impl->playback.setSource(std::move(source)))
     notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhResource> PhMediaPlayerComponent2d::getSource() const {
+PhRef<PhResource> PhMediaPlayerComponent2d::getSource() const {
   return _impl->playback.getSource();
 }
 

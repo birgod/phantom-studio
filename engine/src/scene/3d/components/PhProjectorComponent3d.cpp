@@ -189,18 +189,18 @@ float visualizationHitDistance(const ProjectionVisualization &visualization,
 } // namespace
 
 struct PhProjectorComponent3d::Impl {
-  PhSharedRef<PhStructuredLightResource> structuredLight;
+  PhRef<PhStructuredLightResource> structuredLight;
   PhRef<PhNode3d> scanCamera;
   bool scanSolvesLens = false;
-  PhSharedRef<PhProjectorCalibratorResource> calibrator;
-  PhSharedRef<PhPointAlignResource> pointAlign;
+  PhRef<PhProjectorCalibratorResource> calibrator;
+  PhRef<PhPointAlignResource> pointAlign;
   PhProjection3d projection;
   PhLensedOptics optics;
   const PhProjection3d &effective() const {
     return optics.projection(projection, resolution);
   }
   PhVector2i resolution = PhVector2i(1920, 1080);
-  PhSharedRef<PhTextureResource> texture;
+  PhRef<PhTextureResource> texture;
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float opacity = 1.0f;
@@ -271,13 +271,11 @@ PhMatrix4f PhProjectorComponent3d::getViewMatrix() const {
   return PhProjection3d::getGpuViewMatrix(getEyeMatrix());
 }
 
-PhSharedRef<PhPointAlignResource>
-PhProjectorComponent3d::getPointAlign() const {
+PhRef<PhPointAlignResource> PhProjectorComponent3d::getPointAlign() const {
   return _impl->pointAlign;
 }
 
-void PhProjectorComponent3d::setPointAlign(
-    PhSharedRef<PhPointAlignResource> align) {
+void PhProjectorComponent3d::setPointAlign(PhRef<PhPointAlignResource> align) {
   _impl->pointAlign = std::move(align);
   notifyPropertyChanged("pointAlign");
 }
@@ -293,11 +291,11 @@ PhMatrix4f PhProjectorComponent3d::getEyeMatrix() const {
   return eye;
 }
 
-PhSharedRef<PhLensResource> PhProjectorComponent3d::getLens() const {
+PhRef<PhLensResource> PhProjectorComponent3d::getLens() const {
   return _impl->optics.getLens();
 }
 
-void PhProjectorComponent3d::setLens(PhSharedRef<PhLensResource> lens) {
+void PhProjectorComponent3d::setLens(PhRef<PhLensResource> lens) {
   _impl->optics.setLens(std::move(lens));
   notifyPropertyChanged("lens");
 }
@@ -436,15 +434,14 @@ PhCameraIntrinsics PhProjectorComponent3d::getIntrinsics() const {
                                           _impl->resolution.y());
 }
 
-void PhProjectorComponent3d::setTexture(
-    PhSharedRef<PhTextureResource> texture) {
+void PhProjectorComponent3d::setTexture(PhRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
   _impl->texture = texture.shared();
   notifyPropertyChanged("texture");
 }
 
-PhSharedRef<PhTextureResource> PhProjectorComponent3d::getTexture() const {
+PhRef<PhTextureResource> PhProjectorComponent3d::getTexture() const {
   return _impl->texture.shared();
 }
 
@@ -637,24 +634,24 @@ void PhProjectorComponent3d::onUpdate(double deltaTime) {
     _impl->texture->update();
 }
 
-PhSharedRef<PhProjectorCalibratorResource>
+PhRef<PhProjectorCalibratorResource>
 PhProjectorComponent3d::getCalibrator() const {
   return _impl->calibrator;
 }
 
 void PhProjectorComponent3d::setCalibrator(
-    PhSharedRef<PhProjectorCalibratorResource> calibrator) {
+    PhRef<PhProjectorCalibratorResource> calibrator) {
   _impl->calibrator = std::move(calibrator);
   notifyPropertyChanged("calibrator");
 }
 
-PhSharedRef<PhStructuredLightResource>
+PhRef<PhStructuredLightResource>
 PhProjectorComponent3d::getStructuredLight() const {
   return _impl->structuredLight;
 }
 
 void PhProjectorComponent3d::setStructuredLight(
-    PhSharedRef<PhStructuredLightResource> scanner) {
+    PhRef<PhStructuredLightResource> scanner) {
   if (_impl->structuredLight.shared() == scanner.shared())
     return;
   _impl->structuredLight = std::move(scanner);

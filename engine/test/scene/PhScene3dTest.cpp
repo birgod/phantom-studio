@@ -982,7 +982,7 @@ struct MarqueeFixture {
     auto box = std::make_shared<PhBoxMesh3dResource>();
     box->load();
     auto mesh = std::make_shared<PhMeshComponent3d>();
-    mesh->setMesh(PhSharedRef<PhMesh3dResource>(box));
+    mesh->setMesh(PhRef<PhMesh3dResource>(box));
     auto *node = new PhNode3d(name);
     node->transform().setPosition(position);
     node->addComponent(mesh);
@@ -1025,7 +1025,7 @@ TEST(PhScene3dTest, AMarqueeTakesAMeshCutByTheCameraPlane) {
   box->setSize({1.0f, 0.2f, 8.0f});
   box->load();
   slab->getComponent<PhMeshComponent3d>()->setMesh(
-      PhSharedRef<PhMesh3dResource>(box));
+      PhRef<PhMesh3dResource>(box));
   const auto hits = f.pick(0.0f, 560.0f, 800.0f, 600.0f);
   EXPECT_NE(std::find(hits.begin(), hits.end(), slab), hits.end());
 }
@@ -1227,7 +1227,7 @@ TEST(PhScene3dTest, AMaterialLandsOnTheSlotOfThePartUnderTheCursor) {
   MarqueeFixture f;
   auto *node = new PhNode3d("TwoPart");
   auto mesh = std::make_shared<PhMeshComponent3d>();
-  mesh->setMesh(PhSharedRef<PhMesh3dResource>(twoPartMesh()));
+  mesh->setMesh(PhRef<PhMesh3dResource>(twoPartMesh()));
   node->addComponent(mesh);
   node->addComponent(std::make_shared<PhMeshRendererComponent3d>());
   f.scene.getRootNode()->addChild(node);
@@ -1484,9 +1484,9 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   materialB->setId("material-b");
   texture->setName("Projector Texture");
   texture->setId("projector-texture");
-  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
   renderer->setMaterials({materialA, materialA, nullptr, materialB});
-  projector->setTexture(PhSharedRef<PhTextureResource>(texture));
+  projector->setTexture(PhRef<PhTextureResource>(texture));
   node->addComponent(meshComp);
   node->addComponent(renderer);
   node->addComponent(projector);
@@ -1856,7 +1856,7 @@ TEST(PhScene3dRestoreTest, ReconnectsUnpublishedResourceReferences) {
   auto *node = scene.createNode("Visual");
   auto meshComp = std::make_shared<PhMeshComponent3d>();
   auto mesh = std::make_shared<PhMesh3dResource>();
-  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
   node->addComponent(meshComp);
 
   auto renderer = std::make_shared<PhMeshRendererComponent3d>();
@@ -2176,7 +2176,7 @@ TEST(PhScene3dTest, AReferenceToALoadedResourceHoldsIt) {
 
     PhNode3d node("Box");
     auto mesh = std::make_shared<PhMeshComponent3d>();
-    mesh->setMesh(PhSharedRef<PhMesh3dResource>(box));
+    mesh->setMesh(PhRef<PhMesh3dResource>(box));
     node.addComponent(mesh);
     const PhArchive saved = PhScene3dArchive::saveNode(node);
 

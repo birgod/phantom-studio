@@ -101,8 +101,8 @@ public:
   // A measured lens to throw through, as PhCameraComponent3d has. Its frustum
   // and nodal offset take effect; what it bends is not modelled, since the
   // light is shaded by a matrix.
-  PhSharedRef<PhLensResource> getLens() const;
-  void setLens(PhSharedRef<PhLensResource> lens);
+  PhRef<PhLensResource> getLens() const;
+  void setLens(PhRef<PhLensResource> lens);
   float getZoom() const;
   void setZoom(float zoom);
   float getFocus() const;
@@ -114,18 +114,18 @@ public:
   PhMatrix4f getEyeMatrix() const;
 
   // Where Place From Points takes its answer. Nothing follows it by itself.
-  PhSharedRef<PhPointAlignResource> getPointAlign() const;
-  void setPointAlign(PhSharedRef<PhPointAlignResource> align);
+  PhRef<PhPointAlignResource> getPointAlign() const;
+  void setPointAlign(PhRef<PhPointAlignResource> align);
 
   // Where the card's commands take their answer. Nothing follows it by itself.
-  PhSharedRef<PhProjectorCalibratorResource> getCalibrator() const;
-  void setCalibrator(PhSharedRef<PhProjectorCalibratorResource> calibrator);
+  PhRef<PhProjectorCalibratorResource> getCalibrator() const;
+  void setCalibrator(PhRef<PhProjectorCalibratorResource> calibrator);
 
   // Where Place From Scan and Bake Scan To UV take their answers: what a scan
   // found, and the node of the camera it looked through (a Camera, or a
   // Panoramic Camera for a 360 degree one), where the camera was in this scene.
-  PhSharedRef<PhStructuredLightResource> getStructuredLight() const;
-  void setStructuredLight(PhSharedRef<PhStructuredLightResource> scanner);
+  PhRef<PhStructuredLightResource> getStructuredLight() const;
+  void setStructuredLight(PhRef<PhStructuredLightResource> scanner);
   PhRef<PhNode3d> getScanCamera() const;
   void setScanCamera(PhRef<PhNode3d> camera);
   // Place From Scan works out the lens too, rather than taking this one's.
@@ -137,8 +137,8 @@ public:
   // Makes `eye` see what this does, from `rig`: both outside any scene.
   void aimEye(PhNode3d &rig, PhCameraComponent3d &eye) const;
 
-  void setTexture(PhSharedRef<PhTextureResource> texture);
-  PhSharedRef<PhTextureResource> getTexture() const;
+  void setTexture(PhRef<PhTextureResource> texture);
+  PhRef<PhTextureResource> getTexture() const;
 
   void setColor(const PhColor &color);
   PhColor getColor() const;

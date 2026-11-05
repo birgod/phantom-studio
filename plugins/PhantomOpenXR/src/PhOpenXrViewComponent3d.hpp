@@ -18,8 +18,8 @@ public:
   PhOpenXrViewComponent3d();
   ~PhOpenXrViewComponent3d() override;
 
-  PhSharedRef<PhOpenXrDeviceResource> getDevice() const;
-  void setDevice(PhSharedRef<PhOpenXrDeviceResource> device);
+  PhRef<PhOpenXrDeviceResource> getDevice() const;
+  void setDevice(PhRef<PhOpenXrDeviceResource> device);
   float getNearPlane() const;
   void setNearPlane(float nearPlane);
   float getFarPlane() const;

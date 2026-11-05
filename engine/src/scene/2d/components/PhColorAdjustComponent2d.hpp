@@ -67,8 +67,8 @@ public:
 
   // The table applied after the controls above, and how much of its answer is
   // taken (0 leaves the corrected colour as it is).
-  void setLut(PhSharedRef<PhColorLutResource> lut);
-  PhSharedRef<PhColorLutResource> getLut() const;
+  void setLut(PhRef<PhColorLutResource> lut);
+  PhRef<PhColorLutResource> getLut() const;
   float getLutAmount() const;
   void setLutAmount(float amount);
 

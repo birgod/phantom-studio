@@ -20,8 +20,8 @@ public:
   PhAssetNode();
   ~PhAssetNode() override;
 
-  PhSharedRef<PhResource> asset() const;
-  void setAsset(PhSharedRef<PhResource> asset);
+  PhRef<PhResource> asset() const;
+  void setAsset(PhRef<PhResource> asset);
 
   void process() override;
 };

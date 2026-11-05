@@ -210,8 +210,8 @@ float aspectRatioOf(const PhVector2i &resolution) {
 } // namespace
 
 struct PhCameraComponent3d::Impl {
-  PhSharedRef<PhHandEyeCalibratorResource> handEye;
-  PhSharedRef<PhPointAlignResource> pointAlign;
+  PhRef<PhHandEyeCalibratorResource> handEye;
+  PhRef<PhPointAlignResource> pointAlign;
   PhProjection3d projection; // as typed
   PhVector2i resolution = PhVector2i(1920, 1080);
   PhLensedOptics optics;
@@ -233,8 +233,8 @@ struct PhCameraComponent3d::Impl {
   std::atomic<AntiAliasing> antiAliasing{AntiAliasing::FXAA};
 
   // Render target (null = main viewport)
-  PhSharedRef<PhRenderTextureResource> targetTexture;
-  PhSharedRef<PhLensCalibratorResource> calibrator;
+  PhRef<PhRenderTextureResource> targetTexture;
+  PhRef<PhLensCalibratorResource> calibrator;
 };
 
 PhCameraComponent3d::PhCameraComponent3d() : _impl(std::make_unique<Impl>()) {
@@ -298,12 +298,11 @@ PhMatrix4f PhCameraComponent3d::getViewMatrix() const {
   return PhProjection3d::getGpuViewMatrix(getEyeMatrix());
 }
 
-PhSharedRef<PhPointAlignResource> PhCameraComponent3d::getPointAlign() const {
+PhRef<PhPointAlignResource> PhCameraComponent3d::getPointAlign() const {
   return _impl->pointAlign;
 }
 
-void PhCameraComponent3d::setPointAlign(
-    PhSharedRef<PhPointAlignResource> align) {
+void PhCameraComponent3d::setPointAlign(PhRef<PhPointAlignResource> align) {
   _impl->pointAlign = std::move(align);
   notifyPropertyChanged("pointAlign");
 }
@@ -455,11 +454,11 @@ PhCameraIntrinsics PhCameraComponent3d::getIntrinsics() const {
   return k;
 }
 
-PhSharedRef<PhLensResource> PhCameraComponent3d::getLens() const {
+PhRef<PhLensResource> PhCameraComponent3d::getLens() const {
   return _impl->optics.getLens();
 }
 
-void PhCameraComponent3d::setLens(PhSharedRef<PhLensResource> lens) {
+void PhCameraComponent3d::setLens(PhRef<PhLensResource> lens) {
   _impl->optics.setLens(std::move(lens));
   notifyPropertyChanged("lens");
 }
@@ -549,13 +548,12 @@ bool PhCameraComponent3d::isWithoutLens() const {
   return !_impl->optics.getLens().get();
 }
 
-PhSharedRef<PhLensCalibratorResource>
-PhCameraComponent3d::getCalibrator() const {
+PhRef<PhLensCalibratorResource> PhCameraComponent3d::getCalibrator() const {
   return _impl->calibrator;
 }
 
 void PhCameraComponent3d::setCalibrator(
-    PhSharedRef<PhLensCalibratorResource> calibrator) {
+    PhRef<PhLensCalibratorResource> calibrator) {
   _impl->calibrator = std::move(calibrator);
   notifyPropertyChanged("calibrator");
 }
@@ -612,13 +610,12 @@ PhGpuSampleCount PhCameraComponent3d::getSampleCount() const {
 }
 
 void PhCameraComponent3d::setTargetTexture(
-    PhSharedRef<PhRenderTextureResource> texture) {
+    PhRef<PhRenderTextureResource> texture) {
   _impl->targetTexture = std::move(texture);
   notifyPropertyChanged("targetTexture");
 }
 
-PhSharedRef<PhRenderTextureResource>
-PhCameraComponent3d::getTargetTexture() const {
+PhRef<PhRenderTextureResource> PhCameraComponent3d::getTargetTexture() const {
   return _impl->targetTexture;
 }
 
@@ -660,13 +657,12 @@ bool PhCameraComponent3d::pickRect(const PhRectPickContext &context) const {
 
 void PhCameraComponent3d::onUpdate(double deltaTime) { (void)deltaTime; }
 
-PhSharedRef<PhHandEyeCalibratorResource>
-PhCameraComponent3d::getHandEye() const {
+PhRef<PhHandEyeCalibratorResource> PhCameraComponent3d::getHandEye() const {
   return _impl->handEye;
 }
 
 void PhCameraComponent3d::setHandEye(
-    PhSharedRef<PhHandEyeCalibratorResource> calibrator) {
+    PhRef<PhHandEyeCalibratorResource> calibrator) {
   _impl->handEye = std::move(calibrator);
   notifyPropertyChanged("handEye");
 }

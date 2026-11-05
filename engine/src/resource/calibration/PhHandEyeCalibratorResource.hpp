@@ -31,10 +31,10 @@ public:
   PhHandEyeCalibratorResource();
   ~PhHandEyeCalibratorResource() override;
 
-  PhSharedRef<PhCalibrationBoardResource> getBoard() const;
-  void setBoard(PhSharedRef<PhCalibrationBoardResource> board);
-  PhSharedRef<PhDeviceResource> getTracker() const;
-  void setTracker(PhSharedRef<PhDeviceResource> tracker);
+  PhRef<PhCalibrationBoardResource> getBoard() const;
+  void setBoard(PhRef<PhCalibrationBoardResource> board);
+  PhRef<PhDeviceResource> getTracker() const;
+  void setTracker(PhRef<PhDeviceResource> tracker);
   const std::string &getPoseSensor() const;
   void setPoseSensor(const std::string &name);
   std::string getPoseSensorListStr() const;

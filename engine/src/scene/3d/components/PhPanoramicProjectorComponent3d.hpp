@@ -60,8 +60,8 @@ public:
   void setLayout(PhEnvironmentLayout layout);
   PhEnvironmentLayout getLayout() const;
 
-  void setTexture(PhSharedRef<PhTextureResource> texture);
-  PhSharedRef<PhTextureResource> getTexture() const;
+  void setTexture(PhRef<PhTextureResource> texture);
+  PhRef<PhTextureResource> getTexture() const;
 
   void setColor(const PhColor &color);
   PhColor getColor() const;

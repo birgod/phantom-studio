@@ -668,7 +668,7 @@ TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
   auto component = std::make_shared<PhRetargetComponent3d>();
   PhRetargetComponent3d *retarget = component.get();
   targetRoot->addComponent(component);
-  retarget->setDevice(PhSharedRef<PhDeviceResource>(device));
+  retarget->setDevice(PhRef<PhDeviceResource>(device));
   EXPECT_EQ(retarget->getSensorListStr(), "Body");
   world.load();
   retarget->updateContent();
@@ -746,7 +746,7 @@ struct Follower {
     auto component = std::make_shared<PhRetargetComponent3d>();
     retarget = component.get();
     root->addComponent(component);
-    retarget->setDevice(PhSharedRef<PhDeviceResource>(body.device));
+    retarget->setDevice(PhRef<PhDeviceResource>(body.device));
     world.load();
   }
   ~Follower() { world.unload(); }
@@ -1530,9 +1530,8 @@ TEST(PhRetargetComponent3d, UnderFootPlacementSavesTheFiguresOwnPose) {
   auto target = build(*targetRoot, standing(1.0f, kPi / 4.0f), kMixamoNames, 4);
   PhNode3d *floorNode = world->createChild("Floor");
   auto floorMesh = std::make_shared<PhMeshComponent3d>();
-  floorMesh->setMesh(
-      PhSharedRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
-          PhPrimitiveMesh3d::makeBoxGeometry(6, 0.2f, 6))));
+  floorMesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(6, 0.2f, 6))));
   floorNode->addComponent(floorMesh);
   floorNode->transform().setPosition(PhVector3f(0, -0.15f, 0));
 
@@ -1555,7 +1554,7 @@ TEST(PhRetargetComponent3d, UnderFootPlacementSavesTheFiguresOwnPose) {
   auto retargetComponent = std::make_shared<PhRetargetComponent3d>();
   PhRetargetComponent3d *retarget = retargetComponent.get();
   targetRoot->addComponent(retargetComponent);
-  retarget->setDevice(PhSharedRef<PhDeviceResource>(device));
+  retarget->setDevice(PhRef<PhDeviceResource>(device));
   retarget->setScaleTravel(false);
   auto feetComponent = std::make_shared<PhFootPlacementComponent3d>();
   PhFootPlacementComponent3d *feet = feetComponent.get();

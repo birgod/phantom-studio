@@ -61,7 +61,7 @@ struct LitSceneFixture {
     auto *planeNode = new PhNode3d("Plane");
     scene.getRootNode()->addChild(planeNode);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(plane));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -296,7 +296,7 @@ TEST_F(PhLightingRender, DirectionalShadowIgnoresLightPosition) {
   fixture.scene.getRootNode()->addChild(blockerNode);
   blockerNode->transform().setPosition({0.0f, 2.0f, 0.0f});
   auto meshComp = std::make_shared<PhMeshComponent3d>();
-  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(blocker));
+  meshComp->setMesh(PhRef<PhMesh3dResource>(blocker));
   blockerNode->addComponent(std::move(meshComp));
   auto blockerRenderer = std::make_shared<PhMeshRendererComponent3d>();
   blockerRenderer->setMaterialAt(0, blockerMaterial);

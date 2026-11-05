@@ -104,7 +104,7 @@ protected:
     _studio->getRootNode()->addChild(ballNode);
     ballNode->transform().setPosition({0.0f, 1.5f, -6.0f});
     auto mesh = std::make_shared<PhMeshComponent3d>();
-    mesh->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+    mesh->setMesh(PhRef<PhMesh3dResource>(ball));
     ballNode->addComponent(std::move(mesh));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -204,7 +204,7 @@ protected:
       _studio->getRootNode()->addChild(node);
       node->transform().setPosition({0.0f, 0.0f, -1.5f});
       auto mesh = std::make_shared<PhMeshComponent3d>();
-      mesh->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+      mesh->setMesh(PhRef<PhMesh3dResource>(ball));
       node->addComponent(std::move(mesh));
       auto renderer = std::make_shared<PhMeshRendererComponent3d>();
       renderer->setMaterialAt(0, material);
@@ -618,7 +618,7 @@ TEST_F(PhCamera3dSourceRender, ALayerShowsWhatAProjectorWouldThrow) {
     _studio->getRootNode()->addChild(target);
     target->transform().setPosition({0.0f, 0.0f, 3.0f}); // straight ahead of it
     auto mesh = std::make_shared<PhMeshComponent3d>();
-    mesh->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+    mesh->setMesh(PhRef<PhMesh3dResource>(ball));
     target->addComponent(std::move(mesh));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -665,7 +665,7 @@ TEST_F(PhCamera3dSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
     // Filling the view, its outside towards the camera and the projector.
     wall->transform().setPosition({0.0f, 0.0f, 7.0f});
     auto mesh = std::make_shared<PhMeshComponent3d>();
-    mesh->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+    mesh->setMesh(PhRef<PhMesh3dResource>(ball));
     wall->addComponent(std::move(mesh));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -684,7 +684,7 @@ TEST_F(PhCamera3dSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
     image->pushImage(white);
     image->update();
     _keepAlive.push_back(image);
-    projector->setTexture(PhSharedRef<PhTextureResource>(image));
+    projector->setTexture(PhRef<PhTextureResource>(image));
     projector->setIntensity(0.0f);
     node->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
     _camera->getNode()->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));

@@ -33,8 +33,8 @@ public:
   PhAudioInputComponent2d(const PhAudioInputComponent2d &) = delete;
   PhAudioInputComponent2d &operator=(const PhAudioInputComponent2d &) = delete;
 
-  void setInput(PhSharedRef<PhMicrophoneResource> input);
-  PhSharedRef<PhMicrophoneResource> getInput() const;
+  void setInput(PhRef<PhMicrophoneResource> input);
+  PhRef<PhMicrophoneResource> getInput() const;
 
   // Which mix the input is heard on (PhAudioMixSettings). Empty = master.
   void setBus(const std::string &bus);

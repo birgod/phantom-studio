@@ -34,12 +34,12 @@ PhMediaPlayerComponent3d::PhMediaPlayerComponent3d()
 
 PhMediaPlayerComponent3d::~PhMediaPlayerComponent3d() = default;
 
-void PhMediaPlayerComponent3d::setSource(PhSharedRef<PhResource> source) {
+void PhMediaPlayerComponent3d::setSource(PhRef<PhResource> source) {
   if (_impl->playback.setSource(std::move(source)))
     notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhResource> PhMediaPlayerComponent3d::getSource() const {
+PhRef<PhResource> PhMediaPlayerComponent3d::getSource() const {
   return _impl->playback.getSource();
 }
 

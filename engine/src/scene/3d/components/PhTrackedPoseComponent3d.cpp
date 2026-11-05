@@ -20,8 +20,8 @@ constexpr int64_t kPlateAheadNs = 1'000'000;
 } // namespace
 
 struct PhTrackedPoseComponent3d::Impl {
-  PhSharedRef<PhTrackingDelayResource> delayMeter;
-  PhSharedRef<PhDeviceResource> device;
+  PhRef<PhTrackingDelayResource> delayMeter;
+  PhRef<PhDeviceResource> device;
   std::string sensor;
   double delay = 0.0;
   PhPoseOverride3d pose;
@@ -39,10 +39,10 @@ PhTrackedPoseComponent3d::PhTrackedPoseComponent3d()
 
 PhTrackedPoseComponent3d::~PhTrackedPoseComponent3d() = default;
 
-PhSharedRef<PhDeviceResource> PhTrackedPoseComponent3d::getDevice() const {
+PhRef<PhDeviceResource> PhTrackedPoseComponent3d::getDevice() const {
   return _impl->device.shared();
 }
-void PhTrackedPoseComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
+void PhTrackedPoseComponent3d::setDevice(PhRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();
@@ -141,13 +141,12 @@ void PhTrackedPoseComponent3d::onEnabledChanged(bool enabled) {
     _impl->pose.release();
 }
 
-PhSharedRef<PhTrackingDelayResource>
-PhTrackedPoseComponent3d::getDelayMeter() const {
+PhRef<PhTrackingDelayResource> PhTrackedPoseComponent3d::getDelayMeter() const {
   return _impl->delayMeter;
 }
 
 void PhTrackedPoseComponent3d::setDelayMeter(
-    PhSharedRef<PhTrackingDelayResource> meter) {
+    PhRef<PhTrackingDelayResource> meter) {
   _impl->delayMeter = std::move(meter);
   notifyPropertyChanged("delayMeter");
 }

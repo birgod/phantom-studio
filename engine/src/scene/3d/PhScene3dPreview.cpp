@@ -162,7 +162,7 @@ bool PhScene3dPreview::openMesh(std::shared_ptr<PhMesh3dResource> mesh) {
 
   auto *node = new PhNode3d("PreviewMesh");
   auto meshComp = std::make_shared<PhMeshComponent3d>();
-  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+  meshComp->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
   node->addComponent(std::move(meshComp));
   auto meshRenderer = std::make_shared<PhMeshRendererComponent3d>();
   // Neutral material so the shape reads regardless of the source's materials.

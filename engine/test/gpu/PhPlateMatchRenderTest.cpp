@@ -175,7 +175,7 @@ protected:
     cameraNode->addComponent(std::move(camera));
     auto tracked = std::make_shared<PhTrackedPoseComponent3d>();
     _tracked = tracked.get();
-    tracked->setDevice(PhSharedRef<PhDeviceResource>(_tracker));
+    tracked->setDevice(PhRef<PhDeviceResource>(_tracker));
     cameraNode->addComponent(std::move(tracked));
 
     // A tall white bar straight ahead.
@@ -190,7 +190,7 @@ protected:
     barNode->transform().setPosition(PhVector3f(0.0f, 0.0f, kBarDistance));
     _studio->getRootNode()->addChild(barNode);
     auto mesh = std::make_shared<PhMeshComponent3d>();
-    mesh->setMesh(PhSharedRef<PhMesh3dResource>(bar));
+    mesh->setMesh(PhRef<PhMesh3dResource>(bar));
     barNode->addComponent(std::move(mesh));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -224,9 +224,8 @@ protected:
     ASSERT_TRUE(_scenes->registerScene(kShowPath, _show));
     ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kShowPath)));
 
-    ASSERT_TRUE(studio()->runTaskSync([&](PhScene &) {
-      _studio->setPlate(PhSharedRef<PhResource>(_plate));
-    }));
+    ASSERT_TRUE(studio()->runTaskSync(
+        [&](PhScene &) { _studio->setPlate(PhRef<PhResource>(_plate)); }));
     ASSERT_TRUE(show()->runTaskSync(
         [&](PhScene &) { _layer->setSourceCamera(_camera->getId()); }));
     // Nothing draws a canvas nobody asks for: this is what an output's request
@@ -422,7 +421,7 @@ TEST_F(PhPlateMatchRender, APlainPlayerLetsThePairSlip) {
     node->removeComponent(_plateLayer);
     _plateLayer = nullptr;
     auto player = std::make_shared<PhMediaPlayerComponent2d>();
-    player->setSource(PhSharedRef<PhResource>(_plate));
+    player->setSource(PhRef<PhResource>(_plate));
     node->addComponent(std::move(player));
   }));
   const int64_t start = PhFrameStamp::now();
@@ -475,7 +474,7 @@ TEST_F(PhPlateMatchRender, TheyStayTogetherUnderRealTiming) {
       node->removeComponent(_plateLayer);
       _plateLayer = nullptr;
       auto player = std::make_shared<PhMediaPlayerComponent2d>();
-      player->setSource(PhSharedRef<PhResource>(_plate));
+      player->setSource(PhRef<PhResource>(_plate));
       node->addComponent(std::move(player));
     }));
   studio()->setThreaded(true);
@@ -565,7 +564,7 @@ TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
     wall->transform().setPosition(PhVector3f(0.0f, 0.0f, kBarDistance + 2.0f));
     _studio->getRootNode()->addChild(wall);
     auto mesh = std::make_shared<PhMeshComponent3d>();
-    mesh->setMesh(PhSharedRef<PhMesh3dResource>(wallMesh));
+    mesh->setMesh(PhRef<PhMesh3dResource>(wallMesh));
     wall->addComponent(std::move(mesh));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, catcher);

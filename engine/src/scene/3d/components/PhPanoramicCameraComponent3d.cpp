@@ -27,7 +27,7 @@ struct PhPanoramicCameraComponent3d::Impl {
   float nearPlane = 0.1f;
   float farPlane = 1000.0f;
   PhColor backgroundColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
-  PhSharedRef<PhRenderTextureResource> target;
+  PhRef<PhRenderTextureResource> target;
 };
 
 PhPanoramicCameraComponent3d::PhPanoramicCameraComponent3d()
@@ -92,14 +92,14 @@ PhColor PhPanoramicCameraComponent3d::getBackgroundColor() const {
 }
 
 void PhPanoramicCameraComponent3d::setTargetTexture(
-    PhSharedRef<PhRenderTextureResource> texture) {
+    PhRef<PhRenderTextureResource> texture) {
   if (_impl->target.shared() == texture.shared())
     return;
   _impl->target = texture.shared();
   notifyPropertyChanged("targetTexture");
 }
 
-PhSharedRef<PhRenderTextureResource>
+PhRef<PhRenderTextureResource>
 PhPanoramicCameraComponent3d::getTargetTexture() const {
   return _impl->target.shared();
 }

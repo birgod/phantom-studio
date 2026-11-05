@@ -25,8 +25,8 @@ public:
   PhActuatorNode();
   ~PhActuatorNode() override;
 
-  PhSharedRef<PhDeviceResource> device() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> device() const;
+  void setDevice(PhRef<PhDeviceResource> device);
 
   // Which of the device's actuators, by name; empty is the first one.
   const std::string &actuator() const;

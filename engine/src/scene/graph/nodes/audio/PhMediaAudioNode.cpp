@@ -23,11 +23,11 @@ PhMediaAudioNode::PhMediaAudioNode() : _impl(std::make_unique<Impl>()) {
 
 PhMediaAudioNode::~PhMediaAudioNode() = default;
 
-PhSharedRef<PhMovieResource> PhMediaAudioNode::source() const {
+PhRef<PhMovieResource> PhMediaAudioNode::source() const {
   return _impl->player.getSource();
 }
 
-void PhMediaAudioNode::setSource(PhSharedRef<PhMovieResource> source) {
+void PhMediaAudioNode::setSource(PhRef<PhMovieResource> source) {
   if (_impl->player.getSource().shared() == source.shared())
     return;
   _impl->player.setSource(source);

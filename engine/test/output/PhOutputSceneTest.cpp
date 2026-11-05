@@ -324,7 +324,7 @@ TEST_F(PhOutputSceneTest, AnOutputPointedAtNothingSendsNothing) {
   EXPECT_EQ(_outputs->outputCount(), 0u);
   EXPECT_EQ(_stub.openCount, 0);
 
-  output->setTarget(PhSharedRef<PhOutputResource>(addDevice("Projector L")));
+  output->setTarget(PhRef<PhOutputResource>(addDevice("Projector L")));
   publish(kShow);
   _outputs->syncOutputs();
   EXPECT_EQ(_outputs->outputCount(), 1u) << "and goes live once pointed";
@@ -335,7 +335,7 @@ TEST_F(PhOutputSceneTest, ANewOutputSendsNothingUntilSwitchedOn) {
   auto scene = openScene(kShow);
   auto *node = addCanvas(*scene, "Screen");
   auto output = std::make_shared<PhOutputComponent2d>();
-  output->setTarget(PhSharedRef<PhOutputResource>(addDevice("Projector L")));
+  output->setTarget(PhRef<PhOutputResource>(addDevice("Projector L")));
   auto *raw = output.get();
   node->addComponent(std::move(output));
   publish(kShow);
@@ -512,7 +512,7 @@ TEST_F(PhOutputSceneTest, ChoosingADeviceDoesNotResizeTheCanvas) {
   auto scene = openScene(kShow);
   auto *canvas = addCanvas(*scene, "Main");
   auto *output = addOutputTo(*canvas, nullptr);
-  output->setTarget(PhSharedRef<PhOutputResource>(addDevice("Projector L")));
+  output->setTarget(PhRef<PhOutputResource>(addDevice("Projector L")));
 
   EXPECT_FLOAT_EQ(canvas->size().x(), 1920.0f);
   EXPECT_FLOAT_EQ(canvas->size().y(), 1080.0f);

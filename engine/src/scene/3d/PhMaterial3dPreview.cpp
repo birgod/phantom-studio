@@ -83,7 +83,7 @@ struct PhMaterial3dPreview::Impl {
       mesh = makeShapeMesh(shape);
     if (!mesh)
       return false;
-    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
     shapeNode->transform().setRotation(shapeRotation(shape));
     return true;
   }

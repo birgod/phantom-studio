@@ -38,14 +38,14 @@ public:
 // VOICEVOX CORE in this process, speaking a .vvm asset's styles.
 class PhVoicevoxCoreVoiceNode : public PhVoicevoxVoiceNode {
 private:
-  PhSharedRef<PhVoicevoxModelResource> _model;
+  PhRef<PhVoicevoxModelResource> _model;
 
 public:
   PhVoicevoxCoreVoiceNode();
 
   // Empty is the project's first .vvm.
-  PhSharedRef<PhVoicevoxModelResource> model() const { return _model; }
-  void setModel(PhSharedRef<PhVoicevoxModelResource> model);
+  PhRef<PhVoicevoxModelResource> model() const { return _model; }
+  void setModel(PhRef<PhVoicevoxModelResource> model);
 
   std::string modelChoices() const;
   std::string voiceChoices() const override;

@@ -53,7 +53,7 @@ addProjector(PhScene3d &scene, const PhColor &textureColor, float opacity,
   projector->setPerspective(60.0f, 0.1f, 100.0f);
   projector->setOpacity(opacity);
   keepAlive = makeSolidTexture(textureColor);
-  projector->setTexture(PhSharedRef<PhTextureResource>(keepAlive));
+  projector->setTexture(PhRef<PhTextureResource>(keepAlive));
   node->addComponent(projector);
   return projector.get();
 }
@@ -103,7 +103,7 @@ struct ProjectorSceneFixture {
     auto *planeNode = new PhNode3d("Plane");
     target.getRootNode()->addChild(planeNode);
     auto mc = std::make_shared<PhMeshComponent3d>();
-    mc->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    mc->setMesh(PhRef<PhMesh3dResource>(mesh));
     planeNode->addComponent(std::move(mc));
     planeNode->addComponent(std::make_shared<PhMeshRendererComponent3d>());
 
@@ -124,7 +124,7 @@ struct ProjectorSceneFixture {
     auto *planeNode = new PhNode3d("Plane");
     scene.getRootNode()->addChild(planeNode);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(plane));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
     // No material: the base pass draws nothing, so the read-back pixel is the
     // projector composite over the clear color and nothing else.
@@ -156,7 +156,7 @@ struct ProjectorSceneFixture {
     scene.getRootNode()->addChild(node);
     node->transform().setPosition({0.0f, 1.5f, 0.0f});
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(occluder));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(occluder));
     node->addComponent(std::move(meshComp));
     node->addComponent(std::make_shared<PhMeshRendererComponent3d>());
     return node;
@@ -549,7 +549,7 @@ TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
                                                                  : 0.75f,
          0.0f, 0.0f});
     auto meshComponent = std::make_shared<PhMeshComponent3d>();
-    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
     node->addComponent(std::move(meshComponent));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterials({material});

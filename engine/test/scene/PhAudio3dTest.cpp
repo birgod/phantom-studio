@@ -25,13 +25,13 @@ namespace {
 
 // A clip of constant ones, so whatever comes out of the speakers is entirely
 // about where the sound was placed.
-PhSharedRef<PhAudioClipResource> constantClip(int sampleRate) {
+PhRef<PhAudioClipResource> constantClip(int sampleRate) {
   auto resource = std::make_shared<PhAudioClipResource>();
   auto pcm = std::make_shared<std::vector<float>>(
       static_cast<size_t>(sampleRate), 1.0f);
   resource->setClip(
       std::make_shared<PhAudioClip>(std::move(pcm), 1, sampleRate));
-  return PhSharedRef<PhAudioClipResource>(resource);
+  return PhRef<PhAudioClipResource>(resource);
 }
 
 } // namespace

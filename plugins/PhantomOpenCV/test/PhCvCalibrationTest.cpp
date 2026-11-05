@@ -444,7 +444,7 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
   holder->transform().setRotation(PhQuaternionf(
       PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
   auto marker = std::make_shared<PhCalibrationBoardComponent3d>();
-  marker->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+  marker->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
   holder->addComponent(marker);
 
   auto *card = new PhNode3d("Card");
@@ -459,9 +459,9 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
   auto mesh = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makePlaneGeometry(board.width(), board.height()));
   auto material = std::make_shared<PhUnlitMaterial3dResource>();
-  material->setBaseColorMap(PhSharedRef<PhTextureResource>(boardAsset));
+  material->setBaseColorMap(PhRef<PhTextureResource>(boardAsset));
   auto meshComponent = std::make_shared<PhMeshComponent3d>();
-  meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
   card->addComponent(std::move(meshComponent));
   auto cardRenderer = std::make_shared<PhMeshRendererComponent3d>();
   cardRenderer->setMaterialAt(0, material);
@@ -503,8 +503,8 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
   auto device = std::make_shared<FakeCamera>();
   auto calibrator = std::make_shared<PhLensCalibratorResource>();
   calibrator->setAutoCapture(false);
-  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
-  calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+  calibrator->setCamera(PhRef<PhDeviceResource>(device));
+  calibrator->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
   calibrator->enable();
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -521,7 +521,7 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
   // Lost, then placed from what it sees.
   eye->transform().setPosition(PhVector3f(5.0f, 5.0f, 5.0f));
   eye->transform().setRotation(PhQuaternionf());
-  camera->setCalibrator(PhSharedRef<PhLensCalibratorResource>(calibrator));
+  camera->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
   PhPlaceCameraFromBoardCommand place(camera.get());
   place.execute();
 
@@ -631,9 +631,9 @@ TEST_F(PhCvCalibrationRender, ASceneDrawnThroughALensIsSolvedBackToIt) {
   auto mesh = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makePlaneGeometry(board.width(), board.height()));
   auto material = std::make_shared<PhUnlitMaterial3dResource>();
-  material->setBaseColorMap(PhSharedRef<PhTextureResource>(boardAsset));
+  material->setBaseColorMap(PhRef<PhTextureResource>(boardAsset));
   auto meshComponent = std::make_shared<PhMeshComponent3d>();
-  meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
   card->addComponent(std::move(meshComponent));
   auto cardRenderer = std::make_shared<PhMeshRendererComponent3d>();
   cardRenderer->setMaterialAt(0, material);
@@ -728,8 +728,8 @@ TEST_F(PhCvCalibrationRender, DISABLED_DumpTheAnnotatedPicture) {
 
   auto device = std::make_shared<FakeCamera>();
   auto calibrator = std::make_shared<PhLensCalibratorResource>();
-  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
-  calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+  calibrator->setCamera(PhRef<PhDeviceResource>(device));
+  calibrator->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
   calibrator->enable();
   auto output = calibrator->find<PhCameraSensor>("Annotated");
 
@@ -772,8 +772,8 @@ TEST_F(PhCvCalibrationRender, AutoCaptureThroughToACamerasLens) {
 
   auto device = std::make_shared<FakeCamera>();
   auto calibrator = std::make_shared<PhLensCalibratorResource>();
-  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
-  calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+  calibrator->setCamera(PhRef<PhDeviceResource>(device));
+  calibrator->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
   calibrator->setModel(PhLensModel::Radial2);
   calibrator->enable();
 
@@ -809,7 +809,7 @@ TEST_F(PhCvCalibrationRender, AutoCaptureThroughToACamerasLens) {
   scene.getRootNode()->addChild(node);
   auto camera = std::make_shared<PhCameraComponent3d>();
   node->addComponent(camera);
-  camera->setCalibrator(PhSharedRef<PhLensCalibratorResource>(calibrator));
+  camera->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
   PhApplyLensCalibrationCommand apply(camera.get());
   apply.execute();
   const PhCameraIntrinsics given = camera->getIntrinsics();
@@ -939,13 +939,11 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedThroughACamera) {
 
   auto device = std::make_shared<FakeCamera>();
   auto calibrator = std::make_shared<PhProjectorCalibratorResource>();
-  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+  calibrator->setCamera(PhRef<PhDeviceResource>(device));
   calibrator->setLensCalibrator(
-      PhSharedRef<PhLensCalibratorResource>(solvedLens(camera)));
-  calibrator->setPrintedBoard(
-      PhSharedRef<PhCalibrationBoardResource>(printedAsset));
-  calibrator->setProjectedBoard(
-      PhSharedRef<PhCalibrationBoardResource>(thrownAsset));
+      PhRef<PhLensCalibratorResource>(solvedLens(camera)));
+  calibrator->setPrintedBoard(PhRef<PhCalibrationBoardResource>(printedAsset));
+  calibrator->setProjectedBoard(PhRef<PhCalibrationBoardResource>(thrownAsset));
   calibrator->enable();
 
   // A flat surface moved about in front of both. The printed board is at its
@@ -1007,7 +1005,7 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedThroughACamera) {
   scene.getRootNode()->addChild(projectorNode);
   auto projectorComponent = std::make_shared<PhProjectorComponent3d>();
   projectorComponent->setCalibrator(
-      PhSharedRef<PhProjectorCalibratorResource>(calibrator));
+      PhRef<PhProjectorCalibratorResource>(calibrator));
   projectorNode->addComponent(projectorComponent);
   PhApplyProjectorCalibrationCommand apply(projectorComponent.get());
   apply.execute();
@@ -1032,8 +1030,8 @@ TEST_F(PhCvCalibrationRender, TwoBoardsAlikeAreRefused) {
   auto thrown = std::make_shared<PhCalibrationBoardResource>();
   thrown->setSizing(PhCalibrationBoardSizing::Screen);
   PhProjectorCalibratorResource calibrator;
-  calibrator.setPrintedBoard(PhSharedRef<PhCalibrationBoardResource>(printed));
-  calibrator.setProjectedBoard(PhSharedRef<PhCalibrationBoardResource>(thrown));
+  calibrator.setPrintedBoard(PhRef<PhCalibrationBoardResource>(printed));
+  calibrator.setProjectedBoard(PhRef<PhCalibrationBoardResource>(thrown));
   EXPECT_FALSE(calibrator.capture());
   EXPECT_NE(calibrator.getStatus().find("dictionary"), std::string::npos)
       << calibrator.getStatus();
@@ -1077,10 +1075,10 @@ TEST_F(PhCvCalibrationRender, ACameraIsFoundOnWhatCarriesIt) {
 
   auto device = std::make_shared<FakeCamera>();
   auto calibrator = std::make_shared<PhHandEyeCalibratorResource>();
-  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+  calibrator->setCamera(PhRef<PhDeviceResource>(device));
   calibrator->setLensCalibrator(
-      PhSharedRef<PhLensCalibratorResource>(solvedLens(lens)));
-  calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+      PhRef<PhLensCalibratorResource>(solvedLens(lens)));
+  calibrator->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
   calibrator->enable();
 
   // The truth, in the scene's axes: a camera 12 cm forward and 6 cm up of the
@@ -1136,7 +1134,7 @@ TEST_F(PhCvCalibrationRender, ACameraIsFoundOnWhatCarriesIt) {
   carrier->transform().setPosition(PhVector3f(5.0f, 1.0f, 0.0f));
   PhNode3d *cameraNode = carrier->createChild("Camera");
   auto camera = std::make_shared<PhCameraComponent3d>();
-  camera->setHandEye(PhSharedRef<PhHandEyeCalibratorResource>(calibrator));
+  camera->setHandEye(PhRef<PhHandEyeCalibratorResource>(calibrator));
   cameraNode->addComponent(camera);
   PhPlaceCameraOnCarrierCommand place(camera.get());
   place.execute();
@@ -1163,10 +1161,10 @@ TEST_F(PhCvCalibrationRender, PanAndTiltAloneFindTheCamera) {
   const auto boardImage = softened(*boardAsset->acquireImage());
   auto device = std::make_shared<FakeCamera>();
   auto calibrator = std::make_shared<PhHandEyeCalibratorResource>();
-  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+  calibrator->setCamera(PhRef<PhDeviceResource>(device));
   calibrator->setLensCalibrator(
-      PhSharedRef<PhLensCalibratorResource>(solvedLens(lens)));
-  calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+      PhRef<PhLensCalibratorResource>(solvedLens(lens)));
+  calibrator->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
   calibrator->enable();
 
   const PhMatrix4f mirror = phSensorOpticalToScene();
@@ -1203,10 +1201,9 @@ TEST_F(PhCvCalibrationRender, PanAndTiltAloneFindTheCamera) {
 
   // A pan alone is refused, and says what is missing.
   auto panOnly = std::make_shared<PhHandEyeCalibratorResource>();
-  panOnly->setCamera(PhSharedRef<PhDeviceResource>(device));
-  panOnly->setLensCalibrator(
-      PhSharedRef<PhLensCalibratorResource>(solvedLens(lens)));
-  panOnly->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+  panOnly->setCamera(PhRef<PhDeviceResource>(device));
+  panOnly->setLensCalibrator(PhRef<PhLensCalibratorResource>(solvedLens(lens)));
+  panOnly->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
   panOnly->enable();
   for (const float pan : {0.0f, 0.1f, -0.1f, 0.05f}) {
     const PhQuaternionf turn =
@@ -1243,10 +1240,10 @@ TEST_F(PhCvCalibrationRender, ABumpedBoardShowsInWhatIsLeftOver) {
   const auto leftOver = [&](float bump) {
     auto device = std::make_shared<FakeCamera>();
     auto calibrator = std::make_shared<PhHandEyeCalibratorResource>();
-    calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+    calibrator->setCamera(PhRef<PhDeviceResource>(device));
     calibrator->setLensCalibrator(
-        PhSharedRef<PhLensCalibratorResource>(solvedLens(lens)));
-    calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
+        PhRef<PhLensCalibratorResource>(solvedLens(lens)));
+    calibrator->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
     calibrator->enable();
     int view = 0;
     for (const auto &[pan, tilt] :
@@ -1304,11 +1301,11 @@ TEST_F(PhCvCalibrationRender, AScannerIsFoundFromTheFaceOfABoard) {
   auto device = std::make_shared<FakeCamera>();
   auto scanner = std::make_shared<FakeScanner>();
   auto calibrator = std::make_shared<PhLidarCameraCalibratorResource>();
-  calibrator->setCamera(PhSharedRef<PhDeviceResource>(device));
+  calibrator->setCamera(PhRef<PhDeviceResource>(device));
   calibrator->setLensCalibrator(
-      PhSharedRef<PhLensCalibratorResource>(solvedLens(lens)));
-  calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(boardAsset));
-  calibrator->setScanner(PhSharedRef<PhDeviceResource>(scanner));
+      PhRef<PhLensCalibratorResource>(solvedLens(lens)));
+  calibrator->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
+  calibrator->setScanner(PhRef<PhDeviceResource>(scanner));
   calibrator->setRegionMin(PhVector3f(0.2f, -2.0f, -2.0f));
   calibrator->setRegionMax(PhVector3f(5.0f, 2.0f, 2.0f));
   calibrator->setTolerance(0.01f);
@@ -1395,7 +1392,7 @@ TEST_F(PhCvCalibrationRender, AScannerIsFoundFromTheFaceOfABoard) {
   scene.getRootNode()->addChild(scannerNode);
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setCameraCalibrator(
-      PhSharedRef<PhLidarCameraCalibratorResource>(calibrator));
+      PhRef<PhLidarCameraCalibratorResource>(calibrator));
   scannerNode->addComponent(sensor);
   PhPlaceScannerFromCalibratorCommand place(sensor.get());
   place.execute();
@@ -1438,7 +1435,7 @@ TEST_F(PhCvCalibrationRender, PointsOnAWallPlaceACameraOfKnownLens) {
   auto align = std::make_shared<PhPointAlignResource>();
   align->setWidth(lens.width);
   align->setHeight(lens.height);
-  camera->setPointAlign(PhSharedRef<PhPointAlignResource>(align));
+  camera->setPointAlign(PhRef<PhPointAlignResource>(align));
 
   const PhMatrix4f pose = makePose(0.2f, -0.3f, 0.05f, 0.4f, -0.2f, 3.0f);
   for (const PhVector3f &wall :
@@ -1521,11 +1518,11 @@ struct ZoomSweepRig {
     known = solvedLens(zoomLensAt(0.0f));
     known->setLensZoom(0.0f);
     known->setLensFocus(0.5f);
-    sweep->setCamera(PhSharedRef<PhDeviceResource>(camera));
-    sweep->setEncoder(PhSharedRef<PhDeviceResource>(encoder));
-    sweep->setBoard(PhSharedRef<PhCalibrationBoardResource>(asset));
-    sweep->setLensCalibrator(PhSharedRef<PhLensCalibratorResource>(known));
-    sweep->setLens(PhSharedRef<PhLensResource>(lens));
+    sweep->setCamera(PhRef<PhDeviceResource>(camera));
+    sweep->setEncoder(PhRef<PhDeviceResource>(encoder));
+    sweep->setBoard(PhRef<PhCalibrationBoardResource>(asset));
+    sweep->setLensCalibrator(PhRef<PhLensCalibratorResource>(known));
+    sweep->setLens(PhRef<PhLensResource>(lens));
     sweep->setRestSeconds(0.0f);
     sweep->setStopSpacing(0.05f);
     sweep->enable();
@@ -2228,18 +2225,16 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedByScanningIt) {
   auto room = std::make_shared<ScannedRoom>(
       pattern, printedImage, printed, camera, projector, projectorFromCamera);
   auto scanner = std::make_shared<PhStructuredLightResource>();
-  scanner->setCamera(PhSharedRef<PhDeviceResource>(room));
-  scanner->setPattern(PhSharedRef<PhTestPatternResource>(pattern));
+  scanner->setCamera(PhRef<PhDeviceResource>(room));
+  scanner->setPattern(PhRef<PhTestPatternResource>(pattern));
   scanner->setSettle(0.001f);
   scanner->setFramesPerStep(1);
 
   auto calibrator = std::make_shared<PhProjectorCalibratorResource>();
   calibrator->setLensCalibrator(
-      PhSharedRef<PhLensCalibratorResource>(solvedLens(camera)));
-  calibrator->setPrintedBoard(
-      PhSharedRef<PhCalibrationBoardResource>(printedAsset));
-  calibrator->setStructuredLight(
-      PhSharedRef<PhStructuredLightResource>(scanner));
+      PhRef<PhLensCalibratorResource>(solvedLens(camera)));
+  calibrator->setPrintedBoard(PhRef<PhCalibrationBoardResource>(printedAsset));
+  calibrator->setStructuredLight(PhRef<PhStructuredLightResource>(scanner));
   calibrator->enable();
 
   int taken = 0;
@@ -2474,7 +2469,7 @@ struct WallRig {
     wall = new PhNode3d("Wall");
     scene.getRootNode()->addChild(wall);
     auto meshComponent = std::make_shared<PhMeshComponent3d>();
-    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
     wall->addComponent(std::move(meshComponent));
 
     // The truth: off to one side and above, looking at the wall, the lens
@@ -2492,7 +2487,7 @@ struct WallRig {
 
     pattern->setWidth(truthLens.width);
     pattern->setHeight(truthLens.height);
-    scanner->setPattern(PhSharedRef<PhTestPatternResource>(pattern));
+    scanner->setPattern(PhRef<PhTestPatternResource>(pattern));
     scanner->setSettle(0.001f);
     scanner->setFramesPerStep(1);
 
@@ -2503,8 +2498,7 @@ struct WallRig {
     projector = component.get();
     projectorNode->addComponent(std::move(component));
     projector->setIntrinsics(truthLens);
-    projector->setStructuredLight(
-        PhSharedRef<PhStructuredLightResource>(scanner));
+    projector->setStructuredLight(PhRef<PhStructuredLightResource>(scanner));
     projectorNode->transform().setPosition(PhVector3f(-1.0f, 0.2f, 0.4f));
   }
 
@@ -2512,7 +2506,7 @@ struct WallRig {
                    const RayOf &ray) {
     room = std::make_shared<WallRoom>(pattern, width, height, origin, ray,
                                       truthLens, truthInverse);
-    scanner->setCamera(PhSharedRef<PhDeviceResource>(room));
+    scanner->setCamera(PhRef<PhDeviceResource>(room));
     ASSERT_TRUE(scanner->scanAndWait()) << scanner->getStatus();
     std::cout << scanner->getStatus() << "\n";
   }
@@ -2597,7 +2591,7 @@ TEST_F(PhCvCalibrationRender, WhatTheModelGetsWrongIsLeftOut) {
   rig.scene.getRootNode()->addChild(thing);
   thing->transform().setPosition(PhVector3f(0.15f, 1.25f, 1.7f));
   auto meshComponent = std::make_shared<PhMeshComponent3d>();
-  meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+  meshComponent->setMesh(PhRef<PhMesh3dResource>(ball));
   thing->addComponent(std::move(meshComponent));
 
   const PhScanTrace trace =
@@ -2733,7 +2727,7 @@ TEST_F(PhCvCalibrationRender, AWarpIsFittedToAModelsTexture) {
   auto *warpComponent = warp.get();
   layer->addComponent(std::move(warp));
   warpComponent->setStructuredLight(
-      PhSharedRef<PhStructuredLightResource>(rig.scanner));
+      PhRef<PhStructuredLightResource>(rig.scanner));
   warpComponent->setScanFit(PhWarpScanFit::ModelUv);
 
   PhFitWarpToScanCommand fit(warpComponent);

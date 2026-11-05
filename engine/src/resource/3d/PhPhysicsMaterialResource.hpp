@@ -38,6 +38,6 @@ public:
 
   // Contact tuning for whichever backend runs this material. Serialized inline,
   // so a material keeps it without anyone authoring a separate asset.
-  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
-  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
+  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhRef<PhPhysicsSettingsResource> settings);
 };

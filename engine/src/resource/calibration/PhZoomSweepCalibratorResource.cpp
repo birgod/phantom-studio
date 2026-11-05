@@ -20,10 +20,10 @@ constexpr float kRestingRing = 0.002f;
 
 struct PhZoomSweepCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhSharedRef<PhCalibrationBoardResource> board;
-  PhSharedRef<PhDeviceResource> encoder;
+  PhRef<PhCalibrationBoardResource> board;
+  PhRef<PhDeviceResource> encoder;
   std::string encoderSensor;
-  PhSharedRef<PhLensResource> lens;
+  PhRef<PhLensResource> lens;
   bool autoCapture = true;
   float stopSpacing = 0.05f;
   float restSeconds = 0.3f;
@@ -50,21 +50,19 @@ PhZoomSweepCalibratorResource::~PhZoomSweepCalibratorResource() = default;
     __VA_ARGS__;                                                               \
   }
 
-PhSharedRef<PhCalibrationBoardResource>
+PhRef<PhCalibrationBoardResource>
 PhZoomSweepCalibratorResource::getBoard() const {
   return _impl->board.shared();
 }
 void PhZoomSweepCalibratorResource::setBoard(
-    PhSharedRef<PhCalibrationBoardResource> board) {
+    PhRef<PhCalibrationBoardResource> board) {
   PH_LOCKED(_impl->board = board);
   notifyPropertyChanged("board");
 }
-PhSharedRef<PhDeviceResource>
-PhZoomSweepCalibratorResource::getEncoder() const {
+PhRef<PhDeviceResource> PhZoomSweepCalibratorResource::getEncoder() const {
   return _impl->encoder.shared();
 }
-void PhZoomSweepCalibratorResource::setEncoder(
-    PhSharedRef<PhDeviceResource> device) {
+void PhZoomSweepCalibratorResource::setEncoder(PhRef<PhDeviceResource> device) {
   PH_LOCKED(_impl->encoder = device);
   notifyPropertyChanged("encoder");
 }
@@ -80,11 +78,11 @@ std::string PhZoomSweepCalibratorResource::getEncoderSensorListStr() const {
   return device ? device->getSensorListStr(PhLensEncoderFrame::kKind)
                 : std::string();
 }
-PhSharedRef<PhLensResource> PhZoomSweepCalibratorResource::getLens() const {
+PhRef<PhLensResource> PhZoomSweepCalibratorResource::getLens() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lens;
 }
-void PhZoomSweepCalibratorResource::setLens(PhSharedRef<PhLensResource> lens) {
+void PhZoomSweepCalibratorResource::setLens(PhRef<PhLensResource> lens) {
   PH_LOCKED(_impl->lens = std::move(lens));
   notifyPropertyChanged("lens");
 }
@@ -275,7 +273,7 @@ bool PhZoomSweepCalibratorResource::solve() {
   }
   PhCalibrationBoard board;
   std::vector<PhZoomStopView> views;
-  PhSharedRef<PhLensResource> lens;
+  PhRef<PhLensResource> lens;
   float baseNodal;
   {
     std::lock_guard lock(_impl->mutex);

@@ -9,7 +9,7 @@ struct PhPhysicsMaterialResource::Impl {
   float rollingFriction = 0.0001f;
   float restitution = 0.0f;
   float density = 1.0f;
-  PhSharedRef<PhPhysicsSettingsResource> settings;
+  PhRef<PhPhysicsSettingsResource> settings;
 };
 
 PhPhysicsMaterialResource::PhPhysicsMaterialResource()
@@ -88,13 +88,13 @@ void PhPhysicsMaterialResource::setRollingFriction(float friction) {
   notifyPropertyChanged("rollingFriction");
 }
 
-PhSharedRef<PhPhysicsSettingsResource>
+PhRef<PhPhysicsSettingsResource>
 PhPhysicsMaterialResource::getSettings() const {
   return _impl->settings;
 }
 
 void PhPhysicsMaterialResource::setSettings(
-    PhSharedRef<PhPhysicsSettingsResource> settings) {
+    PhRef<PhPhysicsSettingsResource> settings) {
   if (_impl->settings.get() == settings.get())
     return;
   _impl->settings = std::move(settings);

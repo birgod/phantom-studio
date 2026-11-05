@@ -30,7 +30,7 @@ struct PhRetrieveNode::Impl {
   // Authoring properties (graph thread).
   int topK = 4;
   std::string documents;
-  PhSharedRef<PhKnowledgeBaseResource> knowledgeRef;
+  PhRef<PhKnowledgeBaseResource> knowledgeRef;
   // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
   std::string jobQuery;
   std::shared_ptr<PhEmbedder> jobEmbedder;
@@ -92,11 +92,11 @@ void PhRetrieveNode::setDocuments(const std::string &documents) {
   notifyPropertyChanged("documents");
 }
 
-PhSharedRef<PhKnowledgeBaseResource> PhRetrieveNode::knowledgeBase() const {
+PhRef<PhKnowledgeBaseResource> PhRetrieveNode::knowledgeBase() const {
   return _impl->knowledgeRef.shared();
 }
 void PhRetrieveNode::setKnowledgeBase(
-    PhSharedRef<PhKnowledgeBaseResource> knowledgeBase) {
+    PhRef<PhKnowledgeBaseResource> knowledgeBase) {
   if (_impl->knowledgeRef.shared() == knowledgeBase.shared())
     return;
   _impl->knowledgeRef = knowledgeBase.shared();

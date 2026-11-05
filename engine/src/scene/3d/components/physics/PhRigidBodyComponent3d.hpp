@@ -104,8 +104,8 @@ public:
 
   // Backend-specific behaviour of the body, such as a passive force model
   // only one engine has. Ignored by a backend it was not written for.
-  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
-  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
+  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhRef<PhPhysicsSettingsResource> settings);
   float getMagnusLift() const;
   void setMagnusLift(float value);
 

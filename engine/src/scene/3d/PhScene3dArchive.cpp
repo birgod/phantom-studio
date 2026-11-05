@@ -327,7 +327,7 @@ void addPrimitiveComponents(PhNode3d &node,
   const bool morphs =
       meshResource && !meshResource->getMesh()->getMorphTargets().empty();
   auto mesh = std::make_shared<PhMeshComponent3d>();
-  mesh->setMesh(PhSharedRef<PhMesh3dResource>(std::move(meshResource)));
+  mesh->setMesh(PhRef<PhMesh3dResource>(std::move(meshResource)));
   node.addComponent(std::move(mesh));
   // Its blend shapes, at the weights the file gives them.
   if (morphs)
@@ -336,7 +336,7 @@ void addPrimitiveComponents(PhNode3d &node,
   // Its skeleton is the model's root, set once the whole model is built.
   if (auto skin = container.getSkin(skinId)) {
     auto skinComponent = std::make_shared<PhSkinComponent3d>();
-    skinComponent->setSkin(PhSharedRef<PhSkin3dResource>(std::move(skin)));
+    skinComponent->setSkin(PhRef<PhSkin3dResource>(std::move(skin)));
     node.addComponent(std::move(skinComponent));
   }
 
@@ -397,8 +397,8 @@ PhNode3d *rigContainerNode(const PhSceneContainer3dResource &container,
     root->addComponent(std::make_shared<PhBonesComponent3d>());
   if (!container.getAnimations().empty()) {
     auto animation = std::make_shared<PhAnimationComponent3d>();
-    animation->setClipResource(PhSharedRef<PhAnimationClipResource>(
-        container.getAnimations().front().clip));
+    animation->setClipResource(
+        PhRef<PhAnimationClipResource>(container.getAnimations().front().clip));
     root->addComponent(std::move(animation));
   }
   return root;

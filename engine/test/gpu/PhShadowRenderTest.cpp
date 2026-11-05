@@ -111,7 +111,7 @@ struct ShadowSceneFixture {
     scene.getRootNode()->addChild(node);
     node->transform().setPosition(position);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
     node->addComponent(std::move(meshComp));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -280,7 +280,7 @@ TEST_F(PhShadowRender, AProjectorAndAShadowShareTheAtlas) {
   texture->setImage(
       PhImage::createSolid(8, 8, PhColor(1.0f, 0.0f, 0.0f, 1.0f)));
   texture->prepareGpuResources();
-  projector->setTexture(PhSharedRef<PhTextureResource>(texture));
+  projector->setTexture(PhRef<PhTextureResource>(texture));
   node->addComponent(projector);
 
   PhColor shadowed;

@@ -764,7 +764,7 @@ TEST_F(PhCvCameraRig, ItIsASourceForAPlayer) {
   ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->getStatus();
   ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->getStatus();
   PhMediaPlayback playback;
-  ASSERT_TRUE(playback.setSource(PhSharedRef<PhResource>(rig.asset)));
+  ASSERT_TRUE(playback.setSource(PhRef<PhResource>(rig.asset)));
   playback.setActive(true);
   std::shared_ptr<const PhImage> seen;
   const auto start = std::chrono::steady_clock::now();

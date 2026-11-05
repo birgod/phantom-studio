@@ -31,8 +31,8 @@ public:
   PhExpressionsComponent3d &
   operator=(const PhExpressionsComponent3d &) = delete;
 
-  PhSharedRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> getDevice() const;
+  void setDevice(PhRef<PhDeviceResource> device);
   // The device's Expressions sensor. Empty: its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);

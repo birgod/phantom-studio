@@ -73,9 +73,9 @@ struct PhStructuredLightResource::Impl {
       std::make_shared<PhCameraSensor>("Picture");
 
   mutable std::mutex mutex;
-  PhSharedRef<PhDeviceResource> camera;
+  PhRef<PhDeviceResource> camera;
   std::string sensor;
-  PhSharedRef<PhTestPatternResource> pattern;
+  PhRef<PhTestPatternResource> pattern;
   float settle = 0.0f;
   float measuredSettle = 0.0f;
   int framesPerStep = 2;
@@ -175,7 +175,7 @@ struct PhStructuredLightResource::Impl {
 
   bool runScan(const std::stop_token &stop) {
     PhResourceClaim<PhDeviceResource> holding;
-    PhSharedRef<PhTestPatternResource> patternRef;
+    PhRef<PhTestPatternResource> patternRef;
     int frames;
     float wait;
     PhGrayCodeOptions options;
@@ -374,13 +374,12 @@ PhStructuredLightResource::~PhStructuredLightResource() {
   }
 }
 
-PhSharedRef<PhDeviceResource> PhStructuredLightResource::getCamera() const {
+PhRef<PhDeviceResource> PhStructuredLightResource::getCamera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera.shared();
 }
 
-void PhStructuredLightResource::setCamera(
-    PhSharedRef<PhDeviceResource> camera) {
+void PhStructuredLightResource::setCamera(PhRef<PhDeviceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->camera = camera.shared();
@@ -407,14 +406,13 @@ std::string PhStructuredLightResource::getSensorListStr() const {
                 : std::string();
 }
 
-PhSharedRef<PhTestPatternResource>
-PhStructuredLightResource::getPattern() const {
+PhRef<PhTestPatternResource> PhStructuredLightResource::getPattern() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->pattern;
 }
 
 void PhStructuredLightResource::setPattern(
-    PhSharedRef<PhTestPatternResource> pattern) {
+    PhRef<PhTestPatternResource> pattern) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->pattern = std::move(pattern);

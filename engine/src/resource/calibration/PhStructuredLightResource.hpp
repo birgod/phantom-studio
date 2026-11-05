@@ -34,13 +34,13 @@ public:
   PhStructuredLightResource();
   ~PhStructuredLightResource() override;
 
-  PhSharedRef<PhDeviceResource> getCamera() const;
-  void setCamera(PhSharedRef<PhDeviceResource> camera);
+  PhRef<PhDeviceResource> getCamera() const;
+  void setCamera(PhRef<PhDeviceResource> camera);
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;
-  PhSharedRef<PhTestPatternResource> getPattern() const;
-  void setPattern(PhSharedRef<PhTestPatternResource> pattern);
+  PhRef<PhTestPatternResource> getPattern() const;
+  void setPattern(PhRef<PhTestPatternResource> pattern);
 
   // Seconds to wait after changing the picture, for it to have left the
   // projector and reached the camera. Zero measures it at the start of a scan.

@@ -6,7 +6,7 @@
 
 struct PhWarpComponent2d::Impl {
   PhWarp2d warp;
-  PhSharedRef<PhStructuredLightResource> scanner;
+  PhRef<PhStructuredLightResource> scanner;
   PhVector4f scanRegion = PhVector4f::Zero();
   PhWarpScanFit scanFit = PhWarpScanFit::CameraView;
   PhShape2d shape; // cached warp mesh (PosUV)
@@ -85,13 +85,12 @@ void PhWarpComponent2d::setTessellation(int tessellation) {
   notifyPropertyChanged("warp");
 }
 
-PhSharedRef<PhStructuredLightResource>
-PhWarpComponent2d::getStructuredLight() const {
+PhRef<PhStructuredLightResource> PhWarpComponent2d::getStructuredLight() const {
   return _impl->scanner;
 }
 
 void PhWarpComponent2d::setStructuredLight(
-    PhSharedRef<PhStructuredLightResource> scanner) {
+    PhRef<PhStructuredLightResource> scanner) {
   if (_impl->scanner.shared() == scanner.shared())
     return;
   _impl->scanner = std::move(scanner);

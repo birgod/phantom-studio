@@ -182,7 +182,7 @@ TEST(PhTrackedPoseComponent3d, ANodeFollowsAndIsNotEdited) {
   auto component = std::make_shared<PhTrackedPoseComponent3d>();
   PhTrackedPoseComponent3d *tracked = component.get();
   camera->addComponent(component);
-  tracked->setDevice(PhSharedRef<PhDeviceResource>(tracker));
+  tracked->setDevice(PhRef<PhDeviceResource>(tracker));
   world.load();
   EXPECT_TRUE(tracked->hasLiveContent());
 
@@ -221,7 +221,7 @@ TEST(PhTrackedPoseComponent3d, ADelayReadsTheTrackerBehindNow) {
   auto component = std::make_shared<PhTrackedPoseComponent3d>();
   PhTrackedPoseComponent3d *tracked = component.get();
   node->addComponent(component);
-  tracked->setDevice(PhSharedRef<PhDeviceResource>(tracker));
+  tracked->setDevice(PhRef<PhDeviceResource>(tracker));
   world.load();
 
   const int64_t now = PhFrameStamp::now();
@@ -245,7 +245,7 @@ TEST(PhTrackedPoseComponent3d, HoldsTheLastPoseWhenTheDeviceGoesQuiet) {
   auto component = std::make_shared<PhTrackedPoseComponent3d>();
   PhTrackedPoseComponent3d *tracked = component.get();
   node->addComponent(component);
-  tracked->setDevice(PhSharedRef<PhDeviceResource>(tracker));
+  tracked->setDevice(PhRef<PhDeviceResource>(tracker));
   world.load();
   tracker->at(PhVector3f(3.0f, 0.0f, 0.0f), panned(0.0f),
               PhFrameStamp::now() - 5 * kSecond);
@@ -272,12 +272,12 @@ TEST(PhTrackedLensComponent3d, AnEncoderTurnsTheRingsAndTheSceneIsNotEdited) {
   auto cameraComponent = std::make_shared<PhCameraComponent3d>();
   PhCameraComponent3d *camera = cameraComponent.get();
   node->addComponent(cameraComponent);
-  camera->setLens(PhSharedRef<PhLensResource>(lens));
+  camera->setLens(PhRef<PhLensResource>(lens));
   camera->setZoom(0.25f);
   auto component = std::make_shared<PhTrackedLensComponent3d>();
   PhTrackedLensComponent3d *tracked = component.get();
   node->addComponent(component);
-  tracked->setDevice(PhSharedRef<PhDeviceResource>(tracker));
+  tracked->setDevice(PhRef<PhDeviceResource>(tracker));
   world.load();
 
   const float typedZoom = lens->intrinsicsAt(0.25f, 0.0f).fy;
@@ -312,7 +312,7 @@ TEST(PhTrackedLensComponent3d, SaysWhatItIsMissing) {
   world.load();
   tracked->updateContent();
   EXPECT_NE(tracked->getStatus().find("Choose"), std::string::npos);
-  tracked->setDevice(PhSharedRef<PhDeviceResource>(tracker));
+  tracked->setDevice(PhRef<PhDeviceResource>(tracker));
   tracker->rings(0.5f, 0.5f);
   tracked->updateContent();
   EXPECT_NE(tracked->getStatus().find("no Lens asset"), std::string::npos);
@@ -324,9 +324,9 @@ TEST(PhTrackedLensComponent3d, SaysWhatItIsMissing) {
 TEST(PhTrackingNodes, PutTheNewestReadingOnTheirPins) {
   auto tracker = std::make_shared<Tracker>();
   PhPoseSensorNode pose;
-  pose.setDevice(PhSharedRef<PhDeviceResource>(tracker));
+  pose.setDevice(PhRef<PhDeviceResource>(tracker));
   PhLensEncoderSensorNode lens;
-  lens.setDevice(PhSharedRef<PhDeviceResource>(tracker));
+  lens.setDevice(PhRef<PhDeviceResource>(tracker));
 
   tracker->at(PhVector3f(1.0f, 2.0f, 3.0f), panned(30.0f));
   tracker->rings(0.25f, 0.75f);

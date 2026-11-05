@@ -256,7 +256,7 @@ struct CameraOnANode {
 
 TEST(PhLensedCamera, ItLooksThroughTheLensAtItsZoom) {
   CameraOnANode rig;
-  rig.camera->setLens(PhSharedRef<PhLensResource>(zoomLens()));
+  rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
   rig.camera->setZoom(0.0f);
   EXPECT_NEAR(rig.camera->getIntrinsics().fy, 1000.0f, 1e-1f);
   const float wide = rig.camera->getFieldOfView();
@@ -270,7 +270,7 @@ TEST(PhLensedCamera, ItLooksThroughTheLensAtItsZoom) {
 TEST(PhLensedCamera, AChangedLensIsSeenAtOnce) {
   CameraOnANode rig;
   auto lens = zoomLens();
-  rig.camera->setLens(PhSharedRef<PhLensResource>(lens));
+  rig.camera->setLens(PhRef<PhLensResource>(lens));
   EXPECT_NEAR(rig.camera->getIntrinsics().fy, 1000.0f, 1e-1f);
   PhCameraIntrinsics other = PhCameraIntrinsics::fromFovY(1920, 1080, 0.3f);
   other.distortion = PhLensDistortion::BrownConrady;
@@ -285,7 +285,7 @@ TEST(PhLensedCamera, WhatWasTypedStaysAndComesBack) {
   PhArchive before =
       PhReflectionArchive::save(rig.camera.get(), rig.camera->getTypeInfo());
 
-  rig.camera->setLens(PhSharedRef<PhLensResource>(zoomLens()));
+  rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
   rig.camera->setZoom(1.0f);
   EXPECT_NE(rig.camera->getFieldOfView(), 33.0f);
   EXPECT_FLOAT_EQ(rig.camera->getTypedFieldOfView(), 33.0f);
@@ -296,7 +296,7 @@ TEST(PhLensedCamera, WhatWasTypedStaysAndComesBack) {
   EXPECT_EQ(during["fieldOfView"], before["fieldOfView"]);
   EXPECT_EQ(during["lensShift"], before["lensShift"]);
 
-  rig.camera->setLens(PhSharedRef<PhLensResource>());
+  rig.camera->setLens(PhRef<PhLensResource>());
   EXPECT_FLOAT_EQ(rig.camera->getFieldOfView(), 33.0f);
   EXPECT_NEAR(rig.camera->getLensShift().x(), 0.1f, 1e-6f);
 }
@@ -309,7 +309,7 @@ TEST(PhLensedCamera, ItSeesFromTheNodalPoint) {
   // Looking along +x.
   rig.node->transform().setRotation(PhQuaternionf(
       PhVector3f(0.0f, 1.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
-  rig.camera->setLens(PhSharedRef<PhLensResource>(zoomLens()));
+  rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
   rig.camera->setZoom(1.0f);
   const PhMatrix4f eye = rig.camera->getEyeMatrix();
   EXPECT_NEAR(eye(0, 3), 1.1f, 1e-5f);
@@ -323,7 +323,7 @@ TEST(PhLensedCamera, ItSeesFromTheNodalPoint) {
 
 TEST(PhLensedCamera, TheRingsSayWhatTheyMean) {
   CameraOnANode rig;
-  rig.camera->setLens(PhSharedRef<PhLensResource>(zoomLens()));
+  rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
   rig.camera->setFocus(1.0f);
   rig.camera->setIris(0.0f);
   EXPECT_FLOAT_EQ(rig.camera->getFocusDistance(), 50.0f);
@@ -333,7 +333,7 @@ TEST(PhLensedCamera, TheRingsSayWhatTheyMean) {
 TEST(PhLensedCamera, OnlyALensThatBendsBendsThePicture) {
   CameraOnANode rig;
   EXPECT_FALSE(rig.camera->bendsPicture());
-  rig.camera->setLens(PhSharedRef<PhLensResource>(zoomLens()));
+  rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
   rig.camera->setZoom(0.0f);
   EXPECT_TRUE(rig.camera->bendsPicture());
   rig.camera->setDrawDistortion(false);
@@ -346,7 +346,7 @@ TEST(PhLensedCamera, OnlyALensThatBendsBendsThePicture) {
 TEST(PhLensedCamera, ALensOfAnotherShapeFillsTheCamerasFrame) {
   CameraOnANode rig;
   rig.camera->setResolution({1000, 1000});
-  rig.camera->setLens(PhSharedRef<PhLensResource>(zoomLens()));
+  rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
   const PhCameraIntrinsics k = rig.camera->getIntrinsics();
   EXPECT_EQ(k.width, 1000);
   // 1920 x 1080 scaled until it covers 1000 x 1000: by 1000 / 1080, sides cut.
@@ -382,12 +382,12 @@ TEST(PhLensedProjector, ItThrowsThroughTheLens) {
   node->addComponent(projector);
   projector->setFieldOfView(25.0f);
   projector->setResolution({1920, 1080});
-  projector->setLens(PhSharedRef<PhLensResource>(zoomLens()));
+  projector->setLens(PhRef<PhLensResource>(zoomLens()));
   projector->setZoom(1.0f);
   EXPECT_NEAR(projector->getIntrinsics().fy, 4000.0f, 1e-1f);
   EXPECT_NEAR(projector->getEyeMatrix()(2, 3), 0.1f, 1e-5f);
   EXPECT_FLOAT_EQ(projector->getTypedFieldOfView(), 25.0f);
-  projector->setLens(PhSharedRef<PhLensResource>());
+  projector->setLens(PhRef<PhLensResource>());
   EXPECT_FLOAT_EQ(projector->getFieldOfView(), 25.0f);
 }
 

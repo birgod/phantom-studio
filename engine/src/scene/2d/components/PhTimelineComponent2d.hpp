@@ -37,8 +37,8 @@ public:
   }
 
   // Optional shared timeline asset; overrides the embedded timeline when set.
-  PhSharedRef<PhTimelineResource> timelineResource() const;
-  void setTimelineResource(PhSharedRef<PhTimelineResource> resource);
+  PhRef<PhTimelineResource> timelineResource() const;
+  void setTimelineResource(PhRef<PhTimelineResource> resource);
 
   bool autoPlay() const { return _autoPlay; }
   void setAutoPlay(bool autoPlay) { _autoPlay = autoPlay; }
@@ -70,6 +70,6 @@ private:
   void syncTimelineOverride();
 
   PhTimelinePlayer _player;
-  PhSharedRef<PhTimelineResource> _timelineRef;
+  PhRef<PhTimelineResource> _timelineRef;
   bool _autoPlay = true;
 };

@@ -49,11 +49,11 @@ struct PhPbrMaterial3dResource::Impl {
   float geometryOcclusion = 1.0f;
   PhVector2f uvScale = PhVector2f::Ones();
 
-  PhSharedRef<PhTextureResource> baseColorMap;
-  PhSharedRef<PhTextureResource> normalMap;
-  PhSharedRef<PhTextureResource> metalnessRoughnessMap;
-  PhSharedRef<PhTextureResource> geometryOcclusionMap;
-  PhSharedRef<PhTextureResource> emissionColorMap;
+  PhRef<PhTextureResource> baseColorMap;
+  PhRef<PhTextureResource> normalMap;
+  PhRef<PhTextureResource> metalnessRoughnessMap;
+  PhRef<PhTextureResource> geometryOcclusionMap;
+  PhRef<PhTextureResource> emissionColorMap;
 };
 
 PhPbrMaterial3dResource::PhPbrMaterial3dResource()
@@ -213,58 +213,54 @@ void PhPbrMaterial3dResource::setEmissionLuminance(float v) {
 
 // ── Texture maps ─────────────────────────────────────────────────────────────
 
-void PhPbrMaterial3dResource::setBaseColorMap(
-    PhSharedRef<PhTextureResource> t) {
+void PhPbrMaterial3dResource::setBaseColorMap(PhRef<PhTextureResource> t) {
   if (_impl->baseColorMap.shared() == t.shared())
     return;
   _impl->baseColorMap = t.shared();
   notifyPropertyChanged("baseColorMap");
 }
-void PhPbrMaterial3dResource::setNormalMap(PhSharedRef<PhTextureResource> t) {
+void PhPbrMaterial3dResource::setNormalMap(PhRef<PhTextureResource> t) {
   if (_impl->normalMap.shared() == t.shared())
     return;
   _impl->normalMap = t.shared();
   notifyPropertyChanged("normalMap");
 }
 void PhPbrMaterial3dResource::setMetalnessRoughnessMap(
-    PhSharedRef<PhTextureResource> t) {
+    PhRef<PhTextureResource> t) {
   if (_impl->metalnessRoughnessMap.shared() == t.shared())
     return;
   _impl->metalnessRoughnessMap = t.shared();
   notifyPropertyChanged("metalnessRoughnessMap");
 }
 void PhPbrMaterial3dResource::setGeometryOcclusionMap(
-    PhSharedRef<PhTextureResource> t) {
+    PhRef<PhTextureResource> t) {
   if (_impl->geometryOcclusionMap.shared() == t.shared())
     return;
   _impl->geometryOcclusionMap = t.shared();
   notifyPropertyChanged("geometryOcclusionMap");
 }
-void PhPbrMaterial3dResource::setEmissionColorMap(
-    PhSharedRef<PhTextureResource> t) {
+void PhPbrMaterial3dResource::setEmissionColorMap(PhRef<PhTextureResource> t) {
   if (_impl->emissionColorMap.shared() == t.shared())
     return;
   _impl->emissionColorMap = t.shared();
   notifyPropertyChanged("emissionColorMap");
 }
 
-PhSharedRef<PhTextureResource>
-PhPbrMaterial3dResource::getBaseColorMap() const {
+PhRef<PhTextureResource> PhPbrMaterial3dResource::getBaseColorMap() const {
   return _impl->baseColorMap.shared();
 }
-PhSharedRef<PhTextureResource> PhPbrMaterial3dResource::getNormalMap() const {
+PhRef<PhTextureResource> PhPbrMaterial3dResource::getNormalMap() const {
   return _impl->normalMap.shared();
 }
-PhSharedRef<PhTextureResource>
+PhRef<PhTextureResource>
 PhPbrMaterial3dResource::getMetalnessRoughnessMap() const {
   return _impl->metalnessRoughnessMap.shared();
 }
-PhSharedRef<PhTextureResource>
+PhRef<PhTextureResource>
 PhPbrMaterial3dResource::getGeometryOcclusionMap() const {
   return _impl->geometryOcclusionMap.shared();
 }
-PhSharedRef<PhTextureResource>
-PhPbrMaterial3dResource::getEmissionColorMap() const {
+PhRef<PhTextureResource> PhPbrMaterial3dResource::getEmissionColorMap() const {
   return _impl->emissionColorMap.shared();
 }
 

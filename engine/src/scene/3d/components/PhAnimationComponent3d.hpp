@@ -38,8 +38,8 @@ public:
 
   // Optional shared clip asset. When set it drives playback (via the player's
   // clip override); otherwise the embedded clip is used.
-  PhSharedRef<PhAnimationClipResource> clipResource() const;
-  void setClipResource(PhSharedRef<PhAnimationClipResource> resource);
+  PhRef<PhAnimationClipResource> clipResource() const;
+  void setClipResource(PhRef<PhAnimationClipResource> resource);
 
   bool autoPlay() const { return _autoPlay; }
   void setAutoPlay(bool autoPlay) { _autoPlay = autoPlay; }
@@ -73,6 +73,6 @@ private:
   void syncClipOverride();
 
   PhAnimationPlayer _player;
-  PhSharedRef<PhAnimationClipResource> _clipRef;
+  PhRef<PhAnimationClipResource> _clipRef;
   bool _autoPlay = true;
 };

@@ -3477,8 +3477,7 @@ class Importer(PhComponent2d):
 
   PhComponent2d component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component.ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(user));
+  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(user));
 
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
@@ -3527,8 +3526,7 @@ class Reloadable(PhComponent2d):
 
   PhComponent2d component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component.ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
   EXPECT_EQ(component.getTypeName(), "Reloadable");

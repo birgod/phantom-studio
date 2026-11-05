@@ -1092,7 +1092,7 @@ void PhGraphModel::reassignNodeScript(const QString &nodeId) {
     // data, not the class's, so a class with the same members finds them.
     PhScriptHost &host = object->ensureScriptHost();
     host.setScriptMode(PhScriptSourceMode::Asset);
-    host.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+    host.setScriptAsset(PhRef<PhScriptResource>(script));
     host.setScriptClass(className);
     object->reloadScript();
   });

@@ -253,8 +253,7 @@ TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
   PhGraphNode *node = scene.addNode(owned);
   ASSERT_NE(node, nullptr);
   node->ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  node->ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  node->ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(node->reloadScript())
       << node->ensureScriptHost().scriptDiagnostic();
   ASSERT_NE(node->findInput("value"), nullptr);

@@ -6,7 +6,7 @@
 struct PhAssetNode::Impl {
   // Held, not claimed: naming a camera must not open it. Whoever the id is
   // written into claims it the way it claims any reference.
-  PhSharedRef<PhResource> asset;
+  PhRef<PhResource> asset;
 };
 
 PhAssetNode::PhAssetNode() : _impl(std::make_unique<Impl>()) {
@@ -17,9 +17,9 @@ PhAssetNode::PhAssetNode() : _impl(std::make_unique<Impl>()) {
 
 PhAssetNode::~PhAssetNode() = default;
 
-PhSharedRef<PhResource> PhAssetNode::asset() const { return _impl->asset; }
+PhRef<PhResource> PhAssetNode::asset() const { return _impl->asset; }
 
-void PhAssetNode::setAsset(PhSharedRef<PhResource> asset) {
+void PhAssetNode::setAsset(PhRef<PhResource> asset) {
   if (_impl->asset.shared() == asset.shared())
     return;
   _impl->asset = std::move(asset);

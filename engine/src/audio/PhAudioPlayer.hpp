@@ -37,8 +37,8 @@ public:
   PhAudioPlayer &operator=(PhAudioPlayer &&) = delete;
 
   // Clip data (refType): the shared asset this player voices.
-  void setClip(PhSharedRef<PhAudioClipResource> clip);
-  PhSharedRef<PhAudioClipResource> getClip() const;
+  void setClip(PhRef<PhAudioClipResource> clip);
+  PhRef<PhAudioClipResource> getClip() const;
 
   // Lifecycle: build + register the voice; close reverses. Idempotent. The
   // owner calls these from its own enable / disable.

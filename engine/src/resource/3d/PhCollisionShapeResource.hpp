@@ -35,8 +35,8 @@ public:
   float getHeight() const;
   void setHeight(float height);
 
-  PhSharedRef<PhMesh3dResource> getMesh() const;
-  void setMesh(PhSharedRef<PhMesh3dResource> mesh);
+  PhRef<PhMesh3dResource> getMesh() const;
+  void setMesh(PhRef<PhMesh3dResource> mesh);
 
   // How far a mesh shape may stray from its mesh, in metres, to collide with
   // far fewer triangles (phSimplifyCollisionMesh). 0 keeps every one. A part

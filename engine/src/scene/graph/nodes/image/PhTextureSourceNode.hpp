@@ -21,8 +21,8 @@ public:
   PhTextureSourceNode();
   ~PhTextureSourceNode() override;
 
-  PhSharedRef<PhTextureResource> texture() const;
-  void setTexture(PhSharedRef<PhTextureResource> texture);
+  PhRef<PhTextureResource> texture() const;
+  void setTexture(PhRef<PhTextureResource> texture);
 
   void process() override;
 

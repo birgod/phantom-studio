@@ -24,8 +24,7 @@ PhWhisperTranscriberNode::PhWhisperTranscriberNode() {
   setName("Whisper Transcriber");
 }
 
-void PhWhisperTranscriberNode::setModel(
-    PhSharedRef<PhWhisperModelResource> model) {
+void PhWhisperTranscriberNode::setModel(PhRef<PhWhisperModelResource> model) {
   if (_model.shared() == model.shared())
     return;
   _model = model;

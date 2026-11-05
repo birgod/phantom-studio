@@ -66,7 +66,7 @@ TEST_F(PhNodeSizingTest, SendingACanvasOutLeavesItsSizeAlone) {
   auto output = std::make_shared<PhOutputComponent2d>();
   auto *raw = output.get();
   node->addComponent(std::move(output));
-  raw->setTarget(PhSharedRef<PhOutputResource>(
+  raw->setTarget(PhRef<PhOutputResource>(
       std::make_shared<PhWindowOutputResource>())); // a 1280x720 window
 
   EXPECT_FLOAT_EQ(node->size().x(), 1920.0f);

@@ -16,7 +16,7 @@ struct PhActuatorComponent3d::Impl {
   float forceMax = 0.0f;
   PhVector3f forceGear{0.0f, 0.0f, 0.0f};
   PhVector3f torqueGear{0.0f, 0.0f, 0.0f};
-  PhSharedRef<PhPhysicsSettingsResource> settings;
+  PhRef<PhPhysicsSettingsResource> settings;
   float controlMax = 0.0f;
   float control = 0.0f;
   float gain = 0.0f;
@@ -161,13 +161,12 @@ void PhActuatorComponent3d::setTorqueGear(const PhVector3f &gear) {
   notifyPropertyChanged("torqueGear");
 }
 
-PhSharedRef<PhPhysicsSettingsResource>
-PhActuatorComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhActuatorComponent3d::getSettings() const {
   return _impl->settings;
 }
 
 void PhActuatorComponent3d::setSettings(
-    PhSharedRef<PhPhysicsSettingsResource> settings) {
+    PhRef<PhPhysicsSettingsResource> settings) {
   if (_impl->settings.get() == settings.get())
     return;
   _impl->settings = std::move(settings);

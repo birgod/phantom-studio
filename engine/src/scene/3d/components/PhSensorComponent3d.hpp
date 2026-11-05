@@ -46,13 +46,12 @@ public:
   PhSensorComponent3d(const PhSensorComponent3d &) = delete;
   PhSensorComponent3d &operator=(const PhSensorComponent3d &) = delete;
 
-  PhSharedRef<PhDeviceResource> getDevice() const;
+  PhRef<PhDeviceResource> getDevice() const;
 
   // Where the card's commands take their answer. Nothing follows it by itself.
-  PhSharedRef<PhLidarCameraCalibratorResource> getCameraCalibrator() const;
-  void
-  setCameraCalibrator(PhSharedRef<PhLidarCameraCalibratorResource> calibrator);
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhLidarCameraCalibratorResource> getCameraCalibrator() const;
+  void setCameraCalibrator(PhRef<PhLidarCameraCalibratorResource> calibrator);
+  void setDevice(PhRef<PhDeviceResource> device);
 
   // Show only this sensor of the device, by name; empty shows them all.
   const std::string &getSensor() const;

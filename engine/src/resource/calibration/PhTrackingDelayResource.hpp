@@ -27,15 +27,15 @@ public:
   ~PhTrackingDelayResource() override;
 
   // The camera's picture: a device or a media input, as a plate is.
-  PhSharedRef<PhResource> getPicture() const;
-  void setPicture(PhSharedRef<PhResource> picture);
+  PhRef<PhResource> getPicture() const;
+  void setPicture(PhRef<PhResource> picture);
   const std::string &getPictureSensor() const;
   void setPictureSensor(const std::string &name);
   std::string getPictureChoices() const;
   std::string getPictureSensorChoices() const;
 
-  PhSharedRef<PhDeviceResource> getTracker() const;
-  void setTracker(PhSharedRef<PhDeviceResource> tracker);
+  PhRef<PhDeviceResource> getTracker() const;
+  void setTracker(PhRef<PhDeviceResource> tracker);
   const std::string &getPoseSensor() const;
   void setPoseSensor(const std::string &name);
   std::string getPoseSensorListStr() const;

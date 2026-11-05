@@ -6,7 +6,7 @@
 #include "PhTensor.hpp"
 
 struct PhModelInferNode::Impl {
-  PhSharedRef<PhModelResource> model;
+  PhRef<PhModelResource> model;
   // Dynamic port bookkeeping. Ports are rebuilt when the resident session
   // changes (model swapped / (re)loaded).
   const PhMlSession *portsBuiltFor = nullptr;
@@ -34,11 +34,11 @@ PhModelInferNode::PhModelInferNode() : _impl(std::make_unique<Impl>()) {
 
 PhModelInferNode::~PhModelInferNode() = default;
 
-PhSharedRef<PhModelResource> PhModelInferNode::model() const {
+PhRef<PhModelResource> PhModelInferNode::model() const {
   return _impl->model.shared();
 }
 
-void PhModelInferNode::setModel(PhSharedRef<PhModelResource> model) {
+void PhModelInferNode::setModel(PhRef<PhModelResource> model) {
   if (_impl->model.shared() == model.shared())
     return;
   _impl->model = model.shared();

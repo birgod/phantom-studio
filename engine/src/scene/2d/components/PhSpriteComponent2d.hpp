@@ -30,8 +30,8 @@ public:
   PhSpriteComponent2d(const PhSpriteComponent2d &) = delete;
   PhSpriteComponent2d &operator=(const PhSpriteComponent2d &) = delete;
 
-  void setTexture(PhSharedRef<PhTextureResource> texture);
-  PhSharedRef<PhTextureResource> getTexture() const;
+  void setTexture(PhRef<PhTextureResource> texture);
+  PhRef<PhTextureResource> getTexture() const;
 
   void setFlipHorizontal(bool flip);
   void setFlipVertical(bool flip);

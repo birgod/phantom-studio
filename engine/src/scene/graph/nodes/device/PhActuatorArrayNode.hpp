@@ -37,8 +37,8 @@ public:
   PhActuatorArrayNode();
   ~PhActuatorArrayNode() override;
 
-  PhSharedRef<PhDeviceResource> device() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> device() const;
+  void setDevice(PhRef<PhDeviceResource> device);
 
   const std::string &actuators() const;
   void setActuators(const std::string &names);

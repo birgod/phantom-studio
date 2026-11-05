@@ -15,7 +15,7 @@ struct PhTendonComponent3d::Impl {
   float damping = 0.0f;
   float springMinLength = 0.0f;
   float springMaxLength = 0.0f;
-  PhSharedRef<PhPhysicsSettingsResource> settings;
+  PhRef<PhPhysicsSettingsResource> settings;
 };
 
 PhTendonComponent3d::PhTendonComponent3d() : _impl(std::make_unique<Impl>()) {}
@@ -92,12 +92,11 @@ void PhTendonComponent3d::setSpringMaxLength(float length) {
   notifyPropertyChanged("springMaxLength");
 }
 
-PhSharedRef<PhPhysicsSettingsResource>
-PhTendonComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhTendonComponent3d::getSettings() const {
   return _impl->settings;
 }
 void PhTendonComponent3d::setSettings(
-    PhSharedRef<PhPhysicsSettingsResource> settings) {
+    PhRef<PhPhysicsSettingsResource> settings) {
   if (_impl->settings.get() == settings.get())
     return;
   _impl->settings = std::move(settings);

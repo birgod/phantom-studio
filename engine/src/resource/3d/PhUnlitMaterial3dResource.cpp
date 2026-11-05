@@ -17,7 +17,7 @@ static_assert(sizeof(UnlitMaterialBlock) == 32,
 
 struct PhUnlitMaterial3dResource::Impl {
   PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
-  PhSharedRef<PhTextureResource> baseColorMap;
+  PhRef<PhTextureResource> baseColorMap;
 };
 
 PhUnlitMaterial3dResource::PhUnlitMaterial3dResource()
@@ -34,16 +34,14 @@ void PhUnlitMaterial3dResource::setBaseColor(const PhColor &color) {
   notifyPropertyChanged("baseColor");
 }
 
-void PhUnlitMaterial3dResource::setBaseColorMap(
-    PhSharedRef<PhTextureResource> tex) {
+void PhUnlitMaterial3dResource::setBaseColorMap(PhRef<PhTextureResource> tex) {
   if (_impl->baseColorMap.shared() == tex.shared())
     return;
   _impl->baseColorMap = tex.shared();
   notifyPropertyChanged("baseColorMap");
 }
 
-PhSharedRef<PhTextureResource>
-PhUnlitMaterial3dResource::getBaseColorMap() const {
+PhRef<PhTextureResource> PhUnlitMaterial3dResource::getBaseColorMap() const {
   return _impl->baseColorMap.shared();
 }
 

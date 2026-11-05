@@ -53,8 +53,8 @@ public:
   void setSpringMaxLength(float length);
 
   // Backend-specific tuning of how the length limits are enforced.
-  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
-  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
+  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhRef<PhPhysicsSettingsResource> settings);
 
   // Draw the cable as a polyline through its world anchors, with a marker at
   // each attachment point.

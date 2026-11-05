@@ -35,17 +35,17 @@ public:
   PhBodyTrackerResource();
   ~PhBodyTrackerResource() override;
 
-  PhSharedRef<PhDeviceResource> getCamera() const;
-  void setCamera(PhSharedRef<PhDeviceResource> camera);
+  PhRef<PhDeviceResource> getCamera() const;
+  void setCamera(PhRef<PhDeviceResource> camera);
   // The camera's Depth sensor; empty, its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;
 
-  PhSharedRef<PhModelResource> getDetector() const;
-  void setDetector(PhSharedRef<PhModelResource> model);
-  PhSharedRef<PhModelResource> getPoseModel() const;
-  void setPoseModel(PhSharedRef<PhModelResource> model);
+  PhRef<PhModelResource> getDetector() const;
+  void setDetector(PhRef<PhModelResource> model);
+  PhRef<PhModelResource> getPoseModel() const;
+  void setPoseModel(PhRef<PhModelResource> model);
 
   // How sure the pose model must be of a keypoint for it to count.
   float getThreshold() const;

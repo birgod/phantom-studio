@@ -9,11 +9,11 @@ PhMfrc522ReaderResource::PhMfrc522ReaderResource() = default;
 
 PhMfrc522ReaderResource::~PhMfrc522ReaderResource() { stopReader(); }
 
-PhSharedRef<PhDeviceResource> PhMfrc522ReaderResource::getHeader() const {
+PhRef<PhDeviceResource> PhMfrc522ReaderResource::getHeader() const {
   return _header.shared();
 }
 
-void PhMfrc522ReaderResource::setHeader(PhSharedRef<PhDeviceResource> header) {
+void PhMfrc522ReaderResource::setHeader(PhRef<PhDeviceResource> header) {
   if (_header.shared() == header.shared())
     return;
   _header = header.shared(); // the claim moves with it while in use

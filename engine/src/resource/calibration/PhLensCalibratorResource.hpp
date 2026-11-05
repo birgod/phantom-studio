@@ -33,19 +33,19 @@ public:
   PhLensCalibratorResource();
   ~PhLensCalibratorResource() override;
 
-  PhSharedRef<PhDeviceResource> getCamera() const;
-  void setCamera(PhSharedRef<PhDeviceResource> camera);
+  PhRef<PhDeviceResource> getCamera() const;
+  void setCamera(PhRef<PhDeviceResource> camera);
   // The camera's Camera sensor; empty, its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;
-  PhSharedRef<PhCalibrationBoardResource> getBoard() const;
-  void setBoard(PhSharedRef<PhCalibrationBoardResource> board);
+  PhRef<PhCalibrationBoardResource> getBoard() const;
+  void setBoard(PhRef<PhCalibrationBoardResource> board);
 
   // Where Add To Lens puts the solution: which lens, and where its rings were
   // for these views.
-  PhSharedRef<PhLensResource> getLens() const;
-  void setLens(PhSharedRef<PhLensResource> lens);
+  PhRef<PhLensResource> getLens() const;
+  void setLens(PhRef<PhLensResource> lens);
   float getLensZoom() const;
   void setLensZoom(float zoom);
   float getLensFocus() const;

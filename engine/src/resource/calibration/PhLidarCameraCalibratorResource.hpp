@@ -31,10 +31,10 @@ public:
   PhLidarCameraCalibratorResource();
   ~PhLidarCameraCalibratorResource() override;
 
-  PhSharedRef<PhCalibrationBoardResource> getBoard() const;
-  void setBoard(PhSharedRef<PhCalibrationBoardResource> board);
-  PhSharedRef<PhDeviceResource> getScanner() const;
-  void setScanner(PhSharedRef<PhDeviceResource> scanner);
+  PhRef<PhCalibrationBoardResource> getBoard() const;
+  void setBoard(PhRef<PhCalibrationBoardResource> board);
+  PhRef<PhDeviceResource> getScanner() const;
+  void setScanner(PhRef<PhDeviceResource> scanner);
   const std::string &getPointSensor() const;
   void setPointSensor(const std::string &name);
   std::string getPointSensorListStr() const;

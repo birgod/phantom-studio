@@ -250,7 +250,8 @@ std::optional<PhVector2f> mediaSize(const PhResource *media) {
 
 std::optional<PhVector2f> textureSize(const PhTextureResource &texture,
                                       const PhAsset *asset) {
-  if (const auto *image = dynamic_cast<const PhImageTextureResource *>(&texture)) {
+  if (const auto *image =
+          dynamic_cast<const PhImageTextureResource *>(&texture)) {
     if (const auto pixels = image->getImage(); pixels && pixels->isValid())
       return sizeOf(pixels->width(), pixels->height());
     // Not decoded yet: the file the asset points at has the answer.
@@ -260,9 +261,11 @@ std::optional<PhVector2f> textureSize(const PhTextureResource &texture,
       return sizeOf(file.width(), file.height());
     return std::nullopt;
   }
-  if (const auto *render = dynamic_cast<const PhRenderTextureResource *>(&texture))
+  if (const auto *render =
+          dynamic_cast<const PhRenderTextureResource *>(&texture))
     return sizeOf(render->getWidth(), render->getHeight());
-  if (const auto *media = dynamic_cast<const PhMediaTextureResource *>(&texture))
+  if (const auto *media =
+          dynamic_cast<const PhMediaTextureResource *>(&texture))
     return mediaSize(media->getSource().get());
   return std::nullopt;
 }
@@ -284,9 +287,9 @@ PhNode2d *layerFor(PhDropServer &server, const PhDropPayload &payload) {
   auto resource = server.resolveResource(payload);
   if (!resource)
     return nullptr;
-  const PhAsset *asset =
-      server.assetServer() ? server.assetServer()->getByPath(payload.path)
-                           : nullptr;
+  const PhAsset *asset = server.assetServer()
+                             ? server.assetServer()->getByPath(payload.path)
+                             : nullptr;
   // An object dragged from elsewhere has no file to be named after.
   const std::string name =
       payload.path.empty() ? resource->getName() : stemOf(payload.path);
@@ -294,7 +297,7 @@ PhNode2d *layerFor(PhDropServer &server, const PhDropPayload &payload) {
   if (auto texture = std::dynamic_pointer_cast<PhTextureResource>(resource)) {
     const auto size = textureSize(*texture, asset);
     auto sprite = std::make_shared<PhSpriteComponent2d>();
-    sprite->setTexture(PhSharedRef<PhTextureResource>(std::move(texture)));
+    sprite->setTexture(PhRef<PhTextureResource>(std::move(texture)));
     return newLayer(name, std::move(sprite), size);
   }
   // A media input or a device with a picture: both are a player's source.
@@ -302,7 +305,7 @@ PhNode2d *layerFor(PhDropServer &server, const PhDropPayload &payload) {
       type && PhMediaPlayback::isSourceType(type->getName())) {
     const auto size = mediaSize(resource.get());
     auto player = std::make_shared<PhMediaPlayerComponent2d>();
-    player->setSource(PhSharedRef<PhResource>(std::move(resource)));
+    player->setSource(PhRef<PhResource>(std::move(resource)));
     return newLayer(name, std::move(player), size);
   }
   return nullptr;
@@ -355,7 +358,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     // component class to make: any object can hold one.
     const auto attach = [&](PhObject &object) {
       PhScriptHost &host = object.ensureScriptHost();
-      host.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+      host.setScriptAsset(PhRef<PhScriptResource>(script));
       host.setScriptClass(*className);
       object.setName(name);
     };
@@ -440,7 +443,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
       auto node = std::make_unique<PhNode3d>(baseName);
       auto meshComp = std::make_shared<PhMeshComponent3d>();
       meshComp->setMesh(
-          PhSharedRef<PhMesh3dResource>(container->getMesh(prim.meshId)));
+          PhRef<PhMesh3dResource>(container->getMesh(prim.meshId)));
       node->addComponent(std::move(meshComp));
       auto mr = std::make_shared<PhMeshRendererComponent3d>();
       std::vector<std::shared_ptr<PhMaterial3dResource>> mats;

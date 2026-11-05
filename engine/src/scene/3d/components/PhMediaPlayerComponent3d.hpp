@@ -37,8 +37,8 @@ public:
   operator=(const PhMediaPlayerComponent3d &) = delete;
 
   // A media asset or a device (PhMediaPlayback::setSource).
-  void setSource(PhSharedRef<PhResource> source);
-  PhSharedRef<PhResource> getSource() const;
+  void setSource(PhRef<PhResource> source);
+  PhRef<PhResource> getSource() const;
   // Which of the device's sensors, when the source is a device.
   void setSensor(const std::string &name);
   const std::string &getSensor() const;

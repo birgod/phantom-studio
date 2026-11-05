@@ -58,7 +58,7 @@ struct ShadingSceneFixture {
     auto *planeNode = new PhNode3d("Plane");
     scene.getRootNode()->addChild(planeNode);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(plane));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
     auto meshRenderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer = meshRenderer.get();

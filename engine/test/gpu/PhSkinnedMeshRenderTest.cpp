@@ -94,7 +94,7 @@ struct SceneFixture {
                   std::shared_ptr<PhMesh3dResource> mesh, bool doubleSided) {
     auto *node = parent->createChild(name);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
     node->addComponent(std::move(meshComp));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, green(doubleSided));
@@ -147,7 +147,7 @@ TEST_F(PhSkinnedMeshRender, WhatTheBonesBendIsWhatIsDrawn) {
   auto skin = std::make_shared<PhSkin3dResource>();
   skin->setJoints({{"Bone", PhMatrix4f::Identity()}});
   auto skinComponent = std::make_shared<PhSkinComponent3d>();
-  skinComponent->setSkin(PhSharedRef<PhSkin3dResource>(skin));
+  skinComponent->setSkin(PhRef<PhSkin3dResource>(skin));
   skinComponent->setSkeleton(PhRef<PhNode3d>(model));
   meshNode->addComponent(skinComponent);
 
@@ -263,7 +263,7 @@ TEST_F(PhSkinnedMeshRender, TheGpuBendsAsTheCpuDoes) {
                    {"Root/Middle", PhMatrix4f::Identity()}});
   auto skinComponent = std::make_shared<PhSkinComponent3d>();
   PhSkinComponent3d *bend = skinComponent.get();
-  bend->setSkin(PhSharedRef<PhSkin3dResource>(skin));
+  bend->setSkin(PhRef<PhSkin3dResource>(skin));
   bend->setSkeleton(PhRef<PhNode3d>(model));
   meshNode->addComponent(skinComponent);
   auto *mesh = meshNode->getComponent<PhMeshComponent3d>();

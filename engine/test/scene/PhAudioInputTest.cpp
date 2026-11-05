@@ -112,7 +112,7 @@ TEST_F(PhAudioInputTest, AnInputComponentIsHeardOnceUnmuted) {
   auto component = std::make_shared<PhAudioInputComponent2d>();
   PhAudioInputComponent2d *input = component.get();
   node->addComponent(std::move(component));
-  input->setInput(PhSharedRef<PhMicrophoneResource>(mic));
+  input->setInput(PhRef<PhMicrophoneResource>(mic));
   EXPECT_TRUE(input->getMute())
       << "a microphone is not put on the speakers by adding a component";
 
@@ -152,7 +152,7 @@ TEST_F(PhAudioInputTest, AnInputGoesToTheBusItNames) {
   auto component = std::make_shared<PhAudioInputComponent2d>();
   PhAudioInputComponent2d *input = component.get();
   node->addComponent(std::move(component));
-  input->setInput(PhSharedRef<PhMicrophoneResource>(mic));
+  input->setInput(PhRef<PhMicrophoneResource>(mic));
   input->setMute(false);
   input->setBus("Stream");
   scene.load();

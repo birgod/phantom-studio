@@ -64,7 +64,7 @@ struct FlatSceneFixture {
     auto *planeNode = new PhNode3d("Plane");
     scene.getRootNode()->addChild(planeNode);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(plane));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -240,7 +240,7 @@ TEST_F(PhPostProcessRender, FxaaSoftensASilhouetteEdge) {
     scene.getRootNode()->addChild(node);
     node->transform().setRotation(PhQuaternionf(PhVector3f::UnitY(), 0.6f));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(quad));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(quad));
     node->addComponent(std::move(meshComp));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);

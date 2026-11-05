@@ -52,8 +52,8 @@ public:
   void setBackgroundColor(const PhColor &color);
   PhColor getBackgroundColor() const;
 
-  void setTargetTexture(PhSharedRef<PhRenderTextureResource> texture);
-  PhSharedRef<PhRenderTextureResource> getTargetTexture() const;
+  void setTargetTexture(PhRef<PhRenderTextureResource> texture);
+  PhRef<PhRenderTextureResource> getTargetTexture() const;
 
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;

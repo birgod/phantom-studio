@@ -235,7 +235,7 @@ TEST(PhVmcReceiver, ACharacterFollowsAPerformerOverUdp) {
   auto component = std::make_shared<PhRetargetComponent3d>();
   PhRetargetComponent3d *retarget = component.get();
   character->addComponent(component);
-  retarget->setDevice(PhSharedRef<PhDeviceResource>(receiver));
+  retarget->setDevice(PhRef<PhDeviceResource>(receiver));
   world.load();
   retarget->updateContent();
   EXPECT_NE(retarget->getStatus().find("Following"), std::string::npos)

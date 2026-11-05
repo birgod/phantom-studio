@@ -415,11 +415,11 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     textures[i] = texture;
   }
 
-  auto mapAt = [&textures](int index) -> PhSharedRef<PhTextureResource> {
+  auto mapAt = [&textures](int index) -> PhRef<PhTextureResource> {
     if (index < 0 || index >= static_cast<int>(textures.size()) ||
         !textures[index])
       return {};
-    return PhSharedRef<PhTextureResource>(textures[index]);
+    return PhRef<PhTextureResource>(textures[index]);
   };
 
   std::vector<std::string> materialIds(result.materials.size());

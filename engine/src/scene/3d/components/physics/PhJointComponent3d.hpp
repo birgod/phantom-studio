@@ -64,8 +64,8 @@ public:
 
   // Backend-specific tuning of how the limits are enforced. Ignored by a
   // backend it was not written for.
-  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
-  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
+  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhRef<PhPhysicsSettingsResource> settings);
 
   // Coordinate the joint starts at (the model's home pose).
   float getInitialPosition() const;

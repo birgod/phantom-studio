@@ -20,8 +20,8 @@ constexpr int64_t kQuietNs = 500'000'000;
 } // namespace
 
 struct PhTrackedLensComponent3d::Impl {
-  PhSharedRef<PhTrackingDelayResource> delayMeter;
-  PhSharedRef<PhDeviceResource> device;
+  PhRef<PhTrackingDelayResource> delayMeter;
+  PhRef<PhDeviceResource> device;
   std::string sensor;
   double delay = 0.0;
   bool driving = false;
@@ -39,10 +39,10 @@ PhTrackedLensComponent3d::PhTrackedLensComponent3d()
 
 PhTrackedLensComponent3d::~PhTrackedLensComponent3d() = default;
 
-PhSharedRef<PhDeviceResource> PhTrackedLensComponent3d::getDevice() const {
+PhRef<PhDeviceResource> PhTrackedLensComponent3d::getDevice() const {
   return _impl->device.shared();
 }
-void PhTrackedLensComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
+void PhTrackedLensComponent3d::setDevice(PhRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();
@@ -149,13 +149,12 @@ void PhTrackedLensComponent3d::onEnabledChanged(bool enabled) {
   _impl->driving = false;
 }
 
-PhSharedRef<PhTrackingDelayResource>
-PhTrackedLensComponent3d::getDelayMeter() const {
+PhRef<PhTrackingDelayResource> PhTrackedLensComponent3d::getDelayMeter() const {
   return _impl->delayMeter;
 }
 
 void PhTrackedLensComponent3d::setDelayMeter(
-    PhSharedRef<PhTrackingDelayResource> meter) {
+    PhRef<PhTrackingDelayResource> meter) {
   _impl->delayMeter = std::move(meter);
   notifyPropertyChanged("delayMeter");
 }

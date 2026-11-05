@@ -590,9 +590,9 @@ TEST(PhBodyTrackerResource, TracksABodyWithAWebcam) {
   auto pose = std::make_shared<PhModelResource>();
   pose->loadSource(posePath.string());
   auto tracker = std::make_shared<PhBodyTrackerResource>();
-  tracker->setCamera(PhSharedRef<PhDeviceResource>(camera));
-  tracker->setDetector(PhSharedRef<PhModelResource>(detector));
-  tracker->setPoseModel(PhSharedRef<PhModelResource>(pose));
+  tracker->setCamera(PhRef<PhDeviceResource>(camera));
+  tracker->setDetector(PhRef<PhModelResource>(detector));
+  tracker->setPoseModel(PhRef<PhModelResource>(pose));
   tracker->setCameraHeight(0.8f);
   tracker->enable();
   struct Stop {
@@ -653,9 +653,9 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
   auto pose = std::make_shared<PhModelResource>();
   pose->loadSource(posePath.string());
   auto tracker = std::make_shared<PhBodyTrackerResource>();
-  tracker->setCamera(PhSharedRef<PhDeviceResource>(realsense));
-  tracker->setDetector(PhSharedRef<PhModelResource>(detector));
-  tracker->setPoseModel(PhSharedRef<PhModelResource>(pose));
+  tracker->setCamera(PhRef<PhDeviceResource>(realsense));
+  tracker->setDetector(PhRef<PhModelResource>(detector));
+  tracker->setPoseModel(PhRef<PhModelResource>(pose));
   tracker->enable();
   // Stopped however the test ends: a tracker left running outlives the engine.
   struct Stop {

@@ -50,11 +50,11 @@ PhScriptSource &PhScriptSource::operator=(const PhScriptSource &other) {
 
 bool PhScriptSource::empty() const { return sourceCode().empty(); }
 
-PhSharedRef<PhScriptResource> PhScriptSource::getAsset() const {
+PhRef<PhScriptResource> PhScriptSource::getAsset() const {
   return asset.shared();
 }
 
-void PhScriptSource::setAsset(PhSharedRef<PhScriptResource> resource) {
+void PhScriptSource::setAsset(PhRef<PhScriptResource> resource) {
   asset.set(resource.shared());
 }
 

@@ -238,7 +238,7 @@ protected:
     node->transform().setPosition(at);
     _studio->getRootNode()->addChild(node);
     auto component = std::make_shared<PhMeshComponent3d>();
-    component->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    component->setMesh(PhRef<PhMesh3dResource>(mesh));
     node->addComponent(std::move(component));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -287,7 +287,7 @@ protected:
     _camera = camera.get();
     cameraNode->addComponent(std::move(camera));
     auto tracked = std::make_shared<PhTrackedPoseComponent3d>();
-    tracked->setDevice(PhSharedRef<PhDeviceResource>(_tracker));
+    tracked->setDevice(PhRef<PhDeviceResource>(_tracker));
     cameraNode->addComponent(std::move(tracked));
 
     _show = std::make_shared<PhScene2d>();
@@ -336,7 +336,7 @@ protected:
   void output(PhNode2d *on, const std::shared_ptr<ReadingDevice> &to,
               PhLayerSignal signal) {
     auto component = std::make_shared<PhOutputComponent2d>();
-    component->setTarget(PhSharedRef<PhOutputResource>(to));
+    component->setTarget(PhRef<PhOutputResource>(to));
     component->setSignal(signal);
     component->setOutputEnabled(true);
     on->addComponent(std::move(component));
@@ -416,7 +416,7 @@ TEST_F(PhFillKeyRender, AKeyerMakesWhatOurOwnCompositeMakes) {
 
   auto plate = std::make_shared<PlainPlateResource>();
   plate->source->publish(200, 150, 90);
-  _studio->setPlate(PhSharedRef<PhResource>(plate));
+  _studio->setPlate(PhRef<PhResource>(plate));
 
   // Our own composite: the plate behind the same CG.
   auto *program = canvas("Program", false);

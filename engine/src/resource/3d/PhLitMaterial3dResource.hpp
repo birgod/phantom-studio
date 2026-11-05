@@ -45,13 +45,13 @@ public:
   float getEmissionLuminance() const;
   void setEmissionLuminance(float v);
 
-  void setBaseColorMap(PhSharedRef<PhTextureResource> tex);
-  void setNormalMap(PhSharedRef<PhTextureResource> tex);
-  void setEmissionColorMap(PhSharedRef<PhTextureResource> tex);
+  void setBaseColorMap(PhRef<PhTextureResource> tex);
+  void setNormalMap(PhRef<PhTextureResource> tex);
+  void setEmissionColorMap(PhRef<PhTextureResource> tex);
 
-  PhSharedRef<PhTextureResource> getBaseColorMap() const;
-  PhSharedRef<PhTextureResource> getNormalMap() const;
-  PhSharedRef<PhTextureResource> getEmissionColorMap() const;
+  PhRef<PhTextureResource> getBaseColorMap() const;
+  PhRef<PhTextureResource> getNormalMap() const;
+  PhRef<PhTextureResource> getEmissionColorMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   bool hasLiveTexture() const override;

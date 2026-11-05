@@ -50,33 +50,31 @@ private:
 
   // The one rule for a property that points somewhere.
   //
-  // A PhObject is referred to by PhRef<T> (a scene object) or PhSharedRef<T>
-  // (an asset). Both are saved as the object's id and picked in the panel. A
-  // raw or standard smart pointer to one is not a reference to reflection: a
-  // writable one would be saved by writing the whole object into the file. A
-  // read-only T* is fine -- it lends the object (a component's node) and is
-  // never saved.
+  // A PhObject is referred to by PhRef<T>, a node or an asset alike: saved as
+  // the object's id and picked in the panel. A raw or standard smart pointer to
+  // one is not a reference to reflection: a writable one would be saved by
+  // writing the whole object into the file. A read-only T* is fine -- it lends
+  // the object (a component's node) and is never saved.
   //
   // Pointers to anything else (an image, a plain value class) are values and
   // pass through untouched.
-  template <typename D, bool Writable> static constexpr void checkPropertyType() {
+  template <typename D, bool Writable>
+  static constexpr void checkPropertyType() {
     static_assert(!PhTypeTraits::PhWeakRefPointer<D>,
                   "PhWeakRef is runtime-only and cannot be a property: a "
                   "reference to a scene object is PhRef<T>");
     static_assert(!PhTypeTraits::WeakPointer<D>,
                   "std::weak_ptr cannot be a property: a reference to a scene "
-                  "object is PhRef<T>, to an asset PhSharedRef<T>");
+                  "object or an asset is PhRef<T>");
     if constexpr (PhTypeTraits::SharedPointer<D>) {
-      static_assert(
-          !PhTypeTraits::ObjectPointee<typename D::element_type>,
-          "a property refers to a PhObject through PhRef<T> (a scene object) "
-          "or PhSharedRef<T> (an asset), not std::shared_ptr");
+      static_assert(!PhTypeTraits::ObjectPointee<typename D::element_type>,
+                    "a property refers to a PhObject through PhRef<T>, not "
+                    "std::shared_ptr");
     } else if constexpr (PhTypeTraits::RawPointer<D> && Writable) {
       static_assert(
           !PhTypeTraits::ObjectPointee<std::remove_pointer_t<D>>,
-          "a writable property refers to a PhObject through PhRef<T> (a scene "
-          "object) or PhSharedRef<T> (an asset), not T*; a T* property must "
-          "be read-only");
+          "a writable property refers to a PhObject through PhRef<T>, not T*; "
+          "a T* property must be read-only");
     }
   }
 
@@ -123,13 +121,14 @@ private:
   static std::function<PhVariant(void *)> makeGetter(auto rawGet) {
     using D = std::decay_t<PropType>;
     if constexpr (PhTypeTraits::AnyPointer<D>) {
-      if constexpr (PhTypeTraits::PhSharedRefPointer<D>) {
+      if constexpr (PhTypeTraits::PhRefPointer<D>) {
+        // Shared when the reference holds its object (an asset), so whoever
+        // reads it can hold it too; borrowed when it only watches.
         return [rawGet](void *obj) -> PhVariant {
-          return PhVariant(rawGet(obj).shared());
-        };
-      } else if constexpr (PhTypeTraits::PhRefPointer<D>) {
-        return [rawGet](void *obj) -> PhVariant {
-          return PhVariant(rawGet(obj).get());
+          const auto ref = rawGet(obj);
+          if (auto held = ref.shared())
+            return PhVariant(std::move(held));
+          return PhVariant(ref.get());
         };
       } else {
         return
@@ -170,13 +169,23 @@ private:
     using D = std::decay_t<PropType>;
     if constexpr (PhTypeTraits::AnyPointer<D>) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
-      if constexpr (PhTypeTraits::PhSharedRefPointer<D>) {
+      if constexpr (PhTypeTraits::PhRefPointer<D>) {
+        // Shared ownership is handed on (the reference keeps it if the object
+        // is an asset); a borrowed pointer is watched.
         return [rawSet](void *obj, const PhVariant &v) {
-          rawSet(obj, D(PhVariantCast::to<E>(v)));
-        };
-      } else if constexpr (PhTypeTraits::PhRefPointer<D>) {
-        return [rawSet](void *obj, const PhVariant &v) {
-          rawSet(obj, D(v.getValue<E *>()));
+          if (v.isObjectRef())
+            if (auto shared = PhVariantCast::to<E>(v)) {
+              rawSet(obj, D(std::move(shared)));
+              return;
+            }
+          auto *raw = static_cast<E *>(
+              PhVariantCast::toRaw(v, PhTypeRegistry::getType<E>()));
+          // An object of a class reflection does not know, held as exactly the
+          // declared type.
+          if (!raw && v.getTypeInfo() == typeid(E))
+            raw = static_cast<E *>(v.isRawRef() ? v.getRawPtr()
+                                                : v.getObjectRef().get());
+          rawSet(obj, D(raw));
         };
       } else if constexpr (PhTypeTraits::SharedPointer<D>) {
         return [rawSet](void *obj, const PhVariant &v) {
@@ -507,7 +516,7 @@ public:
     propInfo.setName(std::string(name));
     applyPropType<D>(propInfo);
 
-    if constexpr (PhTypeTraits::ReferencePointer<D>) {
+    if constexpr (PhTypeTraits::PhRefPointer<D>) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
       propInfo.addMetadata(PhMeta::RefType,
                            PhVariant(PhTypeTraits::typeNameOf<E>()));
@@ -537,7 +546,7 @@ public:
     propInfo.setName(std::string(name));
     applyPropType<D>(propInfo);
 
-    if constexpr (PhTypeTraits::ReferencePointer<D>) {
+    if constexpr (PhTypeTraits::PhRefPointer<D>) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
       propInfo.addMetadata(PhMeta::RefType,
                            PhVariant(PhTypeTraits::typeNameOf<E>()));
@@ -573,7 +582,7 @@ public:
     propInfo.setName(std::string(name));
     applyPropType<D>(propInfo);
 
-    if constexpr (PhTypeTraits::ReferencePointer<D>) {
+    if constexpr (PhTypeTraits::PhRefPointer<D>) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
       propInfo.addMetadata(PhMeta::RefType,
                            PhVariant(PhTypeTraits::typeNameOf<E>()));
@@ -597,7 +606,7 @@ public:
     checkPropertyType<PropType, true>();
     static_assert(!LambdaHeldReference<PropType>,
                   "a reference property must be registered through member "
-                  "functions (a PhSharedRef / PhRef getter and setter)");
+                  "functions (a PhRef getter and setter)");
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
@@ -653,7 +662,7 @@ public:
     checkPropertyType<PropType, false>();
     static_assert(!LambdaHeldReference<PropType>,
                   "a reference property must be registered through member "
-                  "functions (a PhSharedRef / PhRef getter and setter)");
+                  "functions (a PhRef getter and setter)");
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));

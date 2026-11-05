@@ -37,8 +37,8 @@ public:
   PhAudioSourceComponent3d &
   operator=(const PhAudioSourceComponent3d &) = delete;
 
-  void setClip(PhSharedRef<PhAudioClipResource> clip);
-  PhSharedRef<PhAudioClipResource> getClip() const;
+  void setClip(PhRef<PhAudioClipResource> clip);
+  PhRef<PhAudioClipResource> getClip() const;
 
   void setLoop(bool loop);
   bool getLoop() const;

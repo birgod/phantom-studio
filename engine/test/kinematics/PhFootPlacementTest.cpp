@@ -62,9 +62,8 @@ PhNode3d *ground(PhNode3d &parent, float x, float z, float top, float width,
                  float depth, float slope = 0.0f) {
   PhNode3d *node = parent.createChild("Ground");
   auto mesh = std::make_shared<PhMeshComponent3d>();
-  mesh->setMesh(
-      PhSharedRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
-          PhPrimitiveMesh3d::makeBoxGeometry(width, 0.2f, depth))));
+  mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(width, 0.2f, depth))));
   node->addComponent(mesh);
   node->transform().setRotation(
       PhQuaternionf(Quat(Eigen::AngleAxisf(slope, Vec3::UnitX()))));

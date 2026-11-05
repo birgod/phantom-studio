@@ -493,7 +493,7 @@ TEST(PhSpriteComponent2dTest, SourceAndRendererEditsNotifyNode) {
   });
 
   auto texture = std::make_shared<PhImageTextureResource>();
-  sprite->setTexture(PhSharedRef<PhTextureResource>(
+  sprite->setTexture(PhRef<PhTextureResource>(
       std::static_pointer_cast<PhTextureResource>(texture)));
   sprite->setFlipHorizontal(true);
   sprite->setFlipVertical(true);
@@ -760,8 +760,8 @@ TEST(PhTextComponent2dTest, ContentModeTracksTextLayoutSize) {
 
   PhNode2d node("Text");
   auto text = std::make_shared<PhTextComponent2d>();
-  text->setFont(PhSharedRef<PhFontResource>(
-      std::static_pointer_cast<PhFontResource>(font)));
+  text->setFont(
+      PhRef<PhFontResource>(std::static_pointer_cast<PhFontResource>(font)));
   text->setFontSize(40);
   text->setText("Hello");
   node.addComponent(text);
@@ -790,8 +790,8 @@ TEST(PhTextComponent2dTest, MultilineContentTracksLineSpacing) {
 
   PhNode2d node("Text");
   auto text = std::make_shared<PhTextComponent2d>();
-  text->setFont(PhSharedRef<PhFontResource>(
-      std::static_pointer_cast<PhFontResource>(font)));
+  text->setFont(
+      PhRef<PhFontResource>(std::static_pointer_cast<PhFontResource>(font)));
   text->setText("One\nTwo");
   node.addComponent(text);
 

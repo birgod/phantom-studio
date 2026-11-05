@@ -19,10 +19,10 @@ PhAudioPlayerNode::PhAudioPlayerNode() : _impl(std::make_unique<Impl>()) {
 
 PhAudioPlayerNode::~PhAudioPlayerNode() = default;
 
-PhSharedRef<PhAudioClipResource> PhAudioPlayerNode::clip() const {
+PhRef<PhAudioClipResource> PhAudioPlayerNode::clip() const {
   return _impl->player.getClip();
 }
-void PhAudioPlayerNode::setClip(PhSharedRef<PhAudioClipResource> clip) {
+void PhAudioPlayerNode::setClip(PhRef<PhAudioClipResource> clip) {
   if (_impl->player.getClip().shared() == clip.shared())
     return;
   _impl->player.setClip(clip);

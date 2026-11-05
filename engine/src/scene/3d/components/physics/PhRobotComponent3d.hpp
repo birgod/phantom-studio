@@ -43,8 +43,8 @@ public:
   PhRobotComponent3d(const PhRobotComponent3d &) = delete;
   PhRobotComponent3d &operator=(const PhRobotComponent3d &) = delete;
 
-  PhSharedRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> getDevice() const;
+  void setDevice(PhRef<PhDeviceResource> device);
 
   // Changed while the scene runs, it takes effect at once, the joints back at
   // their zeros first.

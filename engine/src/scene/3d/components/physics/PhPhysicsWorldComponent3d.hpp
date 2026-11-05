@@ -66,6 +66,6 @@ public:
 
   // Tuning for whichever backend runs this world. Serialized inline, so a world
   // keeps its solver settings without anyone having to author an asset.
-  PhSharedRef<PhPhysicsSettingsResource> getSettings() const;
-  void setSettings(PhSharedRef<PhPhysicsSettingsResource> settings);
+  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhRef<PhPhysicsSettingsResource> settings);
 };

@@ -25,7 +25,7 @@ struct PhRigidBodyComponent3d::Impl {
   PhVector3f fluidSemiAxes{0.0f, 0.0f, 0.0f};
   PhVector3f fluidCenter{0.0f, 0.0f, 0.0f};
   PhQuaternionf fluidRotation{1.0f, 0.0f, 0.0f, 0.0f};
-  PhSharedRef<PhPhysicsSettingsResource> settings;
+  PhRef<PhPhysicsSettingsResource> settings;
   float magnusLift = 1.0f;
   float fluidDensity = 0.0f;
   float fluidViscosity = 0.0f;
@@ -281,13 +281,12 @@ void PhRigidBodyComponent3d::setFluidRotation(const PhQuaternionf &rotation) {
   notifyPropertyChanged("fluidRotation");
 }
 
-PhSharedRef<PhPhysicsSettingsResource>
-PhRigidBodyComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhRigidBodyComponent3d::getSettings() const {
   return _impl->settings;
 }
 
 void PhRigidBodyComponent3d::setSettings(
-    PhSharedRef<PhPhysicsSettingsResource> settings) {
+    PhRef<PhPhysicsSettingsResource> settings) {
   if (_impl->settings.get() == settings.get())
     return;
   _impl->settings = std::move(settings);

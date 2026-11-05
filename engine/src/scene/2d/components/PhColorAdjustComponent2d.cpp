@@ -9,7 +9,7 @@ struct PhColorAdjustComponent2d::Impl {
   // The material carries the settings, so there is one copy of them rather
   // than values here mirrored into a material every frame.
   mutable PhColorAdjustMaterial2d material;
-  PhSharedRef<PhColorLutResource> lut;
+  PhRef<PhColorLutResource> lut;
 };
 
 PhColorAdjustComponent2d::PhColorAdjustComponent2d()
@@ -64,7 +64,7 @@ void PhColorAdjustComponent2d::setGain(const PhColor &gain) {
   notifyPropertyChanged("gain");
 }
 
-void PhColorAdjustComponent2d::setLut(PhSharedRef<PhColorLutResource> lut) {
+void PhColorAdjustComponent2d::setLut(PhRef<PhColorLutResource> lut) {
   if (_impl->lut.shared() == lut.shared())
     return;
   _impl->lut = lut.shared();
@@ -72,7 +72,7 @@ void PhColorAdjustComponent2d::setLut(PhSharedRef<PhColorLutResource> lut) {
   notifyPropertyChanged("lut");
 }
 
-PhSharedRef<PhColorLutResource> PhColorAdjustComponent2d::getLut() const {
+PhRef<PhColorLutResource> PhColorAdjustComponent2d::getLut() const {
   return _impl->lut.shared();
 }
 

@@ -5,7 +5,7 @@
 #include "PhReflection.hpp"
 
 struct PhMicrophoneNode::Impl {
-  PhSharedRef<PhMicrophoneResource> microphone;
+  PhRef<PhMicrophoneResource> microphone;
 };
 
 PhMicrophoneNode::PhMicrophoneNode() : _impl(std::make_unique<Impl>()) {
@@ -17,12 +17,11 @@ PhMicrophoneNode::PhMicrophoneNode() : _impl(std::make_unique<Impl>()) {
 
 PhMicrophoneNode::~PhMicrophoneNode() = default;
 
-PhSharedRef<PhMicrophoneResource> PhMicrophoneNode::microphone() const {
+PhRef<PhMicrophoneResource> PhMicrophoneNode::microphone() const {
   return _impl->microphone.shared();
 }
 
-void PhMicrophoneNode::setMicrophone(
-    PhSharedRef<PhMicrophoneResource> microphone) {
+void PhMicrophoneNode::setMicrophone(PhRef<PhMicrophoneResource> microphone) {
   if (_impl->microphone.shared() == microphone.shared())
     return;
   _impl->microphone = microphone.shared();

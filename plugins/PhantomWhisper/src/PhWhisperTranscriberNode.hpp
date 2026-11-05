@@ -9,7 +9,7 @@
 // asset of the project, and hints.
 class PhWhisperTranscriberNode : public PhTranscriberNode {
 private:
-  PhSharedRef<PhWhisperModelResource> _model;
+  PhRef<PhWhisperModelResource> _model;
   PhWhisperTranscription _transcription;
 
 public:
@@ -17,8 +17,8 @@ public:
 
   // Empty is the default: the Whisper settings' model, then the project's
   // first.
-  PhSharedRef<PhWhisperModelResource> model() const { return _model; }
-  void setModel(PhSharedRef<PhWhisperModelResource> model);
+  PhRef<PhWhisperModelResource> model() const { return _model; }
+  void setModel(PhRef<PhWhisperModelResource> model);
   const std::string &language() const { return _transcription.language; }
   void setLanguage(const std::string &language);
   const std::string &hints() const { return _transcription.prompt; }

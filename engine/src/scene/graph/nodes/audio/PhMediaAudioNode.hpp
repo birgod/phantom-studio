@@ -20,8 +20,8 @@ public:
   PhMediaAudioNode();
   ~PhMediaAudioNode() override;
 
-  PhSharedRef<PhMovieResource> source() const;
-  void setSource(PhSharedRef<PhMovieResource> source);
+  PhRef<PhMovieResource> source() const;
+  void setSource(PhRef<PhMovieResource> source);
 
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);

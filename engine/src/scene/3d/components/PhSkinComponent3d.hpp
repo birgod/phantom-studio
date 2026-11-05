@@ -47,8 +47,8 @@ public:
   PhSkinComponent3d(const PhSkinComponent3d &) = delete;
   PhSkinComponent3d &operator=(const PhSkinComponent3d &) = delete;
 
-  PhSharedRef<PhSkin3dResource> getSkin() const;
-  void setSkin(PhSharedRef<PhSkin3dResource> skin);
+  PhRef<PhSkin3dResource> getSkin() const;
+  void setSkin(PhRef<PhSkin3dResource> skin);
   // The node the skin's joint paths are under: the model's root.
   PhRef<PhNode3d> getSkeleton() const;
   void setSkeleton(PhRef<PhNode3d> skeleton);

@@ -302,7 +302,7 @@ TEST(PhUndistortNode, SaysWhatItNeedsAndNeverPassesThePictureThrough) {
   EXPECT_NE(error.find("Choose"), std::string::npos) << error;
 
   auto calibrator = std::make_shared<PhLensCalibratorResource>();
-  node.setLens(PhSharedRef<PhResource>(calibrator));
+  node.setLens(PhRef<PhResource>(calibrator));
   EXPECT_FALSE(node.readsRings());
   EXPECT_EQ(runNode(node, picture, error), nullptr);
   EXPECT_NE(error.find("solved"), std::string::npos) << error;
@@ -328,7 +328,7 @@ TEST(PhUndistortNode, ReadsALensAtItsRings) {
   lens->addMeasurement(1.0f, 0.0f, straight);
 
   PhUndistortNode node;
-  node.setLens(PhSharedRef<PhResource>(lens));
+  node.setLens(PhRef<PhResource>(lens));
   EXPECT_TRUE(node.readsRings());
   const auto picture = spotsThrough(barrel(), PhPixelFormat::R8, 1);
   std::string error;

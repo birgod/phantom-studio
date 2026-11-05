@@ -72,7 +72,7 @@ struct Canvas {
     layer->setSize(size);
     auto spriteComponent = std::make_shared<PhSpriteComponent2d>();
     sprite = spriteComponent.get();
-    spriteComponent->setTexture(PhSharedRef<PhTextureResource>(texture));
+    spriteComponent->setTexture(PhRef<PhTextureResource>(texture));
     layer->addComponent(std::move(spriteComponent));
     layer->addComponent(std::make_shared<PhRendererComponent2d>());
     scene.load(); // what runs updateContent, as a runtime has it
@@ -199,8 +199,7 @@ TEST_F(PhStructuredLightRender, AFittedWarpLooksSquareFromTheCamera) {
   auto warp = std::make_shared<PhWarpComponent2d>();
   auto *warpComponent = warp.get();
   canvas.layer->addComponent(std::move(warp));
-  warpComponent->setStructuredLight(
-      PhSharedRef<PhStructuredLightResource>(scanner));
+  warpComponent->setStructuredLight(PhRef<PhStructuredLightResource>(scanner));
   warpComponent->setTessellation(8);
   const PhVector4f region(120.0f, 60.0f, 400.0f, 240.0f);
   warpComponent->setScanRegion(region);

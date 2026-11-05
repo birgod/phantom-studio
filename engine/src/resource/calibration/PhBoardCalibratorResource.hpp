@@ -29,15 +29,15 @@ public:
   PhBoardCalibratorResource();
   ~PhBoardCalibratorResource() override;
 
-  PhSharedRef<PhDeviceResource> getCamera() const;
-  void setCamera(PhSharedRef<PhDeviceResource> camera);
+  PhRef<PhDeviceResource> getCamera() const;
+  void setCamera(PhRef<PhDeviceResource> camera);
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;
   // Where the camera's lens comes from: what this solved. With none, what its
   // sensor says of itself.
-  PhSharedRef<PhLensCalibratorResource> getLensCalibrator() const;
-  void setLensCalibrator(PhSharedRef<PhLensCalibratorResource> calibrator);
+  PhRef<PhLensCalibratorResource> getLensCalibrator() const;
+  void setLensCalibrator(PhRef<PhLensCalibratorResource> calibrator);
 
   std::string getStatus() const;
   // Pictures looked at so far: for whoever has to wait for one to be seen.

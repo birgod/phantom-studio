@@ -39,9 +39,9 @@ std::shared_ptr<PhImage> annotated(const PhImage &source,
 struct PhBoardCalibratorResource::Impl {
   PhBoardCalibratorResource *owner = nullptr;
   mutable std::mutex mutex;
-  PhSharedRef<PhDeviceResource> camera;
+  PhRef<PhDeviceResource> camera;
   std::string sensor;
-  PhSharedRef<PhLensCalibratorResource> lensCalibrator;
+  PhRef<PhLensCalibratorResource> lensCalibrator;
   std::vector<PhBoardDetection> latest;
   PhCameraIntrinsics frameLens;
   std::string status = "Not in use.";
@@ -129,11 +129,10 @@ PhBoardCalibratorResource::~PhBoardCalibratorResource() {
   }
 }
 
-PhSharedRef<PhDeviceResource> PhBoardCalibratorResource::getCamera() const {
+PhRef<PhDeviceResource> PhBoardCalibratorResource::getCamera() const {
   return _impl->camera.shared();
 }
-void PhBoardCalibratorResource::setCamera(
-    PhSharedRef<PhDeviceResource> camera) {
+void PhBoardCalibratorResource::setCamera(PhRef<PhDeviceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->camera = camera.shared();
@@ -157,12 +156,12 @@ std::string PhBoardCalibratorResource::getSensorListStr() const {
                 : std::string();
 }
 
-PhSharedRef<PhLensCalibratorResource>
+PhRef<PhLensCalibratorResource>
 PhBoardCalibratorResource::getLensCalibrator() const {
   return _impl->lensCalibrator.shared();
 }
 void PhBoardCalibratorResource::setLensCalibrator(
-    PhSharedRef<PhLensCalibratorResource> calibrator) {
+    PhRef<PhLensCalibratorResource> calibrator) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->lensCalibrator = calibrator.shared();

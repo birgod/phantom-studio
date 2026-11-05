@@ -151,7 +151,7 @@ PhAudioPlayer::PhAudioPlayer() : _impl(std::make_unique<Impl>()) {}
 
 PhAudioPlayer::~PhAudioPlayer() { close(); }
 
-void PhAudioPlayer::setClip(PhSharedRef<PhAudioClipResource> clip) {
+void PhAudioPlayer::setClip(PhRef<PhAudioClipResource> clip) {
   if (_impl->clip.shared() == clip.shared())
     return;
   const bool active = _impl->active;
@@ -162,7 +162,7 @@ void PhAudioPlayer::setClip(PhSharedRef<PhAudioClipResource> clip) {
     open();
 }
 
-PhSharedRef<PhAudioClipResource> PhAudioPlayer::getClip() const {
+PhRef<PhAudioClipResource> PhAudioPlayer::getClip() const {
   return _impl->clip.shared();
 }
 

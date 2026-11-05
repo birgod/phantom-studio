@@ -138,8 +138,8 @@ protected:
     camera = std::make_shared<FakeCamera>();
     board = std::make_shared<PhCalibrationBoardResource>();
     calibrator = std::make_shared<PhLensCalibratorResource>();
-    calibrator->setCamera(PhSharedRef<PhDeviceResource>(camera));
-    calibrator->setBoard(PhSharedRef<PhCalibrationBoardResource>(board));
+    calibrator->setCamera(PhRef<PhDeviceResource>(camera));
+    calibrator->setBoard(PhRef<PhCalibrationBoardResource>(board));
   }
   void TearDown() override {
     if (!_ready)
@@ -582,7 +582,7 @@ TEST_F(PhCalibrationFixture, ACameraTakesTheLensAndGivesItBack) {
   node->addComponent(component);
   component->setResolution({1920, 1080});
   component->setFieldOfView(40.0f);
-  component->setCalibrator(PhSharedRef<PhLensCalibratorResource>(calibrator));
+  component->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
 
   PhApplyLensCalibrationCommand apply(component.get());
   apply.execute();
@@ -600,7 +600,7 @@ TEST_F(PhCalibrationFixture, ASolutionJoinsALensAtItsPosition) {
   EXPECT_FALSE(calibrator->addToLens());
   EXPECT_NE(calibrator->getStatus().find("lens"), std::string::npos);
   auto lens = std::make_shared<PhLensResource>();
-  calibrator->setLens(PhSharedRef<PhLensResource>(lens));
+  calibrator->setLens(PhRef<PhLensResource>(lens));
   EXPECT_FALSE(calibrator->addToLens());
   EXPECT_NE(calibrator->getStatus().find("Solve"), std::string::npos);
 
@@ -640,7 +640,7 @@ TEST_F(PhCalibrationFixture, ACameraIsPlacedFromTheBoardAndPutBack) {
   node->transform().setPosition(PhVector3f(9.0f, 9.0f, 9.0f));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
-  component->setCalibrator(PhSharedRef<PhLensCalibratorResource>(calibrator));
+  component->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
 
   PhPlaceCameraFromBoardCommand place(component.get());
   place.execute();
@@ -663,7 +663,7 @@ TEST_F(PhCalibrationFixture, WithNoBoardInViewACameraStaysPut) {
   node->transform().setPosition(PhVector3f(1.0f, 2.0f, 3.0f));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
-  component->setCalibrator(PhSharedRef<PhLensCalibratorResource>(calibrator));
+  component->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
 
   PhPlaceCameraFromBoardCommand place(component.get());
   place.execute();

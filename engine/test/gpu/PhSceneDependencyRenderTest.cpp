@@ -127,7 +127,7 @@ protected:
         PhPrimitiveMesh3d::makePlaneGeometry(4.0f, 4.0f));
     _keepAlive.push_back(plane);
     auto mesh = std::make_shared<PhMeshComponent3d>();
-    mesh->setMesh(PhSharedRef<PhMesh3dResource>(plane));
+    mesh->setMesh(PhRef<PhMesh3dResource>(plane));
     screenNode->addComponent(std::move(mesh));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     _screen = renderer.get();
@@ -207,7 +207,7 @@ protected:
         resources->create<PhUnlitMaterial3dResource>("materials/program");
     ASSERT_NE(material, nullptr);
     _materials.push_back("materials/program");
-    material->setBaseColorMap(PhSharedRef<PhTextureResource>(texture));
+    material->setBaseColorMap(PhRef<PhTextureResource>(texture));
     edit(*studio(), [&] { _screen->setMaterialAt(0, material); });
   }
 
@@ -522,7 +522,7 @@ TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
   pointLayer();
   edit(*show(), [&] {
     auto output = std::make_shared<PhOutputComponent2d>();
-    output->setTarget(PhSharedRef<PhOutputResource>(device));
+    output->setTarget(PhRef<PhOutputResource>(device));
     output->setOutputEnabled(true);
     _canvasNode->addComponent(std::move(output));
   });
@@ -581,7 +581,7 @@ TEST_F(PhSceneDependencyRender, DISABLED_MeasureALiveRunWithAndWithoutWaiting) {
   pointLayer();
   edit(*show(), [&] {
     auto output = std::make_shared<PhOutputComponent2d>();
-    output->setTarget(PhSharedRef<PhOutputResource>(device));
+    output->setTarget(PhRef<PhOutputResource>(device));
     output->setOutputEnabled(true);
     _canvasNode->addComponent(std::move(output));
   });

@@ -28,9 +28,9 @@ struct PhLitMaterial3dResource::Impl {
   PhColor emissionColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissionLuminance = 0.0f;
 
-  PhSharedRef<PhTextureResource> baseColorMap;
-  PhSharedRef<PhTextureResource> normalMap;
-  PhSharedRef<PhTextureResource> emissionColorMap;
+  PhRef<PhTextureResource> baseColorMap;
+  PhRef<PhTextureResource> normalMap;
+  PhRef<PhTextureResource> emissionColorMap;
 };
 
 PhLitMaterial3dResource::PhLitMaterial3dResource()
@@ -97,36 +97,32 @@ void PhLitMaterial3dResource::setEmissionLuminance(float v) {
   notifyPropertyChanged("emissionLuminance");
 }
 
-void PhLitMaterial3dResource::setBaseColorMap(
-    PhSharedRef<PhTextureResource> t) {
+void PhLitMaterial3dResource::setBaseColorMap(PhRef<PhTextureResource> t) {
   if (_impl->baseColorMap.shared() == t.shared())
     return;
   _impl->baseColorMap = t.shared();
   notifyPropertyChanged("baseColorMap");
 }
-void PhLitMaterial3dResource::setNormalMap(PhSharedRef<PhTextureResource> t) {
+void PhLitMaterial3dResource::setNormalMap(PhRef<PhTextureResource> t) {
   if (_impl->normalMap.shared() == t.shared())
     return;
   _impl->normalMap = t.shared();
   notifyPropertyChanged("normalMap");
 }
-void PhLitMaterial3dResource::setEmissionColorMap(
-    PhSharedRef<PhTextureResource> t) {
+void PhLitMaterial3dResource::setEmissionColorMap(PhRef<PhTextureResource> t) {
   if (_impl->emissionColorMap.shared() == t.shared())
     return;
   _impl->emissionColorMap = t.shared();
   notifyPropertyChanged("emissionColorMap");
 }
 
-PhSharedRef<PhTextureResource>
-PhLitMaterial3dResource::getBaseColorMap() const {
+PhRef<PhTextureResource> PhLitMaterial3dResource::getBaseColorMap() const {
   return _impl->baseColorMap.shared();
 }
-PhSharedRef<PhTextureResource> PhLitMaterial3dResource::getNormalMap() const {
+PhRef<PhTextureResource> PhLitMaterial3dResource::getNormalMap() const {
   return _impl->normalMap.shared();
 }
-PhSharedRef<PhTextureResource>
-PhLitMaterial3dResource::getEmissionColorMap() const {
+PhRef<PhTextureResource> PhLitMaterial3dResource::getEmissionColorMap() const {
   return _impl->emissionColorMap.shared();
 }
 

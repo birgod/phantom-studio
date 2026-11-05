@@ -15,13 +15,12 @@ PhScene *PhTimelineComponent3d::scene() const {
   return node ? node->getScene() : nullptr;
 }
 
-PhSharedRef<PhTimelineResource>
-PhTimelineComponent3d::timelineResource() const {
+PhRef<PhTimelineResource> PhTimelineComponent3d::timelineResource() const {
   return _timelineRef.shared();
 }
 
 void PhTimelineComponent3d::setTimelineResource(
-    PhSharedRef<PhTimelineResource> resource) {
+    PhRef<PhTimelineResource> resource) {
   if (_timelineRef.shared() == resource.shared())
     return;
   _timelineRef = resource.shared();

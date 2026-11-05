@@ -1,7 +1,7 @@
 #include "PhLensedOptics.hpp"
 #include "PhLensResource.hpp"
 
-void PhLensedOptics::setLens(PhSharedRef<PhLensResource> lens) {
+void PhLensedOptics::setLens(PhRef<PhLensResource> lens) {
   _lens = std::move(lens);
   _state = {};
   _stateLens = nullptr;

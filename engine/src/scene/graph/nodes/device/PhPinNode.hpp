@@ -26,8 +26,8 @@ public:
   PhPinNode();
   ~PhPinNode() override;
 
-  PhSharedRef<PhDeviceResource> device() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> device() const;
+  void setDevice(PhRef<PhDeviceResource> device);
 
   // The device's pins, "number\tlabel" per line (options_method).
   std::string getPinListStr() const;

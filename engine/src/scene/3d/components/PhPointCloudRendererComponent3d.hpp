@@ -26,8 +26,8 @@ public:
   PhPointCloudRendererComponent3d &
   operator=(PhPointCloudRendererComponent3d &&) = delete;
 
-  void setPointCloud(PhSharedRef<PhPointCloudResource> pointCloud);
-  PhSharedRef<PhPointCloudResource> getPointCloud() const;
+  void setPointCloud(PhRef<PhPointCloudResource> pointCloud);
+  PhRef<PhPointCloudResource> getPointCloud() const;
 
   void setColorMode(PhPointCloudColorMode mode);
   PhPointCloudColorMode getColorMode() const;

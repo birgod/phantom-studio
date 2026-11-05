@@ -319,8 +319,8 @@ TEST(PhTrackingDelayResource, MeasuresARigAndGivesTheAnswersToWhatFollowsIt) {
   const Wall wall(9);
   auto rig = std::make_shared<FakeRig>();
   auto meter = std::make_shared<PhTrackingDelayResource>();
-  meter->setPicture(PhSharedRef<PhResource>(rig));
-  meter->setTracker(PhSharedRef<PhDeviceResource>(rig));
+  meter->setPicture(PhRef<PhResource>(rig));
+  meter->setTracker(PhRef<PhDeviceResource>(rig));
   meter->setSeconds(6.0f);
   // Status before anything is running, then a rig that keeps sending.
   const double poseTruth = 0.066;
@@ -369,7 +369,7 @@ TEST(PhTrackingDelayResource, MeasuresARigAndGivesTheAnswersToWhatFollowsIt) {
   EXPECT_NEAR(meter->getLensDelay(), lensTruth, 0.03);
 
   auto pose = std::make_shared<PhTrackedPoseComponent3d>();
-  pose->setDelayMeter(PhSharedRef<PhTrackingDelayResource>(meter));
+  pose->setDelayMeter(PhRef<PhTrackingDelayResource>(meter));
   pose->setDelay(0.02);
   PhApplyTrackingDelayCommand applyPose(pose.get());
   applyPose.execute();
@@ -378,7 +378,7 @@ TEST(PhTrackingDelayResource, MeasuresARigAndGivesTheAnswersToWhatFollowsIt) {
   EXPECT_DOUBLE_EQ(pose->getDelay(), 0.02);
 
   auto lens = std::make_shared<PhTrackedLensComponent3d>();
-  lens->setDelayMeter(PhSharedRef<PhTrackingDelayResource>(meter));
+  lens->setDelayMeter(PhRef<PhTrackingDelayResource>(meter));
   PhApplyTrackingDelayCommand applyLens(lens.get());
   applyLens.execute();
   EXPECT_NEAR(lens->getDelay(), meter->getLensDelay(), 1e-6);

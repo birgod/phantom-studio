@@ -24,7 +24,7 @@ bool sameButCase(const std::string &a, const std::string &b) {
 } // namespace
 
 struct PhExpressionsComponent3d::Impl {
-  PhSharedRef<PhDeviceResource> device;
+  PhRef<PhDeviceResource> device;
   std::string sensor;
   std::map<std::string, std::string> targets;
   double weight = 1.0;
@@ -51,10 +51,10 @@ PhMorphTargetsComponent3d *morphsOf(PhNode3d *node) {
 
 } // namespace
 
-PhSharedRef<PhDeviceResource> PhExpressionsComponent3d::getDevice() const {
+PhRef<PhDeviceResource> PhExpressionsComponent3d::getDevice() const {
   return _impl->device.shared();
 }
-void PhExpressionsComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
+void PhExpressionsComponent3d::setDevice(PhRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

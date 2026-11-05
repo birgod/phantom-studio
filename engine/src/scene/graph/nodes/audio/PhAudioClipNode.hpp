@@ -20,8 +20,8 @@ public:
   PhAudioClipNode();
   ~PhAudioClipNode() override;
 
-  PhSharedRef<PhAudioClipResource> clip() const;
-  void setClip(PhSharedRef<PhAudioClipResource> clip);
+  PhRef<PhAudioClipResource> clip() const;
+  void setClip(PhRef<PhAudioClipResource> clip);
 
   void process() override;
 

@@ -872,7 +872,7 @@ protected:
 
 TEST_F(PhObjectNodes, AnObjectSensorSaysWhoIsThereAndWhoCameAndWent) {
   PhObjectSensorNode node;
-  node.setDevice(PhSharedRef<PhDeviceResource>(tracker));
+  node.setDevice(PhRef<PhDeviceResource>(tracker));
   publish({7, 9});
   node.process();
   EXPECT_DOUBLE_EQ(node.findOutput("count")->value().toReal(), 2.0);

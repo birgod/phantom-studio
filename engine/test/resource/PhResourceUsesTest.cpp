@@ -22,18 +22,18 @@ protected:
 // names, a list, and a read-only view.
 class User : public PhSceneObject {
 public:
-  PhSharedRef<UsedResource> used;
-  PhSharedRef<UsedResource> named;
+  PhRef<UsedResource> used;
+  PhRef<UsedResource> named;
   std::vector<std::shared_ptr<UsedResource>> list;
   bool usedWasEnabledInOnLoad = false;
 
-  PhSharedRef<UsedResource> getUsed() const { return used; }
-  void setUsed(PhSharedRef<UsedResource> r) {
+  PhRef<UsedResource> getUsed() const { return used; }
+  void setUsed(PhRef<UsedResource> r) {
     used = std::move(r);
     notifyPropertyChanged("used");
   }
-  PhSharedRef<UsedResource> getNamed() const { return named; }
-  void setNamed(PhSharedRef<UsedResource> r) {
+  PhRef<UsedResource> getNamed() const { return named; }
+  void setNamed(PhRef<UsedResource> r) {
     named = std::move(r);
     notifyPropertyChanged("named");
   }
@@ -42,7 +42,7 @@ public:
     list = std::move(l);
     notifyPropertyChanged("list");
   }
-  PhSharedRef<UsedResource> peek() const { return used; }
+  PhRef<UsedResource> peek() const { return used; }
   void changedEverything() { notifyPropertyChanged(); }
 
   void onLoad() override { usedWasEnabledInOnLoad = used && used->isEnabled(); }
@@ -51,9 +51,9 @@ public:
 // A resource that uses another, as a material uses its textures.
 class UsingResource : public PhResource {
 public:
-  PhSharedRef<UsedResource> inner;
-  PhSharedRef<UsedResource> getInner() const { return inner; }
-  void setInner(PhSharedRef<UsedResource> r) {
+  PhRef<UsedResource> inner;
+  PhRef<UsedResource> getInner() const { return inner; }
+  void setInner(PhRef<UsedResource> r) {
     inner = std::move(r);
     notifyPropertyChanged("inner");
   }

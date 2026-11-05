@@ -20,8 +20,8 @@ public:
   ~PhStillCaptureNode() override;
 
   // Any device asset that offers a still camera.
-  PhSharedRef<PhDeviceResource> device() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> device() const;
+  void setDevice(PhRef<PhDeviceResource> device);
 
   bool needsGraphTick() const override;
 

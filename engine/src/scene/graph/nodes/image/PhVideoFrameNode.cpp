@@ -24,11 +24,11 @@ PhVideoFrameNode::PhVideoFrameNode() : _impl(std::make_unique<Impl>()) {
 
 PhVideoFrameNode::~PhVideoFrameNode() = default;
 
-PhSharedRef<PhMovieResource> PhVideoFrameNode::source() const {
+PhRef<PhMovieResource> PhVideoFrameNode::source() const {
   return _impl->player.getSource();
 }
 
-void PhVideoFrameNode::setSource(PhSharedRef<PhMovieResource> source) {
+void PhVideoFrameNode::setSource(PhRef<PhMovieResource> source) {
   if (_impl->player.getSource().shared() == source.shared())
     return;
   _impl->player.setSource(source);

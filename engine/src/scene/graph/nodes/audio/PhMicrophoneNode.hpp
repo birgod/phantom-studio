@@ -19,8 +19,8 @@ public:
   PhMicrophoneNode();
   ~PhMicrophoneNode() override;
 
-  PhSharedRef<PhMicrophoneResource> microphone() const;
-  void setMicrophone(PhSharedRef<PhMicrophoneResource> microphone);
+  PhRef<PhMicrophoneResource> microphone() const;
+  void setMicrophone(PhRef<PhMicrophoneResource> microphone);
 
   void process() override;
 

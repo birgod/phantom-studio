@@ -87,18 +87,18 @@ public:
   // Texture maps (all optional), each named for the parameter it drives. Held
   // as resource references (refType) so they serialize by id and edit as object
   // references in the property panel.
-  void setBaseColorMap(PhSharedRef<PhTextureResource> tex);
-  void setNormalMap(PhSharedRef<PhTextureResource> tex);
+  void setBaseColorMap(PhRef<PhTextureResource> tex);
+  void setNormalMap(PhRef<PhTextureResource> tex);
   // glTF's packing: green is roughness, blue is metalness.
-  void setMetalnessRoughnessMap(PhSharedRef<PhTextureResource> tex);
-  void setGeometryOcclusionMap(PhSharedRef<PhTextureResource> tex);
-  void setEmissionColorMap(PhSharedRef<PhTextureResource> tex);
+  void setMetalnessRoughnessMap(PhRef<PhTextureResource> tex);
+  void setGeometryOcclusionMap(PhRef<PhTextureResource> tex);
+  void setEmissionColorMap(PhRef<PhTextureResource> tex);
 
-  PhSharedRef<PhTextureResource> getBaseColorMap() const;
-  PhSharedRef<PhTextureResource> getNormalMap() const;
-  PhSharedRef<PhTextureResource> getMetalnessRoughnessMap() const;
-  PhSharedRef<PhTextureResource> getGeometryOcclusionMap() const;
-  PhSharedRef<PhTextureResource> getEmissionColorMap() const;
+  PhRef<PhTextureResource> getBaseColorMap() const;
+  PhRef<PhTextureResource> getNormalMap() const;
+  PhRef<PhTextureResource> getMetalnessRoughnessMap() const;
+  PhRef<PhTextureResource> getGeometryOcclusionMap() const;
+  PhRef<PhTextureResource> getEmissionColorMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   bool hasLiveTexture() const override;

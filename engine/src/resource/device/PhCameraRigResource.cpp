@@ -51,7 +51,7 @@ struct PhCameraRigResource::Impl {
   std::vector<std::shared_ptr<PhDeviceResource>> cameras;
   std::vector<std::shared_ptr<PhLensCalibratorResource>> lenses;
   std::string sensor;
-  PhSharedRef<PhCalibrationBoardResource> board;
+  PhRef<PhCalibrationBoardResource> board;
   float tolerance = 1.0f;
   PhEnvironmentLayout layout = PhEnvironmentLayout::Equirectangular;
   int outputHeight = 1024;
@@ -609,13 +609,12 @@ std::string PhCameraRigResource::getSensorListStr() const {
   return {};
 }
 
-PhSharedRef<PhCalibrationBoardResource> PhCameraRigResource::getBoard() const {
+PhRef<PhCalibrationBoardResource> PhCameraRigResource::getBoard() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->board;
 }
 
-void PhCameraRigResource::setBoard(
-    PhSharedRef<PhCalibrationBoardResource> board) {
+void PhCameraRigResource::setBoard(PhRef<PhCalibrationBoardResource> board) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->board = std::move(board);

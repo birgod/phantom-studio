@@ -105,6 +105,11 @@ public:
   PropertyChangeConnectionId onPropertyChanged(PropertyChangeCallback callback);
   void disconnectPropertyChanged(PropertyChangeConnectionId id);
 
+  // Whether a PhRef to this object keeps it alive. An asset is shared by
+  // whoever uses it and lives as long as one of them does; anything else (a
+  // node, a component) belongs to one owner, and a reference only watches it.
+  virtual bool isHeldByReferences() const { return false; }
+
   template <typename T = PhObject> PhWeakRef<T> makeWeakRef() const {
     return PhWeakRef<T>(_selfLink());
   }

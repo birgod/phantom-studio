@@ -12,7 +12,7 @@ struct PhCollisionShapeResource::Impl {
   PhVector3f halfExtents{0.5f, 0.5f, 0.5f};
   float radius = 0.5f;
   float height = 1.0f;
-  PhSharedRef<PhMesh3dResource> mesh;
+  PhRef<PhMesh3dResource> mesh;
   float simplifyError = 0.0f;
 
   // The simplified mesh and what it was made from. Snapshots are built on
@@ -77,11 +77,11 @@ void PhCollisionShapeResource::setHeight(float height) {
   notifyPropertyChanged("height");
 }
 
-PhSharedRef<PhMesh3dResource> PhCollisionShapeResource::getMesh() const {
+PhRef<PhMesh3dResource> PhCollisionShapeResource::getMesh() const {
   return _impl->mesh;
 }
 
-void PhCollisionShapeResource::setMesh(PhSharedRef<PhMesh3dResource> mesh) {
+void PhCollisionShapeResource::setMesh(PhRef<PhMesh3dResource> mesh) {
   _impl->mesh = std::move(mesh);
   markDirty();
   notifyPropertyChanged("mesh");

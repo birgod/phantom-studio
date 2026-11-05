@@ -97,7 +97,7 @@ struct LayerFixture {
       layer->setSize(size);
     auto spriteComp = std::make_shared<PhSpriteComponent2d>();
     sprite = spriteComp.get();
-    spriteComp->setTexture(PhSharedRef<PhTextureResource>(texture));
+    spriteComp->setTexture(PhRef<PhTextureResource>(texture));
     layer->addComponent(std::move(spriteComp));
     auto rendererComp = std::make_shared<PhRendererComponent2d>();
     renderer = rendererComp.get();
@@ -219,9 +219,10 @@ TEST_F(PhCrop2dRender, TheCropToolShowsTheRestOfThePictureFaintly) {
   canvasNode->addChild(layer);
   layer->setSize({32.0f, 32.0f});
   auto sprite = std::make_shared<PhSpriteComponent2d>();
-  sprite->setTexture(PhSharedRef<PhTextureResource>(
+  sprite->setTexture(PhRef<PhTextureResource>(
       std::static_pointer_cast<PhTextureResource>(texture)));
-  sprite->setCrop({.left = 0.25f, .top = 0.25f, .right = 0.25f, .bottom = 0.25f});
+  sprite->setCrop(
+      {.left = 0.25f, .top = 0.25f, .right = 0.25f, .bottom = 0.25f});
   layer->addComponent(sprite);
   layer->addComponent(std::make_shared<PhRendererComponent2d>());
 
@@ -243,8 +244,8 @@ TEST_F(PhCrop2dRender, TheCropToolShowsTheRestOfThePictureFaintly) {
   // Beside, above and below the window (clear of the handles and outlines).
   for (auto [x, y] : {std::pair{38, 64}, std::pair{90, 64}, std::pair{64, 40},
                       std::pair{64, 88}})
-    EXPECT_NEAR(grey(x, y), 0.4f, 0.06f) << "no faint picture at " << x << ","
-                                         << y;
+    EXPECT_NEAR(grey(x, y), 0.4f, 0.06f)
+        << "no faint picture at " << x << "," << y;
   EXPECT_GT(grey(64, 64), 0.98f) << "the window is the layer, untouched";
   EXPECT_LT(grey(10, 64), 0.02f) << "nothing past the picture's edge";
 

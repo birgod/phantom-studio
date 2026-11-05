@@ -32,8 +32,8 @@ public:
     _player.setBindings(std::move(bindings));
   }
 
-  PhSharedRef<PhAnimationClipResource> clipResource() const;
-  void setClipResource(PhSharedRef<PhAnimationClipResource> resource);
+  PhRef<PhAnimationClipResource> clipResource() const;
+  void setClipResource(PhRef<PhAnimationClipResource> resource);
 
   bool autoPlay() const { return _autoPlay; }
   void setAutoPlay(bool autoPlay) { _autoPlay = autoPlay; }
@@ -60,6 +60,6 @@ private:
   void syncClipOverride();
 
   PhAnimationPlayer _player;
-  PhSharedRef<PhAnimationClipResource> _clipRef;
+  PhRef<PhAnimationClipResource> _clipRef;
   bool _autoPlay = true;
 };

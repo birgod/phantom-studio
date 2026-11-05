@@ -9,7 +9,7 @@ PhLlamaModelNode::PhLlamaModelNode() : PhProviderChatModelNode("llama") {
   setName("Llama Model");
 }
 
-void PhLlamaModelNode::setModelAsset(PhSharedRef<PhLlamaModelResource> asset) {
+void PhLlamaModelNode::setModelAsset(PhRef<PhLlamaModelResource> asset) {
   if (_asset.shared() == asset.shared())
     return;
   _asset = asset;

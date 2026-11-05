@@ -8,7 +8,7 @@
 #include <limits>
 
 struct PhPointCloudRendererComponent3d::Impl {
-  PhSharedRef<PhPointCloudResource> pointCloud;
+  PhRef<PhPointCloudResource> pointCloud;
   PhPointCloudDraw3d draw;
 
   PhPointCloudColorMode colorMode = PhPointCloudColorMode::Attribute;
@@ -25,7 +25,7 @@ PhPointCloudRendererComponent3d::PhPointCloudRendererComponent3d()
 PhPointCloudRendererComponent3d::~PhPointCloudRendererComponent3d() = default;
 
 void PhPointCloudRendererComponent3d::setPointCloud(
-    PhSharedRef<PhPointCloudResource> pointCloud) {
+    PhRef<PhPointCloudResource> pointCloud) {
   if (_impl->pointCloud.get() == pointCloud.get()) {
     return;
   }
@@ -33,7 +33,7 @@ void PhPointCloudRendererComponent3d::setPointCloud(
   notifyPropertyChanged("pointCloud");
 }
 
-PhSharedRef<PhPointCloudResource>
+PhRef<PhPointCloudResource>
 PhPointCloudRendererComponent3d::getPointCloud() const {
   return _impl->pointCloud.shared();
 }

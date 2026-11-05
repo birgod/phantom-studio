@@ -5,7 +5,7 @@
 #include "PhReflection.hpp"
 
 struct PhImageToTextureNode::Impl {
-  PhSharedRef<PhTextureResource> texture;
+  PhRef<PhTextureResource> texture;
   PhImage *lastPushed = nullptr; // identity only; not dereferenced
 };
 
@@ -17,11 +17,11 @@ PhImageToTextureNode::PhImageToTextureNode() : _impl(std::make_unique<Impl>()) {
 
 PhImageToTextureNode::~PhImageToTextureNode() = default;
 
-PhSharedRef<PhTextureResource> PhImageToTextureNode::texture() const {
+PhRef<PhTextureResource> PhImageToTextureNode::texture() const {
   return _impl->texture;
 }
 
-void PhImageToTextureNode::setTexture(PhSharedRef<PhTextureResource> texture) {
+void PhImageToTextureNode::setTexture(PhRef<PhTextureResource> texture) {
   _impl->texture = std::move(texture);
   _impl->lastPushed = nullptr;
   notifyPropertyChanged("texture");

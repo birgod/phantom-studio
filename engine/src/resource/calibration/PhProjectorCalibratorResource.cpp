@@ -28,9 +28,9 @@ PhCalibrationServer *calibrationServer() {
 
 struct PhProjectorCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhSharedRef<PhCalibrationBoardResource> printed;
-  PhSharedRef<PhCalibrationBoardResource> projected;
-  PhSharedRef<PhStructuredLightResource> scanner;
+  PhRef<PhCalibrationBoardResource> printed;
+  PhRef<PhCalibrationBoardResource> projected;
+  PhRef<PhStructuredLightResource> scanner;
   int minCorners = 12;
   std::atomic<bool> scanInProgress{false};
   std::vector<PhProjectorView> views;
@@ -52,13 +52,13 @@ PhProjectorCalibratorResource::~PhProjectorCalibratorResource() {
   }
 }
 
-PhSharedRef<PhStructuredLightResource>
+PhRef<PhStructuredLightResource>
 PhProjectorCalibratorResource::getStructuredLight() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->scanner;
 }
 void PhProjectorCalibratorResource::setStructuredLight(
-    PhSharedRef<PhStructuredLightResource> scanner) {
+    PhRef<PhStructuredLightResource> scanner) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->scanner = std::move(scanner);
@@ -66,12 +66,12 @@ void PhProjectorCalibratorResource::setStructuredLight(
   notifyPropertyChanged("structuredLight");
 }
 
-PhSharedRef<PhCalibrationBoardResource>
+PhRef<PhCalibrationBoardResource>
 PhProjectorCalibratorResource::getPrintedBoard() const {
   return _impl->printed.shared();
 }
 void PhProjectorCalibratorResource::setPrintedBoard(
-    PhSharedRef<PhCalibrationBoardResource> board) {
+    PhRef<PhCalibrationBoardResource> board) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->printed = board.shared();
@@ -79,12 +79,12 @@ void PhProjectorCalibratorResource::setPrintedBoard(
   notifyPropertyChanged("printedBoard");
 }
 
-PhSharedRef<PhCalibrationBoardResource>
+PhRef<PhCalibrationBoardResource>
 PhProjectorCalibratorResource::getProjectedBoard() const {
   return _impl->projected.shared();
 }
 void PhProjectorCalibratorResource::setProjectedBoard(
-    PhSharedRef<PhCalibrationBoardResource> board) {
+    PhRef<PhCalibrationBoardResource> board) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->projected = board.shared();
@@ -181,7 +181,7 @@ bool PhProjectorCalibratorResource::capture() {
 
 bool PhProjectorCalibratorResource::scanView() {
   auto *server = calibrationServer();
-  PhSharedRef<PhStructuredLightResource> scanner;
+  PhRef<PhStructuredLightResource> scanner;
   bool hasPrinted;
   {
     std::lock_guard lock(_impl->mutex);

@@ -20,8 +20,8 @@ public:
   PhPointCloudToResourceNode();
   ~PhPointCloudToResourceNode() override;
 
-  PhSharedRef<PhPointCloudResource> pointCloud() const;
-  void setPointCloud(PhSharedRef<PhPointCloudResource> pointCloud);
+  PhRef<PhPointCloudResource> pointCloud() const;
+  void setPointCloud(PhRef<PhPointCloudResource> pointCloud);
 
   void process() override;
 };

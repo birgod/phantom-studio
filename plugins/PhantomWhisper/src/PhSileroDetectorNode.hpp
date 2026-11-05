@@ -8,15 +8,15 @@
 // that tells speech from noise, from a Silero model asset of the project.
 class PhSileroDetectorNode : public PhVoiceDetectorNode {
 private:
-  PhSharedRef<PhWhisperModelResource> _model;
+  PhRef<PhWhisperModelResource> _model;
 
 public:
   PhSileroDetectorNode();
 
   // Empty is the default: the Whisper settings' Silero model, then the
   // project's first.
-  PhSharedRef<PhWhisperModelResource> model() const { return _model; }
-  void setModel(PhSharedRef<PhWhisperModelResource> model);
+  PhRef<PhWhisperModelResource> model() const { return _model; }
+  void setModel(PhRef<PhWhisperModelResource> model);
 
   std::string modelChoices() const;
 

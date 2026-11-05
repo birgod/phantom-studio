@@ -86,8 +86,7 @@ protected:
   }
 
   PhSceneRuntime *runtime() {
-    return _scenes->getRuntimeForSceneId(_scenes->getSceneId(kScenePath))
-        .get();
+    return _scenes->getRuntimeForSceneId(_scenes->getSceneId(kScenePath)).get();
   }
 
   // An edit, the way the editor makes one: a task on the scene's runtime,
@@ -182,8 +181,7 @@ TEST_F(PhCanvasTargetRender, TheCopyFillsATextureOfAnotherSizeAndFormat) {
   const PhImage master = masterImage();
   for (int y : {kSize / 8, kSize / 2, kSize - 1 - kSize / 8})
     for (int x : {1, kSize * 2, kSize * 4 - 2})
-      EXPECT_NEAR(image->getPixel(x, y).r,
-                  master.getPixel(x / 4, y).r, 0.1f)
+      EXPECT_NEAR(image->getPixel(x, y).r, master.getPixel(x / 4, y).r, 0.1f)
           << "at " << x << "," << y;
 }
 
@@ -267,7 +265,7 @@ TEST(PhCanvasTargetLiveness, AMaterialShowingARenderTextureIsLive) {
 
   auto material = std::make_shared<PhUnlitMaterial3dResource>();
   EXPECT_FALSE(material->hasLiveTexture());
-  material->setBaseColorMap(PhSharedRef<PhTextureResource>(target));
+  material->setBaseColorMap(PhRef<PhTextureResource>(target));
   EXPECT_TRUE(material->hasLiveTexture());
 
   PhMeshRendererComponent3d renderer;

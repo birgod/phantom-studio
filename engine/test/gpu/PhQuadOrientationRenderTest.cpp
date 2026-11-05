@@ -99,7 +99,7 @@ struct QuadSceneFixture {
     auto *quadNode = new PhNode3d("Quad");
     scene.getRootNode()->addChild(quadNode);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(quad));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(quad));
     quadNode->addComponent(std::move(meshComp));
 
     auto material = std::make_shared<PhUnlitMaterial3dResource>();

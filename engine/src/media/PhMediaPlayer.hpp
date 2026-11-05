@@ -42,8 +42,8 @@ public:
   PhMediaPlayer &operator=(PhMediaPlayer &&) = delete;
 
   // Source: the shared data asset this playhead decodes. Reopens when open.
-  void setSource(PhSharedRef<PhMovieResource> source);
-  PhSharedRef<PhMovieResource> getSource() const;
+  void setSource(PhRef<PhMovieResource> source);
+  PhRef<PhMovieResource> getSource() const;
 
   // Convenience path fallback used when no source ref is set (programmatic /
   // headless). The source ref takes precedence when present.

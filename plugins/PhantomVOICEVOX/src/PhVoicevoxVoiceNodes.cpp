@@ -65,8 +65,7 @@ PhVoicevoxCoreVoiceNode::PhVoicevoxCoreVoiceNode() {
   setName("VOICEVOX CORE Voice");
 }
 
-void PhVoicevoxCoreVoiceNode::setModel(
-    PhSharedRef<PhVoicevoxModelResource> model) {
+void PhVoicevoxCoreVoiceNode::setModel(PhRef<PhVoicevoxModelResource> model) {
   if (_model.shared() == model.shared())
     return;
   _model = model;

@@ -70,10 +70,8 @@ void applyMass(PhRigidBodyComponent3d &body, const MassProperties &mass) {
 
   // The tensor in the scene's axes, then its principal axes: the body holds
   // a diagonal and the turn onto it.
-  const Eigen::Matrix3d axes = PhRosAxes::sceneFromRos()
-                                   .toEigen()
-                                   .block<3, 3>(0, 0)
-                                   .cast<double>();
+  const Eigen::Matrix3d axes =
+      PhRosAxes::sceneFromRos().toEigen().block<3, 3>(0, 0).cast<double>();
   const Eigen::Matrix3d inertia = axes * mass.inertia * axes.transpose();
   const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(inertia);
   Eigen::Matrix3d principal = solver.eigenvectors();
@@ -155,8 +153,7 @@ void addUrdfPhysics(const PhUrdfRobot &robot, PhNode3d &root,
   std::unordered_map<std::string, bool> collidesOf;
   for (const PhUrdfLink &link : robot.links) {
     const Owner &owner = ownerOf.at(link.name);
-    collidesOf[owner.link] =
-        collidesOf[owner.link] || !link.collisions.empty();
+    collidesOf[owner.link] = collidesOf[owner.link] || !link.collisions.empty();
     if (!link.inertial)
       continue;
     const PhUrdfInertial &inertial = *link.inertial;
@@ -166,7 +163,8 @@ void addUrdfPhysics(const PhUrdfRobot &robot, PhNode3d &root,
         inertial.ixy, inertial.iyy, inertial.iyz,       //
         inertial.ixz, inertial.iyz, inertial.izz;
     massOf[owner.link].add(inertial.mass, frame.translation(),
-                           frame.linear() * tensor * frame.linear().transpose());
+                           frame.linear() * tensor *
+                               frame.linear().transpose());
   }
 
   // A body for every link that moves on its own, and the root's.
@@ -317,20 +315,22 @@ void addUrdfPhysics(const PhUrdfRobot &robot, PhNode3d &root,
     const PhRigidBodyComponent3d *owner = bodyOf.at(ownerOf.at(link.name).link);
     const bool moving = owner->getMotionType() != PhPhysicsBodyMotion::Static;
     for (int c = 0; c < static_cast<int>(link.collisions.size()); ++c) {
-      const PhUrdfCollision &collision = link.collisions[static_cast<size_t>(c)];
+      const PhUrdfCollision &collision =
+          link.collisions[static_cast<size_t>(c)];
       std::shared_ptr<PhCollisionShapeResource> shape;
       if (collision.geometry.type == PhUrdfGeometry::Type::Mesh) {
         auto mesh = collisions.getMesh(
             PhUrdfContainer3dResource::collisionMeshId(link.name, c));
         if (!mesh)
           continue;
-        const std::string key = std::format("{} {}", static_cast<void *>(mesh.get()), moving);
+        const std::string key =
+            std::format("{} {}", static_cast<void *>(mesh.get()), moving);
         auto &shared = shapeByKey[key];
         if (!shared) {
           shared = std::make_shared<PhCollisionShapeResource>();
           shared->setShapeType(moving ? PhCollisionShapeType::ConvexHull
                                       : PhCollisionShapeType::TriangleMesh);
-          shared->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+          shared->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
           shared->setSimplifyError(options.collisionSimplifyError);
         }
         shape = shared;
@@ -344,7 +344,7 @@ void addUrdfPhysics(const PhUrdfRobot &robot, PhNode3d &root,
                                  : collision.name);
       setUrdfPose(*node, collision.origin);
       auto collider = std::make_shared<PhColliderComponent3d>();
-      collider->setShape(PhSharedRef<PhCollisionShapeResource>(shape));
+      collider->setShape(PhRef<PhCollisionShapeResource>(shape));
       node->addComponent(std::move(collider));
     }
   }

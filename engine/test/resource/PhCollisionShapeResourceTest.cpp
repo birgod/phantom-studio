@@ -17,7 +17,7 @@ TEST(PhCollisionShapeResource, CollidesWithItsSimplifiedMeshOnceMade) {
   // A sphere finer than any solver wants: ~65k triangles.
   auto sphere = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 256, 128));
-  shape.setMesh(PhSharedRef<PhMesh3dResource>(sphere));
+  shape.setMesh(PhRef<PhMesh3dResource>(sphere));
   EXPECT_EQ(shape.getCollisionMesh(), sphere->getMesh())
       << "no error asked for: the mesh as it is";
 

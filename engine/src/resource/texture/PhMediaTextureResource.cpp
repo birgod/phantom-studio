@@ -30,7 +30,7 @@ PhMediaTextureResource::PhMediaTextureResource()
 
 PhMediaTextureResource::~PhMediaTextureResource() = default;
 
-void PhMediaTextureResource::setSource(PhSharedRef<PhResource> source) {
+void PhMediaTextureResource::setSource(PhRef<PhResource> source) {
   if (!_impl->playback.setSource(std::move(source)))
     return;
   _impl->uploaded.reset();
@@ -39,7 +39,7 @@ void PhMediaTextureResource::setSource(PhSharedRef<PhResource> source) {
   notifyPropertyChanged("source");
 }
 
-PhSharedRef<PhResource> PhMediaTextureResource::getSource() const {
+PhRef<PhResource> PhMediaTextureResource::getSource() const {
   return _impl->playback.getSource();
 }
 

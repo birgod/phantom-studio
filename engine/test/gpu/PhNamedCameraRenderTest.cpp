@@ -73,7 +73,7 @@ struct TwoCameraFixture {
     auto *floor = new PhNode3d("Floor");
     scene.getRootNode()->addChild(floor);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
     floor->addComponent(std::move(meshComp));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -158,7 +158,7 @@ TEST_F(PhNamedCameraRender, IntrinsicsDrawThingsOnThePixelsTheyProjectTo) {
   card->transform().setRotation(PhQuaternionf(
       PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
   auto meshComp = std::make_shared<PhMeshComponent3d>();
-  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
   card->addComponent(std::move(meshComp));
   auto cardRenderer = std::make_shared<PhMeshRendererComponent3d>();
   cardRenderer->setMaterialAt(0, material);
@@ -237,7 +237,7 @@ TEST_F(PhNamedCameraRender, AnEyeDrawsFromWhereTheRequestSays) {
   card->transform().setRotation(PhQuaternionf(
       PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
   auto meshComp = std::make_shared<PhMeshComponent3d>();
-  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+  meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
   card->addComponent(std::move(meshComp));
   auto cardRenderer = std::make_shared<PhMeshRendererComponent3d>();
   cardRenderer->setMaterialAt(0, material);

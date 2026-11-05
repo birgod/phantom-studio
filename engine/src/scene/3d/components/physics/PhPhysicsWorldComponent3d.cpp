@@ -13,7 +13,7 @@ struct PhPhysicsWorldComponent3d::Impl {
   float fluidViscosity = 0.0f;
   PhVector3f fluidVelocity{0.0f, 0.0f, 0.0f};
   std::string providerName;
-  PhSharedRef<PhPhysicsSettingsResource> settings;
+  PhRef<PhPhysicsSettingsResource> settings;
 };
 
 PhPhysicsWorldComponent3d::PhPhysicsWorldComponent3d()
@@ -121,13 +121,13 @@ std::string PhPhysicsWorldComponent3d::getProviderOptions() const {
   return options;
 }
 
-PhSharedRef<PhPhysicsSettingsResource>
+PhRef<PhPhysicsSettingsResource>
 PhPhysicsWorldComponent3d::getSettings() const {
   return _impl->settings;
 }
 
 void PhPhysicsWorldComponent3d::setSettings(
-    PhSharedRef<PhPhysicsSettingsResource> settings) {
+    PhRef<PhPhysicsSettingsResource> settings) {
   if (_impl->settings.get() == settings.get())
     return;
   _impl->settings = std::move(settings);

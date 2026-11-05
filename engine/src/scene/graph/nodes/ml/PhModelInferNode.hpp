@@ -21,8 +21,8 @@ public:
   PhModelInferNode();
   ~PhModelInferNode() override;
 
-  PhSharedRef<PhModelResource> model() const;
-  void setModel(PhSharedRef<PhModelResource> model);
+  PhRef<PhModelResource> model() const;
+  void setModel(PhRef<PhModelResource> model);
 
 protected:
   bool prepareJob() override;

@@ -5,7 +5,7 @@
 #include "PhTextureResource.hpp"
 
 struct PhSpriteComponent2d::Impl {
-  PhSharedRef<PhTextureResource> texture;
+  PhRef<PhTextureResource> texture;
   bool flipH = false;
   bool flipV = false;
   PhTextureCrop2d crop;
@@ -14,14 +14,14 @@ struct PhSpriteComponent2d::Impl {
 PhSpriteComponent2d::PhSpriteComponent2d() : _impl(std::make_unique<Impl>()) {}
 PhSpriteComponent2d::~PhSpriteComponent2d() = default;
 
-void PhSpriteComponent2d::setTexture(PhSharedRef<PhTextureResource> texture) {
+void PhSpriteComponent2d::setTexture(PhRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
   _impl->texture = texture.shared();
   notifyPropertyChanged("texture");
 }
 
-PhSharedRef<PhTextureResource> PhSpriteComponent2d::getTexture() const {
+PhRef<PhTextureResource> PhSpriteComponent2d::getTexture() const {
   return _impl->texture.shared();
 }
 

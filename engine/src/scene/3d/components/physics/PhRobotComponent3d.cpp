@@ -27,7 +27,7 @@ PhPhysicsActuatorType physicsTypeFor(PhActuatorType type) {
 } // namespace
 
 struct PhRobotComponent3d::Impl {
-  PhSharedRef<PhDeviceResource> device;
+  PhRef<PhDeviceResource> device;
   PhRobotMode mode = PhRobotMode::Drive;
 
   // A joint as the scene started: the node it moves, where that node sat (its
@@ -154,11 +154,11 @@ PhRobotComponent3d::PhRobotComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhRobotComponent3d::~PhRobotComponent3d() = default;
 
-PhSharedRef<PhDeviceResource> PhRobotComponent3d::getDevice() const {
+PhRef<PhDeviceResource> PhRobotComponent3d::getDevice() const {
   return _impl->device.shared();
 }
 
-void PhRobotComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
+void PhRobotComponent3d::setDevice(PhRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

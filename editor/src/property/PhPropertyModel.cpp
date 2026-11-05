@@ -3347,7 +3347,7 @@ void PhPropertyModel::reassignObjectScript(const QString &objectId, bool is2d) {
           return;
         PhScriptHost &host = object->ensureScriptHost();
         host.setScriptMode(PhScriptSourceMode::Asset);
-        host.setScriptAsset(PhSharedRef<PhScriptResource>(script));
+        host.setScriptAsset(PhRef<PhScriptResource>(script));
         host.setScriptClass(className);
         object->reloadScript();
       },

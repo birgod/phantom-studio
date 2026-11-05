@@ -54,8 +54,8 @@ public:
   void setTessellation(int tessellation);
 
   // What a scan of this projector said, for fitting to (Fit Warp To Scan).
-  PhSharedRef<PhStructuredLightResource> getStructuredLight() const;
-  void setStructuredLight(PhSharedRef<PhStructuredLightResource> scanner);
+  PhRef<PhStructuredLightResource> getStructuredLight() const;
+  void setStructuredLight(PhRef<PhStructuredLightResource> scanner);
   // Which part of the camera's picture this picture should fill: x, y, width,
   // height in its pixels. Empty is all that the scan found.
   PhVector4f getScanRegion() const;

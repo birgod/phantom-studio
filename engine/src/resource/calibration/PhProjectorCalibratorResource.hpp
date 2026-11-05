@@ -44,12 +44,12 @@ public:
   PhProjectorCalibratorResource();
   ~PhProjectorCalibratorResource() override;
 
-  PhSharedRef<PhCalibrationBoardResource> getPrintedBoard() const;
-  void setPrintedBoard(PhSharedRef<PhCalibrationBoardResource> board);
-  PhSharedRef<PhCalibrationBoardResource> getProjectedBoard() const;
-  void setProjectedBoard(PhSharedRef<PhCalibrationBoardResource> board);
-  PhSharedRef<PhStructuredLightResource> getStructuredLight() const;
-  void setStructuredLight(PhSharedRef<PhStructuredLightResource> scanner);
+  PhRef<PhCalibrationBoardResource> getPrintedBoard() const;
+  void setPrintedBoard(PhRef<PhCalibrationBoardResource> board);
+  PhRef<PhCalibrationBoardResource> getProjectedBoard() const;
+  void setProjectedBoard(PhRef<PhCalibrationBoardResource> board);
+  PhRef<PhStructuredLightResource> getStructuredLight() const;
+  void setStructuredLight(PhRef<PhStructuredLightResource> scanner);
   // The fewest corners of each board a view has to show.
   int getMinCorners() const;
   void setMinCorners(int corners);

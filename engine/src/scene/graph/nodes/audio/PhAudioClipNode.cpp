@@ -7,7 +7,7 @@
 #include <vector>
 
 struct PhAudioClipNode::Impl {
-  PhSharedRef<PhAudioClipResource> clip;
+  PhRef<PhAudioClipResource> clip;
   std::shared_ptr<PhAudioBuffer> buffer; // cached whole-clip PCM block
   const void *builtFrom = nullptr;       // pcm the buffer was built from
 };
@@ -21,11 +21,11 @@ PhAudioClipNode::PhAudioClipNode() : _impl(std::make_unique<Impl>()) {
 
 PhAudioClipNode::~PhAudioClipNode() = default;
 
-PhSharedRef<PhAudioClipResource> PhAudioClipNode::clip() const {
+PhRef<PhAudioClipResource> PhAudioClipNode::clip() const {
   return _impl->clip.shared();
 }
 
-void PhAudioClipNode::setClip(PhSharedRef<PhAudioClipResource> clip) {
+void PhAudioClipNode::setClip(PhRef<PhAudioClipResource> clip) {
   if (_impl->clip.shared() == clip.shared())
     return;
   _impl->clip = clip.shared();

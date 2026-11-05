@@ -23,8 +23,8 @@ public:
   PhAudioPlayerNode();
   ~PhAudioPlayerNode() override;
 
-  PhSharedRef<PhAudioClipResource> clip() const;
-  void setClip(PhSharedRef<PhAudioClipResource> clip);
+  PhRef<PhAudioClipResource> clip() const;
+  void setClip(PhRef<PhAudioClipResource> clip);
 
   // Which mix the clip is heard on (PhAudioMixSettings). Empty = master.
   const std::string &bus() const;

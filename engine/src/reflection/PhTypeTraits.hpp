@@ -14,7 +14,6 @@
 
 // The reflected reference types (core/PhRef.hpp), declared rather than
 // included so reflection does not depend on core.
-template <typename T> class PhSharedRef;
 template <typename T> class PhRef;
 template <typename T> class PhWeakRef;
 class PhObject;
@@ -97,11 +96,8 @@ inline constexpr bool isSpecializationOf = false;
 template <typename U, template <typename> class Template>
 inline constexpr bool isSpecializationOf<Template<U>, Template> = true;
 
-// An asset reference: keeps it alive, saved by id (PhMeta::RefType).
-template <typename T>
-concept PhSharedRefPointer = isSpecializationOf<T, ::PhSharedRef>;
-
-// A scene object reference that serializes by id.
+// A reference to a PhObject, saved by id (PhMeta::RefType). The only way a
+// property refers to one.
 template <typename T>
 concept PhRefPointer = isSpecializationOf<T, ::PhRef>;
 
@@ -110,15 +106,10 @@ concept PhRefPointer = isSpecializationOf<T, ::PhRef>;
 template <typename T>
 concept PhWeakRefPointer = isSpecializationOf<T, ::PhWeakRef>;
 
-// A saved reference: PhRef<T> to a scene object, PhSharedRef<T> to an asset.
-// The only way a property refers to a PhObject.
-template <typename T>
-concept ReferencePointer = PhSharedRefPointer<T> || PhRefPointer<T>;
-
 // What a property can be a pointer as. std::weak_ptr is not one: nothing is
 // carried by it.
 template <typename T>
-concept AnyPointer = RawPointer<T> || SharedPointer<T> || ReferencePointer<T>;
+concept AnyPointer = RawPointer<T> || SharedPointer<T> || PhRefPointer<T>;
 
 // A pointer whose target is a PhObject (or derives from one). Asked when a
 // property is registered, by which point both types are complete.
@@ -138,7 +129,7 @@ template <typename T> struct pointer_element_type<std::shared_ptr<T>> {
   using type = T;
 };
 
-template <ReferencePointer T> struct pointer_element_type<T> {
+template <PhRefPointer T> struct pointer_element_type<T> {
   using type = typename T::element_type;
 };
 

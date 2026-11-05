@@ -30,8 +30,8 @@ public:
   // Optional persisted knowledge base. When set, it supplies the corpus and
   // resolves its own embedder; the inline "documents" and the wired embedder
   // are not used.
-  PhSharedRef<PhKnowledgeBaseResource> knowledgeBase() const;
-  void setKnowledgeBase(PhSharedRef<PhKnowledgeBaseResource> knowledgeBase);
+  PhRef<PhKnowledgeBaseResource> knowledgeBase() const;
+  void setKnowledgeBase(PhRef<PhKnowledgeBaseResource> knowledgeBase);
 
   int topK() const;
   void setTopK(int topK);

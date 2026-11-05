@@ -393,15 +393,15 @@ TEST(PhFreeDReceiver, ACameraInASceneLooksWhereTheTrackerSays) {
   auto cameraComponent = std::make_shared<PhCameraComponent3d>();
   PhCameraComponent3d *camera = cameraComponent.get();
   node->addComponent(cameraComponent);
-  camera->setLens(PhSharedRef<PhLensResource>(lens));
+  camera->setLens(PhRef<PhLensResource>(lens));
   auto poseComponent = std::make_shared<PhTrackedPoseComponent3d>();
   PhTrackedPoseComponent3d *pose = poseComponent.get();
   node->addComponent(poseComponent);
-  pose->setDevice(PhSharedRef<PhDeviceResource>(link.receiver));
+  pose->setDevice(PhRef<PhDeviceResource>(link.receiver));
   auto lensComponent = std::make_shared<PhTrackedLensComponent3d>();
   PhTrackedLensComponent3d *rings = lensComponent.get();
   node->addComponent(lensComponent);
-  rings->setDevice(PhSharedRef<PhDeviceResource>(link.receiver));
+  rings->setDevice(PhRef<PhDeviceResource>(link.receiver));
   world.load();
 
   PhFreeDPacket p;

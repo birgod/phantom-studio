@@ -48,8 +48,8 @@ public:
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;
 
-  PhSharedRef<PhCalibrationBoardResource> getBoard() const;
-  void setBoard(PhSharedRef<PhCalibrationBoardResource> board);
+  PhRef<PhCalibrationBoardResource> getBoard() const;
+  void setBoard(PhRef<PhCalibrationBoardResource> board);
   float getTolerance() const;
   void setTolerance(float degrees);
 

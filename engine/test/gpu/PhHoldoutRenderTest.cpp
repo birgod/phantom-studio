@@ -77,7 +77,7 @@ struct Stage {
     target->enable();
     target->postProcessChain().setToneMapping(PhToneMapping::None);
     target->postProcessChain().setFxaaEnabled(false);
-    camera->setTargetTexture(PhSharedRef<PhRenderTextureResource>(target));
+    camera->setTargetTexture(PhRef<PhRenderTextureResource>(target));
     cameraNode->addComponent(camera);
   }
 
@@ -91,7 +91,7 @@ struct Stage {
     node->transform().setPosition(at);
     scene.getRootNode()->addChild(node);
     auto component = std::make_shared<PhMeshComponent3d>();
-    component->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    component->setMesh(PhRef<PhMesh3dResource>(mesh));
     node->addComponent(std::move(component));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);

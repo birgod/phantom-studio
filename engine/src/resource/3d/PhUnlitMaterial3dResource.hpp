@@ -29,8 +29,8 @@ public:
 
   // Held as a resource reference (refType): serialized by id and editable as an
   // object reference in the property panel.
-  void setBaseColorMap(PhSharedRef<PhTextureResource> tex);
-  PhSharedRef<PhTextureResource> getBaseColorMap() const;
+  void setBaseColorMap(PhRef<PhTextureResource> tex);
+  PhRef<PhTextureResource> getBaseColorMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   bool hasLiveTexture() const override;

@@ -88,8 +88,8 @@ public:
   PhRef<PhNode3d> getSource() const;
   void setSource(PhRef<PhNode3d> source);
   // A device to follow instead, by its Skeleton sensor.
-  PhSharedRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> getDevice() const;
+  void setDevice(PhRef<PhDeviceResource> device);
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;

@@ -46,14 +46,14 @@ float rampAt(int64_t i, int sampleRate) {
 
 // A one-second mono clip whose every sample says where in the clip it is.
 // Whatever comes out says what was playing when.
-PhSharedRef<PhAudioClipResource> rampClip(int sampleRate) {
+PhRef<PhAudioClipResource> rampClip(int sampleRate) {
   auto pcm = std::make_shared<std::vector<float>>(sampleRate);
   for (int i = 0; i < sampleRate; ++i)
     (*pcm)[i] = rampAt(i, sampleRate);
   auto resource = std::make_shared<PhAudioClipResource>();
   resource->setClip(
       std::make_shared<PhAudioClip>(std::move(pcm), 1, sampleRate));
-  return PhSharedRef<PhAudioClipResource>(resource);
+  return PhRef<PhAudioClipResource>(resource);
 }
 
 } // namespace
@@ -536,7 +536,8 @@ TEST_F(PhPlaybackSyncTest, ALoopingMovieComesRoundToItsFirstPicture) {
   movie.playAt(static_cast<double>(start) / rate, 0.0);
   int checkedAfterWrap = 0;
   // At the speakers' pace, on past the end into the second lap.
-  while (server->mixFrame() < start + static_cast<int64_t>(rate * (length + 1.0))) {
+  while (server->mixFrame() <
+         start + static_cast<int64_t>(rate * (length + 1.0))) {
     pump();
     std::this_thread::sleep_for(
         std::chrono::microseconds(1'000'000 * kBlock / rate));
@@ -548,8 +549,7 @@ TEST_F(PhPlaybackSyncTest, ALoopingMovieComesRoundToItsFirstPicture) {
         frame.image->format() != PhPixelFormat::RGBA8)
       continue;
     EXPECT_LT(clock, 1.5) << "the position comes round with the clock";
-    const double shown =
-        frame.image->data()[0] / (2.0 * 255.0 / 219.0) / 30.0;
+    const double shown = frame.image->data()[0] / (2.0 * 255.0 / 219.0) / 30.0;
     ASSERT_NEAR(shown, clock, 3.0 / 30.0)
         << "showing " << shown << "s when the movie is at " << clock << "s";
     ++checkedAfterWrap;

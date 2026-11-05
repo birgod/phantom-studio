@@ -215,7 +215,7 @@ struct XrStage {
     material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
     material->setDoubleSided(true);
     auto meshComponent = std::make_shared<PhMeshComponent3d>();
-    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
     card->addComponent(std::move(meshComponent));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -223,13 +223,13 @@ struct XrStage {
 
     headset = std::make_shared<PhOpenXrDeviceResource>();
     view = std::make_shared<PhOpenXrViewComponent3d>();
-    view->setDevice(PhSharedRef<PhOpenXrDeviceResource>(headset));
+    view->setDevice(PhRef<PhOpenXrDeviceResource>(headset));
     rig->addComponent(view);
 
     hand = new PhNode3d("Hand");
     rig->addChild(hand);
     auto tracked = std::make_shared<PhTrackedPoseComponent3d>();
-    tracked->setDevice(PhSharedRef<PhDeviceResource>(headset));
+    tracked->setDevice(PhRef<PhDeviceResource>(headset));
     tracked->setSensor("Left Hand");
     hand->addComponent(tracked);
 

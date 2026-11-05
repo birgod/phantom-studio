@@ -54,8 +54,8 @@ public:
   bool isOutputEnabled() const;
 
   // The device the canvas goes out through. Null means nothing is sent.
-  void setTarget(PhSharedRef<PhOutputResource> target);
-  PhSharedRef<PhOutputResource> getTarget() const;
+  void setTarget(PhRef<PhOutputResource> target);
+  PhRef<PhOutputResource> getTarget() const;
 
   // What of the canvas this device gets. For an external keyer, two outputs on
   // one canvas with a transparent background: Fill to one device, Key to the

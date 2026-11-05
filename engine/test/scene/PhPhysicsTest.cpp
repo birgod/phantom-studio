@@ -777,7 +777,7 @@ TEST(PhDeformableComponent3d, DrawsItsShapeAndLeavesTheMeshItWasGiven) {
   auto mesh = std::make_shared<PhMeshComponent3d>();
   auto given = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 1.0f));
-  mesh->setMesh(PhSharedRef<PhMesh3dResource>(given));
+  mesh->setMesh(PhRef<PhMesh3dResource>(given));
   node.addComponent(mesh);
   auto body = std::make_shared<PhDeformableComponent3d>();
   PhDeformableComponent3d *cloth = body.get();

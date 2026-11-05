@@ -44,10 +44,11 @@ constexpr float kHalfPi = std::numbers::pi_v<float> / 2.0f;
 class TempTree {
 public:
   TempTree() {
-    _root = fs::temp_directory_path() /
-            ("phantom_urdf_" +
-             std::string(
-                 testing::UnitTest::GetInstance()->current_test_info()->name()));
+    _root =
+        fs::temp_directory_path() /
+        ("phantom_urdf_" +
+         std::string(
+             testing::UnitTest::GetInstance()->current_test_info()->name()));
     fs::remove_all(_root);
     fs::create_directories(_root);
   }
@@ -87,7 +88,8 @@ PhNode3d *findDescendant(PhNode3d *node, const std::string &name) {
 }
 
 // Exclusions are stated on either body of a pair.
-bool excluded(const PhRigidBodyComponent3d &a, const PhRigidBodyComponent3d &b) {
+bool excluded(const PhRigidBodyComponent3d &a,
+              const PhRigidBodyComponent3d &b) {
   const auto names = [](const PhRigidBodyComponent3d &from,
                         const PhRigidBodyComponent3d &to) {
     const auto &list = from.getCollisionExclusions();
@@ -204,9 +206,10 @@ TEST(Urdf, RefusesWhatIsNotARobot) {
                          robot, &error))
       << "a joint to a link that is not there";
   EXPECT_NE(error.find("'b'"), std::string::npos) << error;
-  EXPECT_FALSE(parseUrdf(R"(<robot name="r" xmlns:xacro="http://ros.org/wiki/xacro">
+  EXPECT_FALSE(
+      parseUrdf(R"(<robot name="r" xmlns:xacro="http://ros.org/wiki/xacro">
       <xacro:property name="w" value="1"/><link name="a"/></robot>)",
-                         robot, &error))
+                robot, &error))
       << "unexpanded xacro";
   EXPECT_NE(error.find("xacro"), std::string::npos) << error;
 }
@@ -220,8 +223,7 @@ TEST(Urdf, KnowsAUrdfByItsRootElement) {
   EXPECT_FALSE(looksLikeUrdf(
       tree.write("b.xml", "<!-- <robot> --><mujoco><robot/></mujoco>")
           .string()));
-  EXPECT_FALSE(looksLikeUrdf(
-      tree.write("c.xml", "<robotics/>").string()));
+  EXPECT_FALSE(looksLikeUrdf(tree.write("c.xml", "<robotics/>").string()));
 }
 
 TEST(Urdf, FindsPackagesAroundTheUrdf) {
@@ -233,15 +235,15 @@ TEST(Urdf, FindsPackagesAroundTheUrdf) {
       tree.write("ws/src/arm_description/urdf/arm.urdf", "<robot/>");
   tree.write("ws/src/arm_meshes_pkg/package.xml", packageXml("arm_meshes"));
   const fs::path mesh = tree.write("ws/src/arm_meshes_pkg/meshes/base.stl", "");
-  const fs::path own =
-      tree.write("ws/src/arm_description/meshes/link.stl", "");
+  const fs::path own = tree.write("ws/src/arm_description/meshes/link.stl", "");
   // A folder named as the package, with no package.xml: copied out by hand.
   const fs::path loose = tree.write("ws/src/loose/meshes/x.stl", "");
 
   PhUrdfPaths paths(urdf.string());
   paths.setSearchPaths({(tree.root() / "ws" / "src").string()});
-  EXPECT_EQ(fs::path(paths.resolve("package://arm_description/meshes/link.stl")),
-            own);
+  EXPECT_EQ(
+      fs::path(paths.resolve("package://arm_description/meshes/link.stl")),
+      own);
   EXPECT_EQ(fs::path(paths.resolve("package://arm_meshes/meshes/base.stl")),
             mesh)
       << "found by its package.xml's name, not its folder's";
@@ -249,7 +251,8 @@ TEST(Urdf, FindsPackagesAroundTheUrdf) {
   EXPECT_EQ(fs::path(paths.resolve("../meshes/link.stl")), own);
   EXPECT_EQ(fs::path(paths.resolve("file://" + own.generic_string())), own);
   EXPECT_TRUE(paths.resolve("package://nowhere/meshes/x.stl").empty());
-  EXPECT_TRUE(paths.resolve("package://arm_description/meshes/none.stl").empty());
+  EXPECT_TRUE(
+      paths.resolve("package://arm_description/meshes/none.stl").empty());
 }
 
 // The scene's axes are TF's: a link's forward is +z, its left -x, its up +y,
@@ -311,20 +314,21 @@ TEST(Urdf, MeshesTurnIntoTheScenesAxesAndScale) {
 
   auto visuals = std::make_shared<PhUrdfContainer3dResource>();
   ASSERT_TRUE(visuals->loadSource(urdf.string()));
-  const auto mesh = visuals->getMesh(
-      PhUrdfContainer3dResource::visualMeshId("base", 0));
+  const auto mesh =
+      visuals->getMesh(PhUrdfContainer3dResource::visualMeshId("base", 0));
   ASSERT_TRUE(mesh && mesh->getMesh());
   const auto positions = positionsOf(*mesh->getMesh());
   // Forward 2 m, left 3 m, up 4 m.
   EXPECT_TRUE(containsPoint(positions, {0, 0, 2}));
   EXPECT_TRUE(containsPoint(positions, {-3, 0, 0}));
   EXPECT_TRUE(containsPoint(positions, {0, 4, 0}));
-  EXPECT_EQ(visuals->getMesh(PhUrdfContainer3dResource::visualMeshId("base", 1)),
-            mesh)
+  EXPECT_EQ(
+      visuals->getMesh(PhUrdfContainer3dResource::visualMeshId("base", 1)),
+      mesh)
       << "the same file at the same scale is one mesh";
 
-  const auto material = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
-      visuals->getMaterial(
+  const auto material =
+      std::dynamic_pointer_cast<PhPbrMaterial3dResource>(visuals->getMaterial(
           PhUrdfContainer3dResource::visualMaterialId("base", 0, 0)));
   ASSERT_TRUE(material);
   EXPECT_FLOAT_EQ(material->getBaseColor().g, 1.0f)
@@ -501,8 +505,8 @@ TEST(UrdfPhysics, AWeldedLinksMassJoinsItsBody) {
   const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
   std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
   ASSERT_TRUE(root);
-  auto *body =
-      findDescendant(root.get(), "upper")->getComponent<PhRigidBodyComponent3d>();
+  auto *body = findDescendant(root.get(), "upper")
+                   ->getComponent<PhRigidBodyComponent3d>();
   ASSERT_TRUE(body);
 
   // 2 kg 0.5 m up and the tool's 2 kg 2 m up: 4 kg at 1.25 m, up being +y.
@@ -514,8 +518,7 @@ TEST(UrdfPhysics, AWeldedLinksMassJoinsItsBody) {
   // and z.
   const PhMatrix3f rotation = body->getInertiaRotation().toRotationMatrix();
   const PhVector3f diagonal = body->getInertiaDiagonal();
-  Eigen::Matrix3f held = rotation.toEigen() *
-                         diagonal.toEigen().asDiagonal() *
+  Eigen::Matrix3f held = rotation.toEigen() * diagonal.toEigen().asDiagonal() *
                          rotation.toEigen().transpose();
   const float shift = 2.0f * 2.0f * 0.75f * 0.75f;
   // ROS (ixx, iyy, izz) = (1, 2, 3) is scene x <- iyy, y <- izz, z <- ixx.
@@ -540,8 +543,8 @@ TEST(UrdfPhysics, CollidersSitOnTheirLinks) {
   auto *box = baseCollision->getComponent<PhColliderComponent3d>();
   ASSERT_TRUE(box && box->getShape());
   EXPECT_EQ(box->getShape()->getShapeType(), PhCollisionShapeType::Box);
-  EXPECT_TRUE(box->getShape()->getHalfExtents().isApprox(
-      PhVector3f(1.0f, 1.5f, 0.5f)));
+  EXPECT_TRUE(
+      box->getShape()->getHalfExtents().isApprox(PhVector3f(1.0f, 1.5f, 0.5f)));
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
   auto *cylinderNode = upper->findChild("collision_0");
@@ -572,8 +575,8 @@ TEST(UrdfPhysics, AFreeBaseFalls) {
   std::unique_ptr<PhNode3d> root(
       importUrdfScene(urdf.string(), nullptr, options));
   ASSERT_TRUE(root);
-  auto *body =
-      findDescendant(root.get(), "base")->getComponent<PhRigidBodyComponent3d>();
+  auto *body = findDescendant(root.get(), "base")
+                   ->getComponent<PhRigidBodyComponent3d>();
   ASSERT_TRUE(body);
   EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
 }
@@ -638,7 +641,7 @@ TEST(RobotComponent, DrivesTheServosAndReportsWhereTheJointsAre) {
   device->setRobot(urdf.string());
   auto *robot = root->getComponent<PhRobotComponent3d>();
   ASSERT_TRUE(robot);
-  robot->setDevice(PhSharedRef<PhDeviceResource>(device));
+  robot->setDevice(PhRef<PhDeviceResource>(device));
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
   auto *servo = upper->getComponent<PhActuatorComponent3d>();
@@ -694,7 +697,7 @@ TEST(RobotComponent, FollowsWhereTheDeviceMeasuredTheJoints) {
   auto device = std::make_shared<PhUrdfDeviceResource>();
   device->setRobot(urdf.string());
   auto *robot = root->getComponent<PhRobotComponent3d>();
-  robot->setDevice(PhSharedRef<PhDeviceResource>(device));
+  robot->setDevice(PhRef<PhDeviceResource>(device));
   robot->setMode(PhRobotMode::Follow);
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
@@ -730,7 +733,7 @@ TEST(RobotComponent, FollowingLeavesNothingToSave) {
   auto device = std::make_shared<PhUrdfDeviceResource>();
   device->setRobot(urdf.string());
   auto *robot = root->getComponent<PhRobotComponent3d>();
-  robot->setDevice(PhSharedRef<PhDeviceResource>(device));
+  robot->setDevice(PhRef<PhDeviceResource>(device));
   robot->setMode(PhRobotMode::Follow);
   const PhArchive before = PhScene3dArchive::saveNode(*root);
 
@@ -759,7 +762,7 @@ TEST(RobotComponent, ChangesModeWhileRunning) {
   auto device = std::make_shared<PhUrdfDeviceResource>();
   device->setRobot(urdf.string());
   auto *robot = root->getComponent<PhRobotComponent3d>();
-  robot->setDevice(PhSharedRef<PhDeviceResource>(device));
+  robot->setDevice(PhRef<PhDeviceResource>(device));
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
   auto *body = upper->getComponent<PhRigidBodyComponent3d>();
@@ -796,7 +799,7 @@ TEST(RobotComponent, FollowsAWheelByWhereItIsNotHowFast) {
   device->setRobot(urdf.string());
   device->setVelocityJoints("shoulder");
   auto *robot = root->getComponent<PhRobotComponent3d>();
-  robot->setDevice(PhSharedRef<PhDeviceResource>(device));
+  robot->setDevice(PhRef<PhDeviceResource>(device));
   robot->setMode(PhRobotMode::Follow);
 
   PhNode3d *upper = findDescendant(root.get(), "upper");

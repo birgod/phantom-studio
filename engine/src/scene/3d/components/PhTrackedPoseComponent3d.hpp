@@ -30,8 +30,8 @@ public:
   PhTrackedPoseComponent3d &
   operator=(const PhTrackedPoseComponent3d &) = delete;
 
-  PhSharedRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> getDevice() const;
+  void setDevice(PhRef<PhDeviceResource> device);
   // The device's Pose sensor. Empty: its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
@@ -44,8 +44,8 @@ public:
   // it arrives.
   // Where the card's Apply Measured Delay takes its answer. Nothing follows it
   // by itself.
-  PhSharedRef<PhTrackingDelayResource> getDelayMeter() const;
-  void setDelayMeter(PhSharedRef<PhTrackingDelayResource> meter);
+  PhRef<PhTrackingDelayResource> getDelayMeter() const;
+  void setDelayMeter(PhRef<PhTrackingDelayResource> meter);
   double getDelay() const;
   void setDelay(double seconds);
 

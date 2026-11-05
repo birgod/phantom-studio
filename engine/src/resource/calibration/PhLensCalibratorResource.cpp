@@ -185,10 +185,10 @@ struct PhLensCalibratorResource::Impl {
       std::make_shared<PhCameraSensor>("Annotated");
 
   mutable std::mutex mutex;
-  PhSharedRef<PhDeviceResource> camera;
+  PhRef<PhDeviceResource> camera;
   std::string sensor;
-  PhSharedRef<PhCalibrationBoardResource> board;
-  PhSharedRef<PhLensResource> lens;
+  PhRef<PhCalibrationBoardResource> board;
+  PhRef<PhLensResource> lens;
   float lensZoom = 0.0f;
   float lensFocus = 0.0f;
   PhIntrinsicsOptions options;
@@ -527,12 +527,12 @@ PhLensCalibratorResource::~PhLensCalibratorResource() {
     _impl->solver.join();
 }
 
-PhSharedRef<PhDeviceResource> PhLensCalibratorResource::getCamera() const {
+PhRef<PhDeviceResource> PhLensCalibratorResource::getCamera() const {
   std::lock_guard lock(_impl->mutex);
-  return PhSharedRef<PhDeviceResource>(_impl->camera.shared());
+  return PhRef<PhDeviceResource>(_impl->camera.shared());
 }
 
-void PhLensCalibratorResource::setCamera(PhSharedRef<PhDeviceResource> camera) {
+void PhLensCalibratorResource::setCamera(PhRef<PhDeviceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
     if (_impl->camera.shared() == camera.shared())
@@ -563,14 +563,13 @@ std::string PhLensCalibratorResource::getSensorListStr() const {
                 : std::string();
 }
 
-PhSharedRef<PhCalibrationBoardResource>
-PhLensCalibratorResource::getBoard() const {
+PhRef<PhCalibrationBoardResource> PhLensCalibratorResource::getBoard() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->board;
 }
 
 void PhLensCalibratorResource::setBoard(
-    PhSharedRef<PhCalibrationBoardResource> board) {
+    PhRef<PhCalibrationBoardResource> board) {
   {
     std::lock_guard lock(_impl->mutex);
     if (_impl->board.shared() == board.shared())
@@ -648,12 +647,12 @@ bool PhLensCalibratorResource::hasSolution() const {
   return _impl->intrinsics.isValid();
 }
 
-PhSharedRef<PhLensResource> PhLensCalibratorResource::getLens() const {
+PhRef<PhLensResource> PhLensCalibratorResource::getLens() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lens;
 }
 
-void PhLensCalibratorResource::setLens(PhSharedRef<PhLensResource> lens) {
+void PhLensCalibratorResource::setLens(PhRef<PhLensResource> lens) {
   {
     std::lock_guard lock(_impl->mutex);
     if (_impl->lens.shared() == lens.shared())
@@ -664,7 +663,7 @@ void PhLensCalibratorResource::setLens(PhSharedRef<PhLensResource> lens) {
 }
 
 bool PhLensCalibratorResource::addToLens() {
-  PhSharedRef<PhLensResource> lens;
+  PhRef<PhLensResource> lens;
   PhCameraIntrinsics intrinsics;
   float zoom, focus;
   {

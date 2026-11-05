@@ -6,7 +6,7 @@
 #include <numbers>
 
 struct PhEnvironmentComponent3d::Impl {
-  PhSharedRef<PhTextureResource> texture;
+  PhRef<PhTextureResource> texture;
   PhEnvironmentLayout layout = PhEnvironmentLayout::Equirectangular;
   float intensity = 1.0f;
   PhColor tint = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -23,8 +23,7 @@ PhEnvironmentComponent3d::PhEnvironmentComponent3d()
     : _impl(std::make_unique<Impl>()) {}
 PhEnvironmentComponent3d::~PhEnvironmentComponent3d() = default;
 
-void PhEnvironmentComponent3d::setTexture(
-    PhSharedRef<PhTextureResource> texture) {
+void PhEnvironmentComponent3d::setTexture(PhRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
   _impl->texture = texture.shared();
@@ -33,7 +32,7 @@ void PhEnvironmentComponent3d::setTexture(
   notifyPropertyChanged("texture");
 }
 
-PhSharedRef<PhTextureResource> PhEnvironmentComponent3d::getTexture() const {
+PhRef<PhTextureResource> PhEnvironmentComponent3d::getTexture() const {
   return _impl->texture.shared();
 }
 

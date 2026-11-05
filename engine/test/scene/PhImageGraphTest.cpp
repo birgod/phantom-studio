@@ -132,7 +132,7 @@ TEST(PhImageGraphTest, LoadToTextureNodeBridges) {
   auto *toTex = static_cast<PhImageToTextureNode *>(
       scene.addNode(std::make_shared<PhImageToTextureNode>()));
   load->setPath(path);
-  toTex->setTexture(PhSharedRef<PhTextureResource>(tex));
+  toTex->setTexture(PhRef<PhTextureResource>(tex));
 
   scene.connect(load->getOutputs()[0], toTex->getInputs()[0]);
   scene.process();
@@ -265,7 +265,7 @@ TEST(PhImageGraphTest, TextureSourceEmitsResourceImage) {
       scene.addNode(std::make_shared<PhTextureSourceNode>()));
   auto *preview = static_cast<PhImagePreviewNode *>(
       scene.addNode(std::make_shared<PhImagePreviewNode>()));
-  source->setTexture(PhSharedRef<PhTextureResource>(tex));
+  source->setTexture(PhRef<PhTextureResource>(tex));
   EXPECT_EQ(source->executionPolicy(), PhGraphExecutionPolicy::EveryFrame);
 
   scene.connect(source->getOutputs()[0], preview->getInputs()[0]);

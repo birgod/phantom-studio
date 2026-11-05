@@ -32,8 +32,8 @@ public:
   PhEnvironmentComponent3d &
   operator=(const PhEnvironmentComponent3d &) = delete;
 
-  void setTexture(PhSharedRef<PhTextureResource> texture);
-  PhSharedRef<PhTextureResource> getTexture() const;
+  void setTexture(PhRef<PhTextureResource> texture);
+  PhRef<PhTextureResource> getTexture() const;
 
   // How a direction maps into the source image.
   void setLayout(PhEnvironmentLayout layout);

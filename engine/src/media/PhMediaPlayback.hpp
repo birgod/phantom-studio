@@ -50,8 +50,8 @@ public:
   // The asset to read from: a PhMediaResource or a PhDeviceResource; anything
   // else is no source. Returns whether it changed, so the owner can notify its
   // property without repeating the comparison.
-  bool setSource(PhSharedRef<PhResource> source);
-  PhSharedRef<PhResource> getSource() const;
+  bool setSource(PhRef<PhResource> source);
+  PhRef<PhResource> getSource() const;
 
   // Which of a device's sensors with a picture, by name; empty is the first.
   // Ignored for a media asset.

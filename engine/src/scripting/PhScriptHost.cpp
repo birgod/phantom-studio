@@ -54,11 +54,11 @@ void PhScriptHost::setScriptSource(PhScriptSource source) {
   _impl->source = std::move(source);
 }
 
-PhSharedRef<PhScriptResource> PhScriptHost::scriptAsset() const {
+PhRef<PhScriptResource> PhScriptHost::scriptAsset() const {
   return _impl->source.asset.shared();
 }
 
-void PhScriptHost::setScriptAsset(PhSharedRef<PhScriptResource> asset) {
+void PhScriptHost::setScriptAsset(PhRef<PhScriptResource> asset) {
   _impl->source.asset.set(asset.shared());
 }
 

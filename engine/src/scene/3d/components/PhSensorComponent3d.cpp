@@ -55,8 +55,8 @@ struct Visual {
 } // namespace
 
 struct PhSensorComponent3d::Impl {
-  PhSharedRef<PhLidarCameraCalibratorResource> cameraCalibrator;
-  PhSharedRef<PhDeviceResource> device;
+  PhRef<PhLidarCameraCalibratorResource> cameraCalibrator;
+  PhRef<PhDeviceResource> device;
   std::string sensor;
 
   bool showPoints = true;
@@ -130,11 +130,11 @@ PhSensorComponent3d::PhSensorComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhSensorComponent3d::~PhSensorComponent3d() = default;
 
-PhSharedRef<PhDeviceResource> PhSensorComponent3d::getDevice() const {
+PhRef<PhDeviceResource> PhSensorComponent3d::getDevice() const {
   return _impl->device.shared();
 }
 
-void PhSensorComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
+void PhSensorComponent3d::setDevice(PhRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();
@@ -405,13 +405,13 @@ bool PhSensorComponent3d::pickRect(const PhRectPickContext &context) const {
       .containsPoint(PhVector3f(0, 0, 0));
 }
 
-PhSharedRef<PhLidarCameraCalibratorResource>
+PhRef<PhLidarCameraCalibratorResource>
 PhSensorComponent3d::getCameraCalibrator() const {
   return _impl->cameraCalibrator;
 }
 
 void PhSensorComponent3d::setCameraCalibrator(
-    PhSharedRef<PhLidarCameraCalibratorResource> calibrator) {
+    PhRef<PhLidarCameraCalibratorResource> calibrator) {
   _impl->cameraCalibrator = std::move(calibrator);
   notifyPropertyChanged("cameraCalibrator");
 }

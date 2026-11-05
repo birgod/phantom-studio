@@ -108,8 +108,8 @@ public:
   ~PhMfrc522ReaderResource() override;
 
   // The pin header: any device that offers pins.
-  PhSharedRef<PhDeviceResource> getHeader() const;
-  void setHeader(PhSharedRef<PhDeviceResource> header);
+  PhRef<PhDeviceResource> getHeader() const;
+  void setHeader(PhRef<PhDeviceResource> header);
 
   int getBus() const;
   void setBus(int bus);
@@ -124,7 +124,7 @@ protected:
 private:
   // The header and its claim are the editing thread's; the reader thread
   // reads the snapshot below.
-  PhSharedRef<PhDeviceResource> _header;
+  PhRef<PhDeviceResource> _header;
   mutable std::mutex _mutex;
   std::shared_ptr<PhPinAccess> _pins;
   int _bus = 0;

@@ -94,7 +94,7 @@ struct LineSceneFixture {
     auto *node = new PhNode3d("Line");
     scene.getRootNode()->addChild(node);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
     node->addComponent(std::move(meshComp));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, std::move(material));

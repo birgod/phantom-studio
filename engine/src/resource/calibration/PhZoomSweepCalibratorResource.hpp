@@ -34,17 +34,17 @@ public:
   PhZoomSweepCalibratorResource();
   ~PhZoomSweepCalibratorResource() override;
 
-  PhSharedRef<PhCalibrationBoardResource> getBoard() const;
-  void setBoard(PhSharedRef<PhCalibrationBoardResource> board);
+  PhRef<PhCalibrationBoardResource> getBoard() const;
+  void setBoard(PhRef<PhCalibrationBoardResource> board);
   // What says where the rings are.
-  PhSharedRef<PhDeviceResource> getEncoder() const;
-  void setEncoder(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> getEncoder() const;
+  void setEncoder(PhRef<PhDeviceResource> device);
   const std::string &getEncoderSensor() const;
   void setEncoderSensor(const std::string &name);
   std::string getEncoderSensorListStr() const;
   // The Lens asset the answers go into.
-  PhSharedRef<PhLensResource> getLens() const;
-  void setLens(PhSharedRef<PhLensResource> lens);
+  PhRef<PhLensResource> getLens() const;
+  void setLens(PhRef<PhLensResource> lens);
 
   bool getAutoCapture() const;
   void setAutoCapture(bool on);

@@ -19,8 +19,8 @@ class PhLensResource;
 // Used from the thread that owns the component.
 class PH_API PhLensedOptics {
 public:
-  PhSharedRef<PhLensResource> getLens() const { return _lens; }
-  void setLens(PhSharedRef<PhLensResource> lens);
+  PhRef<PhLensResource> getLens() const { return _lens; }
+  void setLens(PhRef<PhLensResource> lens);
   // An orthographic component has no lens to look through.
   bool hasLens() const;
 
@@ -45,7 +45,7 @@ public:
                                    const PhVector2i &resolution) const;
 
 private:
-  PhSharedRef<PhLensResource> _lens;
+  PhRef<PhLensResource> _lens;
   float _zoom = 0.0f;
   float _focus = 0.0f;
   float _iris = 0.0f;

@@ -1112,9 +1112,9 @@ namespace {
 // choices from options_method, its own label.
 class ModelRowsNode : public PhGraphNode {
 public:
-  PhSharedRef<PhAiModelResource> asset;
-  PhSharedRef<PhAiModelResource> modelAsset() const { return asset; }
-  void setModelAsset(PhSharedRef<PhAiModelResource> value) { asset = value; }
+  PhRef<PhAiModelResource> asset;
+  PhRef<PhAiModelResource> modelAsset() const { return asset; }
+  void setModelAsset(PhRef<PhAiModelResource> value) { asset = value; }
   std::string modelAssetChoices() const { return "\tDefault (the setting)"; }
 };
 } // namespace

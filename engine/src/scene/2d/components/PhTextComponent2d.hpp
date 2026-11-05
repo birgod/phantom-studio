@@ -54,10 +54,10 @@ public:
 
   PhVector2f getContentSize() const;
 
-  // PhSharedRef (not a bare shared_ptr) so reflection tags the property as a
+  // PhRef (not a bare shared_ptr) so reflection tags the property as a
   // resource reference (refType) for serialization and the inspector.
-  void setFont(PhSharedRef<PhFontResource> font);
-  PhSharedRef<PhFontResource> getFont() const;
+  void setFont(PhRef<PhFontResource> font);
+  PhRef<PhFontResource> getFont() const;
 
   // PhShapeProvider2d / PhMaterialProvider2d.
   const PhShape2d *shape() const override;

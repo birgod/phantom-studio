@@ -65,7 +65,7 @@ float elementOf(const PhTensor &tensor, int64_t i) {
 } // namespace
 
 struct PhActuatorArrayNode::Impl {
-  PhSharedRef<PhDeviceResource> device;
+  PhRef<PhDeviceResource> device;
   std::string actuators;
   bool normalized = false;
 
@@ -106,11 +106,11 @@ PhActuatorArrayNode::PhActuatorArrayNode() : _impl(std::make_unique<Impl>()) {
 
 PhActuatorArrayNode::~PhActuatorArrayNode() = default;
 
-PhSharedRef<PhDeviceResource> PhActuatorArrayNode::device() const {
+PhRef<PhDeviceResource> PhActuatorArrayNode::device() const {
   return _impl->device.shared();
 }
 
-void PhActuatorArrayNode::setDevice(PhSharedRef<PhDeviceResource> device) {
+void PhActuatorArrayNode::setDevice(PhRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

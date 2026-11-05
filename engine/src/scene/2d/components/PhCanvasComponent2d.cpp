@@ -27,7 +27,7 @@ struct PhCanvasComponent2d::Impl {
 
   // Claimed while the canvas is loaded: a target that is not enabled has no
   // colour target to copy into.
-  PhSharedRef<PhRenderTextureResource> targetTexture;
+  PhRef<PhRenderTextureResource> targetTexture;
   bool loaded = false;
   // What the target was last given: which texture, at which version (bumped
   // whenever its colour target is rebuilt), and whether the master has been
@@ -55,7 +55,7 @@ PhVector2f PhCanvasComponent2d::preferredNodeSize() const {
 }
 
 void PhCanvasComponent2d::setTargetTexture(
-    PhSharedRef<PhRenderTextureResource> texture) {
+    PhRef<PhRenderTextureResource> texture) {
   if (_impl->targetTexture.shared() == texture.shared())
     return;
   _impl->targetTexture = texture.shared();
@@ -63,8 +63,7 @@ void PhCanvasComponent2d::setTargetTexture(
   notifyPropertyChanged("targetTexture");
 }
 
-PhSharedRef<PhRenderTextureResource>
-PhCanvasComponent2d::getTargetTexture() const {
+PhRef<PhRenderTextureResource> PhCanvasComponent2d::getTargetTexture() const {
   return _impl->targetTexture.shared();
 }
 

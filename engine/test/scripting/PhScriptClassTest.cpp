@@ -165,8 +165,7 @@ TEST_F(PhScriptClassTest,
 
   PhComponent3d component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component.ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
   ASSERT_TRUE(component.ensureScriptHost().attachScript());
@@ -747,8 +746,7 @@ TEST_F(PhScriptClassTest, AScriptedComponentKeepsItsValuesAcrossASceneFile) {
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
   component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component->ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  component->ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -1074,8 +1072,7 @@ TEST_F(PhScriptClassTest, ReloadingAModuleRebuildsItsLiveObjects) {
 
   PhComponent3d component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component.ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
   ASSERT_TRUE(component.setProperty("speed", 55.0));
@@ -1113,8 +1110,7 @@ TEST_F(PhScriptClassTest, LoadingAnAssetScriptPutsItUnderTheWatcher) {
 
   PhComponent3d component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component.ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
 
@@ -1151,8 +1147,7 @@ TEST_F(PhScriptClassTest, ABrokenReloadKeepsTheRunningObjects) {
 
   PhComponent3d component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component.ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript());
   ASSERT_TRUE(component.setProperty("speed", 77.0));
 
@@ -1319,8 +1314,7 @@ TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
 
   PhComponent3d component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component.ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
 
@@ -1392,8 +1386,7 @@ TEST_F(PhScriptClassTest, DeletingAScriptAssetTakesItsClassWithIt) {
 
   PhComponent3d component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component.ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
   ASSERT_EQ(component.getTypeName(), "Spinner");
@@ -1436,8 +1429,7 @@ TEST_F(PhScriptClassTest, AClassDroppedByAnEditIsLetGoOfByItsObjects) {
 
   PhComponent3d component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component.ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   component.ensureScriptHost().setScriptClass("Follower");
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
@@ -1509,8 +1501,7 @@ TEST_F(PhScriptClassTest, AMissingScriptResolvesAgainOnceItCompiles) {
 
   PhComponent3d component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
-  component.ensureScriptHost().setScriptAsset(
-      PhSharedRef<PhScriptResource>(script));
+  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   EXPECT_FALSE(component.reloadScript());
   ASSERT_TRUE(component.ensureScriptHost().scriptMissing());
 

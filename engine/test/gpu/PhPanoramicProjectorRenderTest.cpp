@@ -77,7 +77,7 @@ struct DomeSceneFixture {
     scene.getRootNode()->addChild(ball);
     ball->transform().setPosition(axis * 6.0f);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
     ball->addComponent(std::move(meshComp));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -95,7 +95,7 @@ struct DomeSceneFixture {
     component->setShadingMode(shading);
     component->setIntensity(30.0f);
     component->setRange(20.0f);
-    component->setTexture(PhSharedRef<PhTextureResource>(texture));
+    component->setTexture(PhRef<PhTextureResource>(texture));
     projector = component.get();
     node->addComponent(std::move(component));
 

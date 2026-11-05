@@ -124,7 +124,7 @@ PhMediaPlayback::PhMediaPlayback() : _impl(std::make_unique<Impl>()) {}
 
 PhMediaPlayback::~PhMediaPlayback() { _impl->release(); }
 
-bool PhMediaPlayback::setSource(PhSharedRef<PhResource> source) {
+bool PhMediaPlayback::setSource(PhRef<PhResource> source) {
   std::shared_ptr<PhResource> resource = source.shared();
   if (!dynamic_cast<PhMediaResource *>(resource.get()) &&
       !dynamic_cast<PhDeviceResource *>(resource.get()))
@@ -137,7 +137,7 @@ bool PhMediaPlayback::setSource(PhSharedRef<PhResource> source) {
   return true;
 }
 
-PhSharedRef<PhResource> PhMediaPlayback::getSource() const {
+PhRef<PhResource> PhMediaPlayback::getSource() const {
   return _impl->source.shared();
 }
 

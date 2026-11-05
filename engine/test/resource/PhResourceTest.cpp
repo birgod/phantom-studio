@@ -762,7 +762,7 @@ TEST(PhMaterial3dTest, ResourceDefinitionSettersNotify) {
   pbr.setBaseMetalness(0.25f);
   pbr.setSpecularRoughness(0.75f);
   pbr.setUvScale({10.0f, 5.0f});
-  pbr.setEmissionColorMap(PhSharedRef<PhTextureResource>(
+  pbr.setEmissionColorMap(PhRef<PhTextureResource>(
       std::static_pointer_cast<PhTextureResource>(texture)));
 
   EXPECT_NE(std::find(changed.begin(), changed.end(), "baseColor"),
@@ -786,7 +786,7 @@ TEST(PhMaterial3dTest, UnlitResourceDefinitionSettersNotify) {
 
   auto texture = std::make_shared<PhImageTextureResource>();
   material.setBaseColor(PhColor::Blue);
-  material.setBaseColorMap(PhSharedRef<PhTextureResource>(
+  material.setBaseColorMap(PhRef<PhTextureResource>(
       std::static_pointer_cast<PhTextureResource>(texture)));
 
   EXPECT_NE(std::find(changed.begin(), changed.end(), "baseColor"),

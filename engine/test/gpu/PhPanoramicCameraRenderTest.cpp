@@ -71,7 +71,7 @@ struct PanoramaSceneFixture {
     auto component = std::make_shared<PhPanoramicCameraComponent3d>();
     component->setLayout(layout);
     component->setFaceSize(128);
-    component->setTargetTexture(PhSharedRef<PhRenderTextureResource>(target));
+    component->setTargetTexture(PhRef<PhRenderTextureResource>(target));
     camera = component.get();
     node->addComponent(std::move(component));
 
@@ -107,7 +107,7 @@ struct PanoramaSceneFixture {
     scene.getRootNode()->addChild(node);
     node->transform().setPosition(position);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
     node->addComponent(std::move(meshComp));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -378,7 +378,7 @@ TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
   const PhVector3f where(-2.0f, 1.0f, -4.0f);
   target->transform().setPosition(where);
   auto mesh = std::make_shared<PhMeshComponent3d>();
-  mesh->setMesh(PhSharedRef<PhMesh3dResource>(ball));
+  mesh->setMesh(PhRef<PhMesh3dResource>(ball));
   target->addComponent(std::move(mesh));
   auto meshRenderer = std::make_shared<PhMeshRendererComponent3d>();
   meshRenderer->setMaterialAt(0, material);

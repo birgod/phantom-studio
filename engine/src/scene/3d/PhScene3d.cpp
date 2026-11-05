@@ -302,11 +302,11 @@ bool PhScene3d::hasLiveContent() const {
   return hasPlate() || nodeHasLiveContent(getRootNode());
 }
 
-PhSharedRef<PhResource> PhScene3d::getPlate() const {
+PhRef<PhResource> PhScene3d::getPlate() const {
   return _impl->plate.getSource();
 }
 
-void PhScene3d::setPlate(PhSharedRef<PhResource> plate) {
+void PhScene3d::setPlate(PhRef<PhResource> plate) {
   if (!_impl->plate.setSource(std::move(plate)))
     return;
   _impl->plateFrame.reset();

@@ -96,8 +96,8 @@ public:
   // pixel aspect and the distortion come from it for as long as it is set; the
   // ones typed here stay as they were, and the getters above answer with what
   // is in effect.
-  PhSharedRef<PhLensResource> getLens() const;
-  void setLens(PhSharedRef<PhLensResource> lens);
+  PhRef<PhLensResource> getLens() const;
+  void setLens(PhRef<PhLensResource> lens);
   // Where its rings are, 0 to 1.
   float getZoom() const;
   void setZoom(float zoom);
@@ -138,17 +138,17 @@ public:
   PhMatrix4f getEyeMatrix() const;
 
   // Where Place From Points takes its answer. Nothing follows it by itself.
-  PhSharedRef<PhPointAlignResource> getPointAlign() const;
-  void setPointAlign(PhSharedRef<PhPointAlignResource> align);
+  PhRef<PhPointAlignResource> getPointAlign() const;
+  void setPointAlign(PhRef<PhPointAlignResource> align);
 
   // Where the card's commands take their answer. Nothing follows it by itself.
-  PhSharedRef<PhHandEyeCalibratorResource> getHandEye() const;
-  void setHandEye(PhSharedRef<PhHandEyeCalibratorResource> calibrator);
+  PhRef<PhHandEyeCalibratorResource> getHandEye() const;
+  void setHandEye(PhRef<PhHandEyeCalibratorResource> calibrator);
 
   // Where the card's Apply Calibration and Place From Board take their answers.
   // Only that: nothing follows it by itself, and it can be thrown away after.
-  PhSharedRef<PhLensCalibratorResource> getCalibrator() const;
-  void setCalibrator(PhSharedRef<PhLensCalibratorResource> calibrator);
+  PhRef<PhLensCalibratorResource> getCalibrator() const;
+  void setCalibrator(PhRef<PhLensCalibratorResource> calibrator);
 
   void setViewport(float x, float y, float width, float height);
   PhVector4f getViewport() const;
@@ -166,8 +166,8 @@ public:
 
   // Render target. When set, this camera renders into the texture each frame
   // (like Unity's Camera.targetTexture). Null = renders to the main viewport.
-  void setTargetTexture(PhSharedRef<PhRenderTextureResource> texture);
-  PhSharedRef<PhRenderTextureResource> getTargetTexture() const;
+  void setTargetTexture(PhRef<PhRenderTextureResource> texture);
+  PhRef<PhRenderTextureResource> getTargetTexture() const;
 
   // Editor frustum + direction marker visualization and its screen-space pick.
   void renderGizmo(const PhEditorDrawContext &context) override;

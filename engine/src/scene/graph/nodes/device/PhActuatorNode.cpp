@@ -4,7 +4,7 @@
 #include "PhReflection.hpp"
 
 struct PhActuatorNode::Impl {
-  PhSharedRef<PhDeviceResource> device;
+  PhRef<PhDeviceResource> device;
   std::string actuator;
 
   // What was last sent, and to which actuator: a changed value, or the same
@@ -24,11 +24,11 @@ PhActuatorNode::PhActuatorNode() : _impl(std::make_unique<Impl>()) {
 
 PhActuatorNode::~PhActuatorNode() = default;
 
-PhSharedRef<PhDeviceResource> PhActuatorNode::device() const {
+PhRef<PhDeviceResource> PhActuatorNode::device() const {
   return _impl->device.shared();
 }
 
-void PhActuatorNode::setDevice(PhSharedRef<PhDeviceResource> device) {
+void PhActuatorNode::setDevice(PhRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

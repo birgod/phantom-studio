@@ -5,7 +5,7 @@
 #include "PhTextureResource.hpp"
 
 struct PhTextureSourceNode::Impl {
-  PhSharedRef<PhTextureResource> texture;
+  PhRef<PhTextureResource> texture;
 };
 
 PhTextureSourceNode::PhTextureSourceNode() : _impl(std::make_unique<Impl>()) {
@@ -16,11 +16,11 @@ PhTextureSourceNode::PhTextureSourceNode() : _impl(std::make_unique<Impl>()) {
 
 PhTextureSourceNode::~PhTextureSourceNode() = default;
 
-PhSharedRef<PhTextureResource> PhTextureSourceNode::texture() const {
+PhRef<PhTextureResource> PhTextureSourceNode::texture() const {
   return _impl->texture.shared();
 }
 
-void PhTextureSourceNode::setTexture(PhSharedRef<PhTextureResource> texture) {
+void PhTextureSourceNode::setTexture(PhRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
   _impl->texture = texture.shared();

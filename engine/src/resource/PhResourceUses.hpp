@@ -10,7 +10,7 @@ class PhResource;
 // The resources an object uses, enabled while the object is active.
 //
 // Nobody writing a component or a resource manages enables. Every writable
-// property that holds a resource -- a PhSharedRef<T>, or a container of them
+// property that holds a resource -- a PhRef<T>, or a container of them
 // (PhMeta::RefElement) -- has it enabled while its owner is active, unless the
 // property says PhMeta::NoClaim. Script classes are covered the same way: their
 // exported resource references are reflected properties too.

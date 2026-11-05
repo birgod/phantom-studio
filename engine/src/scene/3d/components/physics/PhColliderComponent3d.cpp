@@ -5,14 +5,14 @@
 #include <algorithm>
 
 struct PhColliderComponent3d::Impl {
-  PhSharedRef<PhCollisionShapeResource> shape;
-  PhSharedRef<PhPhysicsMaterialResource> material;
+  PhRef<PhCollisionShapeResource> shape;
+  PhRef<PhPhysicsMaterialResource> material;
   PhTransformf localTransform;
   bool trigger = false;
   uint32_t layer = 1;
   uint32_t mask = 0xffffffffu;
   float contactMargin = 0.0f;
-  PhSharedRef<PhPhysicsSettingsResource> settings;
+  PhRef<PhPhysicsSettingsResource> settings;
   PhVector3f surfaceLinearVelocity{0.0f, 0.0f, 0.0f};
   PhVector3f surfaceAngularVelocity{0.0f, 0.0f, 0.0f};
 };
@@ -22,25 +22,23 @@ PhColliderComponent3d::PhColliderComponent3d()
 
 PhColliderComponent3d::~PhColliderComponent3d() = default;
 
-PhSharedRef<PhCollisionShapeResource> PhColliderComponent3d::getShape() const {
+PhRef<PhCollisionShapeResource> PhColliderComponent3d::getShape() const {
   return _impl->shape.shared();
 }
 
-void PhColliderComponent3d::setShape(
-    PhSharedRef<PhCollisionShapeResource> shape) {
+void PhColliderComponent3d::setShape(PhRef<PhCollisionShapeResource> shape) {
   if (_impl->shape.get() == shape.get())
     return;
   _impl->shape = shape.shared();
   notifyPropertyChanged("shape");
 }
 
-PhSharedRef<PhPhysicsMaterialResource>
-PhColliderComponent3d::getMaterial() const {
+PhRef<PhPhysicsMaterialResource> PhColliderComponent3d::getMaterial() const {
   return _impl->material.shared();
 }
 
 void PhColliderComponent3d::setMaterial(
-    PhSharedRef<PhPhysicsMaterialResource> material) {
+    PhRef<PhPhysicsMaterialResource> material) {
   if (_impl->material.get() == material.get())
     return;
   _impl->material = material.shared();
@@ -95,13 +93,12 @@ void PhColliderComponent3d::setContactMargin(float margin) {
   notifyPropertyChanged("contactMargin");
 }
 
-PhSharedRef<PhPhysicsSettingsResource>
-PhColliderComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhColliderComponent3d::getSettings() const {
   return _impl->settings;
 }
 
 void PhColliderComponent3d::setSettings(
-    PhSharedRef<PhPhysicsSettingsResource> settings) {
+    PhRef<PhPhysicsSettingsResource> settings) {
   if (_impl->settings.get() == settings.get())
     return;
   _impl->settings = std::move(settings);

@@ -31,6 +31,9 @@ public:
   PhResource(const PhResource &) = delete;
   PhResource &operator=(const PhResource &) = delete;
 
+  // Shared by whoever uses it: a reference keeps it alive.
+  bool isHeldByReferences() const override { return true; }
+
   // Associate this resource with an on-disk source. Types that back an asset
   // override this; the AssetServer calls it generically (no per-type code).
   // Default: not source-backed.

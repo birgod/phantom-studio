@@ -192,7 +192,7 @@ std::unique_ptr<PhGpuBuffer> storageBuffer(PhGpuDevice &device,
 } // namespace
 
 struct PhSkinComponent3d::Impl {
-  PhSharedRef<PhSkin3dResource> skin;
+  PhRef<PhSkin3dResource> skin;
   PhRef<PhNode3d> skeleton;
   PhSkinMethod method = PhSkinMethod::Linear;
   bool gpu = true;
@@ -361,11 +361,11 @@ PhSkinComponent3d::PhSkinComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhSkinComponent3d::~PhSkinComponent3d() = default;
 
-PhSharedRef<PhSkin3dResource> PhSkinComponent3d::getSkin() const {
+PhRef<PhSkin3dResource> PhSkinComponent3d::getSkin() const {
   return _impl->skin.shared();
 }
 
-void PhSkinComponent3d::setSkin(PhSharedRef<PhSkin3dResource> skin) {
+void PhSkinComponent3d::setSkin(PhRef<PhSkin3dResource> skin) {
   if (_impl->skin.get() == skin.get())
     return;
   _impl->skin = skin.shared();

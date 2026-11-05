@@ -80,10 +80,9 @@ public:
       double end = 0.0;
       {
         std::lock_guard clockLock(_clockMtx);
-        end = _baseSec +
-              static_cast<double>(_blockStart + _blockFrames +
-                                  _count / _channels) /
-                  _sampleRate;
+        end = _baseSec + static_cast<double>(_blockStart + _blockFrames +
+                                             _count / _channels) /
+                             _sampleRate;
       }
       const int64_t gap = std::llround((pts - end) * _sampleRate);
       if (gap > 0) {
@@ -258,7 +257,7 @@ private:
   std::vector<float> _ring;
   std::vector<float> _scratch; // channel mapping staging, sized once
   size_t _head = 0;
-  size_t _count = 0;  // samples currently buffered
+  size_t _count = 0;      // samples currently buffered
   bool _fresh = true;     // nothing pushed since the last reset
   bool _aligning = false; // nothing pushed since the last lap
   int _channels;
@@ -581,7 +580,7 @@ PhMediaPlayer::PhMediaPlayer() : _impl(std::make_unique<Impl>()) {}
 
 PhMediaPlayer::~PhMediaPlayer() { close(); }
 
-void PhMediaPlayer::setSource(PhSharedRef<PhMovieResource> source) {
+void PhMediaPlayer::setSource(PhRef<PhMovieResource> source) {
   if (_impl->source.shared() == source.shared())
     return;
   const bool active = _impl->active;
@@ -592,7 +591,7 @@ void PhMediaPlayer::setSource(PhSharedRef<PhMovieResource> source) {
     openMedia();
 }
 
-PhSharedRef<PhMovieResource> PhMediaPlayer::getSource() const {
+PhRef<PhMovieResource> PhMediaPlayer::getSource() const {
   return _impl->source.shared();
 }
 

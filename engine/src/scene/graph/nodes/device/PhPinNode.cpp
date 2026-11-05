@@ -5,18 +5,18 @@
 #include "PhReflection.hpp"
 
 struct PhPinNode::Impl {
-  PhSharedRef<PhDeviceResource> device;
+  PhRef<PhDeviceResource> device;
 };
 
 PhPinNode::PhPinNode() : _impl(std::make_unique<Impl>()) {}
 
 PhPinNode::~PhPinNode() = default;
 
-PhSharedRef<PhDeviceResource> PhPinNode::device() const {
+PhRef<PhDeviceResource> PhPinNode::device() const {
   return _impl->device.shared();
 }
 
-void PhPinNode::setDevice(PhSharedRef<PhDeviceResource> device) {
+void PhPinNode::setDevice(PhRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

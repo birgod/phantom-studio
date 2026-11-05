@@ -643,8 +643,8 @@ std::string geomPhysicsMaterialKey(const mjModel *model, int geomIndex) {
 // model with a thousand joints states a handful of distinct limits.
 class LimitSettings {
 public:
-  PhSharedRef<PhPhysicsSettingsResource> get(const mjtNum *solref,
-                                             const mjtNum *solimp) {
+  PhRef<PhPhysicsSettingsResource> get(const mjtNum *solref,
+                                       const mjtNum *solimp) {
     mjtNum defaultSolref[mjNREF];
     mjtNum defaultSolimp[mjNIMP];
     mj_defaultSolRefImp(defaultSolref, defaultSolimp);
@@ -668,7 +668,7 @@ public:
       settings->setImpedanceMidpoint(static_cast<float>(solimp[3]));
       settings->setImpedancePower(static_cast<float>(solimp[4]));
     }
-    return PhSharedRef<PhPhysicsSettingsResource>(settings);
+    return PhRef<PhPhysicsSettingsResource>(settings);
   }
 
 private:
@@ -681,8 +681,7 @@ private:
 // instance takes the same resource, so the instance stays one.
 class PluginSettings {
 public:
-  PhSharedRef<PhPhysicsSettingsResource> get(const mjModel *model,
-                                             int instance) {
+  PhRef<PhPhysicsSettingsResource> get(const mjModel *model, int instance) {
     if (instance < 0 || instance >= model->nplugin)
       return {};
     auto &settings = _byInstance[instance];
@@ -702,7 +701,7 @@ public:
       }
       settings->setConfig(config);
     }
-    return PhSharedRef<PhPhysicsSettingsResource>(settings);
+    return PhRef<PhPhysicsSettingsResource>(settings);
   }
 
   // An actuator plugin integrates state of its own for each actuator.
@@ -1044,7 +1043,7 @@ makeMeshShape(const mjModel *m, int meshId,
   auto shape = std::make_shared<PhCollisionShapeResource>();
   shape->setShapeType(triangleMesh ? PhCollisionShapeType::TriangleMesh
                                    : PhCollisionShapeType::ConvexHull);
-  shape->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+  shape->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
   return shape;
 }
 
@@ -1895,7 +1894,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       (static_cast<size_t>(model->narena) + bytesPerMegabyte - 1) /
       bytesPerMegabyte));
   world->setSettings(
-      PhSharedRef<PhPhysicsSettingsResource>(std::move(worldSettings)));
+      PhRef<PhPhysicsSettingsResource>(std::move(worldSettings)));
   root->addComponent(std::move(world));
 
   LimitSettings limitSettings;
@@ -2107,7 +2106,7 @@ PhNode3d *importMujocoScene(const std::string &path,
     siteNode->setId("mjsite_" + std::to_string(i));
     setLocalPose(*siteNode, model->site_pos + 3 * i, model->site_quat + 4 * i);
     auto meshComponent = std::make_shared<PhMeshComponent3d>();
-    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+    meshComponent->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
     siteNode->addComponent(std::move(meshComponent));
     const float *rgba = model->site_rgba + 4 * i;
     auto material = std::make_shared<PhPbrMaterial3dResource>();
@@ -2613,7 +2612,7 @@ PhNode3d *importMujocoScene(const std::string &path,
         continue;
       auto collider = std::make_shared<PhColliderComponent3d>();
       collider->setId("mjcol_" + std::to_string(g));
-      collider->setShape(PhSharedRef<PhCollisionShapeResource>(shape));
+      collider->setShape(PhRef<PhCollisionShapeResource>(shape));
       collider->setContactMargin(static_cast<float>(model->geom_margin[g]));
       collider->setSettings(pluginSettings.get(model, model->geom_plugin[g]));
       const mjtNum *surfaceVelocity = model->geom_surfacevel + 6 * g;
@@ -2663,10 +2662,10 @@ PhNode3d *importMujocoScene(const std::string &path,
         contact->setSolverMix(static_cast<float>(model->geom_solmix[g]));
         contact->setAdhesion(static_cast<float>(model->geom_adhesion[g]));
         material->setSettings(
-            PhSharedRef<PhPhysicsSettingsResource>(std::move(contact)));
+            PhRef<PhPhysicsSettingsResource>(std::move(contact)));
         physicsMaterialBySignature.emplace(materialSignature, material);
       }
-      collider->setMaterial(PhSharedRef<PhPhysicsMaterialResource>(material));
+      collider->setMaterial(PhRef<PhPhysicsMaterialResource>(material));
       geomNode->addComponent(std::move(collider));
     }
 
@@ -2698,7 +2697,7 @@ PhNode3d *importMujocoScene(const std::string &path,
       continue;
 
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
     geomNode->addComponent(std::move(meshComp));
 
     std::shared_ptr<PhMaterial3dResource> material;
@@ -2733,7 +2732,7 @@ PhNode3d *importMujocoScene(const std::string &path,
         flexName ? flexName : ("flex_" + std::to_string(f)));
     flexNode->setId("mjflex_" + std::to_string(f));
     auto meshComponent = std::make_shared<PhMeshComponent3d>();
-    meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(std::move(mesh)));
+    meshComponent->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
     flexNode->addComponent(std::move(meshComponent));
 
     auto deformable = std::make_shared<PhDeformableComponent3d>();

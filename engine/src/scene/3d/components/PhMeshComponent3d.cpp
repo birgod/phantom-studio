@@ -216,21 +216,21 @@ bool anyPrimitive(const PhMesh3dResource &mesh, Visit &&visit) {
 } // namespace
 
 struct PhMeshComponent3d::Impl {
-  PhSharedRef<PhMesh3dResource> mesh;
+  PhRef<PhMesh3dResource> mesh;
 };
 
 PhMeshComponent3d::PhMeshComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhMeshComponent3d::~PhMeshComponent3d() = default;
 
-void PhMeshComponent3d::setMesh(PhSharedRef<PhMesh3dResource> mesh) {
+void PhMeshComponent3d::setMesh(PhRef<PhMesh3dResource> mesh) {
   if (_impl->mesh.get() == mesh.get())
     return;
   _impl->mesh = mesh.shared();
   notifyPropertyChanged("mesh");
 }
 
-PhSharedRef<PhMesh3dResource> PhMeshComponent3d::getMesh() const {
+PhRef<PhMesh3dResource> PhMeshComponent3d::getMesh() const {
   return _impl->mesh.shared();
 }
 

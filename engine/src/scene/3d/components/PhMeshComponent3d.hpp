@@ -23,8 +23,8 @@ public:
   PhMeshComponent3d(const PhMeshComponent3d &) = delete;
   PhMeshComponent3d &operator=(const PhMeshComponent3d &) = delete;
 
-  void setMesh(PhSharedRef<PhMesh3dResource> mesh);
-  PhSharedRef<PhMesh3dResource> getMesh() const;
+  void setMesh(PhRef<PhMesh3dResource> mesh);
+  PhRef<PhMesh3dResource> getMesh() const;
   // What is drawn, on the CPU: the mesh as a soft body, a skin or blend
   // shapes on this node move it, else the mesh itself. What reads the
   // geometry's vertices (picking, raycasts) reads this; what is saved is

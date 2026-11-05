@@ -20,8 +20,8 @@ public:
   PhUndistortNode();
   ~PhUndistortNode() override;
 
-  PhSharedRef<PhResource> getLens() const;
-  void setLens(PhSharedRef<PhResource> lens);
+  PhRef<PhResource> getLens() const;
+  void setLens(PhRef<PhResource> lens);
   float getZoom() const;
   void setZoom(float zoom);
   float getFocus() const;

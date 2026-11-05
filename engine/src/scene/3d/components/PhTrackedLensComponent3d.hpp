@@ -27,8 +27,8 @@ public:
   PhTrackedLensComponent3d &
   operator=(const PhTrackedLensComponent3d &) = delete;
 
-  PhSharedRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> getDevice() const;
+  void setDevice(PhRef<PhDeviceResource> device);
   // The device's LensEncoder sensor. Empty: its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
@@ -38,8 +38,8 @@ public:
   // delay, apart from the head's: see PhTrackedPoseComponent3d::getDelay.
   // Where the card's Apply Measured Delay takes its answer. Nothing follows it
   // by itself.
-  PhSharedRef<PhTrackingDelayResource> getDelayMeter() const;
-  void setDelayMeter(PhSharedRef<PhTrackingDelayResource> meter);
+  PhRef<PhTrackingDelayResource> getDelayMeter() const;
+  void setDelayMeter(PhRef<PhTrackingDelayResource> meter);
   double getDelay() const;
   void setDelay(double seconds);
 

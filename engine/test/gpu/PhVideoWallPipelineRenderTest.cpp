@@ -109,7 +109,7 @@ protected:
 
     _video = std::make_shared<FakeVideoTexture>();
     auto material = std::make_shared<PhUnlitMaterial3dResource>();
-    material->setBaseColorMap(PhSharedRef<PhTextureResource>(_video));
+    material->setBaseColorMap(PhRef<PhTextureResource>(_video));
     auto plane = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(100.0f, 100.0f));
     _keepAlive.push_back(material);
@@ -118,7 +118,7 @@ protected:
     auto *screen = new PhNode3d("Screen");
     _studio->getRootNode()->addChild(screen);
     auto mesh = std::make_shared<PhMeshComponent3d>();
-    mesh->setMesh(PhSharedRef<PhMesh3dResource>(plane));
+    mesh->setMesh(PhRef<PhMesh3dResource>(plane));
     screen->addComponent(std::move(mesh));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -133,8 +133,7 @@ protected:
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({512, 512});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
-    camera->setTargetTexture(
-        PhSharedRef<PhRenderTextureResource>(_cameraTexture));
+    camera->setTargetTexture(PhRef<PhRenderTextureResource>(_cameraTexture));
     cameraNode->addComponent(std::move(camera));
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
@@ -157,7 +156,7 @@ protected:
     content->addChild(feed);
     feed->setSize({kContentSize, kContentSize});
     auto sprite = std::make_shared<PhSpriteComponent2d>();
-    sprite->setTexture(PhSharedRef<PhTextureResource>(_cameraTexture));
+    sprite->setTexture(PhRef<PhTextureResource>(_cameraTexture));
     feed->addComponent(std::move(sprite));
     feed->addComponent(std::make_shared<PhRendererComponent2d>());
 

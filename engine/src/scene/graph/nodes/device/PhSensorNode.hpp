@@ -29,8 +29,8 @@ public:
 
   const std::string &sensorKind() const;
 
-  PhSharedRef<PhDeviceResource> device() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> device() const;
+  void setDevice(PhRef<PhDeviceResource> device);
 
   // Which of the device's sensors of this node's kind, by name; empty is the
   // first one.

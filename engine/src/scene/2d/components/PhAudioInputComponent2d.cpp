@@ -9,7 +9,7 @@ struct PhAudioInputComponent2d::Impl {
   // Held, not enabled: enabling the asset would start its own tap for the
   // graph, which nothing here reads. The bridge listens to the same input by
   // the asset's id.
-  PhSharedRef<PhMicrophoneResource> input;
+  PhRef<PhMicrophoneResource> input;
   PhAudioInputBridge bridge;
   std::string bus;
   float volume = 1.0f;
@@ -45,15 +45,14 @@ PhAudioInputComponent2d::PhAudioInputComponent2d()
 
 PhAudioInputComponent2d::~PhAudioInputComponent2d() = default;
 
-void PhAudioInputComponent2d::setInput(
-    PhSharedRef<PhMicrophoneResource> input) {
+void PhAudioInputComponent2d::setInput(PhRef<PhMicrophoneResource> input) {
   if (_impl->input.shared() == input.shared())
     return;
   _impl->input = input.shared();
   _impl->open();
   notifyPropertyChanged("input");
 }
-PhSharedRef<PhMicrophoneResource> PhAudioInputComponent2d::getInput() const {
+PhRef<PhMicrophoneResource> PhAudioInputComponent2d::getInput() const {
   return _impl->input.shared();
 }
 

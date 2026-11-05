@@ -112,11 +112,70 @@ struct LooksLikeARef {
 };
 static_assert(PhTypeTraits::PhRefPointer<PhRef<PhObject>>);
 static_assert(PhTypeTraits::PhWeakRefPointer<PhWeakRef<PhObject>>);
-static_assert(PhTypeTraits::PhSharedRefPointer<PhSharedRef<PhObject>>);
 static_assert(!PhTypeTraits::PhRefPointer<LooksLikeARef>);
 static_assert(!PhTypeTraits::PhWeakRefPointer<LooksLikeARef>);
-static_assert(!PhTypeTraits::PhSharedRefPointer<LooksLikeARef>);
-static_assert(!PhTypeTraits::PhSharedRefPointer<std::shared_ptr<PhObject>>);
+static_assert(!PhTypeTraits::PhRefPointer<std::shared_ptr<PhObject>>);
+
+namespace {
+// Stands for an asset: shared by its users, kept alive by a reference.
+class AssetLike : public PhObject {
+public:
+  using PhObject::PhObject;
+  bool isHeldByReferences() const override { return true; }
+};
+class DerivedAsset : public AssetLike {
+public:
+  using AssetLike::AssetLike;
+};
+} // namespace
+
+TEST(PhRefTest, AnAssetIsHeld) {
+  auto asset = std::make_shared<AssetLike>("asset");
+  std::weak_ptr<AssetLike> alive = asset;
+  PhRef<AssetLike> ref = asset;
+  asset.reset();
+  ASSERT_FALSE(alive.expired()) << "the reference keeps it";
+  EXPECT_EQ(ref->getId(), "asset");
+  EXPECT_EQ(ref.getId(), "asset");
+  EXPECT_NE(ref.shared(), nullptr);
+  ref.reset();
+  EXPECT_TRUE(alive.expired());
+}
+
+TEST(PhRefTest, AnObjectHandedOverSharedIsStillOnlyWatched) {
+  // A component is owned by its node through a shared_ptr. A reference to it
+  // must not become a second owner.
+  auto object = std::make_shared<PhObject>("component");
+  std::weak_ptr<PhObject> alive = object;
+  PhRef<PhObject> ref = object;
+  EXPECT_EQ(ref.shared(), nullptr);
+  EXPECT_EQ(ref.get(), object.get());
+  object.reset();
+  EXPECT_TRUE(alive.expired());
+  EXPECT_FALSE(ref.isValid());
+  EXPECT_EQ(ref.getId(), "component");
+}
+
+TEST(PhRefTest, OneSpellingDecidesByWhatItIsGiven) {
+  auto asset = std::make_shared<AssetLike>("asset");
+  PhObject node("node");
+  PhRef<PhObject> ref = asset; // held
+  EXPECT_EQ(ref.shared(), asset);
+  ref = &node; // watched
+  EXPECT_EQ(ref.shared(), nullptr);
+  EXPECT_EQ(ref.get(), &node);
+  ref = nullptr;
+  EXPECT_FALSE(ref.isValid());
+  EXPECT_TRUE(ref.getId().empty());
+}
+
+TEST(PhRefTest, AReferenceToADerivedAssetConverts) {
+  PhRef<AssetLike> ref = std::make_shared<DerivedAsset>("derived");
+  EXPECT_EQ(ref.getId(), "derived");
+  PhRef<PhObject> base = ref;
+  EXPECT_EQ(base.get(), ref.get());
+  EXPECT_NE(base.shared(), nullptr);
+}
 
 TEST(PhObjectTest, EmitsPropertyChangedSignalForName) {
   PhObject object("object-id");

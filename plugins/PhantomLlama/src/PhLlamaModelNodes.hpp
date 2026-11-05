@@ -9,15 +9,15 @@
 // of the project.
 class PhLlamaModelNode : public PhProviderChatModelNode {
 private:
-  PhSharedRef<PhLlamaModelResource> _asset;
+  PhRef<PhLlamaModelResource> _asset;
 
 public:
   PhLlamaModelNode();
 
   // Empty is the default: the Llama settings' model, then the project's
   // first.
-  PhSharedRef<PhLlamaModelResource> modelAsset() const { return _asset; }
-  void setModelAsset(PhSharedRef<PhLlamaModelResource> asset);
+  PhRef<PhLlamaModelResource> modelAsset() const { return _asset; }
+  void setModelAsset(PhRef<PhLlamaModelResource> asset);
 
   std::string modelAssetChoices() const;
 };

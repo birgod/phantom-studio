@@ -7,7 +7,7 @@ struct PhOutputComponent2d::Impl {
   bool outputEnabled = false;
   // Holds the enable claim while this component is loaded, so a device is
   // online exactly while something is pointed at it.
-  PhSharedRef<PhOutputResource> target;
+  PhRef<PhOutputResource> target;
 };
 
 PhOutputComponent2d::PhOutputComponent2d() : _impl(std::make_unique<Impl>()) {}
@@ -24,14 +24,14 @@ bool PhOutputComponent2d::isOutputEnabled() const {
   return _impl->outputEnabled;
 }
 
-void PhOutputComponent2d::setTarget(PhSharedRef<PhOutputResource> target) {
+void PhOutputComponent2d::setTarget(PhRef<PhOutputResource> target) {
   if (_impl->target.shared() == target.shared())
     return;
   _impl->target = target.shared();
   notifyPropertyChanged("target");
 }
 
-PhSharedRef<PhOutputResource> PhOutputComponent2d::getTarget() const {
+PhRef<PhOutputResource> PhOutputComponent2d::getTarget() const {
   return _impl->target.shared();
 }
 

@@ -50,7 +50,7 @@ TEST(PhAnimationResourceTest, SharedClipDrivesComponent) {
       host->createComponent("AnimationComponent3d"));
 
   auto res = makeClipResource(100.0);
-  player->setClipResource(PhSharedRef<PhAnimationClipResource>(res));
+  player->setClipResource(PhRef<PhAnimationClipResource>(res));
   player->setTargetId("cube");
 
   player->setTime(0.5);
@@ -68,7 +68,7 @@ TEST(PhAnimationResourceTest, ResourceOverridesEmbeddedClip) {
 
   player->setClip(makeXClip(10.0)); // embedded
   auto res = makeClipResource(100.0);
-  player->setClipResource(PhSharedRef<PhAnimationClipResource>(res)); // wins
+  player->setClipResource(PhRef<PhAnimationClipResource>(res)); // wins
   player->setTargetId("cube");
 
   player->setTime(1.0);
@@ -76,7 +76,7 @@ TEST(PhAnimationResourceTest, ResourceOverridesEmbeddedClip) {
   EXPECT_NEAR(target->transform().position().x(), 100.0f, 1e-4);
 
   // Clearing the resource falls back to the embedded clip.
-  player->setClipResource(PhSharedRef<PhAnimationClipResource>(nullptr));
+  player->setClipResource(PhRef<PhAnimationClipResource>(nullptr));
   player->setTargetId("cube");
   player->evaluateNow();
   EXPECT_NEAR(target->transform().position().x(), 10.0f, 1e-4);

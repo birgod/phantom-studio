@@ -537,7 +537,7 @@ TEST(PhSkinnedModel, DualQuaternionsKeepTheSkinsVolumeThroughATwist) {
                        {{1, 0, 0, 0}, PhVector4f(1, 0, 0, 0)}});
   auto meshComponent = std::make_shared<PhMeshComponent3d>();
   meshComponent->setMesh(
-      PhSharedRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(data)));
+      PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(data)));
   meshNode->addComponent(meshComponent);
   auto skinResource = std::make_shared<PhSkin3dResource>();
   PhMatrix4f down = PhMatrix4f::Identity();
@@ -547,7 +547,7 @@ TEST(PhSkinnedModel, DualQuaternionsKeepTheSkinsVolumeThroughATwist) {
   auto skinComponent = std::make_shared<PhSkinComponent3d>();
   PhSkinComponent3d *skin = skinComponent.get();
   meshNode->addComponent(skinComponent);
-  skin->setSkin(PhSharedRef<PhSkin3dResource>(skinResource));
+  skin->setSkin(PhRef<PhSkin3dResource>(skinResource));
   skin->setSkeleton(PhRef<PhNode3d>(&root));
 
   bone1->transform().setRotation(
@@ -593,7 +593,7 @@ TEST(PhExpressionsComponent3d, ADevicesExpressionsMoveTheBlendShapes) {
   PhExpressionsComponent3d *expressions = component.get();
   meshNode->addComponent(component);
   auto device = std::make_shared<FakeFace>();
-  expressions->setDevice(PhSharedRef<PhDeviceResource>(device));
+  expressions->setDevice(PhRef<PhDeviceResource>(device));
   EXPECT_TRUE(expressions->hasLiveContent());
   root->load();
 

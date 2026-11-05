@@ -25,8 +25,8 @@ PhMatrix4f mirrored(const PhMatrix4f &pose) {
 
 struct PhHandEyeCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhSharedRef<PhCalibrationBoardResource> board;
-  PhSharedRef<PhDeviceResource> tracker;
+  PhRef<PhCalibrationBoardResource> board;
+  PhRef<PhDeviceResource> tracker;
   std::string poseSensor;
   int minCorners = 12;
   std::vector<PhHandEyeView> views;
@@ -41,12 +41,12 @@ PhHandEyeCalibratorResource::PhHandEyeCalibratorResource()
 
 PhHandEyeCalibratorResource::~PhHandEyeCalibratorResource() = default;
 
-PhSharedRef<PhCalibrationBoardResource>
+PhRef<PhCalibrationBoardResource>
 PhHandEyeCalibratorResource::getBoard() const {
   return _impl->board.shared();
 }
 void PhHandEyeCalibratorResource::setBoard(
-    PhSharedRef<PhCalibrationBoardResource> board) {
+    PhRef<PhCalibrationBoardResource> board) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->board = board.shared();
@@ -54,11 +54,10 @@ void PhHandEyeCalibratorResource::setBoard(
   notifyPropertyChanged("board");
 }
 
-PhSharedRef<PhDeviceResource> PhHandEyeCalibratorResource::getTracker() const {
+PhRef<PhDeviceResource> PhHandEyeCalibratorResource::getTracker() const {
   return _impl->tracker.shared();
 }
-void PhHandEyeCalibratorResource::setTracker(
-    PhSharedRef<PhDeviceResource> tracker) {
+void PhHandEyeCalibratorResource::setTracker(PhRef<PhDeviceResource> tracker) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->tracker = tracker.shared();

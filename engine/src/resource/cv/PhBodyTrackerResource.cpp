@@ -26,10 +26,10 @@ struct PhBodyTrackerResource::Impl {
 
   // Settings, read by the worker each frame.
   mutable std::mutex mutex;
-  PhSharedRef<PhDeviceResource> camera;
+  PhRef<PhDeviceResource> camera;
   std::string sensor;
-  PhSharedRef<PhModelResource> detector;
-  PhSharedRef<PhModelResource> poseModel;
+  PhRef<PhModelResource> detector;
+  PhRef<PhModelResource> poseModel;
   float threshold = 0.3f;
   float cameraHeight = 1.0f;
   float cameraTilt = 0.0f; // degrees
@@ -147,7 +147,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
     // This frame's settings.
     std::shared_ptr<PhDepthSensor> depth;
     std::shared_ptr<PhCameraSensor> picture;
-    PhSharedRef<PhModelResource> detectorModel, poseModelRef;
+    PhRef<PhModelResource> detectorModel, poseModelRef;
     float keypointThreshold, smooth;
     PhCameraPlacement placement;
     bool mirrorIt;
@@ -445,11 +445,11 @@ PhBodyTrackerResource::PhBodyTrackerResource()
 // worker, before the asset server -- and so before any plugin -- is done.
 PhBodyTrackerResource::~PhBodyTrackerResource() { _impl->stop(); }
 
-PhSharedRef<PhDeviceResource> PhBodyTrackerResource::getCamera() const {
+PhRef<PhDeviceResource> PhBodyTrackerResource::getCamera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera.shared();
 }
-void PhBodyTrackerResource::setCamera(PhSharedRef<PhDeviceResource> camera) {
+void PhBodyTrackerResource::setCamera(PhRef<PhDeviceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
     if (_impl->camera.shared() == camera.shared())
@@ -484,22 +484,22 @@ std::string PhBodyTrackerResource::getSensorListStr() const {
   return list + pictures;
 }
 
-PhSharedRef<PhModelResource> PhBodyTrackerResource::getDetector() const {
+PhRef<PhModelResource> PhBodyTrackerResource::getDetector() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->detector;
 }
-void PhBodyTrackerResource::setDetector(PhSharedRef<PhModelResource> model) {
+void PhBodyTrackerResource::setDetector(PhRef<PhModelResource> model) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->detector = std::move(model);
   }
   notifyPropertyChanged("detector");
 }
-PhSharedRef<PhModelResource> PhBodyTrackerResource::getPoseModel() const {
+PhRef<PhModelResource> PhBodyTrackerResource::getPoseModel() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->poseModel;
 }
-void PhBodyTrackerResource::setPoseModel(PhSharedRef<PhModelResource> model) {
+void PhBodyTrackerResource::setPoseModel(PhRef<PhModelResource> model) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->poseModel = std::move(model);

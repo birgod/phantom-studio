@@ -66,7 +66,7 @@ void PhPlaceFromPointsCommand::execute() {
       setLens(*_lens);
     return;
   }
-  const PhSharedRef<PhPointAlignResource> align =
+  const PhRef<PhPointAlignResource> align =
       camera ? camera->getPointAlign() : projector->getPointAlign();
   if (!align.get()) {
     PH_LOG_WARN("Place From Points: no Point Align to take it from.");

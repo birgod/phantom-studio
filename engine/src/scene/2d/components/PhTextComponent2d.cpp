@@ -17,7 +17,7 @@ struct PhTextComponent2d::Impl {
   PhTextLayout layout;
   PhVector2f contentSize{0.0f, 0.0f};
 
-  PhSharedRef<PhFontResource> font;
+  PhRef<PhFontResource> font;
   PhTextMaterial2d material; // holds the fill colour
   PhShape2d shape; // glyph triangles normalized to the node [0,1] frame
   uint64_t revision = 0;
@@ -113,7 +113,7 @@ PhVector2f PhTextComponent2d::getContentSize() const {
   return _impl->contentSize;
 }
 
-void PhTextComponent2d::setFont(PhSharedRef<PhFontResource> font) {
+void PhTextComponent2d::setFont(PhRef<PhFontResource> font) {
   if (_impl->font.shared() == font.shared())
     return;
   _impl->font = font.shared();
@@ -122,7 +122,7 @@ void PhTextComponent2d::setFont(PhSharedRef<PhFontResource> font) {
   updateLayout();
   notifyPropertyChanged("font");
 }
-PhSharedRef<PhFontResource> PhTextComponent2d::getFont() const {
+PhRef<PhFontResource> PhTextComponent2d::getFont() const {
   return _impl->font.shared();
 }
 

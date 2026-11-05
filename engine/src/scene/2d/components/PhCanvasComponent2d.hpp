@@ -42,8 +42,8 @@ public:
   // samples a texture -- a 3D material, another scene -- can show the canvas.
   // The copy is stretched to the texture's own size and converted to its
   // format; the canvas keeps rendering at its node size either way.
-  void setTargetTexture(PhSharedRef<PhRenderTextureResource> texture);
-  PhSharedRef<PhRenderTextureResource> getTargetTexture() const;
+  void setTargetTexture(PhRef<PhRenderTextureResource> texture);
+  PhRef<PhRenderTextureResource> getTargetTexture() const;
 
   // Copy the last rendered frame into the target texture, when the texture
   // does not hold it yet: a new frame since the last copy, another texture, or

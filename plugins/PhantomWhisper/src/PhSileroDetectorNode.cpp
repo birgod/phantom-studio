@@ -4,7 +4,7 @@
 
 PhSileroDetectorNode::PhSileroDetectorNode() { setName("Silero Detector"); }
 
-void PhSileroDetectorNode::setModel(PhSharedRef<PhWhisperModelResource> model) {
+void PhSileroDetectorNode::setModel(PhRef<PhWhisperModelResource> model) {
   if (_model.shared() == model.shared())
     return;
   _model = model;

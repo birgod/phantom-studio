@@ -65,14 +65,14 @@ PhAudioSourceComponent3d::PhAudioSourceComponent3d()
 
 PhAudioSourceComponent3d::~PhAudioSourceComponent3d() = default;
 
-void PhAudioSourceComponent3d::setClip(PhSharedRef<PhAudioClipResource> clip) {
+void PhAudioSourceComponent3d::setClip(PhRef<PhAudioClipResource> clip) {
   if (_impl->player.getClip().shared() == clip.shared())
     return;
   _impl->player.setClip(clip);
   notifyPropertyChanged("clip");
 }
 
-PhSharedRef<PhAudioClipResource> PhAudioSourceComponent3d::getClip() const {
+PhRef<PhAudioClipResource> PhAudioSourceComponent3d::getClip() const {
   return _impl->player.getClip();
 }
 

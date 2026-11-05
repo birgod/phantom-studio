@@ -5,7 +5,7 @@
 #include "PhRfidAccess.hpp"
 
 struct PhRfidAccessNode::Impl {
-  PhSharedRef<PhDeviceResource> device;
+  PhRef<PhDeviceResource> device;
   PhRfidKey key;
 
   // Snapshot taken on the graph thread, read by the worker.
@@ -18,11 +18,11 @@ PhRfidAccessNode::PhRfidAccessNode() : _impl(std::make_unique<Impl>()) {}
 
 PhRfidAccessNode::~PhRfidAccessNode() = default;
 
-PhSharedRef<PhDeviceResource> PhRfidAccessNode::device() const {
+PhRef<PhDeviceResource> PhRfidAccessNode::device() const {
   return _impl->device.shared();
 }
 
-void PhRfidAccessNode::setDevice(PhSharedRef<PhDeviceResource> device) {
+void PhRfidAccessNode::setDevice(PhRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

@@ -186,8 +186,8 @@ public:
   // follows a tracker reads it at that frame's time, and every picture drawn
   // carries the frame it was drawn for (PhFrameStamp::plate), for a Plate layer
   // to show behind the CG. A media input, or a device with a picture.
-  PhSharedRef<PhResource> getPlate() const;
-  void setPlate(PhSharedRef<PhResource> plate);
+  PhRef<PhResource> getPlate() const;
+  void setPlate(PhRef<PhResource> plate);
   // Which of a device's sensors. Empty: the first with a picture.
   const std::string &getPlateSensor() const;
   void setPlateSensor(const std::string &name);

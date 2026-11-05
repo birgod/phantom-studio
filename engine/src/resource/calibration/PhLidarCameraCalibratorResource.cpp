@@ -18,8 +18,8 @@ constexpr size_t kFewestViews = 3;
 
 struct PhLidarCameraCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhSharedRef<PhCalibrationBoardResource> board;
-  PhSharedRef<PhDeviceResource> scanner;
+  PhRef<PhCalibrationBoardResource> board;
+  PhRef<PhDeviceResource> scanner;
   std::string pointSensor;
   PhVector3f regionMin = PhVector3f(0.3f, -2.0f, -2.0f);
   PhVector3f regionMax = PhVector3f(6.0f, 2.0f, 2.0f);
@@ -38,12 +38,12 @@ PhLidarCameraCalibratorResource::PhLidarCameraCalibratorResource()
 
 PhLidarCameraCalibratorResource::~PhLidarCameraCalibratorResource() = default;
 
-PhSharedRef<PhCalibrationBoardResource>
+PhRef<PhCalibrationBoardResource>
 PhLidarCameraCalibratorResource::getBoard() const {
   return _impl->board.shared();
 }
 void PhLidarCameraCalibratorResource::setBoard(
-    PhSharedRef<PhCalibrationBoardResource> board) {
+    PhRef<PhCalibrationBoardResource> board) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->board = board.shared();
@@ -51,12 +51,11 @@ void PhLidarCameraCalibratorResource::setBoard(
   notifyPropertyChanged("board");
 }
 
-PhSharedRef<PhDeviceResource>
-PhLidarCameraCalibratorResource::getScanner() const {
+PhRef<PhDeviceResource> PhLidarCameraCalibratorResource::getScanner() const {
   return _impl->scanner.shared();
 }
 void PhLidarCameraCalibratorResource::setScanner(
-    PhSharedRef<PhDeviceResource> scanner) {
+    PhRef<PhDeviceResource> scanner) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->scanner = scanner.shared();

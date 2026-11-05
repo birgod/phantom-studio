@@ -9,7 +9,7 @@
 #include <algorithm>
 
 struct PhOpenXrViewComponent3d::Impl {
-  PhSharedRef<PhOpenXrDeviceResource> device;
+  PhRef<PhOpenXrDeviceResource> device;
   float nearPlane = 0.05f;
   float farPlane = 1000.0f;
   // What the device was last told, to tell it only of a change.
@@ -33,12 +33,11 @@ PhOpenXrViewComponent3d::~PhOpenXrViewComponent3d() {
   _impl->detach();
 }
 
-PhSharedRef<PhOpenXrDeviceResource> PhOpenXrViewComponent3d::getDevice() const {
+PhRef<PhOpenXrDeviceResource> PhOpenXrViewComponent3d::getDevice() const {
   return _impl->device.shared();
 }
 
-void PhOpenXrViewComponent3d::setDevice(
-    PhSharedRef<PhOpenXrDeviceResource> device) {
+void PhOpenXrViewComponent3d::setDevice(PhRef<PhOpenXrDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->detach();

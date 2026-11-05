@@ -70,7 +70,7 @@ struct ProjectorSceneFixture {
     auto *floor = new PhNode3d("Floor");
     scene.getRootNode()->addChild(floor);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
-    meshComp->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+    meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
     floor->addComponent(std::move(meshComp));
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
@@ -108,7 +108,7 @@ struct ProjectorSceneFixture {
     auto projector = std::make_shared<PhProjectorComponent3d>();
     projector->setPerspective(50.0f, 0.1f, 40.0f);
     projector->setIntensity(intensity);
-    projector->setTexture(PhSharedRef<PhTextureResource>(texture));
+    projector->setTexture(PhRef<PhTextureResource>(texture));
     auto *raw = projector.get();
     node->addComponent(std::move(projector));
     return raw;

@@ -30,8 +30,8 @@ public:
   ~PhRfidAccessNode() override;
 
   // The reader: any device asset that offers RFID access.
-  PhSharedRef<PhDeviceResource> device() const;
-  void setDevice(PhSharedRef<PhDeviceResource> device);
+  PhRef<PhDeviceResource> device() const;
+  void setDevice(PhRef<PhDeviceResource> device);
   const std::string &keyName() const;
   void setKeyName(const std::string &name);
   PhRfidKeyKind keyKind() const;

@@ -12,13 +12,12 @@ PhScene *PhAnimationComponent2d::scene() const {
   return node ? node->getScene() : nullptr;
 }
 
-PhSharedRef<PhAnimationClipResource>
-PhAnimationComponent2d::clipResource() const {
+PhRef<PhAnimationClipResource> PhAnimationComponent2d::clipResource() const {
   return _clipRef.shared();
 }
 
 void PhAnimationComponent2d::setClipResource(
-    PhSharedRef<PhAnimationClipResource> resource) {
+    PhRef<PhAnimationClipResource> resource) {
   if (_clipRef.shared() == resource.shared())
     return;
   _clipRef = resource.shared();

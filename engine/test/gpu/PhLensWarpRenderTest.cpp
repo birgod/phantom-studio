@@ -90,7 +90,7 @@ struct CardScene {
         card->transform().setRotation(PhQuaternionf(
             PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
         auto meshComponent = std::make_shared<PhMeshComponent3d>();
-        meshComponent->setMesh(PhSharedRef<PhMesh3dResource>(mesh));
+        meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
         card->addComponent(std::move(meshComponent));
         auto renderer = std::make_shared<PhMeshRendererComponent3d>();
         renderer->setMaterialAt(0, material);
@@ -202,8 +202,7 @@ TEST_F(PhLensWarpRender, ATextureTargetBendsTheSame) {
   // and its middle can then only be read to the half pixel.
   target->postProcessChain().setToneMapping(PhToneMapping::None);
   target->postProcessChain().setFxaaEnabled(false);
-  fixture.camera->setTargetTexture(
-      PhSharedRef<PhRenderTextureResource>(target));
+  fixture.camera->setTargetTexture(PhRef<PhRenderTextureResource>(target));
 
   // What draws target textures: a view of anything else.
   auto *other = new PhNode3d("Other");
@@ -276,7 +275,7 @@ TEST_F(PhLensWarpRender, TheZoomOfALensAssetReachesThePicture) {
   ASSERT_TRUE(lens->addMeasurement(1.0f, 0.0f, tele));
 
   CardScene fixture(wide);
-  fixture.camera->setLens(PhSharedRef<PhLensResource>(lens));
+  fixture.camera->setLens(PhRef<PhLensResource>(lens));
   fixture.camera->setResolution({kWidth, kHeight});
   PhScene3dRenderer renderer;
   configure(renderer);

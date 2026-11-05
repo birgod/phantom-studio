@@ -104,7 +104,7 @@ struct LayerFixture {
     canvasNode->addChild(layer);
     layer->setSize(size);
     auto sprite = std::make_shared<PhSpriteComponent2d>();
-    sprite->setTexture(PhSharedRef<PhTextureResource>(texture));
+    sprite->setTexture(PhRef<PhTextureResource>(texture));
     layer->addComponent(std::move(sprite));
     auto rendererComp = std::make_shared<PhRendererComponent2d>();
     renderer = rendererComp.get();
@@ -296,7 +296,7 @@ TEST_F(PhColorAdjust2dRender, AnIdentityTableReturnsThePicture) {
     LayerFixture fixture;
     auto table = tableResource(PhColorLut::identity(size));
     auto *adjust = fixture.addAdjust();
-    adjust->setLut(PhSharedRef<PhColorLutResource>(table));
+    adjust->setLut(PhRef<PhColorLutResource>(table));
     ASSERT_NE(adjust->material(), nullptr) << "a table is something to apply";
     PhImage looked;
     ASSERT_TRUE(fixture.readBack(looked));
@@ -316,7 +316,7 @@ TEST_F(PhColorAdjust2dRender, ATableIsReadAsTheCpuReadsIt) {
   auto table = tableResource(bentTable(9));
 
   LayerFixture fixture;
-  fixture.addAdjust()->setLut(PhSharedRef<PhColorLutResource>(table));
+  fixture.addAdjust()->setLut(PhRef<PhColorLutResource>(table));
   PhImage looked;
   ASSERT_TRUE(fixture.readBack(looked));
   expectPatches(
@@ -340,7 +340,7 @@ TEST_F(PhColorAdjust2dRender, TheTableComesAfterTheControlsAndMixesByAmount) {
   LayerFixture fixture;
   auto *adjust = fixture.addAdjust();
   adjust->setAdjust(settings);
-  adjust->setLut(PhSharedRef<PhColorLutResource>(table));
+  adjust->setLut(PhRef<PhColorLutResource>(table));
   adjust->setLutAmount(0.25f);
   PhImage looked;
   ASSERT_TRUE(fixture.readBack(looked));
@@ -368,7 +368,7 @@ TEST_F(PhColorAdjust2dRender, AMissingTableStillDrawsTheCorrection) {
   LayerFixture fixture;
   auto *adjust = fixture.addAdjust();
   adjust->setAdjust(settings);
-  adjust->setLut(PhSharedRef<PhColorLutResource>(empty));
+  adjust->setLut(PhRef<PhColorLutResource>(empty));
   PhImage graded;
   ASSERT_TRUE(fixture.readBack(graded));
   expectPatches(

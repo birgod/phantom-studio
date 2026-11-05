@@ -10,7 +10,7 @@
 #include <algorithm>
 
 struct PhUndistortNode::Impl {
-  PhSharedRef<PhResource> lens;
+  PhRef<PhResource> lens;
   float zoom = 0.0f;
   float focus = 0.0f;
   PhUndistortFit fit = PhUndistortFit::SameLens;
@@ -27,9 +27,9 @@ PhUndistortNode::PhUndistortNode() : _impl(std::make_unique<Impl>()) {
 
 PhUndistortNode::~PhUndistortNode() = default;
 
-PhSharedRef<PhResource> PhUndistortNode::getLens() const { return _impl->lens; }
+PhRef<PhResource> PhUndistortNode::getLens() const { return _impl->lens; }
 
-void PhUndistortNode::setLens(PhSharedRef<PhResource> lens) {
+void PhUndistortNode::setLens(PhRef<PhResource> lens) {
   if (_impl->lens.shared() == lens.shared())
     return;
   _impl->lens = std::move(lens);

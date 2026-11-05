@@ -22,7 +22,7 @@ constexpr int MARKER_RAY_COUNT = 12;
 
 struct PhPanoramicProjectorComponent3d::Impl {
   PhEnvironmentLayout layout = PhEnvironmentLayout::Equirectangular;
-  PhSharedRef<PhTextureResource> texture;
+  PhRef<PhTextureResource> texture;
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float range = 20.0f;
@@ -50,15 +50,14 @@ PhEnvironmentLayout PhPanoramicProjectorComponent3d::getLayout() const {
 }
 
 void PhPanoramicProjectorComponent3d::setTexture(
-    PhSharedRef<PhTextureResource> texture) {
+    PhRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
   _impl->texture = texture.shared();
   notifyPropertyChanged("texture");
 }
 
-PhSharedRef<PhTextureResource>
-PhPanoramicProjectorComponent3d::getTexture() const {
+PhRef<PhTextureResource> PhPanoramicProjectorComponent3d::getTexture() const {
   return _impl->texture.shared();
 }
 

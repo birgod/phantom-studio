@@ -416,7 +416,7 @@ TEST(PhPointAlign, APlacedProjectorThrowsEachPlaceOntoItsPixel) {
   auto component = std::make_shared<PhProjectorComponent3d>();
   PhProjectorComponent3d *projector = component.get();
   node->addComponent(component);
-  projector->setPointAlign(PhSharedRef<PhPointAlignResource>(align));
+  projector->setPointAlign(PhRef<PhPointAlignResource>(align));
   world.load();
 
   const PhVector3f before = node->transform().position();
@@ -454,7 +454,7 @@ TEST(PhPointAlign, TooFewPointsSayWhyAndMoveNothing) {
   auto align = std::make_shared<PhPointAlignResource>();
   align->setSolveLens(true);
   align->addPoint();
-  component->setPointAlign(PhSharedRef<PhPointAlignResource>(align));
+  component->setPointAlign(PhRef<PhPointAlignResource>(align));
   const PhVector3f before = node->transform().position();
   PhPlaceFromPointsCommand command(component.get());
   command.execute();

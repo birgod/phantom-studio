@@ -91,7 +91,7 @@ struct EnvSceneFixture {
       auto *node = new PhNode3d("Sphere");
       scene.getRootNode()->addChild(node);
       auto meshComp = std::make_shared<PhMeshComponent3d>();
-      meshComp->setMesh(PhSharedRef<PhMesh3dResource>(sphere));
+      meshComp->setMesh(PhRef<PhMesh3dResource>(sphere));
       node->addComponent(std::move(meshComp));
       auto renderer = std::make_shared<PhMeshRendererComponent3d>();
       renderer->setMaterialAt(0, material);
@@ -120,7 +120,7 @@ struct EnvSceneFixture {
 
   void use(std::shared_ptr<PhImageTextureResource> t) {
     texture = std::move(t);
-    environment->setTexture(PhSharedRef<PhTextureResource>(texture));
+    environment->setTexture(PhRef<PhTextureResource>(texture));
   }
 };
 
@@ -246,7 +246,7 @@ TEST_F(PhEnvironmentRender, RotationTurnsTheSky) {
     texture->setImage(image);
     texture->prepareGpuResources();
     fixture.texture = texture;
-    fixture.environment->setTexture(PhSharedRef<PhTextureResource>(texture));
+    fixture.environment->setTexture(PhRef<PhTextureResource>(texture));
     fixture.environment->setRotation(degrees);
     return renderPixel(fixture.scene, 32, 32, out);
   };
@@ -306,7 +306,7 @@ TEST_F(PhEnvironmentRender, LiveEnvironmentKeepsTheSceneRendering) {
   auto streaming = std::make_shared<StreamingTexture>();
   streaming->setImage(PhImage::createSolid(64, 32, PhColor::White));
   streaming->prepareGpuResources();
-  fixture.environment->setTexture(PhSharedRef<PhTextureResource>(streaming));
+  fixture.environment->setTexture(PhRef<PhTextureResource>(streaming));
 
   EXPECT_TRUE(fixture.scene.hasLiveContent());
 }
@@ -327,7 +327,7 @@ TEST_F(PhEnvironmentRender, EnvironmentWorksInALoadedButStoppedScene) {
   texture->setImage(
       PhImage::createSolid(64, 32, PhColor(0.2f, 0.4f, 0.8f, 1.0f)));
   fixture.texture = texture;
-  fixture.environment->setTexture(PhSharedRef<PhTextureResource>(texture));
+  fixture.environment->setTexture(PhRef<PhTextureResource>(texture));
 
   PhColor corner;
   if (!renderPixel(fixture.scene, 2, 2, corner))
@@ -428,7 +428,7 @@ TEST_F(PhEnvironmentRender, FirstPrefilterMatchesASubsequentOne) {
   texture->setImage(image);
   texture->prepareGpuResources();
   fixture.texture = texture;
-  fixture.environment->setTexture(PhSharedRef<PhTextureResource>(texture));
+  fixture.environment->setTexture(PhRef<PhTextureResource>(texture));
 
   // Sample a spread of points across the sphere, not one: a single pixel could
   // agree by luck.
@@ -472,7 +472,7 @@ TEST_F(PhEnvironmentRender, SourceContentChangeReconvolves) {
       PhImage::createSolid(64, 32, PhColor(1.0f, 0.0f, 0.0f, 1.0f)));
   texture->prepareGpuResources();
   fixture.texture = texture;
-  fixture.environment->setTexture(PhSharedRef<PhTextureResource>(texture));
+  fixture.environment->setTexture(PhRef<PhTextureResource>(texture));
   fixture.environment->setShowBackground(false);
 
   // Read the irradiance through a lit surface rather than the backdrop, since
@@ -484,7 +484,7 @@ TEST_F(PhEnvironmentRender, SourceContentChangeReconvolves) {
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   material->setSpecularRoughness(1.0f);
   auto meshComp = std::make_shared<PhMeshComponent3d>();
-  meshComp->setMesh(PhSharedRef<PhMesh3dResource>(sphere));
+  meshComp->setMesh(PhRef<PhMesh3dResource>(sphere));
   sphereNode->addComponent(std::move(meshComp));
   auto renderer = std::make_shared<PhMeshRendererComponent3d>();
   renderer->setMaterialAt(0, material);
