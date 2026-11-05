@@ -270,7 +270,8 @@ std::string PhCalibrationBoardResource::getStatus() const {
 }
 
 bool PhCalibrationBoardResource::exportImage() {
-  const std::string path = PhFilePath::resolve(_impl->exportPath);
+  const std::string path =
+      PhFilePath::toUtf8(PhFilePath::resolve(_impl->exportPath));
   if (path.empty()) {
     PH_LOG_WARN("Calibration board: choose where to export it first.");
     return false;
