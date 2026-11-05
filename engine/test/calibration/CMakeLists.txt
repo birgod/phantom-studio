@@ -57,3 +57,15 @@ set_target_properties(PhStructuredLightTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhStructuredLightTest)
+
+add_executable(PhCameraRigTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCameraRigTest.cpp)
+
+target_link_libraries(PhCameraRigTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhCameraRigTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhCameraRigTest)

@@ -933,9 +933,11 @@ Json PhReflectionRpc::toJson(const PhVariant &value) {
     if (!ptr) {
       ptr = value.getObjectRef().get();
     }
+    // An empty reference, which a list can hold a row of.
+    if (!ptr)
+      return nullptr;
     PhTypeInfo *objectBase = PhTypeRegistry::getTypeByName("Object");
-    if (ptr && type && objectBase &&
-        PhTypeRegistry::isDerivedFrom(type, objectBase)) {
+    if (type && objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase)) {
       return Json{{"$ref", reinterpret_cast<PhObject *>(ptr)->getId()}};
     }
     // Deep enough for any real value; a guard against a type that contains

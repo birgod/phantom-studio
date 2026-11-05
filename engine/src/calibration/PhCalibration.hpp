@@ -172,6 +172,15 @@ struct PhIntrinsicsSolution {
   std::vector<double> viewRms; // pixels, per view
 };
 
+// Places two pictures of a set both show, as pixels: found by how they look, so
+// some are wrong.
+struct PhPictureMatches {
+  int a = 0;
+  int b = 0;
+  std::vector<PhVector2f> inA;
+  std::vector<PhVector2f> inB;
+};
+
 struct PhPoseSolution {
   bool solved = false;
   std::string error;

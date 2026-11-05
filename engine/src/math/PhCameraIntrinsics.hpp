@@ -53,6 +53,14 @@ struct PH_API PhCameraIntrinsics {
   // Pixel seen at depth `z` -> optical-frame point, through the lens.
   PhVector3f deproject(float u, float v, float z) const;
 
+  // A direction -> pixel, of any length, and for a fisheye behind the lens's
+  // plane too, where a point cannot be divided by its z. False where the lens
+  // has no answer: behind any other lens, and past where a fisheye's polynomial
+  // turns back. The pixel may be outside the picture.
+  bool projectDirection(const PhVector3f &direction, PhVector2f &pixel) const;
+  // Pixel -> a direction of length one, past 90 degrees off axis for a fisheye.
+  PhVector3f rayThrough(float u, float v) const;
+
   // The same frame on a grid of another size.
   PhCameraIntrinsics resized(int newWidth, int newHeight) const;
   // The middle of the frame filling a picture of another shape: scaled until it

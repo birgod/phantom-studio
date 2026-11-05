@@ -3113,6 +3113,71 @@ void PhPropertyModel::setResourceRefPropertyFromAsset(
     refreshFromResourceLocalEdit();
 }
 
+// The list rows of a resource, the same edits as an object's and the same undo
+// as its other properties.
+void PhPropertyModel::applyResourceListEdit(
+    const std::function<std::optional<PhScenePropertyEdit>(PhObject *)> &make) {
+  if (!_resource)
+    return;
+  auto edit = make(_resource.get());
+  if (!edit)
+    return;
+  applyResourceProperty(_resource.get(), edit->name, std::move(edit->value));
+  refreshFromResourceLocalEdit();
+}
+
+void PhPropertyModel::setResourceRefListElement(const QString &name, int index,
+                                                const QString &objectId) {
+  auto resource = resolveResourceById(objectId);
+  applyResourceListEdit([name = name.toStdString(), index,
+                         id = objectId.toStdString(),
+                         resource](PhObject *object) {
+    return phMakeRefListElementEdit(object, name, index, id, resource);
+  });
+}
+
+void PhPropertyModel::setResourceRefListElementFromAsset(
+    const QString &name, int index, const QString &assetPath) {
+  auto resource = resolveAssetResource(assetPath);
+  if (!resource)
+    return;
+  applyResourceListEdit(
+      [name = name.toStdString(), index, resource](PhObject *object) {
+        return phMakeRefListElementEdit(object, name, index, resource->getId(),
+                                        resource);
+      });
+}
+
+void PhPropertyModel::appendResourceListElement(const QString &name) {
+  applyResourceListEdit([name = name.toStdString()](PhObject *object) {
+    return phMakeListResizeEdit(object, name, /*append=*/true, -1);
+  });
+}
+
+void PhPropertyModel::removeResourceListElementAt(const QString &name,
+                                                  int index) {
+  applyResourceListEdit([name = name.toStdString(), index](PhObject *object) {
+    return phMakeListResizeEdit(object, name, /*append=*/false, index);
+  });
+}
+
+void PhPropertyModel::setResourceListElementValue(const QString &name,
+                                                  int index,
+                                                  const QVariant &value) {
+  applyResourceListEdit([name = name.toStdString(), index,
+                         value = phPlainQmlValue(value)](PhObject *object) {
+    return phMakeListValueEdit(object, name, index, value);
+  });
+}
+
+void PhPropertyModel::setResourceListElementKey(const QString &name, int index,
+                                                const QString &key) {
+  applyResourceListEdit([name = name.toStdString(), index,
+                         key = key.toStdString()](PhObject *object) {
+    return phMakeMapKeyEdit(object, name, index, key);
+  });
+}
+
 bool PhPropertyModel::addEmbeddedScriptComponent(const QString &language,
                                                  bool is2d) {
   auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();

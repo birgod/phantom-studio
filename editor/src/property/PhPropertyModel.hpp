@@ -103,8 +103,8 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(QVariantList resourceProperties READ resourceProperties NOTIFY
                  resourceChanged)
   Q_PROPERTY(quintptr resourceKey READ resourceKey NOTIFY resourceChanged)
-  Q_PROPERTY(QVariantList resourceActions READ resourceActions NOTIFY
-                 resourceChanged)
+  Q_PROPERTY(
+      QVariantList resourceActions READ resourceActions NOTIFY resourceChanged)
   Q_PROPERTY(
       bool hasScriptResource READ hasScriptResource NOTIFY resourceChanged)
   Q_PROPERTY(QString scriptRunStatus READ scriptRunStatus NOTIFY
@@ -446,6 +446,17 @@ public:
                                        const QVariant &value);
   Q_INVOKABLE void setResourceRefProperty(const QString &name,
                                           const QString &objectId);
+  Q_INVOKABLE void setResourceRefListElement(const QString &name, int index,
+                                             const QString &objectId);
+  Q_INVOKABLE void setResourceRefListElementFromAsset(const QString &name,
+                                                      int index,
+                                                      const QString &assetPath);
+  Q_INVOKABLE void appendResourceListElement(const QString &name);
+  Q_INVOKABLE void removeResourceListElementAt(const QString &name, int index);
+  Q_INVOKABLE void setResourceListElementValue(const QString &name, int index,
+                                               const QVariant &value);
+  Q_INVOKABLE void setResourceListElementKey(const QString &name, int index,
+                                             const QString &key);
   Q_INVOKABLE void setResourceRefPropertyFromAsset(const QString &name,
                                                    const QString &assetPath);
   // The script on a component of the current node: open its code, or take it
@@ -828,6 +839,9 @@ private:
   // Shared driver for whole-list mutations on a 3D component (append/remove/
   // scalar-edit): routes through the owning scene runtime. `make` builds the
   // edit from the component resolved inside the runtime task.
+  void applyResourceListEdit(
+      const std::function<std::optional<PhScenePropertyEdit>(PhObject *)>
+          &make);
   void applyObjectEdit(
       std::function<std::optional<PhScenePropertyEdit>(PhObject *)> make);
   void applyComponentListEdit(

@@ -1,6 +1,7 @@
 add_executable(PhantomOpenCVTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomOpenCVTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvCalibrationTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhCvCameraRigTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCalibration.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvImage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvSensor.cpp

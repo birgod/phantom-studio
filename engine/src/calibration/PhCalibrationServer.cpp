@@ -107,6 +107,14 @@ PhCalibrationServer::solvePose(const PhCameraIntrinsics &intrinsics,
   return _impl->providers.front()->solvePose(intrinsics, view);
 }
 
+std::vector<PhPictureMatches> PhCalibrationServer::matchPictures(
+    const std::vector<std::shared_ptr<const PhImage>> &pictures) const {
+  std::shared_lock lock(_impl->mutex);
+  if (_impl->providers.empty())
+    return {};
+  return _impl->providers.front()->matchPictures(pictures);
+}
+
 PH_REGISTRATION {
   PhType<PhCalibrationServer>("CalibrationServer")
       .module("Calibration")

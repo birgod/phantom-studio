@@ -255,9 +255,11 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
       for (const auto &elem : value.elements()) {
         if (!elem.isString())
           continue;
-        PhVariant resolved = resolveId(elem.asString());
-        if (resolved.isValid())
-          ci->pushBack(subPtr, resolved);
+        // A row with nothing in it keeps its place, as does one whose target
+        // has gone: what comes after it is numbered, and may run parallel to
+        // another list. Closing up the gap gives the next camera the wrong
+        // lens.
+        ci->pushBack(subPtr, resolveId(elem.asString()));
       }
     }
     if (cur.isObjectRef())

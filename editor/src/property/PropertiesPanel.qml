@@ -19,6 +19,12 @@ Rectangle {
         refCandidatesFor: t => propertyModel.getRefCandidates(t),
         commitRef: (n, id) => propertyModel.setResourceRefProperty(n, id),
         commitRefAsset: (n, p) => propertyModel.setResourceRefPropertyFromAsset(n, p),
+        commitRefListElement: (n, i, id) => propertyModel.setResourceRefListElement(n, i, id),
+        commitRefListAsset: (n, i, p) => propertyModel.setResourceRefListElementFromAsset(n, i, p),
+        commitListElementValue: (n, i, v) => propertyModel.setResourceListElementValue(n, i, v),
+        commitListElementKey: (n, i, k) => propertyModel.setResourceListElementKey(n, i, k),
+        commitListAppend: (n) => propertyModel.appendResourceListElement(n),
+        commitListRemove: (n, i) => propertyModel.removeResourceListElementAt(n, i),
         codeComplete: (n, code, cursor) => propertyModel.completeScriptResource(code, cursor),
         codeRun: (n, code) => n === "text" ? propertyModel.runScriptResourceWithCode(code)
                                            : propertyModel.runScriptResource(),
@@ -686,6 +692,12 @@ Rectangle {
                 refCandidatesFor: root.resourceHooks.refCandidatesFor
                 commitRef: root.resourceHooks.commitRef
                 commitRefAsset: root.resourceHooks.commitRefAsset
+                commitRefListElement: root.resourceHooks.commitRefListElement
+                commitRefListAsset: root.resourceHooks.commitRefListAsset
+                commitListElementValue: root.resourceHooks.commitListElementValue
+                commitListElementKey: root.resourceHooks.commitListElementKey
+                commitListAppend: root.resourceHooks.commitListAppend
+                commitListRemove: root.resourceHooks.commitListRemove
                 codeComplete: root.resourceHooks.codeComplete
                 codeRun: root.resourceHooks.codeRun
                 editBegin: root.resourceHooks.editBegin

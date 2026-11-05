@@ -67,24 +67,56 @@ Point fisheyeDistort(const std::array<float, 8> &c, Point p) {
   return {p.x * scale, p.y * scale};
 }
 
+double fisheyeSlope(const std::array<float, 8> &c, double theta) {
+  const double t2 = theta * theta;
+  return 1.0 + t2 * (3.0 * c[0] +
+                     t2 * (5.0 * c[1] + t2 * (7.0 * c[2] + t2 * 9.0 * c[3])));
+}
+
+// Whether the image still moves outwards all the way to `theta`. Fitted
+// polynomials turn back somewhere past what they were fitted on, after which
+// they would put what is behind the lens in the middle of the picture.
+bool fisheyeRisesTo(const std::array<float, 8> &c, double theta) {
+  constexpr double kStep = 0.1;
+  constexpr double kSureBelow = 1.0;
+  for (double at = kSureBelow; at < theta; at += kStep)
+    if (fisheyeSlope(c, at) <= 0.0)
+      return false;
+  return fisheyeSlope(c, theta) > 0.0;
+}
+
+// The furthest off axis an image still rises to, up to `limit`.
+double fisheyeReach(const std::array<float, 8> &c, double limit) {
+  constexpr double kStep = 0.01;
+  for (double at = kStep; at < limit; at += kStep)
+    if (fisheyeSlope(c, at) <= 0.0)
+      return at - kStep;
+  return limit;
+}
+
+// The angle off axis whose image is thetaD away from the middle.
+double fisheyeTheta(const std::array<float, 8> &c, double thetaD,
+                    double maxTheta) {
+  maxTheta = fisheyeReach(c, maxTheta);
+  double theta = std::min(thetaD, maxTheta);
+  for (int i = 0; i < 20; ++i) {
+    const double slope = fisheyeSlope(c, theta);
+    if (!(std::abs(slope) > 1e-9))
+      break;
+    const double step = (fisheyeAngle(c, theta) - thetaD) / slope;
+    theta = std::clamp(theta - step, 0.0, maxTheta);
+    if (std::abs(step) < 1e-12)
+      break;
+  }
+  return theta;
+}
+
 Point fisheyeUndistort(const std::array<float, 8> &c, Point p) {
   constexpr double kMaxTheta = std::numbers::pi / 2.0 - 1e-4;
   const double thetaD = std::hypot(p.x, p.y);
   if (thetaD < 1e-12)
     return p;
-  double theta = std::min(thetaD, kMaxTheta);
-  for (int i = 0; i < 20; ++i) {
-    const double t2 = theta * theta;
-    const double slope =
-        1.0 + t2 * (3.0 * c[0] +
-                    t2 * (5.0 * c[1] + t2 * (7.0 * c[2] + t2 * 9.0 * c[3])));
-    if (!(std::abs(slope) > 1e-9))
-      break;
-    const double step = (fisheyeAngle(c, theta) - thetaD) / slope;
-    theta = std::clamp(theta - step, 0.0, kMaxTheta);
-    if (std::abs(step) < 1e-12)
-      break;
-  }
+  const double theta = fisheyeTheta(c, thetaD, kMaxTheta);
   const double scale = std::tan(theta) / thetaD;
   return {p.x * scale, p.y * scale};
 }
@@ -141,6 +173,48 @@ PhVector2f PhCameraIntrinsics::project(const PhVector3f &point) const {
 PhVector3f PhCameraIntrinsics::deproject(float u, float v, float z) const {
   const PhVector2f n = undistort(PhVector2f((u - cx) / fx, (v - cy) / fy));
   return PhVector3f(n.x() * z, n.y() * z, z);
+}
+
+bool PhCameraIntrinsics::projectDirection(const PhVector3f &direction,
+                                          PhVector2f &pixel) const {
+  const float length = direction.norm();
+  if (!(length > 0.0f))
+    return false;
+  if (distortion == PhLensDistortion::KannalaBrandt4 && hasDistortion()) {
+    const double r = std::hypot(direction.x(), direction.y());
+    const double theta = std::atan2(r, static_cast<double>(direction.z()));
+    if (!fisheyeRisesTo(coeffs, theta))
+      return false;
+    const double scale =
+        r > 1e-12 ? fisheyeAngle(coeffs, theta) / r : 1.0 / length;
+    pixel = PhVector2f(static_cast<float>(direction.x() * scale) * fx + cx,
+                       static_cast<float>(direction.y() * scale) * fy + cy);
+    return true;
+  }
+  // Beyond this a polynomial in the tangent says nothing of any real lens.
+  if (direction.z() < 0.05f * length)
+    return false;
+  pixel = project(direction);
+  return true;
+}
+
+PhVector3f PhCameraIntrinsics::rayThrough(float u, float v) const {
+  const double x = (u - cx) / fx;
+  const double y = (v - cy) / fy;
+  if (distortion == PhLensDistortion::KannalaBrandt4 && hasDistortion()) {
+    constexpr double kMaxTheta = std::numbers::pi - 1e-4;
+    const double thetaD = std::hypot(x, y);
+    if (thetaD < 1e-12)
+      return PhVector3f(0.0f, 0.0f, 1.0f);
+    const double theta = fisheyeTheta(coeffs, thetaD, kMaxTheta);
+    const double along = std::sin(theta) / thetaD;
+    return PhVector3f(static_cast<float>(x * along),
+                      static_cast<float>(y * along),
+                      static_cast<float>(std::cos(theta)));
+  }
+  const PhVector2f n =
+      undistort(PhVector2f(static_cast<float>(x), static_cast<float>(y)));
+  return PhVector3f(PhVector3f(n.x(), n.y(), 1.0f).normalized());
 }
 
 PhCameraIntrinsics PhCameraIntrinsics::resized(int newWidth,

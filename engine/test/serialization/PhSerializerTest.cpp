@@ -381,6 +381,45 @@ TEST(PhReflectionArchiveTest, ReferenceContainerRoundtrip) {
 // properties): swapping one element makes the lists unequal. This is what lets
 // a refList edit (e.g. MeshRenderer.materials) actually apply instead of being
 // skipped as "unchanged".
+TEST(PhReflectionArchiveTest, AnEmptyRowOfAReferenceListKeepsItsPlace) {
+  auto a = std::make_shared<RefTarget>();
+  a->id = "first";
+  auto b = std::make_shared<RefTarget>();
+  b->id = "last";
+  std::map<std::string, std::shared_ptr<RefTarget>> registry = {{"first", a},
+                                                                {"last", b}};
+  PhArchiveRefResolver refs;
+  refs.idOf = [](const PhVariant &v) -> std::string {
+    auto sp = std::static_pointer_cast<RefTarget>(v.getObjectRef());
+    return sp ? sp->id : std::string{};
+  };
+  refs.resolve = [&](const std::string &id, PhTypeInfo *) -> PhVariant {
+    auto it = registry.find(id);
+    return it != registry.end() ? PhVariant(it->second) : PhVariant();
+  };
+
+  RefHolder holder;
+  holder.many = {nullptr, a, nullptr, b};
+  auto *type = PhTypeRegistry::getType<RefHolder>();
+  const PhArchive saved = PhReflectionArchive::save(&holder, type, &refs);
+
+  RefHolder loaded;
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, type, saved, &refs));
+  ASSERT_EQ(loaded.many.size(), 4u);
+  EXPECT_EQ(loaded.many[0], nullptr);
+  EXPECT_EQ(loaded.many[1], a);
+  EXPECT_EQ(loaded.many[2], nullptr);
+  EXPECT_EQ(loaded.many[3], b);
+
+  // One whose target has gone is no different: the next is still the next.
+  registry.erase("first");
+  RefHolder without;
+  ASSERT_TRUE(PhReflectionArchive::load(&without, type, saved, &refs));
+  ASSERT_EQ(without.many.size(), 4u);
+  EXPECT_EQ(without.many[1], nullptr);
+  EXPECT_EQ(without.many[3], b);
+}
+
 TEST(PhReflectionArchiveTest, ValueEqualsComparesContainerElements) {
   auto a = std::make_shared<RefTarget>();
   a->id = "A";

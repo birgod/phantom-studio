@@ -2,6 +2,7 @@
 #include "PhCvImage.hpp"
 #include "PhCvSensor.hpp"
 #include <PhImage.hpp>
+#include <PhLog.hpp>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -365,6 +366,87 @@ public:
       solution.error = e.err;
     }
     return solution;
+  }
+
+  std::vector<PhPictureMatches> matchPictures(
+      const std::vector<std::shared_ptr<const PhImage>> &pictures) override {
+    // Enough to place a camera: beyond this it is only slower.
+    constexpr int kLongestSide = 1600;
+    constexpr int kMostFeatures = 4000;
+    constexpr float kRatio = 0.75f;
+
+    struct Features {
+      std::vector<cv::KeyPoint> points;
+      cv::Mat descriptors;
+      float scale = 1.0f;
+    };
+    std::vector<Features> features(pictures.size());
+    std::vector<PhPictureMatches> answers;
+    try {
+      const cv::Ptr<cv::SIFT> sift = cv::SIFT::create(kMostFeatures);
+      for (size_t i = 0; i < pictures.size(); ++i) {
+        if (!pictures[i] || !pictures[i]->isValid())
+          continue;
+        const cv::Mat mat = PhCv::toMat(*pictures[i]);
+        if (mat.empty())
+          continue;
+        cv::Mat gray = mat;
+        if (mat.channels() == 4)
+          cv::cvtColor(mat, gray, cv::COLOR_RGBA2GRAY);
+        else if (mat.channels() == 3)
+          cv::cvtColor(mat, gray, cv::COLOR_RGB2GRAY);
+        const int longest = std::max(gray.cols, gray.rows);
+        if (longest > kLongestSide) {
+          features[i].scale = static_cast<float>(longest) / kLongestSide;
+          cv::Mat smaller;
+          cv::resize(gray, smaller, cv::Size(), 1.0 / features[i].scale,
+                     1.0 / features[i].scale, cv::INTER_AREA);
+          gray = smaller;
+        }
+        sift->detectAndCompute(gray, cv::noArray(), features[i].points,
+                               features[i].descriptors);
+      }
+
+      const cv::BFMatcher matcher(cv::NORM_L2);
+      // What of `from` has a clear best in `to`: index in `to`, or -1.
+      const auto clearBest = [&](const cv::Mat &from, const cv::Mat &to) {
+        std::vector<int> best(from.rows, -1);
+        std::vector<std::vector<cv::DMatch>> nearest;
+        matcher.knnMatch(from, to, nearest, 2);
+        for (const auto &two : nearest)
+          if (two.size() == 2 && two[0].distance < kRatio * two[1].distance)
+            best[two[0].queryIdx] = two[0].trainIdx;
+        return best;
+      };
+      for (size_t a = 0; a < features.size(); ++a)
+        for (size_t b = a + 1; b < features.size(); ++b) {
+          if (features[a].descriptors.rows < 2 ||
+              features[b].descriptors.rows < 2)
+            continue;
+          const std::vector<int> ab =
+              clearBest(features[a].descriptors, features[b].descriptors);
+          const std::vector<int> ba =
+              clearBest(features[b].descriptors, features[a].descriptors);
+          PhPictureMatches match;
+          match.a = static_cast<int>(a);
+          match.b = static_cast<int>(b);
+          for (size_t i = 0; i < ab.size(); ++i) {
+            if (ab[i] < 0 || ba[ab[i]] != static_cast<int>(i))
+              continue;
+            const cv::Point2f pa = features[a].points[i].pt * features[a].scale;
+            const cv::Point2f pb =
+                features[b].points[ab[i]].pt * features[b].scale;
+            match.inA.emplace_back(pa.x, pa.y);
+            match.inB.emplace_back(pb.x, pb.y);
+          }
+          if (!match.inA.empty())
+            answers.push_back(std::move(match));
+        }
+    } catch (const cv::Exception &e) {
+      PH_LOG_WARN("Could not compare pictures: {}", e.err);
+      return {};
+    }
+    return answers;
   }
 
   PhPoseSolution solvePose(const PhCameraIntrinsics &intrinsics,

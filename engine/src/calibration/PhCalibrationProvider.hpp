@@ -36,4 +36,12 @@ public:
   // Where the camera was for one view, through known optics.
   virtual PhPoseSolution solvePose(const PhCameraIntrinsics &intrinsics,
                                    const PhCalibrationView &view) = 0;
+
+  // What each pair of pictures has in common. Null pictures are left out, as
+  // are pairs with nothing. Nothing from a provider that cannot look.
+  virtual std::vector<PhPictureMatches>
+  matchPictures(const std::vector<std::shared_ptr<const PhImage>> &pictures) {
+    (void)pictures;
+    return {};
+  }
 };
