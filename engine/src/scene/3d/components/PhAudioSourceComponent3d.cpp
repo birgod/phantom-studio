@@ -205,6 +205,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Audio")
       .property("clip", &PhAudioSourceComponent3d::getClip,
                 &PhAudioSourceComponent3d::setClip)
+      .meta(PhMeta::NoClaim, true)
       .property("loop", &PhAudioSourceComponent3d::getLoop,
                 &PhAudioSourceComponent3d::setLoop)
       .property("volume", &PhAudioSourceComponent3d::getVolume,

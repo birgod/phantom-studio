@@ -65,14 +65,13 @@ public:
 
   void onUpdateContent() override;
   void onLoad() override;
-  void onUnload() override;
 
 private:
   bool updateLayout();
   void updateContentSize();
   void syncNodeSize();
-  // On an external node resize, refit fontSize so node.size == contentSize stays
-  // consistent (the resize scales the text, aspect-locked).
+  // On an external node resize, refit fontSize so node.size == contentSize
+  // stays consistent (the resize scales the text, aspect-locked).
   void syncFontSizeToNode();
   void rebuild();
 };

@@ -3,7 +3,6 @@
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
-#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -28,8 +27,7 @@ struct PhPanoramicCameraComponent3d::Impl {
   float nearPlane = 0.1f;
   float farPlane = 1000.0f;
   PhColor backgroundColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
-  PhResourceClaim<PhRenderTextureResource> target;
-  bool active = false;
+  PhSharedRef<PhRenderTextureResource> target;
 };
 
 PhPanoramicCameraComponent3d::PhPanoramicCameraComponent3d()
@@ -97,24 +95,13 @@ void PhPanoramicCameraComponent3d::setTargetTexture(
     PhSharedRef<PhRenderTextureResource> texture) {
   if (_impl->target.shared() == texture.shared())
     return;
-  _impl->target.set(texture.shared());
-  _impl->target.setActive(_impl->active);
+  _impl->target = texture.shared();
   notifyPropertyChanged("targetTexture");
 }
 
 PhSharedRef<PhRenderTextureResource>
 PhPanoramicCameraComponent3d::getTargetTexture() const {
   return _impl->target.shared();
-}
-
-void PhPanoramicCameraComponent3d::onLoad() {
-  _impl->active = true;
-  _impl->target.setActive(true);
-}
-
-void PhPanoramicCameraComponent3d::onUnload() {
-  _impl->active = false;
-  _impl->target.setActive(false);
 }
 
 void PhPanoramicCameraComponent3d::renderGizmo(

@@ -3,7 +3,6 @@
 #include "PhFontResource.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhShape2d.hpp"
 #include "PhTextMaterial2d.hpp"
 #include <algorithm>
@@ -18,7 +17,7 @@ struct PhTextComponent2d::Impl {
   PhTextLayout layout;
   PhVector2f contentSize{0.0f, 0.0f};
 
-  PhResourceClaim<PhFontResource> font;
+  PhSharedRef<PhFontResource> font;
   PhTextMaterial2d material; // holds the fill colour
   PhShape2d shape; // glyph triangles normalized to the node [0,1] frame
   uint64_t revision = 0;
@@ -117,7 +116,7 @@ PhVector2f PhTextComponent2d::getContentSize() const {
 void PhTextComponent2d::setFont(PhSharedRef<PhFontResource> font) {
   if (_impl->font.shared() == font.shared())
     return;
-  _impl->font.set(font.shared());
+  _impl->font = font.shared();
   _impl->layoutDirty = true;
   _impl->dirty = true;
   updateLayout();
@@ -245,13 +244,10 @@ void PhTextComponent2d::onUpdateContent() {
 }
 
 void PhTextComponent2d::onLoad() {
-  _impl->font.setActive(true);
   _impl->layoutDirty = true;
   _impl->dirty = true;
   updateLayout();
 }
-
-void PhTextComponent2d::onUnload() { _impl->font.setActive(false); }
 
 PH_REGISTRATION {
   PhType<PhTextComponent2d>("TextComponent2d")

@@ -3,12 +3,10 @@
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhStillCamera.hpp"
 
 struct PhStillCaptureNode::Impl {
-  PhResourceClaim<PhDeviceResource> device;
-
+  PhSharedRef<PhDeviceResource> device;
   // Exec pins are read by revision: a pulse is an arrival, not a value.
   uint64_t captureSeen = 0;
   uint64_t focusSeen = 0;
@@ -47,7 +45,7 @@ PhSharedRef<PhDeviceResource> PhStillCaptureNode::device() const {
 void PhStillCaptureNode::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   notifyPropertyChanged("device");
 }
 
@@ -61,15 +59,9 @@ bool PhStillCaptureNode::needsGraphTick() const {
          ins[1]->revision() != _impl->focusSeen;
 }
 
-void PhStillCaptureNode::onLoad() {
-  PhAsyncGraphNode::onLoad();
-  _impl->device.setActive(true);
-}
+void PhStillCaptureNode::onLoad() { PhAsyncGraphNode::onLoad(); }
 
-void PhStillCaptureNode::onUnload() {
-  _impl->device.setActive(false);
-  PhAsyncGraphNode::onUnload();
-}
+void PhStillCaptureNode::onUnload() { PhAsyncGraphNode::onUnload(); }
 
 void PhStillCaptureNode::onAsyncReset() {
   auto ins = getInputs();

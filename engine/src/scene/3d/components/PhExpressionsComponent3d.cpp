@@ -5,7 +5,6 @@
 #include "PhMorphTargetsComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhSensors.hpp"
 #include <algorithm>
 #include <cctype>
@@ -25,7 +24,7 @@ bool sameButCase(const std::string &a, const std::string &b) {
 } // namespace
 
 struct PhExpressionsComponent3d::Impl {
-  PhResourceClaim<PhDeviceResource> device;
+  PhSharedRef<PhDeviceResource> device;
   std::string sensor;
   std::map<std::string, std::string> targets;
   double weight = 1.0;
@@ -58,7 +57,7 @@ PhSharedRef<PhDeviceResource> PhExpressionsComponent3d::getDevice() const {
 void PhExpressionsComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   notifyPropertyChanged("device");
 }
 
@@ -160,16 +159,12 @@ void PhExpressionsComponent3d::onUpdateContent() {
                           frame->weights.size()));
 }
 
-void PhExpressionsComponent3d::onLoad() {
-  PhComponent3d::onLoad();
-  _impl->device.setActive(true);
-}
+void PhExpressionsComponent3d::onLoad() { PhComponent3d::onLoad(); }
 
 void PhExpressionsComponent3d::onUnload() {
   if (auto *morphs = morphsOf(getNode()); morphs && _impl->driving)
     morphs->setLiveWeights({});
   _impl->driving = false;
-  _impl->device.setActive(false);
   PhComponent3d::onUnload();
 }
 

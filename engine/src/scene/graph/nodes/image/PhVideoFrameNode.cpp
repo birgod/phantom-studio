@@ -87,6 +87,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Image")
       .property("source", &PhVideoFrameNode::source,
                 &PhVideoFrameNode::setSource)
+      .meta(PhMeta::NoClaim, true)
       .property(
           "playOnStart",
           [](const PhVideoFrameNode &n) { return n.playOnStart(); },

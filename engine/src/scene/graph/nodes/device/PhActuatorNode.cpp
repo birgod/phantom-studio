@@ -2,10 +2,9 @@
 #include "PhDeviceResource.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 
 struct PhActuatorNode::Impl {
-  PhResourceClaim<PhDeviceResource> device;
+  PhSharedRef<PhDeviceResource> device;
   std::string actuator;
 
   // What was last sent, and to which actuator: a changed value, or the same
@@ -32,7 +31,7 @@ PhSharedRef<PhDeviceResource> PhActuatorNode::device() const {
 void PhActuatorNode::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   _impl->sentTo = nullptr;
   notifyPropertyChanged("device");
 }
@@ -54,12 +53,7 @@ std::string PhActuatorNode::getActuatorListStr() const {
 
 // The device is driven while a loaded graph uses it, as every device runs for
 // the nodes that use it -- and stops, safe, with the last of them.
-void PhActuatorNode::onLoad() {
-  _impl->sentTo = nullptr;
-  _impl->device.setActive(true);
-}
-
-void PhActuatorNode::onUnload() { _impl->device.setActive(false); }
+void PhActuatorNode::onLoad() { _impl->sentTo = nullptr; }
 
 void PhActuatorNode::process() {
   auto *device = _impl->device.get();

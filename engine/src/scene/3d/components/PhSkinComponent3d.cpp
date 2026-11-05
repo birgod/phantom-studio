@@ -10,7 +10,6 @@
 #include "PhMorphTargetsComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhSkin3dResource.hpp"
 #include <array>
 #include <cstring>
@@ -193,7 +192,7 @@ std::unique_ptr<PhGpuBuffer> storageBuffer(PhGpuDevice &device,
 } // namespace
 
 struct PhSkinComponent3d::Impl {
-  PhResourceClaim<PhSkin3dResource> skin;
+  PhSharedRef<PhSkin3dResource> skin;
   PhRef<PhNode3d> skeleton;
   PhSkinMethod method = PhSkinMethod::Linear;
   bool gpu = true;
@@ -369,9 +368,7 @@ PhSharedRef<PhSkin3dResource> PhSkinComponent3d::getSkin() const {
 void PhSkinComponent3d::setSkin(PhSharedRef<PhSkin3dResource> skin) {
   if (_impl->skin.get() == skin.get())
     return;
-  _impl->skin.set(skin.shared());
-  if (isLoaded())
-    _impl->skin.setActive(true);
+  _impl->skin = skin.shared();
   _impl->valid = false;
   notifyPropertyChanged("skin");
 }
@@ -474,13 +471,9 @@ void PhSkinComponent3d::deform() {
                 " by " + std::to_string(skin->joints().size()) + " joints.");
 }
 
-void PhSkinComponent3d::onLoad() {
-  PhComponent3d::onLoad();
-  _impl->skin.setActive(true);
-}
+void PhSkinComponent3d::onLoad() { PhComponent3d::onLoad(); }
 
 void PhSkinComponent3d::onUnload() {
-  _impl->skin.setActive(false);
   _impl->valid = false;
   PhComponent3d::onUnload();
 }

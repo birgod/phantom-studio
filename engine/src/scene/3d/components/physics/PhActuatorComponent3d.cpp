@@ -323,6 +323,7 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setTorqueGear)
       .property("settings", &PhActuatorComponent3d::getSettings,
                 &PhActuatorComponent3d::setSettings)
+      .meta(PhMeta::NoClaim, true)
       .property("control", &PhActuatorComponent3d::getControl,
                 &PhActuatorComponent3d::setControl);
 }

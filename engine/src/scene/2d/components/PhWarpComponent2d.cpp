@@ -176,6 +176,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("structuredLight", &PhWarpComponent2d::getStructuredLight,
                 &PhWarpComponent2d::setStructuredLight)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "A scan of the projector this layer goes out through, which Fit "
             "Warp To Scan fits it to: seen from where the camera was, the "

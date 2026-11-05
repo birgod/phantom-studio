@@ -2,7 +2,6 @@
 #include "PhByteArray.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhTextureResource.hpp"
 #include <algorithm>
 #include <cstdint>
@@ -50,12 +49,11 @@ struct PhPbrMaterial3dResource::Impl {
   float geometryOcclusion = 1.0f;
   PhVector2f uvScale = PhVector2f::Ones();
 
-  PhResourceClaim<PhTextureResource> baseColorMap;
-  PhResourceClaim<PhTextureResource> normalMap;
-  PhResourceClaim<PhTextureResource> metalnessRoughnessMap;
-  PhResourceClaim<PhTextureResource> geometryOcclusionMap;
-  PhResourceClaim<PhTextureResource> emissionColorMap;
-  bool active = false;
+  PhSharedRef<PhTextureResource> baseColorMap;
+  PhSharedRef<PhTextureResource> normalMap;
+  PhSharedRef<PhTextureResource> metalnessRoughnessMap;
+  PhSharedRef<PhTextureResource> geometryOcclusionMap;
+  PhSharedRef<PhTextureResource> emissionColorMap;
 };
 
 PhPbrMaterial3dResource::PhPbrMaterial3dResource()
@@ -219,39 +217,34 @@ void PhPbrMaterial3dResource::setBaseColorMap(
     PhSharedRef<PhTextureResource> t) {
   if (_impl->baseColorMap.shared() == t.shared())
     return;
-  _impl->baseColorMap.set(t.shared());
-  _impl->baseColorMap.setActive(_impl->active);
+  _impl->baseColorMap = t.shared();
   notifyPropertyChanged("baseColorMap");
 }
 void PhPbrMaterial3dResource::setNormalMap(PhSharedRef<PhTextureResource> t) {
   if (_impl->normalMap.shared() == t.shared())
     return;
-  _impl->normalMap.set(t.shared());
-  _impl->normalMap.setActive(_impl->active);
+  _impl->normalMap = t.shared();
   notifyPropertyChanged("normalMap");
 }
 void PhPbrMaterial3dResource::setMetalnessRoughnessMap(
     PhSharedRef<PhTextureResource> t) {
   if (_impl->metalnessRoughnessMap.shared() == t.shared())
     return;
-  _impl->metalnessRoughnessMap.set(t.shared());
-  _impl->metalnessRoughnessMap.setActive(_impl->active);
+  _impl->metalnessRoughnessMap = t.shared();
   notifyPropertyChanged("metalnessRoughnessMap");
 }
 void PhPbrMaterial3dResource::setGeometryOcclusionMap(
     PhSharedRef<PhTextureResource> t) {
   if (_impl->geometryOcclusionMap.shared() == t.shared())
     return;
-  _impl->geometryOcclusionMap.set(t.shared());
-  _impl->geometryOcclusionMap.setActive(_impl->active);
+  _impl->geometryOcclusionMap = t.shared();
   notifyPropertyChanged("geometryOcclusionMap");
 }
 void PhPbrMaterial3dResource::setEmissionColorMap(
     PhSharedRef<PhTextureResource> t) {
   if (_impl->emissionColorMap.shared() == t.shared())
     return;
-  _impl->emissionColorMap.set(t.shared());
-  _impl->emissionColorMap.setActive(_impl->active);
+  _impl->emissionColorMap = t.shared();
   notifyPropertyChanged("emissionColorMap");
 }
 
@@ -409,24 +402,6 @@ void PhPbrMaterial3dResource::updateTextures() {
         &_impl->geometryOcclusionMap, &_impl->emissionColorMap})
     if (*map)
       (*map)->update();
-}
-
-void PhPbrMaterial3dResource::onEnable() {
-  _impl->active = true;
-  _impl->baseColorMap.setActive(true);
-  _impl->normalMap.setActive(true);
-  _impl->metalnessRoughnessMap.setActive(true);
-  _impl->geometryOcclusionMap.setActive(true);
-  _impl->emissionColorMap.setActive(true);
-}
-
-void PhPbrMaterial3dResource::onDisable() {
-  _impl->active = false;
-  _impl->baseColorMap.setActive(false);
-  _impl->normalMap.setActive(false);
-  _impl->metalnessRoughnessMap.setActive(false);
-  _impl->geometryOcclusionMap.setActive(false);
-  _impl->emissionColorMap.setActive(false);
 }
 
 PH_REGISTRATION {

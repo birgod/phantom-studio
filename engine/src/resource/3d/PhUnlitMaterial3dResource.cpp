@@ -2,7 +2,6 @@
 #include "PhByteArray.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhTextureResource.hpp"
 #include <cstdint>
 #include <cstring>
@@ -18,8 +17,7 @@ static_assert(sizeof(UnlitMaterialBlock) == 32,
 
 struct PhUnlitMaterial3dResource::Impl {
   PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
-  PhResourceClaim<PhTextureResource> baseColorMap;
-  bool active = false;
+  PhSharedRef<PhTextureResource> baseColorMap;
 };
 
 PhUnlitMaterial3dResource::PhUnlitMaterial3dResource()
@@ -40,8 +38,7 @@ void PhUnlitMaterial3dResource::setBaseColorMap(
     PhSharedRef<PhTextureResource> tex) {
   if (_impl->baseColorMap.shared() == tex.shared())
     return;
-  _impl->baseColorMap.set(tex.shared());
-  _impl->baseColorMap.setActive(_impl->active);
+  _impl->baseColorMap = tex.shared();
   notifyPropertyChanged("baseColorMap");
 }
 
@@ -77,16 +74,6 @@ bool PhUnlitMaterial3dResource::hasLiveTexture() const {
 void PhUnlitMaterial3dResource::updateTextures() {
   if (_impl->baseColorMap)
     _impl->baseColorMap->update();
-}
-
-void PhUnlitMaterial3dResource::onEnable() {
-  _impl->active = true;
-  _impl->baseColorMap.setActive(true);
-}
-
-void PhUnlitMaterial3dResource::onDisable() {
-  _impl->active = false;
-  _impl->baseColorMap.setActive(false);
 }
 
 PH_REGISTRATION {

@@ -3,14 +3,13 @@
 #include "PhColorLutResource.hpp"
 #include "PhComponentRules.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include <algorithm>
 
 struct PhColorAdjustComponent2d::Impl {
   // The material carries the settings, so there is one copy of them rather
   // than values here mirrored into a material every frame.
   mutable PhColorAdjustMaterial2d material;
-  PhResourceClaim<PhColorLutResource> lut;
+  PhSharedRef<PhColorLutResource> lut;
 };
 
 PhColorAdjustComponent2d::PhColorAdjustComponent2d()
@@ -68,7 +67,7 @@ void PhColorAdjustComponent2d::setGain(const PhColor &gain) {
 void PhColorAdjustComponent2d::setLut(PhSharedRef<PhColorLutResource> lut) {
   if (_impl->lut.shared() == lut.shared())
     return;
-  _impl->lut.set(lut.shared());
+  _impl->lut = lut.shared();
   _impl->material.lut = _impl->lut.get();
   notifyPropertyChanged("lut");
 }
@@ -92,9 +91,6 @@ void PhColorAdjustComponent2d::setLutAmount(float amount) {
 PhMaterial2d *PhColorAdjustComponent2d::material() const {
   return _impl->material.isIdentity() ? nullptr : &_impl->material;
 }
-
-void PhColorAdjustComponent2d::onLoad() { _impl->lut.setActive(true); }
-void PhColorAdjustComponent2d::onUnload() { _impl->lut.setActive(false); }
 
 PH_REGISTRATION {
   PhType<PhColorAdjustComponent2d>("ColorAdjustComponent2d")

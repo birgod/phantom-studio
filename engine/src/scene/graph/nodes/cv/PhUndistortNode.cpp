@@ -129,6 +129,7 @@ PH_REGISTRATION {
       .method("lensChoices", &PhUndistortNode::lensChoices)
       .meta(PhMeta::ReadOnly, true)
       .property("lens", &PhUndistortNode::getLens, &PhUndistortNode::setLens)
+      .meta(PhMeta::NoClaim, true)
       .meta("options_method", "lensChoices")
       .meta(PhMeta::Description,
             "A Lens Calibrator's answer, or a Lens read at its rings.")

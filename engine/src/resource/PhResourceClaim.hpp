@@ -2,8 +2,11 @@
 
 #include <memory>
 
-// Internal holder for a resource used by a component or material, and for the
-// enable claim that use puts on it. Not one of the reference types in
+// A resource held by something that is not a reflected property, and the
+// enable claim that use puts on it: a player opening its clip, a scan holding
+// its camera for as long as it runs, the editor's live preview. A property
+// needs none of this -- the owner's base class claims what its reference
+// properties hold (PhResourceUses). Not one of the reference types in
 // PhRef.hpp: what it adds is the claim, not a way of pointing.
 //
 // It always keeps the resource alive (shared_ptr). The enable claim

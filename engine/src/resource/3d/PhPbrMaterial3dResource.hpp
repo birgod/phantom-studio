@@ -123,7 +123,4 @@ protected:
                             const PhMaterialRenderContext &ctx) override;
   void bindParameters(PhGpuCommandBuffer &cb,
                       const PhMaterialRenderContext &ctx) override;
-
-  void onEnable() override;
-  void onDisable() override;
 };

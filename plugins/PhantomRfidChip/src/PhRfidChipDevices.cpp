@@ -16,7 +16,7 @@ PhSharedRef<PhDeviceResource> PhMfrc522ReaderResource::getHeader() const {
 void PhMfrc522ReaderResource::setHeader(PhSharedRef<PhDeviceResource> header) {
   if (_header.shared() == header.shared())
     return;
-  _header.set(header.shared()); // the claim moves with it while in use
+  _header = header.shared(); // the claim moves with it while in use
   {
     std::lock_guard<std::mutex> lock(_mutex);
     _pins = _header ? _header->findService<PhPinAccess>() : nullptr;
@@ -79,13 +79,11 @@ std::unique_ptr<PhRfidReader> PhMfrc522ReaderResource::openReader() {
 
 void PhMfrc522ReaderResource::onEnable() {
   // The header first: the reader thread claims its bus as soon as it starts.
-  _header.setActive(true);
   PhRfidChipReaderBase::onEnable();
 }
 
 void PhMfrc522ReaderResource::onDisable() {
   PhRfidChipReaderBase::onDisable(); // the thread lets go of the bus first
-  _header.setActive(false);
 }
 
 namespace {
@@ -98,9 +96,8 @@ template <typename Device> void registerReader(const char *name) {
       .template constructor<>()
       .template base_class<PhRfidReaderResource>()
       .type_meta(PhMeta::Category, "Device")
-      .method("getReaderListStr",
-              static_cast<std::string (Device::*)() const>(
-                  &Device::getReaderListStr))
+      .method("getReaderListStr", static_cast<std::string (Device::*)() const>(
+                                      &Device::getReaderListStr))
       .property(
           "reader", [](const Device &device) { return device.getReader(); },
           [](Device &device, const std::string &id) { device.setReader(id); })

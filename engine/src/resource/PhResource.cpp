@@ -1,5 +1,6 @@
 #include "PhResource.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceUses.hpp"
 #include <atomic>
 #include <mutex>
 
@@ -11,6 +12,8 @@ struct PhResource::Impl {
   mutable std::mutex lifecycleMutex;
   bool loaded = false;
   int enableCount = 0;
+  // What this resource uses (a material's textures), online while it is.
+  std::unique_ptr<PhResourceUses> uses;
 };
 
 PhResource::PhResource() : PhObject(), _impl(std::make_unique<Impl>()) {}
@@ -91,9 +94,13 @@ void PhResource::enable() {
   if (!callOnEnable)
     return;
 
+  if (!_impl->uses)
+    _impl->uses = std::make_unique<PhResourceUses>(*this);
+  _impl->uses->setActive(true);
   try {
     onEnable();
   } catch (...) {
+    _impl->uses->setActive(false);
     std::lock_guard lock(_impl->lifecycleMutex);
     if (_impl->enableCount > 0)
       --_impl->enableCount;
@@ -111,8 +118,11 @@ void PhResource::disable() {
     callOnDisable = _impl->enableCount == 0;
   }
 
-  if (callOnDisable)
+  if (callOnDisable) {
     onDisable();
+    if (_impl->uses)
+      _impl->uses->setActive(false);
+  }
 }
 
 bool PhResource::isEnabled() const { return getEnableCount() > 0; }

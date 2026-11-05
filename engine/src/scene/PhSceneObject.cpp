@@ -1,5 +1,6 @@
 #include "PhSceneObject.hpp"
 #include "PhReflection.hpp"
+#include "PhResourceUses.hpp"
 #include "PhScriptHook.hpp"
 #include <atomic>
 
@@ -8,6 +9,8 @@ struct PhSceneObject::Impl {
   std::atomic<bool> locked{false};
   bool loaded = false;
   bool started = false;
+  // The resources this object's properties hold, enabled while it is loaded.
+  std::unique_ptr<PhResourceUses> uses;
 };
 
 PhSceneObject::PhSceneObject() : _impl(std::make_unique<Impl>()) {}
@@ -78,6 +81,11 @@ void PhSceneObject::load() {
   _impl->loaded = true;
   if (PhScriptHost *host = scriptHost(); host && !host->scriptSource().empty())
     host->resolveScriptClass();
+  // After the class is bound (a script's exported references count), before
+  // onLoad (which may use them).
+  if (!_impl->uses)
+    _impl->uses = std::make_unique<PhResourceUses>(*this);
+  _impl->uses->setActive(true);
   onLoad();
 }
 
@@ -85,6 +93,8 @@ void PhSceneObject::unload() {
   if (!_impl->loaded)
     return;
   onUnload();
+  if (_impl->uses)
+    _impl->uses->setActive(false);
   if (PhScriptHost *host = scriptHost())
     host->detachScript();
   _impl->loaded = false;

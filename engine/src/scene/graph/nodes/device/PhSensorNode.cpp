@@ -1,11 +1,10 @@
 #include "PhSensorNode.hpp"
 #include "PhDeviceResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 
 struct PhSensorNode::Impl {
   std::string kind;
-  PhResourceClaim<PhDeviceResource> device;
+  PhSharedRef<PhDeviceResource> device;
   std::string sensor;
 
   const PhSensor *takenSensor = nullptr; // identity only
@@ -13,8 +12,7 @@ struct PhSensorNode::Impl {
   uint64_t previousCount = 0;
 };
 
-PhSensorNode::PhSensorNode(std::string kind)
-    : _impl(std::make_unique<Impl>()) {
+PhSensorNode::PhSensorNode(std::string kind) : _impl(std::make_unique<Impl>()) {
   _impl->kind = std::move(kind);
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
 }
@@ -30,7 +28,7 @@ PhSharedRef<PhDeviceResource> PhSensorNode::device() const {
 void PhSensorNode::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   _impl->takenSensor = nullptr;
   notifyPropertyChanged("device");
 }
@@ -50,10 +48,6 @@ std::string PhSensorNode::getSensorListStr() const {
   return device ? device->getSensorListStr(_impl->kind) : std::string();
 }
 
-// The device streams while a loaded graph uses it.
-void PhSensorNode::onLoad() { _impl->device.setActive(true); }
-void PhSensorNode::onUnload() { _impl->device.setActive(false); }
-
 std::shared_ptr<PhSensor> PhSensorNode::currentSensor() const {
   auto *device = _impl->device.get();
   return device ? device->findSensor(_impl->kind, _impl->sensor) : nullptr;
@@ -69,8 +63,8 @@ bool PhSensorNode::takeNew(const std::shared_ptr<PhSensor> &sensor) {
   // its newest sample: its history is the past of whoever looked before, and
   // replaying it would report a card tapped an hour ago as tapped now.
   _impl->previousCount = sensor.get() == _impl->takenSensor ? _impl->takenCount
-                         : count > 0                         ? count - 1
-                                                             : 0;
+                         : count > 0                        ? count - 1
+                                                            : 0;
   _impl->takenSensor = sensor.get();
   _impl->takenCount = count;
   return count > 0;

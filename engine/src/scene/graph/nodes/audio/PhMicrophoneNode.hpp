@@ -25,6 +25,4 @@ public:
   void process() override;
 
 protected:
-  void onLoad() override;
-  void onUnload() override;
 };

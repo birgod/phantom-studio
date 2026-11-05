@@ -70,6 +70,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("model", &PhWhisperTranscriberNode::model,
                 &PhWhisperTranscriberNode::setModel)
+      .meta(PhMeta::NoClaim, true)
       .meta("options_method", "modelChoices")
       .meta(PhMeta::Description,
             "The Whisper model: a ggml model asset of the project. Empty is "

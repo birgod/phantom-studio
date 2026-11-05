@@ -2,7 +2,6 @@
 #include "PhLog.hpp"
 #include "PhPinAccess.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <mutex>
 #include <numbers>
@@ -18,8 +17,7 @@ struct PhPinActuatorResource::Impl {
   std::shared_ptr<PhActuator> actuator;
 
   // The editing thread's: the asset and its enable claim.
-  PhResourceClaim<PhDeviceResource> header;
-
+  PhSharedRef<PhDeviceResource> header;
   // Shared with whoever commands the actuator.
   std::mutex mutex;
   std::shared_ptr<PhPinAccess> pins;
@@ -91,7 +89,7 @@ void PhPinActuatorResource::setHeader(PhSharedRef<PhDeviceResource> header) {
     std::lock_guard<std::mutex> lock(_impl->mutex);
     _impl->releaseLocked();
   }
-  _impl->header.set(header.shared());
+  _impl->header = header.shared();
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
     _impl->pins =
@@ -155,7 +153,6 @@ void PhPinActuatorResource::releasePin() {
 
 void PhPinActuatorResource::onEnable() {
   // The header first: the pin is claimed from it.
-  _impl->header.setActive(true);
   std::lock_guard<std::mutex> lock(_impl->mutex);
   _impl->enabled = true;
   _impl->pins =
@@ -170,7 +167,6 @@ void PhPinActuatorResource::onDisable() {
     _impl->releaseLocked(); // safe first: limp, off, zero
     _impl->enabled = false;
   }
-  _impl->header.setActive(false);
   // What it was told is not what it is doing any more.
   _impl->actuator->reset();
   setStreaming(false);

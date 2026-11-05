@@ -133,6 +133,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "2D")
       .property("clip", &PhAudioPlayerComponent2d::getClip,
                 &PhAudioPlayerComponent2d::setClip)
+      .meta(PhMeta::NoClaim, true)
       .property("loop", &PhAudioPlayerComponent2d::getLoop,
                 &PhAudioPlayerComponent2d::setLoop)
       .property("volume", &PhAudioPlayerComponent2d::getVolume,

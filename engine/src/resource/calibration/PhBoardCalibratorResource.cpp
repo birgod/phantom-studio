@@ -6,7 +6,6 @@
 #include "PhImagePainter.hpp"
 #include "PhLensCalibratorResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhSensors.hpp"
 #include "PhThread.hpp"
 #include <algorithm>
@@ -40,9 +39,9 @@ std::shared_ptr<PhImage> annotated(const PhImage &source,
 struct PhBoardCalibratorResource::Impl {
   PhBoardCalibratorResource *owner = nullptr;
   mutable std::mutex mutex;
-  PhResourceClaim<PhDeviceResource> camera;
+  PhSharedRef<PhDeviceResource> camera;
   std::string sensor;
-  PhResourceClaim<PhLensCalibratorResource> lensCalibrator;
+  PhSharedRef<PhLensCalibratorResource> lensCalibrator;
   std::vector<PhBoardDetection> latest;
   PhCameraIntrinsics frameLens;
   std::string status = "Not in use.";
@@ -137,7 +136,7 @@ void PhBoardCalibratorResource::setCamera(
     PhSharedRef<PhDeviceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->camera.set(camera.shared());
+    _impl->camera = camera.shared();
   }
   notifyPropertyChanged("camera");
 }
@@ -166,7 +165,7 @@ void PhBoardCalibratorResource::setLensCalibrator(
     PhSharedRef<PhLensCalibratorResource> calibrator) {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->lensCalibrator.set(calibrator.shared());
+    _impl->lensCalibrator = calibrator.shared();
   }
   notifyPropertyChanged("lensCalibrator");
 }
@@ -200,8 +199,6 @@ void PhBoardCalibratorResource::say(const std::string &text) {
 }
 
 void PhBoardCalibratorResource::onEnable() {
-  _impl->camera.setActive(true);
-  _impl->lensCalibrator.setActive(true);
   _impl->report("Looking.");
   _impl->worker = std::jthread(
       [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
@@ -212,8 +209,6 @@ void PhBoardCalibratorResource::onDisable() {
     _impl->worker.request_stop();
     _impl->worker.join();
   }
-  _impl->camera.setActive(false);
-  _impl->lensCalibrator.setActive(false);
   _impl->report("Not in use.");
 }
 

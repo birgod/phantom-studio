@@ -6,10 +6,9 @@
 #include "PhLog.hpp"
 #include "PhMlServer.hpp"
 #include "PhModelResource.hpp"
-#include "PhPoseEstimation.hpp"
 #include "PhOneEuroFilter.hpp"
+#include "PhPoseEstimation.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhThread.hpp"
 #include <algorithm>
 #include <atomic>
@@ -27,7 +26,7 @@ struct PhBodyTrackerResource::Impl {
 
   // Settings, read by the worker each frame.
   mutable std::mutex mutex;
-  PhResourceClaim<PhDeviceResource> camera;
+  PhSharedRef<PhDeviceResource> camera;
   std::string sensor;
   PhSharedRef<PhModelResource> detector;
   PhSharedRef<PhModelResource> poseModel;
@@ -455,7 +454,7 @@ void PhBodyTrackerResource::setCamera(PhSharedRef<PhDeviceResource> camera) {
     std::lock_guard lock(_impl->mutex);
     if (_impl->camera.shared() == camera.shared())
       return;
-    _impl->camera.set(camera.shared());
+    _impl->camera = camera.shared();
   }
   notifyPropertyChanged("camera");
 }
@@ -560,7 +559,6 @@ float PhBodyTrackerResource::getRate() const { return _impl->rate; }
 void PhBodyTrackerResource::onEnable() {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->camera.setActive(true);
   }
   _impl->start();
 }
@@ -569,7 +567,6 @@ void PhBodyTrackerResource::onDisable() {
   _impl->stop();
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->camera.setActive(false);
   }
   _impl->report("Not in use.");
 }
@@ -601,11 +598,13 @@ PH_REGISTRATION {
             "Color). Empty: its first Depth sensor, else its first picture.")
       .property("detector", &PhBodyTrackerResource::getDetector,
                 &PhBodyTrackerResource::setDetector)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The person detector: a YOLOX exported by mmdeploy (rtmlib's "
             "yolox_*_humanart end2end.onnx).")
       .property("poseModel", &PhBodyTrackerResource::getPoseModel,
                 &PhBodyTrackerResource::setPoseModel)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The pose model: an RTMPose exported by mmdeploy (COCO's 17 "
             "keypoints or Halpe's 26, which add the toes; needs depth), or "

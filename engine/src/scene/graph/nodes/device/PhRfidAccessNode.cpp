@@ -2,11 +2,10 @@
 #include "PhDeviceResource.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhRfidAccess.hpp"
 
 struct PhRfidAccessNode::Impl {
-  PhResourceClaim<PhDeviceResource> device;
+  PhSharedRef<PhDeviceResource> device;
   PhRfidKey key;
 
   // Snapshot taken on the graph thread, read by the worker.
@@ -26,7 +25,7 @@ PhSharedRef<PhDeviceResource> PhRfidAccessNode::device() const {
 void PhRfidAccessNode::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   notifyPropertyChanged("device");
 }
 
@@ -48,15 +47,9 @@ void PhRfidAccessNode::setKeyKind(PhRfidKeyKind kind) {
 
 // The reader runs while a loaded graph uses it, as every device does for the
 // nodes that read it.
-void PhRfidAccessNode::onLoad() {
-  PhAsyncGraphNode::onLoad();
-  _impl->device.setActive(true);
-}
+void PhRfidAccessNode::onLoad() { PhAsyncGraphNode::onLoad(); }
 
-void PhRfidAccessNode::onUnload() {
-  _impl->device.setActive(false);
-  PhAsyncGraphNode::onUnload();
-}
+void PhRfidAccessNode::onUnload() { PhAsyncGraphNode::onUnload(); }
 
 bool PhRfidAccessNode::snapshotAccess() {
   auto *device = _impl->device.get();

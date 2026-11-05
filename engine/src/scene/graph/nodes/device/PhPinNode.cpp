@@ -3,10 +3,9 @@
 #include "PhLog.hpp"
 #include "PhPinAccess.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 
 struct PhPinNode::Impl {
-  PhResourceClaim<PhDeviceResource> device;
+  PhSharedRef<PhDeviceResource> device;
 };
 
 PhPinNode::PhPinNode() : _impl(std::make_unique<Impl>()) {}
@@ -20,7 +19,7 @@ PhSharedRef<PhDeviceResource> PhPinNode::device() const {
 void PhPinNode::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   notifyPropertyChanged("device");
 }
 
@@ -35,11 +34,6 @@ std::string PhPinNode::getPwmPinListStr() const {
   auto access = device ? device->findService<PhPinAccess>() : nullptr;
   return access ? phPinListStr(access->pins(), true) : std::string{};
 }
-
-// The header is in use while a loaded graph uses it, as every device is for
-// the nodes that read or drive it.
-void PhPinNode::onLoad() { _impl->device.setActive(true); }
-void PhPinNode::onUnload() { _impl->device.setActive(false); }
 
 std::shared_ptr<PhPinAccess> PhPinNode::findAccess() const {
   auto *device = _impl->device.get();

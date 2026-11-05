@@ -93,5 +93,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Calibration")
       .type_meta(PhMeta::Unique, true)
       .property("board", &PhCalibrationBoardComponent3d::getBoard,
-                &PhCalibrationBoardComponent3d::setBoard);
+                &PhCalibrationBoardComponent3d::setBoard)
+      .meta(PhMeta::NoClaim, true);
 }

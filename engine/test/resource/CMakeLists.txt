@@ -91,3 +91,15 @@ set_target_properties(PhCollisionShapeResourceTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhCollisionShapeResourceTest)
+
+add_executable(PhResourceUsesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhResourceUsesTest.cpp)
+
+target_link_libraries(PhResourceUsesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhResourceUsesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhResourceUsesTest)

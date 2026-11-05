@@ -7,7 +7,6 @@
 #include "PhPanoramaStitcher.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhSensor.hpp"
 #include "PhSensors.hpp"
 #include "PhThread.hpp"
@@ -49,7 +48,7 @@ struct PhCameraRigResource::Impl {
       std::make_shared<PhCameraSensor>("Panorama");
 
   mutable std::mutex mutex;
-  std::vector<PhResourceClaim<PhDeviceResource>> cameras;
+  std::vector<std::shared_ptr<PhDeviceResource>> cameras;
   std::vector<std::shared_ptr<PhLensCalibratorResource>> lenses;
   std::string sensor;
   PhSharedRef<PhCalibrationBoardResource> board;
@@ -66,7 +65,6 @@ struct PhCameraRigResource::Impl {
   std::string status = "Not solved.";
   std::string report;
   float rmsDegrees = 0.0f;
-  bool active = false;
 
   std::jthread worker;
   std::jthread job;
@@ -379,7 +377,7 @@ struct PhCameraRigResource::Impl {
       std::lock_guard lock(mutex);
       for (const auto &camera : cameras)
         if (camera)
-          held.push_back(camera.shared());
+          held.push_back(camera);
     }
     for (const auto &camera : held)
       camera->enable();
@@ -562,25 +560,16 @@ PhCameraRigResource::~PhCameraRigResource() {
 std::vector<std::shared_ptr<PhDeviceResource>>
 PhCameraRigResource::getCameras() const {
   std::lock_guard lock(_impl->mutex);
-  std::vector<std::shared_ptr<PhDeviceResource>> cameras;
-  cameras.reserve(_impl->cameras.size());
-  for (const auto &camera : _impl->cameras)
-    cameras.push_back(camera.shared());
-  return cameras;
+  return _impl->cameras;
 }
 
 void PhCameraRigResource::setCameras(
     const std::vector<std::shared_ptr<PhDeviceResource>> &cameras) {
   {
     std::lock_guard lock(_impl->mutex);
-    std::vector<PhResourceClaim<PhDeviceResource>> refs;
-    refs.reserve(cameras.size());
-    for (const auto &camera : cameras) {
-      // A rig is no camera of its own.
-      refs.emplace_back(camera.get() == this ? nullptr : camera);
-      refs.back().setActive(_impl->active);
-    }
-    _impl->cameras = std::move(refs);
+    _impl->cameras.clear();
+    for (const auto &camera : cameras) // a rig is no camera of its own
+      _impl->cameras.push_back(camera.get() == this ? nullptr : camera);
   }
   notifyPropertyChanged("cameras");
 }
@@ -735,12 +724,6 @@ bool PhCameraRigResource::isSolved() const {
 }
 
 void PhCameraRigResource::onEnable() {
-  {
-    std::lock_guard lock(_impl->mutex);
-    _impl->active = true;
-    for (auto &camera : _impl->cameras)
-      camera.setActive(true);
-  }
   _impl->worker = std::jthread(
       [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
 }
@@ -751,10 +734,6 @@ void PhCameraRigResource::onDisable() {
     _impl->worker.join();
   }
   setStreaming(false);
-  std::lock_guard lock(_impl->mutex);
-  _impl->active = false;
-  for (auto &camera : _impl->cameras)
-    camera.setActive(false);
 }
 
 PH_REGISTRATION {
@@ -775,6 +754,7 @@ PH_REGISTRATION {
             "placed from.")
       .property("lenses", &PhCameraRigResource::getLenses,
                 &PhCameraRigResource::setLenses)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::RefElement, "LensCalibratorResource")
       .meta(PhMeta::Description,
             "Each camera's lens, in the same order. Where there is none, what "
@@ -787,6 +767,7 @@ PH_REGISTRATION {
             "Which of each camera's pictures. Empty is its first.")
       .property("board", &PhCameraRigResource::getBoard,
                 &PhCameraRigResource::setBoard)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Compare a board's corners rather than what the pictures show, for "
             "overlaps with little in them. Move it through each one.")

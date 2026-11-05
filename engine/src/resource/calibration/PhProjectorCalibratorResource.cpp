@@ -5,7 +5,6 @@
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhStructuredLightResource.hpp"
 #include <algorithm>
 #include <atomic>
@@ -29,8 +28,8 @@ PhCalibrationServer *calibrationServer() {
 
 struct PhProjectorCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhResourceClaim<PhCalibrationBoardResource> printed;
-  PhResourceClaim<PhCalibrationBoardResource> projected;
+  PhSharedRef<PhCalibrationBoardResource> printed;
+  PhSharedRef<PhCalibrationBoardResource> projected;
   PhSharedRef<PhStructuredLightResource> scanner;
   int minCorners = 12;
   std::atomic<bool> scanInProgress{false};
@@ -75,7 +74,7 @@ void PhProjectorCalibratorResource::setPrintedBoard(
     PhSharedRef<PhCalibrationBoardResource> board) {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->printed.set(board.shared());
+    _impl->printed = board.shared();
   }
   notifyPropertyChanged("printedBoard");
 }
@@ -88,7 +87,7 @@ void PhProjectorCalibratorResource::setProjectedBoard(
     PhSharedRef<PhCalibrationBoardResource> board) {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->projected.set(board.shared());
+    _impl->projected = board.shared();
   }
   notifyPropertyChanged("projectedBoard");
 }
@@ -505,6 +504,7 @@ PH_REGISTRATION {
       .property("structuredLight",
                 &PhProjectorCalibratorResource::getStructuredLight,
                 &PhProjectorCalibratorResource::setStructuredLight)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Scans what the projector puts on the printed board, instead of "
             "showing a projected board: thousands of points in place of some "

@@ -1,12 +1,11 @@
 #include "PhSpriteComponent2d.hpp"
 #include "PhComponentRules.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhTextureCrop2d.hpp"
 #include "PhTextureResource.hpp"
 
 struct PhSpriteComponent2d::Impl {
-  PhResourceClaim<PhTextureResource> texture;
+  PhSharedRef<PhTextureResource> texture;
   bool flipH = false;
   bool flipV = false;
   PhTextureCrop2d crop;
@@ -18,7 +17,7 @@ PhSpriteComponent2d::~PhSpriteComponent2d() = default;
 void PhSpriteComponent2d::setTexture(PhSharedRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
-  _impl->texture.set(texture.shared());
+  _impl->texture = texture.shared();
   notifyPropertyChanged("texture");
 }
 
@@ -58,7 +57,7 @@ void PhSpriteComponent2d::setCrop(const PhTextureCrop2d &crop) {
     notifyPropertyChanged("cropBottom");
 }
 
-#define PH_SPRITE_CROP_ACCESSORS(Name, member, opposite, property)            \
+#define PH_SPRITE_CROP_ACCESSORS(Name, member, opposite, property)             \
   float PhSpriteComponent2d::getCrop##Name() const {                           \
     return _impl->crop.member;                                                 \
   }                                                                            \
@@ -90,9 +89,6 @@ void PhSpriteComponent2d::onUpdateContent() {
   if (_impl->texture)
     _impl->texture->update();
 }
-
-void PhSpriteComponent2d::onLoad() { _impl->texture.setActive(true); }
-void PhSpriteComponent2d::onUnload() { _impl->texture.setActive(false); }
 
 PH_REGISTRATION {
   PhType<PhSpriteComponent2d>("SpriteComponent2d")

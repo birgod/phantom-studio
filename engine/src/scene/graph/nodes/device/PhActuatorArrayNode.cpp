@@ -2,7 +2,6 @@
 #include "PhDeviceResource.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhTensor.hpp"
 #include <cmath>
 #include <optional>
@@ -66,7 +65,7 @@ float elementOf(const PhTensor &tensor, int64_t i) {
 } // namespace
 
 struct PhActuatorArrayNode::Impl {
-  PhResourceClaim<PhDeviceResource> device;
+  PhSharedRef<PhDeviceResource> device;
   std::string actuators;
   bool normalized = false;
 
@@ -114,7 +113,7 @@ PhSharedRef<PhDeviceResource> PhActuatorArrayNode::device() const {
 void PhActuatorArrayNode::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   _impl->sent.clear();
   notifyPropertyChanged("device");
 }
@@ -143,12 +142,7 @@ void PhActuatorArrayNode::setNormalized(bool normalized) {
 
 int PhActuatorArrayNode::count() const { return _impl->count; }
 
-void PhActuatorArrayNode::onLoad() {
-  _impl->sent.clear();
-  _impl->device.setActive(true);
-}
-
-void PhActuatorArrayNode::onUnload() { _impl->device.setActive(false); }
+void PhActuatorArrayNode::onLoad() { _impl->sent.clear(); }
 
 void PhActuatorArrayNode::process() {
   const auto slots = _impl->resolve();

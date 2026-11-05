@@ -4,7 +4,6 @@
 #include "PhKnowledgeBase.hpp"
 #include "PhKnowledgeBaseResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include <cstdint>
 #include <sstream>
 
@@ -31,8 +30,7 @@ struct PhRetrieveNode::Impl {
   // Authoring properties (graph thread).
   int topK = 4;
   std::string documents;
-  PhResourceClaim<PhKnowledgeBaseResource> knowledgeRef;
-
+  PhSharedRef<PhKnowledgeBaseResource> knowledgeRef;
   // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
   std::string jobQuery;
   std::shared_ptr<PhEmbedder> jobEmbedder;
@@ -101,12 +99,9 @@ void PhRetrieveNode::setKnowledgeBase(
     PhSharedRef<PhKnowledgeBaseResource> knowledgeBase) {
   if (_impl->knowledgeRef.shared() == knowledgeBase.shared())
     return;
-  _impl->knowledgeRef.set(knowledgeBase.shared());
+  _impl->knowledgeRef = knowledgeBase.shared();
   notifyPropertyChanged("knowledgeBase");
 }
-
-void PhRetrieveNode::onLoad() { _impl->knowledgeRef.setActive(true); }
-void PhRetrieveNode::onUnload() { _impl->knowledgeRef.setActive(false); }
 
 void PhRetrieveNode::onAsyncReset() {
   _impl->context.clear();

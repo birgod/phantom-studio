@@ -1,14 +1,13 @@
 #include "PhOutputComponent2d.hpp"
 #include "PhOutputResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 
 struct PhOutputComponent2d::Impl {
   PhLayerSignal signal = PhLayerSignal::Picture;
   bool outputEnabled = false;
   // Holds the enable claim while this component is loaded, so a device is
   // online exactly while something is pointed at it.
-  PhResourceClaim<PhOutputResource> target;
+  PhSharedRef<PhOutputResource> target;
 };
 
 PhOutputComponent2d::PhOutputComponent2d() : _impl(std::make_unique<Impl>()) {}
@@ -28,7 +27,7 @@ bool PhOutputComponent2d::isOutputEnabled() const {
 void PhOutputComponent2d::setTarget(PhSharedRef<PhOutputResource> target) {
   if (_impl->target.shared() == target.shared())
     return;
-  _impl->target.set(target.shared());
+  _impl->target = target.shared();
   notifyPropertyChanged("target");
 }
 
@@ -39,15 +38,9 @@ PhSharedRef<PhOutputResource> PhOutputComponent2d::getTarget() const {
 // The base call is not ceremony: PhSceneObject::onLoad is where the script
 // hook is dispatched from, so an override that skips it silently stops
 // onLoad/onUnload reaching any script on this object.
-void PhOutputComponent2d::onLoad() {
-  PhComponent2d::onLoad();
-  _impl->target.setActive(true);
-}
+void PhOutputComponent2d::onLoad() { PhComponent2d::onLoad(); }
 
-void PhOutputComponent2d::onUnload() {
-  _impl->target.setActive(false);
-  PhComponent2d::onUnload();
-}
+void PhOutputComponent2d::onUnload() { PhComponent2d::onUnload(); }
 
 void PhOutputComponent2d::setSignal(PhLayerSignal signal) {
   if (_impl->signal == signal)

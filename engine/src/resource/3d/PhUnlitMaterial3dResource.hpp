@@ -41,7 +41,4 @@ protected:
   uint32_t fragmentSamplerCount() const override { return 1; }
   void bindParameters(PhGpuCommandBuffer &cb,
                       const PhMaterialRenderContext &ctx) override;
-
-  void onEnable() override;
-  void onDisable() override;
 };

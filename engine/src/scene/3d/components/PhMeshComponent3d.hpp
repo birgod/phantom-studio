@@ -52,6 +52,4 @@ public:
   SurfaceHit pickSurface(const PhPickContext &context) const;
 
 protected:
-  void onLoad() override;
-  void onUnload() override;
 };

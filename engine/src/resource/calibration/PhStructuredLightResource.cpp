@@ -73,7 +73,7 @@ struct PhStructuredLightResource::Impl {
       std::make_shared<PhCameraSensor>("Picture");
 
   mutable std::mutex mutex;
-  PhResourceClaim<PhDeviceResource> camera;
+  PhSharedRef<PhDeviceResource> camera;
   std::string sensor;
   PhSharedRef<PhTestPatternResource> pattern;
   float settle = 0.0f;
@@ -383,7 +383,7 @@ void PhStructuredLightResource::setCamera(
     PhSharedRef<PhDeviceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->camera.set(camera.shared());
+    _impl->camera = camera.shared();
   }
   notifyPropertyChanged("camera");
 }
@@ -551,7 +551,6 @@ uint64_t PhStructuredLightResource::getScanCount() const {
 void PhStructuredLightResource::onEnable() {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->camera.setActive(true);
   }
   _impl->preview = std::jthread(
       [impl = _impl.get()](std::stop_token stop) { impl->runPreview(stop); });
@@ -563,7 +562,6 @@ void PhStructuredLightResource::onDisable() {
     _impl->preview.join();
   }
   std::lock_guard lock(_impl->mutex);
-  _impl->camera.setActive(false);
 }
 
 PH_REGISTRATION {
@@ -591,6 +589,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .property("pattern", &PhStructuredLightResource::getPattern,
                 &PhStructuredLightResource::setPattern)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The Test Pattern shown through the projector's output, which this "
             "goes through by itself.")

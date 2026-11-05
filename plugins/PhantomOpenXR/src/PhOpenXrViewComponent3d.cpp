@@ -4,13 +4,12 @@
 #include <PhMeta.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflection.hpp>
-#include <PhResourceClaim.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <algorithm>
 
 struct PhOpenXrViewComponent3d::Impl {
-  PhResourceClaim<PhOpenXrDeviceResource> device;
+  PhSharedRef<PhOpenXrDeviceResource> device;
   float nearPlane = 0.05f;
   float farPlane = 1000.0f;
   // What the device was last told, to tell it only of a change.
@@ -43,7 +42,7 @@ void PhOpenXrViewComponent3d::setDevice(
   if (_impl->device.shared() == device.shared())
     return;
   _impl->detach();
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   notifyPropertyChanged("device");
 }
 
@@ -91,14 +90,10 @@ void PhOpenXrViewComponent3d::onUpdateContent() {
   _impl->attachedFar = _impl->farPlane;
 }
 
-void PhOpenXrViewComponent3d::onLoad() {
-  PhComponent3d::onLoad();
-  _impl->device.setActive(true);
-}
+void PhOpenXrViewComponent3d::onLoad() { PhComponent3d::onLoad(); }
 
 void PhOpenXrViewComponent3d::onUnload() {
   _impl->detach();
-  _impl->device.setActive(false);
   PhComponent3d::onUnload();
 }
 

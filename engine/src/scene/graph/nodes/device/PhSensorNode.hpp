@@ -40,9 +40,6 @@ public:
   std::string getSensorListStr() const;
 
 protected:
-  void onLoad() override;
-  void onUnload() override;
-
   // The sensor as things stand: looked up each time, since a device's sensors
   // change with its settings. Null without a device or a matching sensor.
   std::shared_ptr<PhSensor> currentSensor() const;

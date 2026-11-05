@@ -54,5 +54,6 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .property("pointCloud", &PhPointCloudToResourceNode::pointCloud,
-                &PhPointCloudToResourceNode::setPointCloud);
+                &PhPointCloudToResourceNode::setPointCloud)
+      .meta(PhMeta::NoClaim, true);
 }

@@ -6,7 +6,6 @@
 #include "PhPointCloud.hpp"
 #include "PhRange.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <format>
 #include <mutex>
@@ -19,8 +18,8 @@ constexpr size_t kFewestViews = 3;
 
 struct PhLidarCameraCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhResourceClaim<PhCalibrationBoardResource> board;
-  PhResourceClaim<PhDeviceResource> scanner;
+  PhSharedRef<PhCalibrationBoardResource> board;
+  PhSharedRef<PhDeviceResource> scanner;
   std::string pointSensor;
   PhVector3f regionMin = PhVector3f(0.3f, -2.0f, -2.0f);
   PhVector3f regionMax = PhVector3f(6.0f, 2.0f, 2.0f);
@@ -47,7 +46,7 @@ void PhLidarCameraCalibratorResource::setBoard(
     PhSharedRef<PhCalibrationBoardResource> board) {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->board.set(board.shared());
+    _impl->board = board.shared();
   }
   notifyPropertyChanged("board");
 }
@@ -60,7 +59,7 @@ void PhLidarCameraCalibratorResource::setScanner(
     PhSharedRef<PhDeviceResource> scanner) {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->scanner.set(scanner.shared());
+    _impl->scanner = scanner.shared();
   }
   notifyPropertyChanged("scanner");
 }
@@ -288,13 +287,11 @@ std::string PhLidarCameraCalibratorResource::getSolution() const {
 }
 
 void PhLidarCameraCalibratorResource::onEnable() {
-  _impl->scanner.setActive(true);
   PhBoardCalibratorResource::onEnable();
 }
 
 void PhLidarCameraCalibratorResource::onDisable() {
   PhBoardCalibratorResource::onDisable();
-  _impl->scanner.setActive(false);
 }
 
 PH_REGISTRATION {

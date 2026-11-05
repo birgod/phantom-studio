@@ -342,6 +342,7 @@ PH_REGISTRATION {
       .method("getPictureChoices", &PhTrackingDelayResource::getPictureChoices)
       .property("picture", &PhTrackingDelayResource::getPicture,
                 &PhTrackingDelayResource::setPicture)
+      .meta(PhMeta::NoClaim, true)
       .meta("options_method", "getPictureChoices")
       .meta(PhMeta::Description,
             "The camera's picture, as the scene's plate is.")
@@ -356,6 +357,7 @@ PH_REGISTRATION {
       .meta("options_method", "getPictureSensorChoices")
       .property("tracker", &PhTrackingDelayResource::getTracker,
                 &PhTrackingDelayResource::setTracker)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The device that tracks this camera.")
       .method("getPoseSensorListStr",
               &PhTrackingDelayResource::getPoseSensorListStr)

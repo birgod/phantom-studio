@@ -39,9 +39,6 @@ public:
   void setDocuments(const std::string &documents);
 
 protected:
-  void onLoad() override;
-  void onUnload() override;
-
   bool prepareJob() override;
   void runJob() override;
   void publishResult() override;

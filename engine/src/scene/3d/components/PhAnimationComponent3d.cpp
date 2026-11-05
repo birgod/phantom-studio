@@ -21,7 +21,7 @@ void PhAnimationComponent3d::setClipResource(
     PhSharedRef<PhAnimationClipResource> resource) {
   if (_clipRef.shared() == resource.shared())
     return;
-  _clipRef.set(resource.shared());
+  _clipRef = resource.shared();
   syncClipOverride();
   notifyPropertyChanged("clipResource");
 }
@@ -65,10 +65,6 @@ PhAnimationNodeFinder PhAnimationComponent3d::nodeFinder() const {
     return owner ? owner->findComponent(path.substr(hash + 1)) : nullptr;
   };
 }
-
-void PhAnimationComponent3d::onLoad() { _clipRef.setActive(true); }
-
-void PhAnimationComponent3d::onUnload() { _clipRef.setActive(false); }
 
 void PhAnimationComponent3d::onStart() {
   syncClipOverride();

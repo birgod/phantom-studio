@@ -2,16 +2,14 @@
 #include "PhNode3d.hpp"
 #include "PhPointCloudResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <limits>
 
 struct PhPointCloudRendererComponent3d::Impl {
-  PhResourceClaim<PhPointCloudResource> pointCloud;
+  PhSharedRef<PhPointCloudResource> pointCloud;
   PhPointCloudDraw3d draw;
-  bool active = false;
 
   PhPointCloudColorMode colorMode = PhPointCloudColorMode::Attribute;
   PhColor constantColor = PhColor::White;
@@ -31,10 +29,7 @@ void PhPointCloudRendererComponent3d::setPointCloud(
   if (_impl->pointCloud.get() == pointCloud.get()) {
     return;
   }
-  _impl->pointCloud.set(pointCloud.shared());
-  if (_impl->active) {
-    _impl->pointCloud.setActive(true);
-  }
+  _impl->pointCloud = pointCloud.shared();
   notifyPropertyChanged("pointCloud");
 }
 
@@ -127,10 +122,9 @@ void PhPointCloudRendererComponent3d::render3d(
   style.pointSize = _impl->pointSize;
   style.minIntensity = _impl->minIntensity;
   style.maxIntensity = _impl->maxIntensity;
-  _impl->draw.draw(context, *resource,
-                   getNode() ? getNode()->getWorldMatrix()
-                             : PhMatrix4f::Identity(),
-                   style);
+  _impl->draw.draw(
+      context, *resource,
+      getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity(), style);
 }
 
 float PhPointCloudRendererComponent3d::pick(
@@ -205,16 +199,6 @@ bool PhPointCloudRendererComponent3d::pickRect(
     if (cloud.readPosition(i, p) && local.containsPoint(p))
       return true;
   return false;
-}
-
-void PhPointCloudRendererComponent3d::onLoad() {
-  _impl->active = true;
-  _impl->pointCloud.setActive(true);
-}
-
-void PhPointCloudRendererComponent3d::onUnload() {
-  _impl->active = false;
-  _impl->pointCloud.setActive(false);
 }
 
 void PhPointCloudRendererComponent3d::onStop() { _impl->draw.release(); }

@@ -3,7 +3,6 @@
 #include "PhNode3d.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhTextureResource.hpp"
 #include <algorithm>
 #include <cmath>
@@ -23,7 +22,7 @@ constexpr int MARKER_RAY_COUNT = 12;
 
 struct PhPanoramicProjectorComponent3d::Impl {
   PhEnvironmentLayout layout = PhEnvironmentLayout::Equirectangular;
-  PhResourceClaim<PhTextureResource> texture;
+  PhSharedRef<PhTextureResource> texture;
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float range = 20.0f;
@@ -33,7 +32,6 @@ struct PhPanoramicProjectorComponent3d::Impl {
       PhPanoramicProjectorComponent3d::ShadingMode::Light;
   PhPanoramicProjectorComponent3d::BlendMode blendMode =
       PhPanoramicProjectorComponent3d::BlendMode::Normal;
-  bool active = false;
 };
 
 PhPanoramicProjectorComponent3d::PhPanoramicProjectorComponent3d()
@@ -55,8 +53,7 @@ void PhPanoramicProjectorComponent3d::setTexture(
     PhSharedRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
-  _impl->texture.set(texture.shared());
-  _impl->texture.setActive(_impl->active);
+  _impl->texture = texture.shared();
   notifyPropertyChanged("texture");
 }
 
@@ -240,16 +237,6 @@ PhGpuTexture *PhPanoramicProjectorComponent3d::getCookieTexture() const {
   if (!texture || !texture->isGpuReady())
     return nullptr;
   return texture->getGpuTexture();
-}
-
-void PhPanoramicProjectorComponent3d::onLoad() {
-  _impl->active = true;
-  _impl->texture.setActive(true);
-}
-
-void PhPanoramicProjectorComponent3d::onUnload() {
-  _impl->active = false;
-  _impl->texture.setActive(false);
 }
 
 void PhPanoramicProjectorComponent3d::renderGizmo(

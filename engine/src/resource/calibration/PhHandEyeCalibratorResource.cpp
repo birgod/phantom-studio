@@ -4,7 +4,6 @@
 #include "PhCalibrationSolve.hpp"
 #include "PhEngine.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhSensors.hpp"
 #include "PhTransform.hpp"
 #include <algorithm>
@@ -26,8 +25,8 @@ PhMatrix4f mirrored(const PhMatrix4f &pose) {
 
 struct PhHandEyeCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhResourceClaim<PhCalibrationBoardResource> board;
-  PhResourceClaim<PhDeviceResource> tracker;
+  PhSharedRef<PhCalibrationBoardResource> board;
+  PhSharedRef<PhDeviceResource> tracker;
   std::string poseSensor;
   int minCorners = 12;
   std::vector<PhHandEyeView> views;
@@ -50,7 +49,7 @@ void PhHandEyeCalibratorResource::setBoard(
     PhSharedRef<PhCalibrationBoardResource> board) {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->board.set(board.shared());
+    _impl->board = board.shared();
   }
   notifyPropertyChanged("board");
 }
@@ -62,7 +61,7 @@ void PhHandEyeCalibratorResource::setTracker(
     PhSharedRef<PhDeviceResource> tracker) {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->tracker.set(tracker.shared());
+    _impl->tracker = tracker.shared();
   }
   notifyPropertyChanged("tracker");
 }
@@ -255,13 +254,11 @@ std::string PhHandEyeCalibratorResource::getSolution() const {
 }
 
 void PhHandEyeCalibratorResource::onEnable() {
-  _impl->tracker.setActive(true);
   PhBoardCalibratorResource::onEnable();
 }
 
 void PhHandEyeCalibratorResource::onDisable() {
   PhBoardCalibratorResource::onDisable();
-  _impl->tracker.setActive(false);
 }
 
 PH_REGISTRATION {

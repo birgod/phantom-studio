@@ -690,6 +690,7 @@ PH_REGISTRATION {
                 &PhCameraComponent3d::setProjectionType)
       .property("lens", &PhCameraComponent3d::getLens,
                 &PhCameraComponent3d::setLens)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "A measured lens to look through at the zoom and focus below. The "
             "field of view, lens shift and distortion come from it.")
@@ -811,18 +812,22 @@ PH_REGISTRATION {
             "1920x1200 camera takes about 110 MB more.")
       .property("targetTexture", &PhCameraComponent3d::getTargetTexture,
                 &PhCameraComponent3d::setTargetTexture)
+      .meta(PhMeta::NoClaim, true)
       .property("handEye", &PhCameraComponent3d::getHandEye,
                 &PhCameraComponent3d::setHandEye)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the card's Place On Carrier takes its answer. Nothing "
             "follows it by itself.")
       .property("pointAlign", &PhCameraComponent3d::getPointAlign,
                 &PhCameraComponent3d::setPointAlign)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the card's Place From Points takes its answer. Nothing "
             "follows it by itself.")
       .property("calibrator", &PhCameraComponent3d::getCalibrator,
                 &PhCameraComponent3d::setCalibrator)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the card's Apply Calibration and Place From Board take "
             "their answers. Nothing follows it by itself.");

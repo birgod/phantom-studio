@@ -3,12 +3,10 @@
 #include "PhMlBackend.hpp"
 #include "PhModelResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhTensor.hpp"
 
 struct PhModelInferNode::Impl {
-  PhResourceClaim<PhModelResource> model;
-
+  PhSharedRef<PhModelResource> model;
   // Dynamic port bookkeeping. Ports are rebuilt when the resident session
   // changes (model swapped / (re)loaded).
   const PhMlSession *portsBuiltFor = nullptr;
@@ -43,12 +41,9 @@ PhSharedRef<PhModelResource> PhModelInferNode::model() const {
 void PhModelInferNode::setModel(PhSharedRef<PhModelResource> model) {
   if (_impl->model.shared() == model.shared())
     return;
-  _impl->model.set(model.shared());
+  _impl->model = model.shared();
   notifyPropertyChanged("model");
 }
-
-void PhModelInferNode::onLoad() { _impl->model.setActive(true); }
-void PhModelInferNode::onUnload() { _impl->model.setActive(false); }
 
 void PhModelInferNode::onAsyncReset() {
   _impl->lastInputs.clear();

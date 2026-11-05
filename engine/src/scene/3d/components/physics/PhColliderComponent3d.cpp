@@ -2,14 +2,12 @@
 #include "PhCollisionShapeResource.hpp"
 #include "PhPhysicsMaterialResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include <algorithm>
 
 struct PhColliderComponent3d::Impl {
-  PhResourceClaim<PhCollisionShapeResource> shape;
-  PhResourceClaim<PhPhysicsMaterialResource> material;
+  PhSharedRef<PhCollisionShapeResource> shape;
+  PhSharedRef<PhPhysicsMaterialResource> material;
   PhTransformf localTransform;
-  bool active = false;
   bool trigger = false;
   uint32_t layer = 1;
   uint32_t mask = 0xffffffffu;
@@ -32,8 +30,7 @@ void PhColliderComponent3d::setShape(
     PhSharedRef<PhCollisionShapeResource> shape) {
   if (_impl->shape.get() == shape.get())
     return;
-  _impl->shape.set(shape.shared());
-  _impl->shape.setActive(_impl->active);
+  _impl->shape = shape.shared();
   notifyPropertyChanged("shape");
 }
 
@@ -46,8 +43,7 @@ void PhColliderComponent3d::setMaterial(
     PhSharedRef<PhPhysicsMaterialResource> material) {
   if (_impl->material.get() == material.get())
     return;
-  _impl->material.set(material.shared());
-  _impl->material.setActive(_impl->active);
+  _impl->material = material.shared();
   notifyPropertyChanged("material");
 }
 
@@ -85,18 +81,6 @@ void PhColliderComponent3d::setMask(uint32_t mask) {
     return;
   _impl->mask = mask;
   notifyPropertyChanged("mask");
-}
-
-void PhColliderComponent3d::onLoad() {
-  _impl->active = true;
-  _impl->shape.setActive(true);
-  _impl->material.setActive(true);
-}
-
-void PhColliderComponent3d::onUnload() {
-  _impl->active = false;
-  _impl->shape.setActive(false);
-  _impl->material.setActive(false);
 }
 
 float PhColliderComponent3d::getContactMargin() const {
@@ -165,6 +149,7 @@ PH_REGISTRATION {
                 &PhColliderComponent3d::setContactMargin)
       .property("settings", &PhColliderComponent3d::getSettings,
                 &PhColliderComponent3d::setSettings)
+      .meta(PhMeta::NoClaim, true)
       .property("surfaceLinearVelocity",
                 &PhColliderComponent3d::getSurfaceLinearVelocity,
                 &PhColliderComponent3d::setSurfaceLinearVelocity)

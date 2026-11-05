@@ -58,6 +58,4 @@ public:
   PhRectf sourceRect() const override;
 
   void onUpdateContent() override;
-  void onLoad() override;
-  void onUnload() override;
 };

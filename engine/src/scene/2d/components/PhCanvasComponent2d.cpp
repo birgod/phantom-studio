@@ -10,7 +10,6 @@
 #include "PhReflection.hpp"
 #include "PhRenderTarget2d.hpp"
 #include "PhRenderTextureResource.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhScene2d.hpp"
 #include "PhSceneBoard.hpp"
 #include "PhTextureProvider2d.hpp"
@@ -28,7 +27,7 @@ struct PhCanvasComponent2d::Impl {
 
   // Claimed while the canvas is loaded: a target that is not enabled has no
   // colour target to copy into.
-  PhResourceClaim<PhRenderTextureResource> targetTexture;
+  PhSharedRef<PhRenderTextureResource> targetTexture;
   bool loaded = false;
   // What the target was last given: which texture, at which version (bumped
   // whenever its colour target is rebuilt), and whether the master has been
@@ -59,8 +58,7 @@ void PhCanvasComponent2d::setTargetTexture(
     PhSharedRef<PhRenderTextureResource> texture) {
   if (_impl->targetTexture.shared() == texture.shared())
     return;
-  _impl->targetTexture.set(texture.shared());
-  _impl->targetTexture.setActive(_impl->loaded);
+  _impl->targetTexture = texture.shared();
   _impl->writtenTexture = nullptr;
   notifyPropertyChanged("targetTexture");
 }
@@ -102,14 +100,10 @@ void PhCanvasComponent2d::writeTargetTexture(PhGpuCommandBuffer &cb) {
   _impl->frameChanged = false;
 }
 
-void PhCanvasComponent2d::onLoad() {
-  _impl->loaded = true;
-  _impl->targetTexture.setActive(true);
-}
+void PhCanvasComponent2d::onLoad() { _impl->loaded = true; }
 
 void PhCanvasComponent2d::onUnload() {
   _impl->loaded = false;
-  _impl->targetTexture.setActive(false);
   _impl->writtenTexture = nullptr;
 }
 

@@ -24,7 +24,7 @@ void PhTimelineComponent3d::setTimelineResource(
     PhSharedRef<PhTimelineResource> resource) {
   if (_timelineRef.shared() == resource.shared())
     return;
-  _timelineRef.set(resource.shared());
+  _timelineRef = resource.shared();
   syncTimelineOverride();
   notifyPropertyChanged("timelineResource");
 }
@@ -43,10 +43,6 @@ void PhTimelineComponent3d::evaluateNow() {
   if (auto *s = scene())
     _player.evaluate(s);
 }
-
-void PhTimelineComponent3d::onLoad() { _timelineRef.setActive(true); }
-
-void PhTimelineComponent3d::onUnload() { _timelineRef.setActive(false); }
 
 void PhTimelineComponent3d::onStart() {
   syncTimelineOverride();

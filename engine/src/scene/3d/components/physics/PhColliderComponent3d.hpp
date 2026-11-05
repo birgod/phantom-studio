@@ -56,6 +56,4 @@ public:
   void setMask(uint32_t mask);
 
 protected:
-  void onLoad() override;
-  void onUnload() override;
 };

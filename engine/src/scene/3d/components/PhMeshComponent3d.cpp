@@ -5,7 +5,6 @@
 #include "PhMorphTargetsComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhSkinComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
@@ -217,8 +216,7 @@ bool anyPrimitive(const PhMesh3dResource &mesh, Visit &&visit) {
 } // namespace
 
 struct PhMeshComponent3d::Impl {
-  PhResourceClaim<PhMesh3dResource> mesh;
-  bool active = false;
+  PhSharedRef<PhMesh3dResource> mesh;
 };
 
 PhMeshComponent3d::PhMeshComponent3d() : _impl(std::make_unique<Impl>()) {}
@@ -228,9 +226,7 @@ PhMeshComponent3d::~PhMeshComponent3d() = default;
 void PhMeshComponent3d::setMesh(PhSharedRef<PhMesh3dResource> mesh) {
   if (_impl->mesh.get() == mesh.get())
     return;
-  _impl->mesh.set(mesh.shared());
-  if (_impl->active)
-    _impl->mesh.setActive(true);
+  _impl->mesh = mesh.shared();
   notifyPropertyChanged("mesh");
 }
 
@@ -332,16 +328,6 @@ bool PhMeshComponent3d::pickRect(const PhRectPickContext &context) const {
   return anyPrimitive(*mesh, [&](std::span<const PhVector3f> primitive) {
     return local.overlaps(primitive);
   });
-}
-
-void PhMeshComponent3d::onLoad() {
-  _impl->active = true;
-  _impl->mesh.setActive(true);
-}
-
-void PhMeshComponent3d::onUnload() {
-  _impl->active = false;
-  _impl->mesh.setActive(false);
 }
 
 PH_REGISTRATION {

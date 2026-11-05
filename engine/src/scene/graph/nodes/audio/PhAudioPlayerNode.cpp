@@ -88,6 +88,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")
       .property("clip", &PhAudioPlayerNode::clip, &PhAudioPlayerNode::setClip)
+      .meta(PhMeta::NoClaim, true)
       .property(
           "bus", [](const PhAudioPlayerNode &n) { return n.bus(); },
           [](PhAudioPlayerNode &n, const std::string &v) { n.setBus(v); })

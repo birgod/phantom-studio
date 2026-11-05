@@ -2,7 +2,6 @@
 
 #include "PhRfidChipProvider.hpp"
 #include <PhRef.hpp>
-#include <PhResourceClaim.hpp>
 #include <PhRfidReaderResource.hpp>
 #include <memory>
 #include <mutex>
@@ -125,8 +124,7 @@ protected:
 private:
   // The header and its claim are the editing thread's; the reader thread
   // reads the snapshot below.
-  PhResourceClaim<PhDeviceResource> _header;
-
+  PhSharedRef<PhDeviceResource> _header;
   mutable std::mutex _mutex;
   std::shared_ptr<PhPinAccess> _pins;
   int _bus = 0;

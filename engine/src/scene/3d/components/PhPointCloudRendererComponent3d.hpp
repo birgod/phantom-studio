@@ -50,7 +50,5 @@ public:
   bool pickRect(const PhRectPickContext &context) const override;
 
 protected:
-  void onLoad() override;
-  void onUnload() override;
   void onStop() override;
 };

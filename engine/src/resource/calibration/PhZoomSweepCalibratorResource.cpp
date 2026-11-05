@@ -7,7 +7,6 @@
 #include "PhLensCalibratorResource.hpp"
 #include "PhLensResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhSensors.hpp"
 #include <algorithm>
 #include <cmath>
@@ -21,8 +20,8 @@ constexpr float kRestingRing = 0.002f;
 
 struct PhZoomSweepCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhResourceClaim<PhCalibrationBoardResource> board;
-  PhResourceClaim<PhDeviceResource> encoder;
+  PhSharedRef<PhCalibrationBoardResource> board;
+  PhSharedRef<PhDeviceResource> encoder;
   std::string encoderSensor;
   PhSharedRef<PhLensResource> lens;
   bool autoCapture = true;
@@ -57,7 +56,7 @@ PhZoomSweepCalibratorResource::getBoard() const {
 }
 void PhZoomSweepCalibratorResource::setBoard(
     PhSharedRef<PhCalibrationBoardResource> board) {
-  PH_LOCKED(_impl->board.set(board.shared()));
+  PH_LOCKED(_impl->board = board);
   notifyPropertyChanged("board");
 }
 PhSharedRef<PhDeviceResource>
@@ -66,7 +65,7 @@ PhZoomSweepCalibratorResource::getEncoder() const {
 }
 void PhZoomSweepCalibratorResource::setEncoder(
     PhSharedRef<PhDeviceResource> device) {
-  PH_LOCKED(_impl->encoder.set(device.shared()));
+  PH_LOCKED(_impl->encoder = device);
   notifyPropertyChanged("encoder");
 }
 const std::string &PhZoomSweepCalibratorResource::getEncoderSensor() const {
@@ -430,15 +429,11 @@ bool PhZoomSweepCalibratorResource::solve() {
 }
 
 void PhZoomSweepCalibratorResource::onEnable() {
-  _impl->encoder.setActive(true);
-  _impl->board.setActive(true);
   PhBoardCalibratorResource::onEnable();
 }
 
 void PhZoomSweepCalibratorResource::onDisable() {
   PhBoardCalibratorResource::onDisable();
-  _impl->board.setActive(false);
-  _impl->encoder.setActive(false);
 }
 
 PH_REGISTRATION {
@@ -478,6 +473,7 @@ PH_REGISTRATION {
       .meta("options_method", "getEncoderSensorListStr")
       .property("lens", &PhZoomSweepCalibratorResource::getLens,
                 &PhZoomSweepCalibratorResource::setLens)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The Lens asset the answers go into.")
       .property("autoCapture", &PhZoomSweepCalibratorResource::getAutoCapture,
                 &PhZoomSweepCalibratorResource::setAutoCapture)

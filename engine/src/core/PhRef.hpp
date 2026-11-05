@@ -19,8 +19,18 @@
 //                           object it owns.
 // Borrowing for a call:     T* / T& parameters. Not stored.
 //
-// Not pointers despite living nearby: PhResourceClaim (an enable claim on a
-// resource) and PhLink (the cuttable link the weak references are built on).
+// A resource held in a writable PhSharedRef property (or a list of them) is
+// also *used*: enabled while its owner is loaded or enabled, by the owner's
+// base class (PhResourceUses). Nothing to write for it; a reference that only
+// names its resource says PhMeta::NoClaim.
+//
+// A reflected property refers to a PhObject only through PhRef / PhSharedRef.
+// PhType refuses a writable T*, a std::shared_ptr or std::weak_ptr to one, and
+// any PhWeakRef: those would be saved by inlining the object, or not at all.
+//
+// Not pointers despite living nearby: PhResourceClaim (an enable claim held by
+// something that is not a property) and PhLink (the cuttable link the weak
+// references are built on).
 //
 // None of these make an object safe to use from another thread than the one
 // that owns it; see PhLink.
@@ -93,6 +103,7 @@ public:
   T *get() const { return _ptr.get(); }
   std::shared_ptr<T> shared() const { return _ptr; }
   T *operator->() const { return _ptr.get(); }
+  T &operator*() const { return *_ptr; }
   explicit operator bool() const { return _ptr != nullptr; }
   bool isValid() const { return _ptr != nullptr; }
   void reset() { _ptr.reset(); }

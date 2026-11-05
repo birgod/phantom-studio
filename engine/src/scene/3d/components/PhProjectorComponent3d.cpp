@@ -13,7 +13,6 @@
 #include "PhProjection3d.hpp"
 #include "PhProjectorCalibratorResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhStructuredLightResource.hpp"
 #include "PhTextureResource.hpp"
 #include "PhTransform.hpp"
@@ -201,7 +200,7 @@ struct PhProjectorComponent3d::Impl {
     return optics.projection(projection, resolution);
   }
   PhVector2i resolution = PhVector2i(1920, 1080);
-  PhResourceClaim<PhTextureResource> texture;
+  PhSharedRef<PhTextureResource> texture;
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float opacity = 1.0f;
@@ -213,7 +212,6 @@ struct PhProjectorComponent3d::Impl {
       PhProjectorComponent3d::ShadingMode::Light;
   PhProjectorComponent3d::BlendMode blendMode =
       PhProjectorComponent3d::BlendMode::Normal;
-  bool active = false;
 };
 
 PhProjectorComponent3d::PhProjectorComponent3d()
@@ -442,8 +440,7 @@ void PhProjectorComponent3d::setTexture(
     PhSharedRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
-  _impl->texture.set(texture.shared());
-  _impl->texture.setActive(_impl->active);
+  _impl->texture = texture.shared();
   notifyPropertyChanged("texture");
 }
 
@@ -634,16 +631,6 @@ bool PhProjectorComponent3d::pickRect(const PhRectPickContext &context) const {
       PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
 }
 
-void PhProjectorComponent3d::onLoad() {
-  _impl->active = true;
-  _impl->texture.setActive(true);
-}
-
-void PhProjectorComponent3d::onUnload() {
-  _impl->active = false;
-  _impl->texture.setActive(false);
-}
-
 void PhProjectorComponent3d::onUpdate(double deltaTime) {
   (void)deltaTime;
   if (_impl->texture)
@@ -715,6 +702,7 @@ PH_REGISTRATION {
                  "PlaceProjectorFromScanCommand BakeScanToUvCommand")
       .property("structuredLight", &PhProjectorComponent3d::getStructuredLight,
                 &PhProjectorComponent3d::setStructuredLight)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "A scan of this projector, for Place From Scan and Bake Scan To "
             "UV. Nothing follows it by itself.")
@@ -731,11 +719,13 @@ PH_REGISTRATION {
             "on one flat wall a lens cannot be told from a distance.")
       .property("calibrator", &PhProjectorComponent3d::getCalibrator,
                 &PhProjectorComponent3d::setCalibrator)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the card's Apply Calibration takes its answer. Nothing "
             "follows it by itself.")
       .property("pointAlign", &PhProjectorComponent3d::getPointAlign,
                 &PhProjectorComponent3d::setPointAlign)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the card's Place From Points takes its answer. Nothing "
             "follows it by itself.")
@@ -777,6 +767,7 @@ PH_REGISTRATION {
                 &PhProjectorComponent3d::setProjectionType)
       .property("lens", &PhProjectorComponent3d::getLens,
                 &PhProjectorComponent3d::setLens)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "A measured lens to throw through at the zoom and focus below.")
       .property("zoom", &PhProjectorComponent3d::getZoom,

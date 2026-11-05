@@ -6,7 +6,6 @@
 #include "PhPointCloudResource.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -57,7 +56,7 @@ struct Visual {
 
 struct PhSensorComponent3d::Impl {
   PhSharedRef<PhLidarCameraCalibratorResource> cameraCalibrator;
-  PhResourceClaim<PhDeviceResource> device;
+  PhSharedRef<PhDeviceResource> device;
   std::string sensor;
 
   bool showPoints = true;
@@ -138,7 +137,7 @@ PhSharedRef<PhDeviceResource> PhSensorComponent3d::getDevice() const {
 void PhSensorComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   _impl->rebuild(_impl->device.get());
   notifyPropertyChanged("device");
 }
@@ -280,15 +279,11 @@ bool PhSensorComponent3d::hasLiveContent() const {
   return _impl->device.get() != nullptr;
 }
 
-void PhSensorComponent3d::onLoad() {
-  _impl->device.setActive(true);
-  _impl->rebuild(_impl->device.get());
-}
+void PhSensorComponent3d::onLoad() { _impl->rebuild(_impl->device.get()); }
 
 void PhSensorComponent3d::onUnload() {
   _impl->visuals.clear();
   _impl->builtFor = nullptr;
-  _impl->device.setActive(false);
 }
 
 void PhSensorComponent3d::onStop() { _impl->draw.release(); }
@@ -431,6 +426,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::ComponentCommands, "PlaceScannerFromCalibratorCommand")
       .property("cameraCalibrator", &PhSensorComponent3d::getCameraCalibrator,
                 &PhSensorComponent3d::setCameraCalibrator)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the card's Place From Camera takes its answer. Nothing "
             "follows it by itself.")

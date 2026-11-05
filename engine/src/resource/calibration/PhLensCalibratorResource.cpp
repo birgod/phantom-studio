@@ -7,7 +7,6 @@
 #include "PhImagePainter.hpp"
 #include "PhLensResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhThread.hpp"
 #include "PhUndistort.hpp"
 #include <algorithm>
@@ -186,7 +185,7 @@ struct PhLensCalibratorResource::Impl {
       std::make_shared<PhCameraSensor>("Annotated");
 
   mutable std::mutex mutex;
-  PhResourceClaim<PhDeviceResource> camera;
+  PhSharedRef<PhDeviceResource> camera;
   std::string sensor;
   PhSharedRef<PhCalibrationBoardResource> board;
   PhSharedRef<PhLensResource> lens;
@@ -538,7 +537,7 @@ void PhLensCalibratorResource::setCamera(PhSharedRef<PhDeviceResource> camera) {
     std::lock_guard lock(_impl->mutex);
     if (_impl->camera.shared() == camera.shared())
       return;
-    _impl->camera.set(camera.shared());
+    _impl->camera = camera.shared();
   }
   notifyPropertyChanged("camera");
 }
@@ -849,7 +848,6 @@ int PhLensCalibratorResource::getCornersInView() const {
 void PhLensCalibratorResource::onEnable() {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->camera.setActive(true);
     _impl->latest = {};
   }
   _impl->start();
@@ -859,7 +857,6 @@ void PhLensCalibratorResource::onDisable() {
   _impl->stop();
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->camera.setActive(false);
     _impl->latest = {};
   }
   _impl->report("Not in use.");
@@ -886,8 +883,10 @@ PH_REGISTRATION {
       .meta("options_method", "getSensorListStr")
       .property("board", &PhLensCalibratorResource::getBoard,
                 &PhLensCalibratorResource::setBoard)
+      .meta(PhMeta::NoClaim, true)
       .property("lens", &PhLensCalibratorResource::getLens,
                 &PhLensCalibratorResource::setLens)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The Lens asset Add To Lens adds this solution to, as what the "
             "lens does at the position below.")

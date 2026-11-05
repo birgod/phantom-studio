@@ -156,6 +156,7 @@ PH_REGISTRATION {
                 &PhCollisionShapeResource::setHeight)
       .property("mesh", &PhCollisionShapeResource::getMesh,
                 &PhCollisionShapeResource::setMesh)
+      .meta(PhMeta::NoClaim, true)
       .property("simplifyError", &PhCollisionShapeResource::getSimplifyError,
                 &PhCollisionShapeResource::setSimplifyError)
       .meta(PhMeta::Min, 0.0)

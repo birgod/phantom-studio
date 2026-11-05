@@ -4,7 +4,6 @@
 #include "PhFrameStamp.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhScene3d.hpp"
 #include "PhSensors.hpp"
 #include "PhTrackingDelayResource.hpp"
@@ -22,7 +21,7 @@ constexpr int64_t kQuietNs = 500'000'000;
 
 struct PhTrackedLensComponent3d::Impl {
   PhSharedRef<PhTrackingDelayResource> delayMeter;
-  PhResourceClaim<PhDeviceResource> device;
+  PhSharedRef<PhDeviceResource> device;
   std::string sensor;
   double delay = 0.0;
   bool driving = false;
@@ -46,7 +45,7 @@ PhSharedRef<PhDeviceResource> PhTrackedLensComponent3d::getDevice() const {
 void PhTrackedLensComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   notifyPropertyChanged("device");
 }
 
@@ -129,10 +128,7 @@ void PhTrackedLensComponent3d::onUpdateContent() {
           : std::format("Zoom {:.3f}, focus {:.3f}.", at->zoom, at->focus));
 }
 
-void PhTrackedLensComponent3d::onLoad() {
-  PhComponent3d::onLoad();
-  _impl->device.setActive(true);
-}
+void PhTrackedLensComponent3d::onLoad() { PhComponent3d::onLoad(); }
 
 void PhTrackedLensComponent3d::onUnload() {
   PhNode3d *node = getNode();
@@ -140,7 +136,6 @@ void PhTrackedLensComponent3d::onUnload() {
       camera && _impl->driving)
     camera->clearLiveRings();
   _impl->driving = false;
-  _impl->device.setActive(false);
   PhComponent3d::onUnload();
 }
 
@@ -173,6 +168,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::ComponentCommands, "ApplyTrackingDelayCommand")
       .property("delayMeter", &PhTrackedLensComponent3d::getDelayMeter,
                 &PhTrackedLensComponent3d::setDelayMeter)
+      .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the card's Apply Measured Delay takes its answer. Nothing "
             "follows it by itself.")

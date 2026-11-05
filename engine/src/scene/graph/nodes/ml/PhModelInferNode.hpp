@@ -25,9 +25,6 @@ public:
   void setModel(PhSharedRef<PhModelResource> model);
 
 protected:
-  void onLoad() override;
-  void onUnload() override;
-
   bool prepareJob() override;
   void runJob() override;
   void publishResult() override;

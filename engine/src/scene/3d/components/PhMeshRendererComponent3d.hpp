@@ -69,8 +69,6 @@ public:
   bool getReceiveProjectors() const;
 
 protected:
-  void onLoad() override;
-  void onUnload() override;
   void onStart() override;
   void onStop() override;
 };

@@ -2,7 +2,6 @@
 #include "PhByteArray.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhTextureResource.hpp"
 #include <algorithm>
 #include <cstdint>
@@ -29,10 +28,9 @@ struct PhLitMaterial3dResource::Impl {
   PhColor emissionColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissionLuminance = 0.0f;
 
-  PhResourceClaim<PhTextureResource> baseColorMap;
-  PhResourceClaim<PhTextureResource> normalMap;
-  PhResourceClaim<PhTextureResource> emissionColorMap;
-  bool active = false;
+  PhSharedRef<PhTextureResource> baseColorMap;
+  PhSharedRef<PhTextureResource> normalMap;
+  PhSharedRef<PhTextureResource> emissionColorMap;
 };
 
 PhLitMaterial3dResource::PhLitMaterial3dResource()
@@ -103,23 +101,20 @@ void PhLitMaterial3dResource::setBaseColorMap(
     PhSharedRef<PhTextureResource> t) {
   if (_impl->baseColorMap.shared() == t.shared())
     return;
-  _impl->baseColorMap.set(t.shared());
-  _impl->baseColorMap.setActive(_impl->active);
+  _impl->baseColorMap = t.shared();
   notifyPropertyChanged("baseColorMap");
 }
 void PhLitMaterial3dResource::setNormalMap(PhSharedRef<PhTextureResource> t) {
   if (_impl->normalMap.shared() == t.shared())
     return;
-  _impl->normalMap.set(t.shared());
-  _impl->normalMap.setActive(_impl->active);
+  _impl->normalMap = t.shared();
   notifyPropertyChanged("normalMap");
 }
 void PhLitMaterial3dResource::setEmissionColorMap(
     PhSharedRef<PhTextureResource> t) {
   if (_impl->emissionColorMap.shared() == t.shared())
     return;
-  _impl->emissionColorMap.set(t.shared());
-  _impl->emissionColorMap.setActive(_impl->active);
+  _impl->emissionColorMap = t.shared();
   notifyPropertyChanged("emissionColorMap");
 }
 
@@ -189,20 +184,6 @@ void PhLitMaterial3dResource::updateTextures() {
        {&_impl->baseColorMap, &_impl->normalMap, &_impl->emissionColorMap})
     if (*map)
       (*map)->update();
-}
-
-void PhLitMaterial3dResource::onEnable() {
-  _impl->active = true;
-  _impl->baseColorMap.setActive(true);
-  _impl->normalMap.setActive(true);
-  _impl->emissionColorMap.setActive(true);
-}
-
-void PhLitMaterial3dResource::onDisable() {
-  _impl->active = false;
-  _impl->baseColorMap.setActive(false);
-  _impl->normalMap.setActive(false);
-  _impl->emissionColorMap.setActive(false);
 }
 
 PH_REGISTRATION {

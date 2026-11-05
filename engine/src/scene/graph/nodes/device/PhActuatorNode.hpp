@@ -38,5 +38,4 @@ public:
 
 protected:
   void onLoad() override;
-  void onUnload() override;
 };

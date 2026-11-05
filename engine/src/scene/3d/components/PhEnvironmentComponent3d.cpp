@@ -1,13 +1,12 @@
 #include "PhEnvironmentComponent3d.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhTextureResource.hpp"
 #include <algorithm>
 #include <numbers>
 
 struct PhEnvironmentComponent3d::Impl {
-  PhResourceClaim<PhTextureResource> texture;
+  PhSharedRef<PhTextureResource> texture;
   PhEnvironmentLayout layout = PhEnvironmentLayout::Equirectangular;
   float intensity = 1.0f;
   PhColor tint = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -18,7 +17,6 @@ struct PhEnvironmentComponent3d::Impl {
   float lightingIntensity = 1.0f;
 
   PhEnvironmentMap map;
-  bool active = false;
 };
 
 PhEnvironmentComponent3d::PhEnvironmentComponent3d()
@@ -29,8 +27,7 @@ void PhEnvironmentComponent3d::setTexture(
     PhSharedRef<PhTextureResource> texture) {
   if (_impl->texture.shared() == texture.shared())
     return;
-  _impl->texture.set(texture.shared());
-  _impl->texture.setActive(_impl->active);
+  _impl->texture = texture.shared();
   // A different image means the convolutions no longer describe it.
   _impl->map.markDirty();
   notifyPropertyChanged("texture");
@@ -173,16 +170,10 @@ bool PhEnvironmentComponent3d::getRenderData(
 
 void PhEnvironmentComponent3d::onLoad() {
   PhComponent3d::onLoad();
-  _impl->active = true;
-  _impl->texture.setActive(true);
   _impl->map.markDirty();
 }
 
-void PhEnvironmentComponent3d::onUnload() {
-  _impl->active = false;
-  _impl->texture.setActive(false);
-  PhComponent3d::onUnload();
-}
+void PhEnvironmentComponent3d::onUnload() { PhComponent3d::onUnload(); }
 
 PH_REGISTRATION {
   PhType<PhEnvironmentComponent3d>("EnvironmentComponent3d")

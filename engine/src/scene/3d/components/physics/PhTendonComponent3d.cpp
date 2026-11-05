@@ -175,5 +175,6 @@ PH_REGISTRATION {
       .property("springMaxLength", &PhTendonComponent3d::getSpringMaxLength,
                 &PhTendonComponent3d::setSpringMaxLength)
       .property("settings", &PhTendonComponent3d::getSettings,
-                &PhTendonComponent3d::setSettings);
+                &PhTendonComponent3d::setSettings)
+      .meta(PhMeta::NoClaim, true);
 }

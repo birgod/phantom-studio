@@ -3,10 +3,9 @@
 #include "PhGraphPort.hpp"
 #include "PhMicrophoneResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 
 struct PhMicrophoneNode::Impl {
-  PhResourceClaim<PhMicrophoneResource> microphone;
+  PhSharedRef<PhMicrophoneResource> microphone;
 };
 
 PhMicrophoneNode::PhMicrophoneNode() : _impl(std::make_unique<Impl>()) {
@@ -26,12 +25,9 @@ void PhMicrophoneNode::setMicrophone(
     PhSharedRef<PhMicrophoneResource> microphone) {
   if (_impl->microphone.shared() == microphone.shared())
     return;
-  _impl->microphone.set(microphone.shared());
+  _impl->microphone = microphone.shared();
   notifyPropertyChanged("microphone");
 }
-
-void PhMicrophoneNode::onLoad() { _impl->microphone.setActive(true); }
-void PhMicrophoneNode::onUnload() { _impl->microphone.setActive(false); }
 
 void PhMicrophoneNode::process() {
   auto outs = getOutputs();

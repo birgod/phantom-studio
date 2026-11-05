@@ -6,7 +6,6 @@
 #include "PhNode3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhRigidBodyComponent3d.hpp"
 #include <functional>
 #include <mutex>
@@ -28,7 +27,7 @@ PhPhysicsActuatorType physicsTypeFor(PhActuatorType type) {
 } // namespace
 
 struct PhRobotComponent3d::Impl {
-  PhResourceClaim<PhDeviceResource> device;
+  PhSharedRef<PhDeviceResource> device;
   PhRobotMode mode = PhRobotMode::Drive;
 
   // A joint as the scene started: the node it moves, where that node sat (its
@@ -162,7 +161,7 @@ PhSharedRef<PhDeviceResource> PhRobotComponent3d::getDevice() const {
 void PhRobotComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   notifyPropertyChanged("device");
 }
 
@@ -188,11 +187,6 @@ std::string PhRobotComponent3d::getStatus() const {
   std::lock_guard<std::mutex> lock(_impl->statusMutex);
   return _impl->status;
 }
-
-// The device runs while a loaded scene uses it, as for every user of a device.
-void PhRobotComponent3d::onLoad() { _impl->device.setActive(true); }
-
-void PhRobotComponent3d::onUnload() { _impl->device.setActive(false); }
 
 void PhRobotComponent3d::onStart() {
   PhNode3d *node = getNode();

@@ -74,7 +74,4 @@ public:
 
   // PhMaterialProvider2d. Null while nothing would change.
   PhMaterial2d *material() const override;
-
-  void onLoad() override;
-  void onUnload() override;
 };

@@ -5,7 +5,6 @@
 #include "PhNode3d.hpp"
 #include "PhPoseOverride3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhTwoBoneIk.hpp"
 #include <algorithm>
 #include <array>
@@ -221,7 +220,7 @@ PhHumanoidPose poseOf(const PhSkeletonFrame &frame, SkeletonBones &bones) {
 
 struct PhRetargetComponent3d::Impl {
   PhRef<PhNode3d> source;
-  PhResourceClaim<PhDeviceResource> device;
+  PhSharedRef<PhDeviceResource> device;
   std::string sensor;
   double weight = 1.0;
   bool translateHips = true;
@@ -380,7 +379,7 @@ PhSharedRef<PhDeviceResource> PhRetargetComponent3d::getDevice() const {
 void PhRetargetComponent3d::setDevice(PhSharedRef<PhDeviceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
-  _impl->device.set(device.shared());
+  _impl->device = device.shared();
   _impl->skeleton = {};
   _impl->letGo();
   notifyPropertyChanged("device");
@@ -1071,7 +1070,6 @@ void PhRetargetComponent3d::onUpdateContent() {
 
 void PhRetargetComponent3d::onLoad() {
   PhComponent3d::onLoad();
-  _impl->device.setActive(true);
   // Taken up where they stand as the scene loads: at rest.
   _impl->targetMap.reset();
   _impl->sourceMap.reset();
@@ -1081,7 +1079,6 @@ void PhRetargetComponent3d::peelPose() { _impl->pose.peel(); }
 
 void PhRetargetComponent3d::onUnload() {
   _impl->letGo();
-  _impl->device.setActive(false);
   PhComponent3d::onUnload();
 }
 

@@ -152,7 +152,7 @@ void PhMediaPlayerComponent2d::setCrop(const PhTextureCrop2d &crop) {
     notifyPropertyChanged("cropBottom");
 }
 
-#define PH_MEDIA_CROP_ACCESSORS(Name, member, opposite, property)             \
+#define PH_MEDIA_CROP_ACCESSORS(Name, member, opposite, property)              \
   float PhMediaPlayerComponent2d::getCrop##Name() const {                      \
     return _impl->crop.member;                                                 \
   }                                                                            \
@@ -237,6 +237,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhMediaPlayerComponent2d::getSource,
                 &PhMediaPlayerComponent2d::setSource)
+      .meta(PhMeta::NoClaim, true)
       .meta("options_method", "getSourceChoices")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "

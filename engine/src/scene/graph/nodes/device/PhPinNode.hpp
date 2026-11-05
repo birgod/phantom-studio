@@ -35,9 +35,6 @@ public:
   std::string getPwmPinListStr() const;
 
 protected:
-  void onLoad() override;
-  void onUnload() override;
-
   // The device's pin access, for onStart(). Null -- and said so in the log --
   // without a device, or with one that has no pins.
   std::shared_ptr<PhPinAccess> findAccess() const;

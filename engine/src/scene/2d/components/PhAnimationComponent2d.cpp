@@ -21,7 +21,7 @@ void PhAnimationComponent2d::setClipResource(
     PhSharedRef<PhAnimationClipResource> resource) {
   if (_clipRef.shared() == resource.shared())
     return;
-  _clipRef.set(resource.shared());
+  _clipRef = resource.shared();
   syncClipOverride();
   notifyPropertyChanged("clipResource");
 }
@@ -51,10 +51,6 @@ void PhAnimationComponent2d::evaluateNow() {
   if (auto *s = scene())
     _player.evaluate(s);
 }
-
-void PhAnimationComponent2d::onLoad() { _clipRef.setActive(true); }
-
-void PhAnimationComponent2d::onUnload() { _clipRef.setActive(false); }
 
 void PhAnimationComponent2d::onStart() {
   syncClipOverride();

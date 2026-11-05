@@ -3,7 +3,6 @@
 #include "PhImage.hpp"
 #include "PhObjectTracking.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
 #include "PhSensor.hpp"
 #include "PhSensors.hpp"
 #include "PhThread.hpp"
@@ -139,7 +138,7 @@ struct PhObjectTrackerResource::Impl {
   std::shared_ptr<PhCameraSensor> map = std::make_shared<PhCameraSensor>("Map");
 
   mutable std::mutex mutex;
-  std::vector<PhResourceClaim<PhDeviceResource>> sources;
+  std::vector<std::shared_ptr<PhDeviceResource>> sources;
   std::string sensor;
   std::vector<PhVector3f> placements;
   std::vector<bool> flipped;
@@ -152,7 +151,6 @@ struct PhObjectTrackerResource::Impl {
   float backgroundMargin = 0.05f;
   std::vector<float> background;
   std::string status = "Not in use.";
-  bool active = false;
 
   std::atomic<bool> learnAsked{false};
   std::atomic<bool> learning{false};
@@ -455,24 +453,16 @@ PhObjectTrackerResource::~PhObjectTrackerResource() {
 std::vector<std::shared_ptr<PhDeviceResource>>
 PhObjectTrackerResource::getSources() const {
   std::lock_guard lock(_impl->mutex);
-  std::vector<std::shared_ptr<PhDeviceResource>> sources;
-  sources.reserve(_impl->sources.size());
-  for (const auto &source : _impl->sources)
-    sources.push_back(source.shared());
-  return sources;
+  return _impl->sources;
 }
 
 void PhObjectTrackerResource::setSources(
     const std::vector<std::shared_ptr<PhDeviceResource>> &sources) {
   {
     std::lock_guard lock(_impl->mutex);
-    std::vector<PhResourceClaim<PhDeviceResource>> refs;
-    refs.reserve(sources.size());
-    for (const auto &source : sources) {
-      refs.emplace_back(source.get() == this ? nullptr : source);
-      refs.back().setActive(_impl->active);
-    }
-    _impl->sources = std::move(refs);
+    _impl->sources.clear();
+    for (const auto &source : sources)
+      _impl->sources.push_back(source.get() == this ? nullptr : source);
   }
   notifyPropertyChanged("sources");
 }
@@ -567,12 +557,6 @@ std::string PhObjectTrackerResource::getStatus() const {
 }
 
 void PhObjectTrackerResource::onEnable() {
-  {
-    std::lock_guard lock(_impl->mutex);
-    _impl->active = true;
-    for (auto &source : _impl->sources)
-      source.setActive(true);
-  }
   _impl->worker = std::jthread(
       [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
 }
@@ -583,10 +567,6 @@ void PhObjectTrackerResource::onDisable() {
     _impl->worker.join();
   }
   setStreaming(false);
-  std::lock_guard lock(_impl->mutex);
-  _impl->active = false;
-  for (auto &source : _impl->sources)
-    source.setActive(false);
 }
 
 #define PH_TRACKER_PROPERTY(name, Name)                                        \

@@ -458,6 +458,7 @@ PH_REGISTRATION {
                 &PhRigidBodyComponent3d::setFluidRotation)
       .property("settings", &PhRigidBodyComponent3d::getSettings,
                 &PhRigidBodyComponent3d::setSettings)
+      .meta(PhMeta::NoClaim, true)
       .property("magnusLift", &PhRigidBodyComponent3d::getMagnusLift,
                 &PhRigidBodyComponent3d::setMagnusLift)
       .property("fluidDensity", &PhRigidBodyComponent3d::getFluidDensity,
