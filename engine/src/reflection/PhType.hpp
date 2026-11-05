@@ -48,6 +48,38 @@ template <typename T> class PhType {
 private:
   PhTypeInfo *_typeInfo;
 
+  // The one rule for a property that points somewhere.
+  //
+  // A PhObject is referred to by PhRef<T> (a scene object) or PhSharedRef<T>
+  // (an asset). Both are saved as the object's id and picked in the panel. A
+  // raw or standard smart pointer to one is not a reference to reflection: a
+  // writable one would be saved by writing the whole object into the file. A
+  // read-only T* is fine -- it lends the object (a component's node) and is
+  // never saved.
+  //
+  // Pointers to anything else (an image, a plain value class) are values and
+  // pass through untouched.
+  template <typename D, bool Writable> static constexpr void checkPropertyType() {
+    static_assert(!PhTypeTraits::PhWeakRefPointer<D>,
+                  "PhWeakRef is runtime-only and cannot be a property: a "
+                  "reference to a scene object is PhRef<T>");
+    static_assert(!PhTypeTraits::WeakPointer<D>,
+                  "std::weak_ptr cannot be a property: a reference to a scene "
+                  "object is PhRef<T>, to an asset PhSharedRef<T>");
+    if constexpr (PhTypeTraits::SharedPointer<D>) {
+      static_assert(
+          !PhTypeTraits::ObjectPointee<typename D::element_type>,
+          "a property refers to a PhObject through PhRef<T> (a scene object) "
+          "or PhSharedRef<T> (an asset), not std::shared_ptr");
+    } else if constexpr (PhTypeTraits::RawPointer<D> && Writable) {
+      static_assert(
+          !PhTypeTraits::ObjectPointee<std::remove_pointer_t<D>>,
+          "a writable property refers to a PhObject through PhRef<T> (a scene "
+          "object) or PhSharedRef<T> (an asset), not T*; a T* property must "
+          "be read-only");
+    }
+  }
+
   // Resolve and register the PhTypeInfo for a property type.
   template <typename PropType> static PhTypeInfo *resolvePropType() {
     using D = std::decay_t<PropType>;
@@ -95,8 +127,7 @@ private:
         return [rawGet](void *obj) -> PhVariant {
           return PhVariant(rawGet(obj).shared());
         };
-      } else if constexpr (PhTypeTraits::PhRefPointer<D> ||
-                           PhTypeTraits::PhWeakRefPointer<D>) {
+      } else if constexpr (PhTypeTraits::PhRefPointer<D>) {
         return [rawGet](void *obj) -> PhVariant {
           return PhVariant(rawGet(obj).get());
         };
@@ -143,18 +174,13 @@ private:
         return [rawSet](void *obj, const PhVariant &v) {
           rawSet(obj, D(PhVariantCast::to<E>(v)));
         };
-      } else if constexpr (PhTypeTraits::PhRefPointer<D> ||
-                           PhTypeTraits::PhWeakRefPointer<D>) {
+      } else if constexpr (PhTypeTraits::PhRefPointer<D>) {
         return [rawSet](void *obj, const PhVariant &v) {
           rawSet(obj, D(v.getValue<E *>()));
         };
       } else if constexpr (PhTypeTraits::SharedPointer<D>) {
         return [rawSet](void *obj, const PhVariant &v) {
           rawSet(obj, PhVariantCast::to<E>(v));
-        };
-      } else if constexpr (PhTypeTraits::WeakPointer<D>) {
-        return [rawSet](void *obj, const PhVariant &v) {
-          rawSet(obj, v.getWeakAs<E>());
         };
       } else {
         return [rawSet](void *obj, const PhVariant &v) {
@@ -475,15 +501,13 @@ public:
     static_assert(std::is_same_v<D, std::decay_t<SetterType>>,
                   "Getter return type and setter parameter type must match "
                   "after cv/ref.");
+    checkPropertyType<D, true>();
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
     applyPropType<D>(propInfo);
 
-    if constexpr (PhTypeTraits::AnyPointer<D> &&
-                  (PhTypeTraits::PhSharedRefPointer<D> ||
-                   PhTypeTraits::PhRefPointer<D> ||
-                   PhTypeTraits::PhWeakRefPointer<D>)) {
+    if constexpr (PhTypeTraits::ReferencePointer<D>) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
       propInfo.addMetadata(PhMeta::RefType,
                            PhVariant(PhTypeTraits::typeNameOf<E>()));
@@ -507,15 +531,13 @@ public:
   template <typename PropType>
   PropertyScope property(std::string_view name, PropType T::*memberPtr) {
     using D = std::decay_t<PropType>;
+    checkPropertyType<D, true>();
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
     applyPropType<D>(propInfo);
 
-    if constexpr (PhTypeTraits::AnyPointer<D> &&
-                  (PhTypeTraits::PhSharedRefPointer<D> ||
-                   PhTypeTraits::PhRefPointer<D> ||
-                   PhTypeTraits::PhWeakRefPointer<D>)) {
+    if constexpr (PhTypeTraits::ReferencePointer<D>) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
       propInfo.addMetadata(PhMeta::RefType,
                            PhVariant(PhTypeTraits::typeNameOf<E>()));
@@ -545,15 +567,13 @@ public:
   PropertyScope readonly_property(std::string_view name,
                                   PropType (T::*getter)() const) {
     using D = std::decay_t<PropType>;
+    checkPropertyType<D, false>();
 
     PhPropertyInfo propInfo;
     propInfo.setName(std::string(name));
     applyPropType<D>(propInfo);
 
-    if constexpr (PhTypeTraits::AnyPointer<D> &&
-                  (PhTypeTraits::PhSharedRefPointer<D> ||
-                   PhTypeTraits::PhRefPointer<D> ||
-                   PhTypeTraits::PhWeakRefPointer<D>)) {
+    if constexpr (PhTypeTraits::ReferencePointer<D>) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
       propInfo.addMetadata(PhMeta::RefType,
                            PhVariant(PhTypeTraits::typeNameOf<E>()));
@@ -574,6 +594,7 @@ public:
   PropertyScope property(std::string_view name, GetFn &&getter_fn,
                          SetFn &&setter_fn) {
     using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
+    checkPropertyType<PropType, true>();
     static_assert(!LambdaHeldReference<PropType>,
                   "a reference property must be registered through member "
                   "functions (a PhSharedRef / PhRef getter and setter)");
@@ -629,6 +650,7 @@ public:
              !std::is_member_pointer_v<std::decay_t<GetFn>>)
   PropertyScope readonly_property(std::string_view name, GetFn &&getter_fn) {
     using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
+    checkPropertyType<PropType, false>();
     static_assert(!LambdaHeldReference<PropType>,
                   "a reference property must be registered through member "
                   "functions (a PhSharedRef / PhRef getter and setter)");

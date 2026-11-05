@@ -104,7 +104,6 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
   case PhVariant::ValueType::STRING:
     return PhArchive(v.toString());
   case PhVariant::ValueType::OBJECT_SHARED:
-  case PhVariant::ValueType::OBJECT_WEAK:
   case PhVariant::ValueType::OBJECT_RAW: {
     void *ptr = v.isRawRef() ? v.getRawPtr() : v.getObjectRef().get();
     if (!ptr)

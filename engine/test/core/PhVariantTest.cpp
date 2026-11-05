@@ -126,21 +126,6 @@ TEST(PhVariantTest, SharedPtrType) {
   EXPECT_EQ(derived->id, 123);
 }
 
-TEST(PhVariantTest, WeakPtrType) {
-  auto obj = std::make_shared<TestObject>(TestObject{456});
-  std::weak_ptr<TestObject> weakObj = obj;
-  PhVariant prop(weakObj);
-  EXPECT_TRUE(prop.isObjectRef());
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::OBJECT_WEAK);
-
-  auto locked = prop.getWeakRef().lock();
-  EXPECT_NE(locked, nullptr);
-
-  auto derived = prop.getAs<TestObject>();
-  EXPECT_NE(derived, nullptr);
-  EXPECT_EQ(derived->id, 456);
-}
-
 TEST(PhVariantTest, GenericObjectHolder) {
   auto obj = std::make_shared<TestObject>(TestObject{789});
   PhVariant prop(obj);
@@ -511,17 +496,6 @@ TEST(PhVariantTest, MoveAssignment) {
   PhVariant moved;
   moved = std::move(original);
   EXPECT_EQ(moved.getValue<std::string>(), "Large String");
-}
-
-TEST(PhVariantTest, WeakPtrExpired) {
-  PhVariant prop;
-  {
-    auto obj = std::make_shared<TestObject>(TestObject{123});
-    prop = std::weak_ptr<TestObject>(obj);
-    EXPECT_FALSE(prop.getWeakRef().expired());
-  }
-  EXPECT_TRUE(prop.getWeakRef().expired());
-  EXPECT_EQ(prop.toString(), "[expired]");
 }
 
 TEST(PhVariantTest, ChainedOperations) {

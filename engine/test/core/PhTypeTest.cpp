@@ -193,7 +193,6 @@ public:
 class PointerPropertyClass {
 private:
   std::shared_ptr<ReferencedClass> _sharedPtr;
-  std::weak_ptr<ReferencedClass> _weakPtr;
   ReferencedClass *_rawPtr = nullptr;
 
 public:
@@ -202,9 +201,6 @@ public:
   std::shared_ptr<ReferencedClass> getSharedPtr() const { return _sharedPtr; }
   void setSharedPtr(std::shared_ptr<ReferencedClass> ptr) { _sharedPtr = ptr; }
 
-  std::weak_ptr<ReferencedClass> getWeakPtr() const { return _weakPtr; }
-  void setWeakPtr(std::weak_ptr<ReferencedClass> ptr) { _weakPtr = ptr; }
-
   ReferencedClass *getRawPtr() const { return _rawPtr; }
   void setRawPtr(ReferencedClass *ptr) { _rawPtr = ptr; }
 };
@@ -212,7 +208,6 @@ public:
 class DirectPointerPropertyClass {
 public:
   std::shared_ptr<ReferencedClass> sharedMember;
-  std::weak_ptr<ReferencedClass> weakMember;
   ReferencedClass *rawMember = nullptr;
 
   DirectPointerPropertyClass() = default;
@@ -353,15 +348,12 @@ PH_REGISTRATION {
       .constructor<>()
       .property("sharedPtr", &PointerPropertyClass::getSharedPtr,
                 &PointerPropertyClass::setSharedPtr)
-      .property("weakPtr", &PointerPropertyClass::getWeakPtr,
-                &PointerPropertyClass::setWeakPtr)
       .property("rawPtr", &PointerPropertyClass::getRawPtr,
                 &PointerPropertyClass::setRawPtr);
 
   PhType<DirectPointerPropertyClass>("DirectPointerPropertyClass")
       .constructor<>()
       .property("sharedMember", &DirectPointerPropertyClass::sharedMember)
-      .property("weakMember", &DirectPointerPropertyClass::weakMember)
       .property("rawMember", &DirectPointerPropertyClass::rawMember);
 
   PhEnum<TestStatus>("TestStatus")
@@ -1219,34 +1211,6 @@ TEST(PhPointerPropertyTest, SharedPtrPropertyGetterSetter) {
   EXPECT_EQ(retrievedPtr.get(), refObj.get());
 }
 
-TEST(PhPointerPropertyTest, WeakPtrPropertyGetterSetter) {
-  auto instance = PhType<PointerPropertyClass>::create();
-  ASSERT_TRUE(instance);
-
-  auto *type = PhTypeRegistry::getType<PointerPropertyClass>();
-  ASSERT_NE(type, nullptr);
-
-  auto refObj = std::make_shared<ReferencedClass>("WeakTest", 123);
-  std::weak_ptr<ReferencedClass> weakRef = refObj;
-
-  // Set via reflection
-  bool setResult =
-      type->setPropertyValue(instance.get(), "weakPtr", PhVariant(weakRef));
-  EXPECT_TRUE(setResult);
-
-  // Get via reflection
-  PhVariant value = type->getPropertyValue(instance.get(), "weakPtr");
-  ASSERT_TRUE(value.isValid());
-
-  auto retrievedWeak = value.getWeakAs<ReferencedClass>();
-  EXPECT_FALSE(retrievedWeak.expired());
-
-  auto locked = retrievedWeak.lock();
-  ASSERT_NE(locked, nullptr);
-  EXPECT_EQ(locked->getName(), "WeakTest");
-  EXPECT_EQ(locked->getId(), 123);
-}
-
 TEST(PhPointerPropertyTest, RawPtrPropertyGetterSetter) {
   auto instance = PhType<PointerPropertyClass>::create();
   ASSERT_TRUE(instance);
@@ -1298,28 +1262,6 @@ TEST(PhPointerPropertyTest, DirectSharedPtrMember) {
   auto retrievedPtr = value.getAs<ReferencedClass>();
   ASSERT_NE(retrievedPtr, nullptr);
   EXPECT_EQ(retrievedPtr.get(), refObj.get());
-}
-
-TEST(PhPointerPropertyTest, DirectWeakPtrMember) {
-  auto instance = PhType<DirectPointerPropertyClass>::create();
-  ASSERT_TRUE(instance);
-
-  auto *type = PhTypeRegistry::getType<DirectPointerPropertyClass>();
-  ASSERT_NE(type, nullptr);
-
-  auto refObj = std::make_shared<ReferencedClass>("WeakDirect", 888);
-  std::weak_ptr<ReferencedClass> weakRef = refObj;
-
-  // Set via reflection
-  bool setResult =
-      type->setPropertyValue(instance.get(), "weakMember", PhVariant(weakRef));
-  EXPECT_TRUE(setResult);
-
-  // Verify direct member access
-  EXPECT_FALSE(instance->weakMember.expired());
-  auto locked = instance->weakMember.lock();
-  ASSERT_NE(locked, nullptr);
-  EXPECT_EQ(locked->getName(), "WeakDirect");
 }
 
 TEST(PhPointerPropertyTest, DirectRawPtrMember) {
@@ -1379,30 +1321,6 @@ TEST(PhPointerPropertyTest, PropertyTypeRegistration) {
   auto *propType = sharedProp->getType();
   ASSERT_NE(propType, nullptr);
   EXPECT_EQ(propType->getName(), "ReferencedClass");
-}
-
-TEST(PhPointerPropertyTest, WeakPtrExpiration) {
-  auto instance = PhType<PointerPropertyClass>::create();
-  ASSERT_TRUE(instance);
-
-  auto *type = PhTypeRegistry::getType<PointerPropertyClass>();
-  ASSERT_NE(type, nullptr);
-
-  {
-    auto refObj = std::make_shared<ReferencedClass>("Expiring", 111);
-    std::weak_ptr<ReferencedClass> weakRef = refObj;
-
-    type->setPropertyValue(instance.get(), "weakPtr", PhVariant(weakRef));
-
-    PhVariant value = type->getPropertyValue(instance.get(), "weakPtr");
-    auto retrievedWeak = value.getWeakAs<ReferencedClass>();
-    EXPECT_FALSE(retrievedWeak.expired());
-  }
-
-  // refObj is now destroyed
-  PhVariant value = type->getPropertyValue(instance.get(), "weakPtr");
-  auto retrievedWeak = value.getWeakAs<ReferencedClass>();
-  EXPECT_TRUE(retrievedWeak.expired());
 }
 
 // --- Enum Tests ---

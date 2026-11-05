@@ -19,11 +19,6 @@ struct PhSharedPtrHolder {
   const std::type_info *type_info{nullptr};
 };
 
-struct PhWeakPtrHolder {
-  std::weak_ptr<void> ptr{};
-  const std::type_info *type_info{nullptr};
-};
-
 struct PhRawPtrHolder {
   void *ptr{nullptr};
   const std::type_info *type_info{nullptr};
@@ -43,8 +38,7 @@ concept PhVariantBasicType =
     std::is_same_v<T, double> || std::is_same_v<T, std::string>;
 
 template <typename T>
-concept PhVariantSmartPtrType =
-    std::is_same_v<T, PhSharedPtrHolder> || std::is_same_v<T, PhWeakPtrHolder>;
+concept PhVariantSmartPtrType = std::is_same_v<T, PhSharedPtrHolder>;
 
 template <typename T>
 concept PhVariantPointerType =
@@ -59,7 +53,7 @@ public:
       std::variant<std::monostate, std::nullptr_t, bool, int8_t, int16_t,
                    int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t,
                    float, double, std::string, PhSharedPtrHolder,
-                   PhWeakPtrHolder, PhRawPtrHolder>;
+                   PhRawPtrHolder>;
 
   enum class ValueType : uint8_t {
     INVALID,
@@ -77,7 +71,6 @@ public:
     DOUBLE,
     STRING,
     OBJECT_SHARED,
-    OBJECT_WEAK,
     OBJECT_RAW,
   };
 
@@ -110,8 +103,6 @@ public:
 
   template <PhObjectType T> PhVariant(const std::shared_ptr<T> &value);
   template <PhObjectType T> PhVariant(std::shared_ptr<T> &&value);
-  template <PhObjectType T> PhVariant(const std::weak_ptr<T> &value);
-  template <PhObjectType T> PhVariant(std::weak_ptr<T> &&value);
   template <PhObjectType T> PhVariant(T *value);
   template <PhObjectType T> PhVariant(const T *value);
 
@@ -138,8 +129,6 @@ public:
   template <PhObjectType T>
   PhVariant &operator=(const std::shared_ptr<T> &value);
   template <PhObjectType T> PhVariant &operator=(std::shared_ptr<T> &&value);
-  template <PhObjectType T> PhVariant &operator=(const std::weak_ptr<T> &value);
-  template <PhObjectType T> PhVariant &operator=(std::weak_ptr<T> &&value);
 
   void setValue(bool value);
   void setValue(int8_t value);
@@ -162,14 +151,11 @@ public:
 
   template <PhObjectType T> void setValue(const std::shared_ptr<T> &value);
   template <PhObjectType T> void setValue(std::shared_ptr<T> &&value);
-  template <PhObjectType T> void setValue(const std::weak_ptr<T> &value);
-  template <PhObjectType T> void setValue(std::weak_ptr<T> &&value);
 
   const std::type_info &getTypeInfo() const;
   std::type_index getTypeIndex() const;
   template <typename T> T getValue() const;
   template <PhObjectType T> std::shared_ptr<T> getAs() const;
-  template <PhObjectType T> std::weak_ptr<T> getWeakAs() const;
 
   template <typename T> T &getReference();
   template <typename T> const T &getReference() const;
@@ -178,10 +164,6 @@ public:
                                  const std::type_info *typeInfo);
   static PhVariant fromSharedPtr(std::shared_ptr<void> &&ptr,
                                  const std::type_info *typeInfo);
-  static PhVariant fromWeakPtr(const std::weak_ptr<void> &ptr,
-                               const std::type_info *typeInfo);
-  static PhVariant fromWeakPtr(std::weak_ptr<void> &&ptr,
-                               const std::type_info *typeInfo);
   static PhVariant fromRawPtr(void *ptr, const std::type_info *typeInfo,
                               bool isConst = false);
   template <typename T> static PhVariant fromReference(T &ref);
@@ -199,7 +181,6 @@ public:
   double toDouble() const;
   std::string toString() const;
   std::shared_ptr<void> getObjectRef() const;
-  std::weak_ptr<void> getWeakRef() const;
   void *getRawPtr() const;
 
   int64_t toInteger() const;
@@ -293,14 +274,6 @@ inline PhVariant::PhVariant(std::shared_ptr<T> &&value) {
   _value = PhSharedPtrHolder{std::static_pointer_cast<void>(std::move(value)),
                              typeInfo};
 }
-
-template <PhObjectType T>
-inline PhVariant::PhVariant(const std::weak_ptr<T> &value)
-    : _value(PhWeakPtrHolder{value, &typeid(T)}) {}
-
-template <PhObjectType T>
-inline PhVariant::PhVariant(std::weak_ptr<T> &&value)
-    : _value(PhWeakPtrHolder{std::move(value), &typeid(T)}) {}
 
 template <PhObjectType T> inline PhVariant::PhVariant(T *value) {
   if constexpr (std::is_void_v<T>) {
@@ -424,20 +397,6 @@ inline PhVariant &PhVariant::operator=(std::shared_ptr<T> &&value) {
   return *this;
 }
 
-template <PhObjectType T>
-inline PhVariant &PhVariant::operator=(const std::weak_ptr<T> &value) {
-  _value = PhWeakPtrHolder{value, &typeid(T)};
-  markDirty();
-  return *this;
-}
-
-template <PhObjectType T>
-inline PhVariant &PhVariant::operator=(std::weak_ptr<T> &&value) {
-  _value = PhWeakPtrHolder{std::move(value), &typeid(T)};
-  markDirty();
-  return *this;
-}
-
 inline void PhVariant::setValue(bool value) { *this = value; }
 inline void PhVariant::setValue(int8_t value) { *this = value; }
 inline void PhVariant::setValue(int16_t value) { *this = value; }
@@ -469,21 +428,12 @@ template <PhObjectType T>
 inline void PhVariant::setValue(std::shared_ptr<T> &&value) {
   *this = std::move(value);
 }
-template <PhObjectType T>
-inline void PhVariant::setValue(const std::weak_ptr<T> &value) {
-  *this = value;
-}
-template <PhObjectType T>
-inline void PhVariant::setValue(std::weak_ptr<T> &&value) {
-  *this = std::move(value);
-}
 
 inline const std::type_info &PhVariant::getTypeInfo() const {
   return std::visit(
       [](auto &&arg) -> const std::type_info & {
         using T = std::decay_t<decltype(arg)>;
         if constexpr (std::is_same_v<T, PhSharedPtrHolder> ||
-                      std::is_same_v<T, PhWeakPtrHolder> ||
                       std::is_same_v<T, PhRawPtrHolder>) {
           if (arg.type_info) {
             return *arg.type_info;
@@ -582,17 +532,6 @@ template <PhObjectType T> inline std::shared_ptr<T> PhVariant::getAs() const {
   return nullptr;
 }
 
-template <PhObjectType T> inline std::weak_ptr<T> PhVariant::getWeakAs() const {
-  if (holdsType<T>()) {
-    if (auto weak = getWeakRef(); !weak.expired()) {
-      if (auto base = weak.lock()) {
-        return std::static_pointer_cast<T>(base);
-      }
-    }
-  }
-  return {};
-}
-
 template <typename T> inline const T &PhVariant::getReference() const {
   if (const auto *holder = std::get_if<PhRawPtrHolder>(&_value)) {
     if (holder->type_info && *holder->type_info == typeid(T)) {
@@ -626,20 +565,6 @@ inline PhVariant PhVariant::fromSharedPtr(std::shared_ptr<void> &&ptr,
                                           const std::type_info *typeInfo) {
   PhVariant result;
   result._value = PhSharedPtrHolder{std::move(ptr), typeInfo};
-  return result;
-}
-
-inline PhVariant PhVariant::fromWeakPtr(const std::weak_ptr<void> &ptr,
-                                        const std::type_info *typeInfo) {
-  PhVariant result;
-  result._value = PhWeakPtrHolder{ptr, typeInfo};
-  return result;
-}
-
-inline PhVariant PhVariant::fromWeakPtr(std::weak_ptr<void> &&ptr,
-                                        const std::type_info *typeInfo) {
-  PhVariant result;
-  result._value = PhWeakPtrHolder{std::move(ptr), typeInfo};
   return result;
 }
 
@@ -735,11 +660,6 @@ inline std::string PhVariant::toString() const {
         } else if constexpr (std::is_same_v<T, PhSharedPtrHolder>) {
           return arg.ptr ? std::format("[object @ {}]", arg.ptr.get())
                          : "[null]";
-        } else if constexpr (std::is_same_v<T, PhWeakPtrHolder>) {
-          if (arg.ptr.expired())
-            return "[expired]";
-          auto locked = arg.ptr.lock();
-          return locked ? std::format("[object @ {}]", locked.get()) : "[null]";
         } else if constexpr (std::is_same_v<T, PhRawPtrHolder>) {
           return arg.ptr ? std::format("[raw ref @ {}]", arg.ptr) : "[null]";
         } else {
@@ -752,17 +672,7 @@ inline std::string PhVariant::toString() const {
 inline std::shared_ptr<void> PhVariant::getObjectRef() const {
   if (const auto *holder = std::get_if<PhSharedPtrHolder>(&_value))
     return holder->ptr;
-  if (const auto *holder = std::get_if<PhWeakPtrHolder>(&_value))
-    return holder->ptr.lock();
   return nullptr;
-}
-
-inline std::weak_ptr<void> PhVariant::getWeakRef() const {
-  if (const auto *holder = std::get_if<PhSharedPtrHolder>(&_value))
-    return holder->ptr;
-  if (const auto *holder = std::get_if<PhWeakPtrHolder>(&_value))
-    return holder->ptr;
-  return {};
 }
 
 inline void *PhVariant::getRawPtr() const {
@@ -856,8 +766,7 @@ constexpr bool PhVariant::isString() const noexcept {
   return getValueType() == ValueType::STRING;
 }
 constexpr bool PhVariant::isObjectRef() const noexcept {
-  auto t = getValueType();
-  return t == ValueType::OBJECT_SHARED || t == ValueType::OBJECT_WEAK;
+  return getValueType() == ValueType::OBJECT_SHARED;
 }
 constexpr bool PhVariant::isRawRef() const noexcept {
   return getValueType() == ValueType::OBJECT_RAW;

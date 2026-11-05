@@ -17,6 +17,7 @@
 template <typename T> class PhSharedRef;
 template <typename T> class PhRef;
 template <typename T> class PhWeakRef;
+class PhObject;
 
 namespace PhTypeTraits {
 
@@ -104,14 +105,25 @@ concept PhSharedRefPointer = isSpecializationOf<T, ::PhSharedRef>;
 template <typename T>
 concept PhRefPointer = isSpecializationOf<T, ::PhRef>;
 
-// A runtime-only weak reference to a PhObject.
+// A runtime-only weak reference to a PhObject. Never a property: known here
+// only so registering one can be refused.
 template <typename T>
 concept PhWeakRefPointer = isSpecializationOf<T, ::PhWeakRef>;
 
+// A saved reference: PhRef<T> to a scene object, PhSharedRef<T> to an asset.
+// The only way a property refers to a PhObject.
 template <typename T>
-concept AnyPointer =
-    RawPointer<T> || SharedPointer<T> || WeakPointer<T> ||
-    PhSharedRefPointer<T> || PhRefPointer<T> || PhWeakRefPointer<T>;
+concept ReferencePointer = PhSharedRefPointer<T> || PhRefPointer<T>;
+
+// What a property can be a pointer as. std::weak_ptr is not one: nothing is
+// carried by it.
+template <typename T>
+concept AnyPointer = RawPointer<T> || SharedPointer<T> || ReferencePointer<T>;
+
+// A pointer whose target is a PhObject (or derives from one). Asked when a
+// property is registered, by which point both types are complete.
+template <typename T>
+concept ObjectPointee = std::is_base_of_v<::PhObject, std::remove_cv_t<T>>;
 
 // Extract element type from pointer types
 template <typename T> struct pointer_element_type {
@@ -126,14 +138,7 @@ template <typename T> struct pointer_element_type<std::shared_ptr<T>> {
   using type = T;
 };
 
-template <typename T> struct pointer_element_type<std::weak_ptr<T>> {
-  using type = T;
-};
-
-// Ph*Ref structural specializations — matched via concept, not type name.
-template <typename T>
-  requires PhSharedRefPointer<T> || PhRefPointer<T> || PhWeakRefPointer<T>
-struct pointer_element_type<T> {
+template <ReferencePointer T> struct pointer_element_type<T> {
   using type = typename T::element_type;
 };
 

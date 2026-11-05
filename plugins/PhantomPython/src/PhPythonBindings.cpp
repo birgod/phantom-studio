@@ -2136,8 +2136,7 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
   case PhVariant::ValueType::STRING:
     return py::str(var.toString());
 
-  case PhVariant::ValueType::OBJECT_SHARED:
-  case PhVariant::ValueType::OBJECT_WEAK: {
+  case PhVariant::ValueType::OBJECT_SHARED: {
     auto objRef = var.getObjectRef();
     if (!objRef) {
       return py::none();
