@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhScriptResource.hpp"
 #include <string>
 
@@ -15,7 +15,7 @@ enum class PhScriptSourceMode { Asset, Embedded };
 
 struct PH_API PhScriptSource {
   PhScriptSourceMode mode = PhScriptSourceMode::Asset;
-  PhResourceRef<PhScriptResource> asset;
+  PhResourceClaim<PhScriptResource> asset;
   // Embedded only.
   std::string code;
   std::string language;
@@ -27,7 +27,7 @@ struct PH_API PhScriptSource {
   PhScriptSource(PhScriptSource &&) = default;
   PhScriptSource &operator=(PhScriptSource &&) = default;
 
-  // Copyable, which the reference inside is not: a PhResourceRef holds an
+  // Copyable, which the reference inside is not: a PhResourceClaim holds an
   // active claim on the resource that has to be released exactly once, so it
   // cannot be copied without deciding whether the copy claims it too. It does
   // not -- a copy points at the same script and claims nothing, which is what

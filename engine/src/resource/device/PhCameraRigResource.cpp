@@ -7,7 +7,7 @@
 #include "PhPanoramaStitcher.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhSensor.hpp"
 #include "PhSensors.hpp"
 #include "PhThread.hpp"
@@ -49,7 +49,7 @@ struct PhCameraRigResource::Impl {
       std::make_shared<PhCameraSensor>("Panorama");
 
   mutable std::mutex mutex;
-  std::vector<PhResourceRef<PhDeviceResource>> cameras;
+  std::vector<PhResourceClaim<PhDeviceResource>> cameras;
   std::vector<std::shared_ptr<PhLensCalibratorResource>> lenses;
   std::string sensor;
   PhSharedRef<PhCalibrationBoardResource> board;
@@ -573,7 +573,7 @@ void PhCameraRigResource::setCameras(
     const std::vector<std::shared_ptr<PhDeviceResource>> &cameras) {
   {
     std::lock_guard lock(_impl->mutex);
-    std::vector<PhResourceRef<PhDeviceResource>> refs;
+    std::vector<PhResourceClaim<PhDeviceResource>> refs;
     refs.reserve(cameras.size());
     for (const auto &camera : cameras) {
       // A rig is no camera of its own.

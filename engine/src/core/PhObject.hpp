@@ -106,12 +106,21 @@ public:
   void disconnectPropertyChanged(PropertyChangeConnectionId id);
 
   template <typename T = PhObject> PhWeakRef<T> makeWeakRef() const {
-    return PhWeakRef<T>(_weakCtrl());
+    return PhWeakRef<T>(_selfLink());
   }
+
+  // Every PhWeakRef / PhRef to this object reads null from here on.
+  //
+  // ~PhObject does this too, but as the base destructor it runs last: while a
+  // derived destructor is still tearing the object down, a reference to it
+  // would hand out a half-destroyed object. Whoever is about to destroy an
+  // object (a scene flushing removed nodes) calls this first, so nothing
+  // reached from those destructors can resolve its way back in.
+  void invalidateRefs();
 
 protected:
   void notifyPropertyChanged(std::string_view property = {});
 
 private:
-  std::weak_ptr<std::atomic<PhObject *>> _weakCtrl() const;
+  PhLink<PhObject> _selfLink() const;
 };

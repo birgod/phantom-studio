@@ -5,7 +5,7 @@
 #include "PhMorphTargetsComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhSkinComponent3d.hpp"
 #include <algorithm>
 #include <cmath>
@@ -217,7 +217,7 @@ bool anyPrimitive(const PhMesh3dResource &mesh, Visit &&visit) {
 } // namespace
 
 struct PhMeshComponent3d::Impl {
-  PhResourceRef<PhMesh3dResource> mesh;
+  PhResourceClaim<PhMesh3dResource> mesh;
   bool active = false;
 };
 

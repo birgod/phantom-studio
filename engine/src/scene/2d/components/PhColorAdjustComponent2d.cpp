@@ -3,14 +3,14 @@
 #include "PhColorLutResource.hpp"
 #include "PhComponentRules.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <algorithm>
 
 struct PhColorAdjustComponent2d::Impl {
   // The material carries the settings, so there is one copy of them rather
   // than values here mirrored into a material every frame.
   mutable PhColorAdjustMaterial2d material;
-  PhResourceRef<PhColorLutResource> lut;
+  PhResourceClaim<PhColorLutResource> lut;
 };
 
 PhColorAdjustComponent2d::PhColorAdjustComponent2d()

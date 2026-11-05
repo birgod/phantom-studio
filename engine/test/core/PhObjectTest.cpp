@@ -1,9 +1,122 @@
+#include <PhLink.hpp>
 #include <PhObject.hpp>
 #include <PhSignalInfo.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhTypeTraits.hpp>
 #include <gtest/gtest.h>
+#include <memory>
 #include <string>
+#include <utility>
+
+// ──────────────────────────────────────────────────────────────────────────
+// PhLink
+// ──────────────────────────────────────────────────────────────────────────
+
+TEST(PhLinkTest, ReadsTargetUntilCut) {
+  int value = 0;
+  PhLinkSource<int> source(&value);
+  PhLink<int> link = source.link();
+  EXPECT_EQ(link.get(), &value);
+
+  source.cut();
+  EXPECT_EQ(link.get(), nullptr);
+  EXPECT_FALSE(link);
+  source.cut(); // idempotent
+}
+
+TEST(PhLinkTest, SourceGoingCutsLinks) {
+  int value = 0;
+  PhLink<int> link;
+  {
+    PhLinkSource<int> source(&value);
+    link = source.link();
+  }
+  EXPECT_EQ(link.get(), nullptr);
+}
+
+TEST(PhLinkTest, RetargetMovesExistingLinks) {
+  int a = 0, b = 0;
+  PhLinkSource<int> source(&a);
+  PhLink<int> link = source.link();
+  source.retarget(&b);
+  EXPECT_EQ(link.get(), &b);
+}
+
+TEST(PhLinkTest, MoveAssignCutsTheReplacedSource) {
+  int a = 0, b = 0;
+  PhLinkSource<int> first(&a);
+  PhLink<int> toA = first.link();
+  first = PhLinkSource<int>(&b);
+  EXPECT_EQ(toA.get(), nullptr);
+  EXPECT_EQ(first.link().get(), &b);
+}
+
+TEST(PhLinkTest, DefaultAndNullLinksReadNull) {
+  EXPECT_EQ(PhLink<int>().get(), nullptr);
+  EXPECT_EQ(PhLink<int>(nullptr).get(), nullptr);
+  EXPECT_EQ(PhLinkSource<int>().link().get(), nullptr);
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// PhWeakRef / PhRef
+// ──────────────────────────────────────────────────────────────────────────
+
+TEST(PhRefTest, WeakRefReadsNullOnceObjectIsDestroyed) {
+  PhWeakRef<PhObject> ref;
+  {
+    PhObject object("ref-target");
+    ref = object.makeWeakRef();
+    EXPECT_EQ(ref.get(), &object);
+  }
+  EXPECT_EQ(ref.get(), nullptr);
+}
+
+TEST(PhRefTest, RefKeepsIdAfterTargetIsGone) {
+  PhRef<PhObject> ref;
+  {
+    PhObject object("ref-id");
+    ref = &object;
+    EXPECT_TRUE(ref.isValid());
+  }
+  EXPECT_FALSE(ref.isValid());
+  EXPECT_EQ(ref.getId(), "ref-id");
+}
+
+TEST(PhRefTest, RefFollowsAMovedObject) {
+  auto source = std::make_unique<PhObject>("moved");
+  PhRef<PhObject> ref(source.get());
+  PhObject moved(std::move(*source));
+  EXPECT_EQ(ref.get(), &moved);
+  source.reset();
+  EXPECT_EQ(ref.get(), &moved);
+}
+
+TEST(PhRefTest, InvalidateRefsCutsEveryRef) {
+  PhObject object("invalidate");
+  PhRef<PhObject> ref(&object);
+  PhWeakRef<PhObject> weak = object.makeWeakRef();
+  object.invalidateRefs();
+  EXPECT_FALSE(ref.isValid());
+  EXPECT_FALSE(weak.isValid());
+  EXPECT_FALSE(object.makeWeakRef().isValid());
+}
+
+// Matched by name, not by shape: a type with the same members is no reference.
+struct LooksLikeARef {
+  using element_type = PhObject;
+  PhObject *get() const { return nullptr; }
+  bool isValid() const { return false; }
+  const std::string &getId() const;
+  std::shared_ptr<PhObject> shared() const;
+};
+static_assert(PhTypeTraits::PhRefPointer<PhRef<PhObject>>);
+static_assert(PhTypeTraits::PhWeakRefPointer<PhWeakRef<PhObject>>);
+static_assert(PhTypeTraits::PhSharedRefPointer<PhSharedRef<PhObject>>);
+static_assert(!PhTypeTraits::PhRefPointer<LooksLikeARef>);
+static_assert(!PhTypeTraits::PhWeakRefPointer<LooksLikeARef>);
+static_assert(!PhTypeTraits::PhSharedRefPointer<LooksLikeARef>);
+static_assert(!PhTypeTraits::PhSharedRefPointer<std::shared_ptr<PhObject>>);
 
 TEST(PhObjectTest, EmitsPropertyChangedSignalForName) {
   PhObject object("object-id");

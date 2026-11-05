@@ -2,11 +2,11 @@
 #include "PhDeviceResource.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhRfidAccess.hpp"
 
 struct PhRfidAccessNode::Impl {
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
   PhRfidKey key;
 
   // Snapshot taken on the graph thread, read by the worker.

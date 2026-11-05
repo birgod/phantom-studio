@@ -4,7 +4,7 @@
 #include "PhCalibrationSolve.hpp"
 #include "PhEngine.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhSensors.hpp"
 #include "PhTransform.hpp"
 #include <algorithm>
@@ -26,8 +26,8 @@ PhMatrix4f mirrored(const PhMatrix4f &pose) {
 
 struct PhHandEyeCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhResourceRef<PhCalibrationBoardResource> board;
-  PhResourceRef<PhDeviceResource> tracker;
+  PhResourceClaim<PhCalibrationBoardResource> board;
+  PhResourceClaim<PhDeviceResource> tracker;
   std::string poseSensor;
   int minCorners = 12;
   std::vector<PhHandEyeView> views;

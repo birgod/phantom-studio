@@ -13,7 +13,7 @@
 #include "PhProjection3d.hpp"
 #include "PhProjectorCalibratorResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhStructuredLightResource.hpp"
 #include "PhTextureResource.hpp"
 #include "PhTransform.hpp"
@@ -201,7 +201,7 @@ struct PhProjectorComponent3d::Impl {
     return optics.projection(projection, resolution);
   }
   PhVector2i resolution = PhVector2i(1920, 1080);
-  PhResourceRef<PhTextureResource> texture;
+  PhResourceClaim<PhTextureResource> texture;
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float opacity = 1.0f;

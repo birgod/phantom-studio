@@ -4,7 +4,7 @@
 #include "PhKnowledgeBase.hpp"
 #include "PhKnowledgeBaseResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <cstdint>
 #include <sstream>
 
@@ -31,7 +31,7 @@ struct PhRetrieveNode::Impl {
   // Authoring properties (graph thread).
   int topK = 4;
   std::string documents;
-  PhResourceRef<PhKnowledgeBaseResource> knowledgeRef;
+  PhResourceClaim<PhKnowledgeBaseResource> knowledgeRef;
 
   // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
   std::string jobQuery;

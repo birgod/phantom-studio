@@ -2,14 +2,14 @@
 #include "PhNode3d.hpp"
 #include "PhPointCloudResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <limits>
 
 struct PhPointCloudRendererComponent3d::Impl {
-  PhResourceRef<PhPointCloudResource> pointCloud;
+  PhResourceClaim<PhPointCloudResource> pointCloud;
   PhPointCloudDraw3d draw;
   bool active = false;
 

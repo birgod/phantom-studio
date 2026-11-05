@@ -7,7 +7,7 @@
 #include "PhMediaDecoder.hpp"
 #include "PhMovieResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTransport.hpp"
 #include <algorithm>
 #include <atomic>
@@ -282,7 +282,7 @@ private:
 };
 
 struct PhMediaPlayer::Impl {
-  PhResourceRef<PhMovieResource> source;
+  PhResourceClaim<PhMovieResource> source;
   std::string sourcePath; // fallback when no source ref
   bool active = false;
   bool loop = false;

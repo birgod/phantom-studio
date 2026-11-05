@@ -7,7 +7,7 @@
 #include "PhImagePainter.hpp"
 #include "PhLensResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhThread.hpp"
 #include "PhUndistort.hpp"
 #include <algorithm>
@@ -186,7 +186,7 @@ struct PhLensCalibratorResource::Impl {
       std::make_shared<PhCameraSensor>("Annotated");
 
   mutable std::mutex mutex;
-  PhResourceRef<PhDeviceResource> camera;
+  PhResourceClaim<PhDeviceResource> camera;
   std::string sensor;
   PhSharedRef<PhCalibrationBoardResource> board;
   PhSharedRef<PhLensResource> lens;

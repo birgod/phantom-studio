@@ -14,7 +14,7 @@ enum class ResourceState { Pending, Loading, Ready, Failed };
 //             IO/decode work lives in onLoad and is background-friendly.
 //   online  - GPU/active residency, reference counted; the last release frees
 //             it (onDisable). Enabling implies loading. Driven by active
-//             holders (PhResourceRef in scene nodes / materials), except for
+//             holders (PhResourceClaim in scene nodes / materials), except for
 //             self-enabled resources which stay online for their whole life.
 class PH_API PhResource : public PhObject {
 private:

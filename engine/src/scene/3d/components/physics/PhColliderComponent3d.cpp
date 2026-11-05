@@ -2,12 +2,12 @@
 #include "PhCollisionShapeResource.hpp"
 #include "PhPhysicsMaterialResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <algorithm>
 
 struct PhColliderComponent3d::Impl {
-  PhResourceRef<PhCollisionShapeResource> shape;
-  PhResourceRef<PhPhysicsMaterialResource> material;
+  PhResourceClaim<PhCollisionShapeResource> shape;
+  PhResourceClaim<PhPhysicsMaterialResource> material;
   PhTransformf localTransform;
   bool active = false;
   bool trigger = false;

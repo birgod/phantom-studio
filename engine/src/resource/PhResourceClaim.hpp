@@ -2,36 +2,38 @@
 
 #include <memory>
 
-// Internal holder for a resource reference owned by a component or material.
+// Internal holder for a resource used by a component or material, and for the
+// enable claim that use puts on it. Not one of the reference types in
+// PhRef.hpp: what it adds is the claim, not a way of pointing.
 //
-// The reference always keeps the resource alive (shared_ptr). The enable claim
+// It always keeps the resource alive (shared_ptr). The enable claim
 // (onEnable/onDisable -> GPU residency) is held only while the owner is active,
 // i.e. between setActive(true) and setActive(false). This is the single place
 // that touches the resource enable refcount, so accounting stays balanced:
 // one live active holder == exactly one enable claim. Move-only; a claim is
 // never duplicated by a copy.
-template <typename T> class PhResourceRef {
+template <typename T> class PhResourceClaim {
   std::shared_ptr<T> _ptr;
   bool _active = false;
 
 public:
-  PhResourceRef() = default;
-  explicit PhResourceRef(std::shared_ptr<T> ptr) : _ptr(std::move(ptr)) {}
+  PhResourceClaim() = default;
+  explicit PhResourceClaim(std::shared_ptr<T> ptr) : _ptr(std::move(ptr)) {}
 
-  ~PhResourceRef() {
+  ~PhResourceClaim() {
     if (_active && _ptr)
       _ptr->disable();
   }
 
-  PhResourceRef(const PhResourceRef &) = delete;
-  PhResourceRef &operator=(const PhResourceRef &) = delete;
+  PhResourceClaim(const PhResourceClaim &) = delete;
+  PhResourceClaim &operator=(const PhResourceClaim &) = delete;
 
-  PhResourceRef(PhResourceRef &&o) noexcept
+  PhResourceClaim(PhResourceClaim &&o) noexcept
       : _ptr(std::move(o._ptr)), _active(o._active) {
     o._ptr = nullptr;
     o._active = false;
   }
-  PhResourceRef &operator=(PhResourceRef &&o) noexcept {
+  PhResourceClaim &operator=(PhResourceClaim &&o) noexcept {
     if (this != &o) {
       if (_active && _ptr)
         _ptr->disable();

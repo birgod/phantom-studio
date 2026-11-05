@@ -2,7 +2,7 @@
 #include "PhDeviceResource.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTensor.hpp"
 #include <cmath>
 #include <optional>
@@ -66,7 +66,7 @@ float elementOf(const PhTensor &tensor, int64_t i) {
 } // namespace
 
 struct PhActuatorArrayNode::Impl {
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
   std::string actuators;
   bool normalized = false;
 

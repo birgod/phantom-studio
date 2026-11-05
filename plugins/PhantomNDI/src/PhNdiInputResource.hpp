@@ -9,9 +9,9 @@
 //
 // Two levels -- a media resource that owns the capture,
 // and texture/graph consumers that reference it -- because a resource is what
-// this engine references things by: PhResourceRef, the property panel's picker,
-// asset serialization. A live source referenced by bare name would be the one
-// thing outside all of that.
+// this engine references things by: PhResourceClaim, the property panel's
+// picker, asset serialization. A live source referenced by bare name would be
+// the one thing outside all of that.
 //
 // The duplicate-name hazard that shape invites (two resources naming one
 // stream, so two connections to it) is answered underneath instead: the

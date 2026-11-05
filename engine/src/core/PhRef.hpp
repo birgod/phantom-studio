@@ -1,32 +1,47 @@
 #pragma once
 
-#include <atomic>
+#include "PhLink.hpp"
 #include <memory>
 #include <string>
+
+// Which pointer to hold
+// ---------------------
+//
+// Owning:                   std::unique_ptr / std::shared_ptr. Never wrapped.
+// Watching a PhObject       PhWeakRef<T>. Reads null once the object is gone,
+//   owned elsewhere:        whoever owns it and however.
+// A saved reference to a    PhRef<T>. A PhWeakRef plus the object's id, which
+//   scene object:           is what serialization writes.
+// A saved reference to an   PhSharedRef<T>. Keeps the asset alive like a
+//   asset (resource):       shared_ptr, and is what tells reflection that the
+//                           property is a reference (RefType: saved by id,
+//                           picked from the asset browser) rather than an
+//                           object it owns.
+// Borrowing for a call:     T* / T& parameters. Not stored.
+//
+// Not pointers despite living nearby: PhResourceClaim (an enable claim on a
+// resource) and PhLink (the cuttable link the weak references are built on).
+//
+// None of these make an object safe to use from another thread than the one
+// that owns it; see PhLink.
 
 class PhObject;
 
 template <typename T> class PhWeakRef {
-  std::weak_ptr<std::atomic<PhObject *>> _ctrl;
+  PhLink<PhObject> _link;
 
 public:
   using element_type = T;
 
   PhWeakRef() = default;
-  explicit PhWeakRef(std::weak_ptr<std::atomic<PhObject *>> ctrl)
-      : _ctrl(std::move(ctrl)) {}
+  explicit PhWeakRef(PhLink<PhObject> link) : _link(std::move(link)) {}
 
-  T *get() const {
-    if (auto s = _ctrl.lock()) {
-      return static_cast<T *>(s->load(std::memory_order_acquire));
-    }
-    return nullptr;
-  }
+  T *get() const { return static_cast<T *>(_link.get()); }
 
   bool isValid() const { return get() != nullptr; }
   explicit operator bool() const { return isValid(); }
   T *operator->() const { return get(); }
-  void reset() { _ctrl.reset(); }
+  void reset() { _link = nullptr; }
 };
 
 template <typename T> class PhRef {

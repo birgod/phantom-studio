@@ -3,7 +3,7 @@
 #include "PhApi.hpp"
 #include "PhComponent2d.hpp"
 #include "PhRef.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTimelinePlayer.hpp"
 #include "PhTransportProvider.hpp"
 #include <string>
@@ -23,7 +23,7 @@ class PhScene;
 class PH_API PhTimelineComponent2d : public PhComponent2d,
                                      public PhTransportProvider {
 public:
-  // Out-of-line so the PhResourceRef member is destroyed where the resource
+  // Out-of-line so the PhResourceClaim member is destroyed where the resource
   // type is complete.
   PhTimelineComponent2d();
   ~PhTimelineComponent2d() override;
@@ -73,6 +73,6 @@ private:
   void syncTimelineOverride();
 
   PhTimelinePlayer _player;
-  PhResourceRef<PhTimelineResource> _timelineRef;
+  PhResourceClaim<PhTimelineResource> _timelineRef;
   bool _autoPlay = true;
 };

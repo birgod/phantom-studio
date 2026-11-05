@@ -5,7 +5,7 @@
 #include "PhEngine.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhStructuredLightResource.hpp"
 #include <algorithm>
 #include <atomic>
@@ -29,8 +29,8 @@ PhCalibrationServer *calibrationServer() {
 
 struct PhProjectorCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhResourceRef<PhCalibrationBoardResource> printed;
-  PhResourceRef<PhCalibrationBoardResource> projected;
+  PhResourceClaim<PhCalibrationBoardResource> printed;
+  PhResourceClaim<PhCalibrationBoardResource> projected;
   PhSharedRef<PhStructuredLightResource> scanner;
   int minCorners = 12;
   std::atomic<bool> scanInProgress{false};

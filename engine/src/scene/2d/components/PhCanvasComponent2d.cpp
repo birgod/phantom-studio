@@ -10,7 +10,7 @@
 #include "PhReflection.hpp"
 #include "PhRenderTarget2d.hpp"
 #include "PhRenderTextureResource.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhScene2d.hpp"
 #include "PhSceneBoard.hpp"
 #include "PhTextureProvider2d.hpp"
@@ -28,7 +28,7 @@ struct PhCanvasComponent2d::Impl {
 
   // Claimed while the canvas is loaded: a target that is not enabled has no
   // colour target to copy into.
-  PhResourceRef<PhRenderTextureResource> targetTexture;
+  PhResourceClaim<PhRenderTextureResource> targetTexture;
   bool loaded = false;
   // What the target was last given: which texture, at which version (bumped
   // whenever its colour target is rebuilt), and whether the master has been

@@ -8,7 +8,7 @@
 #include "PhModelResource.hpp"
 #include "PhPoseEstimation.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhThread.hpp"
 #include <algorithm>
 #include <atomic>
@@ -54,7 +54,7 @@ struct PhBodyTrackerResource::Impl {
 
   // Settings, read by the worker each frame.
   mutable std::mutex mutex;
-  PhResourceRef<PhDeviceResource> camera;
+  PhResourceClaim<PhDeviceResource> camera;
   std::string sensor;
   PhSharedRef<PhModelResource> detector;
   PhSharedRef<PhModelResource> poseModel;

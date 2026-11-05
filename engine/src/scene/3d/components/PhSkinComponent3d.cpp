@@ -10,7 +10,7 @@
 #include "PhMorphTargetsComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhSkin3dResource.hpp"
 #include <array>
 #include <cstring>
@@ -193,7 +193,7 @@ std::unique_ptr<PhGpuBuffer> storageBuffer(PhGpuDevice &device,
 } // namespace
 
 struct PhSkinComponent3d::Impl {
-  PhResourceRef<PhSkin3dResource> skin;
+  PhResourceClaim<PhSkin3dResource> skin;
   PhRef<PhNode3d> skeleton;
   PhSkinMethod method = PhSkinMethod::Linear;
   bool gpu = true;

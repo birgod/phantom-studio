@@ -1,12 +1,12 @@
 #include "PhSpriteComponent2d.hpp"
 #include "PhComponentRules.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTextureCrop2d.hpp"
 #include "PhTextureResource.hpp"
 
 struct PhSpriteComponent2d::Impl {
-  PhResourceRef<PhTextureResource> texture;
+  PhResourceClaim<PhTextureResource> texture;
   bool flipH = false;
   bool flipV = false;
   PhTextureCrop2d crop;

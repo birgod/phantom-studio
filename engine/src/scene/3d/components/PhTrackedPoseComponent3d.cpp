@@ -4,7 +4,7 @@
 #include "PhNode3d.hpp"
 #include "PhPoseOverride3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhScene3d.hpp"
 #include "PhSensors.hpp"
 #include "PhTrackingDelayResource.hpp"
@@ -22,7 +22,7 @@ constexpr int64_t kPlateAheadNs = 1'000'000;
 
 struct PhTrackedPoseComponent3d::Impl {
   PhSharedRef<PhTrackingDelayResource> delayMeter;
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
   std::string sensor;
   double delay = 0.0;
   PhPoseOverride3d pose;

@@ -3,7 +3,7 @@
 #include "PhFontResource.hpp"
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhShape2d.hpp"
 #include "PhTextMaterial2d.hpp"
 #include <algorithm>
@@ -18,7 +18,7 @@ struct PhTextComponent2d::Impl {
   PhTextLayout layout;
   PhVector2f contentSize{0.0f, 0.0f};
 
-  PhResourceRef<PhFontResource> font;
+  PhResourceClaim<PhFontResource> font;
   PhTextMaterial2d material; // holds the fill colour
   PhShape2d shape; // glyph triangles normalized to the node [0,1] frame
   uint64_t revision = 0;

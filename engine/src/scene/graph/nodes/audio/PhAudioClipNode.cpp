@@ -4,11 +4,11 @@
 #include "PhAudioClipResource.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <vector>
 
 struct PhAudioClipNode::Impl {
-  PhResourceRef<PhAudioClipResource> clip;
+  PhResourceClaim<PhAudioClipResource> clip;
   std::shared_ptr<PhAudioBuffer> buffer; // cached whole-clip PCM block
   const void *builtFrom = nullptr;       // pcm the buffer was built from
 };

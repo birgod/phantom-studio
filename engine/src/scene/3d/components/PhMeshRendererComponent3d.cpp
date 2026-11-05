@@ -16,7 +16,7 @@
 #include "PhNode3d.hpp"
 #include "PhPostProcessChain.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhSurfaceMaterial3dResource.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -341,7 +341,7 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
 } // namespace
 
 struct PhMeshRendererComponent3d::Impl {
-  std::vector<PhResourceRef<PhMaterial3dResource>> materials;
+  std::vector<PhResourceClaim<PhMaterial3dResource>> materials;
   bool active = false;
 
   bool castShadows = true;
@@ -488,7 +488,7 @@ void PhMeshRendererComponent3d::setMaterials(
   _impl->materials.clear();
   _impl->materials.reserve(materials.size());
   for (auto &m : materials) {
-    PhResourceRef<PhMaterial3dResource> slot(std::move(m));
+    PhResourceClaim<PhMaterial3dResource> slot(std::move(m));
     slot.setActive(_impl->active);
     _impl->materials.push_back(std::move(slot));
   }

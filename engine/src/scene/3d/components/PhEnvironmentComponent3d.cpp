@@ -1,13 +1,13 @@
 #include "PhEnvironmentComponent3d.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTextureResource.hpp"
 #include <algorithm>
 #include <numbers>
 
 struct PhEnvironmentComponent3d::Impl {
-  PhResourceRef<PhTextureResource> texture;
+  PhResourceClaim<PhTextureResource> texture;
   PhEnvironmentLayout layout = PhEnvironmentLayout::Equirectangular;
   float intensity = 1.0f;
   PhColor tint = PhColor(1.0f, 1.0f, 1.0f, 1.0f);

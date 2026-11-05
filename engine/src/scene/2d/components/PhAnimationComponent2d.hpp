@@ -6,7 +6,7 @@
 #include "PhApi.hpp"
 #include "PhComponent2d.hpp"
 #include "PhRef.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <string>
 #include <vector>
 
@@ -63,6 +63,6 @@ private:
   void syncClipOverride();
 
   PhAnimationPlayer _player;
-  PhResourceRef<PhAnimationClipResource> _clipRef;
+  PhResourceClaim<PhAnimationClipResource> _clipRef;
   bool _autoPlay = true;
 };

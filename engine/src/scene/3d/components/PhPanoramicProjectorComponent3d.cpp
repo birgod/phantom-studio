@@ -1,9 +1,9 @@
 #include "PhPanoramicProjectorComponent3d.hpp"
 #include "PhCubeFace.hpp"
-#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTextureResource.hpp"
 #include <algorithm>
 #include <cmath>
@@ -23,7 +23,7 @@ constexpr int MARKER_RAY_COUNT = 12;
 
 struct PhPanoramicProjectorComponent3d::Impl {
   PhEnvironmentLayout layout = PhEnvironmentLayout::Equirectangular;
-  PhResourceRef<PhTextureResource> texture;
+  PhResourceClaim<PhTextureResource> texture;
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float range = 20.0f;

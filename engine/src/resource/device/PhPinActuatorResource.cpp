@@ -2,7 +2,7 @@
 #include "PhLog.hpp"
 #include "PhPinAccess.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <mutex>
 #include <numbers>
@@ -18,7 +18,7 @@ struct PhPinActuatorResource::Impl {
   std::shared_ptr<PhActuator> actuator;
 
   // The editing thread's: the asset and its enable claim.
-  PhResourceRef<PhDeviceResource> header;
+  PhResourceClaim<PhDeviceResource> header;
 
   // Shared with whoever commands the actuator.
   std::mutex mutex;

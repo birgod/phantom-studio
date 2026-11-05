@@ -1,9 +1,9 @@
 #include "PhPanoramicCameraComponent3d.hpp"
-#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -28,7 +28,7 @@ struct PhPanoramicCameraComponent3d::Impl {
   float nearPlane = 0.1f;
   float farPlane = 1000.0f;
   PhColor backgroundColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
-  PhResourceRef<PhRenderTextureResource> target;
+  PhResourceClaim<PhRenderTextureResource> target;
   bool active = false;
 };
 

@@ -3,10 +3,10 @@
 #include "PhGraphPort.hpp"
 #include "PhMicrophoneResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 
 struct PhMicrophoneNode::Impl {
-  PhResourceRef<PhMicrophoneResource> microphone;
+  PhResourceClaim<PhMicrophoneResource> microphone;
 };
 
 PhMicrophoneNode::PhMicrophoneNode() : _impl(std::make_unique<Impl>()) {

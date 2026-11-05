@@ -6,7 +6,7 @@
 #include "PhNode3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhRigidBodyComponent3d.hpp"
 #include <functional>
 #include <mutex>
@@ -28,7 +28,7 @@ PhPhysicsActuatorType physicsTypeFor(PhActuatorType type) {
 } // namespace
 
 struct PhRobotComponent3d::Impl {
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
   PhRobotMode mode = PhRobotMode::Drive;
 
   // A joint as the scene started: the node it moves, where that node sat (its

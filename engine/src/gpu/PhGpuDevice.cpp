@@ -16,8 +16,10 @@ struct PhGpuDevice::Impl {
   SDL_GPUDevice *device = nullptr;
   // What everything made on the device holds it by, cut when the device
   // goes (PhGpuDeviceRef).
-  PhGpuDeviceRef link;
+  PhLinkSource<SDL_GPUDevice> link;
   bool initialized = false;
+
+  PhGpuDeviceRef ref() const { return PhGpuDeviceRef(link.link()); }
 };
 
 PhGpuDevice::PhGpuDevice() : _impl(std::make_unique<Impl>()) {}
@@ -48,7 +50,7 @@ bool PhGpuDevice::initialize(bool enableValidation) {
     return false;
   }
 
-  _impl->link = PhGpuDeviceRef::to(_impl->device);
+  _impl->link = PhLinkSource<SDL_GPUDevice>(_impl->device);
   _impl->initialized = true;
   PH_LOG_INFO("GPU backend initialized: {} on {}", getDriverName(),
               getDeviceName());
@@ -63,7 +65,7 @@ void PhGpuDevice::finalize() {
     // First: whatever is still alive that was made on the device must not
     // reach for it from here on.
     _impl->link.cut();
-    _impl->link = nullptr;
+    _impl->link = PhLinkSource<SDL_GPUDevice>();
     SDL_DestroyGPUDevice(_impl->device);
     _impl->device = nullptr;
   }
@@ -95,7 +97,7 @@ std::unique_ptr<PhGpuTexture> PhGpuDevice::newTexture() {
   if (!_impl->device)
     return nullptr;
   auto texture = std::make_unique<PhGpuTexture>();
-  texture->initInternal(_impl->link, nullptr, PhGpuTextureDesc{});
+  texture->initInternal(_impl->ref(), nullptr, PhGpuTextureDesc{});
   return texture;
 }
 
@@ -103,7 +105,7 @@ std::unique_ptr<PhGpuBuffer> PhGpuDevice::newBuffer() {
   if (!_impl->device)
     return nullptr;
   auto buffer = std::make_unique<PhGpuBuffer>();
-  buffer->initInternal(_impl->link, nullptr, PhGpuBufferDesc{});
+  buffer->initInternal(_impl->ref(), nullptr, PhGpuBufferDesc{});
   return buffer;
 }
 
@@ -111,7 +113,7 @@ std::unique_ptr<PhGpuShader> PhGpuDevice::newShader() {
   if (!_impl->device)
     return nullptr;
   auto shader = std::make_unique<PhGpuShader>();
-  shader->initInternal(_impl->link, nullptr, nullptr);
+  shader->initInternal(_impl->ref(), nullptr, nullptr);
   return shader;
 }
 
@@ -119,7 +121,7 @@ std::unique_ptr<PhGpuPipeline> PhGpuDevice::newPipeline() {
   if (!_impl->device)
     return nullptr;
   auto pipeline = std::make_unique<PhGpuPipeline>();
-  pipeline->initInternal(_impl->link, nullptr);
+  pipeline->initInternal(_impl->ref(), nullptr);
   return pipeline;
 }
 
@@ -127,7 +129,7 @@ std::unique_ptr<PhGpuComputePipeline> PhGpuDevice::newComputePipeline() {
   if (!_impl->device)
     return nullptr;
   auto pipeline = std::make_unique<PhGpuComputePipeline>();
-  pipeline->initInternal(_impl->link);
+  pipeline->initInternal(_impl->ref());
   return pipeline;
 }
 
@@ -135,7 +137,7 @@ std::unique_ptr<PhGpuSampler> PhGpuDevice::newSampler() {
   if (!_impl->device)
     return nullptr;
   auto sampler = std::make_unique<PhGpuSampler>();
-  sampler->initInternal(_impl->link, nullptr);
+  sampler->initInternal(_impl->ref(), nullptr);
   return sampler;
 }
 
@@ -149,7 +151,7 @@ std::unique_ptr<PhGpuCommandBuffer> PhGpuDevice::acquireCommandBuffer() {
     return nullptr;
 
   auto cmdBuffer = std::make_unique<PhGpuCommandBuffer>();
-  cmdBuffer->initInternal(_impl->link, sdlCmdBuffer);
+  cmdBuffer->initInternal(_impl->ref(), sdlCmdBuffer);
 
   return cmdBuffer;
 }

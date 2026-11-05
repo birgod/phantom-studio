@@ -3,11 +3,11 @@
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhStillCamera.hpp"
 
 struct PhStillCaptureNode::Impl {
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
 
   // Exec pins are read by revision: a pulse is an arrival, not a value.
   uint64_t captureSeen = 0;

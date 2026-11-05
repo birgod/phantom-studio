@@ -4,13 +4,13 @@
 #include <PhMeta.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflection.hpp>
-#include <PhResourceRef.hpp>
+#include <PhResourceClaim.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <algorithm>
 
 struct PhOpenXrViewComponent3d::Impl {
-  PhResourceRef<PhOpenXrDeviceResource> device;
+  PhResourceClaim<PhOpenXrDeviceResource> device;
   float nearPlane = 0.05f;
   float farPlane = 1000.0f;
   // What the device was last told, to tell it only of a change.

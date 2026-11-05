@@ -3,7 +3,7 @@
 #include "PhApi.hpp"
 #include "PhGraphNode.hpp"
 #include "PhResource.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhUndistort.hpp"
 #include <memory>
 #include <string>

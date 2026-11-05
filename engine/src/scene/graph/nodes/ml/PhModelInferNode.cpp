@@ -3,11 +3,11 @@
 #include "PhMlBackend.hpp"
 #include "PhModelResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTensor.hpp"
 
 struct PhModelInferNode::Impl {
-  PhResourceRef<PhModelResource> model;
+  PhResourceClaim<PhModelResource> model;
 
   // Dynamic port bookkeeping. Ports are rebuilt when the resident session
   // changes (model swapped / (re)loaded).

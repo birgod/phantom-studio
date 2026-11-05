@@ -68,6 +68,18 @@ public:
   explicit TaggedComponent(std::string t) : tag(std::move(t)) {}
 };
 
+// Resolves a reference to the node it sits on as it is destroyed -- which is
+// from inside that node's destructor.
+class ResolveOnDestroyComponent : public PhComponent3d {
+public:
+  PhRef<PhNode3d> node;
+  bool *resolved = nullptr;
+  ~ResolveOnDestroyComponent() override {
+    if (resolved)
+      *resolved = node.get() != nullptr;
+  }
+};
+
 class RenderCounterComponent : public PhComponent3d {
 public:
   int renderCount = 0;
@@ -283,6 +295,33 @@ TEST(PhScene3dTest, RemoveNodeSafeStopsAndUnloadsRemovedSubtree) {
   EXPECT_EQ(comp->unloadCount, 1);
   EXPECT_FALSE(comp->isStarted());
   EXPECT_FALSE(comp->isLoaded());
+}
+
+TEST(PhScene3dTest, FlushInvalidatesRefsBeforeDestroying) {
+  PhScene3d scene;
+  auto *node = new PhNode3d("Removed");
+  auto *child = new PhNode3d("Child");
+  node->addChild(child);
+  bool resolved = true;
+  {
+    auto comp = std::make_shared<ResolveOnDestroyComponent>();
+    comp->node = child;
+    comp->resolved = &resolved;
+    child->addComponent(comp);
+  }
+  scene.getRootNode()->addChild(node);
+
+  PhRef<PhNode3d> childRef(child);
+  const std::string childId = child->getId();
+  scene.removeNodeSafe(node);
+  EXPECT_TRUE(childRef.isValid()) << "removed, but not destroyed yet";
+
+  scene.flushPendingDeletions();
+  EXPECT_FALSE(childRef.isValid());
+  EXPECT_EQ(childRef.getId(), childId);
+  // The component went with the child's destructor, and by then the child no
+  // longer resolved: a half-destroyed node is not handed out.
+  EXPECT_FALSE(resolved);
 }
 
 TEST(PhScene3dTest, DestructorStopsAndUnloadsRunningScene) {

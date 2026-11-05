@@ -15,8 +15,8 @@
 #include <PhReflectionArchive.hpp>
 #include <PhRenderTextureResource.hpp>
 #include <PhResource.hpp>
+#include <PhResourceClaim.hpp>
 #include <PhResourceContainer.hpp>
-#include <PhResourceRef.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScriptResource.hpp>
 #include <PhScriptingLanguage.hpp>
@@ -694,10 +694,10 @@ TEST(PhTextResourceTest, SaveSourceWritesTextAndClearsDirty) {
   std::filesystem::remove(path);
 }
 
-TEST(PhResourceRefTest, ActiveSwapTransfersEnableClaim) {
+TEST(PhResourceClaimTest, ActiveSwapTransfersEnableClaim) {
   auto a = std::make_shared<TestResource>();
   auto b = std::make_shared<TestResource>();
-  PhResourceRef<TestResource> ref(a);
+  PhResourceClaim<TestResource> ref(a);
 
   ref.setActive(true);
   EXPECT_EQ(a->getEnableCount(), 1);
@@ -714,10 +714,10 @@ TEST(PhResourceRefTest, ActiveSwapTransfersEnableClaim) {
   EXPECT_EQ(b->disableCallCount, 1);
 }
 
-TEST(PhResourceRefTest, InactiveSwapDoesNotEnableUntilActivated) {
+TEST(PhResourceClaimTest, InactiveSwapDoesNotEnableUntilActivated) {
   auto a = std::make_shared<TestResource>();
   auto b = std::make_shared<TestResource>();
-  PhResourceRef<TestResource> ref(a);
+  PhResourceClaim<TestResource> ref(a);
 
   ref.set(b);
   EXPECT_EQ(a->getEnableCount(), 0);

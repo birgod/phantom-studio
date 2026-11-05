@@ -2,7 +2,7 @@
 #include "PhByteArray.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTextureResource.hpp"
 #include <algorithm>
 #include <cstdint>
@@ -50,11 +50,11 @@ struct PhPbrMaterial3dResource::Impl {
   float geometryOcclusion = 1.0f;
   PhVector2f uvScale = PhVector2f::Ones();
 
-  PhResourceRef<PhTextureResource> baseColorMap;
-  PhResourceRef<PhTextureResource> normalMap;
-  PhResourceRef<PhTextureResource> metalnessRoughnessMap;
-  PhResourceRef<PhTextureResource> geometryOcclusionMap;
-  PhResourceRef<PhTextureResource> emissionColorMap;
+  PhResourceClaim<PhTextureResource> baseColorMap;
+  PhResourceClaim<PhTextureResource> normalMap;
+  PhResourceClaim<PhTextureResource> metalnessRoughnessMap;
+  PhResourceClaim<PhTextureResource> geometryOcclusionMap;
+  PhResourceClaim<PhTextureResource> emissionColorMap;
   bool active = false;
 };
 

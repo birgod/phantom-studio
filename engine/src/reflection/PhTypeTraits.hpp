@@ -12,6 +12,12 @@
 #include <cxxabi.h>
 #endif
 
+// The reflected reference types (core/PhRef.hpp), declared rather than
+// included so reflection does not depend on core.
+template <typename T> class PhSharedRef;
+template <typename T> class PhRef;
+template <typename T> class PhWeakRef;
+
 namespace PhTypeTraits {
 
 // Demangle a C++ mangled type name.
@@ -82,29 +88,25 @@ concept WeakPointer = requires {
   typename T::element_type;
 } && std::is_same_v<T, std::weak_ptr<typename T::element_type>>;
 
-// Structural concepts for Ph*Ref types — no #include of core/ needed.
-// Any type with element_type + .shared() returning shared_ptr<element_type>.
-template <typename T>
-concept PhSharedRefPointer =
-    requires { typename T::element_type; } && requires(T t) {
-      { t.shared() } -> std::same_as<std::shared_ptr<typename T::element_type>>;
-      { t.get() } -> std::same_as<typename T::element_type *>;
-    } && !SharedPointer<T>;
+// The Ph*Ref types, by name. These used to be matched by shape (element_type
+// plus get()/shared()/getId()/isValid()), which any unrelated type with the
+// same members would have matched too -- and been saved as a reference.
+template <typename T, template <typename> class Template>
+inline constexpr bool isSpecializationOf = false;
+template <typename U, template <typename> class Template>
+inline constexpr bool isSpecializationOf<Template<U>, Template> = true;
 
-// Any type with element_type + .get() + .getId() (serializable ref).
+// An asset reference: keeps it alive, saved by id (PhMeta::RefType).
 template <typename T>
-concept PhRefPointer = requires { typename T::element_type; } && requires(T t) {
-  { t.get() } -> std::same_as<typename T::element_type *>;
-  { t.getId() } -> std::convertible_to<const std::string &>;
-} && !PhSharedRefPointer<T>;
+concept PhSharedRefPointer = isSpecializationOf<T, ::PhSharedRef>;
 
-// Any type with element_type + .get() + .isValid() (runtime-only weak ref).
+// A scene object reference that serializes by id.
 template <typename T>
-concept PhWeakRefPointer =
-    requires { typename T::element_type; } && requires(T t) {
-      { t.get() } -> std::same_as<typename T::element_type *>;
-      { t.isValid() } -> std::same_as<bool>;
-    } && !PhSharedRefPointer<T> && !PhRefPointer<T>;
+concept PhRefPointer = isSpecializationOf<T, ::PhRef>;
+
+// A runtime-only weak reference to a PhObject.
+template <typename T>
+concept PhWeakRefPointer = isSpecializationOf<T, ::PhWeakRef>;
 
 template <typename T>
 concept AnyPointer =

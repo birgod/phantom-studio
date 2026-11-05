@@ -6,7 +6,7 @@
 #include "PhPointCloud.hpp"
 #include "PhRange.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <format>
 #include <mutex>
@@ -19,8 +19,8 @@ constexpr size_t kFewestViews = 3;
 
 struct PhLidarCameraCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhResourceRef<PhCalibrationBoardResource> board;
-  PhResourceRef<PhDeviceResource> scanner;
+  PhResourceClaim<PhCalibrationBoardResource> board;
+  PhResourceClaim<PhDeviceResource> scanner;
   std::string pointSensor;
   PhVector3f regionMin = PhVector3f(0.3f, -2.0f, -2.0f);
   PhVector3f regionMax = PhVector3f(6.0f, 2.0f, 2.0f);

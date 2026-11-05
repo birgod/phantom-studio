@@ -7,7 +7,7 @@
 #include "PhLensCalibratorResource.hpp"
 #include "PhLensResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhSensors.hpp"
 #include <algorithm>
 #include <cmath>
@@ -21,8 +21,8 @@ constexpr float kRestingRing = 0.002f;
 
 struct PhZoomSweepCalibratorResource::Impl {
   mutable std::mutex mutex;
-  PhResourceRef<PhCalibrationBoardResource> board;
-  PhResourceRef<PhDeviceResource> encoder;
+  PhResourceClaim<PhCalibrationBoardResource> board;
+  PhResourceClaim<PhDeviceResource> encoder;
   std::string encoderSensor;
   PhSharedRef<PhLensResource> lens;
   bool autoCapture = true;

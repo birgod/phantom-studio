@@ -2,7 +2,7 @@
 #include "PhByteArray.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTextureResource.hpp"
 #include <algorithm>
 #include <cstdint>
@@ -29,9 +29,9 @@ struct PhLitMaterial3dResource::Impl {
   PhColor emissionColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissionLuminance = 0.0f;
 
-  PhResourceRef<PhTextureResource> baseColorMap;
-  PhResourceRef<PhTextureResource> normalMap;
-  PhResourceRef<PhTextureResource> emissionColorMap;
+  PhResourceClaim<PhTextureResource> baseColorMap;
+  PhResourceClaim<PhTextureResource> normalMap;
+  PhResourceClaim<PhTextureResource> emissionColorMap;
   bool active = false;
 };
 

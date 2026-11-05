@@ -6,7 +6,7 @@
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
 #include "PhRef.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <string>
 #include <vector>
 
@@ -20,7 +20,7 @@ class PhAnimationClipResource;
 class PH_API PhAnimationComponent3d : public PhComponent3d {
 public:
   PhAnimationComponent3d();
-  // Out-of-line so the PhResourceRef member is destroyed where the resource
+  // Out-of-line so the PhResourceClaim member is destroyed where the resource
   // type is complete (headers that only forward-declare it stay valid).
   ~PhAnimationComponent3d() override;
 
@@ -76,6 +76,6 @@ private:
   void syncClipOverride();
 
   PhAnimationPlayer _player;
-  PhResourceRef<PhAnimationClipResource> _clipRef;
+  PhResourceClaim<PhAnimationClipResource> _clipRef;
   bool _autoPlay = true;
 };

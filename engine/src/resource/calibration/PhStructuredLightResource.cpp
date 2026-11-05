@@ -2,7 +2,7 @@
 #include "PhImage.hpp"
 #include "PhImageOps.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhSensor.hpp"
 #include "PhSensors.hpp"
 #include "PhTestPatternResource.hpp"
@@ -73,7 +73,7 @@ struct PhStructuredLightResource::Impl {
       std::make_shared<PhCameraSensor>("Picture");
 
   mutable std::mutex mutex;
-  PhResourceRef<PhDeviceResource> camera;
+  PhResourceClaim<PhDeviceResource> camera;
   std::string sensor;
   PhSharedRef<PhTestPatternResource> pattern;
   float settle = 0.0f;
@@ -174,7 +174,7 @@ struct PhStructuredLightResource::Impl {
   }
 
   bool runScan(const std::stop_token &stop) {
-    PhResourceRef<PhDeviceResource> holding;
+    PhResourceClaim<PhDeviceResource> holding;
     PhSharedRef<PhTestPatternResource> patternRef;
     int frames;
     float wait;

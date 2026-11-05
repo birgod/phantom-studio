@@ -2,10 +2,10 @@
 #include "PhDeviceResource.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 
 struct PhActuatorNode::Impl {
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
   std::string actuator;
 
   // What was last sent, and to which actuator: a changed value, or the same

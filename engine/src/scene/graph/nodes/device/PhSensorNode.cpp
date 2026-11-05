@@ -1,11 +1,11 @@
 #include "PhSensorNode.hpp"
-#include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
 #include "PhDeviceResource.hpp"
+#include "PhReflection.hpp"
+#include "PhResourceClaim.hpp"
 
 struct PhSensorNode::Impl {
   std::string kind;
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
   std::string sensor;
 
   const PhSensor *takenSensor = nullptr; // identity only

@@ -4,7 +4,7 @@
 #include "PhAudioServer.hpp"
 #include "PhAudioSource.hpp"
 #include "PhEngine.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <atomic>
 #include <climits>
@@ -126,7 +126,7 @@ private:
 } // namespace
 
 struct PhAudioPlayer::Impl {
-  PhResourceRef<PhAudioClipResource> clip;
+  PhResourceClaim<PhAudioClipResource> clip;
   bool active = false;
   bool autoPlay = false;
   bool loop = false;

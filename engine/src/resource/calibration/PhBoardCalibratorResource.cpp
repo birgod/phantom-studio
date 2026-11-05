@@ -6,7 +6,7 @@
 #include "PhImagePainter.hpp"
 #include "PhLensCalibratorResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhSensors.hpp"
 #include "PhThread.hpp"
 #include <algorithm>
@@ -40,9 +40,9 @@ std::shared_ptr<PhImage> annotated(const PhImage &source,
 struct PhBoardCalibratorResource::Impl {
   PhBoardCalibratorResource *owner = nullptr;
   mutable std::mutex mutex;
-  PhResourceRef<PhDeviceResource> camera;
+  PhResourceClaim<PhDeviceResource> camera;
   std::string sensor;
-  PhResourceRef<PhLensCalibratorResource> lensCalibrator;
+  PhResourceClaim<PhLensCalibratorResource> lensCalibrator;
   std::vector<PhBoardDetection> latest;
   PhCameraIntrinsics frameLens;
   std::string status = "Not in use.";

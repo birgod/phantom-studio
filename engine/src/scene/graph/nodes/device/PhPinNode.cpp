@@ -3,10 +3,10 @@
 #include "PhLog.hpp"
 #include "PhPinAccess.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 
 struct PhPinNode::Impl {
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
 };
 
 PhPinNode::PhPinNode() : _impl(std::make_unique<Impl>()) {}

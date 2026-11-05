@@ -2,11 +2,11 @@
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTextureResource.hpp"
 
 struct PhTextureSourceNode::Impl {
-  PhResourceRef<PhTextureResource> texture;
+  PhResourceClaim<PhTextureResource> texture;
 };
 
 PhTextureSourceNode::PhTextureSourceNode() : _impl(std::make_unique<Impl>()) {

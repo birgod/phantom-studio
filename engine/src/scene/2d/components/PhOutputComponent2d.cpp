@@ -1,14 +1,14 @@
 #include "PhOutputComponent2d.hpp"
 #include "PhOutputResource.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 
 struct PhOutputComponent2d::Impl {
   PhLayerSignal signal = PhLayerSignal::Picture;
   bool outputEnabled = false;
   // Holds the enable claim while this component is loaded, so a device is
   // online exactly while something is pointed at it.
-  PhResourceRef<PhOutputResource> target;
+  PhResourceClaim<PhOutputResource> target;
 };
 
 PhOutputComponent2d::PhOutputComponent2d() : _impl(std::make_unique<Impl>()) {}

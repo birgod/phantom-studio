@@ -6,7 +6,7 @@
 #include "PhPointCloudResource.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -57,7 +57,7 @@ struct Visual {
 
 struct PhSensorComponent3d::Impl {
   PhSharedRef<PhLidarCameraCalibratorResource> cameraCalibrator;
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
   std::string sensor;
 
   bool showPoints = true;

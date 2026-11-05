@@ -5,7 +5,7 @@
 #include "PhNode3d.hpp"
 #include "PhPoseOverride3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhTwoBoneIk.hpp"
 #include <algorithm>
 #include <array>
@@ -221,7 +221,7 @@ PhHumanoidPose poseOf(const PhSkeletonFrame &frame, SkeletonBones &bones) {
 
 struct PhRetargetComponent3d::Impl {
   PhRef<PhNode3d> source;
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
   std::string sensor;
   double weight = 1.0;
   bool translateHips = true;

@@ -5,14 +5,14 @@
 #include "PhEngine.hpp"
 #include "PhMediaResource.hpp"
 #include "PhMediaSource.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhSensorPictureSource.hpp"
 #include "PhTransport.hpp"
 #include "PhTypeChain.hpp"
 #include "PhVideoFrame.hpp"
 
 struct PhMediaPlayback::Impl {
-  PhResourceRef<PhResource> source;
+  PhResourceClaim<PhResource> source;
   std::string sensor;
   std::shared_ptr<PhMediaSource> opened;
   // What `opened` reads when the source is a device, so a frame does not

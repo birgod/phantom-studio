@@ -11,7 +11,7 @@ class PhMediaSource;
  *
  * The four inputs -- a movie file, a camera, a stream, a card -- are referenced
  * the way this engine references everything: as a resource, through
- * PhResourceRef, the property panel's picker and asset serialization. This is
+ * PhResourceClaim, the property panel's picker and asset serialization. This is
  * what they have in common as *assets*; PhMediaSource is what they have in
  * common as *producers*, and openSource() is the one step between.
  *

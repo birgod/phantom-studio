@@ -5,7 +5,7 @@
 #include "PhMorphTargetsComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
-#include "PhResourceRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhSensors.hpp"
 #include <algorithm>
 #include <cctype>
@@ -25,7 +25,7 @@ bool sameButCase(const std::string &a, const std::string &b) {
 } // namespace
 
 struct PhExpressionsComponent3d::Impl {
-  PhResourceRef<PhDeviceResource> device;
+  PhResourceClaim<PhDeviceResource> device;
   std::string sensor;
   std::map<std::string, std::string> targets;
   double weight = 1.0;

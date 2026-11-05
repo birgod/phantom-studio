@@ -12,7 +12,7 @@
 #include <PhEngine.hpp>
 #include <PhMicrophoneResource.hpp>
 #include <PhNode2d.hpp>
-#include <PhResourceRef.hpp>
+#include <PhResourceClaim.hpp>
 #include <PhScene2d.hpp>
 #include <gtest/gtest.h>
 #include <memory>
@@ -75,7 +75,7 @@ TEST_F(PhAudioInputTest, AMicrophoneAssetIsTheChannelsItNames) {
   EXPECT_FALSE(mic->isCapturing()) << "nothing uses it yet";
   EXPECT_EQ(rack->opens, 0) << "and so its device is not held";
 
-  PhResourceRef<PhMicrophoneResource> use;
+  PhResourceClaim<PhMicrophoneResource> use;
   use.set(mic);
   use.setActive(true);
   EXPECT_TRUE(mic->isCapturing());
