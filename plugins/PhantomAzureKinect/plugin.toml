@@ -1,0 +1,10 @@
+[plugin]
+id = "AzureKinect"
+name = "Azure Kinect"
+version = "0.1.0"
+module = "AzureKinect"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Azure Kinect DK cameras as sensors: depth, colour, infrared and IMU, wired together for several cameras, or replayed from a recording."
+category = "Hardware"
+default_enabled = false

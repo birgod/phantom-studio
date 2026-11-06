@@ -1,0 +1,6 @@
+sources:
+  # The NuGet package, which carries the headers and the libraries of every
+  # platform: nothing else to fetch per OS.
+  "1.4.2":
+    url: "https://api.nuget.org/v3-flatcontainer/microsoft.azure.kinect.sensor/1.4.2/microsoft.azure.kinect.sensor.1.4.2.nupkg"
+    sha256: "bfa9e82a74a7b63693e766703c3fc58606cd3d2a1fcfec2ab944f51dcff1932e"

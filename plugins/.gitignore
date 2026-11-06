@@ -16,6 +16,8 @@
 !PhantomASIO/**
 !PhantomAssimp/
 !PhantomAssimp/**
+!PhantomAzureKinect/
+!PhantomAzureKinect/**
 !PhantomBullet/
 !PhantomBullet/**
 !PhantomClaude/
