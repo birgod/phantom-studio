@@ -110,11 +110,7 @@ public:
   // node, a component) belongs to one owner, and a reference only watches it.
   virtual bool isHeldByReferences() const { return false; }
 
-  template <typename T = PhObject> PhWeakRef<T> makeWeakRef() const {
-    return PhWeakRef<T>(_selfLink());
-  }
-
-  // Every PhWeakRef / PhRef to this object reads null from here on.
+  // Every PhRef to this object reads null from here on.
   //
   // ~PhObject does this too, but as the base destructor it runs last: while a
   // derived destructor is still tearing the object down, a reference to it
@@ -127,5 +123,8 @@ protected:
   void notifyPropertyChanged(std::string_view property = {});
 
 private:
-  PhLink<PhObject> _selfLink() const;
+  template <typename> friend class PhRef;
+  // Where this object is, for a PhRef to read: moved along with it, null once
+  // it is gone. Only the object writes it.
+  std::shared_ptr<const std::atomic<PhObject *>> _selfCell() const;
 };

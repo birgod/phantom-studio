@@ -1,5 +1,4 @@
 #include "PhGpuPipeline.hpp"
-#include "PhGpuDeviceRef.hpp"
 #include "PhGpuSdl.hpp"
 #include "PhGpuShader.hpp"
 #include "PhReflection.hpp"
@@ -149,7 +148,7 @@ SDL_GPUColorComponentFlags convertColorWriteMask(PhGpuColorComponent mask) {
 } // namespace
 
 struct PhGpuPipeline::Impl {
-  PhGpuDeviceRef device;
+  std::weak_ptr<SDL_GPUDevice> device;
   SDL_GPUGraphicsPipeline *pipeline = nullptr;
   PhGpuGraphicsPipelineDesc desc;
 };
@@ -162,11 +161,12 @@ PhGpuPipeline::PhGpuPipeline(PhGpuPipeline &&) noexcept = default;
 PhGpuPipeline &PhGpuPipeline::operator=(PhGpuPipeline &&) noexcept = default;
 
 void PhGpuPipeline::destroy() {
-  if (_impl->pipeline && _impl->device) {
-    SDL_ReleaseGPUGraphicsPipeline(_impl->device, _impl->pipeline);
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (_impl->pipeline && gpu) {
+    SDL_ReleaseGPUGraphicsPipeline(gpu.get(), _impl->pipeline);
     _impl->pipeline = nullptr;
   }
-  _impl->device = nullptr;
+  _impl->device.reset();
 }
 
 bool PhGpuPipeline::isValid() const { return _impl->pipeline != nullptr; }
@@ -176,7 +176,8 @@ void PhGpuPipeline::setDescriptor(const PhGpuGraphicsPipelineDesc &desc) {
 }
 
 bool PhGpuPipeline::create() {
-  if (!_impl->device)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu)
     return false;
 
   if (_impl->pipeline)
@@ -290,7 +291,7 @@ bool PhGpuPipeline::create() {
     createInfo.target_info.has_depth_stencil_target = false;
   }
 
-  _impl->pipeline = SDL_CreateGPUGraphicsPipeline(_impl->device, &createInfo);
+  _impl->pipeline = SDL_CreateGPUGraphicsPipeline(gpu.get(), &createInfo);
 
   if (!_impl->pipeline)
     return false;
@@ -298,7 +299,8 @@ bool PhGpuPipeline::create() {
   return true;
 }
 
-void PhGpuPipeline::initInternal(const PhGpuDeviceRef &device, void *pipeline) {
+void PhGpuPipeline::initInternal(const std::weak_ptr<SDL_GPUDevice> &device,
+                                 void *pipeline) {
   _impl->device = device;
   _impl->pipeline = static_cast<SDL_GPUGraphicsPipeline *>(pipeline);
 }

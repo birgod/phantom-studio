@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhLink.hpp"
+#include <atomic>
 #include <concepts>
 #include <cstddef>
 #include <memory>
@@ -17,8 +17,6 @@
 //                           is watched and reads null once it is gone. Either
 //                           way it is saved as the object's id and picked in
 //                           the panel.
-// Watching a PhObject,      PhWeakRef<T>. Reads null once the object is gone.
-//   not saved:              Runtime only; never a property.
 // Borrowing for a call:     T* / T& parameters. Not stored.
 //
 // A resource held in a writable PhRef property (or a list of them) is also
@@ -27,39 +25,17 @@
 // its resource says PhMeta::NoClaim.
 //
 // A reflected property refers to a PhObject only through PhRef. PhType refuses
-// a writable T*, a std::shared_ptr or std::weak_ptr to one, and any PhWeakRef:
-// those would be saved by inlining the object, or not at all.
+// a writable T*, and a std::shared_ptr or std::weak_ptr to one: those would be
+// saved by inlining the object, or not at all.
 //
-// Not pointers despite living nearby: PhResourceClaim (an enable claim held by
-// something that is not a property) and PhLink (the cuttable link the weak
-// references are built on).
+// Not a pointer despite living nearby: PhResourceClaim (an enable claim held by
+// something that is not a property).
 //
-// None of these make an object safe to use from another thread than the one
-// that owns it; see PhLink.
+// A reference does not make an object safe to use from another thread than the
+// one that owns it: it says where the object is, and the owner may destroy it
+// right after. Resolve and use one on the thread that owns the object.
 
 class PhObject;
-
-template <typename T> class PhWeakRef {
-  PhLink<PhObject> _link;
-
-public:
-  using element_type = T;
-
-  PhWeakRef() = default;
-  explicit PhWeakRef(PhLink<PhObject> link) : _link(std::move(link)) {}
-  template <typename U>
-    requires std::convertible_to<U *, T *>
-  PhWeakRef(const PhWeakRef<U> &other) : _link(other.link()) {}
-
-  const PhLink<PhObject> &link() const { return _link; }
-
-  T *get() const { return static_cast<T *>(_link.get()); }
-
-  bool isValid() const { return get() != nullptr; }
-  explicit operator bool() const { return isValid(); }
-  T *operator->() const { return get(); }
-  void reset() { _link = nullptr; }
-};
 
 // A reference to a PhObject, saved by its id.
 //
@@ -69,11 +45,18 @@ public:
 // goes. A raw pointer is always watched -- it carries no ownership to share --
 // so a resource is assigned as the std::shared_ptr it is handed out as.
 //
+// Watching goes through the object's own cell (PhObject keeps it): where the
+// object is now, moved along when it is moved, null once it is gone or its
+// references were cut (PhObject::invalidateRefs). Only the object writes it.
+//
 // Its layout does not depend on T, so a header may hold one to a type it only
 // declares.
 template <typename T> class PhRef {
+  template <typename> friend class PhRef;
+  using Cell = std::shared_ptr<const std::atomic<PhObject *>>;
+
   std::shared_ptr<T> _held;
-  PhWeakRef<T> _watched;
+  Cell _cell;
   std::string _id;
 
 public:
@@ -90,13 +73,15 @@ public:
   template <typename U>
     requires std::convertible_to<U *, T *>
   PhRef(const PhRef<U> &other)
-      : _held(other.shared()), _watched(other.watched()), _id(other.getId()) {}
+      : _held(other._held), _cell(other._cell), _id(other._id) {}
 
   PhRef &operator=(T *object) {
     reset();
     if (object) {
-      _id = object->getId();
-      _watched = object->template makeWeakRef<T>();
+      const PhObject *base = object;
+      // A moved-from object has neither a place nor an id.
+      if ((_cell = base->_selfCell()))
+        _id = base->getId();
     }
     return *this;
   }
@@ -104,32 +89,35 @@ public:
   template <typename U>
     requires std::convertible_to<U *, T *>
   PhRef &operator=(std::shared_ptr<U> object) {
-    if (!object || !object->isHeldByReferences())
-      return *this = static_cast<T *>(object.get());
-    reset();
-    _id = object->getId();
-    _watched = object->template makeWeakRef<T>();
-    _held = std::move(object);
+    *this = static_cast<T *>(object.get());
+    if (object && object->isHeldByReferences())
+      _held = std::move(object);
     return *this;
   }
 
-  T *get() const { return _held ? _held.get() : _watched.get(); }
+  T *get() const {
+    if (_held)
+      return _held.get();
+    return _cell ? static_cast<T *>(_cell->load(std::memory_order_acquire))
+                 : nullptr;
+  }
   T *operator->() const { return get(); }
   T &operator*() const { return *get(); }
   // Answered without T: a header may ask about a type it only declares.
-  bool isValid() const { return _held || _watched.link().get(); }
+  bool isValid() const {
+    return _held || (_cell && _cell->load(std::memory_order_acquire));
+  }
   explicit operator bool() const { return isValid(); }
 
   // The ownership this reference holds: the asset, or null for an object it
   // only watches.
   std::shared_ptr<T> shared() const { return _held; }
-  const PhWeakRef<T> &watched() const { return _watched; }
   // The id it was given, also once a watched object is gone.
   const std::string &getId() const { return _id; }
 
   void reset() {
     _held.reset();
-    _watched.reset();
+    _cell.reset();
     _id.clear();
   }
 };

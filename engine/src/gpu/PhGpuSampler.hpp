@@ -3,7 +3,7 @@
 #include "PhApi.hpp"
 #include <memory>
 
-class PhGpuDeviceRef;
+struct SDL_GPUDevice;
 
 enum class PhGpuSamplerFilter { Nearest, Linear };
 
@@ -34,7 +34,7 @@ public:
   void *nativeSampler() const;
 
 private:
-  void initInternal(const PhGpuDeviceRef &device, void *sampler);
+  void initInternal(const std::weak_ptr<SDL_GPUDevice> &device, void *sampler);
   friend class PhGpuDevice;
 
   struct Impl;

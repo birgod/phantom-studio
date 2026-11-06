@@ -1,7 +1,6 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuComputePipeline.hpp"
-#include "PhGpuDeviceRef.hpp"
 #include "PhGpuFence.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
@@ -12,7 +11,7 @@
 #include <vector>
 
 struct PhGpuCommandBuffer::Impl {
-  PhGpuDeviceRef device;
+  std::weak_ptr<SDL_GPUDevice> device;
   SDL_GPUCommandBuffer *commandBuffer = nullptr;
   SDL_GPURenderPass *renderPass = nullptr;
   SDL_GPUComputePass *computePass = nullptr;
@@ -34,9 +33,11 @@ PhGpuCommandBuffer::PhGpuCommandBuffer() : _impl(std::make_unique<Impl>()) {}
 // waited, an output window skipping frames leaked one per skip -- ~24MB/s,
 // until the process ran out of commit and the device was lost.
 PhGpuCommandBuffer::~PhGpuCommandBuffer() {
+  const std::shared_ptr<SDL_GPUDevice> gpu =
+      _impl ? _impl->device.lock() : nullptr;
   // Nothing to end or to cancel once the device is gone: its command buffers
   // went with it.
-  if (!_impl || !_impl->commandBuffer || !_impl->device)
+  if (!_impl || !_impl->commandBuffer || !gpu)
     return;
   if (_impl->renderPass)
     SDL_EndGPURenderPass(_impl->renderPass);
@@ -61,6 +62,7 @@ bool PhGpuCommandBuffer::acquireSwapchainTexture(void *nativeWindow,
                                                  PhGpuTexture &outTexture,
                                                  uint32_t &width,
                                                  uint32_t &height, bool wait) {
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
   width = 0;
   height = 0;
   if (!_impl->commandBuffer || !nativeWindow)
@@ -83,7 +85,7 @@ bool PhGpuCommandBuffer::acquireSwapchainTexture(void *nativeWindow,
   desc.width = w;
   desc.height = h;
   desc.mipLevels = 1;
-  switch (SDL_GetGPUSwapchainTextureFormat(_impl->device, window)) {
+  switch (SDL_GetGPUSwapchainTextureFormat(gpu.get(), window)) {
   case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM:
     desc.format = PhGpuTextureFormat::RGBA8;
     break;
@@ -425,13 +427,14 @@ void PhGpuCommandBuffer::drawIndexed(uint32_t indexCount,
 }
 
 bool PhGpuCommandBuffer::submit(bool waitForIdle) {
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
   if (!_impl->commandBuffer)
     return false;
 
   bool result = SDL_SubmitGPUCommandBuffer(_impl->commandBuffer);
 
   if (waitForIdle)
-    SDL_WaitForGPUIdle(_impl->device);
+    SDL_WaitForGPUIdle(gpu.get());
 
   invalidate();
 
@@ -454,8 +457,8 @@ std::unique_ptr<PhGpuFence> PhGpuCommandBuffer::submitAndAcquireFence() {
   return result;
 }
 
-void PhGpuCommandBuffer::initInternal(const PhGpuDeviceRef &device,
-                                      void *commandBuffer) {
+void PhGpuCommandBuffer::initInternal(
+    const std::weak_ptr<SDL_GPUDevice> &device, void *commandBuffer) {
   _impl->device = device;
   _impl->commandBuffer = static_cast<SDL_GPUCommandBuffer *>(commandBuffer);
 }

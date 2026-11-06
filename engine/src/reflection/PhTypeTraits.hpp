@@ -15,7 +15,6 @@
 // The reflected reference types (core/PhRef.hpp), declared rather than
 // included so reflection does not depend on core.
 template <typename T> class PhRef;
-template <typename T> class PhWeakRef;
 class PhObject;
 
 namespace PhTypeTraits {
@@ -100,11 +99,6 @@ inline constexpr bool isSpecializationOf<Template<U>, Template> = true;
 // property refers to one.
 template <typename T>
 concept PhRefPointer = isSpecializationOf<T, ::PhRef>;
-
-// A runtime-only weak reference to a PhObject. Never a property: known here
-// only so registering one can be refused.
-template <typename T>
-concept PhWeakRefPointer = isSpecializationOf<T, ::PhWeakRef>;
 
 // What a property can be a pointer as. std::weak_ptr is not one: nothing is
 // carried by it.

@@ -55,7 +55,7 @@ void PhAnimationBinding::resolve(PhScene *scene,
     return;
   if (_objectId.empty() && findNode && colonOf(_path) != std::string::npos) {
     if (auto *obj = findNode(std::string(nodePath())))
-      _resolved = obj->makeWeakRef<PhObject>();
+      _resolved = obj;
     else
       _resolved.reset();
     return;
@@ -65,7 +65,7 @@ void PhAnimationBinding::resolve(PhScene *scene,
     return;
   }
   if (auto *obj = scene->findObjectById(_objectId))
-    _resolved = obj->makeWeakRef<PhObject>();
+    _resolved = obj;
   else
     _resolved.reset();
 }

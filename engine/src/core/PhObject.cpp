@@ -62,8 +62,9 @@ struct PhObject::Impl {
   std::string name;
   std::atomic<uint64_t> revision{0};
   PhSignal<PhPropertyChangeEvent> propertyChanged;
-  // What PhWeakRef / PhRef hold this object by.
-  PhLinkSource<PhObject> self;
+  // What a PhRef watches this object by. Shared with every reference, so it
+  // outlives the object and reads null after it.
+  std::shared_ptr<std::atomic<PhObject *>> self;
   // Null until something scripts this object, which is nearly always.
   std::unique_ptr<PhScriptHost> script;
 };
@@ -73,20 +74,20 @@ PhObject::PhObject() : PhObject(PhRandom::randId()) {}
 PhObject::PhObject(std::string id) : _impl(std::make_unique<Impl>()) {
   _impl->id = std::move(id);
   _impl->runtimeId = nextRuntimeId.fetch_add(1, std::memory_order_relaxed);
-  _impl->self = PhLinkSource<PhObject>(this);
+  _impl->self = std::make_shared<std::atomic<PhObject *>>(this);
   PhObjectRegistry::registerObject(_impl->id, this);
 }
 
 PhObject::~PhObject() {
   if (_impl) {
     PhObjectRegistry::unregisterObject(_impl->id, this);
-    _impl->self.cut();
+    _impl->self->store(nullptr, std::memory_order_release);
   }
 }
 
 PhObject::PhObject(PhObject &&other) noexcept : _impl(std::move(other._impl)) {
   if (_impl) {
-    _impl->self.retarget(this);
+    _impl->self->store(this, std::memory_order_release);
     PhObjectRegistry::registerObject(_impl->id, this); // re-point id -> this
   }
 }
@@ -95,25 +96,25 @@ PhObject &PhObject::operator=(PhObject &&other) noexcept {
   if (this != &other) {
     if (_impl) {
       PhObjectRegistry::unregisterObject(_impl->id, this);
-      _impl->self.cut();
+      _impl->self->store(nullptr, std::memory_order_release);
     }
     _impl = std::move(other._impl);
     if (_impl) {
-      _impl->self.retarget(this);
+      _impl->self->store(this, std::memory_order_release);
       PhObjectRegistry::registerObject(_impl->id, this);
     }
   }
   return *this;
 }
 
-PhLink<PhObject> PhObject::_selfLink() const {
-  // A moved-from object has no Impl and nothing to link to.
-  return _impl ? _impl->self.link() : PhLink<PhObject>();
+std::shared_ptr<const std::atomic<PhObject *>> PhObject::_selfCell() const {
+  // A moved-from object has no Impl and nothing to point at.
+  return _impl ? _impl->self : nullptr;
 }
 
 void PhObject::invalidateRefs() {
   if (_impl)
-    _impl->self.cut();
+    _impl->self->store(nullptr, std::memory_order_release);
 }
 
 const std::string &PhObject::getId() const { return _impl->id; }

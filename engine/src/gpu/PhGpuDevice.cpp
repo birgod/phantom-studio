@@ -2,7 +2,6 @@
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuComputePipeline.hpp"
-#include "PhGpuDeviceRef.hpp"
 #include "PhGpuPipeline.hpp"
 #include "PhGpuSampler.hpp"
 #include "PhGpuSdl.hpp"
@@ -14,12 +13,16 @@
 
 struct PhGpuDevice::Impl {
   SDL_GPUDevice *device = nullptr;
-  // What everything made on the device holds it by, cut when the device
-  // goes (PhGpuDeviceRef).
-  PhLinkSource<SDL_GPUDevice> link;
+  // The device, owned. Everything made on it holds it weakly (a buffer, a
+  // texture can outlive the device: a resource still referred to at shutdown, a
+  // cache let go of late, a static destroyed at exit). Each locks it while it
+  // releases or creates, so the device cannot go in the middle; once it is
+  // gone, the lock finds nothing and there is nothing left to release -- the
+  // device took everything made on it.
+  std::shared_ptr<SDL_GPUDevice> held;
   bool initialized = false;
 
-  PhGpuDeviceRef ref() const { return PhGpuDeviceRef(link.link()); }
+  std::weak_ptr<SDL_GPUDevice> ref() const { return held; }
 };
 
 PhGpuDevice::PhGpuDevice() : _impl(std::make_unique<Impl>()) {}
@@ -50,7 +53,8 @@ bool PhGpuDevice::initialize(bool enableValidation) {
     return false;
   }
 
-  _impl->link = PhLinkSource<SDL_GPUDevice>(_impl->device);
+  _impl->held =
+      std::shared_ptr<SDL_GPUDevice>(_impl->device, SDL_DestroyGPUDevice);
   _impl->initialized = true;
   PH_LOG_INFO("GPU backend initialized: {} on {}", getDriverName(),
               getDeviceName());
@@ -61,14 +65,11 @@ void PhGpuDevice::finalize() {
   if (!_impl->initialized)
     return;
 
-  if (_impl->device) {
-    // First: whatever is still alive that was made on the device must not
-    // reach for it from here on.
-    _impl->link.cut();
-    _impl->link = PhLinkSource<SDL_GPUDevice>();
-    SDL_DestroyGPUDevice(_impl->device);
-    _impl->device = nullptr;
-  }
+  // Letting go destroys it, unless something made on it is releasing itself
+  // at this very moment: then that finishes first and destroys it on its way
+  // out. Either way nothing reaches for it after.
+  _impl->device = nullptr;
+  _impl->held.reset();
 
   _impl->initialized = false;
 }

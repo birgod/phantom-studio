@@ -7,7 +7,7 @@
 #include <vector>
 
 class PhGpuDevice;
-class PhGpuDeviceRef;
+struct SDL_GPUDevice;
 class PhGpuShader;
 
 // Vertex attribute format
@@ -172,7 +172,7 @@ public:
 
 private:
   // Internal initialization (called by PhGpuDevice)
-  void initInternal(const PhGpuDeviceRef &device, void *pipeline);
+  void initInternal(const std::weak_ptr<SDL_GPUDevice> &device, void *pipeline);
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

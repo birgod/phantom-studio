@@ -1,13 +1,12 @@
 #include "PhGpuComputePipeline.hpp"
 #include "PhFile.hpp"
-#include "PhGpuDeviceRef.hpp"
 #include "PhLog.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <string_view>
 #include <vector>
 
 struct PhGpuComputePipeline::Impl {
-  PhGpuDeviceRef device;
+  std::weak_ptr<SDL_GPUDevice> device;
   SDL_GPUComputePipeline *pipeline = nullptr;
   Desc desc;
 };
@@ -17,12 +16,14 @@ PhGpuComputePipeline::PhGpuComputePipeline()
 
 PhGpuComputePipeline::~PhGpuComputePipeline() { destroy(); }
 
-void PhGpuComputePipeline::initInternal(const PhGpuDeviceRef &device) {
+void PhGpuComputePipeline::initInternal(
+    const std::weak_ptr<SDL_GPUDevice> &device) {
   _impl->device = device;
 }
 
 bool PhGpuComputePipeline::create(const Desc &desc) {
-  SDL_GPUDevice *device = _impl->device;
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  SDL_GPUDevice *device = gpu.get();
   if (!device || _impl->pipeline)
     return false;
   _impl->desc = desc;
@@ -71,13 +72,14 @@ bool PhGpuComputePipeline::create(const Desc &desc) {
 }
 
 void PhGpuComputePipeline::destroy() {
-  if (SDL_GPUDevice *device = _impl->device; device && _impl->pipeline)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (SDL_GPUDevice *device = gpu.get(); device && _impl->pipeline)
     SDL_ReleaseGPUComputePipeline(device, _impl->pipeline);
   _impl->pipeline = nullptr;
 }
 
 bool PhGpuComputePipeline::isValid() const {
-  return _impl->pipeline != nullptr && _impl->device.get() != nullptr;
+  return _impl->pipeline != nullptr && !_impl->device.expired();
 }
 
 const PhGpuComputePipeline::Desc &PhGpuComputePipeline::desc() const {

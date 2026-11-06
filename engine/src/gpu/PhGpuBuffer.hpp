@@ -5,7 +5,7 @@
 #include <memory>
 
 class PhGpuDevice;
-class PhGpuDeviceRef;
+struct SDL_GPUDevice;
 class PhByteArray;
 class PhGpuCommandBuffer;
 
@@ -64,7 +64,7 @@ public:
 
 private:
   // Internal initialization (called by PhGpuDevice)
-  void initInternal(const PhGpuDeviceRef &device, void *buffer,
+  void initInternal(const std::weak_ptr<SDL_GPUDevice> &device, void *buffer,
                     const PhGpuBufferDesc &desc);
 
   struct Impl;

@@ -1,6 +1,5 @@
 #include "PhGpuSampler.hpp"
 #include "PhGpuDevice.hpp"
-#include "PhGpuDeviceRef.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 #include <algorithm>
@@ -32,7 +31,7 @@ SDL_GPUSamplerAddressMode convertAddressMode(PhGpuSamplerAddressMode mode) {
 } // namespace
 
 struct PhGpuSampler::Impl {
-  PhGpuDeviceRef device;
+  std::weak_ptr<SDL_GPUDevice> device;
   SDL_GPUSampler *sampler = nullptr;
 
   PhGpuSamplerFilter minFilter = PhGpuSamplerFilter::Linear;
@@ -72,10 +71,11 @@ void PhGpuSampler::setMaxAnisotropy(float maxAnisotropy) {
 }
 
 bool PhGpuSampler::create() {
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
   if (_impl->sampler)
     return false;
 
-  if (!_impl->device)
+  if (!gpu)
     return false;
 
   SDL_GPUSamplerCreateInfo createInfo{};
@@ -99,7 +99,7 @@ bool PhGpuSampler::create() {
   createInfo.enable_anisotropy = anisotropic;
   createInfo.enable_compare = false;
 
-  _impl->sampler = SDL_CreateGPUSampler(_impl->device, &createInfo);
+  _impl->sampler = SDL_CreateGPUSampler(gpu.get(), &createInfo);
 
   if (!_impl->sampler)
     return false;
@@ -108,8 +108,9 @@ bool PhGpuSampler::create() {
 }
 
 void PhGpuSampler::destroy() {
-  if (_impl->sampler && _impl->device)
-    SDL_ReleaseGPUSampler(_impl->device, _impl->sampler);
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (_impl->sampler && gpu)
+    SDL_ReleaseGPUSampler(gpu.get(), _impl->sampler);
   _impl->sampler = nullptr;
 }
 
@@ -117,7 +118,8 @@ bool PhGpuSampler::isValid() const { return _impl->sampler != nullptr; }
 
 void *PhGpuSampler::nativeSampler() const { return _impl->sampler; }
 
-void PhGpuSampler::initInternal(const PhGpuDeviceRef &device, void *sampler) {
+void PhGpuSampler::initInternal(const std::weak_ptr<SDL_GPUDevice> &device,
+                                void *sampler) {
   _impl->device = device;
   _impl->sampler = static_cast<SDL_GPUSampler *>(sampler);
 }

@@ -5,7 +5,7 @@
 #include <memory>
 #include <string>
 
-class PhGpuDeviceRef;
+struct SDL_GPUDevice;
 
 // A compute shader made ready to dispatch (PhGpuCommandBuffer's compute pass).
 // Authored in HLSL as `<name>.comp.hlsl` and compiled to the platform's form
@@ -39,7 +39,7 @@ public:
   void *nativePipeline() const;
 
 private:
-  void initInternal(const PhGpuDeviceRef &device);
+  void initInternal(const std::weak_ptr<SDL_GPUDevice> &device);
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

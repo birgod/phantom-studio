@@ -8,7 +8,7 @@
 #include <span>
 
 class PhGpuDevice;
-class PhGpuDeviceRef;
+struct SDL_GPUDevice;
 class PhGpuFence;
 class PhGpuTexture;
 class PhGpuPipeline;
@@ -162,7 +162,8 @@ public:
   void *nativeCommandBuffer() const;
 
 private:
-  void initInternal(const PhGpuDeviceRef &device, void *commandBuffer);
+  void initInternal(const std::weak_ptr<SDL_GPUDevice> &device,
+                    void *commandBuffer);
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

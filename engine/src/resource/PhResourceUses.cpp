@@ -75,8 +75,8 @@ void addResource(const PhVariant &value, PhTypeInfo *declared, Held &out) {
       !declared->isDerivedFrom(resourceType))
     return;
   if (void *adjusted = declared->castTo(object.get(), resourceType))
-    out.push_back(
-        std::shared_ptr<PhResource>(object, static_cast<PhResource *>(adjusted)));
+    out.push_back(std::shared_ptr<PhResource>(
+        object, static_cast<PhResource *>(adjusted)));
 }
 
 // The resources a property holds now: one, or each element of a container.
@@ -142,13 +142,14 @@ std::string propertyOf(const std::string &path) {
 } // namespace
 
 struct PhResourceUses::Impl {
-  // Through the object's own link, which follows it when it is moved.
-  PhWeakRef<PhObject> owner;
+  // Watched (made from a raw pointer, so a resource owner is not kept alive by
+  // its own uses), and followed when the object is moved.
+  PhRef<PhObject> owner;
   bool active = false;
   PhObject::PropertyChangeConnectionId connection = 0;
   std::map<std::string, Held> held;
 
-  explicit Impl(PhObject &owner) : owner(owner.makeWeakRef()) {}
+  explicit Impl(PhObject &owner) : owner(&owner) {}
 
   void refresh(const std::string &name) {
     PhObject *object = owner.get();

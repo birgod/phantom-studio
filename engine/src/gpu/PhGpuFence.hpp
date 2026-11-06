@@ -3,7 +3,7 @@
 #include "PhApi.hpp"
 #include <memory>
 
-class PhGpuDeviceRef;
+struct SDL_GPUDevice;
 
 // What a submission hands back to tell when it has run on the GPU
 // (PhGpuCommandBuffer::submitAndAcquireFence).
@@ -28,7 +28,7 @@ public:
   void wait();
 
 private:
-  void initInternal(const PhGpuDeviceRef &device, void *fence);
+  void initInternal(const std::weak_ptr<SDL_GPUDevice> &device, void *fence);
   friend class PhGpuCommandBuffer;
 
   struct Impl;

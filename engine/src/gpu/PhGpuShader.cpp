@@ -1,7 +1,6 @@
 #include "PhGpuShader.hpp"
 #include "PhByteArray.hpp"
 #include "PhFile.hpp"
-#include "PhGpuDeviceRef.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
@@ -9,7 +8,7 @@
 #include <string_view>
 
 struct PhGpuShader::Impl {
-  PhGpuDeviceRef device;
+  std::weak_ptr<SDL_GPUDevice> device;
   SDL_GPUShader *vertexShader = nullptr;
   SDL_GPUShader *fragmentShader = nullptr;
 
@@ -31,17 +30,18 @@ PhGpuShader::PhGpuShader(PhGpuShader &&) noexcept = default;
 PhGpuShader &PhGpuShader::operator=(PhGpuShader &&) noexcept = default;
 
 void PhGpuShader::destroy() {
-  if (_impl->device) {
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (gpu.get()) {
     if (_impl->vertexShader) {
-      SDL_ReleaseGPUShader(_impl->device, _impl->vertexShader);
+      SDL_ReleaseGPUShader(gpu.get(), _impl->vertexShader);
       _impl->vertexShader = nullptr;
     }
     if (_impl->fragmentShader) {
-      SDL_ReleaseGPUShader(_impl->device, _impl->fragmentShader);
+      SDL_ReleaseGPUShader(gpu.get(), _impl->fragmentShader);
       _impl->fragmentShader = nullptr;
     }
   }
-  _impl->device = nullptr;
+  _impl->device.reset();
 }
 
 bool PhGpuShader::isValid() const {
@@ -143,7 +143,8 @@ void PhGpuShader::setFragmentSamplerCount(uint32_t count) {
 }
 
 bool PhGpuShader::create() {
-  if (!_impl->device)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu)
     return false;
 
   if (_impl->vertexShader || _impl->fragmentShader)
@@ -175,7 +176,7 @@ bool PhGpuShader::create() {
   vertexCreateInfo.num_uniform_buffers = _impl->numVertexUniformBuffers;
   vertexCreateInfo.props = 0;
 
-  _impl->vertexShader = SDL_CreateGPUShader(_impl->device, &vertexCreateInfo);
+  _impl->vertexShader = SDL_CreateGPUShader(gpu.get(), &vertexCreateInfo);
   if (!_impl->vertexShader) {
     PH_LOG_ERROR("Failed to create vertex shader: {}", SDL_GetError());
     return false;
@@ -193,11 +194,10 @@ bool PhGpuShader::create() {
   fragmentCreateInfo.num_uniform_buffers = _impl->numFragmentUniformBuffers;
   fragmentCreateInfo.props = 0;
 
-  _impl->fragmentShader =
-      SDL_CreateGPUShader(_impl->device, &fragmentCreateInfo);
+  _impl->fragmentShader = SDL_CreateGPUShader(gpu.get(), &fragmentCreateInfo);
   if (!_impl->fragmentShader) {
     PH_LOG_ERROR("Failed to create fragment shader: {}", SDL_GetError());
-    SDL_ReleaseGPUShader(_impl->device, _impl->vertexShader);
+    SDL_ReleaseGPUShader(gpu.get(), _impl->vertexShader);
     _impl->vertexShader = nullptr;
     return false;
   }
@@ -205,8 +205,8 @@ bool PhGpuShader::create() {
   return true;
 }
 
-void PhGpuShader::initInternal(const PhGpuDeviceRef &device, void *vertexShader,
-                               void *fragmentShader) {
+void PhGpuShader::initInternal(const std::weak_ptr<SDL_GPUDevice> &device,
+                               void *vertexShader, void *fragmentShader) {
   _impl->device = device;
   _impl->vertexShader = static_cast<SDL_GPUShader *>(vertexShader);
   _impl->fragmentShader = static_cast<SDL_GPUShader *>(fragmentShader);

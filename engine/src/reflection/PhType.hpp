@@ -60,9 +60,6 @@ private:
   // pass through untouched.
   template <typename D, bool Writable>
   static constexpr void checkPropertyType() {
-    static_assert(!PhTypeTraits::PhWeakRefPointer<D>,
-                  "PhWeakRef is runtime-only and cannot be a property: a "
-                  "reference to a scene object is PhRef<T>");
     static_assert(!PhTypeTraits::WeakPointer<D>,
                   "std::weak_ptr cannot be a property: a reference to a scene "
                   "object or an asset is PhRef<T>");

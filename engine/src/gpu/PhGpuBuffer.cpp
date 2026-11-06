@@ -1,12 +1,11 @@
 #include "PhGpuBuffer.hpp"
 #include "PhByteArray.hpp"
-#include "PhGpuDeviceRef.hpp"
 #include "PhReflection.hpp"
 #include <SDL3/SDL_gpu.h>
 #include <cstring>
 
 struct PhGpuBuffer::Impl {
-  PhGpuDeviceRef device;
+  std::weak_ptr<SDL_GPUDevice> device;
   SDL_GPUBuffer *buffer = nullptr;
   PhGpuBufferDesc desc;
 
@@ -28,16 +27,17 @@ PhGpuBuffer::PhGpuBuffer(PhGpuBuffer &&) noexcept = default;
 PhGpuBuffer &PhGpuBuffer::operator=(PhGpuBuffer &&) noexcept = default;
 
 void PhGpuBuffer::destroy() {
-  if (_impl->uploadBuffer && _impl->device) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->uploadBuffer);
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (_impl->uploadBuffer && gpu) {
+    SDL_ReleaseGPUTransferBuffer(gpu.get(), _impl->uploadBuffer);
     _impl->uploadBuffer = nullptr;
   }
   _impl->updatedBefore = false;
-  if (_impl->buffer && _impl->device) {
-    SDL_ReleaseGPUBuffer(_impl->device, _impl->buffer);
+  if (_impl->buffer && gpu) {
+    SDL_ReleaseGPUBuffer(gpu.get(), _impl->buffer);
     _impl->buffer = nullptr;
   }
-  _impl->device = nullptr;
+  _impl->device.reset();
 }
 
 bool PhGpuBuffer::isValid() const { return _impl->buffer != nullptr; }
@@ -60,7 +60,8 @@ void PhGpuBuffer::setComputeWritable(bool writable) {
 }
 
 bool PhGpuBuffer::create() {
-  if (!_impl->device)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu)
     return false;
 
   if (_impl->buffer)
@@ -92,7 +93,7 @@ bool PhGpuBuffer::create() {
   }
   createInfo.size = _impl->desc.size;
 
-  _impl->buffer = SDL_CreateGPUBuffer(_impl->device, &createInfo);
+  _impl->buffer = SDL_CreateGPUBuffer(gpu.get(), &createInfo);
 
   if (!_impl->buffer)
     return false;
@@ -100,15 +101,16 @@ bool PhGpuBuffer::create() {
   return true;
 }
 
-void PhGpuBuffer::initInternal(const PhGpuDeviceRef &device, void *buffer,
-                               const PhGpuBufferDesc &desc) {
+void PhGpuBuffer::initInternal(const std::weak_ptr<SDL_GPUDevice> &device,
+                               void *buffer, const PhGpuBufferDesc &desc) {
   _impl->device = device;
   _impl->buffer = static_cast<SDL_GPUBuffer *>(buffer);
   _impl->desc = desc;
 }
 
 bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
-  if (!_impl->device || !_impl->buffer)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu || !_impl->buffer)
     return false;
 
   if (data.empty())
@@ -129,14 +131,14 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
       transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
       transferInfo.size = _impl->desc.size;
       _impl->uploadBuffer =
-          SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+          SDL_CreateGPUTransferBuffer(gpu.get(), &transferInfo);
     }
     transferBuffer = _impl->uploadBuffer;
   } else {
     SDL_GPUTransferBufferCreateInfo transferInfo{};
     transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
     transferInfo.size = static_cast<uint32_t>(data.size());
-    transferBuffer = SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+    transferBuffer = SDL_CreateGPUTransferBuffer(gpu.get(), &transferInfo);
   }
 
   if (!transferBuffer)
@@ -144,22 +146,21 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
   // Releases a one-off buffer; the kept one lives until destroy().
   auto releaseTransient = [&] {
     if (!keep)
-      SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+      SDL_ReleaseGPUTransferBuffer(gpu.get(), transferBuffer);
   };
 
   // Cycled when kept: the previous update's copy may not have run yet, and
   // cycling hands this write a free backing instead of overwriting that one.
-  void *mappedData =
-      SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, keep);
+  void *mappedData = SDL_MapGPUTransferBuffer(gpu.get(), transferBuffer, keep);
   if (!mappedData) {
     releaseTransient();
     return false;
   }
 
   std::memcpy(mappedData, data.data(), data.size());
-  SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
+  SDL_UnmapGPUTransferBuffer(gpu.get(), transferBuffer);
 
-  SDL_GPUCommandBuffer *cmdBuffer = SDL_AcquireGPUCommandBuffer(_impl->device);
+  SDL_GPUCommandBuffer *cmdBuffer = SDL_AcquireGPUCommandBuffer(gpu.get());
   if (!cmdBuffer) {
     releaseTransient();
     return false;

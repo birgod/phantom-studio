@@ -60,5 +60,5 @@ public:
 private:
   std::string _path;
   std::string _objectId;
-  PhWeakRef<PhObject> _resolved; // runtime cache, not serialized
+  PhRef<PhObject> _resolved; // runtime cache, not serialized
 };

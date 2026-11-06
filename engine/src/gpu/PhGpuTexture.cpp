@@ -1,7 +1,6 @@
 #include "PhGpuTexture.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
-#include "PhGpuDeviceRef.hpp"
 #include "PhGpuSdl.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
@@ -176,7 +175,7 @@ uint32_t phTexelBytes(PhGpuTextureFormat format) {
 }
 
 struct PhGpuTexture::Impl {
-  PhGpuDeviceRef device;
+  std::weak_ptr<SDL_GPUDevice> device;
   SDL_GPUTexture *texture = nullptr;
   PhGpuTextureDesc desc;
   // When true the texture is owned elsewhere (e.g. a swapchain image) and must
@@ -237,19 +236,20 @@ struct PhGpuTexture::Impl {
   std::vector<uint32_t> readbackInFlight;
 
   void releaseReadbackSlots() {
+    const auto gpu = device.lock();
     for (uint32_t i = 0; i < kReadbackSlots; ++i) {
       auto &slot = readbackSlots[i];
-      if (slot.fence && device) {
-        SDL_WaitForGPUFences(device, true, &slot.fence, 1);
-        SDL_ReleaseGPUFence(device, slot.fence);
+      if (slot.fence && gpu) {
+        SDL_WaitForGPUFences(gpu.get(), true, &slot.fence, 1);
+        SDL_ReleaseGPUFence(gpu.get(), slot.fence);
         slot.fence = nullptr;
       }
-      if (slot.mapped && device && slot.buffer) {
-        SDL_UnmapGPUTransferBuffer(device, slot.buffer);
+      if (slot.mapped && gpu && slot.buffer) {
+        SDL_UnmapGPUTransferBuffer(gpu.get(), slot.buffer);
         slot.mapped = nullptr;
       }
-      if (slot.buffer && device) {
-        SDL_ReleaseGPUTransferBuffer(device, slot.buffer);
+      if (slot.buffer && gpu) {
+        SDL_ReleaseGPUTransferBuffer(gpu.get(), slot.buffer);
         slot.buffer = nullptr;
         slot.size = 0;
       }
@@ -266,9 +266,10 @@ PhGpuTexture::PhGpuTexture(PhGpuTexture &&) noexcept = default;
 PhGpuTexture &PhGpuTexture::operator=(PhGpuTexture &&) noexcept = default;
 
 void PhGpuTexture::destroy() {
-  if (_impl->pendingFence && _impl->device) {
-    SDL_WaitForGPUFences(_impl->device, true, &_impl->pendingFence, 1);
-    SDL_ReleaseGPUFence(_impl->device, _impl->pendingFence);
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (_impl->pendingFence && gpu) {
+    SDL_WaitForGPUFences(gpu.get(), true, &_impl->pendingFence, 1);
+    SDL_ReleaseGPUFence(gpu.get(), _impl->pendingFence);
     _impl->pendingFence = nullptr;
   }
   _impl->releaseReadbackSlots();
@@ -280,23 +281,23 @@ void PhGpuTexture::destroy() {
   // is still on it, and its allocator is reset under it. Direct3D 12 removes
   // the device for that.
   waitForWrite();
-  if (_impl->downloadBuffer && _impl->device) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
+  if (_impl->downloadBuffer && gpu) {
+    SDL_ReleaseGPUTransferBuffer(gpu.get(), _impl->downloadBuffer);
     _impl->downloadBuffer = nullptr;
     _impl->downloadBufferSize = 0;
   }
-  if (_impl->uploadBuffer && _impl->device) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->uploadBuffer);
+  if (_impl->uploadBuffer && gpu) {
+    SDL_ReleaseGPUTransferBuffer(gpu.get(), _impl->uploadBuffer);
     _impl->uploadBuffer = nullptr;
     _impl->uploadBufferSize = 0;
   }
   _impl->uploadedBefore = false;
-  if (_impl->texture && _impl->device && !_impl->borrowed) {
-    SDL_ReleaseGPUTexture(_impl->device, _impl->texture);
+  if (_impl->texture && gpu && !_impl->borrowed) {
+    SDL_ReleaseGPUTexture(gpu.get(), _impl->texture);
   }
   _impl->texture = nullptr;
   _impl->borrowed = false;
-  _impl->device = nullptr;
+  _impl->device.reset();
 }
 
 bool PhGpuTexture::isValid() const { return _impl->texture != nullptr; }
@@ -361,7 +362,8 @@ bool PhGpuTexture::isExternal() const { return _impl->external.isValid(); }
 bool PhGpuTexture::supportsExternal() { return PH_GPU_EXTERNAL_TEXTURES != 0; }
 
 bool PhGpuTexture::create() {
-  if (!_impl->device)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu)
     return false;
 
   if (_impl->texture)
@@ -398,28 +400,27 @@ bool PhGpuTexture::create() {
                        _impl->desc.clearDepth);
 
   if (_impl->external.isValid() &&
-      !setExternalProperties(_impl->device, createInfo.props,
-                             _impl->external)) {
+      !setExternalProperties(gpu.get(), createInfo.props, _impl->external)) {
     SDL_DestroyProperties(createInfo.props);
     return false;
   }
 
-  _impl->texture = SDL_CreateGPUTexture(_impl->device, &createInfo);
+  _impl->texture = SDL_CreateGPUTexture(gpu.get(), &createInfo);
   SDL_DestroyProperties(createInfo.props);
 
   return _impl->texture != nullptr;
 }
 
-void PhGpuTexture::initInternal(const PhGpuDeviceRef &device, void *texture,
-                                const PhGpuTextureDesc &desc) {
+void PhGpuTexture::initInternal(const std::weak_ptr<SDL_GPUDevice> &device,
+                                void *texture, const PhGpuTextureDesc &desc) {
   _impl->device = device;
   _impl->texture = static_cast<SDL_GPUTexture *>(texture);
   _impl->desc = desc;
   _impl->borrowed = false;
 }
 
-void PhGpuTexture::initBorrowed(const PhGpuDeviceRef &device, void *texture,
-                                const PhGpuTextureDesc &desc) {
+void PhGpuTexture::initBorrowed(const std::weak_ptr<SDL_GPUDevice> &device,
+                                void *texture, const PhGpuTextureDesc &desc) {
   destroy();
   _impl->device = device;
   _impl->texture = static_cast<SDL_GPUTexture *>(texture);
@@ -430,7 +431,8 @@ void PhGpuTexture::initBorrowed(const PhGpuDeviceRef &device, void *texture,
 bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
                                    const PhImage &image, bool cycle,
                                    int plane) {
-  if (!_impl->device || !_impl->texture)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu || !_impl->texture)
     return false;
 
   if (!commandBuffer.isValid())
@@ -482,18 +484,18 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   SDL_GPUTransferBuffer *transferBuffer = nullptr;
   if (persistent) {
     if (_impl->uploadBuffer && _impl->uploadBufferSize != transferInfo.size) {
-      SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->uploadBuffer);
+      SDL_ReleaseGPUTransferBuffer(gpu.get(), _impl->uploadBuffer);
       _impl->uploadBuffer = nullptr;
       _impl->uploadBufferSize = 0;
     }
     if (!_impl->uploadBuffer) {
       _impl->uploadBuffer =
-          SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+          SDL_CreateGPUTransferBuffer(gpu.get(), &transferInfo);
       _impl->uploadBufferSize = _impl->uploadBuffer ? transferInfo.size : 0;
     }
     transferBuffer = _impl->uploadBuffer;
   } else {
-    transferBuffer = SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+    transferBuffer = SDL_CreateGPUTransferBuffer(gpu.get(), &transferInfo);
   }
 
   if (!transferBuffer)
@@ -501,13 +503,13 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   // Releases a one-off buffer; the kept one lives until destroy().
   auto releaseTransient = [&] {
     if (!persistent)
-      SDL_ReleaseGPUTransferBuffer(_impl->device, transferBuffer);
+      SDL_ReleaseGPUTransferBuffer(gpu.get(), transferBuffer);
   };
 
   // Cycled when kept: the previous frame's copy may not have run yet, and
   // cycling hands this write a free backing instead of overwriting that one.
   void *mappedData =
-      SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, persistent);
+      SDL_MapGPUTransferBuffer(gpu.get(), transferBuffer, persistent);
   if (!mappedData) {
     releaseTransient();
     return false;
@@ -527,7 +529,7 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
     std::memcpy(mappedData, image.data() + planeOffset,
                 std::min(dataSize, image.totalBytes() - planeOffset));
   }
-  SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
+  SDL_UnmapGPUTransferBuffer(gpu.get(), transferBuffer);
 
   SDL_GPUTextureTransferInfo transferSrc{};
   transferSrc.transfer_buffer = transferBuffer;
@@ -562,7 +564,8 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
 
 bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
                             void *destination, bool pipelined) {
-  if (!_impl->device || !_impl->texture)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu || !_impl->texture)
     return false;
 
   if (!commandBuffer.isValid())
@@ -581,20 +584,20 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   bool previousReadbackReady = false;
   _impl->downloadSkipped = false;
   if (_impl->pendingFence) {
-    if (pipelined && !SDL_QueryGPUFence(_impl->device, _impl->pendingFence)) {
+    if (pipelined && !SDL_QueryGPUFence(gpu.get(), _impl->pendingFence)) {
       SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
       commandBuffer.invalidate();
       _impl->downloadSkipped = true;
       return false;
     }
     // Signalled when pipelined (queried above); waited for otherwise.
-    releaseSignaledFence(_impl->device, _impl->pendingFence);
+    releaseSignaledFence(gpu.get(), _impl->pendingFence);
     if (_impl->pendingDest && _impl->downloadBuffer) {
       void *mapped =
-          SDL_MapGPUTransferBuffer(_impl->device, _impl->downloadBuffer, false);
+          SDL_MapGPUTransferBuffer(gpu.get(), _impl->downloadBuffer, false);
       if (mapped) {
         std::memcpy(_impl->pendingDest, mapped, _impl->pendingSize);
-        SDL_UnmapGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
+        SDL_UnmapGPUTransferBuffer(gpu.get(), _impl->downloadBuffer);
         previousReadbackReady = true;
       }
     }
@@ -603,7 +606,7 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
 
   // Reuse the cached download buffer; recreate it only when the size changes.
   if (_impl->downloadBuffer && _impl->downloadBufferSize != size) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
+    SDL_ReleaseGPUTransferBuffer(gpu.get(), _impl->downloadBuffer);
     _impl->downloadBuffer = nullptr;
     _impl->downloadBufferSize = 0;
   }
@@ -612,7 +615,7 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
     transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
     transferInfo.size = size;
     _impl->downloadBuffer =
-        SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+        SDL_CreateGPUTransferBuffer(gpu.get(), &transferInfo);
     if (!_impl->downloadBuffer)
       return false;
     _impl->downloadBufferSize = size;
@@ -660,31 +663,32 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   // Synchronous: wait for just this submission (instead of stalling the whole
   // device) and release it the same call, so SDL can recycle the command
   // buffer.
-  SDL_WaitForGPUFences(_impl->device, true, &fence, 1);
-  SDL_ReleaseGPUFence(_impl->device, fence);
+  SDL_WaitForGPUFences(gpu.get(), true, &fence, 1);
+  SDL_ReleaseGPUFence(gpu.get(), fence);
 
-  void *mapped = SDL_MapGPUTransferBuffer(_impl->device, transferBuffer, false);
+  void *mapped = SDL_MapGPUTransferBuffer(gpu.get(), transferBuffer, false);
   if (!mapped)
     return false;
   std::memcpy(destination, mapped, size);
-  SDL_UnmapGPUTransferBuffer(_impl->device, transferBuffer);
+  SDL_UnmapGPUTransferBuffer(gpu.get(), transferBuffer);
 
   return true;
 }
 
 bool PhGpuTexture::collectPendingDownload() {
-  if (!_impl->pendingFence || !_impl->device)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!_impl->pendingFence || !gpu)
     return false;
-  if (!SDL_QueryGPUFence(_impl->device, _impl->pendingFence))
+  if (!SDL_QueryGPUFence(gpu.get(), _impl->pendingFence))
     return false;
-  releaseSignaledFence(_impl->device, _impl->pendingFence);
+  releaseSignaledFence(gpu.get(), _impl->pendingFence);
   bool copied = false;
   if (_impl->pendingDest && _impl->downloadBuffer) {
     void *mapped =
-        SDL_MapGPUTransferBuffer(_impl->device, _impl->downloadBuffer, false);
+        SDL_MapGPUTransferBuffer(gpu.get(), _impl->downloadBuffer, false);
     if (mapped) {
       std::memcpy(_impl->pendingDest, mapped, _impl->pendingSize);
-      SDL_UnmapGPUTransferBuffer(_impl->device, _impl->downloadBuffer);
+      SDL_UnmapGPUTransferBuffer(gpu.get(), _impl->downloadBuffer);
       copied = true;
     }
   }
@@ -702,8 +706,9 @@ bool PhGpuTexture::lastDownloadSkipped() const {
 
 PhGpuTexture::Borrowed
 PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
   Borrowed borrowed;
-  if (!_impl->device || !_impl->texture || !commandBuffer.isValid())
+  if (!gpu || !_impl->texture || !commandBuffer.isValid())
     return borrowed;
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
@@ -716,11 +721,11 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
   if (!_impl->readbackInFlight.empty()) {
     const uint32_t ready = _impl->readbackInFlight.front();
     auto &slot = _impl->readbackSlots[ready];
-    if (!slot.fence || SDL_QueryGPUFence(_impl->device, slot.fence)) {
+    if (!slot.fence || SDL_QueryGPUFence(gpu.get(), slot.fence)) {
       if (slot.fence)
-        releaseSignaledFence(_impl->device, slot.fence);
+        releaseSignaledFence(gpu.get(), slot.fence);
       _impl->readbackInFlight.erase(_impl->readbackInFlight.begin());
-      slot.mapped = SDL_MapGPUTransferBuffer(_impl->device, slot.buffer, false);
+      slot.mapped = SDL_MapGPUTransferBuffer(gpu.get(), slot.buffer, false);
       if (slot.mapped) {
         borrowed.pixels = static_cast<const uint8_t *>(slot.mapped);
         borrowed.bytes = slot.size;
@@ -750,7 +755,7 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
 
   auto &slot = _impl->readbackSlots[free];
   if (slot.buffer && slot.size != size) {
-    SDL_ReleaseGPUTransferBuffer(_impl->device, slot.buffer);
+    SDL_ReleaseGPUTransferBuffer(gpu.get(), slot.buffer);
     slot.buffer = nullptr;
     slot.size = 0;
   }
@@ -758,7 +763,7 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
     SDL_GPUTransferBufferCreateInfo transferInfo{};
     transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
     transferInfo.size = size;
-    slot.buffer = SDL_CreateGPUTransferBuffer(_impl->device, &transferInfo);
+    slot.buffer = SDL_CreateGPUTransferBuffer(gpu.get(), &transferInfo);
     if (!slot.buffer) {
       SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
       commandBuffer.invalidate();
@@ -796,19 +801,21 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
 }
 
 bool PhGpuTexture::canDownloadBorrowed() const {
-  if (!_impl->device)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu)
     return false;
   for (uint32_t i = 0; i < PhGpuTexture::Impl::kReadbackSlots; ++i) {
     const auto &slot = _impl->readbackSlots[i];
     if ((!slot.fence && !slot.mapped) ||
-        (slot.fence && SDL_QueryGPUFence(_impl->device, slot.fence)))
+        (slot.fence && SDL_QueryGPUFence(gpu.get(), slot.fence)))
       return true;
   }
   return false;
 }
 
 void PhGpuTexture::releaseBorrowed(uint32_t slot) {
-  if (!_impl->device || slot >= PhGpuTexture::Impl::kReadbackSlots)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu || slot >= PhGpuTexture::Impl::kReadbackSlots)
     return;
   auto &entry = _impl->readbackSlots[slot];
   if (!entry.mapped || !entry.buffer)
@@ -816,13 +823,14 @@ void PhGpuTexture::releaseBorrowed(uint32_t slot) {
   // Undone here rather than where the pixels were read: SDL wants the mapping
   // gone before the buffer is used in a copy again, and that copy is encoded on
   // this thread.
-  SDL_UnmapGPUTransferBuffer(_impl->device, entry.buffer);
+  SDL_UnmapGPUTransferBuffer(gpu.get(), entry.buffer);
   entry.mapped = nullptr;
 }
 
 bool PhGpuTexture::copyFrom(PhGpuCommandBuffer &commandBuffer,
                             PhGpuTexture &source) {
-  if (!_impl->device || !_impl->texture || !commandBuffer.isValid())
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu || !_impl->texture || !commandBuffer.isValid())
     return false;
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
@@ -858,7 +866,8 @@ bool PhGpuTexture::copyFrom(PhGpuCommandBuffer &commandBuffer,
 }
 
 bool PhGpuTexture::submitWrite(PhGpuCommandBuffer &commandBuffer) {
-  if (!_impl->device || !_impl->texture || !commandBuffer.isValid())
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu || !_impl->texture || !commandBuffer.isValid())
     return false;
   // One write at a time: the fence says when this texture's picture is whole,
   // and there is one of it.
@@ -872,19 +881,21 @@ bool PhGpuTexture::submitWrite(PhGpuCommandBuffer &commandBuffer) {
 }
 
 bool PhGpuTexture::writeFinished() {
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
   if (!_impl->writeFence)
     return true;
-  if (!_impl->device || !SDL_QueryGPUFence(_impl->device, _impl->writeFence))
+  if (!gpu || !SDL_QueryGPUFence(gpu.get(), _impl->writeFence))
     return false;
-  releaseSignaledFence(_impl->device, _impl->writeFence);
+  releaseSignaledFence(gpu.get(), _impl->writeFence);
   return true;
 }
 
 void PhGpuTexture::waitForWrite() {
-  if (!_impl->writeFence || !_impl->device)
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!_impl->writeFence || !gpu)
     return;
-  SDL_WaitForGPUFences(_impl->device, true, &_impl->writeFence, 1);
-  SDL_ReleaseGPUFence(_impl->device, _impl->writeFence);
+  SDL_WaitForGPUFences(gpu.get(), true, &_impl->writeFence, 1);
+  SDL_ReleaseGPUFence(gpu.get(), _impl->writeFence);
   _impl->writeFence = nullptr;
 }
 
