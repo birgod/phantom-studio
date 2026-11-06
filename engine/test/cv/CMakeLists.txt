@@ -33,3 +33,15 @@ set_target_properties(PhObjectTrackingTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhObjectTrackingTest)
+
+add_executable(PhPointCloudTrackingTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPointCloudTrackingTest.cpp)
+
+target_link_libraries(PhPointCloudTrackingTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPointCloudTrackingTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhPointCloudTrackingTest)

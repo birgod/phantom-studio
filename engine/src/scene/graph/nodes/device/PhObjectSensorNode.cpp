@@ -54,7 +54,7 @@ void PhObjectSensorNode::process() {
   if (received) {
     _impl->frame = sensor->latest();
     const auto &objects = _impl->frame->objects;
-    constexpr int64_t kColumns = 8;
+    constexpr int64_t kColumns = 9;
     std::vector<float> values;
     values.reserve(objects.size() * kColumns);
     std::set<int> present;
@@ -66,7 +66,7 @@ void PhObjectSensorNode::process() {
                     {static_cast<float>(object.id), object.position.x(),
                      object.position.z(), object.velocity.x(),
                      object.velocity.z(), object.width, object.depth,
-                     static_cast<float>(object.motion)});
+                     static_cast<float>(object.motion), object.height});
     }
     std::vector<int> gone;
     std::ranges::set_difference(_impl->known, present,

@@ -129,6 +129,8 @@ void PhObjectOscSendNode::process() {
         message.arguments.emplace_back(acrossX(object.width));
       else if (word == "{depth}")
         message.arguments.emplace_back(acrossZ(object.depth));
+      else if (word == "{height}")
+        message.arguments.emplace_back(object.height);
       else if (word == "{motion}")
         message.arguments.emplace_back(static_cast<int>(object.motion));
       else if (word == "{seen}")
@@ -192,7 +194,8 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::Description,
             "What is in a message, as words: {id} {x} {z} {vx} {vz} {width} "
-            "{depth} {motion} {seen} {age}. Anything else goes as it is.")
+            "{depth} {height} {motion} {seen} {age}. Anything else goes as it "
+            "is.")
       .property("normalized", &PhObjectOscSendNode::getNormalized,
                 &PhObjectOscSendNode::setNormalized)
       .meta(PhMeta::Description,

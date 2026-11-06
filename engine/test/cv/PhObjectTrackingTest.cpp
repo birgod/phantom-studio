@@ -859,6 +859,7 @@ protected:
       object.velocity = PhVector3f(0.5f, 0.0f, -0.25f);
       object.width = 0.4f;
       object.depth = 0.2f;
+      object.height = 0.1f * static_cast<float>(id);
       object.motion = PhObjectMotion::Settling;
       frame.objects.push_back(object);
     }
@@ -878,7 +879,7 @@ TEST_F(PhObjectNodes, AnObjectSensorSaysWhoIsThereAndWhoCameAndWent) {
   EXPECT_DOUBLE_EQ(node.findOutput("count")->value().toReal(), 2.0);
   const auto rows = node.findOutput("objects")->value().getAs<PhTensor>();
   ASSERT_TRUE(rows);
-  EXPECT_EQ(rows->shape(), (std::vector<int64_t>{2, 8}));
+  EXPECT_EQ(rows->shape(), (std::vector<int64_t>{2, 9}));
   const float *values = rows->floatData();
   EXPECT_FLOAT_EQ(values[0], 7.0f);
   EXPECT_FLOAT_EQ(values[1], 7.0f);
@@ -888,7 +889,8 @@ TEST_F(PhObjectNodes, AnObjectSensorSaysWhoIsThereAndWhoCameAndWent) {
   EXPECT_FLOAT_EQ(values[5], 0.4f);
   EXPECT_FLOAT_EQ(values[6], 0.2f);
   EXPECT_FLOAT_EQ(values[7], 1.0f);
-  EXPECT_FLOAT_EQ(values[8], 9.0f);
+  EXPECT_FLOAT_EQ(values[8], 0.7f);
+  EXPECT_FLOAT_EQ(values[9], 9.0f);
   EXPECT_TRUE(node.findOutput("frame")->value().getAs<PhObjectFrame>());
   EXPECT_DOUBLE_EQ(node.findOutput("id")->value().toReal(), 7.0);
 

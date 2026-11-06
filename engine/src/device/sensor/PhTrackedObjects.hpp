@@ -9,9 +9,9 @@
 #include <vector>
 
 // Things being followed across a plane, each keeping its id for as long as it
-// is followed: people on a floor, hands on a wall. Positions are metres on the
-// plane in scene axes (x right, z forward, y = 0), so a Sensor component shows
-// them where a node at that place would be.
+// is followed: people on a floor, hands on a wall, things on a table. Positions
+// are metres on the plane in scene axes (x right, z forward, y = 0), so a
+// Sensor component shows them where a node at that place would be.
 
 // What something is doing, as a content wants to know it. Stored by name.
 enum class PhObjectMotion : uint8_t {
@@ -26,6 +26,9 @@ struct PhTrackedObject {
   PhVector3f velocity = PhVector3f(0.0f, 0.0f, 0.0f); // metres a second
   float width = 0.0f;                                 // across x
   float depth = 0.0f;                                 // across z
+  // From the plane to its top, seen from above; 0 when that is not known (a
+  // scan across the plane).
+  float height = 0.0f;
   PhObjectMotion motion = PhObjectMotion::Moving;
   // False for as long as it is only where it was expected to be: hidden behind
   // something, or just gone.

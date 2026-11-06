@@ -1,4 +1,5 @@
 #include "PhObjectTracking.hpp"
+#include "PhCalibrationSolve.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -255,12 +256,13 @@ void PhObjectTracker::correct(Track &track, const PhPointGroup &group) const {
   update(track.z, group.centre.y());
   track.width = group.max.x() - group.min.x();
   track.depth = group.max.y() - group.min.y();
+  track.height = group.height;
 }
 
 void PhObjectTracker::match(std::vector<Track *> &tracks,
                             std::span<const PhPointGroup> groups,
                             std::vector<char> &taken,
-                            std::vector<char> &matched) const {
+                            std::vector<char> &matched) {
   std::vector<int> free;
   for (size_t g = 0; g < groups.size(); ++g)
     if (!taken[g])
@@ -301,6 +303,7 @@ void PhObjectTracker::match(std::vector<Track *> &tracks,
     track.missing = 0.0f;
     ++track.sightings;
     taken[static_cast<size_t>(g)] = 1;
+    _groupIds[static_cast<size_t>(g)] = track.id;
     matched[static_cast<size_t>(&track - _tracks.data())] = 1;
   }
 }
@@ -318,6 +321,7 @@ PhObjectTracker::update(std::span<const PhPointGroup> groups, float dt) {
   // that is someone coming back into view.
   std::vector<char> taken(groups.size(), 0);
   std::vector<char> matched(_tracks.size(), 0);
+  _groupIds.assign(groups.size(), 0);
   std::vector<Track *> confirmed, tentative;
   for (Track &track : _tracks)
     (track.confirmed ? confirmed : tentative).push_back(&track);
@@ -353,7 +357,9 @@ PhObjectTracker::update(std::span<const PhPointGroup> groups, float dt) {
     start(track.z, groups[g].centre.y());
     track.width = groups[g].max.x() - groups[g].min.x();
     track.depth = groups[g].max.y() - groups[g].min.y();
+    track.height = groups[g].height;
     track.sightings = 1;
+    _groupIds[g] = track.id;
     _tracks.push_back(track);
   }
 
@@ -367,6 +373,7 @@ PhObjectTracker::update(std::span<const PhPointGroup> groups, float dt) {
     object.velocity = PhVector3f(track.x.velocity, 0.0f, track.z.velocity);
     object.width = track.width;
     object.depth = track.depth;
+    object.height = track.height;
     object.seen = track.missing <= 0.0f;
     object.age = track.age;
     object.motion = track.stillFor >= options.stopTime ? PhObjectMotion::Stopped
@@ -382,4 +389,248 @@ PhObjectTracker::update(std::span<const PhPointGroup> groups, float dt) {
 void PhObjectTracker::reset() {
   _tracks.clear();
   _published.clear();
+  _groupIds.clear();
+}
+
+// ── Point clouds over a floor ──────────────────────────────────────────────
+
+namespace {
+
+constexpr float kDegrees = std::numbers::pi_v<float> / 180.0f;
+
+} // namespace
+
+PhMatrix4f phFloorFromDevice(const PhFloorPlacement &placement) {
+  const float cy = std::cos(placement.yaw * kDegrees);
+  const float sy = std::sin(placement.yaw * kDegrees);
+  const float ct = std::cos(placement.tilt * kDegrees);
+  const float st = std::sin(placement.tilt * kDegrees);
+  const float cr = std::cos(placement.roll * kDegrees);
+  const float sr = std::sin(placement.roll * kDegrees);
+  // Optical to y up, rolled about z (its right side up), pitched down about x,
+  // turned about y: x' = x cos + z sin, as a node turns.
+  const Eigen::Matrix3f up = Eigen::Vector3f(1.0f, -1.0f, 1.0f).asDiagonal();
+  Eigen::Matrix3f roll;
+  roll << cr, -sr, 0.0f, sr, cr, 0.0f, 0.0f, 0.0f, 1.0f;
+  Eigen::Matrix3f tilt;
+  tilt << 1.0f, 0.0f, 0.0f, 0.0f, ct, -st, 0.0f, st, ct;
+  Eigen::Matrix3f yaw;
+  yaw << cy, 0.0f, sy, 0.0f, 1.0f, 0.0f, -sy, 0.0f, cy;
+  const Eigen::Matrix3f turn = yaw * tilt * roll * up;
+  PhMatrix4f m = PhMatrix4f::Identity();
+  for (int r = 0; r < 3; ++r)
+    for (int c = 0; c < 3; ++c)
+      m(r, c) = turn(r, c);
+  m(0, 3) = placement.x;
+  m(1, 3) = placement.height;
+  m(2, 3) = placement.z;
+  return m;
+}
+
+PhFloorFit phFindFloor(std::span<const PhVector3f> points,
+                       const PhFloorPlacement &given, float tolerance) {
+  PhFloorFit fit;
+  fit.placement = given;
+  // y up, so that "above" means what it says below.
+  std::vector<PhVector3f> upright;
+  upright.reserve(points.size());
+  for (const PhVector3f &p : points)
+    if (std::isfinite(p.x()) && std::isfinite(p.y()) && std::isfinite(p.z()))
+      upright.emplace_back(p.x(), -p.y(), p.z());
+  const PhPlaneFit plane = phFitPlane(upright, tolerance);
+  if (!plane.found)
+    return fit;
+  // The side the device is on is up: the floor is below it.
+  PhVector3f normal = plane.plane.normal;
+  float distance = plane.plane.distance;
+  if (distance > 0.0f) {
+    normal = PhVector3f(-normal.x(), -normal.y(), -normal.z());
+    distance = -distance;
+  }
+  // Rolled then tilted, the floor's normal is straight up: in the device's
+  // (upright) frame it is (cos t sin r, cos t cos r, -sin t).
+  const float n = std::sqrt(normal.x() * normal.x() + normal.y() * normal.y() +
+                            normal.z() * normal.z());
+  if (!(n > 0.0f))
+    return fit;
+  const float nz = std::clamp(normal.z() / n, -1.0f, 1.0f);
+  fit.placement.tilt = std::asin(-nz) / kDegrees;
+  fit.placement.roll = std::atan2(normal.x(), normal.y()) / kDegrees;
+  fit.placement.height = -distance / n;
+  fit.inliers = plane.inliers;
+  fit.rms = plane.rms;
+  fit.found = true;
+  return fit;
+}
+
+PhFloorGrid::PhFloorGrid(float cellSize)
+    : _cellSize(std::max(cellSize, 0.001f)) {}
+
+int PhFloorGrid::cellOf(float metres) const {
+  return static_cast<int>(std::floor(metres / _cellSize));
+}
+
+int64_t PhFloorGrid::key(int x, int z) { return cellKey(x, z); }
+
+void PhFloorGrid::clear() { _cells.clear(); }
+
+void PhFloorGrid::add(const PhVector3f &point) {
+  const int x = cellOf(point.x());
+  const int z = cellOf(point.z());
+  Cell &cell = _cells[cellKey(x, z)];
+  if (cell.points == 0) {
+    cell.x = x;
+    cell.z = z;
+    cell.top = point.y();
+    cell.min = cell.max = PhVector2f(point.x(), point.z());
+  } else {
+    cell.top = std::max(cell.top, point.y());
+    cell.min = PhVector2f(std::min(cell.min.x(), point.x()),
+                          std::min(cell.min.y(), point.z()));
+    cell.max = PhVector2f(std::max(cell.max.x(), point.x()),
+                          std::max(cell.max.y(), point.z()));
+  }
+  cell.sumX += point.x();
+  cell.sumZ += point.z();
+  ++cell.points;
+}
+
+const PhFloorGrid::Cell *PhFloorGrid::find(int x, int z) const {
+  const auto found = _cells.find(cellKey(x, z));
+  return found == _cells.end() ? nullptr : &found->second;
+}
+
+void PhFloorBackground::clear() {
+  _tops.clear();
+  _cellSize = 0.0f;
+}
+
+void PhFloorBackground::learn(std::span<const PhFloorGrid> grids) {
+  clear();
+  if (grids.empty())
+    return;
+  _cellSize = grids.front().cellSize();
+  std::unordered_map<int64_t, float> highest;
+  for (const PhFloorGrid &grid : grids) {
+    if (grid.cellSize() != _cellSize)
+      continue;
+    for (const auto &[key, cell] : grid.cells()) {
+      const auto [at, added] = highest.emplace(key, cell.top);
+      if (!added)
+        at->second = std::max(at->second, cell.top);
+    }
+  }
+  for (const auto &[key, top] : highest) {
+    const int x = static_cast<int>(key >> 32);
+    const int z = static_cast<int>(static_cast<uint32_t>(key));
+    for (int dx = -1; dx <= 1; ++dx)
+      for (int dz = -1; dz <= 1; ++dz) {
+        const auto [at, added] = _tops.emplace(cellKey(x + dx, z + dz), top);
+        if (!added)
+          at->second = std::max(at->second, top);
+      }
+  }
+}
+
+bool PhFloorBackground::covers(const PhVector3f &point, float margin) const {
+  if (_tops.empty())
+    return false;
+  const int x = static_cast<int>(std::floor(point.x() / _cellSize));
+  const int z = static_cast<int>(std::floor(point.z() / _cellSize));
+  const auto found = _tops.find(cellKey(x, z));
+  return found != _tops.end() && point.y() <= found->second + margin;
+}
+
+std::vector<float> PhFloorBackground::save() const {
+  if (_tops.empty())
+    return {};
+  std::vector<std::pair<int64_t, float>> sorted(_tops.begin(), _tops.end());
+  std::ranges::sort(sorted);
+  std::vector<float> saved;
+  saved.reserve(1 + sorted.size() * 3);
+  saved.push_back(_cellSize);
+  for (const auto &[key, top] : sorted) {
+    saved.push_back(static_cast<float>(static_cast<int>(key >> 32)));
+    saved.push_back(
+        static_cast<float>(static_cast<int>(static_cast<uint32_t>(key))));
+    saved.push_back(top);
+  }
+  return saved;
+}
+
+void PhFloorBackground::load(std::span<const float> saved) {
+  clear();
+  if (saved.empty() || !(saved[0] > 0.0f))
+    return;
+  _cellSize = saved[0];
+  for (size_t i = 1; i + 2 < saved.size(); i += 3)
+    _tops[cellKey(static_cast<int>(saved[i]), static_cast<int>(saved[i + 1]))] =
+        saved[i + 2];
+}
+
+std::vector<PhPointGroup>
+phGroupCells(const PhFloorGrid &grid, float distance, int fewest,
+             std::unordered_map<int64_t, int> *groupOfCell) {
+  std::vector<PhPointGroup> groups;
+  if (groupOfCell)
+    groupOfCell->clear();
+  const float size = grid.cellSize();
+  const int reach = std::max(1, static_cast<int>(std::ceil(distance / size)));
+  const float reachSquared = (distance / size) * (distance / size);
+
+  std::unordered_map<int64_t, int> label;
+  label.reserve(grid.cells().size());
+  for (const auto &[key, cell] : grid.cells())
+    if (cell.points >= fewest)
+      label.emplace(key, -1);
+
+  std::vector<int64_t> frontier;
+  for (const auto &[key, cell] : grid.cells()) {
+    const auto start = label.find(key);
+    if (start == label.end() || start->second >= 0)
+      continue;
+    const int group = static_cast<int>(groups.size());
+    PhPointGroup summary;
+    double sumX = 0.0, sumZ = 0.0;
+    int covered = 0;
+    start->second = group;
+    frontier.assign(1, key);
+    while (!frontier.empty()) {
+      const int64_t at = frontier.back();
+      frontier.pop_back();
+      const PhFloorGrid::Cell &c = grid.cells().at(at);
+      if (summary.points == 0) {
+        summary.min = c.min;
+        summary.max = c.max;
+        summary.height = c.top;
+      } else {
+        summary.min = PhVector2f(std::min(summary.min.x(), c.min.x()),
+                                 std::min(summary.min.y(), c.min.y()));
+        summary.max = PhVector2f(std::max(summary.max.x(), c.max.x()),
+                                 std::max(summary.max.y(), c.max.y()));
+        summary.height = std::max(summary.height, c.top);
+      }
+      summary.points += c.points;
+      sumX += c.sumX / c.points;
+      sumZ += c.sumZ / c.points;
+      ++covered;
+      for (int dx = -reach; dx <= reach; ++dx)
+        for (int dz = -reach; dz <= reach; ++dz) {
+          if (static_cast<float>(dx * dx + dz * dz) > reachSquared &&
+              (std::abs(dx) > 1 || std::abs(dz) > 1))
+            continue;
+          const auto next = label.find(cellKey(c.x + dx, c.z + dz));
+          if (next == label.end() || next->second >= 0)
+            continue;
+          next->second = group;
+          frontier.push_back(next->first);
+        }
+    }
+    summary.centre = PhVector2f(static_cast<float>(sumX / covered),
+                                static_cast<float>(sumZ / covered));
+    groups.push_back(summary);
+  }
+  if (groupOfCell)
+    *groupOfCell = std::move(label);
+  return groups;
 }
