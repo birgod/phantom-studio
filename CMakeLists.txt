@@ -50,7 +50,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(PH_USE_CONAN "Enable this to run 'conan install' automatically." ON)
-option(PH_USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" ON)
+option(PH_USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" OFF)
 option(PH_USE_SYSTEM_SDL "Use system-installed SDL3 instead of conan's SDL3" OFF)
 option(PH_ENABLE_TESTING "Build and enable tests" ON)
 
