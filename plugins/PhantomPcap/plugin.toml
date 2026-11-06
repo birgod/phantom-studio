@@ -1,0 +1,10 @@
+[plugin]
+id = "Pcap"
+name = "Packet Capture"
+version = "0.1.0"
+module = "Pcap"
+api = "1"
+author = "Phantom Studio contributors"
+description = "Plays packet captures (.pcap, .pcapng) back onto the network at their recorded pace, so anything listening on UDP hears a take again."
+category = "Data"
+default_enabled = false

@@ -68,6 +68,8 @@
 !PhantomOrbbec/**
 !PhantomOuster/
 !PhantomOuster/**
+!PhantomPcap/
+!PhantomPcap/**
 !PhantomPCL/
 !PhantomPCL/**
 !PhantomPinocchio/
