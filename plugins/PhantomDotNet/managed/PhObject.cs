@@ -24,11 +24,20 @@ public class PhObject
     // the script's own, and there Ph is what keeps them apart.
     public IntPtr Handle { get; internal set; }
 
-    // Non-zero when this object is a copy the engine made for one call -- a
-    // by-value property such as a Vector3f, which would otherwise be freed the
-    // instant that call returned. Released on collection; finalization is
-    // suppressed entirely for a borrowed object, which is almost all of them.
+    // The handle again, when this wrapper holds it: every object the engine
+    // hands a script comes in one, and letting go of it on collection lets go
+    // of the handle only. An engine object is watched, not held (dropping the
+    // last reference to one here would destroy it on the collector's thread);
+    // a by-value property such as a Vector3f is owned by its handle.
     internal IntPtr Owner { get; set; }
+
+    /// <summary>
+    /// False once the engine object is gone. A script keeps what it is handed
+    /// -- in a field, past the frame -- while the scene may delete the object
+    /// at any time; reading a gone one logs what was there and gives null,
+    /// so a script that keeps one asks this first.
+    /// </summary>
+    public bool IsAlive => DotNet.Native.IsAlive(Handle);
 
     // Protected, like every generated engine object's: `new PhObject()` would
     // compile to a wrapper around nothing -- every read a null, every write
@@ -61,9 +70,9 @@ public class PhObject
 
     ~PhObject()
     {
-        // Only ever reached for an owned value, and letting go of one touches
-        // no engine state -- which is what makes running on the collector's
-        // thread safe. A scene object is never handed over this way.
+        // Lets go of the handle, which touches no engine state -- which is what
+        // makes running on the collector's thread safe: an engine object is
+        // only watched by it.
         if (Owner != IntPtr.Zero)
             DotNet.Native.ReleaseObject(Owner);
     }

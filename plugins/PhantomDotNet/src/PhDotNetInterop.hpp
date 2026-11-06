@@ -34,19 +34,23 @@ struct PhDotNetValue {
   int64_t integer;  // Bool and Int
   double number;    // Double
   const char *text; // String, UTF-8
-  void *object;     // Object: the instance
+  // Object: a handle (a std::shared_ptr<PhScriptHandle> in a box), never the
+  // bare pointer. A script keeps what it is handed past the call -- in a field
+  // -- while the scene may delete the object; the handle is how every later
+  // use finds out (PhScriptHandle).
+  void *object;
   // Object only. The engine's reflected name for what `object` points at, so
   // the managed side can build the wrapper class for that type rather than a
   // bare handle. Freed through freeString.
   const char *typeName;
-  // Object only, and usually null. Non-null when the value is a copy the engine
-  // made for this call -- a by-value property (a Vector3f) lives in a temporary
-  // that dies with the call, so it is handed over with ownership instead.
-  // The managed side passes it back to releaseObject when it is done.
+  // Object only: the same box, when it is handed over -- every object the
+  // engine hands a script is. The managed side passes it back to
+  // releaseObject when it is done; null on an object a script passes in.
   //
-  // A PhObject is never handed over this way: the scene owns those, and a
-  // managed finalizer dropping the last reference to one would destroy it on
-  // the garbage collector's thread.
+  // Letting go of one only lets go of the handle. An engine object is watched,
+  // not held: a managed finalizer dropping the last reference to one would
+  // destroy it on the garbage collector's thread. A by-value property (a
+  // Vector3f) is owned by its handle, since its temporary dies with the call.
   void *owner;
   // List and Map: the elements, flat, and how many there are. Each is a value
   // in its own right, so a list of lists is nothing special.
@@ -64,10 +68,10 @@ struct PhDotNetValue {
   int32_t count;
 };
 
-// Lifetime is the caller's problem, as it is in the engine: a script instance
-// never outlives its host.
+// Every `object` is a handle (PhDotNetValue::object): an entry reaching one
+// whose object is gone logs what was there and does nothing.
 //
-// Each entry takes what the object *is* alongside the pointer. Not everything
+// Each entry takes what the object *is* alongside the handle. Not everything
 // reachable from a script is a PhObject -- a Vector3f is a plain value -- so
 // there is no base class to dispatch through, and casting one to PhObject to
 // find out is how this crashed before the name was carried.
@@ -112,6 +116,10 @@ struct PhDotNetHostApi {
   // log() at a line of a script: where an exception was thrown.
   void (*logAt)(int32_t level, const char *file, int32_t line,
                 const char *message);
+
+  // Whether the object behind a handle is still there: false once the scene
+  // has deleted it. What a script asks before using one it kept.
+  int32_t (*isAlive)(void *object);
 };
 
 // Filled with the engine-backed implementations.
@@ -119,6 +127,7 @@ const PhDotNetHostApi *phDotNetHostApi();
 
 } // extern "C"
 
+class PhObject;
 class PhVariant;
 
 // Conversion in both directions, for callers going the other way (the engine
@@ -152,3 +161,7 @@ PhVariant phCopyEngineValue(const PhVariant &value);
 // is the end of what it had to say, so a trailing Console.Write is not left
 // waiting for a newline that may never come.
 void phFlushDotNetOutput();
+
+// A boxed handle watching `object`, for the managed side to keep and let go
+// of through releaseObject: what a script instance is bound to.
+void *phDotNetWatch(PhObject *object);

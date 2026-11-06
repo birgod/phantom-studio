@@ -5,6 +5,7 @@
 #include <PhEngine.hpp>
 #include <PhLog.hpp>
 #include <PhObject.hpp>
+#include <PhScriptHandle.hpp>
 #include <PhScriptOutput.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -18,6 +19,20 @@
 #include <vector>
 
 namespace {
+
+// What every object that crosses is on the wire: a handle in a box the script
+// side gives back through releaseObject (PhRustValue::object). An object a
+// script passes back is always one of these.
+using HandleBox = std::shared_ptr<PhScriptHandle>;
+
+void *box(std::shared_ptr<PhScriptHandle> handle) {
+  return handle ? new HandleBox(std::move(handle)) : nullptr;
+}
+
+PhScriptHandle *unbox(void *object) {
+  auto *boxed = static_cast<HandleBox *>(object);
+  return boxed ? boxed->get() : nullptr;
+}
 
 char *duplicate(const std::string &text) {
   char *copy = new char[text.size() + 1];
@@ -82,16 +97,18 @@ PhScriptOutput &scriptOutput() {
 
 PhRustValue apiGetProperty(void *object, const char *objectType,
                            const char *name) {
-  if (!object || !name)
+  PhScriptHandle *handle = unbox(object);
+  if (!handle || !name)
     return PhRustValue{};
   try {
     if (PhTypeInfo *type = valueTypeOf(objectType))
-      return phToRustValue(type->getPropertyValue(object, name));
+      return phToRustValue(type->getPropertyValue(handle->resolve(), name));
     PhVariant read;
     // On the thread the object belongs to: the script runs wherever its caller
-    // does.
-    phRunWhereOwned(static_cast<PhObject *>(object), [&] {
-      read = static_cast<PhObject *>(object)->getProperty(name);
+    // does. Asked again there whether it is still there.
+    phRunWhereOwned(static_cast<PhObject *>(handle->resolve()), [&] {
+      handle->resolve();
+      read = handle->object()->getProperty(name);
     });
     return phToRustValue(read);
   } catch (const std::exception &e) {
@@ -102,18 +119,21 @@ PhRustValue apiGetProperty(void *object, const char *objectType,
 
 int32_t apiSetProperty(void *object, const char *objectType, const char *name,
                        PhRustValue value) {
-  if (!object || !name)
+  PhScriptHandle *handle = unbox(object);
+  if (!handle || !name)
     return 0;
   try {
     if (PhTypeInfo *type = valueTypeOf(objectType))
-      return type->trySetPropertyValue(object, name, phFromRustValue(value))
+      return type->trySetPropertyValue(handle->resolve(), name,
+                                       phFromRustValue(value))
                      .success
                  ? 1
                  : 0;
     const PhVariant written = phFromRustValue(value);
     bool set = false;
-    phRunWhereOwned(static_cast<PhObject *>(object), [&] {
-      set = static_cast<PhObject *>(object)->setProperty(name, written);
+    phRunWhereOwned(static_cast<PhObject *>(handle->resolve()), [&] {
+      handle->resolve();
+      set = handle->object()->setProperty(name, written);
     });
     return set ? 1 : 0;
   } catch (const std::exception &e) {
@@ -125,7 +145,8 @@ int32_t apiSetProperty(void *object, const char *objectType, const char *name,
 PhRustValue apiCallMethod(void *object, const char *objectType,
                           const char *name, const PhRustValue *args,
                           int32_t argCount) {
-  if (!object || !name)
+  PhScriptHandle *handle = unbox(object);
+  if (!handle || !name)
     return PhRustValue{};
   try {
     std::vector<PhVariant> converted;
@@ -133,10 +154,11 @@ PhRustValue apiCallMethod(void *object, const char *objectType,
     for (int32_t i = 0; i < argCount; ++i)
       converted.push_back(phFromRustValue(args[i]));
     if (PhTypeInfo *type = valueTypeOf(objectType))
-      return phToRustValue(type->invoke(name, object, converted));
+      return phToRustValue(type->invoke(name, handle->resolve(), converted));
     PhVariant returned;
-    phRunWhereOwned(static_cast<PhObject *>(object), [&] {
-      returned = static_cast<PhObject *>(object)->invoke(name, converted);
+    phRunWhereOwned(static_cast<PhObject *>(handle->resolve()), [&] {
+      handle->resolve();
+      returned = handle->object()->invoke(name, converted);
     });
     return phToRustValue(returned);
   } catch (const std::exception &e) {
@@ -146,16 +168,33 @@ PhRustValue apiCallMethod(void *object, const char *objectType,
 }
 
 const char *apiTypeName(void *object) {
-  auto *target = static_cast<PhObject *>(object);
-  return target ? duplicate(target->getTypeName()) : nullptr;
+  PhScriptHandle *handle = unbox(object);
+  if (PhObject *target = handle ? handle->object() : nullptr)
+    return duplicate(target->getTypeName());
+  return handle && handle->type() ? duplicate(handle->type()->getName())
+                                  : nullptr;
 }
 
 void apiFreeString(const char *text) { delete[] text; }
 
 void apiFreeList(const PhRustValue *items) { delete[] items; }
 
-void apiReleaseObject(void *owner) {
-  delete static_cast<std::shared_ptr<void> *>(owner);
+void apiReleaseObject(void *owner) { delete static_cast<HandleBox *>(owner); }
+
+void *apiRetainObject(void *object) {
+  auto *boxed = static_cast<HandleBox *>(object);
+  return boxed ? new HandleBox(*boxed) : nullptr;
+}
+
+int32_t apiIsAlive(void *object) {
+  PhScriptHandle *handle = unbox(object);
+  return handle && handle->isAlive() ? 1 : 0;
+}
+
+// What two handles to one object share: where it is, while it is there.
+void *apiObjectKey(void *object) {
+  PhScriptHandle *handle = unbox(object);
+  return handle ? handle->get() : nullptr;
 }
 
 PhRustValue apiCreateObject(const char *typeName, const PhRustValue *args,
@@ -183,9 +222,9 @@ PhRustValue apiCreateObject(const char *typeName, const PhRustValue *args,
   // for this object to exist, so nothing else is holding it and letting go is
   // its job.
   out.type = PhRustValue_Object;
-  out.object = shared.get();
+  out.object = box(PhScriptHandle::owning(std::move(shared), type));
+  out.owner = out.object;
   out.typeName = duplicate(type->getName());
-  out.owner = new std::shared_ptr<void>(std::move(shared));
   return out;
 }
 
@@ -234,7 +273,8 @@ void apiOutput(int32_t stream, const char *text) {
 const PhRustHostApi kHostApi{
     apiGetProperty, apiSetProperty, apiCallMethod,    apiTypeName,
     apiFreeString,  apiFreeList,    apiReleaseObject, apiCreateObject,
-    apiLog,         apiOutput,      apiLogAt,
+    apiLog,         apiOutput,      apiLogAt,         apiRetainObject,
+    apiIsAlive,     apiObjectKey,
 };
 
 } // namespace
@@ -301,25 +341,15 @@ PhRustValue phToRustValue(const PhVariant &value) {
     break;
   }
 
-  // Objects cross as a pointer plus the name of what it points at, so the
-  // script side can present it as that type rather than a bare handle.
-  if (auto shared = value.getObjectRef()) {
+  // Objects cross as a handle plus the name of what it points at, so the
+  // script side can present it as that type rather than a bare handle. The
+  // handle watches an engine object (a script keeps it past the object's end
+  // and is told so) and owns a value the variant would free the moment this
+  // call returns -- which is what makes reading `node.position()` safe.
+  if (auto handle = PhScriptHandle::of(value)) {
     out.type = PhRustValue_Object;
-    out.object = shared.get();
-    out.typeName = duplicate(reflectedNameOf(value));
-    // A value the variant owns would be freed the moment this call returns,
-    // leaving the script holding a dangling pointer. Handing over a reference
-    // of its own is what makes reading `node.position()` safe.
-    //
-    // Never for a PhObject: the scene owns those, and letting a script's side
-    // drop the last reference would destroy one at a moment nothing chose.
-    if (!isEngineObject(PhTypeRegistry::getType(&value.getTypeInfo())))
-      out.owner = new std::shared_ptr<void>(std::move(shared));
-    return out;
-  }
-  if (void *raw = value.getRawPtr()) {
-    out.type = PhRustValue_Object;
-    out.object = raw;
+    out.object = box(std::move(handle));
+    out.owner = out.object;
     out.typeName = duplicate(reflectedNameOf(value));
     return out;
   }
@@ -357,8 +387,12 @@ PhVariant phFromRustValue(const PhRustValue &value) {
     return PhVariant(std::move(entries));
   }
   case PhRustValue_Object: {
-    if (!value.object)
+    PhScriptHandle *handle = unbox(value.object);
+    if (!handle)
       return {};
+    // Gone, this throws: a destroyed object handed back is the script's
+    // mistake to hear about, not a null to quietly pass on.
+    void *instance = handle->resolve();
     // With the name, the variant carries the type the engine's own casts key
     // off -- which is what lets a script write back a Vector3f as well as a
     // node. Without it everything would have to be a PhObject, and a value
@@ -367,8 +401,8 @@ PhVariant phFromRustValue(const PhRustValue &value) {
                            ? PhTypeRegistry::getTypeByName(value.typeName)
                            : nullptr;
     if (type && !isEngineObject(type))
-      return PhVariant::fromRawPtr(value.object, &type->getTypeInfo(), false);
-    return PhVariant(static_cast<PhObject *>(value.object));
+      return PhVariant::fromRawPtr(instance, &type->getTypeInfo(), false);
+    return PhVariant(handle->object());
   }
   default:
     return {};
@@ -379,7 +413,7 @@ void phFreeRustValue(const PhRustValue &value) {
   delete[] value.text;
   delete[] value.typeName;
   if (value.owner)
-    delete static_cast<std::shared_ptr<void> *>(value.owner);
+    delete static_cast<HandleBox *>(value.owner);
   // Each element owns its own allocations, so a nested list is nothing special.
   if (value.items) {
     for (int32_t i = 0; i < value.count; ++i)
@@ -389,3 +423,9 @@ void phFreeRustValue(const PhRustValue &value) {
 }
 
 const PhRustHostApi *phRustHostApi() { return &kHostApi; }
+
+void *phRustWatch(PhObject *object) {
+  return box(PhScriptHandle::watching(object));
+}
+
+void phRustReleaseWatch(void *watched) { apiReleaseObject(watched); }

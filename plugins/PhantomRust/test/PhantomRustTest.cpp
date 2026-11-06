@@ -1,6 +1,8 @@
 #include <PhEngine.hpp>
 #include <PhLog.hpp>
+#include <PhNode3d.hpp>
 #include <PhObject.hpp>
+#include <PhScene3d.hpp>
 #include <PhScriptDomain.hpp>
 #include <PhScriptInstance.hpp>
 #include <PhTypeRegistry.hpp>
@@ -185,6 +187,85 @@ TEST_F(PhantomRustTest, APanicIsLoggedAtItsLine) {
   ASSERT_NE(panic, entries.end()) << "the panic was not logged";
   EXPECT_TRUE(sameFile(panic->file, file)) << panic->file;
   EXPECT_EQ(panic->line, panicLine);
+
+  instance.reset();
+  fs::remove(file);
+  domain->unloadModule(source.id);
+}
+
+// A script keeps what it is handed -- here a sibling it looked up, in a plain
+// field -- while the scene may delete the object at any time. Kept past its
+// end, the object says it is gone and reads as nothing, instead of the script
+// reaching freed memory.
+TEST_F(PhantomRustTest, AKeptObjectThatWasDestroyedSaysSo) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "keeper.rs";
+  const std::string code = R"(use phantom_engine::prelude::*;
+use phantom_engine::scene3d::Component3d;
+
+#[ph::script(base = Component3d)]
+pub struct Keeper {
+    #[export]
+    pub state: f64,
+    kept: Option<phantom::PhObject>,
+}
+
+impl Default for Keeper {
+    fn default() -> Self {
+        Self { state: -1.0, kept: None }
+    }
+}
+
+#[ph::hooks]
+impl Component3d for Keeper {
+    fn on_start(&mut self) {
+        let parent = phantom::object::host_object()
+            .map(|host| host.call("getParent", &[]))
+            .and_then(|value| phantom::PhObject::from_value(&value));
+        self.kept = parent
+            .map(|parent| parent.call(
+                "findChild",
+                &[phantom::Value::String("Target".into()), phantom::Value::Bool(false)],
+            ))
+            .and_then(|value| phantom::PhObject::from_value(&value));
+    }
+
+    fn on_update(&mut self, _delta_time: f64) {
+        self.state = match &self.kept {
+            None => -1.0,
+            Some(kept) if kept.is_alive() => 1.0,
+            // Read anyway: nothing comes back, and nothing is touched.
+            Some(kept) if kept.get("name") == phantom::Value::Null => 0.0,
+            Some(_) => 2.0,
+        };
+    }
+}
+)";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/keeper";
+  source.path = file.string();
+  source.code = code;
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  if (!loaded.success) {
+    fs::remove(file);
+    domain->unloadModule(source.id);
+  }
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  PhScene3d scene;
+  PhNode3d *target = scene.getRootNode()->createChild("Target");
+  PhNode3d *holder = scene.getRootNode()->createChild("Holder");
+  auto instance = domain->instantiate("Keeper", holder);
+  const std::vector<PhVariant> frame{PhVariant(0.016)};
+  ASSERT_NE(instance, nullptr);
+  instance->call("onStart", {});
+  instance->call("onUpdate", frame);
+  EXPECT_DOUBLE_EQ(instance->get("state").toDouble(), 1.0);
+
+  scene.getRootNode()->takeChild(target);
+  instance->call("onUpdate", frame);
+  EXPECT_DOUBLE_EQ(instance->get("state").toDouble(), 0.0);
 
   instance.reset();
   fs::remove(file);

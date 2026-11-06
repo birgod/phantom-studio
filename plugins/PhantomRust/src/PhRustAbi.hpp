@@ -34,16 +34,16 @@ struct PhRustValue {
   int64_t integer;  // Bool and Int
   double number;    // Double
   const char *text; // String, UTF-8
-  void *object;     // Object: the instance
+  // Object: a handle (a std::shared_ptr<PhScriptHandle> in a box), never the
+  // bare pointer.
+  void *object;
   // Object only. The engine's reflected name for what `object` points at, so
   // the script side can present it as that type rather than a bare pointer.
   const char *typeName;
-  // Object only, and usually null. Non-null when the value is a copy the engine
-  // made for this call -- a by-value property such as a Vector3f lives in a
-  // temporary that dies with the call, so it is handed over with ownership.
-  // Given back through releaseObject.
-  //
-  // A PhObject is never handed over this way: the scene owns those.
+  // Object only: the same box, when it is handed over with the value -- given
+  // back through releaseObject by whoever frees the value. Letting go of one
+  // lets go of the handle only: an engine object is watched, not held, and a
+  // by-value property (a Vector3f) is owned by its handle.
   void *owner;
   // List and Map: the elements, flat, and how many there are.
   //
@@ -91,6 +91,15 @@ struct PhRustHostApi {
   // recorded it, relative to the project when it is not absolute.
   void (*logAt)(int32_t level, const char *file, int32_t line,
                 const char *message);
+
+  // Every `object` above is a handle, not the bare pointer: a script keeps what
+  // it is handed past the call while the scene may delete the object, and the
+  // handle is how every later use finds out (PhScriptHandle). These give it a
+  // handle of its own, say whether the object is still there, and say whether
+  // two handles are one object.
+  void *(*retainObject)(void *object);
+  int32_t (*isAlive)(void *object);
+  void *(*objectKey)(void *object);
 };
 
 // What a compiled script library exports. Resolved by name once per load.
@@ -151,4 +160,4 @@ struct PhRustScriptApi {
 
 // Bumped whenever anything above changes shape. The crate carries the same
 // number; a mismatch is reported and the library is not used.
-inline constexpr uint32_t kPhRustAbiVersion = 3;
+inline constexpr uint32_t kPhRustAbiVersion = 4;

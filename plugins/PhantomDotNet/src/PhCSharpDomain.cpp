@@ -300,8 +300,12 @@ PhCSharpDomain::instantiate(const std::string &className, PhObject *host) {
     return nullptr;
   }
 
-  const int64_t handle = bridge->createInstance(className.c_str(), host);
+  // The instance keeps a handle to its host, not the pointer: `this` can be
+  // kept by the script past the host (PhScriptHandle).
+  void *watched = phDotNetWatch(host);
+  const int64_t handle = bridge->createInstance(className.c_str(), watched);
   if (!handle) {
+    phDotNetHostApi()->releaseObject(watched);
     PH_LOG_WARN("DotNet: could not construct '{}'", className);
     return nullptr;
   }

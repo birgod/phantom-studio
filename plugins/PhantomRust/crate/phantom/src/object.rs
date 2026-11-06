@@ -10,9 +10,90 @@ use crate::ffi::*;
 use crate::value::Value;
 use std::ffi::{c_void, CStr, CString};
 
+/// A handle the engine gave this side: what every engine object is held by.
+///
+/// A script keeps what it is handed -- in a field, past the call -- while the
+/// scene may delete the object at any time. The handle is how every later use
+/// finds out: the engine watches the object through it, and answers for one
+/// that is gone instead of reaching freed memory. Dropped, it is given back;
+/// cloned, the engine makes another.
+pub struct ObjectRef(*mut c_void);
+
+impl ObjectRef {
+    /// Takes a handle the engine handed over with ownership.
+    ///
+    /// # Safety
+    /// `pointer` is a handle the engine handed over, not taken twice.
+    pub(crate) unsafe fn adopt(pointer: *mut c_void) -> Option<Self> {
+        (!pointer.is_null()).then_some(Self(pointer))
+    }
+
+    /// Keeps a handle of its own to one the engine only lent for a call.
+    pub fn retain(pointer: *mut c_void) -> Option<Self> {
+        if pointer.is_null() {
+            return None;
+        }
+        let host = host()?;
+        let kept = unsafe { (host.retain_object)(pointer) };
+        (!kept.is_null()).then_some(Self(kept))
+    }
+
+    pub fn as_raw(&self) -> *mut c_void {
+        self.0
+    }
+
+    /// Hands the handle to the engine, which gives it back.
+    pub(crate) fn into_raw(self) -> *mut c_void {
+        let pointer = self.0;
+        std::mem::forget(self);
+        pointer
+    }
+
+    /// False once the object behind it is gone.
+    pub fn is_alive(&self) -> bool {
+        host().is_some_and(|host| unsafe { (host.is_alive)(self.0) } != 0)
+    }
+
+    // What makes two handles the same object: the engine's answer, since each
+    // read of one hands over a handle of its own.
+    fn key(&self) -> *mut c_void {
+        host().map_or(self.0, |host| unsafe { (host.object_key)(self.0) })
+    }
+}
+
+impl Clone for ObjectRef {
+    fn clone(&self) -> Self {
+        Self::retain(self.0).expect("the engine handed back no handle")
+    }
+}
+
+impl Drop for ObjectRef {
+    fn drop(&mut self) {
+        if let Some(host) = host() {
+            unsafe { (host.release_object)(self.0) };
+        }
+    }
+}
+
+impl PartialEq for ObjectRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0 || self.key() == other.key()
+    }
+}
+
+impl std::fmt::Debug for ObjectRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ObjectRef").field(&self.0).finish()
+    }
+}
+
+// Letting go of one only lets go of the handle -- the engine object is watched,
+// not owned -- so it may happen on any thread.
+unsafe impl Send for ObjectRef {}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhObject {
-    pointer: *mut c_void,
+    handle: ObjectRef,
     /// The engine's reflected name for what this points at. Carried rather than
     /// asked for, because not everything reachable from a script is a PhObject
     /// -- a Vector3f is a plain value with no vtable to ask.
@@ -20,22 +101,31 @@ pub struct PhObject {
 }
 
 impl PhObject {
+    /// Keeps a handle of its own to an object the engine lent for a call.
     pub fn from_raw(pointer: *mut c_void, type_name: impl Into<String>) -> Option<Self> {
-        if pointer.is_null() {
-            return None;
-        }
-        Some(Self {
-            pointer,
+        Some(Self::from_ref(ObjectRef::retain(pointer)?, type_name))
+    }
+
+    pub fn from_ref(handle: ObjectRef, type_name: impl Into<String>) -> Self {
+        Self {
+            handle,
             type_name: type_name.into(),
-        })
+        }
     }
 
     pub fn as_raw(&self) -> *mut c_void {
-        self.pointer
+        self.handle.as_raw()
     }
 
     pub fn type_name(&self) -> &str {
         &self.type_name
+    }
+
+    /// False once the engine object is gone. A script that keeps one in a
+    /// field asks this before using it: reading a gone one logs what was there
+    /// and gives `Value::Null`.
+    pub fn is_alive(&self) -> bool {
+        self.handle.is_alive()
     }
 
     /// Reads a property. `Value::Null` when there is no such member, when the
@@ -51,7 +141,7 @@ impl PhObject {
         };
         unsafe {
             Value::take_from_host((host.get_property)(
-                self.pointer,
+                self.handle.as_raw(),
                 kind.as_ptr(),
                 member.as_ptr(),
             ))
@@ -69,7 +159,7 @@ impl PhObject {
         };
         let wire = value.into_wire();
         let accepted =
-            unsafe { (host.set_property)(self.pointer, kind.as_ptr(), member.as_ptr(), wire) };
+            unsafe { (host.set_property)(self.handle.as_raw(), kind.as_ptr(), member.as_ptr(), wire) };
         // Ours to free: this side allocated it, even though the engine is what
         // read it.
         unsafe { crate::value::free_wire(wire) };
@@ -89,7 +179,7 @@ impl PhObject {
         let wire: Vec<PhRustValue> = args.iter().cloned().map(Value::into_wire).collect();
         let answer = unsafe {
             (host.call_method)(
-                self.pointer,
+                self.handle.as_raw(),
                 kind.as_ptr(),
                 member.as_ptr(),
                 wire.as_ptr(),
@@ -103,22 +193,18 @@ impl PhObject {
     }
 }
 
-// A script runs on whichever runtime thread owns its scene, and the engine's
-// own rule is that a scene object is only touched on that thread. The pointer
-// travels with the instance that holds it, so it is no more shared than the
-// instance is.
-unsafe impl Send for PhObject {}
-
 impl crate::value::ToValue for PhObject {
     fn to_value(&self) -> Value {
-        Value::Object(self.pointer, self.type_name.clone())
+        Value::Object(self.handle.clone(), self.type_name.clone())
     }
 }
 
 impl crate::value::FromValue for PhObject {
     fn from_value(value: &Value) -> Option<Self> {
         match value {
-            Value::Object(pointer, name) => PhObject::from_raw(*pointer, name.clone()),
+            Value::Object(handle, name) => {
+                Some(PhObject::from_ref(handle.clone(), name.clone()))
+            }
             _ => None,
         }
     }

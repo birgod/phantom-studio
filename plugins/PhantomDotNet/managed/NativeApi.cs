@@ -61,6 +61,7 @@ public unsafe struct HostApi
     public delegate* unmanaged<int, IntPtr, void> Log;
     public delegate* unmanaged<int, IntPtr, void> Output;
     public delegate* unmanaged<int, IntPtr, int, IntPtr, void> LogAt;
+    public delegate* unmanaged<IntPtr, int> IsAlive;
 }
 
 /// <summary>The engine, as seen from managed code.</summary>
@@ -155,6 +156,10 @@ public static unsafe class Native
         foreach (var ptr in owned)
             if (ptr != IntPtr.Zero) Marshal.FreeCoTaskMem(ptr);
     }
+
+    /// <summary>Whether the object behind a handle is still there.</summary>
+    public static bool IsAlive(IntPtr obj) =>
+        _ready && obj != IntPtr.Zero && _api.IsAlive(obj) != 0;
 
     public static string TypeName(IntPtr obj)
     {

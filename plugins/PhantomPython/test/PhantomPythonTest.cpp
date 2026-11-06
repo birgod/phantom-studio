@@ -1009,6 +1009,48 @@ TEST_F(PhantomPythonTest, AnUnfinishedLineIsShownWhenTheCallReturns) {
       << "an unterminated write never reached the log";
 }
 
+// A script keeps what it is handed for as long as it likes, while the scene
+// may delete the object at any time. Kept past its end, the object says it is
+// gone -- falsy, and ReferenceError on use -- instead of reaching freed memory.
+TEST_F(PhantomPythonTest, AKeptObjectThatWasDestroyedSaysSo) {
+  PhScene3d scene;
+  PhNode3d *node = scene.getRootNode()->createChild("Target");
+
+  PhScriptContext context;
+  context.setValue("node", PhVariant(static_cast<PhObject *>(node)));
+  PhScriptResult kept =
+      scriptingServer->runStringWithContext(R"PY(
+import builtins
+builtins._phantom_kept = node
+assert builtins._phantom_kept
+assert builtins._phantom_kept.name == "Target"
+)PY",
+                                            "python", context);
+  ASSERT_TRUE(kept.success) << kept.diagnostic;
+
+  scene.getRootNode()->takeChild(node);
+
+  PhScriptResult gone = scriptingServer->runString(R"PY(
+import builtins
+kept = builtins._phantom_kept
+assert not kept
+assert "destroyed" in repr(kept)
+try:
+    kept.name
+    raise AssertionError("reading a destroyed object did not raise")
+except ReferenceError as error:
+    assert "destroyed" in str(error), str(error)
+try:
+    kept.get_child_count()
+    raise AssertionError("calling on a destroyed object did not raise")
+except ReferenceError:
+    pass
+del builtins._phantom_kept
+)PY",
+                                                   "python");
+  EXPECT_TRUE(gone.success) << gone.diagnostic;
+}
+
 TEST_F(PhantomPythonTest, ImportModule) {
   scriptingServer->runString(R"(
 import PhantomEngine

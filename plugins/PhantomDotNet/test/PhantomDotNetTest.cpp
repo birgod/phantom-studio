@@ -1658,6 +1658,51 @@ public class Watcher : PhComponent3d
   component->stop();
 }
 
+// A script keeps what it is handed -- here in a plain field, past the call
+// that handed it over -- while the scene may delete the object at any time.
+// Kept past its end, the object says it is gone and reads as nothing, instead
+// of the script reaching freed memory.
+TEST_F(PhantomDotNetTest, AKeptObjectThatWasDestroyedSaysSo) {
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Core;
+using PhantomEngine.Scene3d;
+
+public class Keeper : PhComponent3d
+{
+    [Export] public PhObject? Target;
+    private PhObject? _kept;
+
+    public void Keep() => _kept = Target;
+    public string KeptState() =>
+        _kept is null ? "none" : _kept.IsAlive ? _kept.Name : "gone";
+    public string ReadKept() => _kept?.Name ?? "null";
+}
+)";
+
+  PhScene3d scene;
+  auto *target = scene.createNode("Kept");
+  auto *node = scene.createNode("Keeper Node");
+  auto *component =
+      dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
+  ASSERT_NE(component, nullptr);
+  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+  component->ensureScriptHost().setScriptLanguage("csharp");
+  component->ensureScriptHost().setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript())
+      << component->ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(component->setProperty("Target", target->getId()));
+
+  component->start();
+  component->invoke("Keep", {});
+  EXPECT_EQ(component->invoke("KeptState", {}).toString(), "Kept");
+
+  scene.getRootNode()->takeChild(target);
+  EXPECT_EQ(component->invoke("KeptState", {}).toString(), "gone");
+  // Read anyway: nothing comes back, and nothing is touched.
+  EXPECT_EQ(component->invoke("ReadKept", {}).toString(), "");
+  component->stop();
+}
+
 // A resource member: the other kind of reference. What the panel gives it is an
 // asset picker rather than a list of scene objects, which is a different row --
 // and the difference is decided here, by what the member's type derives from.

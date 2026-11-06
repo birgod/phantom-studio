@@ -92,7 +92,7 @@ fn expand_script(attr: TokenStream, item: TokenStream) -> Result<TokenStream, St
     // break the `Self { .. }` literal an author writes in `Default`, which is
     // the one piece of the class they are asked to write by hand.
     out.push_str(&format!(
-        "#[doc(hidden)]\nstruct {wrapper} {{ inner: {name}, host: *mut ::core::ffi::c_void }}\n"
+        "#[doc(hidden)]\nstruct {wrapper} {{ inner: {name}, host: ::core::option::Option<::phantom::object::ObjectRef> }}\n"
     ));
     // The pointer belongs to the instance, and an instance lives on the thread
     // that owns its scene -- the engine's own rule, not an extra one.
@@ -186,7 +186,9 @@ impl ::phantom::ScriptObject for {wrapper} {{
         use ::phantom::PhDefaultDispatch as _;
         // Restored rather than cleared: a hook may call the engine, which may
         // run another script, which returns here expecting its own object back.
-        let previous = ::phantom::object::enter(self.host);
+        let previous = ::phantom::object::enter(
+            self.host.as_ref().map_or(::core::ptr::null_mut(), |host| host.as_raw()),
+        );
         let result = self.inner.ph_dispatch(name, args);
         ::phantom::object::leave(previous);
         result
@@ -264,6 +266,8 @@ const _: () = {{
                 let previous = ::phantom::object::enter(host);
                 let inner = <{name} as ::core::default::Default>::default();
                 ::phantom::object::leave(previous);
+                // A handle of its own: the one passed in is only lent.
+                let host = ::phantom::object::ObjectRef::retain(host);
                 ::std::boxed::Box::new({wrapper} {{ inner, host }})
             }},
         }});

@@ -12,6 +12,7 @@ struct PhScriptResult;
 class PhVariant;
 class PhTypeInfo;
 class PhEnumInfo;
+class PhObject;
 
 class PhPythonBindings {
 public:
@@ -32,6 +33,10 @@ public:
 
   static pybind11::object toPyObject(const PhVariant &var);
   static PhVariant toPhVariant(const pybind11::object &obj);
+  // Gives a Python object that stands for an engine object a way to tell
+  // whether the object is still there (PhScriptHandle): touching one that is
+  // gone raises ReferenceError rather than reaching freed memory.
+  static void watch(pybind11::object &wrapper, PhObject *object);
 
   static void bindAllTypes(pybind11::module_ &m);
   static void bindAllModules(pybind11::module_ &m);

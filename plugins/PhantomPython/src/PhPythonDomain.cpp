@@ -1162,6 +1162,8 @@ PhPythonDomain::instantiate(const std::string &className, PhObject *host) {
     py::object self = py::reinterpret_steal<py::object>(PyType_GenericNew(
         reinterpret_cast<PyTypeObject *>(cls.ptr()), nullptr, nullptr));
     self.attr("_cpp_ptr") = py::capsule(host, "cpp_ptr");
+    // `self` can be kept by the script past its host (in a list, a global).
+    PhPythonBindings::watch(self, host);
     // The host's own C++ type: attribute access for engine properties resolves
     // through it, while the script's own members stay plain Python attributes.
     self.attr("_cpp_type") = py::str(described->baseTypeName);

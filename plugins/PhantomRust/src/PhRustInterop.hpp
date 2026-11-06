@@ -2,6 +2,7 @@
 
 #include "PhRustAbi.hpp"
 
+class PhObject;
 class PhVariant;
 
 // Conversion across the script boundary.
@@ -25,3 +26,8 @@ void phFreeRustValue(const PhRustValue &value);
 
 // The engine-backed host API, installed into every library that is loaded.
 const PhRustHostApi *phRustHostApi();
+
+// A boxed handle watching `object`, lent to a script object as it is made: it
+// keeps a handle of its own to its host.
+void *phRustWatch(PhObject *object);
+void phRustReleaseWatch(void *watched);

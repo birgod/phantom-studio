@@ -211,8 +211,18 @@ public static class ScriptLoader
         var instance = Activator.CreateInstance(type);
         if (instance is null)
             return 0;
+        // The host comes as a handle of its own, which the instance keeps --
+        // `this` can be kept by the script past its host.
         if (instance is PhObject phantom)
+        {
             phantom.Handle = host;
+            phantom.Owner = host;
+            GC.ReRegisterForFinalize(phantom);
+        }
+        else
+        {
+            Native.ReleaseObject(host);
+        }
 
         var handle = _nextHandle++;
         _instances[handle] = instance;

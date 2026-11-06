@@ -6,8 +6,9 @@
 //! which is always the side that made them.
 
 use crate::ffi::*;
+use crate::object::ObjectRef;
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{c_char, CStr, CString};
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Value {
@@ -17,9 +18,9 @@ pub enum Value {
     Int(i64),
     Double(f64),
     String(String),
-    /// A pointer the engine owns, and the reflected name of what it points at.
-    /// Scripts see this through [`crate::object::PhObject`] rather than raw.
-    Object(*mut c_void, String),
+    /// A handle to an object, and the reflected name of what it is. Scripts
+    /// see this through [`crate::object::PhObject`] rather than raw.
+    Object(ObjectRef, String),
     List(Vec<Value>),
     Map(BTreeMap<String, Value>),
 }
@@ -74,16 +75,14 @@ impl Value {
     /// # Safety
     /// `value` must be one the host API just returned, and not used again.
     pub unsafe fn take_from_host(value: PhRustValue) -> Value {
-        let result = Value::borrow_from(&value);
+        // The handles come with it: an object read is the script's to keep.
+        let result = Value::read(&value, true);
         if let Some(host) = host() {
             if !value.text.is_null() {
                 (host.free_string)(value.text);
             }
             if !value.type_name.is_null() {
                 (host.free_string)(value.type_name);
-            }
-            if !value.owner.is_null() {
-                (host.release_object)(value.owner);
             }
             if !value.items.is_null() {
                 (host.free_list)(value.items);
@@ -98,6 +97,12 @@ impl Value {
     /// # Safety
     /// Every pointer in `value` must be valid for the length of this call.
     pub unsafe fn borrow_from(value: &PhRustValue) -> Value {
+        Value::read(value, false)
+    }
+
+    // `take`: the handles in `value` become this side's. Otherwise each object
+    // gets a handle of its own, and the engine keeps what it lent.
+    unsafe fn read(value: &PhRustValue, take: bool) -> Value {
         let text = |ptr: *const c_char| {
             if ptr.is_null() {
                 String::new()
@@ -109,7 +114,7 @@ impl Value {
             let mut out = Vec::new();
             if !items.is_null() && count > 0 {
                 for i in 0..count as isize {
-                    out.push(Value::borrow_from(&*items.offset(i)));
+                    out.push(Value::read(&*items.offset(i), take));
                 }
             }
             out
@@ -120,7 +125,17 @@ impl Value {
             PH_VALUE_INT => Value::Int(value.integer),
             PH_VALUE_DOUBLE => Value::Double(value.number),
             PH_VALUE_STRING => Value::String(text(value.text)),
-            PH_VALUE_OBJECT => Value::Object(value.object, text(value.type_name)),
+            PH_VALUE_OBJECT => {
+                let handle = if take && !value.owner.is_null() {
+                    ObjectRef::adopt(value.owner)
+                } else {
+                    ObjectRef::retain(value.object)
+                };
+                match handle {
+                    Some(handle) => Value::Object(handle, text(value.type_name)),
+                    None => Value::Null,
+                }
+            }
             PH_VALUE_LIST => Value::List(elements(value.count, value.items)),
             PH_VALUE_MAP => {
                 // Laid out flat as key, value, key, value -- `count` is how many
@@ -162,9 +177,12 @@ impl Value {
                 out.kind = PH_VALUE_STRING;
                 out.text = into_c_string(v);
             }
-            Value::Object(ptr, name) => {
+            Value::Object(handle, name) => {
+                // Handed to the engine with the value, and given back when the
+                // value is freed (free_wire).
                 out.kind = PH_VALUE_OBJECT;
-                out.object = ptr;
+                out.object = handle.into_raw();
+                out.owner = out.object;
                 out.type_name = into_c_string(name);
             }
             Value::List(items) => {
@@ -217,6 +235,11 @@ fn into_block(items: Vec<Value>) -> (*const PhRustValue, i32) {
 /// # Safety
 /// `value` must have come from [`Value::into_wire`] and not been freed.
 pub unsafe fn free_wire(value: PhRustValue) {
+    if !value.owner.is_null() {
+        if let Some(host) = host() {
+            (host.release_object)(value.owner);
+        }
+    }
     if !value.text.is_null() {
         drop(CString::from_raw(value.text as *mut c_char));
     }

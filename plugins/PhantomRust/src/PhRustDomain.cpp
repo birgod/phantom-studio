@@ -301,7 +301,12 @@ PhRustDomain::instantiate(const std::string &className, PhObject *host) {
     return nullptr;
   }
 
-  const uint64_t handle = _library->api().create(className.c_str(), host);
+  // Lent for the call: the script object keeps a handle of its own to its host,
+  // not the pointer, so it reaches the host only while the host is there
+  // (PhScriptHandle) -- also from a job that outlives the instance.
+  void *watched = phRustWatch(host);
+  const uint64_t handle = _library->api().create(className.c_str(), watched);
+  phRustReleaseWatch(watched);
   if (!handle) {
     PH_LOG_WARN("Rust: could not construct '{}'", className);
     return nullptr;

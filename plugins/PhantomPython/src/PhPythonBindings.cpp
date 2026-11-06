@@ -7,6 +7,7 @@
 #include <PhObject.hpp>
 #include <PhObjectAffinity.hpp>
 #include <PhScriptClass.hpp>
+#include <PhScriptHandle.hpp>
 #include <PhScriptNaming.hpp>
 #include <PhScriptOutput.hpp>
 #include <PhScriptTypes.hpp>
@@ -84,6 +85,39 @@ std::map<std::string, py::object> g_pythonScopes;
 
 PhTypeInfo *pythonObjectType(py::object object);
 void *cppObjectPointer(py::object object, PhTypeInfo *targetType = nullptr);
+
+// The handle a wrapper of an engine object carries (see
+// PhPythonBindings::watch); null for a value the wrapper owns.
+std::shared_ptr<PhScriptHandle> scriptHandleOf(const py::object &object) {
+  if (!py::hasattr(object, "_cpp_handle"))
+    return nullptr;
+  auto capsule = object.attr("_cpp_handle").cast<py::capsule>();
+  auto *held =
+      static_cast<std::shared_ptr<PhScriptHandle> *>(capsule.get_pointer());
+  return held ? *held : nullptr;
+}
+
+void attachScriptHandle(py::object &wrapper,
+                        std::shared_ptr<PhScriptHandle> handle) {
+  if (!handle)
+    return;
+  wrapper.attr("_cpp_handle") =
+      py::capsule(new std::shared_ptr<PhScriptHandle>(std::move(handle)),
+                  "cpp_handle", [](void *p) {
+                    delete static_cast<std::shared_ptr<PhScriptHandle> *>(p);
+                  });
+}
+
+// Whether a wrapper still stands for something: false once the engine object
+// it stands for is gone, which is what `if node:` asks.
+bool wrapperIsAlive(const py::object &object) {
+  try {
+    const auto handle = scriptHandleOf(object);
+    return !handle || handle->isAlive();
+  } catch (const std::exception &) {
+    return false;
+  }
+}
 
 struct PythonStreamCapture {
   py::object sys = py::none();
@@ -300,12 +334,18 @@ PhScriptResult runPythonString(const std::string &code,
 py::object callReflectedMethod(const PhMethodInfo *methodInfo, void *object,
                                const std::vector<PhVariant> &args,
                                void *owner = nullptr,
-                               const PhTypeInfo *ownerType = nullptr) {
+                               const PhTypeInfo *ownerType = nullptr,
+                               const PhScriptHandle *handle = nullptr) {
   PhInvokeResult result;
   {
     py::gil_scoped_release release;
-    phRunWhereOwned(owner, ownerType,
-                    [&] { result = methodInfo->tryCall(object, args); });
+    phRunWhereOwned(owner, ownerType, [&] {
+      // Asked again where the object lives: it may have gone on its own
+      // thread since this one looked.
+      if (handle)
+        handle->resolve();
+      result = methodInfo->tryCall(object, args);
+    });
   }
   if (!result.success) {
     throw std::runtime_error(result.diagnostic);
@@ -675,6 +715,9 @@ py::object wrapReflectedObject(PhTypeInfo *typeInfo,
 py::object wrapBorrowedReflectedObject(PhTypeInfo *typeInfo, void *object) {
   if (!typeInfo || !object)
     return py::none();
+  // Made before the type is narrowed below: the handle finds the PhObject from
+  // the pointer as the type it was handed over as.
+  auto handle = std::make_shared<PhScriptHandle>(object, typeInfo);
 
   if (auto *objectType = PhTypeRegistry::getTypeByName("Object")) {
     if (typeInfo == objectType || typeInfo->isDerivedFrom(objectType)) {
@@ -701,6 +744,8 @@ py::object wrapBorrowedReflectedObject(PhTypeInfo *typeInfo, void *object) {
   instance.attr("_cpp_ptr") = py::capsule(object, "cpp_ptr");
   instance.attr("_cpp_type") = py::str(typeInfo->getName());
   instance.attr("_cpp_borrowed") = py::bool_(true);
+  if (handle->isObject())
+    attachScriptHandle(instance, std::move(handle));
   return instance;
 }
 
@@ -725,7 +770,14 @@ void *cppObjectPointer(py::object object, PhTypeInfo *targetType) {
     return nullptr;
   }
 
-  void *ptr = object.attr("_cpp_ptr").cast<py::capsule>();
+  // A borrowed engine object is asked whether it is still there; gone, this
+  // raises (ReferenceError on the Python side) instead of handing back the
+  // pointer it had.
+  void *ptr = nullptr;
+  if (const auto handle = scriptHandleOf(object))
+    ptr = handle->resolve();
+  else
+    ptr = object.attr("_cpp_ptr").cast<py::capsule>();
   if (!ptr || !targetType)
     return ptr;
 
@@ -822,6 +874,8 @@ std::string reflectedObjectRepr(PhTypeInfo *typeInfo,
   if (!id.empty())
     text += " id='" + id + "'";
   try {
+    if (!wrapperIsAlive(object))
+      return "<PhantomEngine." + typeName + " destroyed>";
     if (py::hasattr(object, "_cpp_borrowed"))
       text += " borrowed";
   } catch (const std::exception &) {
@@ -1541,11 +1595,15 @@ py::object getReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
                              "' has no property '" + name + "'");
   }
 
+  const auto handle = scriptHandleOf(object);
   PhPropertyResult result;
   {
     py::gil_scoped_release release;
-    phRunWhereOwned(ptr, typeInfo,
-                    [&] { result = propertyInfo->tryGetValue(adjustedPtr); });
+    phRunWhereOwned(ptr, typeInfo, [&] {
+      if (handle)
+        handle->resolve();
+      result = propertyInfo->tryGetValue(adjustedPtr);
+    });
   }
   if (!result.success)
     throw std::runtime_error(result.diagnostic);
@@ -1569,10 +1627,13 @@ void setReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
   }
 
   const PhVariant converted = toPhVariantForProperty(propertyInfo, value);
+  const auto handle = scriptHandleOf(object);
   PhPropertyResult result;
   {
     py::gil_scoped_release release;
     phRunWhereOwned(ptr, typeInfo, [&] {
+      if (handle)
+        handle->resolve();
       result = propertyInfo->trySetValue(adjustedPtr, converted);
     });
   }
@@ -1613,7 +1674,8 @@ py::object callReflectedObjectMethod(PhTypeInfo *fallbackTypeInfo,
       buildMethodArguments(methodInfo, args, kwargs);
   if (methodInfo->isStatic())
     return callReflectedMethod(methodInfo, nullptr, variants);
-  return callReflectedMethod(methodInfo, adjustedPtr, variants, ptr, typeInfo);
+  return callReflectedMethod(methodInfo, adjustedPtr, variants, ptr, typeInfo,
+                             scriptHandleOf(object).get());
 }
 
 bool hasReflectedMethod(PhTypeInfo *fallbackTypeInfo, py::object object,
@@ -2223,6 +2285,10 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
   }
 }
 
+void PhPythonBindings::watch(py::object &wrapper, PhObject *object) {
+  attachScriptHandle(wrapper, PhScriptHandle::watching(object));
+}
+
 PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
   if (obj.is_none())
     return PhVariant(nullptr);
@@ -2351,6 +2417,8 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
 
       void *ptr = cppObjectPointer(obj);
       return PhVariant::fromRawPtr(ptr, &typeInfo->getTypeInfo());
+    } catch (const PhObjectGoneError &) {
+      throw; // handing on a destroyed object is the script's error to see
     } catch (const std::exception &) {
     }
   }
@@ -2452,6 +2520,16 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
            "    return __phantom_repr_invoke(self)\n",
            reprGlobals);
   class_dict["__repr__"] = reprGlobals["__phantom_repr"];
+  // False once the engine object is gone, so a script keeping one can ask
+  // `if self.target:` before using it (Unity's destroyed object compares to
+  // null the same way).
+  py::dict boolGlobals;
+  boolGlobals["__phantom_alive"] = py::cpp_function(
+      [](py::object self) -> bool { return wrapperIsAlive(self); });
+  py::exec("def __phantom_bool(self):\n"
+           "    return __phantom_alive(self)\n",
+           boolGlobals);
+  class_dict["__bool__"] = boolGlobals["__phantom_bool"];
   class_dict["__str__"] = reprGlobals["__phantom_repr"];
   py::dict dirGlobals;
   dirGlobals["__phantom_dir_invoke"] =
@@ -2709,8 +2787,8 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
             std::vector<PhVariant> variants =
                 buildMethodArguments(methodInfo, args, kwargs);
 
-            return callReflectedMethod(methodInfo, ptr, variants, ptr,
-                                       typeInfo);
+            return callReflectedMethod(methodInfo, ptr, variants, ptr, typeInfo,
+                                       scriptHandleOf(self).get());
           });
       py::exec("def __phantom_method(self, *args, **kwargs):\n"
                "    return __phantom_invoke(self, *args, **kwargs)\n",
@@ -2898,6 +2976,17 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
 
 PYBIND11_EMBEDDED_MODULE(PhantomEngine, m) {
   m.doc() = "PhantomStudio Engine Python bindings";
+
+  // An engine object a script kept past its end: Python's own word for a
+  // reference whose referent is gone.
+  py::register_exception_translator([](std::exception_ptr error) {
+    try {
+      if (error)
+        std::rethrow_exception(error);
+    } catch (const PhObjectGoneError &gone) {
+      PyErr_SetString(PyExc_ReferenceError, gone.what());
+    }
+  });
 
   // Modules first: a type is bound into its own module, which has to exist by
   // then.
