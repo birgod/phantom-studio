@@ -69,7 +69,6 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
   PhThread::setCurrentThreadName("Body Tracker");
   // Tracking finishes when it does; the scene's steps have deadlines.
   PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
-  PhMlServer *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
 
   struct Loaded {
     std::string path;
@@ -83,17 +82,8 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
     if (path != loaded.path) {
       loaded = {};
       loaded.path = path;
-      if (!path.empty() && ml) {
-        PhModelDesc desc;
-        desc.path = path;
-        desc.backend = model->backend();
-        desc.device = model->device();
-        // Beside a scene, not over it: a share of the cores, and no spinning
-        // while it waits (the editor and the camera need the rest).
-        desc.options["intraOpThreads"] =
-            std::to_string(PhThread::backgroundComputeThreads());
-        desc.options["allowSpinning"] = "0";
-        loaded.session = ml->createSession(desc);
+      if (model && !path.empty()) {
+        loaded.session = model->openWorkerSession();
         if (loaded.session && !loaded.session->inputSpecs().empty()) {
           const auto size =
               phPictureInputSize(loaded.session->inputSpecs()[0].shape);

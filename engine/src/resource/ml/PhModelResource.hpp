@@ -22,13 +22,20 @@ public:
   PhModelResource();
   ~PhModelResource() override;
 
-  // Asset source (model file). Stored here; the session is built lazily on load.
+  // Asset source (model file). Stored here; the session is built lazily on
+  // load.
   bool loadSource(const std::string &path) override;
   // The model file, for a user that loads its own session (one that runs on
   // its own thread: a session is not run from two at once).
   const std::string &path() const;
+  // A session of the caller's own, to run beside a scene on a worker thread:
+  // a share of the cores, and no spinning while it waits (the editor and the
+  // cameras need the rest). Null if the model does not load (no file, or no
+  // backend for it).
+  std::unique_ptr<PhMlSession> openWorkerSession() const;
 
-  // Explicit backend name ("" = resolve by file extension / default) and device.
+  // Explicit backend name ("" = resolve by file extension / default) and
+  // device.
   const std::string &backend() const;
   void setBackend(const std::string &backend);
   PhMlDevice device() const;
@@ -39,8 +46,8 @@ public:
   std::vector<PhTensorSpec> inputSpecs() const;
   std::vector<PhTensorSpec> outputSpecs() const;
 
-  // Human-readable I/O summaries for the property panel (read-only). Empty until
-  // the model is loaded.
+  // Human-readable I/O summaries for the property panel (read-only). Empty
+  // until the model is loaded.
   std::string inputInfo() const;
   std::string outputInfo() const;
 

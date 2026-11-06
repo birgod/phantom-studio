@@ -4,6 +4,7 @@
 #include "PhMlBackend.hpp"
 #include "PhMlServer.hpp"
 #include "PhReflection.hpp"
+#include "PhThread.hpp"
 
 struct PhModelResource::Impl {
   std::string path;
@@ -18,6 +19,20 @@ PhModelResource::PhModelResource() : _impl(std::make_unique<Impl>()) {}
 PhModelResource::~PhModelResource() = default;
 
 const std::string &PhModelResource::path() const { return _impl->path; }
+
+std::unique_ptr<PhMlSession> PhModelResource::openWorkerSession() const {
+  auto *server = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  if (_impl->path.empty() || !server)
+    return nullptr;
+  PhModelDesc desc;
+  desc.path = _impl->path;
+  desc.backend = _impl->backend;
+  desc.device = _impl->device;
+  desc.options["intraOpThreads"] =
+      std::to_string(PhThread::backgroundComputeThreads());
+  desc.options["allowSpinning"] = "0";
+  return server->createSession(desc);
+}
 
 bool PhModelResource::loadSource(const std::string &path) {
   _impl->path = path;

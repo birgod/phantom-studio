@@ -57,3 +57,15 @@ set_target_properties(PhFaceTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhFaceTest)
+
+add_executable(PhMattingTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMattingTest.cpp)
+
+target_link_libraries(PhMattingTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMattingTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMattingTest)
