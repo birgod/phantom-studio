@@ -159,8 +159,17 @@ PhPcapCapture::Read PhPcapCapture::next(PhPcapFrame &frame) {
 }
 
 void PhPcapCapture::breakLoop() {
+#ifdef _WIN32
+  // Not on Windows, where it would lose frames. A read that wakes to find the
+  // flag set, with a batch just taken from the driver and none of it handed
+  // over yet, returns without keeping its place (pcap-npf.c, pcap_read_npf),
+  // and that batch is gone: the driver has counted it received, so nothing says
+  // so. The read timeout always holds there, so next() comes back without being
+  // asked.
+#else
   if (_handle)
     _api.breakloop(_handle);
+#endif
 }
 
 void PhPcapCapture::stopWaiting() {

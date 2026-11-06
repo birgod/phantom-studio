@@ -13,8 +13,9 @@ struct PhPcapDevice {
   bool loopback = false;
 };
 
-// The network interfaces there are to capture on. Can take a good part of a
-// second on Windows, so it is not for a thread that is doing anything else.
+// The network interfaces there are to capture on. This asks every adapter's
+// driver, so how long it takes is theirs to decide (17 ms on one Windows
+// machine with eight of them): not for a thread that has to keep time.
 std::vector<PhPcapDevice> phPcapDevices(const PhPcapApi &api, std::string &why);
 
 // One interface being captured.
@@ -65,7 +66,8 @@ public:
   Read next(PhPcapFrame &frame);
   const std::string &error() const;
 
-  // Whatever next() is blocked in returns. From any thread, while open.
+  // Whatever next() is blocked in returns, by the read timeout at the latest.
+  // From any thread, while open.
   void breakLoop();
   // From here next() returns Idle rather than waiting: for taking what is left.
   void stopWaiting();

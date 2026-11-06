@@ -55,8 +55,8 @@ public:
   // The interfaces to choose from as "name\tlabel" per line, `current` among
   // them whether or not it is here now. Answers at once from what was last
   // found out, and has that looked up again when it is old: a property's
-  // choices are asked for on the scene's thread, and looking takes too long for
-  // that.
+  // choices are asked for on the scene's thread, again and again, and how long
+  // looking takes is up to the drivers.
   std::string deviceChoices(const std::string &current) const;
   // Bumped when the choices change, so a panel can be told.
   uint64_t deviceChoicesRevision() const;

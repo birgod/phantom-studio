@@ -1653,6 +1653,11 @@ const PhPcapApi kFakeApi = {
         fake.wake.wait_for(lock, 5ms, ready);
       if (fake.breakPending) {
         fake.breakPending = false;
+#ifdef _WIN32
+        // What Npcap's read does with the batch it has just taken from the
+        // driver, when it wakes to find itself told to break.
+        fake.frames.clear();
+#endif
         return PCAP_ERROR_BREAK;
       }
       if (fake.failReads)
@@ -1934,7 +1939,9 @@ TEST_F(PhantomPcapRecorderTest, StartingTakesItsTimeElsewhere) {
   EXPECT_FALSE(recorder.isActive());
 }
 
-// On Linux a read with no traffic may wait for ever, timeout or not.
+#ifndef _WIN32
+// On Linux a read with no traffic may wait for ever, timeout or not. (On
+// Windows the timeout always holds, and being told to break would lose frames.)
 TEST_F(PhantomPcapRecorderTest, StopsAReadThatIsWaitingForNothing) {
   fake.blockUntilAsked = true;
   recorder.start(settings);
@@ -1946,6 +1953,7 @@ TEST_F(PhantomPcapRecorderTest, StopsAReadThatIsWaitingForNothing) {
   ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
   EXPECT_LT(msBetween(before, std::chrono::steady_clock::now()), 2000.0);
 }
+#endif
 
 // What arrived before the stop but was still in the kernel belongs to the take.
 TEST_F(PhantomPcapRecorderTest, TakesWhatIsLeftWhenItStops) {
@@ -2233,6 +2241,60 @@ TEST(PhantomPcapLive, RecordsWhatCrossesTheLoopback) {
   const int64_t stampSeconds = file.times.front() / 1000000000;
   EXPECT_LT(std::llabs(int64_t(sentAt) - stampSeconds), 30);
   EXPECT_TRUE(file.damage.empty());
+}
+
+// Stopping in the middle of a burst, with frames just read into libpcap's
+// buffer. The driver counts them as received whatever becomes of them after
+// that, so only the file can tell.
+TEST(PhantomPcapLive, KeepsTheLastFramesOfABurst) {
+  std::string why;
+  const PhPcapApi *api = phPcapLiveApi(why);
+  if (!api)
+    GTEST_SKIP() << why;
+  const auto devices = phPcapDevices(*api, why);
+  const auto loopback =
+      std::find_if(devices.begin(), devices.end(),
+                   [](const PhPcapDevice &d) { return d.loopback; });
+  if (loopback == devices.end())
+    GTEST_SKIP() << "no loopback interface to capture on. " << why;
+
+  const auto dir = scratchFile("live-burst");
+  std::error_code ignored;
+  std::filesystem::remove_all(dir, ignored);
+
+  Listener listener;
+  PhUdpSocket sender;
+  ASSERT_TRUE(sender.open());
+  const PhEndpoint to(PhIpAddress::loopback(), listener.port);
+  for (int round = 0; round < 5; ++round) {
+    PhPcapRecorder recorder;
+    PhPcapRecorder::Settings settings;
+    settings.device = loopback->name;
+    settings.path = pathText(dir / "burst.pcap");
+    settings.filter = std::format("udp port {}", listener.port);
+    recorder.start(settings);
+    ASSERT_TRUE(waitFor(
+        [&] { return recorder.state() != PhPcapRecorder::State::Starting; }));
+    if (recorder.state() != PhPcapRecorder::State::Recording)
+      GTEST_SKIP() << recorder.status();
+
+    constexpr int kFrames = 5000;
+    char payload[1200] = {};
+    char drain[2048];
+    PhEndpoint from;
+    for (int i = 0; i < kFrames; ++i) {
+      ASSERT_GT(sender.sendTo(payload, sizeof(payload), to), 0);
+      if (i % 16 == 0)
+        while (listener.socket.receiveFrom(drain, sizeof(drain), from) > 0) {
+        }
+    }
+    recorder.stop(); // straight after the last one
+    ASSERT_TRUE(waitFor(
+        [&] { return recorder.state() == PhPcapRecorder::State::Idle; }));
+    EXPECT_EQ(recorder.packets(), uint64_t(kFrames))
+        << "round " << round << ": " << recorder.status();
+    EXPECT_EQ(recorder.dropped(), 0u) << recorder.status();
+  }
 }
 
 // ── The recorder node ─────────────────────────────────────────────────────
