@@ -82,6 +82,8 @@
 !PhantomRfidChip/**
 !PhantomROS/
 !PhantomROS/**
+!PhantomRPLidar/
+!PhantomRPLidar/**
 !PhantomRSLidar/
 !PhantomRSLidar/**
 !PhantomURG/

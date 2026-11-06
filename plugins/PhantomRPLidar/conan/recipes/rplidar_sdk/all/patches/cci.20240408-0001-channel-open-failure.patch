@@ -1,0 +1,12 @@
+diff --git a/sdk/src/sl_async_transceiver.cpp b/sdk/src/sl_async_transceiver.cpp
+index c8033a5..92b6e16 100644
+--- a/sdk/src/sl_async_transceiver.cpp
++++ b/sdk/src/sl_async_transceiver.cpp
+@@ -201,7 +201,6 @@ u_result AsyncTransceiver::openChannelAndBind(IChannel* channel)
+ 		rp::hal::AutoLocker l(_opLocker);
+ 
+         // try to open the channel ...
+-        Result<nullptr_t> ans = SL_RESULT_OK;
+ 
+         if (!channel->open()) {
+             ans= RESULT_OPERATION_FAIL;

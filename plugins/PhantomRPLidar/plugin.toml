@@ -1,0 +1,10 @@
+[plugin]
+id = "RPLidar"
+name = "Slamtec RPLIDAR"
+version = "0.1.0"
+module = "RPLidar"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Slamtec 2D LiDARs (RPLIDAR A, S, C and T series) as devices, over USB, serial or Ethernet."
+category = "Hardware"
+default_enabled = false

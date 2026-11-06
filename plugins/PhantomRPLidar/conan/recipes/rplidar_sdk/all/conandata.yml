@@ -1,0 +1,10 @@
+sources:
+  # The last release (v2.1.0) predates the C1 and the async fetching rewrite:
+  # master as of 99478e5 (2024-04-08).
+  "cci.20240408":
+    url: "https://github.com/Slamtec/rplidar_sdk/archive/99478e5fb90de3b4a6db0080acacd373f8b36869.tar.gz"
+    sha256: "0484d68df785b69123f749328653b11228d89546930ad6ae0573053708676713"
+patches:
+  "cci.20240408":
+    - patch_file: "patches/cci.20240408-0001-channel-open-failure.patch"
+      patch_description: "AsyncTransceiver::openChannelAndBind declared a second `ans` inside its block, so a channel that would not open (no such serial port, nobody listening on that address) set that one and the function returned the outer RESULT_OK: ILidarDriver::connect said it was connected with nothing bound, and a socket it never closed was left behind. Not fixed upstream as of 99478e5; drop this when it is."
