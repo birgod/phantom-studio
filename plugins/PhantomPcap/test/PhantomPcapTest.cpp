@@ -1,13 +1,18 @@
 #include <PhFilePath.hpp>
 #include <PhGraphPort.hpp>
 #include <PhIpAddress.hpp>
+#include <PhPcapApi.hpp>
+#include <PhPcapCapture.hpp>
 #include <PhPcapIndex.hpp>
 #include <PhPcapPacket.hpp>
 #include <PhPcapPlayer.hpp>
 #include <PhPcapPlayerNode.hpp>
 #include <PhPcapReader.hpp>
+#include <PhPcapRecorder.hpp>
+#include <PhPcapRecorderNode.hpp>
 #include <PhPcapUdpSink.hpp>
 #include <PhPcapWriter.hpp>
+#include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhSceneTransport.hpp>
 #include <PhUdpSocket.hpp>
@@ -15,7 +20,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -28,8 +36,9 @@
 #include <thread>
 #include <vector>
 
-// No network card and no Npcap: captures are written here and played back over
-// loopback, so what is tested is everything between a file and a socket.
+// No network card and, but for one test, no Npcap: captures are written here
+// and played back over loopback, and recording goes through a stand-in for
+// libpcap's capturing half.
 
 namespace {
 
@@ -1481,4 +1490,922 @@ TEST(PhantomPcapNode, PlaysOnStartWhenAskedTo) {
   node.onStop();
   EXPECT_EQ(node.transport()->playbackState(), PhPlaybackState::Stopped);
   node.onUnload();
+}
+
+// ── Recording ─────────────────────────────────────────────────────────────
+// Capturing takes a driver and privileges no test machine can be counted on to
+// have, so libpcap's capturing half is stood in for here, through the same
+// table the real one comes in. One test at the end uses the real one, where it
+// is.
+
+namespace {
+
+// A network interface and libpcap's view of it, in one.
+struct FakeLive {
+  struct Queued {
+    int64_t timeNs;
+    Bytes bytes;
+    uint32_t wire;
+  };
+
+  std::mutex mutex;
+  std::condition_variable wake;
+  std::deque<Queued> frames;
+  bool breakPending = false;
+  bool nonBlocking = false;
+
+  // How it behaves.
+  bool blockUntilAsked = false;   // reads wait with no timeout, as Linux's can
+  bool holdUntilDraining = false; // frames stay in the kernel until the end
+  bool endless = false;           // there is always another frame
+  bool failReads = false;
+  bool refuseCreate = false;
+  bool refuseFilter = false;
+  int activateResult = 0;
+  int precision = PCAP_TSTAMP_PRECISION_NANO;
+  std::chrono::milliseconds activateTakes{0};
+  pcap_stat stats{};
+  std::vector<std::string> deviceLines; // name, description, name, ...
+
+  // What it was asked.
+  std::string opened;
+  std::string filter;
+  int snapLength = 0;
+  int promiscuous = -1;
+  int bufferBytes = 0;
+  int timeoutMs = 0;
+  int askedPrecision = -1;
+  int programsFreed = 0;
+  int closed = 0;
+
+  // What it hands out.
+  pcap_pkthdr header{};
+  Bytes current;
+  std::vector<pcap_if_t> deviceList;
+
+  void push(int64_t timeNs, const Bytes &bytes, uint32_t wire = 0) {
+    {
+      std::lock_guard lock(mutex);
+      frames.push_back({timeNs, bytes, wire ? wire : uint32_t(bytes.size())});
+    }
+    wake.notify_all();
+  }
+};
+
+FakeLive *gFake = nullptr;
+pcap_t *fakeHandle() { return reinterpret_cast<pcap_t *>(gFake); }
+
+const PhPcapApi kFakeApi = {
+    // findalldevs
+    [](pcap_if_t **all, char *) -> int {
+      auto &list = gFake->deviceList;
+      list.assign(gFake->deviceLines.size() / 2, pcap_if_t{});
+      for (size_t i = 0; i < list.size(); ++i) {
+        list[i].name = gFake->deviceLines[i * 2].data();
+        list[i].description = gFake->deviceLines[i * 2 + 1].empty()
+                                  ? nullptr
+                                  : gFake->deviceLines[i * 2 + 1].data();
+        list[i].next = i + 1 < list.size() ? &list[i + 1] : nullptr;
+      }
+      *all = list.empty() ? nullptr : list.data();
+      return 0;
+    },
+    // freealldevs
+    [](pcap_if_t *) {},
+    // create
+    [](const char *device, char *error) -> pcap_t * {
+      if (gFake->refuseCreate) {
+        std::strcpy(error, "no such thing");
+        return nullptr;
+      }
+      gFake->opened = device;
+      return fakeHandle();
+    },
+    // set_snaplen
+    [](pcap_t *, int bytes) -> int {
+      gFake->snapLength = bytes;
+      return 0;
+    },
+    // set_promisc
+    [](pcap_t *, int on) -> int {
+      gFake->promiscuous = on;
+      return 0;
+    },
+    // set_timeout
+    [](pcap_t *, int ms) -> int {
+      gFake->timeoutMs = ms;
+      return 0;
+    },
+    // set_buffer_size
+    [](pcap_t *, int bytes) -> int {
+      gFake->bufferBytes = bytes;
+      return 0;
+    },
+    // set_tstamp_type
+    [](pcap_t *, int) -> int { return 0; },
+    // set_tstamp_precision
+    [](pcap_t *, int precision) -> int {
+      gFake->askedPrecision = precision;
+      return 0;
+    },
+    // get_tstamp_precision
+    [](pcap_t *) -> int { return gFake->precision; },
+    // activate
+    [](pcap_t *) -> int {
+      std::this_thread::sleep_for(gFake->activateTakes);
+      return gFake->activateResult;
+    },
+    // geterr
+    [](pcap_t *) -> char * {
+      static char text[] = "what the fake says went wrong";
+      return text;
+    },
+    // statustostr
+    [](int status) -> const char * {
+      return status > 0 ? "a warning" : "a failure";
+    },
+    // close
+    [](pcap_t *) { ++gFake->closed; },
+    // datalink
+    [](pcap_t *) -> int { return DLT_EN10MB; },
+    // compile
+    [](pcap_t *, bpf_program *, const char *text, int, bpf_u_int32) -> int {
+      if (gFake->refuseFilter)
+        return PCAP_ERROR;
+      gFake->filter = text;
+      return 0;
+    },
+    // setfilter
+    [](pcap_t *, bpf_program *) -> int { return 0; },
+    // freecode
+    [](bpf_program *) { ++gFake->programsFreed; },
+    // next_ex
+    [](pcap_t *, pcap_pkthdr **header, const u_char **data) -> int {
+      FakeLive &fake = *gFake;
+      std::unique_lock lock(fake.mutex);
+      const auto ready = [&] {
+        return fake.breakPending || fake.failReads || fake.endless ||
+               !fake.frames.empty();
+      };
+      if (fake.blockUntilAsked && !fake.nonBlocking)
+        fake.wake.wait(lock, ready);
+      else if (!fake.nonBlocking)
+        fake.wake.wait_for(lock, 5ms, ready);
+      if (fake.breakPending) {
+        fake.breakPending = false;
+        return PCAP_ERROR_BREAK;
+      }
+      if (fake.failReads)
+        return PCAP_ERROR;
+      if (fake.holdUntilDraining && !fake.nonBlocking)
+        return 0;
+      if (fake.endless)
+        fake.frames.push_back(
+            {kStartNs, udpFrame(2368, text("again and again")), 57});
+      if (fake.frames.empty())
+        return 0;
+
+      const FakeLive::Queued next = std::move(fake.frames.front());
+      fake.frames.pop_front();
+      fake.current = next.bytes;
+      const int64_t perSecond =
+          fake.precision == PCAP_TSTAMP_PRECISION_NANO ? 1000000000 : 1000000;
+      const int64_t units =
+          next.timeNs /
+          (fake.precision == PCAP_TSTAMP_PRECISION_NANO ? 1 : 1000);
+      fake.header.ts.tv_sec =
+          static_cast<decltype(fake.header.ts.tv_sec)>(units / perSecond);
+      fake.header.ts.tv_usec =
+          static_cast<decltype(fake.header.ts.tv_usec)>(units % perSecond);
+      fake.header.caplen = static_cast<bpf_u_int32>(fake.current.size());
+      fake.header.len = next.wire;
+      *header = &fake.header;
+      *data = fake.current.data();
+      return 1;
+    },
+    // breakloop
+    [](pcap_t *) {
+      {
+        std::lock_guard lock(gFake->mutex);
+        gFake->breakPending = true;
+      }
+      gFake->wake.notify_all();
+    },
+    // setnonblock
+    [](pcap_t *, int on, char *) -> int {
+      {
+        std::lock_guard lock(gFake->mutex);
+        gFake->nonBlocking = on != 0;
+      }
+      gFake->wake.notify_all();
+      return 0;
+    },
+    // stats
+    [](pcap_t *, pcap_stat *out) -> int {
+      std::lock_guard lock(gFake->mutex);
+      *out = gFake->stats;
+      return 0;
+    },
+};
+
+struct ReadBack {
+  int linkType = 0;
+  std::vector<int64_t> times;
+  std::vector<std::string> payloads;
+  std::vector<size_t> wireLengths;
+  std::string damage;
+};
+
+ReadBack readBack(const std::filesystem::path &path) {
+  ReadBack out;
+  PhPcapReader reader;
+  std::string why;
+  EXPECT_TRUE(reader.open(path, why)) << why;
+  out.linkType = reader.linkType();
+  PhPcapDatagramParser parser;
+  PhPcapFrame frame;
+  while (reader.next(frame)) {
+    out.times.push_back(frame.timeNs);
+    out.wireLengths.push_back(frame.wireLength);
+    PhPcapDatagram datagram;
+    out.payloads.push_back(
+        parser.parse(frame, datagram) == PhPcapParse::Datagram
+            ? std::string(reinterpret_cast<const char *>(datagram.payload),
+                          datagram.size)
+            : std::string());
+  }
+  out.damage = reader.damage();
+  return out;
+}
+
+class PhantomPcapRecorderTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    gFake = &fake;
+    std::error_code ignored;
+    std::filesystem::remove_all(dir(), ignored);
+    std::filesystem::create_directories(dir());
+    recorder.setApi(&kFakeApi);
+    settings.device = "eth7";
+    settings.path = pathText(dir() / "take.pcap");
+    settings.filter = "udp";
+  }
+  void TearDown() override {
+    recorder.close();
+    gFake = nullptr;
+  }
+
+  static std::filesystem::path dir() { return scratchFile("recorded"); }
+
+  bool becomes(PhPcapRecorder::State state, PhPcapRecorder &who) {
+    return waitFor([&] { return who.state() == state; });
+  }
+  bool becomes(PhPcapRecorder::State state) { return becomes(state, recorder); }
+
+  void take(const std::vector<std::string> &payloads) {
+    recorder.start(settings);
+    ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording)) << recorder.status();
+    int64_t at = kStartNs;
+    for (const std::string &payload : payloads)
+      fake.push(at++, udpFrame(2368, text(payload)));
+    recorder.stop();
+    ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  }
+
+  FakeLive fake;
+  PhPcapRecorder recorder;
+  PhPcapRecorder::Settings settings;
+};
+
+} // namespace
+
+TEST_F(PhantomPcapRecorderTest, WhatCrossesTheInterfaceIsInTheFile) {
+  EXPECT_EQ(recorder.status(), "Not recording.");
+  EXPECT_FALSE(recorder.isActive());
+
+  recorder.start(settings);
+  EXPECT_TRUE(recorder.isActive());
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording)) << recorder.status();
+
+  fake.push(kStartNs, udpFrame(2368, text("first")));
+  fake.push(kStartNs + 7, udpFrame(2369, text("second")), 4000);
+  ASSERT_TRUE(waitFor([&] { return recorder.packets() == 2; }));
+  EXPECT_NE(recorder.status().find("Recording to"), std::string::npos);
+  EXPECT_NE(recorder.status().find("2 packets"), std::string::npos);
+
+  recorder.stop();
+  EXPECT_FALSE(recorder.isActive());
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  EXPECT_NE(recorder.status().find("Saved"), std::string::npos);
+  EXPECT_EQ(recorder.dropped(), 0u);
+  EXPECT_EQ(fake.closed, 1);
+
+  const ReadBack file = readBack(PhFilePath::fromUtf8(recorder.file()));
+  EXPECT_EQ(file.linkType, DLT_EN10MB);
+  EXPECT_EQ(file.payloads, (Strings{"first", "second"}));
+  EXPECT_EQ(file.times, (std::vector<int64_t>{kStartNs, kStartNs + 7}));
+  EXPECT_EQ(file.wireLengths[1], 4000u);
+  EXPECT_TRUE(file.damage.empty());
+}
+
+TEST_F(PhantomPcapRecorderTest, OpensTheInterfaceAsAsked) {
+  settings.device = "\\Device\\NPF_{ABC}";
+  settings.filter = "udp port 2368";
+  settings.snapLength = 2000;
+  settings.promiscuous = true;
+  settings.bufferBytes = 8 * 1024 * 1024;
+  take({});
+  EXPECT_EQ(fake.opened, "\\Device\\NPF_{ABC}");
+  EXPECT_EQ(fake.filter, "udp port 2368");
+  EXPECT_EQ(fake.snapLength, 2000);
+  EXPECT_EQ(fake.promiscuous, 1);
+  EXPECT_EQ(fake.bufferBytes, 8 * 1024 * 1024);
+  EXPECT_GT(fake.timeoutMs, 0);
+  EXPECT_EQ(fake.askedPrecision, PCAP_TSTAMP_PRECISION_NANO);
+  EXPECT_EQ(fake.programsFreed, 1);
+}
+
+// No filter is no filter, not a filter that matches nothing.
+TEST_F(PhantomPcapRecorderTest, AnEmptyFilterTakesEverything) {
+  settings.filter.clear();
+  take({"x"});
+  EXPECT_TRUE(fake.filter.empty());
+  EXPECT_EQ(fake.programsFreed, 0);
+  EXPECT_EQ(recorder.packets(), 1u);
+}
+
+// A driver that cannot do nanoseconds gives microseconds, and says so.
+TEST_F(PhantomPcapRecorderTest, TakesTheStampInWhateverResolutionItComes) {
+  fake.precision = PCAP_TSTAMP_PRECISION_MICRO;
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording));
+  fake.push(1'700'000'000'123'456'000, udpFrame(2368, text("x")));
+  recorder.stop();
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  const ReadBack file = readBack(PhFilePath::fromUtf8(recorder.file()));
+  EXPECT_EQ(file.times, (std::vector<int64_t>{1'700'000'000'123'456'000}));
+}
+
+TEST_F(PhantomPcapRecorderTest, NeverWritesOverATake) {
+  take({"one"});
+  const auto first = PhFilePath::fromUtf8(recorder.file());
+  EXPECT_EQ(first.filename(), "take.pcap");
+  take({"two"});
+  const auto second = PhFilePath::fromUtf8(recorder.file());
+  EXPECT_EQ(second.filename(), "take-001.pcap");
+  take({"three"});
+  EXPECT_EQ(PhFilePath::fromUtf8(recorder.file()).filename(), "take-002.pcap");
+
+  EXPECT_EQ(readBack(first).payloads, (Strings{"one"}));
+  EXPECT_EQ(readBack(second).payloads, (Strings{"two"}));
+}
+
+TEST_F(PhantomPcapRecorderTest, MakesTheFoldersItIsToldToSaveIn) {
+  settings.path = pathText(dir() / "a" / "b" / "take.pcap");
+  take({"x"});
+  EXPECT_TRUE(std::filesystem::exists(dir() / "a" / "b" / "take.pcap"));
+}
+
+TEST_F(PhantomPcapRecorderTest, SaysWhatItStillNeeds) {
+  settings.device.clear();
+  recorder.start(settings);
+  EXPECT_FALSE(recorder.isActive());
+  EXPECT_NE(recorder.status().find("interface"), std::string::npos);
+
+  settings.device = "eth7";
+  settings.path.clear();
+  recorder.start(settings);
+  EXPECT_FALSE(recorder.isActive());
+  EXPECT_NE(recorder.status().find("where to save"), std::string::npos);
+}
+
+TEST_F(PhantomPcapRecorderTest, SaysWhyItCannotCapture) {
+  const auto saysWhenRefused = [&](int status, const char *word) {
+    fake.activateResult = status;
+    recorder.start(settings);
+    ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+    EXPECT_FALSE(recorder.isActive());
+    EXPECT_NE(recorder.status().find(word), std::string::npos)
+        << recorder.status();
+  };
+  saysWhenRefused(PCAP_ERROR_PERM_DENIED, "No permission");
+  saysWhenRefused(PCAP_ERROR_PROMISC_PERM_DENIED, "No permission");
+  saysWhenRefused(PCAP_ERROR_NO_SUCH_DEVICE, "no interface");
+  saysWhenRefused(PCAP_ERROR_IFACE_NOT_UP, "not up");
+  saysWhenRefused(PCAP_ERROR, "what the fake says");
+  fake.activateResult = 0;
+
+  fake.refuseFilter = true;
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  EXPECT_NE(recorder.status().find("Filter \"udp\""), std::string::npos);
+  fake.refuseFilter = false;
+
+  fake.refuseCreate = true;
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  EXPECT_NE(recorder.status().find("no such thing"), std::string::npos);
+
+  // None of it left a file saying otherwise.
+  EXPECT_FALSE(std::filesystem::exists(dir() / "take.pcap"));
+  EXPECT_TRUE(recorder.file().empty());
+}
+
+TEST_F(PhantomPcapRecorderTest, AWarningGoesOnAndIsSaid) {
+  fake.activateResult = PCAP_WARNING_PROMISC_NOTSUP;
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording));
+  EXPECT_NE(recorder.status().find("a warning"), std::string::npos);
+  recorder.close();
+}
+
+// Opening an interface can take a moment, and the caller is stepping a scene.
+TEST_F(PhantomPcapRecorderTest, StartingTakesItsTimeElsewhere) {
+  fake.activateTakes = 300ms;
+  const auto before = std::chrono::steady_clock::now();
+  recorder.start(settings);
+  EXPECT_LT(msBetween(before, std::chrono::steady_clock::now()), 100.0);
+  EXPECT_EQ(recorder.state(), PhPcapRecorder::State::Starting);
+  EXPECT_EQ(recorder.status(), "Starting.");
+  EXPECT_TRUE(recorder.isActive());
+  // Told to stop meanwhile, it stops when it can.
+  recorder.stop();
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  EXPECT_FALSE(recorder.isActive());
+}
+
+// On Linux a read with no traffic may wait for ever, timeout or not.
+TEST_F(PhantomPcapRecorderTest, StopsAReadThatIsWaitingForNothing) {
+  fake.blockUntilAsked = true;
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording));
+  std::this_thread::sleep_for(20ms); // well into that read
+  const auto before = std::chrono::steady_clock::now();
+  recorder.stop();
+  EXPECT_LT(msBetween(before, std::chrono::steady_clock::now()), 100.0);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  EXPECT_LT(msBetween(before, std::chrono::steady_clock::now()), 2000.0);
+}
+
+// What arrived before the stop but was still in the kernel belongs to the take.
+TEST_F(PhantomPcapRecorderTest, TakesWhatIsLeftWhenItStops) {
+  fake.holdUntilDraining = true;
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording));
+  Strings expected;
+  for (int i = 0; i < 500; ++i) {
+    expected.push_back(std::to_string(i));
+    fake.push(kStartNs + i, udpFrame(2368, text(expected.back())));
+  }
+  std::this_thread::sleep_for(20ms);
+  EXPECT_EQ(recorder.packets(), 0u); // all of them still unread
+  recorder.stop();
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  EXPECT_EQ(readBack(PhFilePath::fromUtf8(recorder.file())).payloads, expected);
+}
+
+// A stream that does not pause must not be able to hold up the end of a take.
+TEST_F(PhantomPcapRecorderTest, ATrafficThatNeverEndsDoesNotHoldItUp) {
+  fake.endless = true;
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording));
+  ASSERT_TRUE(waitFor([&] { return recorder.packets() > 100; }));
+  recorder.stop();
+  ASSERT_TRUE(waitFor(
+      [&] { return recorder.state() == PhPcapRecorder::State::Idle; }, 5000ms));
+  const ReadBack file = readBack(PhFilePath::fromUtf8(recorder.file()));
+  EXPECT_FALSE(file.payloads.empty());
+  EXPECT_TRUE(file.damage.empty());
+  EXPECT_EQ(file.payloads.size(), recorder.packets());
+}
+
+TEST_F(PhantomPcapRecorderTest, ACableThatGoesLeavesWhatWasRecorded) {
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording));
+  fake.push(kStartNs, udpFrame(2368, text("before")));
+  ASSERT_TRUE(waitFor([&] { return recorder.packets() == 1; }));
+  {
+    std::lock_guard lock(fake.mutex);
+    fake.failReads = true;
+  }
+  fake.wake.notify_all();
+
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  EXPECT_FALSE(recorder.isActive());
+  const std::string status = recorder.status();
+  EXPECT_NE(status.find("The capture stopped"), std::string::npos) << status;
+  EXPECT_NE(status.find("What was recorded"), std::string::npos) << status;
+  EXPECT_EQ(readBack(PhFilePath::fromUtf8(recorder.file())).payloads,
+            (Strings{"before"}));
+}
+
+TEST_F(PhantomPcapRecorderTest, CountsWhatWasLostWhoeverLostIt) {
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording));
+  {
+    std::lock_guard lock(fake.mutex);
+    fake.stats.ps_drop = 5;
+    fake.stats.ps_ifdrop = 2;
+  }
+  ASSERT_TRUE(waitFor([&] { return recorder.dropped() == 7; }));
+  EXPECT_NE(recorder.status().find("7 lost"), std::string::npos);
+  recorder.stop();
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  EXPECT_NE(recorder.status().find("7 lost"), std::string::npos);
+}
+
+namespace {
+// Where writing fails partway, as on a disk that fills up: a pipe whose other
+// end goes away, or Linux's device for exactly this.
+class FailingTarget {
+public:
+  FailingTarget() {
+#ifdef _WIN32
+    const std::wstring name = L"\\\\.\\pipe\\PhantomPcapTest-" +
+                              std::to_wstring(GetCurrentProcessId());
+    _server = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_INBOUND,
+                               PIPE_TYPE_BYTE, 1, 1 << 20, 1 << 20, 0, nullptr);
+    EXPECT_NE(_server, INVALID_HANDLE_VALUE);
+    path = name;
+#else
+    path = "/dev/full";
+#endif
+  }
+  ~FailingTarget() { startFailing(); }
+
+  void startFailing() {
+#ifdef _WIN32
+    if (_server != INVALID_HANDLE_VALUE)
+      CloseHandle(_server);
+    _server = INVALID_HANDLE_VALUE;
+#endif
+  }
+
+  std::filesystem::path path;
+
+private:
+#ifdef _WIN32
+  HANDLE _server = INVALID_HANDLE_VALUE;
+#endif
+};
+} // namespace
+
+TEST(PhantomPcapFile, SaysWhenWritingFails) {
+  FailingTarget target;
+  PhPcapWriter writer;
+  std::string why;
+  ASSERT_TRUE(writer.open(target.path, DLT_EN10MB, why)) << why;
+  target.startFailing();
+  const Bytes bytes = udpFrame(2368, text("x"));
+  ASSERT_TRUE(waitFor([&] {
+    writer.write(kStartNs, bytes.data(), bytes.size(), bytes.size());
+    return !writer.error().empty();
+  }));
+  EXPECT_NE(writer.error().find("disk"), std::string::npos);
+  // From here it refuses rather than pretending.
+  const uint64_t droppedBefore = writer.dropped();
+  EXPECT_FALSE(
+      writer.write(kStartNs, bytes.data(), bytes.size(), bytes.size()));
+  EXPECT_EQ(writer.dropped(), droppedBefore + 1);
+  writer.close();
+  EXPECT_FALSE(writer.error().empty());
+}
+
+TEST_F(PhantomPcapRecorderTest, AFullDiskEndsTheTakeAndSaysSo) {
+  FailingTarget target;
+  settings.path = pathText(target.path);
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording)) << recorder.status();
+  target.startFailing();
+  fake.endless = true;
+  fake.wake.notify_all();
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  EXPECT_FALSE(recorder.isActive());
+  EXPECT_NE(recorder.status().find("disk"), std::string::npos)
+      << recorder.status();
+}
+
+TEST_F(PhantomPcapRecorderTest, RecordsAgainAfterAFailure) {
+  fake.activateResult = PCAP_ERROR;
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Idle));
+  fake.activateResult = 0;
+  take({"second try"});
+  EXPECT_NE(recorder.status().find("Saved"), std::string::npos);
+  EXPECT_EQ(readBack(PhFilePath::fromUtf8(recorder.file())).payloads,
+            (Strings{"second try"}));
+}
+
+TEST_F(PhantomPcapRecorderTest, StartingTwiceIsOneTake) {
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording));
+  const std::string file = recorder.file();
+  recorder.start(settings);
+  EXPECT_EQ(recorder.file(), file);
+  EXPECT_TRUE(recorder.isActive());
+  recorder.close();
+  EXPECT_EQ(fake.closed, 1);
+}
+
+TEST_F(PhantomPcapRecorderTest, EveryRecorderStopsWhenThePluginGoes) {
+  recorder.start(settings);
+  ASSERT_TRUE(becomes(PhPcapRecorder::State::Recording));
+  PhPcapRecorder::stopAll();
+  EXPECT_EQ(recorder.state(), PhPcapRecorder::State::Idle);
+  EXPECT_NE(recorder.status().find("Saved"), std::string::npos);
+}
+
+// The choices are asked for on the scene's thread, so they can only ever be
+// what was last found out.
+TEST_F(PhantomPcapRecorderTest, OffersInterfacesWithoutWaitingForThem) {
+  fake.deviceLines = {"eth0", "Wired\tOne", "wlan0", ""};
+  const std::string first = recorder.deviceChoices("");
+  EXPECT_EQ(first.substr(0, 1), "\t"); // nothing chosen is a choice
+  ASSERT_TRUE(waitFor([&] {
+    return recorder.deviceChoices("").find("eth0") != std::string::npos;
+  }));
+  EXPECT_GE(recorder.deviceChoicesRevision(), 1u);
+
+  const std::string choices = recorder.deviceChoices("eth0");
+  // One line each, a name and a label: no stray tab from the description, and
+  // the name where there is no description.
+  EXPECT_NE(choices.find("\neth0\tWired One"), std::string::npos) << choices;
+  EXPECT_NE(choices.find("\nwlan0\twlan0"), std::string::npos) << choices;
+  EXPECT_EQ(choices.find("not here"), std::string::npos);
+
+  // Saved on another computer, or unplugged: still what is set, and shown so.
+  const std::string gone = recorder.deviceChoices("eth9");
+  EXPECT_NE(gone.find("eth9\teth9 (not here)"), std::string::npos) << gone;
+}
+
+// The whole way round: an interface, a file, the player, a socket.
+TEST_F(PhantomPcapRecorderTest, WhatIsRecordedPlaysBackOverTheNetwork) {
+  Listener listener;
+  take({"zero", "one", "two"});
+
+  auto sink = std::make_shared<PhPcapUdpSink>();
+  sink->setPortMap(std::format("2368={}", listener.port));
+  PhPcapPlayer player;
+  player.setSink(sink);
+  player.setPath(recorder.file());
+  player.open();
+  player.play();
+  EXPECT_EQ(listener.hear(3), (Strings{"zero", "one", "two"}));
+}
+
+TEST(PhantomPcapLive, SaysWhatIsMissingWithoutNpcap) {
+#ifndef _WIN32
+  GTEST_SKIP() << "only Windows needs anything installed";
+#else
+  std::string why;
+  if (phPcapLiveApi(why))
+    GTEST_SKIP() << "Npcap is installed here";
+  EXPECT_NE(why.find("npcap.com"), std::string::npos) << why;
+
+  PhPcapRecorder recorder;
+  PhPcapRecorder::Settings settings;
+  settings.device = "whatever";
+  settings.path = pathText(scratchFile("no-npcap.pcap"));
+  recorder.start(settings);
+  ASSERT_TRUE(
+      waitFor([&] { return recorder.state() == PhPcapRecorder::State::Idle; }));
+  EXPECT_NE(recorder.status().find("npcap.com"), std::string::npos);
+  EXPECT_FALSE(std::filesystem::exists(scratchFile("no-npcap.pcap")));
+  // And nothing to choose from is not a failure.
+  EXPECT_EQ(recorder.deviceChoices(""), "\tChoose an interface");
+#endif
+}
+
+// The one test of the real thing: datagrams sent to this computer, caught on
+// its loopback interface. Where capturing is not possible (no Npcap, no
+// privileges) it says why and passes for skipped.
+TEST(PhantomPcapLive, RecordsWhatCrossesTheLoopback) {
+  std::string why;
+  const PhPcapApi *api = phPcapLiveApi(why);
+  if (!api)
+    GTEST_SKIP() << why;
+  const auto devices = phPcapDevices(*api, why);
+  const auto loopback =
+      std::find_if(devices.begin(), devices.end(),
+                   [](const PhPcapDevice &d) { return d.loopback; });
+  if (loopback == devices.end())
+    GTEST_SKIP() << "no loopback interface to capture on. " << why;
+
+  const auto path = scratchFile("live") / "loopback.pcap";
+  std::error_code ignored;
+  std::filesystem::remove_all(path.parent_path(), ignored);
+
+  // A port of its own, so only this test's traffic is kept.
+  Listener listener;
+  PhPcapRecorder recorder;
+  PhPcapRecorder::Settings settings;
+  settings.device = loopback->name;
+  settings.path = pathText(path);
+  settings.filter = std::format("udp port {}", listener.port);
+  recorder.start(settings);
+  ASSERT_TRUE(waitFor(
+      [&] { return recorder.state() != PhPcapRecorder::State::Starting; }));
+  if (recorder.state() != PhPcapRecorder::State::Recording)
+    GTEST_SKIP() << recorder.status();
+
+  PhUdpSocket sender;
+  ASSERT_TRUE(sender.open());
+  const PhEndpoint to(PhIpAddress::loopback(), listener.port);
+  const std::string payload = "caught on the wire";
+  // Over a little while: a capture just opened is not always listening yet.
+  ASSERT_TRUE(waitFor([&] {
+    sender.sendTo(payload.data(), payload.size(), to);
+    std::this_thread::sleep_for(20ms);
+    return recorder.packets() >= 1;
+  }));
+  const uint64_t sentAt =
+      uint64_t(std::chrono::duration_cast<std::chrono::seconds>(
+                   std::chrono::system_clock::now().time_since_epoch())
+                   .count());
+  recorder.stop();
+  ASSERT_TRUE(
+      waitFor([&] { return recorder.state() == PhPcapRecorder::State::Idle; }));
+
+  const ReadBack file = readBack(path);
+  ASSERT_FALSE(file.payloads.empty()) << recorder.status();
+  EXPECT_EQ(file.payloads.front(), payload);
+  // Stamped by the system clock, within reason.
+  const int64_t stampSeconds = file.times.front() / 1000000000;
+  EXPECT_LT(std::llabs(int64_t(sentAt) - stampSeconds), 30);
+  EXPECT_TRUE(file.damage.empty());
+}
+
+// ── The recorder node ─────────────────────────────────────────────────────
+
+namespace {
+struct RecorderNode : PhPcapRecorderNode {
+  using PhPcapRecorderNode::onLoad;
+  using PhPcapRecorderNode::onStart;
+  using PhPcapRecorderNode::onStop;
+  using PhPcapRecorderNode::onUnload;
+  using PhPcapRecorderNode::recorder;
+};
+
+class PhantomPcapRecorderNodeTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    gFake = &fake;
+    std::error_code ignored;
+    std::filesystem::remove_all(scratchFile("recorded-node"), ignored);
+    node.recorder().setApi(&kFakeApi);
+    node.setDevice("eth7");
+    node.setPath(pathText(scratchFile("recorded-node") / "take.pcap"));
+  }
+  void TearDown() override {
+    node.recorder().close();
+    gFake = nullptr;
+  }
+
+  bool isState(PhPcapRecorder::State state) {
+    return waitFor([&] { return node.recorder().state() == state; });
+  }
+
+  FakeLive fake;
+  RecorderNode node;
+};
+} // namespace
+
+TEST(PhantomPcapRecorderNode, ItsSettingsSurviveAProject) {
+  PhPcapRecorderNode saved;
+  saved.setPath("project://take.pcap");
+  saved.setDevice("eth3");
+  saved.setFilter("udp port 2368");
+  saved.setSnapLength(2000);
+  saved.setPromiscuous(true);
+  saved.setBufferMegabytes(256);
+  saved.setRecordOnStart(true);
+  const PhArchive archive =
+      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  EXPECT_TRUE(archive.has("interface"));
+  // What is happening now is not a setting.
+  EXPECT_FALSE(archive.has("recording"));
+  EXPECT_FALSE(archive.has("status"));
+  EXPECT_FALSE(archive.has("lastFile"));
+
+  PhPcapRecorderNode loaded;
+  ASSERT_TRUE(
+      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  EXPECT_EQ(loaded.path(), "project://take.pcap");
+  EXPECT_EQ(loaded.device(), "eth3");
+  EXPECT_EQ(loaded.filter(), "udp port 2368");
+  EXPECT_EQ(loaded.snapLength(), 2000);
+  EXPECT_TRUE(loaded.promiscuous());
+  EXPECT_EQ(loaded.bufferMegabytes(), 256);
+  EXPECT_TRUE(loaded.recordOnStart());
+  EXPECT_FALSE(loaded.recording());
+}
+
+// What a new node starts with is what the design promises: nothing chosen for
+// the user, and only the traffic that can be played back.
+TEST(PhantomPcapRecorderNode, StartsNarrow) {
+  PhPcapRecorderNode node;
+  EXPECT_TRUE(node.device().empty());
+  EXPECT_EQ(node.filter(), "udp");
+  EXPECT_FALSE(node.promiscuous());
+  EXPECT_FALSE(node.recordOnStart());
+
+  node.setSnapLength(1);
+  EXPECT_EQ(node.snapLength(), 64);
+  node.setSnapLength(1 << 30);
+  EXPECT_EQ(node.snapLength(), PhPcapWriter::kMaxSnapLength);
+  node.setBufferMegabytes(0);
+  EXPECT_EQ(node.bufferMegabytes(), 1);
+  node.setBufferMegabytes(100000); // past what libpcap's int can say in bytes
+  EXPECT_EQ(node.bufferMegabytes(), 2047);
+}
+
+// The panel finds the choices by the name in the property's metadata.
+TEST(PhantomPcapRecorderNode, ThePanelCanAskForTheInterfaces) {
+  PhPcapRecorderNode node;
+  auto *type = node.getTypeInfo();
+  ASSERT_NE(type, nullptr);
+  auto *property = type->getProperty("interface");
+  ASSERT_NE(property, nullptr);
+  ASSERT_TRUE(property->hasMetadata("options_method"));
+  const PhVariant method = property->getMetadata("options_method");
+  const PhVariant choices = type->invoke(method.toString(), &node);
+  ASSERT_TRUE(choices.isString());
+  EXPECT_EQ(choices.toString().substr(0, 1), "\t");
+}
+
+TEST_F(PhantomPcapRecorderNodeTest, ItsPinsDriveAndReportATake) {
+  node.onLoad();
+  node.onStart();
+  node.process();
+  EXPECT_FALSE(node.recording()); // waits for its trigger
+
+  pulse(node, "record");
+  node.process();
+  EXPECT_TRUE(node.recording());
+  EXPECT_TRUE(node.findOutput("recording")->value().toBool());
+  ASSERT_TRUE(isState(PhPcapRecorder::State::Recording));
+
+  fake.push(kStartNs, udpFrame(2368, text("pinned")));
+  ASSERT_TRUE(waitFor([&] {
+    node.process();
+    return node.findOutput("packets")->value().toReal() == 1.0;
+  }));
+  EXPECT_EQ(node.findOutput("lost")->value().toReal(), 0.0);
+
+  pulse(node, "stop");
+  node.process();
+  EXPECT_FALSE(node.recording());
+  EXPECT_FALSE(node.findOutput("recording")->value().toBool());
+  ASSERT_TRUE(isState(PhPcapRecorder::State::Idle));
+  EXPECT_EQ(readBack(PhFilePath::fromUtf8(node.lastFile())).payloads,
+            (Strings{"pinned"}));
+  EXPECT_NE(node.status().find("Saved"), std::string::npos);
+  node.onUnload();
+}
+
+TEST_F(PhantomPcapRecorderNodeTest, TheRecordingPropertyDrivesItToo) {
+  node.setRecording(true);
+  EXPECT_TRUE(node.recording());
+  ASSERT_TRUE(isState(PhPcapRecorder::State::Recording));
+  node.setRecording(false);
+  EXPECT_FALSE(node.recording());
+  ASSERT_TRUE(isState(PhPcapRecorder::State::Idle));
+}
+
+TEST_F(PhantomPcapRecorderNodeTest, ASceneThatStopsEndsItsTake) {
+  node.setRecordOnStart(true);
+  node.onLoad();
+  node.onStart();
+  EXPECT_TRUE(node.recording());
+  ASSERT_TRUE(isState(PhPcapRecorder::State::Recording));
+  fake.push(kStartNs, udpFrame(2368, text("in the scene")));
+
+  node.onStop();
+  EXPECT_FALSE(node.recording());
+  ASSERT_TRUE(isState(PhPcapRecorder::State::Idle));
+  node.onUnload();
+  EXPECT_EQ(readBack(PhFilePath::fromUtf8(node.lastFile())).payloads,
+            (Strings{"in the scene"}));
+}
+
+// Closing with a take running finishes it: this is what a project closing does.
+TEST_F(PhantomPcapRecorderNodeTest, UnloadingFinishesATake) {
+  node.setRecording(true);
+  ASSERT_TRUE(isState(PhPcapRecorder::State::Recording));
+  fake.push(kStartNs, udpFrame(2368, text("kept")));
+  node.onUnload();
+  EXPECT_EQ(node.recorder().state(), PhPcapRecorder::State::Idle);
+  EXPECT_EQ(readBack(PhFilePath::fromUtf8(node.lastFile())).payloads,
+            (Strings{"kept"}));
+}
+
+// It can end by itself, and whoever watches the property has to hear of it.
+TEST_F(PhantomPcapRecorderNodeTest, AFailureTurnsRecordingOff) {
+  fake.activateResult = PCAP_ERROR_PERM_DENIED;
+  node.setRecording(true);
+  ASSERT_TRUE(isState(PhPcapRecorder::State::Idle));
+  node.process();
+  EXPECT_FALSE(node.recording());
+  EXPECT_FALSE(node.findOutput("recording")->value().toBool());
+  EXPECT_NE(node.status().find("No permission"), std::string::npos);
 }

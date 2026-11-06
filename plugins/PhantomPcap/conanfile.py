@@ -8,7 +8,7 @@ class PhantomPcapConan(ConanFile):
     # Static, so the bundle carries nothing beside the module. On Windows this
     # build reads and writes files and nothing else (PCAP_TYPE=null): capturing
     # takes Npcap, which may not be redistributed, so it is the user's to
-    # install and is never linked.
+    # install and is opened at run time (src/PhPcapApi.hpp).
     default_options = {
         "libpcap/*:shared": False,
     }

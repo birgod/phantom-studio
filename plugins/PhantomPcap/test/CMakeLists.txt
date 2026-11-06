@@ -1,11 +1,15 @@
 add_executable(PhantomPcapTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomPcapTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapApi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapCapture.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapFrame.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapIndex.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapPacket.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapPlayer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapPlayerNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapReader.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapRecorder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapRecorderNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapUdpSink.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapWriter.cpp
 )

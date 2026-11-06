@@ -2,6 +2,7 @@
 #include <PhLog.hpp>
 #include <mutex>
 #include <pcap/pcap.h>
+#include <type_traits>
 
 void phPcapPrepareLibrary() {
 #ifdef _WIN32
@@ -12,4 +13,13 @@ void phPcapPrepareLibrary() {
       PH_LOG_WARN("pcap: libpcap will not read UTF-8 paths: {}", error);
   });
 #endif
+}
+
+// tv_sec is 32 bits signed on Windows and a file's field 32 bits unsigned, so
+// past 2038 it reads as negative there.
+int64_t phPcapStampNs(const pcap_pkthdr &header, bool nanoseconds) {
+  using Seconds = std::make_unsigned_t<decltype(header.ts.tv_sec)>;
+  return static_cast<int64_t>(static_cast<Seconds>(header.ts.tv_sec)) *
+             1000000000 +
+         static_cast<int64_t>(header.ts.tv_usec) * (nanoseconds ? 1 : 1000);
 }

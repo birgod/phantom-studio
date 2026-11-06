@@ -20,3 +20,9 @@ struct PhPcapFrame {
 // otherwise, and the engine's paths are UTF-8 everywhere. Before any file is
 // opened.
 void phPcapPrepareLibrary();
+
+struct pcap_pkthdr;
+
+// A header's stamp in nanoseconds. `nanoseconds` says what its tv_usec holds,
+// which is whatever the handle it came from was opened for.
+int64_t phPcapStampNs(const pcap_pkthdr &header, bool nanoseconds);

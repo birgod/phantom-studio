@@ -5,7 +5,6 @@
 #include <format>
 #include <fstream>
 #include <pcap/pcap.h>
-#include <type_traits>
 
 namespace {
 
@@ -25,15 +24,6 @@ bool fileSeek(FILE *file, int64_t position) {
 #else
   return fseeko(file, static_cast<off_t>(position), SEEK_SET) == 0;
 #endif
-}
-
-// tv_sec is 32 bits signed on Windows and the file's field 32 bits unsigned, so
-// past 2038 it reads as negative there.
-int64_t stampNs(const pcap_pkthdr &header) {
-  using Seconds = std::make_unsigned_t<decltype(header.ts.tv_sec)>;
-  return static_cast<int64_t>(static_cast<Seconds>(header.ts.tv_sec)) *
-             1000000000 +
-         static_cast<int64_t>(header.ts.tv_usec);
 }
 
 } // namespace
@@ -110,7 +100,7 @@ bool PhPcapReader::next(PhPcapFrame &frame) {
   const u_char *data = nullptr;
   const int result = pcap_next_ex(_impl->handle, &header, &data);
   if (result == 1) {
-    frame.timeNs = stampNs(*header);
+    frame.timeNs = phPcapStampNs(*header, true); // opened for nanoseconds
     frame.linkType = pcap_datalink(_impl->handle);
     frame.data = data;
     frame.captured = header->caplen;
