@@ -3,13 +3,15 @@
 #include "PhNode3d.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <vector>
 
 namespace {
 
-constexpr float kLinePx = 2.0f;
+constexpr float kLinePx = 1.5f;
 constexpr float kJointPx = 3.5f;
 constexpr float kPickPx = 6.0f;
 
@@ -18,10 +20,17 @@ PhVector3f originOf(const PhNode3d &node) {
   return PhVector3f(m(0, 3), m(1, 3), m(2, 3));
 }
 
+PhVector3f sideOf(const PhNode3d &node) {
+  const PhMatrix4f m = node.getWorldMatrix();
+  return PhVector3f(m(0, 0), m(1, 0), m(2, 0));
+}
+
 // The bones under `root`, as segments from a joint to each joint under it, and
-// the joints. A leaf holding a mesh is not a bone.
+// the joints. A leaf holding a mesh is not a bone. `sides` (if given) holds,
+// per segment, the head joint's x axis: which way the bone is rolled.
 void bonesOf(const PhNode3d &root, std::vector<PhVector3f> &segments,
-             std::vector<PhVector3f> &joints) {
+             std::vector<PhVector3f> &joints,
+             std::vector<PhVector3f> *sides = nullptr) {
   const std::function<bool(const PhNode3d &, const PhNode3d *)> walk =
       [&](const PhNode3d &node, const PhNode3d *parent) {
         const size_t mark = segments.size();
@@ -32,17 +41,50 @@ void bonesOf(const PhNode3d &root, std::vector<PhVector3f> &segments,
         if (!kept && node.getComponent<PhMeshComponent3d>()) {
           segments.resize(mark);
           joints.resize(jointMark);
+          if (sides)
+            sides->resize(mark / 2);
           return false;
         }
         joints.push_back(originOf(node));
         if (parent && parent != &root) {
           segments.push_back(originOf(*parent));
           segments.push_back(originOf(node));
+          if (sides)
+            sides->push_back(sideOf(*parent));
         }
         return true;
       };
   for (const auto *child : root.getChildren())
     walk(*child, &root);
+}
+
+// A bone as Blender draws it: an octahedron from head to tail, widest a tenth
+// of the way down, a tenth of its length across. Its square waist is turned
+// with the head joint, so it shows the bone's roll as well as which end is the
+// parent.
+void addBone(PhPrimitiveBatch &batch, const PhVector3f &head,
+             const PhVector3f &tail, PhVector3f side, const PhColor &color) {
+  const PhVector3f along = tail - head;
+  const float length = along.norm();
+  if (length <= 1e-6f)
+    return;
+  const PhVector3f dir = along / length;
+  side -= dir * side.dot(dir);
+  if (side.squaredNorm() < 1e-8f) {
+    // The joint's x axis runs down the bone: any square waist will do.
+    side = dir.cross(std::abs(dir.y()) < 0.9f ? PhVector3f::UnitY()
+                                              : PhVector3f::UnitX());
+  }
+  side = side.normalized() * (length * 0.1f);
+  const PhVector3f up = dir.cross(side);
+  const PhVector3f waist = head + along * 0.1f;
+  const PhVector3f corners[4] = {waist + side, waist + up, waist - side,
+                                 waist - up};
+  for (int i = 0; i < 4; ++i) {
+    batch.addLine(head, corners[i], kLinePx, color);
+    batch.addLine(corners[i], tail, kLinePx, color);
+    batch.addLine(corners[i], corners[(i + 1) % 4], kLinePx, color);
+  }
 }
 
 bool toScreen(const PhPickContext &context, const PhVector3f &p,
@@ -62,12 +104,12 @@ void PhBonesComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   const PhNode3d *root = getNode();
   if (!root)
     return;
-  std::vector<PhVector3f> segments, joints;
-  bonesOf(*root, segments, joints);
+  std::vector<PhVector3f> segments, joints, sides;
+  bonesOf(*root, segments, joints, &sides);
   const PhColor color = context.selected ? PhColor(1.0f, 0.6f, 0.1f, 1.0f)
                                          : PhColor(0.85f, 0.88f, 0.95f, 1.0f);
   for (size_t i = 0; i + 1 < segments.size(); i += 2)
-    context.batch.addLine(segments[i], segments[i + 1], kLinePx, color);
+    addBone(context.batch, segments[i], segments[i + 1], sides[i / 2], color);
   for (const auto &joint : joints)
     context.batch.addSphere(joint, context.worldPerPixel(joint) * kJointPx,
                             color);

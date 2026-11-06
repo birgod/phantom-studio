@@ -1,3 +1,4 @@
+#include <PhBonesComponent3d.hpp>
 #include <PhCameraComponent3d.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
@@ -50,7 +51,8 @@ struct GizmoSceneFixture {
 
   explicit GizmoSceneFixture(PhLightComponent3d::LightType type =
                                  PhLightComponent3d::LightType::Point) {
-    lightNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
+    lightNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     lightNode->transform().lookAt(PhVector3f(0.0f, -1.0f, 0.0f));
     auto component = std::make_shared<PhLightComponent3d>();
     component->setLightType(type);
@@ -59,7 +61,8 @@ struct GizmoSceneFixture {
     light = component.get();
     lightNode->addComponent(std::move(component));
 
-    cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto cameraComponent = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(cameraComponent);
     cameraNode->transform().setPosition({0.0f, 0.0f, 10.0f});
@@ -520,4 +523,50 @@ TEST_F(PhLightGizmoRender, MarkerStaysPickableFromFarAway) {
 
   auto *hit = fixture.scene.pickNode(64.0f, 64.0f, *fixture.camera, 128, 128);
   EXPECT_EQ(hit, fixture.lightNode);
+}
+
+// ── Bones ────────────────────────────────────────────────────────────────────
+
+// A bone is drawn as an octahedron, its square waist turned with the head
+// joint: seen from the front, the waist's corners are where the head's x axis
+// puts them, and turning the joint about the bone moves them in.
+TEST_F(PhLightGizmoRender, ABoneShowsWhichWayItIsRolled) {
+  for (const float roll : {0.0f, 45.0f}) {
+    PhScene3d scene;
+    auto *figure =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Figure"));
+    figure->addComponent(std::make_shared<PhBonesComponent3d>());
+    auto *hips = figure->addChild(std::make_unique<PhNode3d>("Hips"));
+    hips->transform().setPosition({0.0f, -2.0f, 0.0f});
+    hips->transform().setRotation(
+        PhQuaternionf(PhVector3f(0, 1, 0), roll * 3.14159265f / 180.0f));
+    auto *spine = hips->addChild(std::make_unique<PhNode3d>("Spine"));
+    // Straight up in the world, whatever the roll.
+    spine->transform().setPosition(hips->transform().rotation().conjugate() *
+                                   PhVector3f(0, 4, 0));
+
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto camera = std::make_shared<PhCameraComponent3d>();
+    cameraNode->addComponent(camera);
+    cameraNode->transform().setPosition({0.0f, 0.0f, 6.0f});
+    cameraNode->transform().lookAt(PhVector3f::Zero());
+    camera->setResolution({256, 256});
+    camera->setPerspective(60.0f, 0.1f, 100.0f);
+    scene.setRuntimeCamera(camera.get());
+
+    GizmoImage image;
+    ASSERT_TRUE(renderGizmo(scene, {}, image, 256));
+    // The waist is a tenth of the way up and a tenth of the length across.
+    const PhVector2f wide = project(*camera, {0.4f, -1.6f, 0.0f}, 256);
+    const PhVector2f turned = project(*camera, {0.283f, -1.6f, 0.0f}, 256);
+    const PhVector2f tip = project(*camera, {0.0f, 2.0f, 0.0f}, 256);
+    EXPECT_TRUE(image.near(tip.x(), tip.y(), 1)) << "roll " << roll;
+    if (roll == 0.0f) {
+      EXPECT_TRUE(image.near(wide.x(), wide.y(), 1));
+    } else {
+      EXPECT_FALSE(image.near(wide.x(), wide.y(), 1));
+      EXPECT_TRUE(image.near(turned.x(), turned.y(), 1));
+    }
+  }
 }

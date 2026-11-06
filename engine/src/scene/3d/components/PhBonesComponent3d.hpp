@@ -3,8 +3,9 @@
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
 
-// Shows the skeleton under its node in the editor -- a line down each bone, a
-// dot at each joint -- and makes it something to click. A figure with no mesh
+// Shows the skeleton under its node in the editor -- an octahedron down each
+// bone (thick at the parent's end, turned with its roll), a dot at each joint
+// -- and makes it something to click. A figure with no mesh
 // (a BVH, a device's body) is otherwise invisible; one with a mesh shows its
 // bones through it. Leaves that only hold a mesh are not bones.
 //
