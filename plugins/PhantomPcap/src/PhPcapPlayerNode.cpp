@@ -1,4 +1,6 @@
 #include "PhPcapPlayerNode.hpp"
+#include "PhPcapDeviceList.hpp"
+#include "PhPcapFrameSink.hpp"
 #include "PhPcapPlayer.hpp"
 #include "PhPcapUdpSink.hpp"
 #include <PhGraphTransportControl.hpp>
@@ -13,8 +15,12 @@ constexpr auto kStatusInterval = std::chrono::milliseconds(250);
 struct PhPcapPlayerNode::Impl {
   PhPcapPlayer player;
   std::shared_ptr<PhPcapUdpSink> sink = std::make_shared<PhPcapUdpSink>();
+  std::shared_ptr<PhPcapFrameSink> frames = std::make_shared<PhPcapFrameSink>();
+  PhPcapDeviceList devices;
+  PhPcapOutput output = PhPcapOutput::Socket;
   PhGraphTransportControl control;
   bool playOnStart = false;
+  uint64_t lastChoices = 0;
   std::string lastStatus;
   std::chrono::steady_clock::time_point nextStatus{};
 };
@@ -50,8 +56,96 @@ void PhPcapPlayerNode::setPortMap(const std::string &map) {
   if (_impl->sink->portMap() == map)
     return;
   _impl->sink->setPortMap(map);
+  _impl->frames->setPortMap(map);
   notifyPropertyChanged("portMap");
 }
+
+PhPcapOutput PhPcapPlayerNode::output() const { return _impl->output; }
+void PhPcapPlayerNode::setOutput(PhPcapOutput output) {
+  if (_impl->output == output)
+    return;
+  // Arming is for one interface output at a time, not for coming back to.
+  setArmed(false);
+  _impl->output = output;
+  if (output == PhPcapOutput::Interface) {
+    _impl->player.setSink(_impl->frames);
+    _impl->devices.refresh();
+  } else {
+    _impl->player.setSink(_impl->sink);
+  }
+  notifyPropertyChanged("output");
+}
+
+std::string PhPcapPlayerNode::device() const { return _impl->frames->device(); }
+void PhPcapPlayerNode::setDevice(const std::string &device) {
+  if (_impl->frames->device() == device)
+    return;
+  // Armed for one network is not armed for another.
+  setArmed(false);
+  _impl->frames->setDevice(device);
+  notifyPropertyChanged("interface");
+}
+
+// Nothing is asked of Npcap for a node that is not going to use it.
+std::string PhPcapPlayerNode::deviceChoices() const {
+  return _impl->output == PhPcapOutput::Interface
+             ? _impl->devices.choices(_impl->frames->device())
+             : std::string("\tChoose an interface");
+}
+
+bool PhPcapPlayerNode::armed() const { return _impl->frames->armed(); }
+void PhPcapPlayerNode::setArmed(bool armed) {
+  // Only for what it means something for.
+  if (armed && _impl->output != PhPcapOutput::Interface)
+    return;
+  if (_impl->frames->armed() == armed)
+    return;
+  _impl->frames->setArmed(armed);
+  notifyPropertyChanged("armed");
+}
+
+std::string PhPcapPlayerNode::destinationMac() const {
+  return _impl->frames->destinationMac();
+}
+void PhPcapPlayerNode::setDestinationMac(const std::string &mac) {
+  if (_impl->frames->destinationMac() == mac)
+    return;
+  _impl->frames->setDestinationMac(mac);
+  notifyPropertyChanged("destinationMac");
+}
+
+std::string PhPcapPlayerNode::sourceMac() const {
+  return _impl->frames->sourceMac();
+}
+void PhPcapPlayerNode::setSourceMac(const std::string &mac) {
+  if (_impl->frames->sourceMac() == mac)
+    return;
+  _impl->frames->setSourceMac(mac);
+  notifyPropertyChanged("sourceMac");
+}
+
+std::string PhPcapPlayerNode::destinationIp() const {
+  return _impl->frames->destinationIp();
+}
+void PhPcapPlayerNode::setDestinationIp(const std::string &address) {
+  if (_impl->frames->destinationIp() == address)
+    return;
+  _impl->frames->setDestinationIp(address);
+  notifyPropertyChanged("destinationIp");
+}
+
+std::string PhPcapPlayerNode::sourceIp() const {
+  return _impl->frames->sourceIp();
+}
+void PhPcapPlayerNode::setSourceIp(const std::string &address) {
+  if (_impl->frames->sourceIp() == address)
+    return;
+  _impl->frames->setSourceIp(address);
+  notifyPropertyChanged("sourceIp");
+}
+
+PhPcapFrameSink &PhPcapPlayerNode::frameSink() { return *_impl->frames; }
+PhPcapDeviceList &PhPcapPlayerNode::devices() { return _impl->devices; }
 
 std::string PhPcapPlayerNode::filter() const { return _impl->player.filter(); }
 void PhPcapPlayerNode::setFilter(const std::string &filter) {
@@ -89,20 +183,39 @@ std::string PhPcapPlayerNode::status() const { return _impl->player.status(); }
 
 PhTransport *PhPcapPlayerNode::transport() { return &_impl->player; }
 
-void PhPcapPlayerNode::onLoad() { _impl->player.open(); }
-void PhPcapPlayerNode::onUnload() { _impl->player.close(); }
+void PhPcapPlayerNode::onLoad() {
+  _impl->player.open();
+  // So the choices are ready by the time a panel shows them.
+  if (_impl->output == PhPcapOutput::Interface)
+    _impl->devices.refresh();
+}
+
+void PhPcapPlayerNode::onUnload() {
+  setArmed(false);
+  _impl->player.close();
+  _impl->frames->close();
+}
 
 void PhPcapPlayerNode::onStart() {
   if (_impl->playOnStart)
     _impl->player.play();
 }
 
-void PhPcapPlayerNode::onStop() { _impl->player.stop(); }
+void PhPcapPlayerNode::onStop() {
+  setArmed(false);
+  _impl->player.stop();
+}
 
 void PhPcapPlayerNode::process() {
   _impl->control.apply(*this, _impl->player);
   _impl->control.report(*this, _impl->player.playbackState(),
                         _impl->player.position());
+
+  if (const uint64_t revision = _impl->devices.revision();
+      revision != _impl->lastChoices) {
+    _impl->lastChoices = revision;
+    notifyPropertyChanged("interface");
+  }
 
   const auto now = std::chrono::steady_clock::now();
   if (now < _impl->nextStatus)
@@ -116,11 +229,22 @@ void PhPcapPlayerNode::process() {
 }
 
 PH_REGISTRATION {
+  // Stored in projects by name, so new values are appended, never inserted.
+  PhEnum<PhPcapOutput>("PcapOutput")
+      .module("Pcap")
+      .value("Socket", PhPcapOutput::Socket)
+      .value("Interface", PhPcapOutput::Interface);
+
+  constexpr int kSocket = static_cast<int>(PhPcapOutput::Socket);
+  constexpr int kInterface = static_cast<int>(PhPcapOutput::Interface);
+
   PhType<PhPcapPlayerNode>("PcapPlayerNode")
       .module("Pcap")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
+      .method("deviceChoices", &PhPcapPlayerNode::deviceChoices)
+      .meta(PhMeta::ReadOnly, true)
       .property(
           "path", [](const PhPcapPlayerNode &n) { return n.path(); },
           [](PhPcapPlayerNode &n, const std::string &v) { n.setPath(v); })
@@ -129,9 +253,73 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A capture, as this plugin, Wireshark or tcpdump records one "
             "(project:// works).")
+      .property("output", &PhPcapPlayerNode::output,
+                &PhPcapPlayerNode::setOutput)
+      .meta(PhMeta::Description,
+            "Socket sends the datagrams from an ordinary socket. Interface "
+            "puts the frames onto a network interface, for equipment that "
+            "needs them as they were.")
+      .property(
+          "interface", [](const PhPcapPlayerNode &n) { return n.device(); },
+          [](PhPcapPlayerNode &n, const std::string &v) { n.setDevice(v); })
+      .meta("options_method", "deviceChoices")
+      .meta(PhMeta::EditorVisibleWhen, "output")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::Description, "The network interface to send on.")
+      .property(
+          "armed", [](const PhPcapPlayerNode &n) { return n.armed(); },
+          [](PhPcapPlayerNode &n, bool v) { n.setArmed(v); })
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisibleWhen, "output")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::Description,
+            "Really send onto the network. Off, frames are only counted, and "
+            "the status says what would have gone. Never saved, and a scene "
+            "that stops turns it off.")
+      .property(
+          "destinationMac",
+          [](const PhPcapPlayerNode &n) { return n.destinationMac(); },
+          [](PhPcapPlayerNode &n, const std::string &v) {
+            n.setDestinationMac(v);
+          })
+      .meta(PhMeta::EditorVisibleWhen, "output")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::Description,
+            "The receiver's MAC address (aa:bb:cc:dd:ee:ff). A capture made on "
+            "the computer receiving has that computer's, which nothing else "
+            "will accept. Empty keeps what was recorded; multicast and "
+            "broadcast always keep it.")
+      .property(
+          "sourceMac", [](const PhPcapPlayerNode &n) { return n.sourceMac(); },
+          [](PhPcapPlayerNode &n, const std::string &v) { n.setSourceMac(v); })
+      .meta(PhMeta::EditorVisibleWhen, "output")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::Description,
+            "Empty keeps what was recorded, which stands in for the original "
+            "sender. Give another if the original is on this network too: two "
+            "senders of one address confuse its switches.")
+      .property(
+          "destinationIp",
+          [](const PhPcapPlayerNode &n) { return n.destinationIp(); },
+          [](PhPcapPlayerNode &n, const std::string &v) {
+            n.setDestinationIp(v);
+          })
+      .meta(PhMeta::EditorVisibleWhen, "output")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::Description,
+            "The receiver's IP address. Empty keeps what was recorded; "
+            "multicast and broadcast always keep it.")
+      .property(
+          "sourceIp", [](const PhPcapPlayerNode &n) { return n.sourceIp(); },
+          [](PhPcapPlayerNode &n, const std::string &v) { n.setSourceIp(v); })
+      .meta(PhMeta::EditorVisibleWhen, "output")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::Description, "Empty keeps what was recorded.")
       .property(
           "target", [](const PhPcapPlayerNode &n) { return n.target(); },
           [](PhPcapPlayerNode &n, const std::string &v) { n.setTarget(v); })
+      .meta(PhMeta::EditorVisibleWhen, "output")
+      .meta(PhMeta::EditorVisibleEquals, kSocket)
       .meta(PhMeta::Description,
             "The host to send to: this computer unless another is named. What "
             "listens there sees this computer as the sender.")

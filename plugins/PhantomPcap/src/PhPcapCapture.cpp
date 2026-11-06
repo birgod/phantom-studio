@@ -178,6 +178,15 @@ void PhPcapCapture::stopWaiting() {
     _api.setnonblock(_handle, 1, error);
 }
 
+bool PhPcapCapture::send(const uint8_t *frame, size_t size) {
+  if (!_handle)
+    return false;
+  if (_api.sendpacket(_handle, frame, static_cast<int>(size)) == 0)
+    return true;
+  _error = _api.geterr(_handle);
+  return false;
+}
+
 PhPcapCapture::Stats PhPcapCapture::stats() {
   Stats out;
   pcap_stat counts{};

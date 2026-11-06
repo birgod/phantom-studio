@@ -256,6 +256,88 @@ PhPcapParse readUdp(const uint8_t *data, size_t size, PhPcapDatagram &out) {
 
 } // namespace
 
+PhPcapParse phPcapLocate(const PhPcapFrame &frame, PhPcapLocation &out) {
+  const LinkResult link = findIp(frame);
+  if (!link.found)
+    return link.failure;
+  if (frame.captured <= link.offset)
+    return PhPcapParse::Truncated;
+
+  const uint8_t *ip = frame.data + link.offset;
+  const size_t available = frame.captured - link.offset;
+  out = PhPcapLocation{};
+  out.ip = link.offset;
+  out.ipVersion = ip[0] >> 4;
+
+  if (out.ipVersion == 4) {
+    if (available < 20)
+      return PhPcapParse::Truncated;
+    const size_t header = size_t(ip[0] & 0x0f) * 4;
+    if (header < 20)
+      return PhPcapParse::Malformed;
+    if (available < header)
+      return PhPcapParse::Truncated;
+    if (ip[9] != kProtocolUdp)
+      return PhPcapParse::NotUdp;
+    size_t total = be16(ip + 2);
+    if (total == 0) // see parse()
+      total = available;
+    if (total < header)
+      return PhPcapParse::Malformed;
+    if (total > available)
+      return PhPcapParse::Truncated;
+    const uint16_t fragmentField = be16(ip + 6);
+    const uint32_t offset = uint32_t(fragmentField & 0x1fff) * 8;
+    out.ipEnd = out.ip + total;
+    out.upper = out.ip + header;
+    out.fragment = (fragmentField & 0x2000) != 0 || offset != 0;
+    out.first = offset == 0;
+    return PhPcapParse::Datagram;
+  }
+
+  if (out.ipVersion == 6) {
+    if (available < 40)
+      return PhPcapParse::Truncated;
+    const size_t payloadLength = be16(ip + 4);
+    size_t size = payloadLength == 0 ? available - 40 : payloadLength;
+    const bool cutShort = size > available - 40;
+    if (cutShort)
+      size = available - 40;
+    uint8_t protocol = ip[6];
+    const uint8_t *data = ip + 40;
+    PhPcapParse skipped = skipExtensions(protocol, data, size);
+    if (skipped != PhPcapParse::Datagram)
+      return skipped;
+    if (protocol == 44) {
+      if (size < 8)
+        return PhPcapParse::Truncated;
+      protocol = data[0];
+      const uint16_t fragmentField = be16(data + 2);
+      const uint32_t offset = fragmentField & 0xfff8u;
+      out.fragment = (fragmentField & 1) != 0 || offset != 0;
+      out.first = offset == 0;
+      data += 8;
+      size -= 8;
+      // A later piece starts in the middle of whatever follows, so its bytes
+      // are not headers. UDP it says, or it cannot be told.
+      if (out.first) {
+        skipped = skipExtensions(protocol, data, size);
+        if (skipped != PhPcapParse::Datagram)
+          return skipped;
+      }
+    }
+    if (protocol != kProtocolUdp)
+      return PhPcapParse::NotUdp;
+    if (cutShort)
+      return PhPcapParse::Truncated;
+    out.upper = size_t(data - frame.data);
+    out.ipEnd = out.upper + size;
+    return PhPcapParse::Datagram;
+  }
+
+  return PhPcapParse::Malformed;
+}
+
 PhPcapDatagramParser::PhPcapDatagramParser()
     : _impl(std::make_unique<Impl>()) {}
 PhPcapDatagramParser::~PhPcapDatagramParser() = default;

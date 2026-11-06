@@ -1,4 +1,5 @@
 #include "PhPcapPlugin.hpp"
+#include "PhPcapDeviceList.hpp"
 #include "PhPcapPlayer.hpp"
 #include "PhPcapRecorder.hpp"
 #include <PhReflection.hpp>
@@ -18,6 +19,7 @@ void PhPcapPlugin::finalize() {
   // Their threads run this module's code, which is unmapped next.
   PhPcapPlayer::stopAll();
   PhPcapRecorder::stopAll();
+  PhPcapDeviceList::stopAll();
   _initialized = false;
 }
 

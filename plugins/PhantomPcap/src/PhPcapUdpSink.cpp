@@ -1,61 +1,20 @@
 #include "PhPcapUdpSink.hpp"
 #include "PhPcapPacket.hpp"
+#include "PhPcapRewriter.hpp"
 #include <PhEndpoint.hpp>
 #include <PhIpAddress.hpp>
 #include <PhUdpSocket.hpp>
-#include <algorithm>
 #include <atomic>
-#include <charconv>
 #include <chrono>
 #include <format>
 #include <map>
 #include <mutex>
 #include <optional>
-#include <string_view>
 
 namespace {
 
 // A name that will not resolve is not asked about for every frame.
 constexpr auto kResolveRetry = std::chrono::seconds(1);
-
-std::optional<uint16_t> readPort(std::string_view text) {
-  while (!text.empty() && text.front() == ' ')
-    text.remove_prefix(1);
-  while (!text.empty() && text.back() == ' ')
-    text.remove_suffix(1);
-  int value = 0;
-  const auto [end, error] =
-      std::from_chars(text.data(), text.data() + text.size(), value);
-  if (error != std::errc{} || end != text.data() + text.size() || value < 1 ||
-      value > 65535)
-    return std::nullopt;
-  return static_cast<uint16_t>(value);
-}
-
-std::map<uint16_t, uint16_t> readPortMap(const std::string &text,
-                                         std::string &problem) {
-  std::map<uint16_t, uint16_t> map;
-  size_t at = 0;
-  while (at <= text.size()) {
-    const size_t end = std::min(text.find_first_of(",;", at), text.size());
-    const std::string_view entry(text.data() + at, end - at);
-    at = end + 1;
-    if (entry.find_first_not_of(' ') == std::string_view::npos)
-      continue;
-    const size_t equals = entry.find('=');
-    const auto from = equals == std::string_view::npos
-                          ? std::nullopt
-                          : readPort(entry.substr(0, equals));
-    const auto to = equals == std::string_view::npos
-                        ? std::nullopt
-                        : readPort(entry.substr(equals + 1));
-    if (from && to)
-      map[*from] = *to;
-    else if (problem.empty())
-      problem = std::format("Port map entry \"{}\" is not from=to.", entry);
-  }
-  return map;
-}
 
 } // namespace
 
@@ -93,7 +52,7 @@ struct PhPcapUdpSink::Impl {
       map = portMap;
     }
     std::string mapProblem;
-    ports = readPortMap(map, mapProblem);
+    ports = phPcapReadPortMap(map, mapProblem);
     {
       std::lock_guard lock(mutex);
       problem = mapProblem;

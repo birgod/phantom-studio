@@ -3,6 +3,8 @@
 #include <PhIpAddress.hpp>
 #include <PhPcapApi.hpp>
 #include <PhPcapCapture.hpp>
+#include <PhPcapDeviceList.hpp>
+#include <PhPcapFrameSink.hpp>
 #include <PhPcapIndex.hpp>
 #include <PhPcapPacket.hpp>
 #include <PhPcapPlayer.hpp>
@@ -10,6 +12,7 @@
 #include <PhPcapReader.hpp>
 #include <PhPcapRecorder.hpp>
 #include <PhPcapRecorderNode.hpp>
+#include <PhPcapRewriter.hpp>
 #include <PhPcapUdpSink.hpp>
 #include <PhPcapWriter.hpp>
 #include <PhReflection.hpp>
@@ -1521,6 +1524,7 @@ struct FakeLive {
   bool failReads = false;
   bool refuseCreate = false;
   bool refuseFilter = false;
+  bool refuseSend = false;
   int activateResult = 0;
   int precision = PCAP_TSTAMP_PRECISION_NANO;
   std::chrono::milliseconds activateTakes{0};
@@ -1537,6 +1541,7 @@ struct FakeLive {
   int askedPrecision = -1;
   int programsFreed = 0;
   int closed = 0;
+  std::vector<Bytes> sentFrames;
 
   // What it hands out.
   pcap_pkthdr header{};
@@ -1709,6 +1714,14 @@ const PhPcapApi kFakeApi = {
     [](pcap_t *, pcap_stat *out) -> int {
       std::lock_guard lock(gFake->mutex);
       *out = gFake->stats;
+      return 0;
+    },
+    // sendpacket
+    [](pcap_t *, const u_char *frame, int size) -> int {
+      std::lock_guard lock(gFake->mutex);
+      if (gFake->refuseSend)
+        return PCAP_ERROR;
+      gFake->sentFrames.emplace_back(frame, frame + size);
       return 0;
     },
 };
@@ -2127,14 +2140,15 @@ TEST_F(PhantomPcapRecorderTest, EveryRecorderStopsWhenThePluginGoes) {
 // what was last found out.
 TEST_F(PhantomPcapRecorderTest, OffersInterfacesWithoutWaitingForThem) {
   fake.deviceLines = {"eth0", "Wired\tOne", "wlan0", ""};
-  const std::string first = recorder.deviceChoices("");
+  PhPcapDeviceList list;
+  list.setApi(&kFakeApi);
+  const std::string first = list.choices("");
   EXPECT_EQ(first.substr(0, 1), "\t"); // nothing chosen is a choice
-  ASSERT_TRUE(waitFor([&] {
-    return recorder.deviceChoices("").find("eth0") != std::string::npos;
-  }));
-  EXPECT_GE(recorder.deviceChoicesRevision(), 1u);
+  ASSERT_TRUE(waitFor(
+      [&] { return list.choices("").find("eth0") != std::string::npos; }));
+  EXPECT_GE(list.revision(), 1u);
 
-  const std::string choices = recorder.deviceChoices("eth0");
+  const std::string choices = list.choices("eth0");
   // One line each, a name and a label: no stray tab from the description, and
   // the name where there is no description.
   EXPECT_NE(choices.find("\neth0\tWired One"), std::string::npos) << choices;
@@ -2142,7 +2156,7 @@ TEST_F(PhantomPcapRecorderTest, OffersInterfacesWithoutWaitingForThem) {
   EXPECT_EQ(choices.find("not here"), std::string::npos);
 
   // Saved on another computer, or unplugged: still what is set, and shown so.
-  const std::string gone = recorder.deviceChoices("eth9");
+  const std::string gone = list.choices("eth9");
   EXPECT_NE(gone.find("eth9\teth9 (not here)"), std::string::npos) << gone;
 }
 
@@ -2180,7 +2194,8 @@ TEST(PhantomPcapLive, SaysWhatIsMissingWithoutNpcap) {
   EXPECT_NE(recorder.status().find("npcap.com"), std::string::npos);
   EXPECT_FALSE(std::filesystem::exists(scratchFile("no-npcap.pcap")));
   // And nothing to choose from is not a failure.
-  EXPECT_EQ(recorder.deviceChoices(""), "\tChoose an interface");
+  PhPcapDeviceList list;
+  EXPECT_EQ(list.choices(""), "\tChoose an interface");
 #endif
 }
 
@@ -2470,4 +2485,941 @@ TEST_F(PhantomPcapRecorderNodeTest, AFailureTurnsRecordingOff) {
   EXPECT_FALSE(node.recording());
   EXPECT_FALSE(node.findOutput("recording")->value().toBool());
   EXPECT_NE(node.status().find("No permission"), std::string::npos);
+}
+
+// ── Changing a frame for the wire ─────────────────────────────────────────
+
+namespace {
+
+constexpr size_t kIp = 14;   // after Ethernet
+constexpr size_t kUdp4 = 34; // after IPv4
+constexpr size_t kUdp6 = 54; // after IPv6
+constexpr size_t kSource4 = kIp + 12;
+constexpr size_t kSource6 = kIp + 8;
+
+// The checks here are the receiver's, not the writer's: a good checksum makes
+// the whole sum come to all ones, whatever way it was worked out.
+uint32_t sumWords(const uint8_t *data, size_t size, uint32_t sum = 0) {
+  for (size_t i = 0; i < size; i += 2)
+    sum += (uint32_t(data[i]) << 8) | (i + 1 < size ? data[i + 1] : 0);
+  return sum;
+}
+bool allOnes(uint32_t sum) {
+  while (sum >> 16)
+    sum = (sum & 0xffff) + (sum >> 16);
+  return sum == 0xffff;
+}
+bool ipv4HeaderIsGood(const Bytes &frame, size_t ip = kIp) {
+  return allOnes(sumWords(frame.data() + ip, size_t(frame[ip] & 0x0f) * 4));
+}
+bool udpIsGood(const uint8_t *addresses, size_t addressBytes,
+               const uint8_t *udp, size_t length) {
+  uint32_t sum = sumWords(addresses, addressBytes);
+  sum += 17;
+  sum += uint32_t(length);
+  return allOnes(sumWords(udp, length, sum));
+}
+bool udp4IsGood(const Bytes &frame) {
+  return udpIsGood(frame.data() + kSource4, 8, frame.data() + kUdp4,
+                   frame.size() - kUdp4);
+}
+uint16_t udpField(const Bytes &frame, size_t udp) {
+  return uint16_t((frame[udp + 6] << 8) | frame[udp + 7]);
+}
+
+// A datagram as a sending computer's capture has it: its checksum not filled in
+// but not zero either, and addressed to one machine.
+Bytes outgoing(uint16_t port, const std::string &payload) {
+  Bytes frame = udpFrame(port, text(payload));
+  frame[0] = 0x02; // the group bit clear
+  frame[kUdp4 + 6] = 0xBE;
+  frame[kUdp4 + 7] = 0xEF;
+  return frame;
+}
+
+Bytes outgoing6(uint16_t port, const std::string &payload) {
+  Bytes frame = ethernet(0x86DD, ipv6(17, udp(port, text(payload))));
+  frame[0] = 0x02;
+  return frame;
+}
+
+constexpr std::array<uint8_t, 6> kMacA = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01};
+constexpr std::array<uint8_t, 6> kMacB = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x02};
+
+PhIpAddress ip(const char *text) { return *PhIpAddress::fromString(text); }
+
+// A datagram with a good checksum, as a receiver's capture has it.
+Bytes goodUdp4(uint16_t port, const Bytes &payload) {
+  Bytes datagram = udp(port, payload);
+  const uint8_t addresses[8] = {192, 168, 1, 200, 192, 168, 1, 102};
+  uint32_t sum = sumWords(addresses, 8);
+  sum += 17;
+  sum += uint32_t(datagram.size());
+  sum = sumWords(datagram.data(), datagram.size(), sum);
+  while (sum >> 16)
+    sum = (sum & 0xffff) + (sum >> 16);
+  const uint16_t checksum = uint16_t(~sum);
+  datagram[6] = uint8_t(checksum >> 8);
+  datagram[7] = uint8_t(checksum);
+  return datagram;
+}
+
+} // namespace
+
+// A worked example from outside this code (Wikipedia, "IPv4 header checksum").
+TEST(PhantomPcapRewriter, WorksOutAKnownHeaderChecksum) {
+  Bytes frame = ethernet(0x0800, ipv4(17, udp(9000, Bytes(87, 0))));
+  const uint8_t header[20] = {0x45, 0x00, 0x00, 0x73, 0x00, 0x00, 0x40,
+                              0x00, 0x40, 0x11, 0x00, 0x00, 0xc0, 0xa8,
+                              0x00, 0x01, 0xc0, 0xa8, 0x00, 0xc7};
+  std::memcpy(frame.data() + kIp, header, 20);
+  Bytes out;
+  ASSERT_EQ(phPcapRewrite(frameOf(frame), {}, out), PhPcapRewrite::Send);
+  EXPECT_EQ(out[kIp + 10], 0xb8);
+  EXPECT_EQ(out[kIp + 11], 0x61);
+}
+
+// What a receiver would otherwise drop, as Npcap's loopback showed it does.
+TEST(PhantomPcapRewriter, FillsInTheChecksumsACaptureLeftOut) {
+  const Bytes frame = outgoing(2368, "hello");
+  ASSERT_FALSE(udp4IsGood(frame));
+  ASSERT_FALSE(ipv4HeaderIsGood(frame));
+
+  Bytes out;
+  ASSERT_EQ(phPcapRewrite(frameOf(frame), {}, out), PhPcapRewrite::Send);
+  EXPECT_TRUE(ipv4HeaderIsGood(out));
+  EXPECT_TRUE(udp4IsGood(out));
+  // And touches nothing else.
+  ASSERT_EQ(out.size(), frame.size());
+  for (size_t i = 0; i < frame.size(); ++i)
+    if (i != kIp + 10 && i != kIp + 11 && i != kUdp4 + 6 && i != kUdp4 + 7)
+      EXPECT_EQ(out[i], frame[i]) << i;
+}
+
+TEST(PhantomPcapRewriter, LeavesIpv4sNoChecksumAsItIs) {
+  Bytes frame = udpFrame(2368, text("x"));
+  frame[0] = 0x02;
+  PhPcapRewriteRules rules;
+  rules.destinationIp = ip("10.0.0.9");
+  Bytes out;
+  ASSERT_EQ(phPcapRewrite(frameOf(frame), rules, out), PhPcapRewrite::Send);
+  EXPECT_EQ(udpField(out, kUdp4), 0);
+  EXPECT_TRUE(ipv4HeaderIsGood(out));
+}
+
+TEST(PhantomPcapRewriter, ChangesMacAddresses) {
+  PhPcapRewriteRules rules;
+  rules.destinationMac = kMacA;
+  rules.sourceMac = kMacB;
+  Bytes out;
+  ASSERT_EQ(phPcapRewrite(frameOf(outgoing(2368, "x")), rules, out),
+            PhPcapRewrite::Send);
+  EXPECT_TRUE(std::equal(kMacA.begin(), kMacA.end(), out.begin()));
+  EXPECT_TRUE(std::equal(kMacB.begin(), kMacB.end(), out.begin() + 6));
+}
+
+// A rule naming one machine is not for traffic meant for many.
+TEST(PhantomPcapRewriter, LeavesGroupDestinationsAlone) {
+  PhPcapRewriteRules rules;
+  rules.destinationMac = kMacA;
+  rules.sourceMac = kMacB;
+  rules.destinationIp = ip("10.0.0.9");
+  rules.sourceIp = ip("10.0.0.1");
+
+  const auto check = [&](const Bytes &frame) {
+    Bytes out;
+    ASSERT_EQ(phPcapRewrite(frameOf(frame), rules, out), PhPcapRewrite::Send);
+    EXPECT_TRUE(std::equal(out.begin(), out.begin() + 6, frame.begin()));
+    EXPECT_TRUE(std::equal(out.begin() + kSource4 + 4,
+                           out.begin() + kSource4 + 8,
+                           frame.begin() + kSource4 + 4));
+    // Who it comes from still changes, and its checksums stay right.
+    EXPECT_TRUE(std::equal(kMacB.begin(), kMacB.end(), out.begin() + 6));
+    EXPECT_EQ(out[kSource4], 10);
+    EXPECT_TRUE(ipv4HeaderIsGood(out));
+    EXPECT_TRUE(udp4IsGood(out));
+  };
+
+  // Broadcast, by its MAC and its address.
+  Bytes broadcast = outgoing(2368, "x");
+  std::fill(broadcast.begin(), broadcast.begin() + 6, uint8_t(0xff));
+  std::fill(broadcast.begin() + kSource4 + 4, broadcast.begin() + kSource4 + 8,
+            uint8_t(0xff));
+  check(broadcast);
+
+  // Multicast, by its MAC.
+  Bytes multicast = outgoing(2368, "x");
+  multicast[0] = 0x01;
+  check(multicast);
+
+  // Multicast, by its address alone.
+  Bytes byAddress = outgoing(2368, "x");
+  byAddress[kSource4 + 4] = 239;
+  Bytes out;
+  ASSERT_EQ(phPcapRewrite(frameOf(byAddress), rules, out), PhPcapRewrite::Send);
+  EXPECT_EQ(out[kSource4 + 4], 239);
+  EXPECT_EQ(out[0], 0x02);
+}
+
+TEST(PhantomPcapRewriter, ChangesAddressesAndPortsWithChecksumsToMatch) {
+  PhPcapRewriteRules rules;
+  rules.destinationIp = ip("10.0.0.9");
+  rules.sourceIp = ip("10.0.0.1");
+  rules.ports[2368] = 12368;
+  Bytes out;
+  ASSERT_EQ(phPcapRewrite(frameOf(outgoing(2368, "payload")), rules, out),
+            PhPcapRewrite::Send);
+  const uint8_t expected[8] = {10, 0, 0, 1, 10, 0, 0, 9};
+  EXPECT_EQ(std::memcmp(out.data() + kSource4, expected, 8), 0);
+  EXPECT_EQ((out[kUdp4 + 2] << 8) | out[kUdp4 + 3], 12368);
+  EXPECT_EQ((out[kUdp4] << 8) | out[kUdp4 + 1], 5000); // who sent it stays
+  EXPECT_TRUE(ipv4HeaderIsGood(out));
+  EXPECT_TRUE(udp4IsGood(out));
+
+  // A port it was not told of goes where it was going.
+  ASSERT_EQ(phPcapRewrite(frameOf(outgoing(9000, "x")), rules, out),
+            PhPcapRewrite::Send);
+  EXPECT_EQ((out[kUdp4 + 2] << 8) | out[kUdp4 + 3], 9000);
+}
+
+TEST(PhantomPcapRewriter, FindsTheHeadersBehindAVlanTagAndKeepsPadding) {
+  Bytes tagged(12, 0);
+  tagged[0] = 0x02;
+  put16(tagged, 0x8100);
+  append(tagged, {0, 5});
+  put16(tagged, 0x0800);
+  append(tagged, ipv4(17, udp(2368, text("x"))));
+  tagged.resize(64, 0); // padded to Ethernet's shortest
+  tagged[tagged.size() - 1] = 0x7f;
+
+  PhPcapRewriteRules rules;
+  rules.destinationIp = ip("10.0.0.9");
+  rules.destinationMac = kMacA;
+  Bytes out;
+  ASSERT_EQ(phPcapRewrite(frameOf(tagged), rules, out), PhPcapRewrite::Send);
+  ASSERT_EQ(out.size(), tagged.size());
+  EXPECT_EQ(out.back(), 0x7f);
+  EXPECT_EQ(out[12], 0x81); // the tag where it was
+  EXPECT_EQ(out[18 + 16], 10);
+  EXPECT_TRUE(ipv4HeaderIsGood(out, 18));
+}
+
+TEST(PhantomPcapRewriter, HandlesIpv6WhereAChecksumIsNotOptional) {
+  const Bytes frame = outgoing6(2368, "six");
+  ASSERT_EQ(udpField(frame, kUdp6), 0);
+  PhPcapRewriteRules rules;
+  rules.destinationIp = ip("2001:db8::9");
+  rules.sourceIp = ip("2001:db8::1");
+  rules.ports[2368] = 12368;
+  Bytes out;
+  ASSERT_EQ(phPcapRewrite(frameOf(frame), rules, out), PhPcapRewrite::Send);
+  const auto expected = ip("2001:db8::9").bytes();
+  EXPECT_EQ(std::memcmp(out.data() + kSource6 + 16, expected.data(), 16), 0);
+  EXPECT_NE(udpField(out, kUdp6), 0);
+  EXPECT_TRUE(udpIsGood(out.data() + kSource6, 32, out.data() + kUdp6,
+                        out.size() - kUdp6));
+
+  // With options before the UDP header.
+  Bytes options = {17, 0, 0, 0, 0, 0, 0, 0};
+  append(options, udp(2368, text("opt")));
+  Bytes extended = ethernet(0x86DD, ipv6(60, options));
+  extended[0] = 0x02;
+  ASSERT_EQ(phPcapRewrite(frameOf(extended), rules, out), PhPcapRewrite::Send);
+  EXPECT_TRUE(udpIsGood(out.data() + kSource6, 32, out.data() + kUdp6 + 8,
+                        out.size() - kUdp6 - 8));
+
+  // Multicast is a matter of the address's first byte here.
+  Bytes multicast = outgoing6(2368, "x");
+  multicast[kSource6 + 16] = 0xff;
+  ASSERT_EQ(phPcapRewrite(frameOf(multicast), rules, out), PhPcapRewrite::Send);
+  EXPECT_EQ(out[kSource6 + 16], 0xff);
+}
+
+// An address of the other version cannot go in, and sending the frame unchanged
+// would not be what was asked either.
+TEST(PhantomPcapRewriter, RefusesAnAddressOfTheOtherIpVersion) {
+  PhPcapRewriteRules six;
+  six.destinationIp = ip("2001:db8::9");
+  Bytes out;
+  EXPECT_EQ(phPcapRewrite(frameOf(outgoing(2368, "x")), six, out),
+            PhPcapRewrite::WrongVersion);
+  PhPcapRewriteRules four;
+  four.sourceIp = ip("10.0.0.1");
+  EXPECT_EQ(phPcapRewrite(frameOf(outgoing6(2368, "x")), four, out),
+            PhPcapRewrite::WrongVersion);
+
+  // A group destination takes no address, so it is not in the way there.
+  Bytes multicast = outgoing(2368, "x");
+  multicast[0] = 0x01;
+  EXPECT_EQ(phPcapRewrite(frameOf(multicast), six, out), PhPcapRewrite::Send);
+}
+
+// A fragment's UDP checksum covers bytes in other frames, so it can only be
+// carried along. Whoever puts the pieces together has to find it right.
+TEST(PhantomPcapRewriter, CarriesAFragmentsChecksumAcrossTheChange) {
+  const Bytes whole = goodUdp4(2368, longPayload(3000));
+  ASSERT_TRUE(udpIsGood(
+      std::array<uint8_t, 8>{192, 168, 1, 200, 192, 168, 1, 102}.data(), 8,
+      whole.data(), whole.size()));
+
+  PhPcapRewriteRules rules;
+  rules.destinationIp = ip("10.0.0.9");
+  rules.sourceIp = ip("10.0.0.1");
+  rules.ports[2368] = 12368;
+
+  Bytes rebuilt;
+  constexpr size_t kPiece = 1480;
+  for (size_t at = 0; at < whole.size(); at += kPiece) {
+    const size_t size = std::min(kPiece, whole.size() - at);
+    const bool more = at + size < whole.size();
+    Bytes frame = ethernet(
+        0x0800, ipv4(17, Bytes(whole.begin() + at, whole.begin() + at + size),
+                     42, uint16_t((more ? 0x2000 : 0) | ((at / 8) & 0x1fff))));
+    frame[0] = 0x02;
+    Bytes out;
+    ASSERT_EQ(phPcapRewrite(frameOf(frame), rules, out), PhPcapRewrite::Send);
+    EXPECT_TRUE(ipv4HeaderIsGood(out));
+    EXPECT_EQ(out[kSource4 + 4], 10);
+    rebuilt.insert(rebuilt.end(), out.begin() + kUdp4, out.end());
+  }
+  ASSERT_EQ(rebuilt.size(), whole.size());
+  EXPECT_EQ((rebuilt[2] << 8) | rebuilt[3], 12368);
+  const uint8_t addresses[8] = {10, 0, 0, 1, 10, 0, 0, 9};
+  EXPECT_TRUE(udpIsGood(addresses, 8, rebuilt.data(), rebuilt.size()));
+}
+
+TEST(PhantomPcapRewriter, CarriesAnIpv6FragmentsChecksumToo) {
+  // A datagram with a good checksum, in two pieces.
+  Bytes whole = udp(2368, longPayload(2000));
+  Bytes source;
+  Bytes destination;
+  for (int i = 0; i < 16; ++i) {
+    source.push_back(uint8_t(0x20 + i));
+    destination.push_back(uint8_t(0x40 + i));
+  }
+  uint32_t sum = sumWords(source.data(), 16);
+  sum = sumWords(destination.data(), 16, sum);
+  sum += 17;
+  sum += uint32_t(whole.size());
+  sum = sumWords(whole.data(), whole.size(), sum);
+  while (sum >> 16)
+    sum = (sum & 0xffff) + (sum >> 16);
+  whole[6] = uint8_t(uint16_t(~sum) >> 8);
+  whole[7] = uint8_t(uint16_t(~sum));
+
+  PhPcapRewriteRules rules;
+  rules.destinationIp = ip("2001:db8::9");
+  Bytes rebuilt;
+  Bytes rewrittenAddresses;
+  constexpr size_t kPiece = 1280;
+  for (size_t at = 0; at < whole.size(); at += kPiece) {
+    const size_t size = std::min(kPiece, whole.size() - at);
+    const bool more = at + size < whole.size();
+    Bytes body = {17, 0};
+    put16(body, uint16_t(at | (more ? 1 : 0)));
+    append(body, {0, 0, 0, 9});
+    body.insert(body.end(), whole.begin() + at, whole.begin() + at + size);
+    Bytes frame = ethernet(0x86DD, ipv6(44, body));
+    frame[0] = 0x02;
+    Bytes out;
+    ASSERT_EQ(phPcapRewrite(frameOf(frame), rules, out), PhPcapRewrite::Send);
+    rewrittenAddresses.assign(out.begin() + kSource6,
+                              out.begin() + kSource6 + 32);
+    rebuilt.insert(rebuilt.end(), out.begin() + kUdp6 + 8, out.end());
+  }
+  ASSERT_EQ(rebuilt.size(), whole.size());
+  EXPECT_TRUE(
+      udpIsGood(rewrittenAddresses.data(), 32, rebuilt.data(), rebuilt.size()));
+}
+
+TEST(PhantomPcapRewriter, OnlyUdpGoesAndNotDhcp) {
+  Bytes out;
+  const auto kindOf = [&](const Bytes &frame) {
+    return phPcapRewrite(frameOf(frame), {}, out);
+  };
+  EXPECT_EQ(kindOf(ethernet(0x0800, ipv4(6, Bytes(20, 0)))),
+            PhPcapRewrite::NotUdp);
+  EXPECT_EQ(kindOf(ethernet(0x0806, Bytes(28, 0))), PhPcapRewrite::NotUdp);
+  EXPECT_EQ(kindOf(ethernet(0x86DD, ipv6(58, Bytes(8, 0)))),
+            PhPcapRewrite::NotUdp);
+  EXPECT_EQ(phPcapRewrite(frameOf(Bytes(40, 0), DLT_IEEE802_11), {}, out),
+            PhPcapRewrite::NotUdp);
+
+  for (const uint16_t port : {67, 68, 546, 547}) {
+    EXPECT_EQ(kindOf(outgoing(port, "x")), PhPcapRewrite::Control) << port;
+    EXPECT_EQ(kindOf(ethernet(0x0800, ipv4(17, udp(9000, text("x"), port)))),
+              PhPcapRewrite::Control)
+        << port;
+    EXPECT_EQ(kindOf(outgoing6(port, "x")), PhPcapRewrite::Control) << port;
+  }
+}
+
+TEST(PhantomPcapRewriter, DoesNotSendWhatTheCaptureDidNotKeep) {
+  Bytes out;
+  // Cut by a snap length: it knows the frame was longer.
+  const Bytes whole = outgoing(2368, "this is longer than what was kept");
+  PhPcapFrame cut = frameOf(whole);
+  cut.captured = 40;
+  EXPECT_EQ(phPcapRewrite(cut, {}, out), PhPcapRewrite::Truncated);
+  // Cut some other way: its own lengths say so.
+  const Bytes shorter(whole.begin(), whole.begin() + 45);
+  EXPECT_EQ(phPcapRewrite(frameOf(shorter), {}, out), PhPcapRewrite::Truncated);
+  // Headers that contradict themselves.
+  Bytes badUdp = outgoing(2368, "x");
+  badUdp[kUdp4 + 4] = 0;
+  badUdp[kUdp4 + 5] = 3;
+  EXPECT_EQ(phPcapRewrite(frameOf(badUdp), {}, out), PhPcapRewrite::Malformed);
+}
+
+// A capture is a file from anywhere: no length in it is to be believed.
+TEST(PhantomPcapRewriter, SurvivesEveryTruncation) {
+  PhPcapRewriteRules rules;
+  rules.destinationIp = ip("10.0.0.9");
+  rules.ports[2368] = 1;
+  Bytes options = {17, 0, 0, 0, 0, 0, 0, 0};
+  append(options, udp(2368, text("opt")));
+  const std::vector<Bytes> frames = {
+      outgoing(2368, "payload"),
+      outgoing6(2368, "payload"),
+      ethernet(0x86DD, ipv6(60, options)),
+      ethernet(0x86DD, ipv6(44, Bytes{17, 0, 0, 1, 0, 0, 0, 9, 1, 2, 3, 4, 5, 6,
+                                      7, 8})),
+      ethernet(0x0800, ipv4(17, Bytes(16, 0), 7, 0x2000)),
+  };
+  Bytes out;
+  for (const Bytes &whole : frames)
+    for (const int linkType :
+         {DLT_EN10MB, DLT_RAW, DLT_NULL, DLT_LINUX_SLL, DLT_LINUX_SLL2}) {
+      for (size_t length = 0; length <= whole.size(); ++length) {
+        const Bytes cut(whole.begin(), whole.begin() + length);
+        // Asserted by surviving it, and not growing the frame.
+        if (phPcapRewrite(frameOf(cut, linkType), rules, out) ==
+            PhPcapRewrite::Send)
+          EXPECT_EQ(out.size(), cut.size());
+      }
+    }
+}
+
+TEST(PhantomPcapRewriter, ReadsMacAddresses) {
+  const std::array<uint8_t, 6> expected = {0xAA, 0xBB, 0xCC, 0x01, 0x02, 0x03};
+  EXPECT_EQ(phPcapReadMac("aa:bb:cc:01:02:03"), expected);
+  EXPECT_EQ(phPcapReadMac("AA-BB-CC-01-02-03"), expected);
+  for (const char *bad : {"", "aa:bb:cc:01:02", "aa:bb:cc:01:02:03:04",
+                          "aa:bb:cc:01:02:zz", "aabbcc010203", "a:b:c:d:e:f"})
+    EXPECT_FALSE(phPcapReadMac(bad).has_value()) << bad;
+}
+
+// ── Sending frames ────────────────────────────────────────────────────────
+
+namespace {
+class PhantomPcapFrameSinkTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    gFake = &fake;
+    sink.setApi(&kFakeApi);
+    sink.setDevice("eth7");
+  }
+  void TearDown() override {
+    sink.close();
+    gFake = nullptr;
+  }
+
+  void send(const Bytes &frame) { sink.deliver(frameOf(frame)); }
+  size_t sent() {
+    std::lock_guard lock(fake.mutex);
+    return fake.sentFrames.size();
+  }
+
+  FakeLive fake;
+  PhPcapFrameSink sink;
+};
+} // namespace
+
+TEST_F(PhantomPcapFrameSinkTest, NothingGoesUntilItIsArmed) {
+  EXPECT_FALSE(sink.armed());
+  const Bytes frame = outgoing(2368, "x");
+  send(frame);
+  send(frame);
+  EXPECT_EQ(sent(), 0u);
+  EXPECT_EQ(sink.stats().rehearsed, 2u);
+  EXPECT_NE(
+      sink.describe().find("Not armed: 2 frames would have gone out on eth7"),
+      std::string::npos)
+      << sink.describe();
+  // A rehearsal finds out whether the interface will do.
+  EXPECT_EQ(fake.opened, "eth7");
+}
+
+TEST_F(PhantomPcapFrameSinkTest, ArmedTheFramesGoChanged) {
+  sink.setDestinationMac("aa:bb:cc:dd:ee:01");
+  sink.setDestinationIp("10.0.0.9");
+  sink.setPortMap("2368=12368");
+  sink.setArmed(true);
+  send(outgoing(2368, "payload"));
+  ASSERT_EQ(sent(), 1u);
+  const Bytes &frame = fake.sentFrames[0];
+  EXPECT_TRUE(std::equal(kMacA.begin(), kMacA.end(), frame.begin()));
+  EXPECT_EQ(frame[kSource4 + 4], 10);
+  EXPECT_EQ((frame[kUdp4 + 2] << 8) | frame[kUdp4 + 3], 12368);
+  EXPECT_TRUE(ipv4HeaderIsGood(frame));
+  EXPECT_TRUE(udp4IsGood(frame));
+  EXPECT_NE(sink.describe().find("Armed on eth7: 1 frames sent"),
+            std::string::npos)
+      << sink.describe();
+}
+
+TEST_F(PhantomPcapFrameSinkTest, DisarmingTakesEffectAtOnce) {
+  const Bytes frame = outgoing(2368, "x");
+  sink.setArmed(true);
+  send(frame);
+  sink.setArmed(false);
+  send(frame);
+  EXPECT_EQ(sent(), 1u);
+  EXPECT_EQ(sink.stats().rehearsed, 1u);
+  EXPECT_NE(sink.describe().find("1 were sent while armed"), std::string::npos);
+}
+
+// The opened handle is for sending: it should not sit collecting traffic.
+TEST_F(PhantomPcapFrameSinkTest, ItsHandleReceivesNothing) {
+  send(outgoing(2368, "x"));
+  EXPECT_EQ(fake.filter, "less 0");
+  EXPECT_LE(fake.snapLength, 128);
+  EXPECT_LE(fake.bufferBytes, 1024 * 1024);
+  EXPECT_EQ(fake.promiscuous, 0);
+}
+
+// Sending without them would be the very thing they were written to prevent.
+TEST_F(PhantomPcapFrameSinkTest, RulesThatCannotBeReadStopEverything) {
+  const Bytes frame = outgoing(2368, "x");
+  sink.setArmed(true);
+  const auto refused = [&](const char *word) {
+    const uint64_t before = sink.stats().blocked;
+    send(frame);
+    EXPECT_EQ(sent(), 0u) << word;
+    EXPECT_EQ(sink.stats().blocked, before + 1) << word;
+    EXPECT_NE(sink.describe().find(word), std::string::npos) << sink.describe();
+    EXPECT_NE(sink.describe().find("Sending nothing"), std::string::npos);
+  };
+  sink.setDestinationMac("not a mac");
+  refused("not a mac");
+  sink.setDestinationMac("");
+  sink.setSourceMac("aa:bb");
+  refused("aa:bb");
+  sink.setSourceMac("");
+  sink.setDestinationIp("device.local");
+  refused("device.local");
+  sink.setDestinationIp("");
+  sink.setSourceIp("999.1.1.1");
+  refused("999.1.1.1");
+  sink.setSourceIp("");
+  sink.setPortMap("2368");
+  refused("2368");
+  sink.setPortMap("");
+
+  // Mended, it goes.
+  send(frame);
+  EXPECT_EQ(sent(), 1u);
+  EXPECT_EQ(sink.describe().find("Sending nothing"), std::string::npos);
+}
+
+TEST_F(PhantomPcapFrameSinkTest, SendsOnlyUdpAndNeverDhcp) {
+  sink.setArmed(true);
+  send(ethernet(0x0806, Bytes(28, 0)));
+  send(ethernet(0x0800, ipv4(6, Bytes(20, 0))));
+  send(outgoing(67, "dhcp"));
+  send(outgoing(68, "dhcp"));
+  EXPECT_EQ(sent(), 0u);
+  EXPECT_EQ(sink.stats().skipped, 4u);
+  EXPECT_NE(sink.describe().find("not being UDP or being DHCP"),
+            std::string::npos);
+}
+
+TEST_F(PhantomPcapFrameSinkTest, CountsWhatItWillNotSend) {
+  sink.setArmed(true);
+  sink.setDestinationIp("2001:db8::9");
+  send(outgoing(2368, "x"));
+  EXPECT_EQ(sink.stats().wrongVersion, 1u);
+  EXPECT_NE(sink.describe().find("other IP version"), std::string::npos);
+  sink.setDestinationIp("");
+
+  const Bytes whole = outgoing(2368, "this is longer than what was kept");
+  PhPcapFrame cut = frameOf(whole);
+  cut.captured = 40;
+  sink.deliver(cut);
+  EXPECT_EQ(sink.stats().truncated, 1u);
+
+  Bytes bad = outgoing(2368, "x");
+  bad[kIp] = 0x41;
+  send(bad);
+  EXPECT_EQ(sink.stats().malformed, 1u);
+  EXPECT_EQ(sent(), 0u);
+}
+
+TEST_F(PhantomPcapFrameSinkTest, AFileOfAnotherLinkTypeCannotBeSent) {
+  sink.setArmed(true);
+  Bytes loopback = {2, 0, 0, 0};
+  append(loopback, ipv4(17, udp(2368, text("x"))));
+  sink.deliver(frameOf(loopback, DLT_NULL));
+  EXPECT_EQ(sent(), 0u);
+  EXPECT_EQ(sink.stats().wrongLink, 1u);
+  const std::string said = sink.describe();
+  EXPECT_NE(said.find("none of it can be sent"), std::string::npos) << said;
+  EXPECT_NE(said.find("EN10MB"), std::string::npos) << said;
+}
+
+TEST_F(PhantomPcapFrameSinkTest, SaysWhyTheDriverWouldNot) {
+  fake.refuseSend = true;
+  sink.setArmed(true);
+  send(outgoing(2368, "x"));
+  EXPECT_EQ(sink.stats().failed, 1u);
+  EXPECT_NE(sink.describe().find("what the fake says"), std::string::npos);
+
+  fake.refuseSend = false;
+  send(outgoing(2368, "x"));
+  EXPECT_EQ(sent(), 1u);
+}
+
+TEST_F(PhantomPcapFrameSinkTest, NeedsAnInterface) {
+  sink.setDevice("");
+  sink.setArmed(true);
+  send(outgoing(2368, "x"));
+  EXPECT_EQ(sent(), 0u);
+  EXPECT_EQ(sink.stats().failed, 1u);
+  EXPECT_NE(sink.describe().find("Choose an interface"), std::string::npos);
+  EXPECT_TRUE(fake.opened.empty());
+}
+
+TEST_F(PhantomPcapFrameSinkTest, AnInterfaceThatWillNotOpenIsAskedAgainLater) {
+  fake.activateResult = PCAP_ERROR_PERM_DENIED;
+  sink.setArmed(true);
+  send(outgoing(2368, "x"));
+  EXPECT_EQ(sent(), 0u);
+  EXPECT_EQ(sink.stats().failed, 1u);
+  EXPECT_NE(sink.describe().find("No permission"), std::string::npos);
+
+  // Not for every frame.
+  const int closedBefore = fake.closed;
+  send(outgoing(2368, "x"));
+  EXPECT_EQ(fake.closed, closedBefore);
+
+  fake.activateResult = 0;
+  std::this_thread::sleep_for(1100ms);
+  send(outgoing(2368, "x"));
+  EXPECT_EQ(sent(), 1u);
+  EXPECT_EQ(sink.describe().find("No permission"), std::string::npos);
+}
+
+TEST_F(PhantomPcapFrameSinkTest, AnotherInterfaceIsOpenedInstead) {
+  send(outgoing(2368, "x"));
+  EXPECT_EQ(fake.opened, "eth7");
+  sink.setDevice("eth8");
+  send(outgoing(2368, "x"));
+  EXPECT_EQ(fake.opened, "eth8");
+  EXPECT_EQ(fake.closed, 1);
+}
+
+TEST_F(PhantomPcapFrameSinkTest, SaysHowMuchItIsPuttingOnTheWire) {
+  sink.setArmed(true);
+  const Bytes frame = outgoing(2368, std::string(1000, 'x'));
+  const auto until = std::chrono::steady_clock::now() + 1200ms;
+  while (std::chrono::steady_clock::now() < until) {
+    send(frame);
+    std::this_thread::sleep_for(1ms);
+  }
+  const std::string said = sink.describe();
+  EXPECT_NE(said.find("Mbit/s"), std::string::npos);
+  EXPECT_EQ(said.find(" 0.0 Mbit/s"), std::string::npos) << said;
+}
+
+// At the recorded pace, like any other way of playing.
+TEST_F(PhantomPcapFrameSinkTest, APlayerDrivesItAtThePaceOfTheCapture) {
+  std::vector<TimedFrame> frames;
+  for (int i = 0; i < 5; ++i)
+    frames.push_back({i * 50, outgoing(2368, std::to_string(i))});
+  auto shared = std::make_shared<PhPcapFrameSink>();
+  shared->setApi(&kFakeApi);
+  shared->setDevice("eth7");
+  shared->setArmed(true);
+  PhPcapPlayer player;
+  player.setSink(shared);
+  player.setPath(pathText(writeCapture("frames.pcap", frames)));
+  player.open();
+  ASSERT_TRUE(waitFor([&] { return player.isCued(); }));
+  const auto asked = std::chrono::steady_clock::now();
+  player.play();
+  ASSERT_TRUE(waitFor(
+      [&] { return player.playbackState() == PhPlaybackState::Ended; }));
+  const double took = msBetween(asked, std::chrono::steady_clock::now());
+  EXPECT_EQ(sent(), 5u);
+  EXPECT_GE(took, 200.0);
+  EXPECT_LT(took, 700.0);
+  EXPECT_NE(player.status().find("5 frames sent"), std::string::npos)
+      << player.status();
+  player.close();
+  shared->close();
+}
+
+// ── The player node, on an interface ──────────────────────────────────────
+
+namespace {
+struct SendingNode : PhPcapPlayerNode {
+  using PhPcapPlayerNode::frameSink;
+  using PhPcapPlayerNode::onLoad;
+  using PhPcapPlayerNode::onStart;
+  using PhPcapPlayerNode::onStop;
+  using PhPcapPlayerNode::onUnload;
+};
+
+class PhantomPcapSendingNodeTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    gFake = &fake;
+    node.frameSink().setApi(&kFakeApi);
+    node.setOutput(PhPcapOutput::Interface);
+    node.setDevice("eth7");
+    std::vector<TimedFrame> frames;
+    for (int i = 0; i < 3; ++i)
+      frames.push_back({i * 20, outgoing(2368, std::to_string(i))});
+    node.setPath(pathText(writeCapture("node-frames.pcap", frames)));
+  }
+  void TearDown() override {
+    node.onUnload();
+    gFake = nullptr;
+  }
+
+  size_t sent() {
+    std::lock_guard lock(fake.mutex);
+    return fake.sentFrames.size();
+  }
+  bool ended() {
+    return waitFor([&] {
+      return node.transport()->playbackState() == PhPlaybackState::Ended;
+    });
+  }
+
+  FakeLive fake;
+  SendingNode node;
+};
+} // namespace
+
+// An existing project goes on behaving as it did.
+TEST(PhantomPcapNode, UsesASocketUntilToldOtherwise) {
+  PhPcapPlayerNode node;
+  EXPECT_EQ(node.output(), PhPcapOutput::Socket);
+  EXPECT_FALSE(node.armed());
+  EXPECT_TRUE(node.device().empty());
+  node.setArmed(true);
+  EXPECT_FALSE(node.armed()); // nothing to arm
+
+  // And asks nothing of Npcap for a choice it does not offer.
+  EXPECT_EQ(node.deviceChoices(), "\tChoose an interface");
+}
+
+TEST(PhantomPcapNode, ArmingIsNeverSaved) {
+  PhPcapPlayerNode saved;
+  saved.setOutput(PhPcapOutput::Interface);
+  saved.setDevice("eth3");
+  saved.setDestinationMac("aa:bb:cc:dd:ee:01");
+  saved.setSourceMac("aa:bb:cc:dd:ee:02");
+  saved.setDestinationIp("10.0.0.9");
+  saved.setSourceIp("10.0.0.1");
+  saved.setPortMap("2368=12368");
+  saved.setArmed(true);
+  ASSERT_TRUE(saved.armed());
+
+  const PhArchive archive =
+      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  EXPECT_FALSE(archive.has("armed"));
+  // By name, so a value added later cannot change what a project meant.
+  EXPECT_EQ(archive.find("output")->asString(), "Interface");
+
+  PhPcapPlayerNode loaded;
+  ASSERT_TRUE(
+      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  EXPECT_FALSE(loaded.armed());
+  EXPECT_EQ(loaded.output(), PhPcapOutput::Interface);
+  EXPECT_EQ(loaded.device(), "eth3");
+  EXPECT_EQ(loaded.destinationMac(), "aa:bb:cc:dd:ee:01");
+  EXPECT_EQ(loaded.sourceMac(), "aa:bb:cc:dd:ee:02");
+  EXPECT_EQ(loaded.destinationIp(), "10.0.0.9");
+  EXPECT_EQ(loaded.sourceIp(), "10.0.0.1");
+  EXPECT_EQ(loaded.portMap(), "2368=12368");
+}
+
+TEST(PhantomPcapNode, ThePanelCanAskForTheInterfacesToSendOn) {
+  PhPcapPlayerNode node;
+  auto *type = node.getTypeInfo();
+  auto *property = type->getProperty("interface");
+  ASSERT_NE(property, nullptr);
+  const PhVariant method = property->getMetadata("options_method");
+  EXPECT_EQ(method.toString(), "deviceChoices");
+  EXPECT_TRUE(type->invoke(method.toString(), &node).isString());
+}
+
+TEST_F(PhantomPcapSendingNodeTest, UnarmedItOnlyGoesThroughTheMotions) {
+  node.onLoad();
+  node.transport()->play();
+  ASSERT_TRUE(ended());
+  EXPECT_EQ(sent(), 0u);
+  EXPECT_NE(node.status().find("Not armed: 3 frames"), std::string::npos)
+      << node.status();
+}
+
+// The way a project comes to life on its own must not reach a network.
+TEST_F(PhantomPcapSendingNodeTest, PlayingOnStartDoesNotArmIt) {
+  node.setPlayOnStart(true);
+  node.onLoad();
+  node.onStart();
+  EXPECT_TRUE(node.transport()->isPlaying());
+  EXPECT_FALSE(node.armed());
+  ASSERT_TRUE(ended());
+  EXPECT_EQ(sent(), 0u);
+}
+
+TEST_F(PhantomPcapSendingNodeTest, ArmedItSends) {
+  node.setDestinationIp("10.0.0.9");
+  node.onLoad();
+  node.setArmed(true);
+  EXPECT_TRUE(node.armed());
+  node.transport()->play();
+  ASSERT_TRUE(ended());
+  ASSERT_EQ(sent(), 3u);
+  EXPECT_EQ(fake.sentFrames[0][kSource4 + 4], 10);
+  EXPECT_NE(node.status().find("3 frames sent"), std::string::npos)
+      << node.status();
+}
+
+TEST_F(PhantomPcapSendingNodeTest, ASceneThatStopsDisarmsIt) {
+  node.onLoad();
+  node.setArmed(true);
+  node.onStart();
+  node.onStop();
+  EXPECT_FALSE(node.armed());
+
+  // Started again, it has to be told again.
+  node.onStart();
+  node.transport()->play();
+  ASSERT_TRUE(ended());
+  EXPECT_EQ(sent(), 0u);
+}
+
+// Armed for one network is not armed for another.
+TEST_F(PhantomPcapSendingNodeTest, ChangingWhereItGoesDisarmsIt) {
+  node.setArmed(true);
+  node.setDevice("eth8");
+  EXPECT_FALSE(node.armed());
+
+  node.setArmed(true);
+  node.setOutput(PhPcapOutput::Socket);
+  EXPECT_FALSE(node.armed());
+  node.setOutput(PhPcapOutput::Interface);
+  EXPECT_FALSE(node.armed()); // not there to come back to
+}
+
+TEST_F(PhantomPcapSendingNodeTest, UnloadingDisarmsIt) {
+  node.onLoad();
+  node.setArmed(true);
+  node.onUnload();
+  EXPECT_FALSE(node.armed());
+}
+
+// Back on a socket, the same take goes the other way and none of it on the
+// wire.
+TEST_F(PhantomPcapSendingNodeTest, GoesBackToASocket) {
+  Listener listener;
+  node.setOutput(PhPcapOutput::Socket);
+  node.setPortMap(std::format("2368={}", listener.port));
+  node.onLoad();
+  node.transport()->play();
+  EXPECT_EQ(listener.hear(3), (Strings{"0", "1", "2"}));
+  EXPECT_EQ(sent(), 0u);
+}
+
+// The real thing, without leaving this computer: frames injected at the
+// loopback adapter, with a checksum the capture left bad, arriving at a socket.
+// It is the operating system that checks them. Never a physical interface: this
+// test must not put anything on a network.
+TEST(PhantomPcapLive, SendsFramesOntoTheLoopback) {
+  std::string why;
+  const PhPcapApi *api = phPcapLiveApi(why);
+  if (!api)
+    GTEST_SKIP() << why;
+  const auto devices = phPcapDevices(*api, why);
+  const auto loopback =
+      std::find_if(devices.begin(), devices.end(),
+                   [](const PhPcapDevice &d) { return d.loopback; });
+  if (loopback == devices.end())
+    GTEST_SKIP() << "no loopback interface to send on. " << why;
+
+  // What this adapter's frames start with.
+  PhPcapCapture probe(*api);
+  PhPcapCapture::Settings settings;
+  settings.device = loopback->name;
+  if (!probe.open(settings, why))
+    GTEST_SKIP() << why;
+  const int linkType = probe.linkType();
+  probe.close();
+  Bytes header;
+  if (linkType == DLT_NULL)
+    header = {2, 0, 0, 0};
+  else if (linkType == DLT_EN10MB)
+    header = ethernet(0x0800, {});
+  else
+    GTEST_SKIP() << "a loopback of link type " << linkType;
+
+  Listener listener;
+  std::vector<TimedFrame> frames;
+  for (int i = 0; i < 5; ++i) {
+    Bytes datagram = udp(2368, text(std::to_string(i)));
+    datagram[6] = 0xBE; // what a card would have filled in
+    datagram[7] = 0xEF;
+    Bytes frame = header;
+    append(frame, ipv4(17, datagram));
+    frames.push_back({i * 10, frame});
+  }
+  const auto path = writeCapture("live-frames.pcap", frames, linkType);
+
+  auto sink = std::make_shared<PhPcapFrameSink>();
+  sink->setDevice(loopback->name);
+  sink->setSourceIp("127.0.0.1");
+  sink->setDestinationIp("127.0.0.1");
+  sink->setPortMap(std::format("2368={}", listener.port));
+
+  PhPcapPlayer player;
+  player.setSink(sink);
+  player.setPath(pathText(path));
+  player.open();
+  ASSERT_TRUE(waitFor([&] { return player.isCued(); }));
+  const auto played = [&] {
+    return player.playbackState() == PhPlaybackState::Ended;
+  };
+
+  // Unarmed, nothing arrives.
+  player.play();
+  ASSERT_TRUE(waitFor(played));
+  EXPECT_TRUE(listener.hear(1).empty()) << player.status();
+  EXPECT_EQ(sink->stats().rehearsed, 5u) << player.status();
+
+  // Armed, it all does, in order, and from who sent it.
+  sink->setArmed(true);
+  player.play();
+  ASSERT_TRUE(waitFor(played));
+  EXPECT_EQ(listener.hear(5), (Strings{"0", "1", "2", "3", "4"}))
+      << player.status();
+  EXPECT_EQ(sink->stats().sent, 5u) << player.status();
+  EXPECT_EQ(sink->stats().failed, 0u) << player.status();
+
+  // The sender's port, which no socket of ours could have claimed to be.
+  player.seek(0.0);
+  ASSERT_TRUE(waitFor([&] { return player.isCued(); }));
+  player.play();
+  char buffer[64];
+  PhEndpoint from;
+  ASSERT_TRUE(waitFor([&] {
+    return listener.socket.receiveFrom(buffer, sizeof(buffer), from) > 0;
+  }));
+  EXPECT_EQ(from.port(), 5000);
+
+  player.close();
+  sink->close();
 }

@@ -26,6 +26,20 @@ enum class PhPcapParse {
   Malformed, // its headers contradict themselves
 };
 
+// Where a frame's UDP is, for changing it in place. Offsets into the frame.
+struct PhPcapLocation {
+  size_t ip = 0;
+  int ipVersion = 0;
+  size_t ipEnd = 0; // where the IP packet stops: padding may follow
+  size_t upper = 0; // past every header: the UDP header, or a fragment's bytes
+  bool fragment = false; // a piece of a larger datagram
+  bool first = true;     // the piece that starts it, with the UDP header
+};
+
+// Datagram when the frame holds UDP, or a piece of it. Otherwise what it is, as
+// parse() says. Holds nothing from one frame to the next.
+PhPcapParse phPcapLocate(const PhPcapFrame &frame, PhPcapLocation &out);
+
 // Finds the UDP datagrams in a capture's frames: through Ethernet (VLAN tags
 // included), the loopback headers, Linux cooked captures and raw IP, then IPv4
 // or IPv6, putting fragments back together.

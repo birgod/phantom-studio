@@ -1,4 +1,5 @@
 #include "PhPcapRecorderNode.hpp"
+#include "PhPcapDeviceList.hpp"
 #include "PhPcapRecorder.hpp"
 #include "PhPcapWriter.hpp"
 #include <PhGraphPort.hpp>
@@ -28,6 +29,7 @@ bool pulsed(PhGraphNode &node, const char *name, uint64_t &last) {
 
 struct PhPcapRecorderNode::Impl {
   PhPcapRecorder recorder;
+  PhPcapDeviceList devices;
   PhPcapRecorder::Settings settings;
   int bufferMegabytes = 64;
   bool recordOnStart = false;
@@ -83,7 +85,7 @@ void PhPcapRecorderNode::setDevice(const std::string &device) {
 }
 
 std::string PhPcapRecorderNode::deviceChoices() const {
-  return _impl->recorder.deviceChoices(_impl->settings.device);
+  return _impl->devices.choices(_impl->settings.device);
 }
 
 std::string PhPcapRecorderNode::filter() const {
@@ -157,7 +159,7 @@ std::string PhPcapRecorderNode::status() const {
 }
 
 // So the choices are ready by the time a panel shows them.
-void PhPcapRecorderNode::onLoad() { _impl->recorder.refreshDevices(); }
+void PhPcapRecorderNode::onLoad() { _impl->devices.refresh(); }
 void PhPcapRecorderNode::onUnload() { _impl->recorder.close(); }
 
 void PhPcapRecorderNode::onStart() {
@@ -188,7 +190,7 @@ void PhPcapRecorderNode::process() {
     impl.wasActive = active;
     notifyPropertyChanged("recording");
   }
-  if (const uint64_t revision = impl.recorder.deviceChoicesRevision();
+  if (const uint64_t revision = impl.devices.revision();
       revision != impl.lastChoices) {
     impl.lastChoices = revision;
     notifyPropertyChanged("interface");

@@ -5,6 +5,6 @@ version = "0.1.0"
 module = "Pcap"
 api = "1"
 author = "Phantom Studio contributors"
-description = "Records network traffic to packet captures (on Windows, with Npcap installed) and plays captures back onto the network at their recorded pace, so anything listening on UDP hears a take again."
+description = "Records network traffic to packet captures and plays captures back at their recorded pace: as UDP from a socket, so anything listening hears a take again, or as frames onto a network interface for equipment on the other end of a cable. On Windows, recording and sending frames take Npcap, installed separately."
 category = "Data"
 default_enabled = false

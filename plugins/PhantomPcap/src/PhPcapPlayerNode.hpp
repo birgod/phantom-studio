@@ -2,13 +2,30 @@
 
 #include <PhGraphNode.hpp>
 #include <PhTransportProvider.hpp>
+#include <cstdint>
 #include <memory>
 #include <string>
 
-// Plays a packet capture back onto the network: its UDP datagrams go out from
-// an ordinary socket at the pace they were recorded, to the ports they were
-// recorded going to. A UDP Receive node, an OSC node or a device listening on
-// those ports hears the take again.
+class PhPcapDeviceList;
+class PhPcapFrameSink;
+
+// Where a Pcap Player's traffic goes. Stored by name, so new values are
+// appended.
+enum class PhPcapOutput : uint8_t {
+  Socket,    // the datagrams, from an ordinary socket: no driver, no privileges
+  Interface, // the frames, onto a network interface: takes Npcap on Windows
+};
+
+// Plays a packet capture back: at the pace it was recorded, its UDP datagrams
+// go out from an ordinary socket to the ports they were recorded going to,
+// where a UDP Receive node, an OSC node or a device listening hears the take
+// again.
+//
+// Or, as its output says, onto a network interface as frames, for equipment on
+// the other end of a cable. That has to be armed every time: a project does not
+// remember it and a scene stopping undoes it, so nothing reaches a network
+// because a project was opened. Unarmed it goes through the motions, and the
+// status says what would have gone.
 //
 // A transport like any player's: the pins drive it, and a timeline can conduct
 // it alongside video and sound.
@@ -23,6 +40,8 @@ public:
 
   std::string path() const;
   void setPath(const std::string &path);
+  PhPcapOutput output() const;
+  void setOutput(PhPcapOutput output);
   std::string target() const;
   void setTarget(const std::string &target);
   std::string portMap() const;
@@ -36,6 +55,22 @@ public:
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);
 
+  // On an interface.
+  std::string device() const;
+  void setDevice(const std::string &device);
+  // The interfaces, "name\tlabel" per line (options_method). Answers at once.
+  std::string deviceChoices() const;
+  bool armed() const;
+  void setArmed(bool armed);
+  std::string destinationMac() const;
+  void setDestinationMac(const std::string &mac);
+  std::string sourceMac() const;
+  void setSourceMac(const std::string &mac);
+  std::string destinationIp() const;
+  void setDestinationIp(const std::string &address);
+  std::string sourceIp() const;
+  void setSourceIp(const std::string &address);
+
   std::string status() const;
 
   void process() override;
@@ -47,4 +82,8 @@ protected:
   void onUnload() override;
   void onStart() override;
   void onStop() override;
+
+  // For a test, to give them a capturing half of their own.
+  PhPcapFrameSink &frameSink();
+  PhPcapDeviceList &devices();
 };

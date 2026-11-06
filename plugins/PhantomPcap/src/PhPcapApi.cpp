@@ -60,7 +60,8 @@ bool fill(HMODULE module, PhPcapApi &api, std::string &missing) {
          find(module, "pcap_next_ex", api.next_ex, missing) &&
          find(module, "pcap_breakloop", api.breakloop, missing) &&
          find(module, "pcap_setnonblock", api.setnonblock, missing) &&
-         find(module, "pcap_stats", api.stats, missing);
+         find(module, "pcap_stats", api.stats, missing) &&
+         find(module, "pcap_sendpacket", api.sendpacket, missing);
 }
 
 } // namespace
@@ -128,6 +129,7 @@ const PhPcapApi *phPcapLiveApi(std::string &) {
       pcap_breakloop,
       pcap_setnonblock,
       pcap_stats,
+      pcap_sendpacket,
   };
   return &api;
 }

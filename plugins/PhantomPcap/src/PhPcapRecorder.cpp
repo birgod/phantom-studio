@@ -22,9 +22,6 @@ constexpr auto kStatsInterval = std::chrono::milliseconds(250);
 // for up to the read timeout. A stream that goes on does not hold this up.
 constexpr auto kDrainTime = std::chrono::milliseconds(200);
 constexpr auto kDrainPause = std::chrono::milliseconds(5);
-// The choices are asked for whether or not a panel is open, and looking wakes
-// every adapter's driver, so this is not often.
-constexpr auto kDevicesGoodFor = std::chrono::seconds(30);
 constexpr int kMostTakes = 9999;
 
 std::mutex gLiveMutex;
@@ -79,54 +76,8 @@ struct PhPcapRecorder::Impl {
   std::atomic<uint64_t> kernelDropped{0};
   std::atomic<uint64_t> interfaceDropped{0};
 
-  // What the interface list knows. Mutable because asking for it is a read, and
-  // what it answers from is only ever a cache.
-  mutable std::mutex deviceMutex;
-  mutable std::vector<PhPcapDevice> devices;
-  mutable std::string devicesProblem;
-  mutable Clock::time_point devicesAsked{};
-  mutable bool devicesAskedYet = false;
-  mutable std::jthread deviceLookup;
-  mutable std::atomic<bool> lookingUp{false};
-  mutable std::atomic<uint64_t> devicesRevision{0};
-
   const PhPcapApi *api(std::string &why) const {
     return injected ? injected : phPcapLiveApi(why);
-  }
-
-  void lookUpDevices() const {
-    std::string why;
-    std::vector<PhPcapDevice> found;
-    if (const PhPcapApi *table = api(why))
-      found = phPcapDevices(*table, why);
-    bool changed = false;
-    {
-      std::lock_guard lock(deviceMutex);
-      changed = devicesProblem != why || found.size() != devices.size() ||
-                !std::equal(found.begin(), found.end(), devices.begin(),
-                            [](const auto &a, const auto &b) {
-                              return a.name == b.name && a.label == b.label;
-                            });
-      devices = std::move(found);
-      devicesProblem = why;
-    }
-    if (changed)
-      ++devicesRevision;
-    lookingUp = false;
-  }
-
-  void askForDevices() const {
-    bool expected = false;
-    if (!lookingUp.compare_exchange_strong(expected, true))
-      return;
-    {
-      std::lock_guard lock(deviceMutex);
-      devicesAsked = Clock::now();
-      devicesAskedYet = true;
-    }
-    if (deviceLookup.joinable())
-      deviceLookup.join();
-    deviceLookup = std::jthread([this] { lookUpDevices(); });
   }
 
   void end(const std::string &why) {
@@ -255,17 +206,12 @@ PhPcapRecorder::~PhPcapRecorder() {
     gLive.erase(this);
   }
   close();
-  if (_impl->deviceLookup.joinable())
-    _impl->deviceLookup.join();
 }
 
 void PhPcapRecorder::stopAll() {
   std::lock_guard lock(gLiveMutex);
-  for (PhPcapRecorder *recorder : gLive) {
+  for (PhPcapRecorder *recorder : gLive)
     recorder->close();
-    if (recorder->_impl->deviceLookup.joinable())
-      recorder->_impl->deviceLookup.join();
-  }
 }
 
 void PhPcapRecorder::start(const Settings &settings) {
@@ -388,33 +334,5 @@ std::string PhPcapRecorder::status() const {
     text += " " + warning;
   return text;
 }
-
-std::string PhPcapRecorder::deviceChoices(const std::string &current) const {
-  const Impl &impl = *_impl;
-  bool stale;
-  std::string lines = "\tChoose an interface";
-  bool found = current.empty();
-  {
-    std::lock_guard lock(impl.deviceMutex);
-    stale = !impl.devicesAskedYet ||
-            Clock::now() - impl.devicesAsked >= kDevicesGoodFor;
-    for (const PhPcapDevice &device : impl.devices) {
-      lines += std::format("\n{}\t{}", device.name, device.label);
-      found = found || device.name == current;
-    }
-  }
-  if (stale)
-    impl.askForDevices();
-  // Saved in a project from another computer, or unplugged: still what is set.
-  if (!found)
-    lines += std::format("\n{}\t{} (not here)", current, current);
-  return lines;
-}
-
-uint64_t PhPcapRecorder::deviceChoicesRevision() const {
-  return _impl->devicesRevision;
-}
-
-void PhPcapRecorder::refreshDevices() const { _impl->askForDevices(); }
 
 void PhPcapRecorder::setApi(const PhPcapApi *api) { _impl->injected = api; }

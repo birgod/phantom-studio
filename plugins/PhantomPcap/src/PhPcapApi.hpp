@@ -36,6 +36,7 @@ struct PhPcapApi {
   void (*breakloop)(pcap_t *);
   int (*setnonblock)(pcap_t *, int, char *);
   int (*stats)(pcap_t *, pcap_stat *);
+  int (*sendpacket)(pcap_t *, const u_char *, int);
 };
 
 // The table, or null and why not. Asked again after a failure: Npcap can be

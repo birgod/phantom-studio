@@ -18,7 +18,7 @@ struct PhPcapDevice {
 // machine with eight of them): not for a thread that has to keep time.
 std::vector<PhPcapDevice> phPcapDevices(const PhPcapApi &api, std::string &why);
 
-// One interface being captured.
+// One interface being captured, or sent on.
 //
 // Not in libpcap's immediate mode: what a recording is after is every frame
 // with its stamp, and the kernel stamps a frame as it arrives whenever it is
@@ -73,6 +73,10 @@ public:
   void stopWaiting();
 
   Stats stats();
+
+  // Puts a frame on the wire, as it is: it must already be of linkType(). False
+  // with error() saying why when the driver would not.
+  bool send(const uint8_t *frame, size_t size);
 
 private:
   const PhPcapApi &_api;
