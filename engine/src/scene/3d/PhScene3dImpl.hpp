@@ -7,6 +7,7 @@
 #include "PhMatrix.hpp"
 #include "PhMediaPlayback.hpp"
 #include "PhPanoramaRenderer.hpp"
+#include "PhRef.hpp"
 #include "PhScene3d.hpp"
 #include "PhSkyboxRenderer.hpp"
 #include "PhVector.hpp"
@@ -50,7 +51,9 @@ struct PhScene3dCookieAssignment {
 
 struct PhScene3d::Impl {
   std::unique_ptr<PhNode3d> rootNode;
-  PhCameraComponent3d *runtimeCamera = nullptr;
+  // Watched: deleting the camera's node by any path leaves this null rather
+  // than pointing at freed memory.
+  PhRef<PhCameraComponent3d> runtimeCamera;
 
   PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
   PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);

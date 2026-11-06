@@ -339,13 +339,17 @@ py::object callReflectedMethod(const PhMethodInfo *methodInfo, void *object,
   PhInvokeResult result;
   {
     py::gil_scoped_release release;
-    phRunWhereOwned(owner, ownerType, [&] {
+    const auto work = [&] {
       // Asked again where the object lives: it may have gone on its own
       // thread since this one looked.
       if (handle)
         handle->resolve();
       result = methodInfo->tryCall(object, args);
-    });
+    };
+    if (handle)
+      phRunWhereOwned(handle->reference(), work);
+    else
+      phRunWhereOwned(owner, ownerType, work);
   }
   if (!result.success) {
     throw std::runtime_error(result.diagnostic);
@@ -1599,11 +1603,15 @@ py::object getReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
   PhPropertyResult result;
   {
     py::gil_scoped_release release;
-    phRunWhereOwned(ptr, typeInfo, [&] {
+    const auto work = [&] {
       if (handle)
         handle->resolve();
       result = propertyInfo->tryGetValue(adjustedPtr);
-    });
+    };
+    if (handle)
+      phRunWhereOwned(handle->reference(), work);
+    else
+      phRunWhereOwned(ptr, typeInfo, work);
   }
   if (!result.success)
     throw std::runtime_error(result.diagnostic);
@@ -1631,11 +1639,15 @@ void setReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
   PhPropertyResult result;
   {
     py::gil_scoped_release release;
-    phRunWhereOwned(ptr, typeInfo, [&] {
+    const auto work = [&] {
       if (handle)
         handle->resolve();
       result = propertyInfo->trySetValue(adjustedPtr, converted);
-    });
+    };
+    if (handle)
+      phRunWhereOwned(handle->reference(), work);
+    else
+      phRunWhereOwned(ptr, typeInfo, work);
   }
   if (!result.success)
     throw std::runtime_error(result.diagnostic);

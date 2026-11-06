@@ -116,7 +116,8 @@ PhNode3d::~PhNode3d() {
   // owns it: let go of the ownership without destroying it again.
   if (_impl->parent) {
     auto &siblings = _impl->parent->_impl->children;
-    if (auto it = std::ranges::find(siblings, this, &std::unique_ptr<PhNode3d>::get);
+    if (auto it =
+            std::ranges::find(siblings, this, &std::unique_ptr<PhNode3d>::get);
         it != siblings.end()) {
       (void)it->release();
       siblings.erase(it);
@@ -193,9 +194,9 @@ void PhNode3d::adoptChild(std::unique_ptr<PhNode3d> child, size_t index) {
     }
   releaseChildLifecycleForParent(*raw, this);
   index = std::min(index, _impl->children.size());
-  _impl->children.insert(
-      _impl->children.begin() + static_cast<std::ptrdiff_t>(index),
-      std::move(child));
+  _impl->children.insert(_impl->children.begin() +
+                             static_cast<std::ptrdiff_t>(index),
+                         std::move(child));
   raw->_impl->parent = this;
   raw->_impl->transform.setParent(&_impl->transform);
   raw->setScene(getScene());
@@ -773,6 +774,13 @@ bool PhNode3d::hasFlag(PhNodeFlag flag) const {
 PhScene *PhNode3d::getScene() const { return _impl->scene; }
 
 void PhNode3d::setScene(PhScene *scene) {
+  // Kept when it leaves: taken out, it is still touched on the thread that
+  // took it, until it joins another scene.
+  if (scene) {
+    setAffinity(scene);
+    for (const auto &component : _impl->components)
+      component->setAffinity(scene);
+  }
   _impl->scene = scene;
 
   for (const auto &child : _impl->children) {

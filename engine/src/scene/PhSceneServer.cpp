@@ -104,18 +104,32 @@ bool PhSceneServer::initialize() {
   // A scene object belongs to its scene's runtime thread. Say so to anyone who
   // reaches one from elsewhere -- a script run from the editor, a remote tool
   // -- so the call is carried there instead of racing the runtime's step.
-  phSetAffinityExecutor(
-      this, [this](const PhObject &object, const std::function<void()> &work) {
-        const auto runtime = findRuntimeForObject(object.getId());
-        if (!runtime)
-          return false;
-        // The directory follows at the next step: a script making many calls
-        // reads the objects themselves, and should not rebuild it after each
-        // one.
-        runtime->runTaskSync([&work](PhScene &) { work(); },
-                             PhSceneRuntime::Publish::WithNextStep);
-        return true;
-      });
+  phSetAffinityExecutor(this, [this](const void *affinity,
+                                     const std::string &id,
+                                     const std::function<void()> &work) {
+    // By whose it is, without touching it: the object may be going on its
+    // own thread right now. Only an object no scene claimed (a resource)
+    // is looked up by id, which asks the object itself.
+    std::shared_ptr<PhSceneRuntime> runtime;
+    if (affinity) {
+      std::shared_lock lock(_impl->mutex);
+      for (const auto &[_, entry] : _impl->entries)
+        if (entry.runtime && entry.runtime->scene() == affinity) {
+          runtime = entry.runtime;
+          break;
+        }
+    } else {
+      runtime = findRuntimeForObject(id);
+    }
+    if (!runtime)
+      return false;
+    // The directory follows at the next step: a script making many calls
+    // reads the objects themselves, and should not rebuild it after each
+    // one.
+    runtime->runTaskSync([&work](PhScene &) { work(); },
+                         PhSceneRuntime::Publish::WithNextStep);
+    return true;
+  });
   return true;
 }
 

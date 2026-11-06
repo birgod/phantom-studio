@@ -1,5 +1,6 @@
 #include "PhGraphPort.hpp"
 #include "PhGraphNode.hpp"
+#include "PhGraphScene.hpp"
 #include "PhReflection.hpp"
 
 namespace {
@@ -97,7 +98,11 @@ void PhGraphPort::setAllowsMultipleConnections(bool allows) {
 }
 
 PhGraphNode *PhGraphPort::getNode() const { return _impl->node; }
-void PhGraphPort::setNode(PhGraphNode *node) { _impl->node = node; }
+void PhGraphPort::setNode(PhGraphNode *node) {
+  _impl->node = node;
+  if (const PhScene *scene = node ? node->getGraph() : nullptr)
+    setAffinity(scene);
+}
 
 const PhVariant &PhGraphPort::value() const { return _impl->value; }
 void PhGraphPort::setValue(PhVariant value) {

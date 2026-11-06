@@ -290,7 +290,15 @@ PhGraphPort *PhGraphNode::findOutput(const std::string &name) const {
 }
 
 PhGraphScene *PhGraphNode::getGraph() const { return _impl->graph; }
-void PhGraphNode::setGraph(PhGraphScene *graph) { _impl->graph = graph; }
+void PhGraphNode::setGraph(PhGraphScene *graph) {
+  _impl->graph = graph;
+  // Kept when it leaves (see PhNode3d::setScene).
+  if (const PhScene *scene = graph) {
+    setAffinity(scene);
+    for (const auto &port : _impl->ports)
+      port->setAffinity(scene);
+  }
+}
 
 PhGroupNode *PhGraphNode::getParent() const { return _impl->parent; }
 void PhGraphNode::setParent(PhGroupNode *parent) { _impl->parent = parent; }

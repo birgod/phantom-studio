@@ -40,17 +40,39 @@ void phClearAffinityExecutor(const void *installer) {
   installed().executor = nullptr;
 }
 
-void phRunWhereOwned(const PhObject *object,
-                     const std::function<void()> &work) {
+namespace {
+
+void runWhereOwned(const void *affinity, const std::string &id,
+                   const std::function<void()> &work) {
   std::shared_ptr<const PhAffinityExecutor> executor;
-  if (object) {
+  {
     // Held only to copy: the work may run for a while, and may itself reach
     // another object.
     std::shared_lock lock(installed().mutex);
     executor = installed().executor;
   }
-  if (!executor || !(*executor)(*object, work))
+  if (!executor || !(*executor)(affinity, id, work))
     work();
+}
+
+} // namespace
+
+void phRunWhereOwned(const PhObject *object,
+                     const std::function<void()> &work) {
+  if (!object) {
+    work();
+    return;
+  }
+  runWhereOwned(object->getAffinity(), object->getId(), work);
+}
+
+void phRunWhereOwned(const PhRef<PhObject> &object,
+                     const std::function<void()> &work) {
+  if (object.getId().empty()) {
+    work();
+    return;
+  }
+  runWhereOwned(object.getAffinity(), object.getId(), work);
 }
 
 void phRunWhereOwned(void *instance, const PhTypeInfo *type,

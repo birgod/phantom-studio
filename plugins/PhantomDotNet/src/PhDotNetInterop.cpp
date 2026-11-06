@@ -234,8 +234,7 @@ PhDotNetValue apiGetProperty(void *object, const char *objectType,
     PhVariant read;
     // On the thread the object belongs to: the script runs wherever its caller
     // does. Asked again there whether it is still there.
-    PhObject *target = static_cast<PhObject *>(handle->resolve());
-    phRunWhereOwned(target, [&] {
+    phRunWhereOwned(handle->reference(), [&] {
       handle->resolve();
       read = handle->object()->getProperty(name);
     });
@@ -260,7 +259,7 @@ int32_t apiSetProperty(void *object, const char *objectType, const char *name,
                  : 0;
     const PhVariant written = fromInterop(value);
     bool set = false;
-    phRunWhereOwned(handle->object(), [&] {
+    phRunWhereOwned(handle->reference(), [&] {
       handle->resolve();
       set = handle->object()->setProperty(name, written);
     });
@@ -285,7 +284,7 @@ PhDotNetValue apiCallMethod(void *object, const char *objectType,
     if (PhTypeInfo *type = valueTypeOf(objectType))
       return toInterop(type->invoke(name, handle->resolve(), converted));
     PhVariant returned;
-    phRunWhereOwned(static_cast<PhObject *>(handle->resolve()), [&] {
+    phRunWhereOwned(handle->reference(), [&] {
       handle->resolve();
       returned = handle->object()->invoke(name, converted);
     });

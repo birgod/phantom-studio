@@ -52,6 +52,9 @@ public:
   void *resolve() const;
   // The engine object behind it; null once gone, and for a value.
   PhObject *object() const;
+  // The reference it watches the object by: what carries a call to the
+  // object's thread without touching the object (phRunWhereOwned).
+  const PhRef<PhObject> &reference() const { return _watch; }
   bool isAlive() const { return get() != nullptr; }
   // An engine object rather than a value.
   bool isObject() const { return _watched; }

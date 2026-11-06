@@ -64,7 +64,7 @@ struct PhObject::Impl {
   PhSignal<PhPropertyChangeEvent> propertyChanged;
   // What a PhRef watches this object by. Shared with every reference, so it
   // outlives the object and reads null after it.
-  std::shared_ptr<std::atomic<PhObject *>> self;
+  std::shared_ptr<PhObjectCell> self;
   // Null until something scripts this object, which is nearly always.
   std::unique_ptr<PhScriptHost> script;
 };
@@ -74,20 +74,21 @@ PhObject::PhObject() : PhObject(PhRandom::randId()) {}
 PhObject::PhObject(std::string id) : _impl(std::make_unique<Impl>()) {
   _impl->id = std::move(id);
   _impl->runtimeId = nextRuntimeId.fetch_add(1, std::memory_order_relaxed);
-  _impl->self = std::make_shared<std::atomic<PhObject *>>(this);
+  _impl->self = std::make_shared<PhObjectCell>();
+  _impl->self->where.store(this, std::memory_order_release);
   PhObjectRegistry::registerObject(_impl->id, this);
 }
 
 PhObject::~PhObject() {
   if (_impl) {
     PhObjectRegistry::unregisterObject(_impl->id, this);
-    _impl->self->store(nullptr, std::memory_order_release);
+    _impl->self->where.store(nullptr, std::memory_order_release);
   }
 }
 
 PhObject::PhObject(PhObject &&other) noexcept : _impl(std::move(other._impl)) {
   if (_impl) {
-    _impl->self->store(this, std::memory_order_release);
+    _impl->self->where.store(this, std::memory_order_release);
     PhObjectRegistry::registerObject(_impl->id, this); // re-point id -> this
   }
 }
@@ -96,25 +97,35 @@ PhObject &PhObject::operator=(PhObject &&other) noexcept {
   if (this != &other) {
     if (_impl) {
       PhObjectRegistry::unregisterObject(_impl->id, this);
-      _impl->self->store(nullptr, std::memory_order_release);
+      _impl->self->where.store(nullptr, std::memory_order_release);
     }
     _impl = std::move(other._impl);
     if (_impl) {
-      _impl->self->store(this, std::memory_order_release);
+      _impl->self->where.store(this, std::memory_order_release);
       PhObjectRegistry::registerObject(_impl->id, this);
     }
   }
   return *this;
 }
 
-std::shared_ptr<const std::atomic<PhObject *>> PhObject::_selfCell() const {
+std::shared_ptr<const PhObjectCell> PhObject::_selfCell() const {
   // A moved-from object has no Impl and nothing to point at.
   return _impl ? _impl->self : nullptr;
 }
 
+void PhObject::setAffinity(const void *owner) {
+  if (_impl)
+    _impl->self->affinity.store(owner, std::memory_order_release);
+}
+
+const void *PhObject::getAffinity() const {
+  return _impl ? _impl->self->affinity.load(std::memory_order_acquire)
+               : nullptr;
+}
+
 void PhObject::invalidateRefs() {
   if (_impl)
-    _impl->self->store(nullptr, std::memory_order_release);
+    _impl->self->where.store(nullptr, std::memory_order_release);
 }
 
 const std::string &PhObject::getId() const { return _impl->id; }

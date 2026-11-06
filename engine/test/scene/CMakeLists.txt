@@ -304,3 +304,19 @@ set_target_properties(PhComponentEditsTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhComponentEditsTest)
+
+add_executable(PhObjectAffinityTest ${CMAKE_CURRENT_SOURCE_DIR}/PhObjectAffinityTest.cpp)
+
+target_link_libraries(PhObjectAffinityTest PRIVATE
+    PhEngine
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(PhObjectAffinityTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhObjectAffinityTest)

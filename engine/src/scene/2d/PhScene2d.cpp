@@ -6,6 +6,7 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhNode2d.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhRef.hpp"
 #include "PhReflection.hpp"
 #include "PhScene2dArchive.hpp"
 #include <algorithm>
@@ -143,7 +144,8 @@ struct PhScene2d::Impl {
 
   std::vector<PhComponent2d *> priorityHandlers;
 
-  PhNode2d *hoverNode = nullptr;
+  // Watched: a hovered node deleted by any path reads null.
+  PhRef<PhNode2d> hoverNode;
 
   // Snapping starts on: laying surfaces out on a lattice is what the 2D scene
   // is for, and the drag modifier is there for the times it is in the way.
@@ -659,20 +661,19 @@ PhScene2d::pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
 void PhScene2d::setSnapEnabled(bool enabled) { _impl->snapEnabled = enabled; }
 bool PhScene2d::isSnapEnabled() const { return _impl->snapEnabled; }
 
-void PhScene2d::setHoverNode(PhNode2d *node) { _impl->hoverNode = node; }
+void PhScene2d::setHoverNode(PhNode2d *node) {
+  _impl->hoverNode = PhRef<PhNode2d>(node);
+}
 
-PhNode2d *PhScene2d::getHoverNode() const { return _impl->hoverNode; }
+// Taken out of the scene and waiting to be destroyed is not hovered either.
+PhNode2d *PhScene2d::getHoverNode() const {
+  PhNode2d *node = _impl->hoverNode.get();
+  return node && node->getScene() == this ? node : nullptr;
+}
 
 void PhScene2d::removeNodeSafe(PhNode2d *node) {
   if (!node)
     return;
-  // Drop the hover highlight if the removed subtree contains it
-  for (auto *n = _impl->hoverNode; n; n = n->getParent()) {
-    if (n == node) {
-      _impl->hoverNode = nullptr;
-      break;
-    }
-  }
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
   if (node->isStarted())
     node->stop();

@@ -206,31 +206,6 @@ std::string archivedId(const PhArchive &node) {
   return id ? id->asString() : std::string();
 }
 
-// PhScene3d::runtimeCamera is a raw pointer with no destruction hook, so a
-// subtree about to be deleted has to give it up first.
-void releaseRuntimeCamera(PhNode3d &doomed) {
-  auto *scene = dynamic_cast<PhScene3d *>(doomed.getScene());
-  if (!scene)
-    return;
-  const PhCameraComponent3d *camera = scene->getRuntimeCamera();
-  if (!camera)
-    return;
-
-  auto contains = [](auto &self, const PhNode3d &node,
-                     const PhCameraComponent3d *target) -> bool {
-    for (auto *c : node.getComponents<PhCameraComponent3d>())
-      if (c == target)
-        return true;
-    for (auto *child : node.getChildren())
-      if (child && self(self, *child, target))
-        return true;
-    return false;
-  };
-
-  if (contains(contains, doomed, camera))
-    scene->setRuntimeCamera(nullptr);
-}
-
 void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,
                      const PhArchiveRefResolver &refs);
 
@@ -250,22 +225,14 @@ void restoreChildrenImpl(PhNode3d &parent, const PhArchive *children,
       if (it != existing.end()) {
         restoreNodeImpl(*it->second, elem, refs);
         existing.erase(it);
-      } else if (auto *created =
-                     parent.addChild(createNodeImpl(elem, refs))) {
-        // Parenting alone does not run lifecycle, and the subtree was built
-        // detached, so components never saw load(). Catch it up to its new
-        // home.
-        if (parent.isLoaded())
-          created->load();
-        if (parent.isStarted())
-          created->start();
+      } else {
+        // Joining the tree loads and starts it as far as its parent is.
+        parent.addChild(createNodeImpl(elem, refs));
       }
     }
 
-  for (auto &[id, stale] : existing) {
-    releaseRuntimeCamera(*stale);
+  for (auto &[id, stale] : existing)
     parent.takeChild(stale);
-  }
 }
 
 void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,

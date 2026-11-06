@@ -8,6 +8,7 @@
 #include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
 #include "PhQuaternion.hpp"
+#include "PhRef.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhScene.hpp"
 #include "PhSetPropertyCommand.hpp"
@@ -168,7 +169,9 @@ struct PhTransformGizmoComponent3d::Impl {
 
   PhTransformGizmoMode mode = PhTransformGizmoMode::Translate;
   int highlightAxis = -1;
-  PhCameraComponent3d *camera = nullptr;
+  // The view it is drawn for. Watched: the editor camera can go with its
+  // scene while the gizmo is still told about it.
+  PhRef<PhCameraComponent3d> camera;
   uint32_t viewportWidth = 1;
   uint32_t viewportHeight = 1;
 
@@ -354,7 +357,7 @@ bool PhTransformGizmoComponent3d::isDragging() const {
 void PhTransformGizmoComponent3d::setView(PhCameraComponent3d *camera,
                                           uint32_t viewportWidth,
                                           uint32_t viewportHeight) {
-  _impl->camera = camera;
+  _impl->camera = PhRef<PhCameraComponent3d>(camera);
   _impl->viewportWidth = viewportWidth;
   _impl->viewportHeight = viewportHeight;
 }
@@ -433,9 +436,9 @@ void PhTransformGizmoComponent3d::render(PhGpuCommandBuffer &cb,
 
   // Camera-facing circle for the center marker and the rotate/scale boundary.
   PhVector3f camR(1, 0, 0), camU(0, 1, 0);
-  if (_impl->camera && _impl->camera->getNode()) {
-    camR = _impl->camera->getNode()->transform().right();
-    camU = _impl->camera->getNode()->transform().up();
+  if (auto *camera = _impl->camera.get(); camera && camera->getNode()) {
+    camR = camera->getNode()->transform().right();
+    camU = camera->getNode()->transform().up();
   }
   auto drawFacingCircle = [&](float radius, float widthPx, const PhColor &col) {
     batch.addCircle(pos, camR, camU, radius * scale, widthPx, col, 48);
@@ -492,7 +495,7 @@ PhTransformGizmoComponent3d::computeRay(float screenX, float screenY) const {
   auto *node = getNode();
   if (!node)
     return {{}, {}};
-  auto *cam = _impl->camera;
+  auto *cam = _impl->camera.get();
   if (!cam)
     return {{}, {}};
 
@@ -526,7 +529,7 @@ PhTransformGizmoComponent3d::computeRay(float screenX, float screenY) const {
 void PhTransformGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
                                             PhMatrix4f &outVP,
                                             float &outScale) const {
-  auto *cam = _impl->camera;
+  auto *cam = _impl->camera.get();
   const float vpH = static_cast<float>(_impl->viewportHeight);
   if (!cam || vpH <= 0.0f) {
     outVP = PhMatrix4f::Identity();

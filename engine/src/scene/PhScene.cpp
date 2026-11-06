@@ -19,6 +19,8 @@ struct PhScene::Impl {
 
 PhScene::PhScene(SceneType type) : _impl(std::make_unique<Impl>()) {
   _impl->sceneType = type;
+  // A scene is its own: a call on it ("create a node") runs on its thread.
+  setAffinity(static_cast<const PhScene *>(this));
   // New scenes start at the project's rate; loading one overwrites this from
   // its own serialized value.
   if (const auto *settings = PhSettingsServer::section<PhSceneSettings>())

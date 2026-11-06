@@ -37,6 +37,16 @@
 
 class PhObject;
 
+// What a PhRef watches an object by. The object keeps it and every reference
+// shares it, so it outlives the object and can be read without touching it.
+struct PhObjectCell {
+  // Where the object is now: moved along with it, null once it is gone.
+  std::atomic<PhObject *> where{nullptr};
+  // Whose thread it is touched on (PhObject::getAffinity): the scene it belongs
+  // to, or null.
+  std::atomic<const void *> affinity{nullptr};
+};
+
 // A reference to a PhObject, saved by its id.
 //
 // Given shared ownership of an object that references keep alive (a resource),
@@ -53,7 +63,7 @@ class PhObject;
 // declares.
 template <typename T> class PhRef {
   template <typename> friend class PhRef;
-  using Cell = std::shared_ptr<const std::atomic<PhObject *>>;
+  using Cell = std::shared_ptr<const PhObjectCell>;
 
   std::shared_ptr<T> _held;
   Cell _cell;
@@ -98,14 +108,15 @@ public:
   T *get() const {
     if (_held)
       return _held.get();
-    return _cell ? static_cast<T *>(_cell->load(std::memory_order_acquire))
-                 : nullptr;
+    return _cell
+               ? static_cast<T *>(_cell->where.load(std::memory_order_acquire))
+               : nullptr;
   }
   T *operator->() const { return get(); }
   T &operator*() const { return *get(); }
   // Answered without T: a header may ask about a type it only declares.
   bool isValid() const {
-    return _held || (_cell && _cell->load(std::memory_order_acquire));
+    return _held || (_cell && _cell->where.load(std::memory_order_acquire));
   }
   explicit operator bool() const { return isValid(); }
 
@@ -114,6 +125,11 @@ public:
   std::shared_ptr<T> shared() const { return _held; }
   // The id it was given, also once a watched object is gone.
   const std::string &getId() const { return _id; }
+  // Whose thread the object is touched on, read without touching it: what
+  // lets a call be sent there while the object may be going on that thread.
+  const void *getAffinity() const {
+    return _cell ? _cell->affinity.load(std::memory_order_acquire) : nullptr;
+  }
 
   void reset() {
     _held.reset();

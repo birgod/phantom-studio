@@ -13,7 +13,12 @@ PhComponent2d::PhComponent2d() : _impl(std::make_unique<Impl>()) {}
 PhComponent2d::~PhComponent2d() = default;
 
 PhNode2d *PhComponent2d::getNode() const { return _impl->node; }
-void PhComponent2d::setNode(PhNode2d *node) { _impl->node = node; }
+void PhComponent2d::setNode(PhNode2d *node) {
+  _impl->node = node;
+  // Its node's scene's, as the node is; kept when it leaves.
+  if (PhScene *scene = node ? node->getScene() : nullptr)
+    setAffinity(scene);
+}
 
 bool PhComponent2d::isLockedInHierarchy() const {
   if (isLocked())

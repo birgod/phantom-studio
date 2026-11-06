@@ -265,9 +265,8 @@ std::vector<PhLightComponent3d *> PhScene3d::getLights() const {
 }
 
 void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer) {
-  if (_impl->runtimeCamera)
-    renderScene(commandBuffer, *_impl->runtimeCamera,
-                PhScene3dRenderMode::Runtime);
+  if (auto *camera = _impl->runtimeCamera.get())
+    renderScene(commandBuffer, *camera, PhScene3dRenderMode::Runtime);
 }
 
 void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {

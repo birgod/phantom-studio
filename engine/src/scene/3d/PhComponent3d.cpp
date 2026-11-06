@@ -136,6 +136,9 @@ void PhComponent3d::setNode(PhNode3d *node) {
     return;
   }
   _impl->node = node;
+  // Its node's scene's, as the node is; kept when it leaves.
+  if (PhScene *scene = node ? node->getScene() : nullptr)
+    setAffinity(scene);
   notifyPropertyChanged("node");
 }
 

@@ -119,6 +119,14 @@ public:
   // reached from those destructors can resolve its way back in.
   void invalidateRefs();
 
+  // Whose thread this object is touched on: the scene it last joined, set by
+  // the scene layer (core knows no scenes). Kept when it leaves -- taken out,
+  // it is still touched on the thread that took it, and may be going there.
+  // Null is "no one's", run where it is called. Kept in the cell (PhObjectCell), so a
+  // reference reads it without touching the object.
+  void setAffinity(const void *owner);
+  const void *getAffinity() const;
+
 protected:
   void notifyPropertyChanged(std::string_view property = {});
 
@@ -126,5 +134,5 @@ private:
   template <typename> friend class PhRef;
   // Where this object is, for a PhRef to read: moved along with it, null once
   // it is gone. Only the object writes it.
-  std::shared_ptr<const std::atomic<PhObject *>> _selfCell() const;
+  std::shared_ptr<const PhObjectCell> _selfCell() const;
 };

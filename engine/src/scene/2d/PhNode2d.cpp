@@ -93,7 +93,8 @@ PhNode2d::~PhNode2d() {
   // owns it: let go of the ownership without destroying it again.
   if (auto *parent = _impl->parent) {
     auto &siblings = parent->_impl->children;
-    if (auto it = std::ranges::find(siblings, this, &std::unique_ptr<PhNode2d>::get);
+    if (auto it =
+            std::ranges::find(siblings, this, &std::unique_ptr<PhNode2d>::get);
         it != siblings.end()) {
       (void)it->release();
       siblings.erase(it);
@@ -267,9 +268,9 @@ void PhNode2d::adoptChild(std::unique_ptr<PhNode2d> child, size_t index) {
     }
   releaseChildLifecycleForParent(*raw, this);
   index = std::min(index, _impl->children.size());
-  _impl->children.insert(
-      _impl->children.begin() + static_cast<std::ptrdiff_t>(index),
-      std::move(child));
+  _impl->children.insert(_impl->children.begin() +
+                             static_cast<std::ptrdiff_t>(index),
+                         std::move(child));
   raw->_impl->parent = this;
   raw->setScene(getScene());
   syncChildLifecycleToParent(*raw, this);
@@ -693,6 +694,12 @@ PhScene *PhNode2d::getScene() const { return _impl->scene; }
 
 void PhNode2d::setScene(PhScene *scene) {
   _impl->scene = scene;
+  // Kept when it leaves (see PhNode3d::setScene).
+  if (scene) {
+    setAffinity(scene);
+    for (const auto &component : _impl->components)
+      component->setAffinity(scene);
+  }
   for (const auto &child : _impl->children)
     child->setScene(scene);
 }

@@ -161,13 +161,13 @@ void PhScene3d::setRuntimeCamera(PhCameraComponent3d *camera) {
       return;
     }
   }
-  _impl->runtimeCamera = camera;
+  _impl->runtimeCamera = PhRef<PhCameraComponent3d>(camera);
 }
 PhCameraComponent3d *PhScene3d::getRuntimeCamera() {
-  return _impl->runtimeCamera;
+  return _impl->runtimeCamera.get();
 }
 const PhCameraComponent3d *PhScene3d::getRuntimeCamera() const {
-  return _impl->runtimeCamera;
+  return _impl->runtimeCamera.get();
 }
 
 void PhScene3d::setClearColor(const PhColor &color) {
