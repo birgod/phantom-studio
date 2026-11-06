@@ -1,6 +1,8 @@
 #include <PhFilePath.hpp>
 #include <PhGraphPort.hpp>
+#include <PhGraphScene.hpp>
 #include <PhIpAddress.hpp>
+#include <PhNetworkServer.hpp>
 #include <PhPcapApi.hpp>
 #include <PhPcapCapture.hpp>
 #include <PhPcapDeviceList.hpp>
@@ -13,7 +15,9 @@
 #include <PhPcapRecorder.hpp>
 #include <PhPcapRecorderNode.hpp>
 #include <PhPcapRewriter.hpp>
+#include <PhPcapUdpFrame.hpp>
 #include <PhPcapUdpSink.hpp>
+#include <PhPcapWriteNode.hpp>
 #include <PhPcapWriter.hpp>
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
@@ -32,12 +36,21 @@
 #include <fstream>
 #include <functional>
 #include <gtest/gtest.h>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <pcap/dlt.h>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 // No network card and, but for one test, no Npcap: captures are written here
 // and played back over loopback, and recording goes through a stand-in for
@@ -1415,8 +1428,10 @@ struct LoadedNode : PhPcapPlayerNode {
   using PhPcapPlayerNode::onUnload;
 };
 
+// Each one a new value: an input only counts as pulsed when it changes.
 void pulse(PhGraphNode &node, const char *pin) {
-  node.findInput(pin)->setValue(PhVariant(true));
+  static int count = 0;
+  node.findInput(pin)->setValue(PhVariant(++count));
 }
 } // namespace
 
@@ -3422,4 +3437,841 @@ TEST(PhantomPcapLive, SendsFramesOntoTheLoopback) {
 
   player.close();
   sink->close();
+}
+
+// ── Frames for what never had any ─────────────────────────────────────────
+
+namespace {
+Bytes wholeFrame(const PhPcapIpv4 &source, uint16_t sourcePort,
+                 uint16_t destinationPort, const Bytes &payload) {
+  const auto header =
+      phPcapUdpFrameHeader(source, sourcePort, {127, 0, 0, 1}, destinationPort,
+                           payload.data(), payload.size());
+  Bytes frame(header.begin(), header.end());
+  append(frame, payload);
+  return frame;
+}
+
+struct Heard {
+  std::array<uint8_t, 16> source{};
+  uint16_t sourcePort = 0;
+  uint16_t destinationPort = 0;
+  std::string payload;
+};
+
+std::vector<Heard> datagramsIn(const std::filesystem::path &path) {
+  std::vector<Heard> out;
+  PhPcapReader reader;
+  std::string why;
+  EXPECT_TRUE(reader.open(path, why)) << why;
+  PhPcapDatagramParser parser;
+  PhPcapFrame frame;
+  while (reader.next(frame)) {
+    PhPcapDatagram datagram;
+    if (parser.parse(frame, datagram) == PhPcapParse::Datagram)
+      out.push_back(
+          {datagram.source, datagram.sourcePort, datagram.destinationPort,
+           std::string(reinterpret_cast<const char *>(datagram.payload),
+                       datagram.size)});
+  }
+  EXPECT_TRUE(reader.damage().empty()) << reader.damage();
+  return out;
+}
+
+uint16_t freePort() {
+  PhUdpSocket socket;
+  EXPECT_TRUE(socket.bind(PhEndpoint(PhIpAddress::loopback(), 0)));
+  return socket.localEndpoint().port();
+}
+
+// A socket on a port, as another program or an SDK would have one. Not a
+// PhUdpSocket, which always allows sharing.
+class PortHolder {
+public:
+  PortHolder(uint16_t port, bool allowSharing) {
+    _socket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    const int on = 1;
+    if (allowSharing)
+      setsockopt(_socket, SOL_SOCKET, SO_REUSEADDR,
+                 reinterpret_cast<const char *>(&on), sizeof(on));
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_ANY);
+    address.sin_port = htons(port);
+    bound = ::bind(_socket, reinterpret_cast<sockaddr *>(&address),
+                   sizeof(address)) == 0;
+  }
+  ~PortHolder() {
+#ifdef _WIN32
+    closesocket(_socket);
+#else
+    close(_socket);
+#endif
+  }
+  bool bound = false;
+
+private:
+#ifdef _WIN32
+  SOCKET _socket;
+#else
+  int _socket;
+#endif
+};
+} // namespace
+
+TEST(PhantomPcapUdpFrame, IsWhatAReaderOfCapturesExpects) {
+  for (const size_t size : {0u, 1u, 2u, 7u, 1472u, 1473u, 60000u}) {
+    const Bytes payload = longPayload(size);
+    const Bytes frame = wholeFrame({10, 1, 2, 3}, 4000, 9000, payload);
+    ASSERT_EQ(frame.size(), kPhPcapUdpHeaderSize + size);
+
+    // Checked the way a receiver checks, not the way it was written.
+    EXPECT_TRUE(ipv4HeaderIsGood(frame)) << size;
+    EXPECT_TRUE(udp4IsGood(frame)) << size;
+    EXPECT_NE(udpField(frame, kUdp4), 0) << size;
+
+    PhPcapDatagramParser parser;
+    PhPcapDatagram datagram;
+    ASSERT_EQ(parser.parse(frameOf(frame), datagram), PhPcapParse::Datagram)
+        << size;
+    EXPECT_EQ(datagram.sourcePort, 4000);
+    EXPECT_EQ(datagram.destinationPort, 9000);
+    EXPECT_EQ(datagram.source[0], 10);
+    EXPECT_EQ(datagram.destination[0], 127);
+    EXPECT_EQ(payloadOf(datagram), payload);
+  }
+}
+
+TEST(PhantomPcapUdpFrame, HoldsTheMostADatagramCan) {
+  const Bytes frame =
+      wholeFrame({127, 0, 0, 1}, 1, 2, Bytes(kPhPcapMaxUdpPayload, 0x55));
+  EXPECT_TRUE(ipv4HeaderIsGood(frame));
+  EXPECT_EQ((frame[kIp + 2] << 8) | frame[kIp + 3], 65535);
+  PhPcapDatagramParser parser;
+  PhPcapDatagram datagram;
+  ASSERT_EQ(parser.parse(frameOf(frame), datagram), PhPcapParse::Datagram);
+  EXPECT_EQ(datagram.size, kPhPcapMaxUdpPayload);
+}
+
+// Addressed to nobody real, and not to a group: so a rule can still send it to
+// one machine, should anyone want it on a wire.
+TEST(PhantomPcapUdpFrame, CanBeSentOnFromAPlayerLikeAnyOther) {
+  const Bytes frame = wholeFrame({127, 0, 0, 1}, 9000, 9000, text("x"));
+  EXPECT_EQ(frame[0] & 1, 0);
+  PhPcapRewriteRules rules;
+  rules.destinationMac = kMacA;
+  rules.destinationIp = ip("10.0.0.9");
+  rules.sourceIp = ip("10.0.0.1");
+  Bytes out;
+  ASSERT_EQ(phPcapRewrite(frameOf(frame), rules, out), PhPcapRewrite::Send);
+  EXPECT_TRUE(ipv4HeaderIsGood(out));
+  EXPECT_TRUE(udp4IsGood(out));
+}
+
+TEST(PhantomPcapFile, WritesAFrameInTwoPiecesAsOne) {
+  const auto path = scratchFile("parts.pcap");
+  const Bytes head = {1, 2, 3, 4};
+  const Bytes body = {5, 6, 7};
+  {
+    PhPcapWriter writer;
+    std::string why;
+    ASSERT_TRUE(writer.open(path, DLT_EN10MB, why)) << why;
+    EXPECT_TRUE(writer.writeParts(kStartNs, head.data(), head.size(),
+                                  body.data(), body.size(), 7));
+    writer.close();
+  }
+  {
+    // A snap length cuts it wherever it falls, in either piece.
+    PhPcapWriter writer;
+    std::string why;
+    const auto cut = scratchFile("parts-cut.pcap");
+    ASSERT_TRUE(writer.open(cut, DLT_EN10MB, why, 5)) << why;
+    writer.writeParts(kStartNs, head.data(), head.size(), body.data(),
+                      body.size(), 7);
+    ASSERT_TRUE(writer.open(cut, DLT_EN10MB, why, 2)) << why;
+    writer.writeParts(kStartNs, head.data(), head.size(), body.data(),
+                      body.size(), 7);
+    writer.close();
+    PhPcapReader reader;
+    ASSERT_TRUE(reader.open(cut, why)) << why;
+    PhPcapFrame frame;
+    ASSERT_TRUE(reader.next(frame));
+    EXPECT_EQ(Bytes(frame.data, frame.data + frame.captured), (Bytes{1, 2}));
+    EXPECT_EQ(frame.wireLength, 7u);
+  }
+  PhPcapReader reader;
+  std::string why;
+  ASSERT_TRUE(reader.open(path, why)) << why;
+  PhPcapFrame frame;
+  ASSERT_TRUE(reader.next(frame));
+  EXPECT_EQ(Bytes(frame.data, frame.data + frame.captured),
+            (Bytes{1, 2, 3, 4, 5, 6, 7}));
+}
+
+TEST(PhantomPcapRewriter, ReadsListsOfPorts) {
+  std::string problem;
+  EXPECT_EQ(phPcapReadPortList("9000, 6454;9000 80", problem),
+            (std::set<uint16_t>{80, 6454, 9000}));
+  EXPECT_TRUE(problem.empty());
+  EXPECT_TRUE(phPcapReadPortList("", problem).empty());
+  EXPECT_TRUE(problem.empty());
+
+  EXPECT_EQ(phPcapReadPortList("9000, lots, 70000", problem),
+            (std::set<uint16_t>{9000}));
+  EXPECT_NE(problem.find("lots"), std::string::npos);
+}
+
+// ── Recording messages ────────────────────────────────────────────────────
+
+namespace {
+class PhantomPcapMessagesTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    std::error_code ignored;
+    std::filesystem::remove_all(dir(), ignored);
+    settings.source = PhPcapRecorder::Source::Messages;
+    settings.path = pathText(dir() / "messages.pcap");
+  }
+  void TearDown() override { recorder.close(); }
+
+  static std::filesystem::path dir() { return scratchFile("messages"); }
+  void write(uint16_t channel, const std::string &message) {
+    EXPECT_TRUE(recorder.writeMessage(channel, message.data(), message.size()));
+  }
+  bool idle() {
+    return waitFor(
+        [&] { return recorder.state() == PhPcapRecorder::State::Idle; });
+  }
+
+  PhPcapRecorder recorder;
+  PhPcapRecorder::Settings settings;
+};
+} // namespace
+
+// No interface, no Npcap, and nothing to wait for: the first message counts.
+TEST_F(PhantomPcapMessagesTest, RecordsFromTheMomentItStarts) {
+  recorder.start(settings);
+  EXPECT_EQ(recorder.state(), PhPcapRecorder::State::Recording);
+  EXPECT_TRUE(recorder.isActive());
+  write(9000, "first");
+  write(9001, std::string("with\0nul", 8));
+  const auto before = std::chrono::system_clock::now();
+  recorder.stop();
+  EXPECT_FALSE(recorder.isActive());
+  ASSERT_TRUE(idle());
+  EXPECT_NE(recorder.status().find("Saved"), std::string::npos)
+      << recorder.status();
+  EXPECT_EQ(recorder.packets(), 2u);
+
+  const auto path = PhFilePath::fromUtf8(recorder.file());
+  const auto heard = datagramsIn(path);
+  ASSERT_EQ(heard.size(), 2u);
+  EXPECT_EQ(heard[0].payload, "first");
+  EXPECT_EQ(heard[0].destinationPort, 9000);
+  EXPECT_EQ(heard[1].payload, std::string("with\0nul", 8));
+  EXPECT_EQ(heard[1].destinationPort, 9001);
+
+  // Ethernet, as anything with no wire of its own is, and stamped by the clock.
+  const ReadBack file = readBack(path);
+  EXPECT_EQ(file.linkType, DLT_EN10MB);
+  const auto stamped = std::chrono::system_clock::time_point(
+      std::chrono::duration_cast<std::chrono::system_clock::duration>(
+          std::chrono::nanoseconds(file.times[0])));
+  EXPECT_LT(std::chrono::abs(before - stamped), 30s);
+}
+
+TEST_F(PhantomPcapMessagesTest, RefusesWhatIsNotRecordingOrWillNotFit) {
+  const std::string message = "x";
+  EXPECT_FALSE(recorder.writeMessage(9000, message.data(), message.size()));
+
+  recorder.start(settings);
+  const Bytes tooLong(kPhPcapMaxUdpPayload + 1, 0);
+  EXPECT_FALSE(recorder.writeMessage(9000, tooLong.data(), tooLong.size()));
+  EXPECT_EQ(recorder.rejected(), 1u);
+  EXPECT_NE(recorder.status().find("1 too long for a datagram"),
+            std::string::npos)
+      << recorder.status();
+  // As long as there can be.
+  const Bytes longest(kPhPcapMaxUdpPayload, 0);
+  EXPECT_TRUE(recorder.writeMessage(9000, longest.data(), longest.size()));
+
+  recorder.stop();
+  EXPECT_FALSE(recorder.writeMessage(9000, message.data(), message.size()));
+  ASSERT_TRUE(idle());
+  EXPECT_EQ(recorder.packets(), 1u);
+}
+
+TEST_F(PhantomPcapMessagesTest, NeverWritesOverATake) {
+  recorder.start(settings);
+  write(9000, "one");
+  recorder.close();
+  EXPECT_EQ(PhFilePath::fromUtf8(recorder.file()).filename(), "messages.pcap");
+
+  recorder.start(settings);
+  write(9000, "two");
+  recorder.close();
+  EXPECT_EQ(PhFilePath::fromUtf8(recorder.file()).filename(),
+            "messages-001.pcap");
+  EXPECT_EQ(datagramsIn(dir() / "messages.pcap")[0].payload, "one");
+}
+
+TEST_F(PhantomPcapMessagesTest, SaysWhyItCannotStart) {
+  settings.path.clear();
+  recorder.start(settings);
+  EXPECT_FALSE(recorder.isActive());
+  EXPECT_NE(recorder.status().find("where to save"), std::string::npos);
+
+  // A folder where the file should go.
+  std::filesystem::create_directories(dir() / "folder.pcap");
+  settings.path = pathText(dir() / "folder.pcap");
+  recorder.start(settings);
+  EXPECT_FALSE(recorder.isActive());
+  EXPECT_NE(recorder.status().find("Could not write"), std::string::npos)
+      << recorder.status();
+}
+
+TEST_F(PhantomPcapMessagesTest, AFullDiskEndsTheTakeAndSaysSo) {
+  FailingTarget target;
+  settings.path = pathText(target.path);
+  recorder.start(settings);
+  ASSERT_TRUE(recorder.isActive()) << recorder.status();
+  target.startFailing();
+  const Bytes message(1000, 0);
+  ASSERT_TRUE(waitFor([&] {
+    recorder.writeMessage(9000, message.data(), message.size());
+    return recorder.state() == PhPcapRecorder::State::Idle;
+  }));
+  EXPECT_FALSE(recorder.isActive());
+  EXPECT_NE(recorder.status().find("disk"), std::string::npos)
+      << recorder.status();
+}
+
+// A message goes where its channel says, when a player gets to it.
+TEST_F(PhantomPcapMessagesTest, PlaysBackToWhoeverListensOnTheChannel) {
+  Listener first;
+  Listener second;
+  recorder.start(settings);
+  write(first.port, "to the first");
+  write(second.port, "to the second");
+  std::this_thread::sleep_for(100ms);
+  write(first.port, "later");
+  recorder.close();
+
+  auto sink = std::make_shared<PhPcapUdpSink>();
+  PhPcapPlayer player;
+  player.setSink(sink);
+  player.setPath(recorder.file());
+  player.open();
+  ASSERT_TRUE(waitFor([&] { return player.isCued(); }));
+  const auto asked = std::chrono::steady_clock::now();
+  player.play();
+  EXPECT_EQ(first.hear(2), (Strings{"to the first", "later"}));
+  EXPECT_EQ(second.hear(1), (Strings{"to the second"}));
+  // With the gap that was there.
+  EXPECT_GE(msBetween(asked, std::chrono::steady_clock::now()), 95.0);
+}
+
+// ── Recording what the engine receives ────────────────────────────────────
+
+namespace {
+class PhantomPcapEngineTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    std::error_code ignored;
+    std::filesystem::remove_all(dir(), ignored);
+    ASSERT_TRUE(server.initialize());
+    recorder.setNetworkServer(&server);
+    port = freePort();
+    settings.source = PhPcapRecorder::Source::EngineUdp;
+    settings.path = pathText(dir() / "engine.pcap");
+    settings.ports = std::to_string(port);
+    ASSERT_TRUE(sender.bind(PhEndpoint(PhIpAddress::loopback(), 0)));
+  }
+  void TearDown() override {
+    recorder.close();
+    server.finalize();
+  }
+
+  static std::filesystem::path dir() { return scratchFile("engine"); }
+  void send(uint16_t to, const std::string &message) {
+    EXPECT_GT(sender.sendTo(message.data(), message.size(),
+                            PhEndpoint(PhIpAddress::loopback(), to)),
+              0);
+  }
+  bool idle() {
+    return waitFor(
+        [&] { return recorder.state() == PhPcapRecorder::State::Idle; });
+  }
+
+  PhNetworkServer server;
+  PhPcapRecorder recorder;
+  PhPcapRecorder::Settings settings;
+  PhUdpSocket sender;
+  uint16_t port = 0;
+};
+} // namespace
+
+TEST_F(PhantomPcapEngineTest, RecordsWhatArrivesAndWhoSentIt) {
+  recorder.start(settings);
+  ASSERT_EQ(recorder.state(), PhPcapRecorder::State::Recording)
+      << recorder.status();
+  send(port, "hello");
+  send(port, "again");
+  ASSERT_TRUE(waitFor([&] { return recorder.packets() == 2; }))
+      << recorder.status();
+  recorder.stop();
+  ASSERT_TRUE(idle());
+
+  const auto heard = datagramsIn(PhFilePath::fromUtf8(recorder.file()));
+  ASSERT_EQ(heard.size(), 2u);
+  EXPECT_EQ(heard[0].payload, "hello");
+  EXPECT_EQ(heard[1].payload, "again");
+  EXPECT_EQ(heard[0].destinationPort, port);
+  EXPECT_EQ(heard[0].sourcePort, sender.localEndpoint().port());
+  EXPECT_EQ(heard[0].source[0], 127);
+  EXPECT_EQ(heard[0].source[3], 1);
+}
+
+TEST_F(PhantomPcapEngineTest, RecordsSeveralPortsIntoOneTake) {
+  const uint16_t other = freePort();
+  settings.ports = std::format("{}, {}", port, other);
+  recorder.start(settings);
+  ASSERT_TRUE(recorder.isActive()) << recorder.status();
+  send(port, "here");
+  send(other, "there");
+  ASSERT_TRUE(waitFor([&] { return recorder.packets() == 2; }));
+  recorder.close();
+
+  std::map<uint16_t, std::string> byPort;
+  for (const Heard &one : datagramsIn(PhFilePath::fromUtf8(recorder.file())))
+    byPort[one.destinationPort] = one.payload;
+  EXPECT_EQ(byPort[port], "here");
+  EXPECT_EQ(byPort[other], "there");
+}
+
+// Whatever else in the program is listening is not disturbed: it is the point
+// of recording here, that it sees what the scene sees.
+TEST_F(PhantomPcapEngineTest, OthersGoOnHearingTheSamePort) {
+  std::atomic<int> alsoHeard{0};
+  const auto subscription = server.subscribeUdp(
+      port, [&](const std::string &, const PhEndpoint &) { ++alsoHeard; });
+  ASSERT_NE(subscription, 0u);
+
+  recorder.start(settings);
+  ASSERT_TRUE(recorder.isActive()) << recorder.status();
+  send(port, "shared");
+  ASSERT_TRUE(
+      waitFor([&] { return alsoHeard == 1 && recorder.packets() == 1; }));
+
+  // And they keep it when the take ends.
+  recorder.close();
+  send(port, "after");
+  ASSERT_TRUE(waitFor([&] { return alsoHeard == 2; }));
+  EXPECT_EQ(recorder.packets(), 1u);
+  server.unsubscribeUdp(subscription);
+}
+
+TEST_F(PhantomPcapEngineTest, LetsGoOfThePortWhenItEnds) {
+  recorder.start(settings);
+  ASSERT_TRUE(recorder.isActive()) << recorder.status();
+  recorder.close();
+  PhUdpSocket probe;
+  EXPECT_TRUE(probe.bind(PhEndpoint(PhIpAddress::any(), port)));
+}
+
+TEST_F(PhantomPcapEngineTest, SaysWhyItCannotListen) {
+  const auto saysSo = [&](const char *word) {
+    recorder.start(settings);
+    EXPECT_FALSE(recorder.isActive());
+    EXPECT_NE(recorder.status().find(word), std::string::npos)
+        << recorder.status();
+    EXPECT_TRUE(recorder.file().empty());
+  };
+  settings.ports.clear();
+  saysSo("Choose which UDP ports");
+  settings.ports = "lots";
+  saysSo("not a port");
+
+  // Another program has it. A take that never was leaves no file behind.
+  PortHolder holder(port, false);
+  ASSERT_TRUE(holder.bound);
+  const uint16_t freeOne = freePort();
+  settings.ports =
+      std::format("{}, {}", std::min(port, freeOne), std::max(port, freeOne));
+  saysSo("Cannot listen on UDP port");
+  EXPECT_FALSE(std::filesystem::exists(dir() / "engine.pcap"));
+  // Nor keeps the port it did get.
+  PhUdpSocket probe;
+  EXPECT_TRUE(probe.bind(PhEndpoint(PhIpAddress::any(), freeOne)));
+}
+
+// A socket that lets others share its port lets this one bind, and may then get
+// every datagram itself: the take would just stay empty, with nothing having
+// gone wrong. So it says what might be why, for as long as it might be.
+TEST_F(PhantomPcapEngineTest, WarnsOfAPortThatWasAlreadyOpen) {
+  PortHolder holder(port, true);
+  ASSERT_TRUE(holder.bound);
+  recorder.start(settings);
+  ASSERT_TRUE(recorder.isActive()) << recorder.status();
+  EXPECT_NE(
+      recorder.status().find(std::format("Port {} was already open", port)),
+      std::string::npos)
+      << recorder.status();
+}
+
+TEST_F(PhantomPcapEngineTest, SaysNothingOfAPortThatWasFree) {
+  recorder.start(settings);
+  ASSERT_TRUE(recorder.isActive()) << recorder.status();
+  EXPECT_EQ(recorder.status().find("already open"), std::string::npos)
+      << recorder.status();
+}
+
+// Its own listeners look the same from here, and that is the common case: once
+// something has arrived it has answered the question.
+TEST_F(PhantomPcapEngineTest, StopsWarningOnceDatagramsArrive) {
+  std::atomic<int> alsoHeard{0};
+  const auto subscription = server.subscribeUdp(
+      port, [&](const std::string &, const PhEndpoint &) { ++alsoHeard; });
+  ASSERT_NE(subscription, 0u);
+  recorder.start(settings);
+  ASSERT_TRUE(recorder.isActive()) << recorder.status();
+  EXPECT_NE(recorder.status().find("already open"), std::string::npos);
+
+  send(port, "x");
+  ASSERT_TRUE(waitFor([&] { return recorder.packets() == 1; }));
+  EXPECT_EQ(recorder.status().find("already open"), std::string::npos)
+      << recorder.status();
+  recorder.close();
+  server.unsubscribeUdp(subscription);
+}
+
+TEST_F(PhantomPcapEngineTest, AsksNothingOfNpcap) {
+  // A table that fails the test if anything in it is ever called is more than
+  // this needs: any call into a fake with no state behind it would crash.
+  ASSERT_EQ(gFake, nullptr);
+  recorder.setApi(&kFakeApi);
+  recorder.start(settings);
+  ASSERT_TRUE(recorder.isActive()) << recorder.status();
+  send(port, "x");
+  ASSERT_TRUE(waitFor([&] { return recorder.packets() == 1; }));
+  recorder.close();
+  EXPECT_NE(recorder.status().find("Saved"), std::string::npos);
+}
+
+// Lots of it at once: the callback runs on the network thread, and must not be
+// what loses anything.
+TEST_F(PhantomPcapEngineTest, KeepsUpWithABurst) {
+  recorder.start(settings);
+  ASSERT_TRUE(recorder.isActive()) << recorder.status();
+  constexpr int kMessages = 2000;
+  // Paced a little: it is the socket's buffer that a real burst overflows,
+  // which is nothing to do with this.
+  for (int i = 0; i < kMessages; ++i) {
+    send(port, std::to_string(i));
+    if (i % 32 == 0)
+      std::this_thread::sleep_for(1ms);
+  }
+  ASSERT_TRUE(waitFor([&] { return recorder.packets() >= kMessages; }, 10000ms))
+      << recorder.status();
+  recorder.close();
+  const auto heard = datagramsIn(PhFilePath::fromUtf8(recorder.file()));
+  ASSERT_EQ(heard.size(), size_t(kMessages));
+  for (int i = 0; i < kMessages; ++i)
+    ASSERT_EQ(heard[i].payload, std::to_string(i));
+  EXPECT_EQ(recorder.dropped(), 0u);
+}
+
+// The whole way round, with nothing installed: into the engine, into a file,
+// out of a player, and into the engine again.
+TEST_F(PhantomPcapEngineTest, WhatItRecordedPlaysBackIntoTheEngine) {
+  recorder.start(settings);
+  ASSERT_TRUE(recorder.isActive()) << recorder.status();
+  send(port, "zero");
+  std::this_thread::sleep_for(50ms);
+  send(port, "one");
+  ASSERT_TRUE(waitFor([&] { return recorder.packets() == 2; }));
+  recorder.close();
+
+  std::mutex mutex;
+  Strings heard;
+  const auto subscription = server.subscribeUdp(
+      port, [&](const std::string &data, const PhEndpoint &) {
+        std::lock_guard lock(mutex);
+        heard.push_back(data);
+      });
+  ASSERT_NE(subscription, 0u);
+
+  PhPcapPlayer player;
+  player.setSink(std::make_shared<PhPcapUdpSink>());
+  player.setPath(recorder.file());
+  player.open();
+  player.play();
+  EXPECT_TRUE(waitFor([&] {
+    std::lock_guard lock(mutex);
+    return heard.size() == 2;
+  }));
+  {
+    std::lock_guard lock(mutex);
+    EXPECT_EQ(heard, (Strings{"zero", "one"}));
+  }
+  player.close();
+  server.unsubscribeUdp(subscription);
+}
+
+// ── The nodes ─────────────────────────────────────────────────────────────
+
+namespace {
+struct WritingNode : PhPcapWriteNode {
+  using PhPcapWriteNode::onStart;
+  using PhPcapWriteNode::onStop;
+  using PhPcapWriteNode::onUnload;
+};
+
+class PhantomPcapWriteNodeTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    std::error_code ignored;
+    std::filesystem::remove_all(scratchFile("written"), ignored);
+    node.setPath(pathText(scratchFile("written") / "take.pcap"));
+  }
+  void TearDown() override { node.onUnload(); }
+
+  void writeNow(const PhVariant &value) {
+    node.findInput("data")->setValue(value);
+    pulse(node, "write");
+    node.process();
+  }
+  std::vector<Heard> heard() {
+    node.onUnload(); // finished and on the disk
+    return datagramsIn(PhFilePath::fromUtf8(node.lastFile()));
+  }
+
+  WritingNode node;
+};
+
+// Hands the graph a message and a pulse each step, as any source of data would.
+class MessageSourceNode : public PhGraphNode {
+public:
+  int count = 0;
+  uint64_t fired = 0;
+  MessageSourceNode() {
+    addOutput("data", "string");
+    addExecOutput("fire");
+  }
+  void process() override {
+    ++count;
+    findOutput("data")->setValue(PhVariant(std::to_string(count)));
+    findOutput("fire")->setValue(++fired);
+  }
+};
+} // namespace
+
+TEST_F(PhantomPcapWriteNodeTest, WritesWhatIsOnItsDataPin) {
+  EXPECT_FALSE(node.recording());
+  pulse(node, "record");
+  node.process();
+  EXPECT_TRUE(node.recording());
+  EXPECT_TRUE(node.findOutput("recording")->value().toBool());
+
+  node.setChannel(4242);
+  writeNow(PhVariant(std::string("bytes\0kept", 10)));
+  writeNow(PhVariant(std::string("again")));
+  EXPECT_TRUE(waitFor([&] {
+    node.process();
+    return node.findOutput("messages")->value().toReal() == 2.0;
+  }));
+
+  const auto all = heard();
+  ASSERT_EQ(all.size(), 2u);
+  EXPECT_EQ(all[0].payload, std::string("bytes\0kept", 10));
+  EXPECT_EQ(all[0].destinationPort, 4242);
+  EXPECT_EQ(all[1].payload, "again");
+}
+
+// What is not text arrives as what it says.
+TEST_F(PhantomPcapWriteNodeTest, WritesOtherValuesAsText) {
+  node.setRecording(true);
+  writeNow(PhVariant(42));
+  const auto all = heard();
+  ASSERT_EQ(all.size(), 1u);
+  EXPECT_EQ(all[0].payload, "42");
+}
+
+TEST_F(PhantomPcapWriteNodeTest, AWritePulsedWithRecordIsTheFirstOfTheTake) {
+  node.findInput("data")->setValue(PhVariant(std::string("first")));
+  pulse(node, "record");
+  pulse(node, "write");
+  node.process();
+  EXPECT_TRUE(node.recording());
+  const auto all = heard();
+  ASSERT_EQ(all.size(), 1u);
+  EXPECT_EQ(all[0].payload, "first");
+}
+
+TEST_F(PhantomPcapWriteNodeTest, AWritePulsedWithStopIsTheLastOfTheTake) {
+  node.setRecording(true);
+  node.findInput("data")->setValue(PhVariant(std::string("last")));
+  pulse(node, "stop");
+  pulse(node, "write");
+  node.process();
+  EXPECT_FALSE(node.recording());
+  const auto all = heard();
+  ASSERT_EQ(all.size(), 1u);
+  EXPECT_EQ(all[0].payload, "last");
+  EXPECT_EQ(node.status().find("not kept"), std::string::npos);
+}
+
+// A graph wired up and never started should say so rather than just stay empty.
+TEST_F(PhantomPcapWriteNodeTest, SaysWhatArrivedWithNothingRecording) {
+  writeNow(PhVariant(std::string("too soon")));
+  EXPECT_NE(node.status().find("1 written while not recording"),
+            std::string::npos)
+      << node.status();
+  EXPECT_TRUE(node.lastFile().empty());
+}
+
+TEST_F(PhantomPcapWriteNodeTest, HasNothingToWriteWithNothingOnItsPin) {
+  node.setRecording(true);
+  pulse(node, "write");
+  node.process();
+  node.onUnload();
+  EXPECT_TRUE(datagramsIn(PhFilePath::fromUtf8(node.lastFile())).empty());
+  EXPECT_EQ(node.status().find("lost"), std::string::npos);
+}
+
+TEST_F(PhantomPcapWriteNodeTest, ASceneThatStopsEndsItsTake) {
+  node.setRecordOnStart(true);
+  node.onStart();
+  EXPECT_TRUE(node.recording());
+  writeNow(PhVariant(std::string("kept")));
+  node.onStop();
+  EXPECT_FALSE(node.recording());
+  EXPECT_EQ(heard()[0].payload, "kept");
+}
+
+TEST_F(PhantomPcapWriteNodeTest, ChannelsAreUdpPorts) {
+  EXPECT_EQ(node.channel(), 9000);
+  node.setChannel(0);
+  EXPECT_EQ(node.channel(), 1);
+  node.setChannel(70000);
+  EXPECT_EQ(node.channel(), 65535);
+}
+
+TEST(PhantomPcapWriteNode, ItsSettingsSurviveAProject) {
+  PhPcapWriteNode saved;
+  saved.setPath("project://messages.pcap");
+  saved.setChannel(4242);
+  saved.setRecordOnStart(true);
+  const PhArchive archive =
+      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  EXPECT_FALSE(archive.has("recording"));
+  EXPECT_FALSE(archive.has("status"));
+  EXPECT_FALSE(archive.has("lastFile"));
+
+  PhPcapWriteNode loaded;
+  ASSERT_TRUE(
+      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  EXPECT_EQ(loaded.path(), "project://messages.pcap");
+  EXPECT_EQ(loaded.channel(), 4242);
+  EXPECT_TRUE(loaded.recordOnStart());
+}
+
+// Through the graph's own executor rather than by calling it: each step's
+// message with that step's pulse, none lost and none repeated.
+TEST(PhantomPcapWriteNode, TakesEveryStepsMessageInARunningGraph) {
+  std::error_code ignored;
+  std::filesystem::remove_all(scratchFile("graph"), ignored);
+
+  PhGraphScene scene;
+  auto *source = static_cast<MessageSourceNode *>(
+      scene.addNode(std::make_shared<MessageSourceNode>()));
+  auto *writer = static_cast<PhPcapWriteNode *>(
+      scene.addNode(std::make_shared<PhPcapWriteNode>()));
+  writer->setPath(pathText(scratchFile("graph") / "take.pcap"));
+  writer->setRecordOnStart(true);
+  ASSERT_NE(
+      scene.connect(source->findOutput("data"), writer->findInput("data")),
+      nullptr);
+  ASSERT_NE(
+      scene.connect(source->findOutput("fire"), writer->findInput("write")),
+      nullptr);
+
+  scene.start();
+  EXPECT_TRUE(writer->recording());
+  constexpr int kSteps = 50;
+  for (int i = 0; i < kSteps; ++i)
+    scene.update(0.016);
+  scene.stop();
+  EXPECT_FALSE(writer->recording());
+  ASSERT_TRUE(waitFor([&] {
+    return writer->status().find("Saved") != std::string::npos;
+  })) << writer->status();
+
+  const auto heard = datagramsIn(PhFilePath::fromUtf8(writer->lastFile()));
+  ASSERT_EQ(heard.size(), size_t(kSteps));
+  for (int i = 0; i < kSteps; ++i)
+    ASSERT_EQ(heard[i].payload, std::to_string(i + 1)) << i;
+}
+
+TEST(PhantomPcapRecorderNode, RecordsFromAnInterfaceUntilToldOtherwise) {
+  PhPcapRecorderNode node;
+  EXPECT_EQ(node.source(), PhPcapRecordSource::Interface);
+  EXPECT_TRUE(node.ports().empty());
+}
+
+TEST(PhantomPcapRecorderNode, ItsSourceSurvivesAProject) {
+  PhPcapRecorderNode saved;
+  saved.setSource(PhPcapRecordSource::Engine);
+  saved.setPorts("9000, 6454");
+  const PhArchive archive =
+      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  // By name, so a value added later cannot change what a project meant.
+  EXPECT_EQ(archive.find("source")->asString(), "Engine");
+
+  PhPcapRecorderNode loaded;
+  ASSERT_TRUE(
+      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  EXPECT_EQ(loaded.source(), PhPcapRecordSource::Engine);
+  EXPECT_EQ(loaded.ports(), "9000, 6454");
+}
+
+// And asks nothing of Npcap for a choice it does not offer.
+TEST(PhantomPcapRecorderNode, OnEngineItOffersNoInterfaces) {
+  PhPcapRecorderNode node;
+  node.setSource(PhPcapRecordSource::Engine);
+  EXPECT_EQ(node.deviceChoices(), "\tChoose an interface");
+}
+
+TEST(PhantomPcapRecorderNode, RecordsWhatTheEngineReceives) {
+  std::error_code ignored;
+  std::filesystem::remove_all(scratchFile("node-engine"), ignored);
+  PhNetworkServer server;
+  ASSERT_TRUE(server.initialize());
+  const uint16_t port = freePort();
+
+  RecorderNode node;
+  node.recorder().setNetworkServer(&server);
+  node.setSource(PhPcapRecordSource::Engine);
+  node.setPorts(std::to_string(port));
+  node.setPath(pathText(scratchFile("node-engine") / "take.pcap"));
+
+  pulse(node, "record");
+  node.process();
+  EXPECT_TRUE(node.recording()) << node.status();
+
+  PhUdpSocket sender;
+  ASSERT_TRUE(sender.open());
+  const std::string message = "through the node";
+  sender.sendTo(message.data(), message.size(),
+                PhEndpoint(PhIpAddress::loopback(), port));
+  ASSERT_TRUE(waitFor([&] {
+    node.process();
+    return node.findOutput("packets")->value().toReal() == 1.0;
+  }));
+
+  node.onUnload();
+  const auto heard = datagramsIn(PhFilePath::fromUtf8(node.lastFile()));
+  ASSERT_EQ(heard.size(), 1u);
+  EXPECT_EQ(heard[0].payload, message);
+  server.finalize();
 }

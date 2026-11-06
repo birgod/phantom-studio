@@ -1,5 +1,6 @@
 #include "PhPcapRecorderNode.hpp"
 #include "PhPcapDeviceList.hpp"
+#include "PhPcapGraph.hpp"
 #include "PhPcapRecorder.hpp"
 #include "PhPcapWriter.hpp"
 #include <PhGraphPort.hpp>
@@ -13,24 +14,13 @@ namespace {
 constexpr auto kStatusInterval = std::chrono::milliseconds(250);
 constexpr int kMegabyte = 1024 * 1024;
 constexpr int kMostBufferMegabytes = 2047; // libpcap's size is an int of bytes
-
-// Whether the pin has pulsed since `last`.
-bool pulsed(PhGraphNode &node, const char *name, uint64_t &last) {
-  auto *port = node.findInput(name);
-  if (!port)
-    return false;
-  const uint64_t revision = port->revision();
-  if (revision == 0 || revision == last)
-    return false;
-  last = revision;
-  return true;
-}
 } // namespace
 
 struct PhPcapRecorderNode::Impl {
   PhPcapRecorder recorder;
   PhPcapDeviceList devices;
   PhPcapRecorder::Settings settings;
+  PhPcapRecordSource source = PhPcapRecordSource::Interface;
   int bufferMegabytes = 64;
   bool recordOnStart = false;
   bool wasActive = false;
@@ -48,6 +38,9 @@ struct PhPcapRecorderNode::Impl {
 
   void start() {
     settings.bufferBytes = bufferMegabytes * kMegabyte;
+    settings.source = source == PhPcapRecordSource::Interface
+                          ? PhPcapRecorder::Source::Interface
+                          : PhPcapRecorder::Source::EngineUdp;
     recorder.start(settings);
   }
 };
@@ -74,6 +67,24 @@ void PhPcapRecorderNode::setPath(const std::string &path) {
   notifyPropertyChanged("path");
 }
 
+PhPcapRecordSource PhPcapRecorderNode::source() const { return _impl->source; }
+void PhPcapRecorderNode::setSource(PhPcapRecordSource source) {
+  if (_impl->source == source)
+    return;
+  _impl->source = source;
+  if (source == PhPcapRecordSource::Interface)
+    _impl->devices.refresh();
+  notifyPropertyChanged("source");
+}
+
+std::string PhPcapRecorderNode::ports() const { return _impl->settings.ports; }
+void PhPcapRecorderNode::setPorts(const std::string &ports) {
+  if (_impl->settings.ports == ports)
+    return;
+  _impl->settings.ports = ports;
+  notifyPropertyChanged("ports");
+}
+
 std::string PhPcapRecorderNode::device() const {
   return _impl->settings.device;
 }
@@ -84,8 +95,11 @@ void PhPcapRecorderNode::setDevice(const std::string &device) {
   notifyPropertyChanged("interface");
 }
 
+// Nothing is asked of Npcap for a node that is not going to use it.
 std::string PhPcapRecorderNode::deviceChoices() const {
-  return _impl->devices.choices(_impl->settings.device);
+  return _impl->source == PhPcapRecordSource::Interface
+             ? _impl->devices.choices(_impl->settings.device)
+             : std::string("\tChoose an interface");
 }
 
 std::string PhPcapRecorderNode::filter() const {
@@ -159,7 +173,10 @@ std::string PhPcapRecorderNode::status() const {
 }
 
 // So the choices are ready by the time a panel shows them.
-void PhPcapRecorderNode::onLoad() { _impl->devices.refresh(); }
+void PhPcapRecorderNode::onLoad() {
+  if (_impl->source == PhPcapRecordSource::Interface)
+    _impl->devices.refresh();
+}
 void PhPcapRecorderNode::onUnload() { _impl->recorder.close(); }
 
 void PhPcapRecorderNode::onStart() {
@@ -172,9 +189,9 @@ void PhPcapRecorderNode::onStop() { setRecording(false); }
 void PhPcapRecorderNode::process() {
   Impl &impl = *_impl;
   // In that order, so a stop and a record pulsed together end up recording.
-  if (pulsed(*this, "stop", impl.lastStop))
+  if (phPcapPulsed(*this, "stop", impl.lastStop))
     setRecording(false);
-  if (pulsed(*this, "record", impl.lastRecord))
+  if (phPcapPulsed(*this, "record", impl.lastRecord))
     setRecording(true);
 
   const bool active = impl.recorder.isActive();
@@ -209,6 +226,15 @@ void PhPcapRecorderNode::process() {
 }
 
 PH_REGISTRATION {
+  // Stored in projects by name, so new values are appended, never inserted.
+  PhEnum<PhPcapRecordSource>("PcapRecordSource")
+      .module("Pcap")
+      .value("Interface", PhPcapRecordSource::Interface)
+      .value("Engine", PhPcapRecordSource::Engine);
+
+  constexpr int kInterface = static_cast<int>(PhPcapRecordSource::Interface);
+  constexpr int kEngine = static_cast<int>(PhPcapRecordSource::Engine);
+
   PhType<PhPcapRecorderNode>("PcapRecorderNode")
       .module("Pcap")
       .constructor<>()
@@ -225,10 +251,30 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The file to record to (project:// works). A take already there "
             "is kept: the next gets a number after its name.")
+      .property("source", &PhPcapRecorderNode::source,
+                &PhPcapRecorderNode::setSource)
+      .meta(PhMeta::Description,
+            "Interface records what crosses a network interface, which takes "
+            "Npcap on Windows. Engine records the UDP this program receives on "
+            "the ports named, and takes nothing: but not what a device's own "
+            "SDK receives for itself.")
+      .property(
+          "ports", [](const PhPcapRecorderNode &n) { return n.ports(); },
+          [](PhPcapRecorderNode &n, const std::string &v) { n.setPorts(v); })
+      .meta(PhMeta::EditorVisibleWhen, "source")
+      .meta(PhMeta::EditorVisibleEquals, kEngine)
+      .meta(
+          PhMeta::Description,
+          "The UDP ports to record: \"9000, 6454\". Listeners in this program "
+          "go on hearing them. Any other socket on the same port is another "
+          "matter: whichever opened it first gets the datagrams, so record a "
+          "device whose SDK has a socket of its own from an interface instead.")
       .property(
           "interface", [](const PhPcapRecorderNode &n) { return n.device(); },
           [](PhPcapRecorderNode &n, const std::string &v) { n.setDevice(v); })
       .meta("options_method", "deviceChoices")
+      .meta(PhMeta::EditorVisibleWhen, "source")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,
             "The network interface to record from. A capture holds whatever "
             "crosses it, passwords and all: keep the filter narrow, and such "
@@ -236,6 +282,8 @@ PH_REGISTRATION {
       .property(
           "filter", [](const PhPcapRecorderNode &n) { return n.filter(); },
           [](PhPcapRecorderNode &n, const std::string &v) { n.setFilter(v); })
+      .meta(PhMeta::EditorVisibleWhen, "source")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,
             "What to keep, as a capture filter: \"udp port 2368\". Empty "
             "keeps everything.")
@@ -245,6 +293,8 @@ PH_REGISTRATION {
           [](PhPcapRecorderNode &n, int v) { n.setSnapLength(v); })
       .meta(PhMeta::Min, 64)
       .meta(PhMeta::Max, PhPcapWriter::kMaxSnapLength)
+      .meta(PhMeta::EditorVisibleWhen, "source")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,
             "How much of each frame to keep, in bytes. A datagram cut short "
             "cannot be played back.")
@@ -252,6 +302,8 @@ PH_REGISTRATION {
           "promiscuous",
           [](const PhPcapRecorderNode &n) { return n.promiscuous(); },
           [](PhPcapRecorderNode &n, bool v) { n.setPromiscuous(v); })
+      .meta(PhMeta::EditorVisibleWhen, "source")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,
             "Also take frames addressed to other computers, where the network "
             "lets them reach this one.")
@@ -261,6 +313,8 @@ PH_REGISTRATION {
           [](PhPcapRecorderNode &n, int v) { n.setBufferMegabytes(v); })
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, kMostBufferMegabytes)
+      .meta(PhMeta::EditorVisibleWhen, "source")
+      .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,
             "What the system holds while the recorder is busy. Raise it if "
             "packets are lost at high rates.")

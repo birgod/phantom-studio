@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -52,3 +53,13 @@ std::optional<std::array<uint8_t, 6>> phPcapReadMac(const std::string &text);
 // of it, and left out.
 std::map<uint16_t, uint16_t> phPcapReadPortMap(const std::string &text,
                                                std::string &problem);
+
+// "9000, 6454": each once, whatever the order or the repeats. What cannot be
+// read is said in `problem`, the first of it, and left out.
+std::set<uint16_t> phPcapReadPortList(const std::string &text,
+                                      std::string &problem);
+
+// The Internet checksum, in two steps so it can run across several pieces: all
+// but the last of them an even length. Start from zero.
+uint32_t phPcapChecksumAdd(uint32_t sum, const uint8_t *data, size_t size);
+uint16_t phPcapChecksumFinish(uint32_t sum);

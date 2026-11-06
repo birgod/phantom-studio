@@ -13,6 +13,8 @@ add_executable(PhantomPcapTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapRecorder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapRecorderNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapRewriter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapUdpFrame.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapWriteNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapUdpSink.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapWriter.cpp
 )

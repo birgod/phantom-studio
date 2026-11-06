@@ -97,6 +97,30 @@ std::optional<uint16_t> readPort(std::string_view text) {
 
 } // namespace
 
+uint32_t phPcapChecksumAdd(uint32_t sum, const uint8_t *data, size_t size) {
+  return addWords(sum, data, size);
+}
+
+uint16_t phPcapChecksumFinish(uint32_t sum) { return fold(sum); }
+
+std::set<uint16_t> phPcapReadPortList(const std::string &text,
+                                      std::string &problem) {
+  std::set<uint16_t> ports;
+  size_t at = 0;
+  while (at <= text.size()) {
+    const size_t end = std::min(text.find_first_of(",; ", at), text.size());
+    const std::string_view entry(text.data() + at, end - at);
+    at = end + 1;
+    if (entry.empty())
+      continue;
+    if (const auto port = readPort(entry))
+      ports.insert(*port);
+    else if (problem.empty())
+      problem = std::format("\"{}\" is not a port.", entry);
+  }
+  return ports;
+}
+
 PhPcapRewrite phPcapRewrite(const PhPcapFrame &frame,
                             const PhPcapRewriteRules &rules,
                             std::vector<uint8_t> &out) {

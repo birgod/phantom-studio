@@ -3,8 +3,9 @@
 #include <PhObject.hpp>
 #include <PhPlugin.hpp>
 
-// Network traffic recorded to capture files (PhPcapRecorderNode.hpp) and played
-// back onto the network (PhPcapPlayerNode.hpp).
+// Network traffic recorded to capture files (PhPcapRecorderNode.hpp), a graph's
+// messages written to them (PhPcapWriteNode.hpp), and captures played back onto
+// the network (PhPcapPlayerNode.hpp).
 class PhPcapPlugin : public PhPlugin, public PhObject {
 public:
   bool initialize() override;

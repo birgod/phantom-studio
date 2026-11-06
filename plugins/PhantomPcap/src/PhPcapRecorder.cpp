@@ -1,17 +1,34 @@
 #include "PhPcapRecorder.hpp"
 #include "PhPcapApi.hpp"
+#include "PhPcapRewriter.hpp"
+#include "PhPcapUdpFrame.hpp"
 #include "PhPcapWriter.hpp"
+#include <PhEndpoint.hpp>
+#include <PhEngine.hpp>
 #include <PhFilePath.hpp>
+#include <PhIpAddress.hpp>
 #include <PhLog.hpp>
+#include <PhNetworkServer.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <mutex>
+#include <pcap/dlt.h>
 #include <set>
 #include <stop_token>
 #include <thread>
+#include <vector>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -56,10 +73,57 @@ std::string megabytes(uint64_t bytes) {
   return std::format("{:.1f} MB", double(bytes) / (1024.0 * 1024.0));
 }
 
+// What a frame made here is stamped with: a capture counts from the epoch.
+int64_t nowNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+// Where a datagram without a wire to have crossed was going, and a message came
+// from.
+constexpr PhPcapIpv4 kThisComputer = {127, 0, 0, 1};
+
+// Whether anything has this UDP port open now: a bind with no options, which
+// succeeds on no port in use whatever the holder asked for. The engine's own
+// socket binds with SO_REUSEADDR and so does not find out.
+bool isUdpPortOpen(uint16_t port) {
+#ifdef _WIN32
+  using Native = SOCKET;
+  constexpr Native kNone = INVALID_SOCKET;
+#else
+  using Native = int;
+  constexpr Native kNone = -1;
+#endif
+  const Native probe = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (probe == kNone)
+    return false;
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_ANY);
+  address.sin_port = htons(port);
+  const bool taken = ::bind(probe, reinterpret_cast<sockaddr *>(&address),
+                            sizeof(address)) != 0;
+#ifdef _WIN32
+  closesocket(probe);
+#else
+  close(probe);
+#endif
+  return taken;
+}
+
 } // namespace
 
 struct PhPcapRecorder::Impl {
   const PhPcapApi *injected = nullptr;
+  PhNetworkServer *injectedServer = nullptr;
+
+  // A take that needs no interface.
+  PhNetworkServer *server = nullptr;
+  std::vector<PhNetworkServer::UdpSubscription> subscriptions;
+  std::atomic<bool> acceptingMessages{false};
+  std::atomic<uint64_t> rejectedCount{0};
+  std::string ifNothingArrives; // said in the status while nothing has
 
   std::jthread worker;
   PhPcapWriter writer;
@@ -83,6 +147,125 @@ struct PhPcapRecorder::Impl {
   void end(const std::string &why) {
     std::lock_guard lock(mutex);
     problem = why;
+  }
+
+  bool writeDatagram(const PhPcapIpv4 &source, uint16_t sourcePort,
+                     uint16_t port, const void *data, size_t size) {
+    if (size > kPhPcapMaxUdpPayload) {
+      ++rejectedCount;
+      return false;
+    }
+    const auto header = phPcapUdpFrameHeader(source, sourcePort, kThisComputer,
+                                             port, data, size);
+    return writer.writeParts(nowNs(), header.data(), header.size(), data, size,
+                             header.size() + size);
+  }
+
+  void unsubscribe() {
+    // Once this returns no callback is running or will run: the server holds
+    // its lock across them.
+    for (const auto subscription : subscriptions)
+      server->unsubscribeUdp(subscription);
+    subscriptions.clear();
+    server = nullptr;
+  }
+
+  // A take that needs no interface starts here and now, on the caller's thread:
+  // there is nothing to wait for, and a message right after start() must not be
+  // lost to a thread still getting going.
+  bool startLocally(const Settings &settings, std::string &why) {
+    std::set<uint16_t> ports;
+    if (settings.source == Source::EngineUdp) {
+      ports = phPcapReadPortList(settings.ports, why);
+      if (!why.empty())
+        return false;
+      if (ports.empty()) {
+        why = "Choose which UDP ports to record.";
+        return false;
+      }
+      server = injectedServer
+                   ? injectedServer
+                   : PhEngine::getInstance().getSubsystem<PhNetworkServer>();
+      if (!server) {
+        why = "No network server to record from.";
+        return false;
+      }
+    }
+
+    const std::filesystem::path target =
+        freeName(PhFilePath::resolve(settings.path), why);
+    if (target.empty())
+      return false;
+    if (!writer.open(target, DLT_EN10MB, why))
+      return false;
+
+    std::string alreadyOpen;
+    for (const uint16_t port : ports) {
+      if (isUdpPortOpen(port))
+        alreadyOpen += (alreadyOpen.empty() ? "" : ", ") + std::to_string(port);
+      const auto subscription = server->subscribeUdp(
+          port, [this, port](const std::string &data, const PhEndpoint &from) {
+            // The server's sockets are IPv4 as it stands.
+            if (from.address().family() != PhIpAddress::Family::IPv4) {
+              ++rejectedCount;
+              return;
+            }
+            PhPcapIpv4 source;
+            std::memcpy(source.data(), from.address().bytes().data(), 4);
+            writeDatagram(source, from.port(), port, data.data(), data.size());
+          });
+      if (!subscription) {
+        why = std::format("Cannot listen on UDP port {}: another program may "
+                          "hold it.",
+                          port);
+        unsubscribe();
+        writer.close();
+        // Nothing was recorded, and a take that is not one should not stay.
+        std::error_code ignored;
+        std::filesystem::remove(target, ignored);
+        return false;
+      }
+      subscriptions.push_back(subscription);
+    }
+
+    std::lock_guard lock(mutex);
+    file = PhFilePath::toUtf8(target);
+    // Whoever opened a port first gets its datagrams, even with both allowed to
+    // have it. That may well be this program's own listener, whose datagrams
+    // this shares; there is no telling from here. So it is only said while it
+    // might explain something.
+    if (!alreadyOpen.empty())
+      ifNothingArrives = std::format(
+          "Port {} was already open: if not by something in this program, it "
+          "gets the datagrams and this take does not.",
+          alreadyOpen);
+    return true;
+  }
+
+  // Keeps an eye on the disk until told to stop, then ends the take.
+  void recordLocally(std::stop_token stop) {
+    std::mutex waitMutex;
+    std::condition_variable_any neverNotified;
+    std::unique_lock waitLock(waitMutex);
+    std::string failure;
+    while (!stop.stop_requested() && failure.empty()) {
+      neverNotified.wait_for(waitLock, stop, kStatsInterval,
+                             [] { return false; });
+      failure = writer.error();
+    }
+    acceptingMessages = false;
+    {
+      std::lock_guard lock(mutex);
+      state = State::Finishing;
+    }
+    unsubscribe();
+    writer.close();
+    if (failure.empty())
+      failure = writer.error();
+    if (!failure.empty()) {
+      PH_LOG_WARN("pcap: {}", failure);
+      end(failure);
+    }
   }
 
   void noteStats(PhPcapCapture &capture) {
@@ -187,7 +370,10 @@ struct PhPcapRecorder::Impl {
   }
 
   void run(std::stop_token stop, const Settings &settings) {
-    record(stop, settings);
+    if (settings.source == Source::Interface)
+      record(stop, settings);
+    else
+      recordLocally(stop);
     std::lock_guard lock(mutex);
     capture = nullptr;
     state = State::Idle;
@@ -223,18 +409,38 @@ void PhPcapRecorder::start(const Settings &settings) {
     std::lock_guard lock(impl.mutex);
     impl.problem.clear();
     impl.warning.clear();
+    impl.ifNothingArrives.clear();
     impl.file.clear();
     impl.finished = false;
     impl.device = settings.device;
     impl.kernelDropped = 0;
     impl.interfaceDropped = 0;
-    if (settings.device.empty() || settings.path.empty()) {
-      impl.problem = settings.device.empty()
-                         ? "Choose an interface to record from."
-                         : "Choose where to save the recording.";
+    impl.rejectedCount = 0;
+    if (settings.source == Source::Interface && settings.device.empty()) {
+      impl.problem = "Choose an interface to record from.";
       return;
     }
+    if (settings.path.empty()) {
+      impl.problem = "Choose where to save the recording.";
+      return;
+    }
+  }
+
+  if (settings.source == Source::Interface) {
+    std::lock_guard lock(impl.mutex);
     impl.state = State::Starting;
+  } else {
+    std::string why;
+    if (!impl.startLocally(settings, why)) {
+      PH_LOG_WARN("pcap: {}", why);
+      std::lock_guard lock(impl.mutex);
+      impl.problem = why;
+      impl.finished = true;
+      return;
+    }
+    impl.acceptingMessages = true;
+    std::lock_guard lock(impl.mutex);
+    impl.state = State::Recording;
   }
   impl.worker = std::jthread(
       [&impl, settings](std::stop_token stop) { impl.run(stop, settings); });
@@ -245,6 +451,7 @@ void PhPcapRecorder::stop() {
   if (!impl.worker.joinable())
     return;
   impl.worker.request_stop();
+  impl.acceptingMessages = false;
   std::lock_guard lock(impl.mutex);
   // No longer recording from this moment, not from when the thread notices.
   if (impl.state == State::Starting || impl.state == State::Recording)
@@ -260,6 +467,14 @@ void PhPcapRecorder::close() {
   if (impl.worker.joinable())
     impl.worker.join();
   impl.worker = std::jthread();
+}
+
+bool PhPcapRecorder::writeMessage(uint16_t channel, const void *data,
+                                  size_t size) {
+  Impl &impl = *_impl;
+  if (!impl.acceptingMessages)
+    return false;
+  return impl.writeDatagram(kThisComputer, channel, channel, data, size);
 }
 
 PhPcapRecorder::State PhPcapRecorder::state() const {
@@ -280,6 +495,8 @@ uint64_t PhPcapRecorder::dropped() const {
          _impl->interfaceDropped;
 }
 
+uint64_t PhPcapRecorder::rejected() const { return _impl->rejectedCount; }
+
 std::string PhPcapRecorder::file() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->file;
@@ -291,12 +508,14 @@ std::string PhPcapRecorder::status() const {
   std::string file;
   std::string warning;
   std::string problem;
+  std::string ifNothingArrives;
   bool finished;
   {
     std::lock_guard lock(impl.mutex);
     state = impl.state;
     file = impl.file;
     warning = impl.warning;
+    ifNothingArrives = impl.ifNothingArrives;
     problem = impl.problem;
     finished = impl.finished;
   }
@@ -305,6 +524,8 @@ std::string PhPcapRecorder::status() const {
       std::format("{} packets, {}", packets(), megabytes(bytes()));
   if (const uint64_t lost = dropped(); lost > 0)
     counts += std::format(", {} lost", lost);
+  if (const uint64_t refused = rejected(); refused > 0)
+    counts += std::format(", {} too long for a datagram", refused);
 
   std::string text;
   switch (state) {
@@ -332,7 +553,13 @@ std::string PhPcapRecorder::status() const {
   }
   if (!warning.empty())
     text += " " + warning;
+  if (!ifNothingArrives.empty() && packets() == 0)
+    text += " " + ifNothingArrives;
   return text;
 }
 
 void PhPcapRecorder::setApi(const PhPcapApi *api) { _impl->injected = api; }
+
+void PhPcapRecorder::setNetworkServer(PhNetworkServer *server) {
+  _impl->injectedServer = server;
+}

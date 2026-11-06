@@ -203,6 +203,12 @@ bool PhPcapWriter::isOpen() const {
 
 bool PhPcapWriter::write(int64_t timeNs, const void *frame, size_t captured,
                          size_t wireLength) {
+  return writeParts(timeNs, frame, captured, nullptr, 0, wireLength);
+}
+
+bool PhPcapWriter::writeParts(int64_t timeNs, const void *head, size_t headSize,
+                              const void *body, size_t bodySize,
+                              size_t wireLength) {
   Impl &impl = *_impl;
   bool wasEmpty = false;
   {
@@ -211,7 +217,7 @@ bool PhPcapWriter::write(int64_t timeNs, const void *frame, size_t captured,
       ++impl.dropped;
       return false;
     }
-    const size_t kept = std::min(captured, size_t(impl.snapLength));
+    const size_t kept = std::min(headSize + bodySize, size_t(impl.snapLength));
     const size_t need = sizeof(QueuedHeader) + kept;
     if (impl.queued.size() + need > impl.capacity) {
       ++impl.dropped;
@@ -223,8 +229,12 @@ bool PhPcapWriter::write(int64_t timeNs, const void *frame, size_t captured,
     const size_t at = impl.queued.size();
     impl.queued.resize(at + need);
     std::memcpy(impl.queued.data() + at, &header, sizeof(header));
-    if (kept > 0)
-      std::memcpy(impl.queued.data() + at + sizeof(header), frame, kept);
+    uint8_t *to = impl.queued.data() + at + sizeof(header);
+    const size_t keptHead = std::min(headSize, kept);
+    if (keptHead > 0)
+      std::memcpy(to, head, keptHead);
+    if (kept > keptHead)
+      std::memcpy(to + keptHead, body, kept - keptHead);
   }
   if (wasEmpty)
     impl.wake.notify_one();

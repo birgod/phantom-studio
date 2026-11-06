@@ -39,6 +39,10 @@ public:
   // or writing it has failed.
   bool write(int64_t timeNs, const void *frame, size_t captured,
              size_t wireLength);
+  // A frame in two pieces, as one in the file: a header made here and a payload
+  // that is someone else's, with no copy to put them together first.
+  bool writeParts(int64_t timeNs, const void *head, size_t headSize,
+                  const void *body, size_t bodySize, size_t wireLength);
 
   uint64_t packets() const; // written to the file
   uint64_t bytes() const;   // of frames, written to the file
