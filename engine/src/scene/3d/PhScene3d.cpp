@@ -163,11 +163,15 @@ void PhScene3d::setRuntimeCamera(PhCameraComponent3d *camera) {
   }
   _impl->runtimeCamera = PhRef<PhCameraComponent3d>(camera);
 }
+// Only while it is in this scene: a camera taken off its node (an undo command
+// keeps it) or whose node left is not the scene's view any more.
 PhCameraComponent3d *PhScene3d::getRuntimeCamera() {
-  return _impl->runtimeCamera.get();
+  PhCameraComponent3d *camera = _impl->runtimeCamera.get();
+  const PhNode3d *node = camera ? camera->getNode() : nullptr;
+  return node && node->getScene() == this ? camera : nullptr;
 }
 const PhCameraComponent3d *PhScene3d::getRuntimeCamera() const {
-  return _impl->runtimeCamera.get();
+  return const_cast<PhScene3d *>(this)->getRuntimeCamera();
 }
 
 void PhScene3d::setClearColor(const PhColor &color) {
