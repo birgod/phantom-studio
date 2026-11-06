@@ -120,36 +120,34 @@ TEST(PhNode3dTest, SetActive) {
 
 TEST(PhNode3dTest, ParentChild) {
   PhNode3d parent("Parent");
-  auto child = std::make_unique<PhNode3d>("Child");
+  auto childOwned = std::make_unique<PhNode3d>("Child");
+  auto *child = childOwned.get();
 
-  parent.addChild(child.get());
+  parent.addChild(std::move(childOwned));
 
   EXPECT_EQ(parent.getChildCount(), 1u);
-  EXPECT_EQ(parent.getChild(0), child.get());
+  EXPECT_EQ(parent.getChild(0), child);
   EXPECT_EQ(child->getParent(), &parent);
 }
 
 TEST(PhNode3dTest, RemoveChild) {
   PhNode3d parent;
-  auto child = std::make_unique<PhNode3d>("C");
+  auto childOwned = std::make_unique<PhNode3d>("C");
+  auto *child = childOwned.get();
 
-  parent.addChild(child.get());
+  parent.addChild(std::move(childOwned));
   EXPECT_EQ(parent.getChildCount(), 1u);
 
-  parent.removeChild(child.get());
+  childOwned = parent.takeChild(child);
   EXPECT_EQ(parent.getChildCount(), 0u);
   EXPECT_EQ(child->getParent(), nullptr);
 }
 
 TEST(PhNode3dTest, MultipleChildren) {
   PhNode3d root;
-  auto c1 = std::make_unique<PhNode3d>("C1");
-  auto c2 = std::make_unique<PhNode3d>("C2");
-  auto c3 = std::make_unique<PhNode3d>("C3");
-
-  root.addChild(c1.get());
-  root.addChild(c2.get());
-  root.addChild(c3.get());
+  root.addChild(std::make_unique<PhNode3d>("C1"));
+  root.addChild(std::make_unique<PhNode3d>("C2"));
+  root.addChild(std::make_unique<PhNode3d>("C3"));
 
   EXPECT_EQ(root.getChildCount(), 3u);
   EXPECT_EQ(root.getChildren().size(), 3u);
@@ -157,29 +155,33 @@ TEST(PhNode3dTest, MultipleChildren) {
 
 TEST(PhNode3dTest, FindChildByName) {
   PhNode3d root;
-  auto child = std::make_unique<PhNode3d>("Target");
-  root.addChild(child.get());
+  auto childOwned = std::make_unique<PhNode3d>("Target");
+  auto *child = childOwned.get();
+  root.addChild(std::move(childOwned));
 
-  EXPECT_EQ(root.findChild("Target"), child.get());
+  EXPECT_EQ(root.findChild("Target"), child);
   EXPECT_EQ(root.findChild("Missing"), nullptr);
 }
 
 TEST(PhNode3dTest, FindChildRecursive) {
   PhNode3d root;
-  auto mid = std::make_unique<PhNode3d>("Mid");
-  auto deep = std::make_unique<PhNode3d>("Deep");
+  auto midOwned = std::make_unique<PhNode3d>("Mid");
+  auto *mid = midOwned.get();
+  auto deepOwned = std::make_unique<PhNode3d>("Deep");
+  auto *deep = deepOwned.get();
 
-  mid->addChild(deep.get());
-  root.addChild(mid.get());
+  mid->addChild(std::move(deepOwned));
+  root.addChild(std::move(midOwned));
 
-  EXPECT_EQ(root.findChild("Deep", true), deep.get());
+  EXPECT_EQ(root.findChild("Deep", true), deep);
   EXPECT_EQ(root.findChild("Deep", false), nullptr);
 }
 
 TEST(PhNode3dTest, ActiveInHierarchy) {
   PhNode3d parent;
-  auto child = std::make_unique<PhNode3d>("Child");
-  parent.addChild(child.get());
+  auto childOwned = std::make_unique<PhNode3d>("Child");
+  auto *child = childOwned.get();
+  parent.addChild(std::move(childOwned));
 
   EXPECT_TRUE(child->isActiveInHierarchy());
 
@@ -280,10 +282,11 @@ TEST(PhNode3dTest, DetachComponentStopsAndUnloadsStartedComponent) {
 
 TEST(PhScene3dTest, RemoveNodeSafeStopsAndUnloadsRemovedSubtree) {
   PhScene3d scene;
-  auto *node = new PhNode3d("Removed");
+  auto nodeOwned = std::make_unique<PhNode3d>("Removed");
+  auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   node->addComponent(comp);
-  scene.getRootNode()->addChild(node);
+  scene.getRootNode()->addChild(std::move(nodeOwned));
 
   scene.start();
   ASSERT_EQ(comp->loadCount, 1);
@@ -299,9 +302,9 @@ TEST(PhScene3dTest, RemoveNodeSafeStopsAndUnloadsRemovedSubtree) {
 
 TEST(PhScene3dTest, FlushInvalidatesRefsBeforeDestroying) {
   PhScene3d scene;
-  auto *node = new PhNode3d("Removed");
-  auto *child = new PhNode3d("Child");
-  node->addChild(child);
+  auto nodeOwned = std::make_unique<PhNode3d>("Removed");
+  auto *node = nodeOwned.get();
+  auto *child = node->addChild(std::make_unique<PhNode3d>("Child"));
   bool resolved = true;
   {
     auto comp = std::make_shared<ResolveOnDestroyComponent>();
@@ -309,7 +312,7 @@ TEST(PhScene3dTest, FlushInvalidatesRefsBeforeDestroying) {
     comp->resolved = &resolved;
     child->addComponent(comp);
   }
-  scene.getRootNode()->addChild(node);
+  scene.getRootNode()->addChild(std::move(nodeOwned));
 
   PhRef<PhNode3d> childRef(child);
   const std::string childId = child->getId();
@@ -326,10 +329,11 @@ TEST(PhScene3dTest, FlushInvalidatesRefsBeforeDestroying) {
 
 TEST(PhScene3dTest, DestructorStopsAndUnloadsRunningScene) {
   auto scene = std::make_unique<PhScene3d>();
-  auto *node = new PhNode3d("Owned");
+  auto nodeOwned = std::make_unique<PhNode3d>("Owned");
+  auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   node->addComponent(comp);
-  scene->getRootNode()->addChild(node);
+  scene->getRootNode()->addChild(std::move(nodeOwned));
 
   scene->start();
   ASSERT_EQ(comp->loadCount, 1);
@@ -345,10 +349,11 @@ TEST(PhScene3dTest, DestructorStopsAndUnloadsRunningScene) {
 
 TEST(PhScene3dTest, UnloadStopsRunningScene) {
   PhScene3d scene;
-  auto *node = new PhNode3d("Owned");
+  auto nodeOwned = std::make_unique<PhNode3d>("Owned");
+  auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   node->addComponent(comp);
-  scene.getRootNode()->addChild(node);
+  scene.getRootNode()->addChild(std::move(nodeOwned));
 
   scene.start();
   ASSERT_EQ(comp->loadCount, 1);
@@ -373,10 +378,11 @@ TEST(PhNode3dTest, GetAllComponents) {
 
 TEST(PhNode3dTest, GetComponentInChildren) {
   PhNode3d root;
-  auto child = std::make_unique<PhNode3d>("Child");
+  auto childOwned = std::make_unique<PhNode3d>("Child");
+  auto *child = childOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   child->addComponent(comp);
-  root.addChild(child.get());
+  root.addChild(std::move(childOwned));
 
   auto *found = root.getComponentInChildren<CounterComponent>();
   EXPECT_EQ(found, comp.get());
@@ -384,10 +390,11 @@ TEST(PhNode3dTest, GetComponentInChildren) {
 
 TEST(PhNode3dTest, GetComponentInParent) {
   PhNode3d parent;
-  auto child = std::make_unique<PhNode3d>("Child");
+  auto childOwned = std::make_unique<PhNode3d>("Child");
+  auto *child = childOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   parent.addComponent(comp);
-  parent.addChild(child.get());
+  parent.addChild(std::move(childOwned));
 
   auto *found = child->getComponentInParent<CounterComponent>();
   EXPECT_EQ(found, comp.get());
@@ -424,10 +431,11 @@ TEST(PhNode3dTest, UpdatePropagates) {
 
 TEST(PhNode3dTest, LifecyclePropagatestoChildren) {
   PhNode3d root;
-  auto child = std::make_unique<PhNode3d>("Child");
+  auto childOwned = std::make_unique<PhNode3d>("Child");
+  auto *child = childOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   child->addComponent(comp);
-  root.addChild(child.get());
+  root.addChild(std::move(childOwned));
 
   root.start();
   root.update(0.1);
@@ -443,11 +451,12 @@ TEST(PhNode3dTest, AddChildLoadsAndStartsWhenParentIsStarted) {
   root.load();
   root.start();
 
-  auto child = std::make_unique<PhNode3d>("Child");
+  auto childOwned = std::make_unique<PhNode3d>("Child");
+  auto *child = childOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   child->addComponent(comp);
 
-  root.addChild(child.get());
+  root.addChild(std::move(childOwned));
 
   EXPECT_EQ(comp->loadCount, 1);
   EXPECT_EQ(comp->startCount, 1);
@@ -457,14 +466,15 @@ TEST(PhNode3dTest, AddChildLoadsAndStartsWhenParentIsStarted) {
 
 TEST(PhNode3dTest, RemoveChildStopsAndUnloadsDetachedSubtree) {
   PhNode3d root;
-  auto child = std::make_unique<PhNode3d>("Child");
+  auto childOwned = std::make_unique<PhNode3d>("Child");
+  auto *child = childOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   child->addComponent(comp);
-  root.addChild(child.get());
+  root.addChild(std::move(childOwned));
   root.load();
   root.start();
 
-  root.removeChild(child.get());
+  childOwned = root.takeChild(child);
 
   EXPECT_EQ(comp->stopCount, 1);
   EXPECT_EQ(comp->unloadCount, 1);
@@ -475,17 +485,18 @@ TEST(PhNode3dTest, RemoveChildStopsAndUnloadsDetachedSubtree) {
 TEST(PhNode3dTest, ReparentToDifferentRunningSceneRestartsSubtree) {
   PhScene3d sceneA;
   PhScene3d sceneB;
-  auto *node = new PhNode3d("Moved");
+  auto nodeOwned = std::make_unique<PhNode3d>("Moved");
+  auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   node->addComponent(comp);
-  sceneA.getRootNode()->addChild(node);
+  sceneA.getRootNode()->addChild(std::move(nodeOwned));
 
   sceneA.start();
   sceneB.start();
   ASSERT_EQ(comp->loadCount, 1);
   ASSERT_EQ(comp->startCount, 1);
 
-  sceneB.getRootNode()->addChild(node);
+  node->moveTo(*sceneB.getRootNode());
 
   EXPECT_EQ(comp->stopCount, 1);
   EXPECT_EQ(comp->unloadCount, 1);
@@ -942,9 +953,10 @@ TEST(PhScene3dTest, PickNodeSelectsCameraVisualization) {
   viewCamera->setPerspective(60.0f, 0.1f, 100.0f);
   viewNode.addComponent(viewCamera);
 
-  auto *cameraNode = new PhNode3d("Camera");
+  auto cameraNodeOwned = std::make_unique<PhNode3d>("Camera");
+  auto *cameraNode = cameraNodeOwned.get();
   cameraNode->addComponent(std::make_shared<PhCameraComponent3d>());
-  scene.getRootNode()->addChild(cameraNode);
+  scene.getRootNode()->addChild(std::move(cameraNodeOwned));
 
   EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600), cameraNode);
 }
@@ -972,10 +984,9 @@ struct MarqueeFixture {
     upper = addBox("Upper", {0.0f, 1.5f, 0.0f});
     lower = addBox("Lower", {0.0f, -1.5f, 0.0f});
     behind = addBox("Behind", {0.0f, 0.0f, -8.0f});
-    light = new PhNode3d("Light");
+    light = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     light->transform().setPosition({2.0f, 0.0f, 0.0f});
     light->addComponent(std::make_shared<PhLightComponent3d>());
-    scene.getRootNode()->addChild(light);
   }
 
   PhNode3d *addBox(const char *name, const PhVector3f &position) {
@@ -983,10 +994,11 @@ struct MarqueeFixture {
     box->load();
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(box));
-    auto *node = new PhNode3d(name);
+    auto nodeOwned = std::make_unique<PhNode3d>(name);
+    auto *node = nodeOwned.get();
     node->transform().setPosition(position);
     node->addComponent(mesh);
-    scene.getRootNode()->addChild(node);
+    scene.getRootNode()->addChild(std::move(nodeOwned));
     return node;
   }
 
@@ -1069,11 +1081,11 @@ TEST(PhScene3dTest, APlacementSkipsAnExcludedSubtree) {
   MarqueeFixture f;
   // The upper box moved under an unselectable parent: what is being placed
   // (a drop preview) is never a surface for itself.
-  auto *preview = new PhNode3d("Preview");
+  auto previewOwned = std::make_unique<PhNode3d>("Preview");
+  auto *preview = previewOwned.get();
   preview->setFlag(PhNodeFlag::NotSelectable);
-  f.scene.getRootNode()->removeChild(f.upper);
-  preview->addChild(f.upper);
-  f.scene.getRootNode()->addChild(preview);
+  f.upper->moveTo(*preview);
+  f.scene.getRootNode()->addChild(std::move(previewOwned));
   const PhVector3f p =
       f.scene.placementPoint(400.0f, 144.0f, *f.view, 800, 600, 10.0f,
                              static_cast<uint32_t>(PhNodeFlag::NotSelectable));
@@ -1135,9 +1147,10 @@ float dragXHandle(PhTransformGizmoComponent3d &gizmo,
 TEST(PhTransformGizmoComponent3dTest, ADragMovesTheWholeSelection) {
   MarqueeFixture f;
   auto *lead = f.addBox("Lead", {0.0f, 0.0f, 0.0f});
-  auto *child = new PhNode3d("Child");
+  auto childOwned = std::make_unique<PhNode3d>("Child");
+  auto *child = childOwned.get();
   child->transform().setPosition({0.0f, 0.5f, 0.0f});
-  lead->addChild(child);
+  lead->addChild(std::move(childOwned));
   auto gizmo = std::make_shared<PhTransformGizmoComponent3d>();
   lead->addComponent(gizmo);
   gizmo->setView(f.view.get(), 800, 600);
@@ -1225,12 +1238,13 @@ std::shared_ptr<PhMesh3dResource> twoPartMesh() {
 
 TEST(PhScene3dTest, AMaterialLandsOnTheSlotOfThePartUnderTheCursor) {
   MarqueeFixture f;
-  auto *node = new PhNode3d("TwoPart");
+  auto nodeOwned = std::make_unique<PhNode3d>("TwoPart");
+  auto *node = nodeOwned.get();
   auto mesh = std::make_shared<PhMeshComponent3d>();
   mesh->setMesh(PhRef<PhMesh3dResource>(twoPartMesh()));
   node->addComponent(mesh);
   node->addComponent(std::make_shared<PhMeshRendererComponent3d>());
-  f.scene.getRootNode()->addChild(node);
+  f.scene.getRootNode()->addChild(std::move(nodeOwned));
 
   auto at = [&](const PhVector3f &world) {
     const PhVector2f p = toScreen(*f.view, world);
@@ -1275,10 +1289,11 @@ TEST(PhScene3dTest, CameraVisualizationPickingRespectsNotSelectable) {
   viewCamera->setPerspective(60.0f, 0.1f, 100.0f);
   viewNode.addComponent(viewCamera);
 
-  auto *cameraNode = new PhNode3d("Camera");
+  auto cameraNodeOwned = std::make_unique<PhNode3d>("Camera");
+  auto *cameraNode = cameraNodeOwned.get();
   cameraNode->setFlag(PhNodeFlag::NotSelectable);
   cameraNode->addComponent(std::make_shared<PhCameraComponent3d>());
-  scene.getRootNode()->addChild(cameraNode);
+  scene.getRootNode()->addChild(std::move(cameraNodeOwned));
 
   EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600,
                            static_cast<uint32_t>(PhNodeFlag::NotSelectable)),
@@ -1296,9 +1311,10 @@ TEST(PhScene3dTest, PickNodeSelectsProjectorVisualization) {
   viewCamera->setPerspective(60.0f, 0.1f, 100.0f);
   viewNode.addComponent(viewCamera);
 
-  auto *projectorNode = new PhNode3d("Projector");
+  auto projectorNodeOwned = std::make_unique<PhNode3d>("Projector");
+  auto *projectorNode = projectorNodeOwned.get();
   projectorNode->addComponent(std::make_shared<PhProjectorComponent3d>());
-  scene.getRootNode()->addChild(projectorNode);
+  scene.getRootNode()->addChild(std::move(projectorNodeOwned));
 
   EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600),
             projectorNode);
@@ -1307,19 +1323,21 @@ TEST(PhScene3dTest, PickNodeSelectsProjectorVisualization) {
 TEST(PhScene3dTest, RuntimeCameraRejectsEditorOnlyCamera) {
   PhScene3d scene;
 
-  auto *runtimeNode = new PhNode3d("RuntimeCamera");
+  auto runtimeNodeOwned = std::make_unique<PhNode3d>("RuntimeCamera");
+  auto *runtimeNode = runtimeNodeOwned.get();
   auto runtimeCamera = std::make_shared<PhCameraComponent3d>();
   runtimeNode->addComponent(runtimeCamera);
-  scene.getRootNode()->addChild(runtimeNode);
+  scene.getRootNode()->addChild(std::move(runtimeNodeOwned));
   scene.setRuntimeCamera(runtimeCamera.get());
   EXPECT_EQ(scene.getRuntimeCamera(), runtimeCamera.get());
 
-  auto *editorNode = new PhNode3d("EditorCamera");
+  auto editorNodeOwned = std::make_unique<PhNode3d>("EditorCamera");
+  auto *editorNode = editorNodeOwned.get();
   editorNode->setFlag(PhNodeFlag::EditorOnly);
   auto editorCamera = std::make_shared<PhCameraComponent3d>();
   editorCamera->setFlag(PhComponentFlag::EditorOnly);
   editorNode->addComponent(editorCamera);
-  scene.getRootNode()->addChild(editorNode);
+  scene.getRootNode()->addChild(std::move(editorNodeOwned));
 
   scene.setRuntimeCamera(editorCamera.get());
   EXPECT_EQ(scene.getRuntimeCamera(), runtimeCamera.get());
@@ -1332,29 +1350,33 @@ TEST(PhScene3dTest, RuntimeCameraRejectsEditorOnlyCamera) {
 TEST(PhScene3dTest, RenderModeSeparatesEditorOnlyItems) {
   PhScene3d scene;
 
-  auto *cameraNode = new PhNode3d("EditorCamera");
+  auto cameraNodeOwned = std::make_unique<PhNode3d>("EditorCamera");
+  auto *cameraNode = cameraNodeOwned.get();
   cameraNode->setFlag(PhNodeFlag::EditorOnly);
   auto camera = std::make_shared<PhCameraComponent3d>();
   camera->setFlag(PhComponentFlag::EditorOnly);
   cameraNode->addComponent(camera);
-  scene.getRootNode()->addChild(cameraNode);
+  scene.getRootNode()->addChild(std::move(cameraNodeOwned));
 
-  auto *runtimeNode = new PhNode3d("Runtime");
+  auto runtimeNodeOwned = std::make_unique<PhNode3d>("Runtime");
+  auto *runtimeNode = runtimeNodeOwned.get();
   auto runtimeRenderer = std::make_shared<RenderCounterComponent>();
   runtimeNode->addComponent(runtimeRenderer);
-  scene.getRootNode()->addChild(runtimeNode);
+  scene.getRootNode()->addChild(std::move(runtimeNodeOwned));
 
-  auto *editorNode = new PhNode3d("Editor");
+  auto editorNodeOwned = std::make_unique<PhNode3d>("Editor");
+  auto *editorNode = editorNodeOwned.get();
   editorNode->setFlag(PhNodeFlag::EditorOnly);
   auto editorNodeRenderer = std::make_shared<RenderCounterComponent>();
   editorNode->addComponent(editorNodeRenderer);
-  scene.getRootNode()->addChild(editorNode);
+  scene.getRootNode()->addChild(std::move(editorNodeOwned));
 
-  auto *mixedNode = new PhNode3d("Mixed");
+  auto mixedNodeOwned = std::make_unique<PhNode3d>("Mixed");
+  auto *mixedNode = mixedNodeOwned.get();
   auto editorComponentRenderer = std::make_shared<RenderCounterComponent>();
   editorComponentRenderer->setFlag(PhComponentFlag::EditorOnly);
   mixedNode->addComponent(editorComponentRenderer);
-  scene.getRootNode()->addChild(mixedNode);
+  scene.getRootNode()->addChild(std::move(mixedNodeOwned));
 
   PhGpuCommandBuffer commandBuffer;
   scene.renderScene(commandBuffer, *camera, PhScene3dRenderMode::Runtime);
@@ -1370,7 +1392,8 @@ TEST(PhScene3dTest, RenderModeSeparatesEditorOnlyItems) {
 
 TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   PhScene3d scene;
-  auto *node = new PhNode3d("DirectoryNode");
+  auto nodeOwned = std::make_unique<PhNode3d>("DirectoryNode");
+  auto *node = nodeOwned.get();
   node->setActive(false);
   node->setTag("enemy");
   auto visibleComponent = std::make_shared<PhCameraComponent3d>();
@@ -1381,10 +1404,11 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   auto editorComponent = std::make_shared<PhProjectorComponent3d>();
   editorComponent->setFlag(PhComponentFlag::EditorOnly);
   node->addComponent(editorComponent);
-  auto *child = new PhNode3d("DirectoryChild");
+  auto childOwned = std::make_unique<PhNode3d>("DirectoryChild");
+  auto *child = childOwned.get();
   child->setFlag(PhNodeFlag::HiddenInHierarchy);
-  node->addChild(child);
-  scene.getRootNode()->addChild(node);
+  node->addChild(std::move(childOwned));
+  scene.getRootNode()->addChild(std::move(nodeOwned));
 
   const auto directory = buildSceneObjectDirectory(scene);
 
@@ -1469,7 +1493,8 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
 
 TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   auto scene = std::make_shared<PhScene3d>();
-  auto *node = new PhNode3d("ResourceNode");
+  auto nodeOwned = std::make_unique<PhNode3d>("ResourceNode");
+  auto *node = nodeOwned.get();
   auto meshComp = std::make_shared<PhMeshComponent3d>();
   auto renderer = std::make_shared<PhMeshRendererComponent3d>();
   auto projector = std::make_shared<PhProjectorComponent3d>();
@@ -1490,7 +1515,7 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   node->addComponent(meshComp);
   node->addComponent(renderer);
   node->addComponent(projector);
-  scene->getRootNode()->addChild(node);
+  scene->getRootNode()->addChild(std::move(nodeOwned));
 
   const auto directory = buildSceneObjectDirectory(*scene);
   const auto *meshEntry = directory.findObject(meshComp->getId());
@@ -1780,8 +1805,7 @@ TEST(PhScene3dRestoreTest, RecreatesNodesDestroyedDuringPlay) {
 
   const auto baseline = PhScene3dArchive::saveScene(scene);
 
-  scene.getRootNode()->removeChild(doomed);
-  delete doomed;
+  scene.getRootNode()->takeChild(doomed);
   ASSERT_EQ(scene.getRootNode()->getChildCount(), 0u);
 
   ASSERT_TRUE(
@@ -1907,8 +1931,7 @@ TEST(PhScene3dRestoreTest, RecreatedNodesAreLoadedAndStarted) {
   scene.start();
 
   const auto baseline = PhScene3dArchive::saveScene(scene);
-  scene.getRootNode()->removeChild(doomed);
-  delete doomed;
+  scene.getRootNode()->takeChild(doomed);
 
   ASSERT_TRUE(PhScene3dArchive::restoreScene(scene, baseline));
 

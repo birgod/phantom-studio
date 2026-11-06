@@ -50,8 +50,7 @@ struct GizmoSceneFixture {
 
   explicit GizmoSceneFixture(PhLightComponent3d::LightType type =
                                  PhLightComponent3d::LightType::Point) {
-    lightNode = new PhNode3d("Light");
-    scene.getRootNode()->addChild(lightNode);
+    lightNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     lightNode->transform().lookAt(PhVector3f(0.0f, -1.0f, 0.0f));
     auto component = std::make_shared<PhLightComponent3d>();
     component->setLightType(type);
@@ -60,8 +59,7 @@ struct GizmoSceneFixture {
     light = component.get();
     lightNode->addComponent(std::move(component));
 
-    cameraNode = new PhNode3d("Camera");
-    scene.getRootNode()->addChild(cameraNode);
+    cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto cameraComponent = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(cameraComponent);
     cameraNode->transform().setPosition({0.0f, 0.0f, 10.0f});
@@ -295,10 +293,11 @@ TEST_F(PhLightGizmoRender, SelectionTurnsTheGizmoOrange) {
 // A multi-selection is all orange, not just the first of it.
 TEST_F(PhLightGizmoRender, EverySelectedLightTurnsOrange) {
   GizmoSceneFixture fixture;
-  auto *second = new PhNode3d("Second");
+  auto secondOwned = std::make_unique<PhNode3d>("Second");
+  auto *second = secondOwned.get();
   second->transform().setPosition({3.0f, 0.0f, 0.0f});
   second->addComponent(std::make_shared<PhLightComponent3d>());
-  fixture.scene.getRootNode()->addChild(second);
+  fixture.scene.getRootNode()->addChild(std::move(secondOwned));
   const PhVector2f first =
       project(*fixture.camera, fixture.lightNode->transform().position(), 128);
   const PhVector2f other = project(*fixture.camera, {3.0f, 0.0f, 0.0f}, 128);
@@ -320,9 +319,10 @@ TEST_F(PhLightGizmoRender, EverySelectedLightTurnsOrange) {
 // own to draw; an unselected one does not.
 TEST_F(PhLightGizmoRender, ASelectedObjectShowsItsOrigin) {
   GizmoSceneFixture fixture;
-  auto *empty = new PhNode3d("Empty");
+  auto emptyOwned = std::make_unique<PhNode3d>("Empty");
+  auto *empty = emptyOwned.get();
   empty->transform().setPosition({3.0f, 2.0f, 0.0f});
-  fixture.scene.getRootNode()->addChild(empty);
+  fixture.scene.getRootNode()->addChild(std::move(emptyOwned));
   const PhVector2f origin = project(*fixture.camera, {3.0f, 2.0f, 0.0f}, 128);
 
   GizmoImage plain;

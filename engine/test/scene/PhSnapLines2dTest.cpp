@@ -23,8 +23,7 @@ bool hasLine(const std::vector<float> &lines, float value) {
 
 // A 1920x1080 canvas centred on the origin.
 PhNode2d *makeCanvas(PhScene2d &scene, const char *name = "Canvas") {
-  auto *node = new PhNode2d(name);
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>(name));
   node->setSize({1920.0f, 1080.0f});
   node->addComponent(std::make_shared<PhCanvasComponent2d>());
   return node;
@@ -33,8 +32,7 @@ PhNode2d *makeCanvas(PhScene2d &scene, const char *name = "Canvas") {
 // A drawable layer: a node inside `parent` with a renderer on it.
 PhNode2d *makeLayer(PhNode2d *parent, const char *name, PhVector2f position,
                     PhVector2f size) {
-  auto *node = new PhNode2d(name);
-  parent->addChild(node);
+  auto *node = parent->addChild(std::make_unique<PhNode2d>(name));
   node->setPosition(position);
   node->setSize(size);
   node->addComponent(std::make_shared<PhRendererComponent2d>());
@@ -136,8 +134,7 @@ TEST(PhSnapLines2dTest, WhatMovesWithTheDraggedNodeOffersNothingEither) {
 // Guides are the third source, and they contribute their whole lattice.
 TEST(PhSnapLines2dTest, GuidesContributeTheirLattice) {
   PhScene2d scene;
-  auto *node = new PhNode2d("Guide");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Guide"));
   node->setSize({1200.0f, 600.0f});
   auto guide = std::make_shared<PhGuideComponent2d>();
   guide->setColumns(2);
@@ -205,13 +202,13 @@ TEST(PhSnapLines2dTest, AShapeKeyPointLandsOnTheCanvasEdge) {
   scene.setViewZoom(1.0f);
   scene.setViewOffset(0.0f, 0.0f);
 
-  auto *canvas = new PhNode2d("Canvas"); // world edges at +-250
-  scene.getRootNode()->addChild(canvas);
+  // World edges at +-250.
+  auto *canvas = scene.getRootNode()->createChild("Canvas");
   canvas->setSize({500.0f, 500.0f});
   canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
 
-  auto *node = new PhNode2d("Shape"); // world corners at +-200
-  canvas->addChild(node);
+  // World corners at +-200.
+  auto *node = canvas->createChild("Shape");
   node->setSize({400.0f, 400.0f});
   auto shape = std::make_shared<PhVectorShapeComponent2d>();
   auto *shapeRaw = shape.get();
@@ -252,13 +249,11 @@ TEST(PhSnapLines2dTest, AltLeavesTheShapeKeyPointWhereItWasDropped) {
   scene.setViewZoom(1.0f);
   scene.setViewOffset(0.0f, 0.0f);
 
-  auto *canvas = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(canvas);
+  auto *canvas = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvas->setSize({500.0f, 500.0f});
   canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
 
-  auto *node = new PhNode2d("Shape");
-  canvas->addChild(node);
+  auto *node = canvas->addChild(std::make_unique<PhNode2d>("Shape"));
   node->setSize({400.0f, 400.0f});
   auto shape = std::make_shared<PhVectorShapeComponent2d>();
   auto *shapeRaw = shape.get();

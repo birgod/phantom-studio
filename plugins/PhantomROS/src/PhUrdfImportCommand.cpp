@@ -24,8 +24,8 @@ void PhUrdfImportCommand::execute() {
     // Without the drop server (no engine running) there are no assets to
     // resolve either: the path is a file.
     auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
-    _node.reset(drops ? importUrdf(_path, *drops, physics)
-                      : importUrdfScene(_path, nullptr, physics));
+    _node = drops ? importUrdf(_path, *drops, physics)
+                  : importUrdfScene(_path, nullptr, physics);
     if (!_node) {
       PH_LOG_ERROR("URDF: '{}' could not be imported", _path);
       return;
@@ -34,7 +34,7 @@ void PhUrdfImportCommand::execute() {
   }
   if (!_node)
     return;
-  parent->insertChild(_node.release(), parent->getChildCount());
+  parent->addChild(std::move(_node));
 
   auto *scene = dynamic_cast<PhScene3d *>(parent->getScene());
   PhNode3d *root = scene ? scene->getRootNode() : nullptr;
@@ -49,21 +49,19 @@ void PhUrdfImportCommand::execute() {
                 _nodeRef->getName());
   }
   if (_world)
-    root->insertChild(_world.release(), root->getChildCount());
+    root->addChild(std::move(_world));
 }
 
 void PhUrdfImportCommand::undo() {
   if (auto *world = _worldRef.get())
     if (auto *root = world->getParent()) {
-      root->removeChild(world);
-      _world.reset(world);
+      _world = root->takeChild(world);
     }
   auto *node = _nodeRef.get();
   auto *parent = node ? node->getParent() : nullptr;
   if (!node || !parent)
     return;
-  parent->removeChild(node);
-  _node.reset(node); // the command takes the robot back
+  _node = parent->takeChild(node); // the command takes the robot back
 }
 
 std::string PhUrdfImportCommand::getName() const { return "Import URDF"; }

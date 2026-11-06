@@ -4,6 +4,7 @@
 #include <PhDropServer.hpp>
 #include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
+#include <PhNode3d.hpp>
 #include <PhPhysicsServer.hpp>
 #include <PhReflection.hpp>
 #include <PhResourceServer.hpp>

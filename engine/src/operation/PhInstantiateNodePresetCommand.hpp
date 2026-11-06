@@ -36,10 +36,7 @@ public:
       _node = std::make_unique<NodeT>(_nodeName);
       _nodeRef = _node.get();
     }
-    const size_t idx =
-        _insertIndex == SIZE_MAX ? parent->getChildCount() : _insertIndex;
-    auto *node = _node.release();
-    parent->insertChild(node, idx);
+    auto *node = parent->insertChild(std::move(_node), _insertIndex);
 
     // Attach once the node is in the tree so scene/lifecycle hooks fire; the
     // component then stays attached across undo/redo.
@@ -54,8 +51,7 @@ public:
     auto *parent = node ? node->getParent() : nullptr;
     if (!node || !parent)
       return;
-    parent->removeChild(node);
-    _node.reset(node); // command takes ownership back
+    _node = parent->takeChild(node); // command takes ownership back
   }
 
   std::string getName() const override { return _label; }

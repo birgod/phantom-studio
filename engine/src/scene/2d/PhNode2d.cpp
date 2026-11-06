@@ -60,7 +60,7 @@ bool applyReflectedProperties(PhObject &object,
 struct PhNode2d::Impl {
   PhScene *scene = nullptr;
   PhNode2d *parent = nullptr;
-  std::vector<PhNode2d *> children;
+  std::vector<std::unique_ptr<PhNode2d>> children;
 
   PhVector2f position{0.0f, 0.0f};
   float rotation = 0.0f; // degrees
@@ -89,19 +89,24 @@ PhNode2d::PhNode2d(const std::string &name) : _impl(std::make_unique<Impl>()) {
 }
 
 PhNode2d::~PhNode2d() {
+  // Destroyed while still a child, by something other than the parent that
+  // owns it: let go of the ownership without destroying it again.
   if (auto *parent = _impl->parent) {
     auto &siblings = parent->_impl->children;
-    siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
-                   siblings.end());
+    if (auto it = std::ranges::find(siblings, this, &std::unique_ptr<PhNode2d>::get);
+        it != siblings.end()) {
+      (void)it->release();
+      siblings.erase(it);
+    }
     _impl->parent = nullptr;
     // The siblings moved up one: whichever of them a switcher shows by position
     // may have changed.
     parent->refreshActivity();
   }
-  for (auto *child : _impl->children) {
+  // The children go with this node. Cut each one's way back first, so none
+  // looks for itself among siblings that are being destroyed.
+  for (const auto &child : _impl->children)
     child->_impl->parent = nullptr;
-    delete child;
-  }
   _impl->children.clear();
   for (auto &c : _impl->components) {
     if (c) {
@@ -246,96 +251,105 @@ bool PhNode2d::containsPoint(const PhVector2f &canvasPos) const {
   return localBounds().contains(local);
 }
 
-void PhNode2d::setParent(PhNode2d *parent) {
-  if (_impl->parent == parent)
-    return;
-  releaseChildLifecycleForParent(*this, parent);
-  if (_impl->parent) {
-    auto &siblings = _impl->parent->_impl->children;
-    siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
-                   siblings.end());
-  }
-  auto *oldParent = _impl->parent;
-  _impl->parent = parent;
-  if (parent)
-    parent->_impl->children.push_back(this);
-  setScene(parent ? parent->getScene() : nullptr);
-  syncChildLifecycleToParent(*this, parent);
-  applyPreferredSize();
-  if (oldParent)
-    oldParent->refreshActivity();
-  (parent ? parent : this)->refreshActivity();
-}
-
 PhNode2d *PhNode2d::getParent() const { return _impl->parent; }
 
-void PhNode2d::addChild(PhNode2d *child) {
-  if (child)
-    child->setParent(this);
-}
-
-PhNode2d *PhNode2d::createChild(const std::string &name) {
-  auto *child = new PhNode2d(name);
-  addChild(child);
-  return child;
-}
-
-void PhNode2d::insertChild(PhNode2d *child, size_t index) {
-  if (!child || child == this)
+void PhNode2d::adoptChild(std::unique_ptr<PhNode2d> child, size_t index) {
+  if (!child)
     return;
-
-  auto *oldParent = child->_impl->parent;
-  releaseChildLifecycleForParent(*child, this);
-  if (oldParent) {
-    auto &siblings = oldParent->_impl->children;
-    auto it = std::find(siblings.begin(), siblings.end(), child);
-    if (it != siblings.end()) {
-      if (oldParent == this) {
-        const auto oldIndex = static_cast<size_t>(it - siblings.begin());
-        if (oldIndex < index)
-          --index;
-      }
-      siblings.erase(it);
+  PhNode2d *raw = child.get();
+  for (const PhNode2d *above = this; above; above = above->_impl->parent)
+    if (above == raw) {
+      PH_LOG_ERROR("Node '{}' cannot be put under its own descendant '{}'",
+                   raw->getName(), getName());
+      // Destroying it would destroy this node too.
+      (void)child.release();
+      return;
     }
-  }
-
+  releaseChildLifecycleForParent(*raw, this);
   index = std::min(index, _impl->children.size());
   _impl->children.insert(
-      _impl->children.begin() + static_cast<std::ptrdiff_t>(index), child);
-  child->_impl->parent = this;
-  child->setScene(getScene());
-  syncChildLifecycleToParent(*child, this);
-  child->applyPreferredSize();
-  if (oldParent && oldParent != this)
-    oldParent->refreshActivity();
+      _impl->children.begin() + static_cast<std::ptrdiff_t>(index),
+      std::move(child));
+  raw->_impl->parent = this;
+  raw->setScene(getScene());
+  syncChildLifecycleToParent(*raw, this);
+  raw->applyPreferredSize();
   refreshActivity();
 }
 
-void PhNode2d::removeChild(PhNode2d *child) {
-  if (child && child->_impl->parent == this)
-    child->setParent(nullptr);
+PhNode2d *PhNode2d::createChild(const std::string &name) {
+  return addChild(std::make_unique<PhNode2d>(name));
+}
+
+void PhNode2d::moveTo(PhNode2d &parent, size_t index) {
+  PhNode2d *oldParent = _impl->parent;
+  if (!oldParent)
+    return;
+  for (const PhNode2d *above = &parent; above; above = above->_impl->parent)
+    if (above == this)
+      return;
+
+  releaseChildLifecycleForParent(*this, &parent);
+  auto &siblings = oldParent->_impl->children;
+  auto it = std::ranges::find(siblings, this, &std::unique_ptr<PhNode2d>::get);
+  if (oldParent == &parent &&
+      static_cast<size_t>(it - siblings.begin()) < index)
+    --index;
+  std::unique_ptr<PhNode2d> self = std::move(*it);
+  siblings.erase(it);
+
+  auto &children = parent._impl->children;
+  index = std::min(index, children.size());
+  children.insert(children.begin() + static_cast<std::ptrdiff_t>(index),
+                  std::move(self));
+  _impl->parent = &parent;
+  setScene(parent.getScene());
+  syncChildLifecycleToParent(*this, &parent);
+  applyPreferredSize();
+  if (oldParent != &parent)
+    oldParent->refreshActivity();
+  parent.refreshActivity();
+}
+
+std::unique_ptr<PhNode2d> PhNode2d::takeChild(PhNode2d *child) {
+  if (!child || child->_impl->parent != this)
+    return nullptr;
+  releaseChildLifecycleForParent(*child, nullptr);
+  auto it = std::ranges::find(_impl->children, child,
+                              &std::unique_ptr<PhNode2d>::get);
+  std::unique_ptr<PhNode2d> taken = std::move(*it);
+  _impl->children.erase(it);
+  child->_impl->parent = nullptr;
+  child->setScene(nullptr);
+  refreshActivity();
+  child->refreshActivity();
+  return taken;
 }
 
 PhNode2d *PhNode2d::getChild(size_t index) const {
   if (index >= _impl->children.size())
     return nullptr;
-  return _impl->children[index];
+  return _impl->children[index].get();
 }
 
 size_t PhNode2d::getChildCount() const { return _impl->children.size(); }
 
 std::vector<PhNode2d *> PhNode2d::getChildren() const {
-  return _impl->children;
+  std::vector<PhNode2d *> children;
+  children.reserve(_impl->children.size());
+  for (const auto &child : _impl->children)
+    children.push_back(child.get());
+  return children;
 }
 
 PhNode2d *PhNode2d::findChild(const std::string &name, bool recursive) const {
-  for (auto *child : _impl->children) {
+  for (const auto &child : _impl->children) {
     if (child && child->getName() == name)
-      return child;
+      return child.get();
   }
 
   if (recursive) {
-    for (auto *child : _impl->children) {
+    for (const auto &child : _impl->children) {
       if (auto *found = child->findChild(name, true))
         return found;
     }
@@ -382,7 +396,7 @@ void PhNode2d::insertComponent(std::shared_ptr<PhComponent2d> component,
     component->start();
   component->noteActivity(_impl->activeInHierarchy);
   // It may be one that decides which children are shown.
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->refreshActivity();
   notifyPropertyChanged("components");
 }
@@ -428,7 +442,7 @@ void PhNode2d::removeComponent(PhComponent2d *component) {
     component->unload();
   (*it)->setNode(nullptr);
   _impl->components.erase(it);
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->refreshActivity();
   notifyPropertyChanged("components");
 }
@@ -495,7 +509,7 @@ PhComponent2d *
 PhNode2d::findComponentInChildren(const std::string &typeName) const {
   if (auto *component = findComponent(typeName))
     return component;
-  for (auto *child : _impl->children) {
+  for (const auto &child : _impl->children) {
     if (child) {
       if (auto *component = child->findComponentInChildren(typeName))
         return component;
@@ -529,14 +543,14 @@ void PhNode2d::load() {
   PhSceneObject::load();
   for (auto &c : _impl->components)
     c->load();
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->load();
 }
 
 void PhNode2d::unload() {
   if (!isLoaded())
     return;
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->unload();
   for (auto &c : _impl->components)
     c->unload();
@@ -551,7 +565,7 @@ void PhNode2d::start() {
     for (auto &c : _impl->components)
       c->start();
   }
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->start();
 }
 
@@ -560,7 +574,7 @@ void PhNode2d::stop() {
     return;
   for (auto &c : _impl->components)
     c->stop();
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->stop();
   PhSceneObject::stop();
 }
@@ -574,7 +588,7 @@ void PhNode2d::update(double deltaTime) {
   for (auto &c : _impl->components)
     if (c->isEnabled())
       c->update(deltaTime);
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->update(deltaTime);
 }
 
@@ -612,14 +626,14 @@ void PhNode2d::refreshActivity() {
     for (auto &c : _impl->components)
       c->noteActivity(active);
   }
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->refreshActivity();
 }
 
 void PhNode2d::rewind() {
   for (auto &c : _impl->components)
     c->onRewind();
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->rewind();
 }
 
@@ -679,7 +693,7 @@ PhScene *PhNode2d::getScene() const { return _impl->scene; }
 
 void PhNode2d::setScene(PhScene *scene) {
   _impl->scene = scene;
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->setScene(scene);
 }
 
@@ -692,7 +706,7 @@ bool PhNode2d::onEvent(const PhEvent &event) {
       return true;
   }
 
-  for (auto *child : _impl->children) {
+  for (const auto &child : _impl->children) {
     if (child->onEvent(event))
       return true;
   }

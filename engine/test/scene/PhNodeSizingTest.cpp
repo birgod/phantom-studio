@@ -45,8 +45,7 @@ bool PhNodeSizingTest::_engineReady = false;
 // explain is the one everything else already is.
 TEST_F(PhNodeSizingTest, ANewCanvasIs1080p) {
   PhScene2d scene;
-  auto *node = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   node->addComponent(std::make_shared<PhCanvasComponent2d>());
 
   EXPECT_FLOAT_EQ(node->size().x(), 1920.0f);
@@ -58,8 +57,7 @@ TEST_F(PhNodeSizingTest, ANewCanvasIs1080p) {
 // the device runs at something else. The compositor fits it instead.
 TEST_F(PhNodeSizingTest, SendingACanvasOutLeavesItsSizeAlone) {
   PhScene2d scene;
-  auto *node = new PhNode2d("Main");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Main"));
   node->addComponent(std::make_shared<PhCanvasComponent2d>());
   ASSERT_FALSE(node->hasAuthoredSize());
 
@@ -77,12 +75,10 @@ TEST_F(PhNodeSizingTest, SendingACanvasOutLeavesItsSizeAlone) {
 // covering it.
 TEST_F(PhNodeSizingTest, ANewLayerFillsItsParent) {
   PhScene2d scene;
-  auto *canvas = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(canvas);
+  auto *canvas = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
 
-  auto *layer = new PhNode2d("Layer");
-  canvas->addChild(layer);
+  auto *layer = canvas->addChild(std::make_unique<PhNode2d>("Layer"));
   layer->addComponent(std::make_shared<PhRendererComponent2d>());
 
   EXPECT_FLOAT_EQ(layer->size().x(), 1920.0f);
@@ -95,16 +91,16 @@ TEST_F(PhNodeSizingTest, ANewLayerFillsItsParent) {
 // added this way never learns what it joined -- which is what happened.
 TEST_F(PhNodeSizingTest, ALayerFitsWhenItIsParentedAfterwards) {
   PhScene2d scene;
-  auto *canvas = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(canvas);
+  auto *canvas = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
 
   // Built and filled with no parent, exactly as the preset path does.
-  auto *layer = new PhNode2d("Media Player");
+  auto layerOwned = std::make_unique<PhNode2d>("Media Player");
+  auto *layer = layerOwned.get();
   layer->addComponent(std::make_shared<PhRendererComponent2d>());
   EXPECT_FALSE(layer->hasAuthoredSize()) << "nothing to fit to yet";
 
-  canvas->insertChild(layer, 0);
+  canvas->insertChild(std::move(layerOwned), 0);
   EXPECT_FLOAT_EQ(layer->size().x(), 1920.0f);
   EXPECT_FLOAT_EQ(layer->size().y(), 1080.0f);
 }
@@ -113,8 +109,7 @@ TEST_F(PhNodeSizingTest, ALayerFitsWhenItIsParentedAfterwards) {
 // a wall before it has been pointed anywhere.
 TEST_F(PhNodeSizingTest, ANewOutputStartsSwitchedOff) {
   PhScene2d scene;
-  auto *node = new PhNode2d("Projector L");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Projector L"));
   node->addComponent(std::make_shared<PhCanvasComponent2d>());
   auto output = std::make_shared<PhOutputComponent2d>();
   auto *raw = output.get();
@@ -131,16 +126,14 @@ TEST_F(PhNodeSizingTest, AChosenSizeIsNeverOverruled) {
   PhScene2d scene;
 
   // Chosen first, as a load that applies properties before components does.
-  auto *before = new PhNode2d("Before");
-  scene.getRootNode()->addChild(before);
+  auto *before = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Before"));
   before->setSize({640.0f, 480.0f});
   before->addComponent(std::make_shared<PhCanvasComponent2d>());
   EXPECT_FLOAT_EQ(before->size().x(), 640.0f);
   EXPECT_FLOAT_EQ(before->size().y(), 480.0f);
 
   // Chosen after, as a load that applies them the other way round does.
-  auto *after = new PhNode2d("After");
-  scene.getRootNode()->addChild(after);
+  auto *after = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("After"));
   after->addComponent(std::make_shared<PhCanvasComponent2d>());
   after->setSize({640.0f, 480.0f});
   EXPECT_FLOAT_EQ(after->size().x(), 640.0f);
@@ -152,8 +145,7 @@ TEST_F(PhNodeSizingTest, AChosenSizeIsNeverOverruled) {
 // keeps that true.
 TEST_F(PhNodeSizingTest, ChoosingTheDefaultSizeStillCounts) {
   PhScene2d scene;
-  auto *node = new PhNode2d("Node");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Node"));
   ASSERT_FALSE(node->hasAuthoredSize());
 
   node->setSize(node->size()); // the same value it already had
@@ -170,11 +162,9 @@ TEST_F(PhNodeSizingTest, ChoosingTheDefaultSizeStillCounts) {
 // size was never chosen.
 TEST_F(PhNodeSizingTest, WritingTheProposedSizeChoosesIt) {
   PhScene2d scene;
-  auto *canvas = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(canvas);
+  auto *canvas = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
-  auto *layer = new PhNode2d("Sprite");
-  canvas->addChild(layer);
+  auto *layer = canvas->addChild(std::make_unique<PhNode2d>("Sprite"));
   layer->addComponent(std::make_shared<PhRendererComponent2d>());
   ASSERT_FALSE(layer->hasAuthoredSize());
 
@@ -198,12 +188,10 @@ TEST_F(PhNodeSizingTest, WritingTheProposedSizeChoosesIt) {
 // fill it in afterwards.
 TEST_F(PhNodeSizingTest, ContentNeverResizesARestoredNode) {
   PhScene2d scene;
-  auto *canvas = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(canvas);
+  auto *canvas = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
 
-  auto *layer = new PhNode2d("Media Player");
-  canvas->addChild(layer);
+  auto *layer = canvas->addChild(std::make_unique<PhNode2d>("Media Player"));
   layer->addComponent(std::make_shared<PhRendererComponent2d>());
   ASSERT_FALSE(layer->hasAuthoredSize()) << "the parent fit only filled it in";
 
@@ -223,12 +211,10 @@ TEST_F(PhNodeSizingTest, ContentNeverResizesARestoredNode) {
 // what lets swapping the source resize it again.
 TEST_F(PhNodeSizingTest, ContentKeepsSizingAnUnchosenNode) {
   PhScene2d scene;
-  auto *canvas = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(canvas);
+  auto *canvas = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
 
-  auto *layer = new PhNode2d("Media Player");
-  canvas->addChild(layer);
+  auto *layer = canvas->addChild(std::make_unique<PhNode2d>("Media Player"));
   layer->addComponent(std::make_shared<PhRendererComponent2d>());
   EXPECT_FLOAT_EQ(layer->size().x(), 1920.0f) << "filled in from the parent";
 
@@ -247,15 +233,15 @@ TEST_F(PhNodeSizingTest, ContentKeepsSizingAnUnchosenNode) {
 // only useful over the whole surface.
 TEST_F(PhNodeSizingTest, AGuideCoversWhatItGuides) {
   PhScene2d scene;
-  auto *surface = new PhNode2d("Projector L");
-  scene.getRootNode()->addChild(surface);
+  auto *surface = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Projector L"));
   surface->setSize({1280.0f, 800.0f});
   surface->addComponent(std::make_shared<PhCanvasComponent2d>());
 
   // Built, filled, then parented -- the way the editor does it.
-  auto *guide = new PhNode2d("Guide");
+  auto guideOwned = std::make_unique<PhNode2d>("Guide");
+  auto *guide = guideOwned.get();
   guide->addComponent(std::make_shared<PhGuideComponent2d>());
-  surface->insertChild(guide, 0);
+  surface->insertChild(std::move(guideOwned), 0);
 
   EXPECT_FLOAT_EQ(guide->size().x(), 1280.0f);
   EXPECT_FLOAT_EQ(guide->size().y(), 800.0f);
@@ -268,12 +254,10 @@ TEST_F(PhNodeSizingTest, ASavedSizeSurvivesTheReloadAndTheMedia) {
   PhArchive saved;
   {
     PhScene2d scene;
-    auto *canvas = new PhNode2d("Canvas");
-    scene.getRootNode()->addChild(canvas);
+    auto *canvas = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
     canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
 
-    auto *layer = new PhNode2d("Media Player");
-    canvas->addChild(layer);
+    auto *layer = canvas->addChild(std::make_unique<PhNode2d>("Media Player"));
     layer->addComponent(std::make_shared<PhRendererComponent2d>());
     layer->setSize({480.0f, 270.0f}); // scaled down by hand
     saved = PhScene2dArchive::saveScene(scene);

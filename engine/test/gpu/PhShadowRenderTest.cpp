@@ -69,8 +69,7 @@ struct ShadowSceneFixture {
                        PhPrimitiveMesh3d::makePlaneGeometry(2.0f, 2.0f)),
                    PhVector3f(0.0f, 2.0f, 0.0f));
 
-    auto *lightNode = new PhNode3d("Light");
-    scene.getRootNode()->addChild(lightNode);
+    auto *lightNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     lightNode->transform().setPosition({0.0f, 8.0f, 0.0f});
     lightNode->transform().lookAt(PhVector3f::Zero());
     auto lightComponent = std::make_shared<PhLightComponent3d>();
@@ -87,8 +86,7 @@ struct ShadowSceneFixture {
 
     // Off to one side and looking down, so the blocker does not sit between the
     // camera and the patch of floor being measured.
-    auto *cameraNode = new PhNode3d("Camera");
-    scene.getRootNode()->addChild(cameraNode);
+    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 7.0f, 7.0f});
@@ -107,8 +105,7 @@ struct ShadowSceneFixture {
     material->setSpecularWeight(0.0f);
     keepAlive.push_back(material);
 
-    auto *node = new PhNode3d(name);
-    scene.getRootNode()->addChild(node);
+    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>(name));
     node->transform().setPosition(position);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
@@ -157,8 +154,7 @@ public:
 };
 
 DepthPassCounter *addDepthCounter(PhScene3d &scene) {
-  auto *node = new PhNode3d("Counter");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Counter"));
   auto counter = std::make_shared<DepthPassCounter>();
   auto *raw = counter.get();
   node->addComponent(std::move(counter));
@@ -270,8 +266,7 @@ TEST_F(PhShadowRender, AProjectorAndAShadowShareTheAtlas) {
   // Aimed at a different part of the floor from a different direction: its map
   // must be a genuinely different view for a tile collision to show, and its
   // image is opaque, so it must not land on the floor being measured.
-  auto *node = new PhNode3d("Projector");
-  fixture.scene.getRootNode()->addChild(node);
+  auto *node = fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
   node->transform().setPosition({1.0f, 4.0f, -7.0f});
   node->transform().lookAt(PhVector3f(0.0f, 0.0f, -7.0f));
   auto projector = std::make_shared<PhProjectorComponent3d>();

@@ -678,9 +678,9 @@ void PhScene2d::removeNodeSafe(PhNode2d *node) {
     node->stop();
   if (node->isLoaded())
     node->unload();
-  if (node->getParent())
-    node->getParent()->removeChild(node);
-  _impl->pendingDestroyNodes.push_back(std::unique_ptr<PhNode2d>(node));
+  // A node with no parent is the root, which the scene keeps.
+  if (auto *parent = node->getParent())
+    _impl->pendingDestroyNodes.push_back(parent->takeChild(node));
 }
 
 void PhScene2d::flushPendingDeletions() {

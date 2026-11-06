@@ -378,11 +378,8 @@ void collectNodesNamed(PhNode3d *node, const std::string &name,
 }
 
 void deleteDetachedNode(PhNode3d *node) {
-  if (!node)
-    return;
-  if (auto *parent = node->getParent())
-    parent->removeChild(node);
-  delete node;
+  if (auto *parent = node ? node->getParent() : nullptr)
+    parent->takeChild(node);
 }
 
 // Default editor camera framing for a fresh 3D scene: look down at the origin
@@ -394,9 +391,9 @@ PhVector3f defaultEditorCameraPosition() {
 }
 const PhVector3f kDefaultEditorCameraTarget(0.0f, 0.0f, 0.0f);
 
-PhNode3d *createEditorCameraNode(const PhVector3f &position,
-                                 const PhVector3f &target) {
-  auto *camNode = new PhNode3d(kEditorCameraName);
+std::unique_ptr<PhNode3d> createEditorCameraNode(const PhVector3f &position,
+                                                 const PhVector3f &target) {
+  auto camNode = std::make_unique<PhNode3d>(kEditorCameraName);
   camNode->setFlags(kEditorCameraFlags);
   camNode->transform().setPosition(position);
   camNode->transform().lookAt(target);
@@ -424,8 +421,10 @@ PhNode3d *ensureSingleEditorCamera(PhScene3d &scene, const PhVector3f &position,
     }
 
   if (!keep)
-    keep = editorCameras.empty() ? createEditorCameraNode(position, target)
-                                 : editorCameras.front();
+    keep = editorCameras.empty()
+               ? scene.getRootNode()->addChild(
+                     createEditorCameraNode(position, target))
+               : editorCameras.front();
 
   for (auto it = editorCameras.rbegin(); it != editorCameras.rend(); ++it) {
     auto *node = *it;
@@ -434,8 +433,6 @@ PhNode3d *ensureSingleEditorCamera(PhScene3d &scene, const PhVector3f &position,
   }
 
   if (keep) {
-    if (!keep->getParent())
-      scene.getRootNode()->addChild(keep);
     keep->setFlags(kEditorCameraFlags);
     keep->transform().setPosition(position);
     keep->transform().lookAt(target);
@@ -459,12 +456,11 @@ void ensureSingleEditorGrid(PhScene3d &scene) {
   for (auto it = editorGrids.rbegin(); it != editorGrids.rend(); ++it)
     deleteDetachedNode(*it);
 
-  auto *gridNode = new PhNode3d(kEditorGridName);
+  auto *gridNode = scene.getRootNode()->createChild(kEditorGridName);
   gridNode->setFlags(kEditorGridFlags);
   auto grid = std::make_shared<PhGridRendererComponent3d>();
   grid->setFlag(PhComponentFlag::EditorOnly);
   gridNode->addComponent(grid);
-  scene.getRootNode()->addChild(gridNode);
 }
 
 // Render a bundled Tabler icon for native widgets (the QML side uses the
@@ -1206,10 +1202,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       // canvas to host content. It is how the scene opens, not an edit: a new
       // scene is not unsaved before anything is done to it.
       if (scene.getCanvases().empty()) {
-        auto *canvasNode = new PhNode2d("Canvas");
+        auto canvasNode = std::make_unique<PhNode2d>("Canvas");
         canvasNode->setSize({1920.0f, 1080.0f});
         canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
-        scene.getRootNode()->addChild(canvasNode);
+        scene.getRootNode()->addChild(std::move(canvasNode));
         sceneRuntime->markSaved();
       }
       // Restore the saved canvas pan/zoom before the view first lays out: the

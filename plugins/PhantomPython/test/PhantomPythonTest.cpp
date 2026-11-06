@@ -3231,12 +3231,8 @@ TEST_F(PhantomPythonTest, ABrokenScriptLeavesTheComponentUsable) {
 TEST_F(PhantomPythonTest, ScriptClassCanTraverseTheNodeHierarchy) {
   PhNode2d root;
   root.setName("Root");
-  PhNode2d child;
-  child.setName("Child");
-  PhNode2d grandchild;
-  grandchild.setName("Grandchild");
-  root.addChild(&child);
-  child.addChild(&grandchild);
+  PhNode2d *child = root.createChild("Child");
+  child->createChild("Grandchild");
 
   auto component = std::make_shared<PhComponent2d>();
   component->setName("Hierarchy Script");
@@ -3414,7 +3410,7 @@ class Walker(PhComponent2d):
         return parent.name + "/" + children[0].name + "/" + components[0].name
 )PY");
 
-  child.addComponent(component);
+  child->addComponent(component);
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
   // Calling into a script means the script has to be running, which is what

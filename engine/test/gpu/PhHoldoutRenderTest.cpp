@@ -67,8 +67,7 @@ struct Stage {
     // Nothing behind: what a layer over a frame would be given.
     scene.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
-    cameraNode = new PhNode3d("Camera");
-    scene.getRootNode()->addChild(cameraNode);
+    cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kWidth, kHeight});
     camera->setPerspective(50.0f, 0.1f, 100.0f);
@@ -87,9 +86,10 @@ struct Stage {
         PhPrimitiveMesh3d::makeBoxGeometry(size.x(), size.y(), size.z()));
     keep.push_back(mesh);
     keep.push_back(material);
-    auto *node = new PhNode3d(name);
+    auto nodeOwned = std::make_unique<PhNode3d>(name);
+    auto *node = nodeOwned.get();
     node->transform().setPosition(at);
-    scene.getRootNode()->addChild(node);
+    scene.getRootNode()->addChild(std::move(nodeOwned));
     auto component = std::make_shared<PhMeshComponent3d>();
     component->setMesh(PhRef<PhMesh3dResource>(mesh));
     node->addComponent(std::move(component));
@@ -108,9 +108,10 @@ struct Stage {
   }
 
   void sun(const Eigen::Quaternionf &turn, float intensity) {
-    auto *node = new PhNode3d("Sun");
+    auto nodeOwned = std::make_unique<PhNode3d>("Sun");
+    auto *node = nodeOwned.get();
     node->transform().setRotation(PhQuaternionf(turn));
-    scene.getRootNode()->addChild(node);
+    scene.getRootNode()->addChild(std::move(nodeOwned));
     auto light = std::make_shared<PhLightComponent3d>();
     light->setLightType(PhLightComponent3d::LightType::Directional);
     light->setIntensity(intensity);
@@ -120,8 +121,7 @@ struct Stage {
 
   bool draw() {
     // What draws target textures: a view of anything else.
-    auto *other = new PhNode3d("Other");
-    scene.getRootNode()->addChild(other);
+    auto *other = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Other"));
     auto viewer = std::make_shared<PhCameraComponent3d>();
     viewer->setPerspective(50.0f, 0.1f, 50.0f);
     other->addComponent(viewer);

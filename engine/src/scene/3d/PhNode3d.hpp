@@ -4,6 +4,7 @@
 #include "PhSceneObject.hpp"
 #include "PhTransform.hpp"
 #include "PhVariant.hpp"
+#include <concepts>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -25,6 +26,7 @@ class PH_API PhNode3d : public PhSceneObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+  void adoptChild(std::unique_ptr<PhNode3d> child, size_t index);
   const std::vector<PhComponent3d *> *
   componentsOfExactType(std::type_index type) const;
 
@@ -66,12 +68,29 @@ public:
   const PhVector3f &eulerHint() const;
   void setEulerHint(const PhVector3f &degrees);
 
-  void setParent(PhNode3d *parent);
+  // A node is owned by its parent (a scene owns its root). Ownership comes in
+  // and goes out as a std::unique_ptr; everything else is borrowed.
   PhNode3d *getParent() const;
-  void addChild(PhNode3d *child);
+  // Takes `child` and hands it back borrowed. Past the end appends.
+  template <std::derived_from<PhNode3d> T> T *addChild(std::unique_ptr<T> child) {
+    T *added = child.get();
+    adoptChild(std::move(child), SIZE_MAX);
+    return added;
+  }
+  template <std::derived_from<PhNode3d> T>
+  T *insertChild(std::unique_ptr<T> child, size_t index) {
+    T *added = child.get();
+    adoptChild(std::move(child), index);
+    return added;
+  }
   PhNode3d *createChild(const std::string &name = "Node");
-  void insertChild(PhNode3d *child, size_t index);
-  void removeChild(PhNode3d *child);
+  // Moves this node, already in a tree, under `parent` at `index` (past the
+  // end appends). Ownership stays in the tree, so a move within one scene
+  // keeps the node loaded and started.
+  void moveTo(PhNode3d &parent, size_t index = SIZE_MAX);
+  // Detaches `child` and hands its ownership back; null when it is not one of
+  // this node's children.
+  std::unique_ptr<PhNode3d> takeChild(PhNode3d *child);
   PhNode3d *getChild(size_t index) const;
   size_t getChildCount() const;
   std::vector<PhNode3d *> getChildren() const;

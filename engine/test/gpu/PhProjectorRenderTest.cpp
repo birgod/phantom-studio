@@ -40,8 +40,7 @@ std::shared_ptr<PhImageTextureResource> makeSolidTexture(const PhColor &color) {
 PhProjectorComponent3d *
 addProjector(PhScene3d &scene, const PhColor &textureColor, float opacity,
              std::shared_ptr<PhImageTextureResource> &keepAlive) {
-  auto *node = new PhNode3d("Projector");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
   node->transform().setPosition({0.0f, 3.0f, 0.5f});
   node->transform().lookAt(PhVector3f::Zero());
 
@@ -100,15 +99,13 @@ struct ProjectorSceneFixture {
     auto mesh = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
     builtMeshes().push_back(mesh);
-    auto *planeNode = new PhNode3d("Plane");
-    target.getRootNode()->addChild(planeNode);
+    auto *planeNode = target.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto mc = std::make_shared<PhMeshComponent3d>();
     mc->setMesh(PhRef<PhMesh3dResource>(mesh));
     planeNode->addComponent(std::move(mc));
     planeNode->addComponent(std::make_shared<PhMeshRendererComponent3d>());
 
-    auto *cameraNode = new PhNode3d("Camera");
-    target.getRootNode()->addChild(cameraNode);
+    auto *cameraNode = target.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 4.0f, 2.0f});
@@ -121,8 +118,7 @@ struct ProjectorSceneFixture {
   ProjectorSceneFixture() {
     plane = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
-    auto *planeNode = new PhNode3d("Plane");
-    scene.getRootNode()->addChild(planeNode);
+    auto *planeNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
@@ -130,8 +126,7 @@ struct ProjectorSceneFixture {
     // projector composite over the clear color and nothing else.
     planeNode->addComponent(std::make_shared<PhMeshRendererComponent3d>());
 
-    auto *cameraNode = new PhNode3d("Camera");
-    scene.getRootNode()->addChild(cameraNode);
+    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 4.0f, 2.0f});
@@ -152,8 +147,7 @@ struct ProjectorSceneFixture {
   PhNode3d *addOccluder() {
     occluder = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(1.0f, 1.0f));
-    auto *node = new PhNode3d("Occluder");
-    scene.getRootNode()->addChild(node);
+    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Occluder"));
     node->transform().setPosition({0.0f, 1.5f, 0.0f});
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(occluder));
@@ -543,7 +537,8 @@ TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
   for (size_t instance = 0;
        instance < PhPbrMaterial3dResource::MaxInstancesPerDraw + 1;
        ++instance) {
-    auto *node = new PhNode3d("Instance");
+    auto nodeOwned = std::make_unique<PhNode3d>("Instance");
+    auto *node = nodeOwned.get();
     node->transform().setPosition(
         {instance < PhPbrMaterial3dResource::MaxInstancesPerDraw ? -0.75f
                                                                  : 0.75f,
@@ -554,17 +549,18 @@ TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterials({material});
     node->addComponent(std::move(renderer));
-    scene.getRootNode()->addChild(node);
+    scene.getRootNode()->addChild(std::move(nodeOwned));
   }
 
-  auto *cameraNode = new PhNode3d("Camera");
+  auto cameraNodeOwned = std::make_unique<PhNode3d>("Camera");
+  auto *cameraNode = cameraNodeOwned.get();
   auto camera = std::make_shared<PhCameraComponent3d>();
   cameraNode->addComponent(camera);
   cameraNode->transform().setPosition({0.0f, 1.5f, 4.0f});
   cameraNode->transform().lookAt(PhVector3f::Zero());
   camera->setResolution({512, 512});
   camera->setPerspective(45.0f, 0.1f, 100.0f);
-  scene.getRootNode()->addChild(cameraNode);
+  scene.getRootNode()->addChild(std::move(cameraNodeOwned));
   scene.setRuntimeCamera(camera.get());
 
   PhScene3dRenderer renderer;

@@ -115,7 +115,8 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   const bool ownImporter = !drops->hasFileImporter3d("xml");
   if (ownImporter)
     drops->registerFileImporter3d(
-        "xml", [](const PhDropPayload &, PhDropServer &) -> PhNode3d * {
+        "xml", [](const PhDropPayload &,
+                  PhDropServer &) -> std::unique_ptr<PhNode3d> {
           return nullptr;
         });
 

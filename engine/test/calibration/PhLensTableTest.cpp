@@ -242,11 +242,10 @@ std::shared_ptr<PhLensResource> zoomLens() {
 
 struct CameraOnANode {
   PhScene3d scene;
-  PhNode3d *node = new PhNode3d("Camera");
+  PhNode3d *node = scene.getRootNode()->createChild("Camera");
   std::shared_ptr<PhCameraComponent3d> camera =
       std::make_shared<PhCameraComponent3d>();
   CameraOnANode() {
-    scene.getRootNode()->addChild(node);
     node->addComponent(camera);
     camera->setPerspective(40.0f, 0.1f, 100.0f);
   }
@@ -376,8 +375,7 @@ TEST(PhLensedCamera, GivenOpticsCarryTheirBending) {
 
 TEST(PhLensedProjector, ItThrowsThroughTheLens) {
   PhScene3d scene;
-  auto *node = new PhNode3d("Projector");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
   auto projector = std::make_shared<PhProjectorComponent3d>();
   node->addComponent(projector);
   projector->setFieldOfView(25.0f);

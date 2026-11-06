@@ -41,8 +41,7 @@ protected:
 
   // A guide filling most of the view, so its lines cannot fall outside it.
   static PhGuideComponent2d *addGuide(PhScene2d &scene) {
-    auto *node = new PhNode2d("Guide");
-    scene.getRootNode()->addChild(node);
+    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Guide"));
     node->setSize({kView * 0.75f, kView * 0.75f});
     auto guide = std::make_shared<PhGuideComponent2d>();
     guide->setColumns(2);
@@ -110,8 +109,7 @@ TEST_F(PhGuideOverlayRender, DisablingTheGuideStopsTheDrawing) {
 TEST_F(PhGuideOverlayRender, AGuideNeverReachesACanvas) {
   PhScene2d scene;
 
-  auto *canvasNode = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(canvasNode);
+  auto *canvasNode = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvasNode->setSize({static_cast<float>(kView), static_cast<float>(kView)});
   auto canvas = std::make_shared<PhCanvasComponent2d>();
   canvas->setBackgroundColor(kClear);
@@ -119,8 +117,7 @@ TEST_F(PhGuideOverlayRender, AGuideNeverReachesACanvas) {
   canvasNode->addComponent(std::move(canvas));
 
   // Inside the canvas's own subtree, which is what a canvas composites.
-  auto *guideNode = new PhNode2d("Guide");
-  canvasNode->addChild(guideNode);
+  auto *guideNode = canvasNode->addChild(std::make_unique<PhNode2d>("Guide"));
   guideNode->setSize({kView * 0.75f, kView * 0.75f});
   auto guide = std::make_shared<PhGuideComponent2d>();
   guide->setColumns(2);

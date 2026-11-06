@@ -79,8 +79,7 @@ struct SceneFixture {
   PhScene3d scene;
 
   SceneFixture() {
-    auto *cameraNode = new PhNode3d("Camera");
-    scene.getRootNode()->addChild(cameraNode);
+    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});

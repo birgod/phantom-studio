@@ -28,7 +28,7 @@ void PhCreateTargetNodeCommand::execute() {
   PhNode3d *parent = _parent.get();
   if (!parent || !_node)
     return;
-  parent->addChild(_node.release());
+  parent->addChild(std::move(_node));
   _previous = current();
   assign(_nodeRef);
 }
@@ -38,8 +38,7 @@ void PhCreateTargetNodeCommand::undo() {
   assign(_previous);
   if (!node || !node->getParent())
     return;
-  node->getParent()->removeChild(node);
-  _node.reset(node);
+  _node = node->getParent()->takeChild(node);
 }
 
 namespace {

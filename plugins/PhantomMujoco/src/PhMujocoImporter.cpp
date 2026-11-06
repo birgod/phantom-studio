@@ -1789,8 +1789,9 @@ void loadMujocoPlugins() {
   loadBundledMujocoPlugins();
 }
 
-PhNode3d *importMujocoScene(const std::string &path,
-                            PhMujocoContainer3dResource *visuals) {
+std::unique_ptr<PhNode3d>
+importMujocoScene(const std::string &path,
+                  PhMujocoContainer3dResource *visuals) {
   if (!looksLikeMjcf(path))
     return nullptr;
 
@@ -1857,7 +1858,8 @@ PhNode3d *importMujocoScene(const std::string &path,
 
   // Note: body 0 is MuJoCo's "world" body; it names the world child below, not
   // the root container.
-  auto *root = new PhNode3d("MuJoCo Model");
+  auto model3d = std::make_unique<PhNode3d>("MuJoCo Model");
+  PhNode3d *root = model3d.get();
 
   // The model's <option> becomes the world the subtree simulates in, so a
   // dropped MJCF brings its own gravity and medium instead of inheriting
@@ -3151,11 +3153,11 @@ PhNode3d *importMujocoScene(const std::string &path,
 
   mj_deleteData(data);
   mj_deleteModel(model);
-  return root;
+  return model3d;
 }
 
-PhNode3d *importMujocoDrop(const PhDropPayload &payload,
-                           PhDropServer &instancer) {
+std::unique_ptr<PhNode3d> importMujocoDrop(const PhDropPayload &payload,
+                                           PhDropServer &instancer) {
   // Resolve the asset first: opening it publishes the visual subresources under
   // stable ids, which the subtree then references so a saved scene can find
   // them again. `path` stays on the asset; `sourcePath` carries the MJCF file.

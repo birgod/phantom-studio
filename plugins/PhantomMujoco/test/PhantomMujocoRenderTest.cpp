@@ -41,9 +41,9 @@ void expectSceneIsVisibleWithoutWashout(const std::filesystem::path &path,
                                         const PhVector3f &target,
                                         const char *outputVariable) {
   PhScene3d scene;
-  auto *imported = importMujocoScene(path.string());
+  auto imported = importMujocoScene(path.string());
   ASSERT_NE(imported, nullptr);
-  scene.getRootNode()->addChild(imported);
+  scene.getRootNode()->addChild(std::move(imported));
 
   auto *cameraNode = scene.getRootNode()->createChild("Camera");
   cameraNode->transform().setPosition(cameraPosition);

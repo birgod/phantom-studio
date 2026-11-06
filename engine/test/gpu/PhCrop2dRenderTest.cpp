@@ -83,16 +83,14 @@ struct LayerFixture {
   explicit LayerFixture(bool sized = true) {
     const PhVector2f size{static_cast<float>(kCanvasSize),
                           static_cast<float>(kCanvasSize)};
-    auto *canvasNode = new PhNode2d("Canvas");
-    scene.getRootNode()->addChild(canvasNode);
+    auto *canvasNode = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
     canvasNode->setSize(size);
     auto canvasComp = std::make_shared<PhCanvasComponent2d>();
     canvasComp->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     canvas = canvasComp.get();
     canvasNode->addComponent(std::move(canvasComp));
 
-    layer = new PhNode2d("Layer");
-    canvasNode->addChild(layer);
+    layer = canvasNode->addChild(std::make_unique<PhNode2d>("Layer"));
     if (sized)
       layer->setSize(size);
     auto spriteComp = std::make_shared<PhSpriteComponent2d>();
@@ -203,8 +201,7 @@ TEST_F(PhCrop2dRender, TheCropToolShowsTheRestOfThePictureFaintly) {
   scene.setViewZoom(1.0f);
   scene.setViewOffset(0.0f, 0.0f);
 
-  auto *canvasNode = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(canvasNode);
+  auto *canvasNode = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvasNode->setSize({64.0f, 64.0f});
   auto canvas = std::make_shared<PhCanvasComponent2d>();
   canvas->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
@@ -215,8 +212,7 @@ TEST_F(PhCrop2dRender, TheCropToolShowsTheRestOfThePictureFaintly) {
   auto texture = std::make_shared<PhImageTextureResource>();
   texture->pushImage(PhImage::createSolid(8, 8, PhColor::White));
   texture->update();
-  auto *layer = new PhNode2d("Layer");
-  canvasNode->addChild(layer);
+  auto *layer = canvasNode->addChild(std::make_unique<PhNode2d>("Layer"));
   layer->setSize({32.0f, 32.0f});
   auto sprite = std::make_shared<PhSpriteComponent2d>();
   sprite->setTexture(PhRef<PhTextureResource>(

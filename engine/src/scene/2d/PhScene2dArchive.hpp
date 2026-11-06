@@ -18,11 +18,11 @@ public:
   // Restores the archive as-is, keeping the stored object ids. Use when the
   // subtree is the only copy (loading a scene).
   static PhArchive saveNode(const PhNode2d &node);
-  static PhNode2d *createNode(const PhArchive &node);
+  static std::unique_ptr<PhNode2d> createNode(const PhArchive &node);
 
   // Restores the archive under fresh object ids (see PhSceneIdRemap). Use when
   // the original may still be in the scene: prefab drops, duplicate, paste.
-  static PhNode2d *instantiateNode(const PhArchive &node);
+  static std::unique_ptr<PhNode2d> instantiateNode(const PhArchive &node);
 
   // One component on its own (see PhScene3dArchive::saveComponent).
   static PhArchive saveComponent(const PhComponent2d &component);
@@ -31,7 +31,7 @@ public:
 
   // Prefab file I/O: a prefab is just a node subtree on disk.
   static bool savePrefab(const PhNode2d &node, const std::string &path);
-  static PhNode2d *instantiatePrefab(const std::string &path);
+  static std::unique_ptr<PhNode2d> instantiatePrefab(const std::string &path);
 
   static PhArchive saveScene(const PhScene2d &scene);
   static bool loadScene(PhScene2d &scene, const PhArchive &node,

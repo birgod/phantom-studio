@@ -88,8 +88,7 @@ struct EnvSceneFixture {
       material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
       material->setSpecularRoughness(1.0f);
 
-      auto *node = new PhNode3d("Sphere");
-      scene.getRootNode()->addChild(node);
+      auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Sphere"));
       auto meshComp = std::make_shared<PhMeshComponent3d>();
       meshComp->setMesh(PhRef<PhMesh3dResource>(sphere));
       node->addComponent(std::move(meshComp));
@@ -98,8 +97,7 @@ struct EnvSceneFixture {
       node->addComponent(std::move(renderer));
     }
 
-    auto *envNode = new PhNode3d("Environment");
-    scene.getRootNode()->addChild(envNode);
+    auto *envNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Environment"));
     auto env = std::make_shared<PhEnvironmentComponent3d>();
     // These read compositing arithmetic, not a look. Grading belongs to the
     // scene now, so "ungraded" is said here rather than to the renderer.
@@ -107,8 +105,7 @@ struct EnvSceneFixture {
     environment = env.get();
     envNode->addComponent(std::move(env));
 
-    auto *cameraNode = new PhNode3d("Camera");
-    scene.getRootNode()->addChild(cameraNode);
+    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 0.0f, 6.0f});
@@ -477,8 +474,7 @@ TEST_F(PhEnvironmentRender, SourceContentChangeReconvolves) {
 
   // Read the irradiance through a lit surface rather than the backdrop, since
   // the backdrop samples the source directly and would pass regardless.
-  auto *sphereNode = new PhNode3d("Sphere");
-  fixture.scene.getRootNode()->addChild(sphereNode);
+  auto *sphereNode = fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Sphere"));
   auto sphere = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makeSphereGeometry(1.5f, 48, 32));
   auto material = std::make_shared<PhPbrMaterial3dResource>();

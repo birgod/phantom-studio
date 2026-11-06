@@ -272,9 +272,9 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
 
   PhScene3d scene;
   PhNode3d *world = scene.getRootNode();
-  PhNode3d *character = PhScene3dArchive::instantiateContainer(*container);
+  PhNode3d *character =
+      world->addChild(PhScene3dArchive::instantiateContainer(*container));
   ASSERT_NE(character, nullptr);
-  world->addChild(character);
   constexpr float kStep = 0.15f;
   ground(*world, -2.0f, 0, 0.0f, 4, 6); // the floor, right of x = 0
   ground(*world, 2.0f, 0, kStep, 4, 6); // the step, left of it

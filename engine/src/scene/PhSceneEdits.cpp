@@ -121,8 +121,7 @@ bool deleteNode(PhCommandServer *commands, NodeT *node) {
   auto *parent = node->getParent();
   if (!parent)
     return false;
-  parent->removeChild(node);
-  delete node;
+  parent->takeChild(node);
   return true;
 }
 
@@ -133,8 +132,7 @@ void insertNode(PhCommandServer *commands, NodeT *parent,
     commands->execute(std::make_unique<PhInsertNodeCommand<NodeT>>(
         parent, std::move(node), label, index));
   else
-    parent->insertChild(node.release(),
-                        std::min(index, parent->getChildCount()));
+    parent->insertChild(std::move(node), index);
 }
 
 void addGraphNode(PhCommandServer *commands, PhGraphScene &graph,
@@ -282,7 +280,7 @@ std::string phInsertDroppedNode3d(PhScene &scene, PhCommandServer *commands,
     commands->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
         parent, std::move(node), label, index));
   else
-    parent->insertChild(node.release(), index);
+    parent->insertChild(std::move(node), index);
   if (hasPhysics && !bringsWorld && scene3d.getPhysicsWorlds().empty())
     if (auto *worldNode = scene3d.createNode("Physics World")) {
       worldNode->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());

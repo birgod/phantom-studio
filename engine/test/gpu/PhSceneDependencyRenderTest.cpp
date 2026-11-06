@@ -114,15 +114,13 @@ protected:
 
     _studio = std::make_shared<PhScene3d>();
     _studio->setName("Studio");
-    auto *cameraNode = new PhNode3d("Stage Cam");
-    _studio->getRootNode()->addChild(cameraNode);
+    auto *cameraNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Stage Cam"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({32, 32}); // the layer's: one picture, unscaled
     camera->setPerspective(60.0f, 0.1f, 100.0f);
     _camera = camera.get();
     cameraNode->addComponent(std::move(camera));
-    auto *screenNode = new PhNode3d("Screen");
-    _studio->getRootNode()->addChild(screenNode);
+    auto *screenNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Screen"));
     auto plane = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(4.0f, 4.0f));
     _keepAlive.push_back(plane);
@@ -137,14 +135,12 @@ protected:
 
     _show = std::make_shared<PhScene2d>();
     _show->setName("Show");
-    _canvasNode = new PhNode2d("Program");
-    _show->getRootNode()->addChild(_canvasNode);
+    _canvasNode = _show->getRootNode()->addChild(std::make_unique<PhNode2d>("Program"));
     _canvasNode->setSize({32.0f, 32.0f});
     auto canvas = std::make_shared<PhCanvasComponent2d>();
     _canvas = canvas.get();
     _canvasNode->addComponent(std::move(canvas));
-    auto *layerNode = new PhNode2d("Camera");
-    _canvasNode->addChild(layerNode);
+    auto *layerNode = _canvasNode->addChild(std::make_unique<PhNode2d>("Camera"));
     layerNode->setSize({32.0f, 32.0f});
     auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
     _layer = layer.get();
@@ -330,15 +326,13 @@ TEST_F(PhSceneDependencyRender, TwoPicturesFromOneSceneAreWaitedForOnce) {
   pointLayer();
   PhCameraComponent3d *wide = nullptr;
   edit(*studio(), [&] {
-    auto *node = new PhNode3d("Wide Cam");
-    _studio->getRootNode()->addChild(node);
+    auto *node = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Wide Cam"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     wide = camera.get();
     node->addComponent(std::move(camera));
   });
   edit(*show(), [&] {
-    auto *node = new PhNode2d("Wide");
-    _canvasNode->addChild(node);
+    auto *node = _canvasNode->addChild(std::make_unique<PhNode2d>("Wide"));
     node->setSize({32.0f, 32.0f});
     auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
     layer->setSourceCamera(wide->getId());

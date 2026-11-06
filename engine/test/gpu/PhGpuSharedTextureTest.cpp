@@ -891,8 +891,7 @@ std::vector<uint8_t> bytesOf(const PhImage &image) {
 // A scene with nothing in it but a camera: every pixel is the clear colour.
 std::shared_ptr<PhScene3d> emptyScene(std::string &cameraId) {
   auto scene = std::make_shared<PhScene3d>();
-  auto *cameraNode = new PhNode3d("Camera");
-  scene->getRootNode()->addChild(cameraNode);
+  auto *cameraNode = scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   cameraNode->transform().setPosition({0.0f, 0.0f, 5.0f});
   cameraNode->transform().lookAt(PhVector3f::Zero());
   auto camera = std::make_shared<PhCameraComponent3d>();

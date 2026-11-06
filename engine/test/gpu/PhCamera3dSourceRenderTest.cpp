@@ -100,8 +100,7 @@ protected:
     material->setBaseColor(kRed);
     _keepAlive.push_back(ball);
     _keepAlive.push_back(material);
-    auto *ballNode = new PhNode3d("Ball");
-    _studio->getRootNode()->addChild(ballNode);
+    auto *ballNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Ball"));
     ballNode->transform().setPosition({0.0f, 1.5f, -6.0f});
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(ball));
@@ -110,8 +109,7 @@ protected:
     renderer->setMaterialAt(0, material);
     ballNode->addComponent(std::move(renderer));
 
-    auto *cameraNode = new PhNode3d("Stage Cam");
-    _studio->getRootNode()->addChild(cameraNode);
+    auto *cameraNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Stage Cam"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kCameraSide, kCameraSide});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
@@ -125,8 +123,7 @@ protected:
 
   void buildShow() {
     _show = std::make_shared<PhScene2d>();
-    _canvasNode = new PhNode2d("Program");
-    _show->getRootNode()->addChild(_canvasNode);
+    _canvasNode = _show->getRootNode()->addChild(std::make_unique<PhNode2d>("Program"));
     _canvasNode->setSize({kLayerWidth, kLayerHeight});
     auto canvas = std::make_shared<PhCanvasComponent2d>();
     _canvas = canvas.get();
@@ -138,8 +135,7 @@ protected:
   }
 
   PhCamera3dSourceComponent2d *addLayer(PhNode2d *parent) {
-    auto *node = new PhNode2d("Camera");
-    parent->addChild(node);
+    auto *node = parent->addChild(std::make_unique<PhNode2d>("Camera"));
     node->setSize({kLayerWidth, kLayerHeight});
     auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
     auto *raw = layer.get();
@@ -200,8 +196,7 @@ protected:
       material->setBaseColor(kRed);
       _keepAlive.push_back(ball);
       _keepAlive.push_back(material);
-      auto *node = new PhNode3d("Wall");
-      _studio->getRootNode()->addChild(node);
+      auto *node = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Wall"));
       node->transform().setPosition({0.0f, 0.0f, -1.5f});
       auto mesh = std::make_shared<PhMeshComponent3d>();
       mesh->setMesh(PhRef<PhMesh3dResource>(ball));
@@ -575,8 +570,7 @@ TEST_F(PhCamera3dSourceRender, AnotherCameraIsAnotherPicture) {
   // Looking the other way: the ball is behind it, so the picture is empty.
   PhCameraComponent3d *backCamera = nullptr;
   editStudio([&] {
-    auto *backNode = new PhNode3d("Back Cam");
-    _studio->getRootNode()->addChild(backNode);
+    auto *backNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Back Cam"));
     auto back = std::make_shared<PhCameraComponent3d>();
     back->setResolution({kCameraSide, kCameraSide});
     back->setPerspective(60.0f, 0.1f, 100.0f);
@@ -614,8 +608,7 @@ TEST_F(PhCamera3dSourceRender, ALayerShowsWhatAProjectorWouldThrow) {
     material->setBaseColor(kRed);
     _keepAlive.push_back(ball);
     _keepAlive.push_back(material);
-    auto *target = new PhNode3d("Target");
-    _studio->getRootNode()->addChild(target);
+    auto *target = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Target"));
     target->transform().setPosition({0.0f, 0.0f, 3.0f}); // straight ahead of it
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(ball));
@@ -624,8 +617,7 @@ TEST_F(PhCamera3dSourceRender, ALayerShowsWhatAProjectorWouldThrow) {
     renderer->setMaterialAt(0, material);
     target->addComponent(std::move(renderer));
 
-    auto *node = new PhNode3d("Projector");
-    _studio->getRootNode()->addChild(node);
+    auto *node = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     auto component = std::make_shared<PhProjectorComponent3d>();
     projector = component.get();
     node->addComponent(std::move(component));
@@ -660,8 +652,7 @@ TEST_F(PhCamera3dSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
     auto material = std::make_shared<PhLitMaterial3dResource>();
     _keepAlive.push_back(ball);
     _keepAlive.push_back(material);
-    auto *wall = new PhNode3d("Wall");
-    _studio->getRootNode()->addChild(wall);
+    auto *wall = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Wall"));
     // Filling the view, its outside towards the camera and the projector.
     wall->transform().setPosition({0.0f, 0.0f, 7.0f});
     auto mesh = std::make_shared<PhMeshComponent3d>();
@@ -671,8 +662,7 @@ TEST_F(PhCamera3dSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
     renderer->setMaterialAt(0, material);
     wall->addComponent(std::move(renderer));
 
-    auto *node = new PhNode3d("Projector");
-    _studio->getRootNode()->addChild(node);
+    auto *node = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     auto component = std::make_shared<PhProjectorComponent3d>();
     projector = component.get();
     node->addComponent(std::move(component));

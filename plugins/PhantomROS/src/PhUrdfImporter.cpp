@@ -476,8 +476,8 @@ PH_REGISTRATION {
             "is next loaded.");
 }
 
-PhNode3d *importUrdfScene(const std::string &path,
-                          PhUrdfContainer3dResource *resources,
+std::unique_ptr<PhNode3d>
+importUrdfScene(const std::string &path, PhUrdfContainer3dResource *resources,
                           const PhUrdfPhysicsOptions &physics) {
   if (!looksLikeUrdf(path))
     return nullptr;
@@ -503,7 +503,7 @@ PhNode3d *importUrdfScene(const std::string &path,
   for (const PhUrdfJoint &joint : robot.joints)
     jointsFrom[joint.parent].push_back(&joint);
 
-  auto *root = new PhNode3d(robot.name);
+  auto root = std::make_unique<PhNode3d>(robot.name);
   std::unordered_map<std::string, PhNode3d *> linkNodes;
   const auto buildLink = [&](auto &self, const PhUrdfLink &link,
                              PhNode3d &node) -> void {
@@ -551,8 +551,9 @@ PhNode3d *importUrdfScene(const std::string &path,
   return root;
 }
 
-PhNode3d *importUrdf(const std::string &path, PhDropServer &drops,
-                     const PhUrdfPhysicsOptions &physics) {
+std::unique_ptr<PhNode3d> importUrdf(const std::string &path,
+                                     PhDropServer &drops,
+                                     const PhUrdfPhysicsOptions &physics) {
   // Resolve the asset first: opening it publishes the resources under stable
   // ids, which the subtree then references so a saved scene can find them
   // again. The asset's path names it; the URDF is its source.
@@ -569,7 +570,7 @@ PhNode3d *importUrdf(const std::string &path, PhDropServer &drops,
   return importUrdfScene(file, resources.get(), physics);
 }
 
-PhNode3d *importUrdfDrop(const PhDropPayload &payload,
-                         PhDropServer &instancer) {
+std::unique_ptr<PhNode3d> importUrdfDrop(const PhDropPayload &payload,
+                                         PhDropServer &instancer) {
   return importUrdf(payload.path, instancer);
 }

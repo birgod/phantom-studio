@@ -1400,9 +1400,9 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   ASSERT_TRUE(container->loadFromFile(path));
   ASSERT_FALSE(container->getAnimations().empty());
   PhNode3d world{"World"};
-  PhNode3d *character = PhScene3dArchive::instantiateContainer(*container);
+  PhNode3d *character =
+      world.addChild(PhScene3dArchive::instantiateContainer(*container));
   ASSERT_NE(character, nullptr);
-  world.addChild(character);
 
   // A CMU-named stick figure where the character's bones are at rest, at half
   // the size and with no turned joints.

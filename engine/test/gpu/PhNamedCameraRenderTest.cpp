@@ -70,8 +70,7 @@ struct TwoCameraFixture {
     material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
     keepAlive.push_back(material);
 
-    auto *floor = new PhNode3d("Floor");
-    scene.getRootNode()->addChild(floor);
+    auto *floor = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
     floor->addComponent(std::move(meshComp));
@@ -89,8 +88,7 @@ struct TwoCameraFixture {
   std::shared_ptr<PhCameraComponent3d> addCamera(const char *name,
                                                  const PhVector3f &position,
                                                  const PhVector3f &target) {
-    auto *node = new PhNode3d(name);
-    scene.getRootNode()->addChild(node);
+    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>(name));
     node->transform().setPosition(position);
     node->transform().lookAt(target);
     auto camera = std::make_shared<PhCameraComponent3d>();
@@ -150,8 +148,7 @@ TEST_F(PhNamedCameraRender, IntrinsicsDrawThingsOnThePixelsTheyProjectTo) {
   material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   material->setDoubleSided(true);
 
-  auto *card = new PhNode3d("Card");
-  scene.getRootNode()->addChild(card);
+  auto *card = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
   card->transform().setPosition(
       PhVector3f(0.5f * (a.x() + b.x()), -0.5f * (a.y() + b.y()), 2.0f));
   // The plane lies flat; stood up, it is square on to the camera.
@@ -164,8 +161,7 @@ TEST_F(PhNamedCameraRender, IntrinsicsDrawThingsOnThePixelsTheyProjectTo) {
   cardRenderer->setMaterialAt(0, material);
   card->addComponent(std::move(cardRenderer));
 
-  auto *eye = new PhNode3d("Eye");
-  scene.getRootNode()->addChild(eye);
+  auto *eye = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
   auto camera = std::make_shared<PhCameraComponent3d>();
   camera->setPerspective(60.0f, 0.1f, 100.0f);
   camera->setIntrinsics(k);
@@ -222,16 +218,14 @@ TEST_F(PhNamedCameraRender, AnEyeDrawsFromWhereTheRequestSays) {
 
   // The rig is moved and turned about; the eye on it ends up at the origin of
   // the world, looking as a fresh camera does.
-  auto *rig = new PhNode3d("Rig");
-  scene->getRootNode()->addChild(rig);
+  auto *rig = scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Rig"));
   const PhQuaternionf turn(PhVector3f(0.0f, 1.0f, 0.0f), 0.7f);
   rig->transform().setPosition(PhVector3f(3.0f, 1.0f, -2.0f));
   rig->transform().setRotation(turn);
   rig->transform().setScale(PhVector3f(2.0f, 2.0f, 2.0f));
   const PhMatrix4f eyeOnRig(rig->getWorldMatrix().inverse());
 
-  auto *card = new PhNode3d("Card");
-  scene->getRootNode()->addChild(card);
+  auto *card = scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
   card->transform().setPosition(
       PhVector3f(0.5f * (a.x() + b.x()), -0.5f * (a.y() + b.y()), 2.0f));
   card->transform().setRotation(PhQuaternionf(
@@ -331,8 +325,7 @@ TEST_F(PhNamedCameraRender, ARuntimeRenderLeavesTheEditorGridOut) {
   ASSERT_NE(floor, nullptr);
   floor->setActive(false);
 
-  auto *gridNode = new PhNode3d("EditorGrid");
-  fixture.scene.getRootNode()->addChild(gridNode);
+  auto *gridNode = fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("EditorGrid"));
   gridNode->setFlag(PhNodeFlag::EditorOnly);
   auto grid = std::make_shared<PhGridRendererComponent3d>();
   grid->setFlag(PhComponentFlag::EditorOnly);

@@ -1442,9 +1442,8 @@ TEST(PhObjectRegistryTest, ResolveById) {
 TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
   auto *server = installSceneServerForGraphTest();
   auto targetScene = std::make_shared<PhScene2d>();
-  auto target = std::make_shared<PhNode2d>("Player");
-  auto *targetPtr = target.get();
-  targetScene->getRootNode()->addChild(targetPtr);
+  auto *target =
+      targetScene->getRootNode()->addChild(std::make_unique<PhNode2d>("Player"));
   ASSERT_TRUE(server->registerScene("target-2d", targetScene));
   auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
@@ -1455,7 +1454,7 @@ TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
   auto value = std::make_shared<PhValueNode>();
   auto setter = std::make_shared<PhSetPropertyNode>();
   value->setValue(45.0);
-  setter->setTargetId(targetPtr->getId());
+  setter->setTargetId(target->getId());
   setter->setProperty("rotation");
 
   auto *tp = scene.addNode(tick);
@@ -1478,10 +1477,9 @@ TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
 TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
   auto *server = installSceneServerForGraphTest();
   auto targetScene = std::make_shared<PhScene2d>();
-  auto target = std::make_shared<PhNode2d>("Player");
-  auto *targetPtr = target.get();
-  const std::string targetId = targetPtr->getId();
-  targetScene->getRootNode()->addChild(targetPtr);
+  auto *target =
+      targetScene->getRootNode()->addChild(std::make_unique<PhNode2d>("Player"));
+  const std::string targetId = target->getId();
   ASSERT_TRUE(server->registerScene("threaded-target-2d", targetScene));
   auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
@@ -1534,10 +1532,9 @@ TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
 TEST(PhGraphDataflowTest, GetPropertyReadsThreadedTargetRuntimeMirror) {
   auto *server = installSceneServerForGraphTest();
   auto targetScene = std::make_shared<PhScene2d>();
-  auto source = std::make_shared<PhNode2d>("Source");
-  auto *sourcePtr = source.get();
+  auto *source =
+      targetScene->getRootNode()->addChild(std::make_unique<PhNode2d>("Source"));
   source->setRotation(30.0f);
-  targetScene->getRootNode()->addChild(sourcePtr);
   ASSERT_TRUE(server->registerScene("threaded-source-2d", targetScene));
   auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
@@ -1546,7 +1543,7 @@ TEST(PhGraphDataflowTest, GetPropertyReadsThreadedTargetRuntimeMirror) {
 
   PhGraphScene scene;
   auto getter = std::make_shared<PhGetPropertyNode>();
-  getter->setTargetId(sourcePtr->getId());
+  getter->setTargetId(source->getId());
   getter->setProperty("rotation");
   auto *gp = scene.addNode(getter);
 
@@ -1562,12 +1559,10 @@ TEST(PhGraphDataflowTest, GetPropertyReadsThreadedTargetRuntimeMirror) {
 TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
   auto *server = installSceneServerForGraphTest();
   auto targetScene = std::make_shared<PhScene2d>();
-  auto source = std::make_shared<PhNode2d>("Source");
-  auto dest = std::make_shared<PhNode2d>("Dest");
-  auto *sourcePtr = source.get();
-  auto *destPtr = dest.get();
-  targetScene->getRootNode()->addChild(sourcePtr);
-  targetScene->getRootNode()->addChild(destPtr);
+  auto *source =
+      targetScene->getRootNode()->addChild(std::make_unique<PhNode2d>("Source"));
+  auto *dest =
+      targetScene->getRootNode()->addChild(std::make_unique<PhNode2d>("Dest"));
   ASSERT_TRUE(server->registerScene("bridge-2d", targetScene));
   auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
@@ -1577,9 +1572,9 @@ TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
   auto getter = std::make_shared<PhGetPropertyNode>();
   auto tick = std::make_shared<PhTickNode>();
   auto setter = std::make_shared<PhSetPropertyNode>();
-  getter->setTargetId(sourcePtr->getId());
+  getter->setTargetId(source->getId());
   getter->setProperty("rotation");
-  setter->setTargetId(destPtr->getId());
+  setter->setTargetId(dest->getId());
   setter->setProperty("rotation");
 
   auto *gp = scene.addNode(getter);
@@ -1604,9 +1599,8 @@ TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
 TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   auto *server = installSceneServerForGraphTest();
   auto targetScene = std::make_shared<PhScene3d>();
-  auto target = std::make_shared<PhNode3d>("Obj");
-  auto *targetPtr = target.get();
-  targetScene->getRootNode()->addChild(targetPtr);
+  auto *target =
+      targetScene->getRootNode()->addChild(std::make_unique<PhNode3d>("Obj"));
   ASSERT_TRUE(server->registerScene("target-3d", targetScene));
   auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
@@ -1621,7 +1615,7 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   x->setValue(2.0);
   y->setValue(3.0);
   z->setValue(4.0);
-  setter->setTargetId(targetPtr->getId());
+  setter->setTargetId(target->getId());
   setter->setProperty("scale");
 
   auto *tp = scene.addNode(tick);

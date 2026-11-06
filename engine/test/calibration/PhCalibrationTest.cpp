@@ -576,8 +576,7 @@ TEST_F(PhCalibrationFixture, ACameraTakesTheLensAndGivesItBack) {
   ASSERT_TRUE(calibrator->solveAndWait());
 
   PhScene3d scene;
-  auto *node = new PhNode3d("Camera");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
   component->setResolution({1920, 1080});
@@ -635,8 +634,7 @@ TEST_F(PhCalibrationFixture, ACameraIsPlacedFromTheBoardAndPutBack) {
   provider->pose(2, 3) = 2.0f; // the board 2 m in front
 
   PhScene3d scene;
-  auto *node = new PhNode3d("Camera");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   node->transform().setPosition(PhVector3f(9.0f, 9.0f, 9.0f));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
@@ -658,8 +656,7 @@ TEST_F(PhCalibrationFixture, WithNoBoardInViewACameraStaysPut) {
   calibrator->enable();
   showAndWait(0);
   PhScene3d scene;
-  auto *node = new PhNode3d("Camera");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   node->transform().setPosition(PhVector3f(1.0f, 2.0f, 3.0f));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);

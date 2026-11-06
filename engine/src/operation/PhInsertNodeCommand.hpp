@@ -47,9 +47,7 @@ public:
       _node.reset();
       return;
     }
-    const size_t idx =
-        _insertIndex == SIZE_MAX ? parent->getChildCount() : _insertIndex;
-    parent->insertChild(_node.release(), idx);
+    parent->insertChild(std::move(_node), _insertIndex);
   }
 
   void undo() override {
@@ -61,8 +59,7 @@ public:
     auto *parent = node ? node->getParent() : nullptr;
     if (!node || !parent)
       return;
-    parent->removeChild(node);
-    _node.reset(node); // command takes ownership back
+    _node = parent->takeChild(node); // command takes ownership back
   }
 
   std::string getName() const override { return _label; }

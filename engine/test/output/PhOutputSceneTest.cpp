@@ -185,8 +185,7 @@ protected:
   }
 
   PhNode2d *addCanvas(PhScene2d &scene, const std::string &name) {
-    auto *node = new PhNode2d(name);
-    scene.getRootNode()->addChild(node);
+    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>(name));
     node->setSize({1920.0f, 1080.0f});
     node->addComponent(std::make_shared<PhCanvasComponent2d>());
     return node;
@@ -297,8 +296,7 @@ TEST_F(PhOutputSceneTest, OneCanvasGoesOutThroughSeveralDevices) {
 // nothing to send -- and nothing to crash over either.
 TEST_F(PhOutputSceneTest, AnOutputWithoutACanvasSendsNothing) {
   auto scene = openScene(kShow);
-  auto *node = new PhNode2d("Loose");
-  scene->getRootNode()->addChild(node);
+  auto *node = scene->getRootNode()->addChild(std::make_unique<PhNode2d>("Loose"));
   addOutputTo(*node, addDevice("Projector L"));
   publish(kShow);
 

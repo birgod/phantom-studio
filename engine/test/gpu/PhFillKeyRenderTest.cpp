@@ -234,9 +234,10 @@ protected:
     auto mesh = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makeBoxGeometry(size.x(), size.y(), size.z()));
     _keep.push_back(mesh);
-    auto *node = new PhNode3d("Box");
+    auto nodeOwned = std::make_unique<PhNode3d>("Box");
+    auto *node = nodeOwned.get();
     node->transform().setPosition(at);
-    _studio->getRootNode()->addChild(node);
+    _studio->getRootNode()->addChild(std::move(nodeOwned));
     auto component = std::make_shared<PhMeshComponent3d>();
     component->setMesh(PhRef<PhMesh3dResource>(mesh));
     node->addComponent(std::move(component));
@@ -246,8 +247,7 @@ protected:
   }
 
   PhNode2d *canvas(const char *name, bool transparent) {
-    auto *node = new PhNode2d(name);
-    _show->getRootNode()->addChild(node);
+    auto *node = _show->getRootNode()->addChild(std::make_unique<PhNode2d>(name));
     node->setSize({static_cast<float>(kWidth), kHeight});
     auto component = std::make_shared<PhCanvasComponent2d>();
     if (transparent)
@@ -257,8 +257,7 @@ protected:
   }
 
   void cgLayer(PhNode2d *under) {
-    auto *node = new PhNode2d("CG");
-    under->addChild(node);
+    auto *node = under->addChild(std::make_unique<PhNode2d>("CG"));
     node->setSize({static_cast<float>(kWidth), kHeight});
     auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
     layer->setSourceCamera(_camera->getId());
@@ -279,8 +278,7 @@ protected:
     _studio = std::make_shared<PhScene3d>();
     _studio->setName("Studio");
     _studio->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
-    auto *cameraNode = new PhNode3d("Camera");
-    _studio->getRootNode()->addChild(cameraNode);
+    auto *cameraNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kWidth, kHeight});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
@@ -404,10 +402,11 @@ TEST_F(PhFillKeyRender, AKeyerMakesWhatOurOwnCompositeMakes) {
   box({1.2f, 0.0f, 5.0f}, {0.8f, 2.0f, 0.1f}, colour(0.2f, 1.0f, 0.4f, 0.5f));
   auto wall = std::make_shared<PhShadowCatcherMaterial3dResource>();
   box({0.0f, 0.0f, 7.0f}, {40.0f, 40.0f, 0.1f}, wall);
-  auto *sunNode = new PhNode3d("Sun");
+  auto sunNodeOwned = std::make_unique<PhNode3d>("Sun");
+  auto *sunNode = sunNodeOwned.get();
   sunNode->transform().setRotation(PhQuaternionf(
       Eigen::Quaternionf(Eigen::AngleAxisf(0.35f, Eigen::Vector3f::UnitY()))));
-  _studio->getRootNode()->addChild(sunNode);
+  _studio->getRootNode()->addChild(std::move(sunNodeOwned));
   auto sun = std::make_shared<PhLightComponent3d>();
   sun->setLightType(PhLightComponent3d::LightType::Directional);
   sun->setIntensity(1.0f);
@@ -420,8 +419,7 @@ TEST_F(PhFillKeyRender, AKeyerMakesWhatOurOwnCompositeMakes) {
 
   // Our own composite: the plate behind the same CG.
   auto *program = canvas("Program", false);
-  auto *plateNode = new PhNode2d("Plate");
-  program->addChild(plateNode);
+  auto *plateNode = program->addChild(std::make_unique<PhNode2d>("Plate"));
   plateNode->setSize({static_cast<float>(kWidth), kHeight});
   plateNode->addComponent(std::make_shared<PhPlateSourceComponent2d>());
   plateNode->addComponent(std::make_shared<PhRendererComponent2d>());

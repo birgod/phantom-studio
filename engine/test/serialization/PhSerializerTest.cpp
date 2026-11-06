@@ -258,15 +258,18 @@ TEST(PhSerializerTest, TypeFieldPresent) {
 TEST(PhSceneArchiveTest, SkipsNotSerializableNodes) {
   PhScene3d scene;
 
-  auto *grid = new PhNode3d("EditorGrid");
+  auto gridOwned = std::make_unique<PhNode3d>("EditorGrid");
+  auto *grid = gridOwned.get();
   grid->setFlag(PhNodeFlag::NotSerializable);
-  scene.getRootNode()->addChild(grid);
+  scene.getRootNode()->addChild(std::move(gridOwned));
 
-  auto *parent = new PhNode3d("Parent");
-  auto *nestedGrid = new PhNode3d("EditorGrid");
+  auto parentOwned = std::make_unique<PhNode3d>("Parent");
+  auto *parent = parentOwned.get();
+  auto nestedGridOwned = std::make_unique<PhNode3d>("EditorGrid");
+  auto *nestedGrid = nestedGridOwned.get();
   nestedGrid->setFlag(PhNodeFlag::NotSerializable);
-  parent->addChild(nestedGrid);
-  scene.getRootNode()->addChild(parent);
+  parent->addChild(std::move(nestedGridOwned));
+  scene.getRootNode()->addChild(std::move(parentOwned));
 
   const std::string yaml =
       PhScene3dArchive::saveScene(scene).dump(PhArchive::Format::YAML);
@@ -278,7 +281,7 @@ TEST(PhSceneArchiveTest, SkipsNotSerializableNodes) {
 TEST(PhSceneArchiveTest, LoadSceneDeletesExistingRootChildren) {
   CountingArchiveNode3d::destroyed = 0;
   PhScene3d scene;
-  scene.getRootNode()->addChild(new CountingArchiveNode3d("Old"));
+  scene.getRootNode()->addChild(std::make_unique<CountingArchiveNode3d>("Old"));
 
   PhScene3d emptyScene;
   const PhArchive archive = PhScene3dArchive::saveScene(emptyScene);
@@ -291,7 +294,7 @@ TEST(PhSceneArchiveTest, LoadSceneDeletesExistingRootChildren) {
 // Reflection-driven node subtree round-trip: transform, polymorphic component
 // reconstruction (via __type), and nested children — no per-type code.
 TEST(PhSceneArchiveTest, NodeSubtreeRoundtrip) {
-  auto *root = new PhNode3d("Root");
+  auto root = std::make_unique<PhNode3d>("Root");
   root->transform().setPosition(PhVector3f(1.f, 2.f, 3.f));
 
   auto cam = std::make_shared<PhCameraComponent3d>();
@@ -299,13 +302,14 @@ TEST(PhSceneArchiveTest, NodeSubtreeRoundtrip) {
   cam->setPerspective(50.f, 0.5f, 200.f);
   root->addComponent(cam);
 
-  auto *child = new PhNode3d("Child");
+  auto childOwned = std::make_unique<PhNode3d>("Child");
+  auto *child = childOwned.get();
   child->setTag("player");
-  root->addChild(child);
+  root->addChild(std::move(childOwned));
 
   const PhArchive archive = PhScene3dArchive::saveNode(*root);
 
-  PhNode3d *restored = PhScene3dArchive::createNode(archive);
+  auto restored = PhScene3dArchive::createNode(archive);
   ASSERT_NE(restored, nullptr);
   EXPECT_EQ(restored->getName(), "Root");
   EXPECT_FLOAT_EQ(restored->transform().position().x(), 1.f);
@@ -319,9 +323,6 @@ TEST(PhSceneArchiveTest, NodeSubtreeRoundtrip) {
 
   ASSERT_EQ(restored->getChildCount(), 1u);
   EXPECT_EQ(restored->getChild(0)->getTag(), "player");
-
-  delete root;
-  delete restored;
 }
 
 // The angles a rotation was typed as are saved with it: 270 opens as 270,
@@ -332,11 +333,10 @@ TEST(PhSerializerTest, NodeKeepsItsEulerHint) {
       PhQuaternionf(PhVector3f::UnitY(), -PH_HALF_PI_F));
   node.setEulerHint({0.0f, 270.0f, 0.0f});
 
-  PhNode3d *restored =
+  auto restored =
       PhScene3dArchive::createNode(PhScene3dArchive::saveNode(node));
   ASSERT_NE(restored, nullptr);
   EXPECT_EQ(restored->eulerHint(), PhVector3f(0.0f, 270.0f, 0.0f));
-  delete restored;
 }
 
 // Container-of-references serializes as an array of id strings and reconnects
@@ -574,13 +574,12 @@ TEST(PhSceneArchiveTest, ContainerPublishAndInstantiate) {
   EXPECT_EQ(mat->getId(), "owner123#mat:mat0");
 
   // Instantiation references those published resources; saving emits the ids.
-  PhNode3d *node = PhScene3dArchive::instantiateContainer(*container);
+  auto node = PhScene3dArchive::instantiateContainer(*container);
   ASSERT_TRUE(node);
   const std::string json =
       PhScene3dArchive::saveNode(*node).dump(PhArchive::Format::JSON);
   EXPECT_NE(json.find("owner123#mesh:m0"), std::string::npos);
   EXPECT_NE(json.find("owner123#mat:mat0"), std::string::npos);
-  delete node;
 
   rs.finalize();
 }
@@ -612,17 +611,18 @@ TEST(PhSceneIdRemapTest, RewiresInternalRefsAndKeepsExternalOnes) {
 
 // A node subtree round-trips through a .prefab file on disk.
 TEST(PhSceneArchiveTest, PrefabFileRoundtrip) {
-  auto *root = new PhNode3d("Prefab");
+  auto root = std::make_unique<PhNode3d>("Prefab");
   root->transform().setPosition(PhVector3f(3.f, 0.f, 0.f));
   root->addComponent(std::make_shared<PhCameraComponent3d>());
-  auto *child = new PhNode3d("Child");
+  auto childOwned = std::make_unique<PhNode3d>("Child");
+  auto *child = childOwned.get();
   child->setTag("leaf");
-  root->addChild(child);
+  root->addChild(std::move(childOwned));
 
   const std::string path = "/tmp/ph_test_prefab.prefab";
   ASSERT_TRUE(PhScene3dArchive::savePrefab(*root, path));
 
-  PhNode3d *loaded = PhScene3dArchive::instantiatePrefab(path);
+  auto loaded = PhScene3dArchive::instantiatePrefab(path);
   ASSERT_NE(loaded, nullptr);
   EXPECT_EQ(loaded->getName(), "Prefab");
   EXPECT_FLOAT_EQ(loaded->transform().position().x(), 3.f);
@@ -632,20 +632,16 @@ TEST(PhSceneArchiveTest, PrefabFileRoundtrip) {
 
   // Instantiating is id-fresh, so the same prefab can be dropped repeatedly
   // into the scene that already holds the original.
-  PhNode3d *second = PhScene3dArchive::instantiatePrefab(path);
+  auto second = PhScene3dArchive::instantiatePrefab(path);
   ASSERT_NE(second, nullptr);
   EXPECT_NE(loaded->getId(), root->getId());
   EXPECT_NE(loaded->getId(), second->getId());
   EXPECT_NE(loaded->getChild(0)->getId(), second->getChild(0)->getId());
-
-  delete root;
-  delete loaded;
-  delete second;
 }
 
 // The same archive serializes identically through any backend format.
 TEST(PhSceneArchiveTest, FormatNeutralRoundtrip) {
-  auto *node = new PhNode3d("Fmt");
+  auto node = std::make_unique<PhNode3d>("Fmt");
   node->transform().setPosition(PhVector3f(7.f, 0.f, 0.f));
   const PhArchive archive = PhScene3dArchive::saveNode(*node);
 
@@ -654,13 +650,11 @@ TEST(PhSceneArchiveTest, FormatNeutralRoundtrip) {
     bool ok = false;
     PhArchive reparsed = PhArchive::parse(archive.dump(fmt), fmt, &ok);
     ASSERT_TRUE(ok);
-    PhNode3d *restored = PhScene3dArchive::createNode(reparsed);
+    auto restored = PhScene3dArchive::createNode(reparsed);
     ASSERT_NE(restored, nullptr);
     EXPECT_EQ(restored->getName(), "Fmt");
     EXPECT_FLOAT_EQ(restored->transform().position().x(), 7.f);
-    delete restored;
   }
-  delete node;
 }
 
 // Every project file carries the format it was written in, so a later

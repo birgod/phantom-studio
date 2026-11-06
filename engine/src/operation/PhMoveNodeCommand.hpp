@@ -70,12 +70,12 @@ public:
 
     if constexpr (PhNodeHasTransform<NodeT>) {
       const auto worldMatrix = node->transform().worldMatrix();
-      newParent->insertChild(node, _newIndex);
+      node->moveTo(*newParent, _newIndex);
       const auto localMatrix =
           newParent->transform().worldMatrix().inverse() * worldMatrix;
       node->transform().decompose(localMatrix);
     } else {
-      newParent->insertChild(node, _newIndex);
+      node->moveTo(*newParent, _newIndex);
     }
   }
 
@@ -84,7 +84,7 @@ public:
     auto *oldParent = _oldParentRef.get();
     if (!node || !oldParent)
       return;
-    oldParent->insertChild(node, _oldIndex);
+    node->moveTo(*oldParent, _oldIndex);
     setProp(node, "position", _oldPos);
     setProp(node, "rotation", _oldRot);
     setProp(node, "scale", _oldScale);

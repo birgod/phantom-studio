@@ -2,6 +2,7 @@
 
 #include "PhUrdfPhysics.hpp"
 #include <PhSceneContainer3dResource.hpp>
+#include <memory>
 #include <string>
 
 class PhDropServer;
@@ -48,17 +49,20 @@ private:
 // what makes a saved scene restorable; without it they are built privately.
 //
 // Axes are ROS's (PhRosAxes): a robot's forward is the scene's +z, its up +y.
-PhNode3d *importUrdfScene(const std::string &path,
-                          PhUrdfContainer3dResource *resources = nullptr,
-                          const PhUrdfPhysicsOptions &physics = {});
+std::unique_ptr<PhNode3d>
+importUrdfScene(const std::string &path,
+                PhUrdfContainer3dResource *resources = nullptr,
+                const PhUrdfPhysicsOptions &physics = {});
 
 // Poses a node as a URDF <origin> says, in its parent's frame.
 void setUrdfPose(PhNode3d &node, const PhUrdfPose &pose);
 
 // Import as a drop does: `path` names an asset (whose published resources the
 // subtree then references, so a saved scene restores it) or a plain file.
-PhNode3d *importUrdf(const std::string &path, PhDropServer &drops,
-                     const PhUrdfPhysicsOptions &physics = {});
+std::unique_ptr<PhNode3d> importUrdf(const std::string &path,
+                                     PhDropServer &drops,
+                                     const PhUrdfPhysicsOptions &physics = {});
 
 // Drop handler registered for .urdf.
-PhNode3d *importUrdfDrop(const PhDropPayload &payload, PhDropServer &instancer);
+std::unique_ptr<PhNode3d> importUrdfDrop(const PhDropPayload &payload,
+                                         PhDropServer &instancer);

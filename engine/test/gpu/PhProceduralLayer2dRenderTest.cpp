@@ -50,8 +50,7 @@ template <typename Content> struct LayerFixture {
   Content *content = nullptr;
 
   LayerFixture() {
-    auto *canvasNode = new PhNode2d("Canvas");
-    scene.getRootNode()->addChild(canvasNode);
+    auto *canvasNode = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
     canvasNode->setSize(
         {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
     auto canvasComp = std::make_shared<PhCanvasComponent2d>();
@@ -59,8 +58,7 @@ template <typename Content> struct LayerFixture {
     canvas = canvasComp.get();
     canvasNode->addComponent(std::move(canvasComp));
 
-    auto *node = new PhNode2d("Layer");
-    canvasNode->addChild(node);
+    auto *node = canvasNode->addChild(std::make_unique<PhNode2d>("Layer"));
     node->setSize(
         {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
     auto contentComp = std::make_shared<Content>();

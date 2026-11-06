@@ -108,8 +108,7 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
 
   // The sensor at the origin, looking down its node's +z as a camera node
   // does.
-  auto *node = new PhNode3d("Sensor");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Sensor"));
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setDevice(std::shared_ptr<PhDeviceResource>(device));
   sensor->setStride(1);

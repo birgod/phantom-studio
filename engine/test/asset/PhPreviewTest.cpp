@@ -422,13 +422,14 @@ TEST(PhPreviewScene, RendersSavedScene) {
   const fs::path scenePath = dir / "test.scene";
   {
     PhScene3d scene;
-    auto *cameraNode = new PhNode3d("Camera");
+    auto cameraNodeOwned = std::make_unique<PhNode3d>("Camera");
+    auto *cameraNode = cameraNodeOwned.get();
     cameraNode->transform().setPosition(PhVector3f(0.0f, 0.0f, 3.0f));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({512, 512});
     camera->setPerspective(45.0f, 0.1f, 100.0f);
     cameraNode->addComponent(camera);
-    scene.getRootNode()->addChild(cameraNode);
+    scene.getRootNode()->addChild(std::move(cameraNodeOwned));
     scene.setRuntimeCamera(camera.get());
     ASSERT_TRUE(
         PhScene3dArchive::saveToFile(scene, PhFilePath::toUtf8(scenePath)));
@@ -475,10 +476,11 @@ TEST(PhPreviewScene2d, RendersSavedScene) {
   const fs::path scenePath = dir / "test2d.scene";
   {
     PhScene2d scene;
-    auto *canvasNode = new PhNode2d("Canvas");
+    auto canvasNodeOwned = std::make_unique<PhNode2d>("Canvas");
+    auto *canvasNode = canvasNodeOwned.get();
     canvasNode->setSize({1920.0f, 1080.0f});
     canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
-    scene.getRootNode()->addChild(canvasNode);
+    scene.getRootNode()->addChild(std::move(canvasNodeOwned));
     ASSERT_TRUE(
         PhScene2dArchive::saveToFile(scene, PhFilePath::toUtf8(scenePath)));
   }

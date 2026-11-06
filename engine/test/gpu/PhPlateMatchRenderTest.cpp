@@ -166,8 +166,7 @@ protected:
     _studio = std::make_shared<PhScene3d>();
     _studio->setName("Studio");
     _studio->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
-    auto *cameraNode = new PhNode3d("Camera");
-    _studio->getRootNode()->addChild(cameraNode);
+    auto *cameraNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kWidth, kHeight});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
@@ -186,9 +185,10 @@ protected:
     auto bar = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makeBoxGeometry(0.2f, 10.0f, 0.01f));
     _keep.push_back(bar);
-    auto *barNode = new PhNode3d("Bar");
+    auto barNodeOwned = std::make_unique<PhNode3d>("Bar");
+    auto *barNode = barNodeOwned.get();
     barNode->transform().setPosition(PhVector3f(0.0f, 0.0f, kBarDistance));
-    _studio->getRootNode()->addChild(barNode);
+    _studio->getRootNode()->addChild(std::move(barNodeOwned));
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(bar));
     barNode->addComponent(std::move(mesh));
@@ -200,22 +200,19 @@ protected:
 
     _show = std::make_shared<PhScene2d>();
     _show->setName("Show");
-    auto *canvasNode = new PhNode2d("Program");
-    _show->getRootNode()->addChild(canvasNode);
+    auto *canvasNode = _show->getRootNode()->addChild(std::make_unique<PhNode2d>("Program"));
     canvasNode->setSize({static_cast<float>(kWidth), kHeight});
     auto canvas = std::make_shared<PhCanvasComponent2d>();
     _canvas = canvas.get();
     canvasNode->addComponent(std::move(canvas));
     // The last child is the front: the plate goes first.
-    auto *plateNode = new PhNode2d("Plate");
-    canvasNode->addChild(plateNode);
+    auto *plateNode = canvasNode->addChild(std::make_unique<PhNode2d>("Plate"));
     plateNode->setSize({static_cast<float>(kWidth), kHeight});
     auto plateLayer = std::make_shared<PhPlateSourceComponent2d>();
     _plateLayer = plateLayer.get();
     plateNode->addComponent(std::move(plateLayer));
     plateNode->addComponent(std::make_shared<PhRendererComponent2d>());
-    auto *layerNode = new PhNode2d("CG");
-    canvasNode->addChild(layerNode);
+    auto *layerNode = canvasNode->addChild(std::make_unique<PhNode2d>("CG"));
     layerNode->setSize({static_cast<float>(kWidth), kHeight});
     auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
     _layer = layer.get();
@@ -560,9 +557,10 @@ TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
     auto wallMesh = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makeBoxGeometry(40.0f, 40.0f, 0.1f));
     _keep.push_back(wallMesh);
-    auto *wall = new PhNode3d("Wall");
+    auto wallOwned = std::make_unique<PhNode3d>("Wall");
+    auto *wall = wallOwned.get();
     wall->transform().setPosition(PhVector3f(0.0f, 0.0f, kBarDistance + 2.0f));
-    _studio->getRootNode()->addChild(wall);
+    _studio->getRootNode()->addChild(std::move(wallOwned));
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(wallMesh));
     wall->addComponent(std::move(mesh));
@@ -570,10 +568,11 @@ TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
     renderer->setMaterialAt(0, catcher);
     wall->addComponent(std::move(renderer));
 
-    auto *sunNode = new PhNode3d("Sun");
+    auto sunNodeOwned = std::make_unique<PhNode3d>("Sun");
+    auto *sunNode = sunNodeOwned.get();
     sunNode->transform().setRotation(PhQuaternionf(Eigen::Quaternionf(
         Eigen::AngleAxisf(kAngle, Eigen::Vector3f::UnitY()))));
-    _studio->getRootNode()->addChild(sunNode);
+    _studio->getRootNode()->addChild(std::move(sunNodeOwned));
     auto sun = std::make_shared<PhLightComponent3d>();
     sun->setLightType(PhLightComponent3d::LightType::Directional);
     sun->setIntensity(kDirect);

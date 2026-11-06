@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhSceneContainer3dResource.hpp>
+#include <memory>
 #include <string>
 
 class PhDropServer;
@@ -38,8 +39,9 @@ public:
 // Coordinate handling: MuJoCo is Z-up, Phantom is Y-up. Positions, rotations,
 // geometry and physics data are converted into Phantom's frame as they are
 // imported; the returned root therefore has no compensating rotation.
-PhNode3d *importMujocoScene(const std::string &path,
-                            PhMujocoContainer3dResource *visuals = nullptr);
+std::unique_ptr<PhNode3d>
+importMujocoScene(const std::string &path,
+                  PhMujocoContainer3dResource *visuals = nullptr);
 
 // Register the MuJoCo engine plugins shipped with this module. A scene that
 // names one may reach the physics world without any MJCF having been imported.
@@ -48,5 +50,5 @@ void loadMujocoPlugins();
 // Drop handler registered for MJCF extensions. Resolves the dropped file's
 // asset first so the subtree references published visuals (see above), then
 // builds the subtree. Exposed so the drop path itself is testable.
-PhNode3d *importMujocoDrop(const PhDropPayload &payload,
-                           PhDropServer &instancer);
+std::unique_ptr<PhNode3d> importMujocoDrop(const PhDropPayload &payload,
+                                           PhDropServer &instancer);

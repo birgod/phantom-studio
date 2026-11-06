@@ -222,8 +222,7 @@ TEST_F(PhSceneAssetTest, ANodeAddedAndRemovedLeavesTheSceneSaved) {
   EXPECT_TRUE(scenes->isSceneModified(path));
   runtime->runTaskSync([&](PhScene &scene) {
     auto *root3d = static_cast<PhScene3d &>(scene).getRootNode();
-    root3d->removeChild(node);
-    delete node;
+    root3d->takeChild(node);
   });
   EXPECT_FALSE(scenes->isSceneModified(path));
   scenes->unregisterScene(path);

@@ -22,11 +22,11 @@ public:
   // Restores the archive as-is, keeping the stored object ids. Use when the
   // subtree is the only copy (loading a scene).
   static PhArchive saveNode(const PhNode3d &node);
-  static PhNode3d *createNode(const PhArchive &node);
+  static std::unique_ptr<PhNode3d> createNode(const PhArchive &node);
 
   // Restores the archive under fresh object ids (see PhSceneIdRemap). Use when
   // the original may still be in the scene: prefab drops, duplicate, paste.
-  static PhNode3d *instantiateNode(const PhArchive &node);
+  static std::unique_ptr<PhNode3d> instantiateNode(const PhArchive &node);
 
   // One component on its own, as a node's list holds it: the unit Copy
   // Component carries. instantiateComponent gives it a fresh id; null when the
@@ -37,14 +37,14 @@ public:
 
   // Prefab file I/O: a prefab is just a node subtree on disk.
   static bool savePrefab(const PhNode3d &node, const std::string &path);
-  static PhNode3d *instantiatePrefab(const std::string &path);
+  static std::unique_ptr<PhNode3d> instantiatePrefab(const std::string &path);
 
   // Instantiate an imported container's node graph as a PhNode3d hierarchy.
   // Each primitive becomes a node with a PhMeshRendererComponent3d that
   // references the container's published sub-resources (mesh + material).
   // The container must already be published (PhAssetServer::openAsset) so its
   // sub-resources carry stable global ids that round-trip on save.
-  static PhNode3d *
+  static std::unique_ptr<PhNode3d>
   instantiateContainer(const PhSceneContainer3dResource &container);
 
   // refsOut, when given, collects the live objects behind every reference

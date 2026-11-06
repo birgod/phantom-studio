@@ -52,8 +52,7 @@ protected:
     ASSERT_NE(_scenes, nullptr);
     _scene = std::make_shared<PhScene2d>();
 
-    _canvasNode = new PhNode2d("Main");
-    _scene->getRootNode()->addChild(_canvasNode);
+    _canvasNode = _scene->getRootNode()->addChild(std::make_unique<PhNode2d>("Main"));
     _canvasNode->setSize(
         {static_cast<float>(kSize), static_cast<float>(kSize)});
     auto canvas = std::make_shared<PhCanvasComponent2d>();
@@ -62,8 +61,7 @@ protected:
 
     // Half the canvas, off-centre, so the picture is not the same upside
     // down: an orientation the copy got wrong has to show.
-    auto *fill = new PhNode2d("Fill");
-    _canvasNode->addChild(fill);
+    auto *fill = _canvasNode->addChild(std::make_unique<PhNode2d>("Fill"));
     fill->setSize({static_cast<float>(kSize), static_cast<float>(kSize) / 2});
     fill->setPosition({0.0f, static_cast<float>(kSize) / 4});
     auto renderer = std::make_shared<PhRendererComponent2d>();

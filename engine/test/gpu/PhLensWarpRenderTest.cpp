@@ -84,8 +84,7 @@ struct CardScene {
       for (const float v : {0.08f, 0.5f, 0.92f}) {
         const PhVector3f at = k.deproject(u * kWidth, v * kHeight, z);
         places.push_back(at);
-        auto *card = new PhNode3d("Card");
-        scene.getRootNode()->addChild(card);
+        auto *card = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
         card->transform().setPosition(PhVector3f(at.x(), -at.y(), at.z()));
         card->transform().setRotation(PhQuaternionf(
             PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
@@ -96,8 +95,7 @@ struct CardScene {
         renderer->setMaterialAt(0, material);
         card->addComponent(std::move(renderer));
       }
-    auto *eye = new PhNode3d("Eye");
-    scene.getRootNode()->addChild(eye);
+    auto *eye = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
     camera = std::make_shared<PhCameraComponent3d>();
     camera->setPerspective(50.0f, 0.1f, 50.0f);
     camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::None);
@@ -205,8 +203,7 @@ TEST_F(PhLensWarpRender, ATextureTargetBendsTheSame) {
   fixture.camera->setTargetTexture(PhRef<PhRenderTextureResource>(target));
 
   // What draws target textures: a view of anything else.
-  auto *other = new PhNode3d("Other");
-  fixture.scene.getRootNode()->addChild(other);
+  auto *other = fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Other"));
   auto viewer = std::make_shared<PhCameraComponent3d>();
   viewer->setPerspective(50.0f, 0.1f, 50.0f);
   other->addComponent(viewer);

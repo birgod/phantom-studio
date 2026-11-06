@@ -161,8 +161,7 @@ TEST(PhSceneEditsTest, ParentsAndWhatCanBeSelected) {
 
 TEST(PhSceneEditsTest, TwoDimensionalNodesToo) {
   PhScene2d scene;
-  auto *layer = new PhNode2d("Layer");
-  scene.getRootNode()->addChild(layer);
+  auto *layer = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Layer"));
   const Ids copies =
       phDuplicateSceneObjects(scene, nullptr, Ids{layer->getId()});
   ASSERT_EQ(copies.size(), 1u);

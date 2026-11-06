@@ -3,6 +3,7 @@
 #include "PhCommand.hpp"
 #include "PhRef.hpp"
 #include <cstddef>
+#include <memory>
 #include <string>
 
 // Removes a node (and its subtree) from its parent. The command owns the node
@@ -10,9 +11,8 @@
 template <typename NodeT> class PhDeleteNodeCommand : public PhCommand {
   PhRef<NodeT> _parentRef;
   PhRef<NodeT> _nodeRef;
-  NodeT *_savedNode = nullptr; // held only while deleted (_ownsNode)
+  std::unique_ptr<NodeT> _savedNode; // held only while deleted
   size_t _childIndex = 0;
-  bool _ownsNode = false;
 
   // The parent's child of the node's id: what stopping play rebuilt it as.
   NodeT *rebuiltNode() const {
@@ -51,35 +51,26 @@ public:
     }
   }
 
-  ~PhDeleteNodeCommand() override {
-    if (_ownsNode)
-      delete _savedNode;
-  }
-
   void execute() override {
-    if (_ownsNode)
+    if (_savedNode)
       return;
     auto *node = liveNode();
     auto *parent = node ? node->getParent() : nullptr;
     if (!parent)
       return;
-    parent->removeChild(node);
-    _savedNode = node;
-    _ownsNode = true;
+    _savedNode = parent->takeChild(node);
   }
 
   void undo() override {
     auto *parent = _parentRef.get();
-    if (!_ownsNode || !parent)
+    if (!_savedNode || !parent)
       return;
     // Deleted during play, then play stopped: the rewind already brought it
     // back as a new object, and a second one under its id is not to be had.
     if (rebuiltNode())
-      delete _savedNode;
+      _savedNode.reset();
     else
-      parent->insertChild(_savedNode, _childIndex);
-    _savedNode = nullptr;
-    _ownsNode = false;
+      parent->insertChild(std::move(_savedNode), _childIndex);
   }
 
   std::string getName() const override { return "Delete Node"; }

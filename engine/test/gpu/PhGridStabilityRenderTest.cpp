@@ -67,12 +67,10 @@ struct GridScene {
   float elevation = kElevation;
 
   GridScene() {
-    auto *gridNode = new PhNode3d("Grid");
-    scene.getRootNode()->addChild(gridNode);
+    auto *gridNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Grid"));
     gridNode->addComponent(std::make_shared<PhGridRendererComponent3d>());
 
-    cameraNode = new PhNode3d("Camera");
-    scene.getRootNode()->addChild(cameraNode);
+    cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
   }

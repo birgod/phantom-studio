@@ -110,9 +110,9 @@ TEST(PhantomMujocoImportTest,
             nullptr);
 
   PhScene3d scene;
-  auto *root = importMujocoScene(kOfficialHundredHumanoidsPath, &visuals);
+  auto root = importMujocoScene(kOfficialHundredHumanoidsPath, &visuals);
   ASSERT_NE(root, nullptr);
-  scene.getRootNode()->addChild(root);
+  scene.getRootNode()->addChild(std::move(root));
   const auto snapshot = scene.buildPhysicsSnapshot();
   EXPECT_EQ(snapshot.bodies.size(), 1301u);
   EXPECT_EQ(snapshot.colliders.size(), 1901u);
@@ -217,11 +217,11 @@ TEST(PhantomMujocoImportTest, FolderImportKeepsMugSceneAsCanonicalAsset) {
 TEST(PhantomMujocoImportTest, ImportsTactileMeshSensorsForEveryBackend) {
   const auto path = std::filesystem::path(phMujocoModel("tactile/tactile.xml"));
   PhScene3d scene;
-  auto *importedRoot = importMujocoScene(path.string());
+  auto importedRoot = importMujocoScene(path.string());
   if (!importedRoot && !mjp_getPlugin("mujoco.sdf.gear", nullptr))
     GTEST_SKIP() << "MuJoCo plugin 'mujoco.sdf.gear' is not in this build";
   ASSERT_NE(importedRoot, nullptr);
-  scene.getRootNode()->addChild(importedRoot);
+  scene.getRootNode()->addChild(std::move(importedRoot));
   EXPECT_NE(scene.findObjectById("mjsensor_0"), nullptr);
   EXPECT_NE(scene.findObjectById("mjsensor_1"), nullptr);
 

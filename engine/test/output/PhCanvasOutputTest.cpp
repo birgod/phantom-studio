@@ -30,12 +30,13 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
   auto scene = std::make_shared<PhScene2d>();
   scene->setName("OutputTest");
 
-  auto *canvasNode = new PhNode2d("Canvas");
+  auto canvasNodeOwned = std::make_unique<PhNode2d>("Canvas");
+  auto *canvasNode = canvasNodeOwned.get();
   canvasNode->setSize({1280.0f, 720.0f});
   auto canvas = std::make_shared<PhCanvasComponent2d>();
   canvas->setBackgroundColor(PhColor{0.10f, 0.45f, 0.20f, 1.0f});
   canvasNode->addComponent(canvas);
-  scene->getRootNode()->addChild(canvasNode);
+  scene->getRootNode()->addChild(std::move(canvasNodeOwned));
   const std::string canvasId = canvasNode->getId();
 
   ASSERT_TRUE(scenes->registerScene("OutputTest", scene));

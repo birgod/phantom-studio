@@ -17,7 +17,7 @@ struct PhNode3d::Impl {
   PhNode3d *self = nullptr;
   PhScene *scene = nullptr;
   PhNode3d *parent = nullptr;
-  std::vector<PhNode3d *> children;
+  std::vector<std::unique_ptr<PhNode3d>> children;
 
   PhTransformf transform;
   std::optional<PhTransformf> savedPose;
@@ -112,22 +112,22 @@ PhNode3d::PhNode3d(const std::string &name) : _impl(std::make_unique<Impl>()) {
 PhNode3d::~PhNode3d() {
   _impl->transform.setOnChangedCallback(nullptr);
 
-  // Detach from parent without going through setParent (avoids modification
-  // of a parent that may itself be mid-destruction)
+  // Destroyed while still a child, by something other than the parent that
+  // owns it: let go of the ownership without destroying it again.
   if (_impl->parent) {
     auto &siblings = _impl->parent->_impl->children;
-    siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
-                   siblings.end());
+    if (auto it = std::ranges::find(siblings, this, &std::unique_ptr<PhNode3d>::get);
+        it != siblings.end()) {
+      (void)it->release();
+      siblings.erase(it);
+    }
     _impl->parent = nullptr;
   }
 
-  // Delete children recursively. Null out each child's parent pointer first
-  // so the child destructor does not try to remove itself from our (already
-  // being destroyed) children list.
-  for (auto *child : _impl->children) {
+  // The children go with this node. Cut each one's way back first, so none
+  // looks for itself among siblings that are being destroyed.
+  for (const auto &child : _impl->children)
     child->_impl->parent = nullptr;
-    delete child;
-  }
   _impl->children.clear();
 
   // Disconnect components from this node before releasing shared_ptrs.
@@ -177,103 +177,90 @@ void PhNode3d::dropSavedPose() {
   }
 }
 
-void PhNode3d::setParent(PhNode3d *parent) {
-  if (_impl->parent == parent) {
-    return;
-  }
-
-  auto *oldParent = _impl->parent;
-  releaseChildLifecycleForParent(*this, parent);
-
-  // Remove from old parent's children
-  if (oldParent) {
-    auto &siblings = oldParent->_impl->children;
-    siblings.erase(std::remove(siblings.begin(), siblings.end(), this),
-                   siblings.end());
-  }
-
-  _impl->parent = parent;
-
-  if (_impl->parent) {
-    _impl->parent->_impl->children.push_back(this);
-  }
-
-  _impl->transform.setParent(parent ? &parent->_impl->transform : nullptr);
-  setScene(parent ? parent->getScene() : nullptr);
-  syncChildLifecycleToParent(*this, parent);
-
-  notifyPropertyChanged("parent");
-  if (oldParent) {
-    oldParent->notifyPropertyChanged("children");
-  }
-  if (parent) {
-    parent->notifyPropertyChanged("children");
-  }
-}
-
 PhNode3d *PhNode3d::getParent() const { return _impl->parent; }
 
-void PhNode3d::addChild(PhNode3d *child) {
-  if (!child || child == this) {
+void PhNode3d::adoptChild(std::unique_ptr<PhNode3d> child, size_t index) {
+  if (!child)
     return;
-  }
-  child->setParent(this);
-}
-
-PhNode3d *PhNode3d::createChild(const std::string &name) {
-  auto *child = new PhNode3d(name);
-  addChild(child);
-  return child;
-}
-
-void PhNode3d::insertChild(PhNode3d *child, size_t index) {
-  if (!child || child == this) {
-    return;
-  }
-
-  auto *oldParent = child->_impl->parent;
-  releaseChildLifecycleForParent(*child, this);
-  if (oldParent) {
-    auto &siblings = oldParent->_impl->children;
-    auto it = std::find(siblings.begin(), siblings.end(), child);
-    if (it != siblings.end()) {
-      if (oldParent == this) {
-        const auto oldIndex = static_cast<size_t>(it - siblings.begin());
-        if (oldIndex < index)
-          --index;
-      }
-      siblings.erase(it);
+  PhNode3d *raw = child.get();
+  for (const PhNode3d *above = this; above; above = above->_impl->parent)
+    if (above == raw) {
+      PH_LOG_ERROR("Node '{}' cannot be put under its own descendant '{}'",
+                   raw->getName(), getName());
+      // Destroying it would destroy this node too.
+      (void)child.release();
+      return;
     }
-  }
-
+  releaseChildLifecycleForParent(*raw, this);
   index = std::min(index, _impl->children.size());
   _impl->children.insert(
-      _impl->children.begin() + static_cast<std::ptrdiff_t>(index), child);
-  child->_impl->parent = this;
+      _impl->children.begin() + static_cast<std::ptrdiff_t>(index),
+      std::move(child));
+  raw->_impl->parent = this;
+  raw->_impl->transform.setParent(&_impl->transform);
+  raw->setScene(getScene());
+  syncChildLifecycleToParent(*raw, this);
 
-  child->_impl->transform.setParent(&_impl->transform);
-  child->setScene(getScene());
-  syncChildLifecycleToParent(*child, this);
-
-  child->notifyPropertyChanged("parent");
-  if (oldParent)
-    oldParent->notifyPropertyChanged("children");
+  raw->notifyPropertyChanged("parent");
   notifyPropertyChanged("children");
 }
 
-void PhNode3d::removeChild(PhNode3d *child) {
-  if (!child) {
-    return;
-  }
+PhNode3d *PhNode3d::createChild(const std::string &name) {
+  return addChild(std::make_unique<PhNode3d>(name));
+}
 
-  if (child->getParent() == this) {
-    child->setParent(nullptr);
-  }
+void PhNode3d::moveTo(PhNode3d &parent, size_t index) {
+  PhNode3d *oldParent = _impl->parent;
+  if (!oldParent)
+    return;
+  for (const PhNode3d *above = &parent; above; above = above->_impl->parent)
+    if (above == this)
+      return;
+
+  releaseChildLifecycleForParent(*this, &parent);
+  auto &siblings = oldParent->_impl->children;
+  auto it = std::ranges::find(siblings, this, &std::unique_ptr<PhNode3d>::get);
+  if (oldParent == &parent &&
+      static_cast<size_t>(it - siblings.begin()) < index)
+    --index;
+  std::unique_ptr<PhNode3d> self = std::move(*it);
+  siblings.erase(it);
+
+  auto &children = parent._impl->children;
+  index = std::min(index, children.size());
+  children.insert(children.begin() + static_cast<std::ptrdiff_t>(index),
+                  std::move(self));
+  _impl->parent = &parent;
+  _impl->transform.setParent(&parent._impl->transform);
+  setScene(parent.getScene());
+  syncChildLifecycleToParent(*this, &parent);
+
+  notifyPropertyChanged("parent");
+  if (oldParent != &parent)
+    oldParent->notifyPropertyChanged("children");
+  parent.notifyPropertyChanged("children");
+}
+
+std::unique_ptr<PhNode3d> PhNode3d::takeChild(PhNode3d *child) {
+  if (!child || child->_impl->parent != this)
+    return nullptr;
+  releaseChildLifecycleForParent(*child, nullptr);
+  auto it = std::ranges::find(_impl->children, child,
+                              &std::unique_ptr<PhNode3d>::get);
+  std::unique_ptr<PhNode3d> taken = std::move(*it);
+  _impl->children.erase(it);
+  child->_impl->parent = nullptr;
+  child->_impl->transform.setParent(nullptr);
+  child->setScene(nullptr);
+
+  child->notifyPropertyChanged("parent");
+  notifyPropertyChanged("children");
+  return taken;
 }
 
 PhNode3d *PhNode3d::getChild(size_t index) const {
   if (index < _impl->children.size()) {
-    return _impl->children[index];
+    return _impl->children[index].get();
   }
   return nullptr;
 }
@@ -281,7 +268,11 @@ PhNode3d *PhNode3d::getChild(size_t index) const {
 size_t PhNode3d::getChildCount() const { return _impl->children.size(); }
 
 std::vector<PhNode3d *> PhNode3d::getChildren() const {
-  return _impl->children;
+  std::vector<PhNode3d *> children;
+  children.reserve(_impl->children.size());
+  for (const auto &child : _impl->children)
+    children.push_back(child.get());
+  return children;
 }
 
 PhNode3d *PhNode3d::findByPath(const std::string &fullPath) const {
@@ -562,7 +553,7 @@ PhComponent3d *
 PhNode3d::findComponentInChildren(const std::string &typeName) const {
   if (auto *component = findComponent(typeName))
     return component;
-  for (auto *child : _impl->children) {
+  for (const auto &child : _impl->children) {
     if (child) {
       if (auto *component = child->findComponentInChildren(typeName))
         return component;
@@ -599,14 +590,14 @@ void PhNode3d::load() {
   PhSceneObject::load();
   for (auto &component : _impl->components)
     component->load();
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->load();
 }
 
 void PhNode3d::unload() {
   if (!isLoaded())
     return;
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->unload();
   for (auto &component : _impl->components)
     component->unload();
@@ -621,14 +612,14 @@ void PhNode3d::start() {
     for (auto &component : _impl->components)
       component->start();
   }
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->start();
 }
 
 void PhNode3d::stop() {
   if (!isStarted())
     return;
-  for (auto *child : _impl->children)
+  for (const auto &child : _impl->children)
     child->stop();
   for (auto &component : _impl->components)
     component->stop();
@@ -654,7 +645,7 @@ void PhNode3d::update(double deltaTime) {
     }
   }
 
-  for (auto *child : _impl->children) {
+  for (const auto &child : _impl->children) {
     child->update(deltaTime);
   }
 
@@ -784,20 +775,20 @@ PhScene *PhNode3d::getScene() const { return _impl->scene; }
 void PhNode3d::setScene(PhScene *scene) {
   _impl->scene = scene;
 
-  for (auto *child : _impl->children) {
+  for (const auto &child : _impl->children) {
     child->setScene(scene);
   }
 }
 
 PhNode3d *PhNode3d::findChild(const std::string &name, bool recursive) const {
-  for (auto *child : _impl->children) {
+  for (const auto &child : _impl->children) {
     if (child && child->getName() == name) {
-      return child;
+      return child.get();
     }
   }
 
   if (recursive) {
-    for (auto *child : _impl->children) {
+    for (const auto &child : _impl->children) {
       if (auto *found = child->findChild(name, true)) {
         return found;
       }
@@ -843,7 +834,7 @@ bool PhNode3d::onEvent(const PhEvent &event) {
       return true;
   }
 
-  for (auto *child : _impl->children) {
+  for (const auto &child : _impl->children) {
     if (child->onEvent(event))
       return true;
   }

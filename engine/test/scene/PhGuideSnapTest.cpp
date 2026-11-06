@@ -16,8 +16,7 @@ constexpr float kSize = 1200.0f;
 // A guide covering a 1200x600 rect centred on the origin, cut into `columns`
 // by `rows`.
 PhGuideComponent2d *makeGuide(PhScene2d &scene, int columns, int rows) {
-  auto *node = new PhNode2d("Guide");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Guide"));
   node->setSize({kSize, kSize / 2.0f});
   auto guide = std::make_shared<PhGuideComponent2d>();
   guide->setColumns(columns);

@@ -131,8 +131,9 @@ TEST(PhDropServerTest, RegisteredFactoryEnablesATypeThroughItsBase) {
   EXPECT_FALSE(drops.canAccept(PhDropTarget::Scene3d, payload));
 
   drops.register3d("TextureResource",
-                   [](const PhDropPayload &, PhDropServer &) -> PhNode3d * {
-                     return new PhNode3d("from-factory");
+                   [](const PhDropPayload &,
+                      PhDropServer &) -> std::unique_ptr<PhNode3d> {
+                     return std::make_unique<PhNode3d>("from-factory");
                    });
   EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene3d, payload));
 
@@ -176,8 +177,9 @@ TEST(PhDropServerTest, FileImporterClaimsAnExtension) {
   EXPECT_FALSE(drops.hasFileImporter3d("mjcf"));
 
   drops.registerFileImporter3d(
-      "MJCF", [](const PhDropPayload &, PhDropServer &) -> PhNode3d * {
-        return new PhNode3d("imported");
+      "MJCF", [](const PhDropPayload &,
+                      PhDropServer &) -> std::unique_ptr<PhNode3d> {
+        return std::make_unique<PhNode3d>("imported");
       });
   // Registration and lookup are both case-insensitive.
   EXPECT_TRUE(drops.hasFileImporter3d("mjcf"));
@@ -194,8 +196,9 @@ TEST(PhDropServerTest, OutcomeOwnsTheProducedNode) {
   PhDropServer drops;
   drops.initialize();
   drops.register2d("TextureResource",
-                   [](const PhDropPayload &, PhDropServer &) -> PhNode2d * {
-                     return new PhNode2d("sprite");
+                   [](const PhDropPayload &,
+                      PhDropServer &) -> std::unique_ptr<PhNode2d> {
+                     return std::make_unique<PhNode2d>("sprite");
                    });
 
   PhDropSlot slot;

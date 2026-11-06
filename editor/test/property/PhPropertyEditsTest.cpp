@@ -211,16 +211,13 @@ TEST_F(PhPropertyEditsTest,
   PhScene2d scene;
   // Two canvases of one name -- what a new scene starts with -- and a layer on
   // the first showing the second.
-  auto *wall = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(wall);
+  auto *wall = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   wall->setSize({3840.0f, 2160.0f});
   wall->addComponent(std::make_shared<PhCanvasComponent2d>());
-  auto *content = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(content);
+  auto *content = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   content->setSize({1920.0f, 1080.0f});
   content->addComponent(std::make_shared<PhCanvasComponent2d>());
-  auto *layer = new PhNode2d("Layer");
-  wall->addChild(layer);
+  auto *layer = wall->addChild(std::make_unique<PhNode2d>("Layer"));
   auto source = std::make_shared<PhCanvasSourceComponent2d>();
   auto *raw = source.get();
   layer->addComponent(std::move(source));
@@ -253,13 +250,11 @@ TEST_F(PhPropertyEditsTest, ANodeDroppedOnAnObjectChoiceStandsForItsComponent) {
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   auto studio = std::make_shared<PhScene3d>();
-  auto *cameraNode = new PhNode3d("Stage Cam");
-  studio->getRootNode()->addChild(cameraNode);
+  auto *cameraNode = studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Stage Cam"));
   auto camera = std::make_shared<PhCameraComponent3d>();
   const std::string cameraId = camera->getId();
   cameraNode->addComponent(std::move(camera));
-  auto *other = new PhNode3d("Prop");
-  studio->getRootNode()->addChild(other);
+  auto *other = studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Prop"));
   ASSERT_TRUE(scenes->registerScene("scenes/drop.scene", studio));
   ASSERT_TRUE(scenes->loadScene(scenes->getSceneId("scenes/drop.scene")));
 

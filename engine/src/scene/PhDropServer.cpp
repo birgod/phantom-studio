@@ -133,7 +133,8 @@ bool PhDropServer::hasFileImporter3d(const std::string &extension) const {
   return _impl->fileImporters3d.contains(lowered(extension));
 }
 
-PhNode3d *PhDropServer::importFile3d(const std::string &filePath) {
+std::unique_ptr<PhNode3d>
+PhDropServer::importFile3d(const std::string &filePath) {
   const auto it = _impl->fileImporters3d.find(extensionOf(filePath));
   if (it == _impl->fileImporters3d.end())
     return nullptr;
@@ -273,17 +274,18 @@ std::optional<PhVector2f> textureSize(const PhTextureResource &texture,
 // A layer showing `source` -- a sprite for a texture, a player for a media
 // input -- drawn by a renderer on the same node (the source/renderer split),
 // and sized to the picture so it lands pixel for pixel.
-PhNode2d *newLayer(const std::string &name,
-                   std::shared_ptr<PhComponent2d> source,
-                   std::optional<PhVector2f> size) {
-  auto *node = new PhNode2d(name);
+std::unique_ptr<PhNode2d> newLayer(const std::string &name,
+                                   std::shared_ptr<PhComponent2d> source,
+                                   std::optional<PhVector2f> size) {
+  auto node = std::make_unique<PhNode2d>(name);
   node->setSize(size.value_or(kFallbackLayerSize));
   node->addComponent(std::move(source));
   node->addComponent(std::make_shared<PhRendererComponent2d>());
   return node;
 }
 
-PhNode2d *layerFor(PhDropServer &server, const PhDropPayload &payload) {
+std::unique_ptr<PhNode2d> layerFor(PhDropServer &server,
+                                   const PhDropPayload &payload) {
   auto resource = server.resolveResource(payload);
   if (!resource)
     return nullptr;
@@ -376,7 +378,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
   }
 
   case PhDropTarget::Scene2d: {
-    PhNode2d *node = nullptr;
+    std::unique_ptr<PhNode2d> node;
     if (endsWith(payload.path, ".prefab")) {
       node = PhScene2dArchive::instantiatePrefab(payload.path);
     } else if (const auto *factory =
@@ -388,7 +390,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     }
     if (node && slot.hasPosition)
       node->setPosition(slot.position);
-    outcome.node2d.reset(node);
+    outcome.node2d = std::move(node);
     return outcome;
   }
 
@@ -398,7 +400,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
 
   // --- Scene3d ---
   if (endsWith(payload.path, ".prefab")) {
-    outcome.node3d.reset(PhScene3dArchive::instantiatePrefab(payload.path));
+    outcome.node3d = PhScene3dArchive::instantiatePrefab(payload.path);
     return outcome;
   }
 
@@ -418,13 +420,13 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
       // subresources; the file it reads travels separately.
       PhDropPayload p = payload;
       p.sourcePath = importPath;
-      outcome.node3d.reset(it->second(p, *this));
+      outcome.node3d = it->second(p, *this);
       return outcome;
     }
   }
 
   if (const auto *factory = _impl->factories3d.find(payload.typeName)) {
-    outcome.node3d.reset((*factory)(payload, *this));
+    outcome.node3d = (*factory)(payload, *this);
     return outcome;
   }
 
@@ -456,7 +458,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     }
     return outcome;
   }
-  outcome.node3d.reset(PhScene3dArchive::instantiateContainer(*container));
+  outcome.node3d = PhScene3dArchive::instantiateContainer(*container);
   return outcome;
 }
 

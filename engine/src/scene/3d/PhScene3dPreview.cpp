@@ -75,7 +75,7 @@ struct PhScene3dPreview::Impl {
       orbit.apply(*cameraNode);
   }
 
-  bool setupScene(PhNode3d *root);
+  bool setupScene(std::unique_ptr<PhNode3d> root);
   // Frame `boundsRoot`'s geometry with a fresh camera added to `scn`.
   bool addFramingCamera(PhScene3d &scn, PhNode3d *boundsRoot);
 };
@@ -100,8 +100,7 @@ bool PhScene3dPreview::Impl::addFramingCamera(PhScene3d &scn,
   const float farPlane = distance + radius * 4.0f;
   orbit.frame(center, distance, kHomeDirection);
 
-  auto *builtCameraNode = new PhNode3d("PreviewCamera");
-  scn.getRootNode()->addChild(builtCameraNode);
+  auto *builtCameraNode = scn.getRootNode()->createChild("PreviewCamera");
   auto camera = std::make_shared<PhCameraComponent3d>();
   builtCameraNode->addComponent(camera);
   // Square, drawn at whatever size the thumbnail is: only the shape matters.
@@ -113,12 +112,12 @@ bool PhScene3dPreview::Impl::addFramingCamera(PhScene3d &scn,
   return true;
 }
 
-// Frame `root`'s bounds and build the camera; takes ownership of `root` via
-// the scene (deleted on failure too).
-bool PhScene3dPreview::Impl::setupScene(PhNode3d *root) {
+// Frame `root`'s bounds and build the camera; the scene takes `root` (and
+// destroys it on failure too).
+bool PhScene3dPreview::Impl::setupScene(std::unique_ptr<PhNode3d> root) {
   auto builtScene = std::make_unique<PhScene3d>();
-  builtScene->getRootNode()->addChild(root);
-  if (!addFramingCamera(*builtScene, root))
+  PhNode3d *placed = builtScene->getRootNode()->addChild(std::move(root));
+  if (!addFramingCamera(*builtScene, placed))
     return false;
   scene = std::move(builtScene);
   return true;
@@ -131,8 +130,8 @@ bool PhScene3dPreview::open(const std::string &sourcePath) {
   // drop: an MJCF container publishes only visuals, and the node tree comes
   // from the importer.
   if (auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>()) {
-    if (PhNode3d *root = drops->importFile3d(sourcePath))
-      return _impl->setupScene(root);
+    if (auto root = drops->importFile3d(sourcePath))
+      return _impl->setupScene(std::move(root));
     // The importer owns the format and has said why it failed. No codec reads
     // it, so the container would only blame a plugin that is in fact loaded.
     const std::string extension =
@@ -146,10 +145,10 @@ bool PhScene3dPreview::open(const std::string &sourcePath) {
   if (!container->loadFromFile(sourcePath))
     return false;
 
-  PhNode3d *root = PhScene3dArchive::instantiateContainer(*container);
+  auto root = PhScene3dArchive::instantiateContainer(*container);
   if (!root)
     return false;
-  if (!_impl->setupScene(root))
+  if (!_impl->setupScene(std::move(root)))
     return false;
   _impl->container = std::move(container);
   return true;
@@ -160,7 +159,7 @@ bool PhScene3dPreview::openMesh(std::shared_ptr<PhMesh3dResource> mesh) {
   if (!mesh)
     return false;
 
-  auto *node = new PhNode3d("PreviewMesh");
+  auto node = std::make_unique<PhNode3d>("PreviewMesh");
   auto meshComp = std::make_shared<PhMeshComponent3d>();
   meshComp->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
   node->addComponent(std::move(meshComp));
@@ -170,7 +169,7 @@ bool PhScene3dPreview::openMesh(std::shared_ptr<PhMesh3dResource> mesh) {
   clay->setBaseColor(kClayColor);
   meshRenderer->setMaterials({std::move(clay)});
   node->addComponent(std::move(meshRenderer));
-  return _impl->setupScene(node);
+  return _impl->setupScene(std::move(node));
 }
 
 bool PhScene3dPreview::openScene(const std::string &scenePath) {

@@ -56,7 +56,7 @@ TEST(PhLighting3dTest, PointTakesWorldPosition) {
   auto *parent = scene.createNode("Rig");
   parent->transform().setPosition(PhVector3f(1.0f, 2.0f, 3.0f));
   auto *node = scene.createNode("Bulb");
-  node->setParent(parent);
+  node->moveTo(*parent);
   node->transform().setPosition(PhVector3f(0.0f, 1.0f, 0.0f));
 
   auto *light = addLight(node, PhLightComponent3d::LightType::Point);

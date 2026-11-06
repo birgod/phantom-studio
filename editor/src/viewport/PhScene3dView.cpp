@@ -86,11 +86,8 @@ void placeUnder(PhNode3d &node, const PhNode3d &parent, const PhVector3f &w) {
 }
 
 void deleteNode(PhNode3d *node) {
-  if (!node)
-    return;
-  if (auto *parent = node->getParent())
-    parent->removeChild(node);
-  delete node;
+  if (auto *parent = node ? node->getParent() : nullptr)
+    parent->takeChild(node);
 }
 
 // ---------------------------------------------------------------------------
@@ -593,11 +590,8 @@ void PhScene3dView::insertAt(
           auto *preview = findNode3dById(&scene3d, previewId);
           if (!preview)
             return;
-          while (preview->getChildCount() > 0) {
-            PhNode3d *child = preview->getChild(0);
-            preview->removeChild(child);
-            nodes.emplace_back(child);
-          }
+          while (preview->getChildCount() > 0)
+            nodes.push_back(preview->takeChild(preview->getChild(0)));
           deleteNode(preview);
         } else {
           nodes = std::move(*made);
@@ -699,7 +693,7 @@ void PhScene3dView::beginDropPreview(const QString &descriptor, qreal vpX,
   for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
     if (auto outcome = drops->resolve(PhDropTarget::Scene3d, item.toPayload());
         outcome.node3d)
-      preview->addChild(outcome.node3d.release());
+      preview->addChild(std::move(outcome.node3d));
   if (preview->getChildCount() == 0)
     return;
 
@@ -730,8 +724,7 @@ void PhScene3dView::beginDropPreview(const QString &descriptor, qreal vpX,
               stale->getName() == kDropPreviewName &&
               stale->getFlags() == kDropPreviewFlags)
             deleteNode(stale);
-        PhNode3d *holder = box->release();
-        root->addChild(holder);
+        PhNode3d *holder = root->addChild(std::move(*box));
         const auto points =
             dropPoints(scene3d, aim, at, holder->getChildCount());
         for (size_t i = 0; i < points.size(); ++i)

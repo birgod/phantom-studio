@@ -61,10 +61,9 @@ struct GizmoFixture {
     scene.setViewOffset(0.0f, 0.0f);
 
     // World origin maps to the viewport center (500, 500).
-    node = new PhNode2d("Selected");
+    node = scene.getRootNode()->createChild("Selected");
     node->setPosition({0.0f, 0.0f});
     node->setSize({100.0f, 100.0f});
-    scene.getRootNode()->addChild(node);
 
     gizmo = std::make_shared<PhTransformGizmoComponent2d>();
     node->addComponent(gizmo);
@@ -245,15 +244,17 @@ TEST(PhTransformGizmoComponent2dTest, ResizeCursorTracksParentRotation) {
   PhScene2d scene;
   scene.setViewportSize(1000, 1000);
 
-  auto *parent = new PhNode2d("Parent");
+  auto parentOwned = std::make_unique<PhNode2d>("Parent");
+  auto *parent = parentOwned.get();
   parent->setPosition({0.0f, 0.0f});
   parent->setRotation(90.0f);
-  scene.getRootNode()->addChild(parent);
+  scene.getRootNode()->addChild(std::move(parentOwned));
 
-  auto *node = new PhNode2d("Selected");
+  auto nodeOwned = std::make_unique<PhNode2d>("Selected");
+  auto *node = nodeOwned.get();
   node->setPosition({0.0f, 0.0f});
   node->setSize({100.0f, 100.0f});
-  parent->addChild(node);
+  parent->addChild(std::move(nodeOwned));
 
   auto gizmo = std::make_shared<PhTransformGizmoComponent2d>();
   node->addComponent(gizmo);
@@ -276,14 +277,16 @@ PhMouseButtonEvent leftButton(PhMouseButtonEvent::Action action, float x,
 TEST(PhTransformGizmoComponent2dTest, ABodyDragMovesTheWholeSelection) {
   GizmoFixture fixture;
   fixture.scene.setSnapEnabled(false);
-  auto *other = new PhNode2d("Other");
+  auto otherOwned = std::make_unique<PhNode2d>("Other");
+  auto *other = otherOwned.get();
   other->setPosition({200.0f, 0.0f});
   other->setSize({100.0f, 100.0f});
-  fixture.scene.getRootNode()->addChild(other);
-  auto *outside = new PhNode2d("Outside");
+  fixture.scene.getRootNode()->addChild(std::move(otherOwned));
+  auto outsideOwned = std::make_unique<PhNode2d>("Outside");
+  auto *outside = outsideOwned.get();
   outside->setPosition({-200.0f, 0.0f});
   outside->setSize({100.0f, 100.0f});
-  fixture.scene.getRootNode()->addChild(outside);
+  fixture.scene.getRootNode()->addChild(std::move(outsideOwned));
   fixture.gizmo->setSelection({fixture.node->getId(), other->getId()});
 
   // A node outside the selection is the editor's to pick, not the gizmo's.
@@ -310,10 +313,10 @@ TEST(PhTransformGizmoComponent2dTest, ADragOverALayerInFrontMovesTheSelection) {
   GizmoFixture fixture;
   fixture.scene.setSnapEnabled(false);
   fixture.node->setSize({400.0f, 400.0f});
-  auto *front = new PhNode2d("Front");
+  // Last: drawn in front.
+  auto *front = fixture.scene.getRootNode()->createChild("Front");
   front->setPosition({100.0f, 0.0f});
   front->setSize({50.0f, 50.0f});
-  fixture.scene.getRootNode()->addChild(front); // last: drawn in front
   ASSERT_EQ(fixture.scene.pickNode({100.0f, 0.0f}), front);
 
   // `front` (world x 100) sits at viewport x 600.
@@ -331,10 +334,11 @@ TEST(PhTransformGizmoComponent2dTest, ADragOverALayerInFrontMovesTheSelection) {
 TEST(PhTransformGizmoComponent2dTest, AChildOfAMovingNodeIsCarriedOnlyOnce) {
   GizmoFixture fixture;
   fixture.scene.setSnapEnabled(false);
-  auto *child = new PhNode2d("Child");
+  auto childOwned = std::make_unique<PhNode2d>("Child");
+  auto *child = childOwned.get();
   child->setPosition({10.0f, 0.0f});
   child->setSize({20.0f, 20.0f});
-  fixture.node->addChild(child);
+  fixture.node->addChild(std::move(childOwned));
   fixture.gizmo->setSelection({fixture.node->getId(), child->getId()});
 
   ASSERT_TRUE(fixture.gizmo->onEvent(
@@ -354,10 +358,9 @@ struct PairFixture : GizmoFixture {
 
   PairFixture() {
     scene.setSnapEnabled(false);
-    other = new PhNode2d("Other");
+    other = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Other"));
     other->setPosition({200.0f, 0.0f});
     other->setSize({100.0f, 100.0f});
-    scene.getRootNode()->addChild(other);
     gizmo->setSelection({node->getId(), other->getId()});
   }
 
@@ -597,10 +600,9 @@ struct CropFixture {
     scene.setViewportSize(1000, 1000);
     scene.setViewZoom(1.0f);
     scene.setViewOffset(0.0f, 0.0f);
-    node = new PhNode2d("Picture");
+    node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Picture"));
     node->setPosition({0.0f, 0.0f});
     node->setSize({100.0f, 100.0f});
-    scene.getRootNode()->addChild(node);
     node->addComponent(sprite);
     node->addComponent(tool);
   }
@@ -824,11 +826,12 @@ TEST(PhNode2dTest, AddChildLoadsAndStartsWhenParentIsStarted) {
   root.load();
   root.start();
 
-  auto child = std::make_unique<PhNode2d>("Child");
+  auto childOwned = std::make_unique<PhNode2d>("Child");
+  auto *child = childOwned.get();
   auto comp = std::make_shared<CounterComponent2d>();
   child->addComponent(comp);
 
-  root.addChild(child.get());
+  root.addChild(std::move(childOwned));
 
   EXPECT_EQ(comp->loadCount, 1);
   EXPECT_EQ(comp->startCount, 1);
@@ -838,14 +841,13 @@ TEST(PhNode2dTest, AddChildLoadsAndStartsWhenParentIsStarted) {
 
 TEST(PhNode2dTest, RemoveChildStopsAndUnloadsDetachedSubtree) {
   PhNode2d root;
-  auto child = std::make_unique<PhNode2d>("Child");
+  auto *child = root.createChild("Child");
   auto comp = std::make_shared<CounterComponent2d>();
   child->addComponent(comp);
-  root.addChild(child.get());
   root.load();
   root.start();
 
-  root.removeChild(child.get());
+  auto taken = root.takeChild(child);
 
   EXPECT_EQ(comp->stopCount, 1);
   EXPECT_EQ(comp->unloadCount, 1);
@@ -856,17 +858,18 @@ TEST(PhNode2dTest, RemoveChildStopsAndUnloadsDetachedSubtree) {
 TEST(PhNode2dTest, ReparentToDifferentRunningSceneRestartsSubtree) {
   PhScene2d sceneA;
   PhScene2d sceneB;
-  auto *node = new PhNode2d("Moved");
+  auto nodeOwned = std::make_unique<PhNode2d>("Moved");
+  auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent2d>();
   node->addComponent(comp);
-  sceneA.getRootNode()->addChild(node);
+  sceneA.getRootNode()->addChild(std::move(nodeOwned));
 
   sceneA.start();
   sceneB.start();
   ASSERT_EQ(comp->loadCount, 1);
   ASSERT_EQ(comp->startCount, 1);
 
-  sceneB.getRootNode()->addChild(node);
+  node->moveTo(*sceneB.getRootNode());
 
   EXPECT_EQ(comp->stopCount, 1);
   EXPECT_EQ(comp->unloadCount, 1);
@@ -879,10 +882,11 @@ TEST(PhNode2dTest, ReparentToDifferentRunningSceneRestartsSubtree) {
 
 TEST(PhScene2dTest, RemoveNodeSafeStopsAndUnloadsRemovedSubtree) {
   PhScene2d scene;
-  auto *node = new PhNode2d("Removed");
+  auto nodeOwned = std::make_unique<PhNode2d>("Removed");
+  auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent2d>();
   node->addComponent(comp);
-  scene.getRootNode()->addChild(node);
+  scene.getRootNode()->addChild(std::move(nodeOwned));
 
   scene.start();
   ASSERT_EQ(comp->loadCount, 1);
@@ -898,10 +902,11 @@ TEST(PhScene2dTest, RemoveNodeSafeStopsAndUnloadsRemovedSubtree) {
 
 TEST(PhScene2dTest, DestructorStopsAndUnloadsRunningScene) {
   auto scene = std::make_unique<PhScene2d>();
-  auto *node = new PhNode2d("Owned");
+  auto nodeOwned = std::make_unique<PhNode2d>("Owned");
+  auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent2d>();
   node->addComponent(comp);
-  scene->getRootNode()->addChild(node);
+  scene->getRootNode()->addChild(std::move(nodeOwned));
 
   scene->start();
   ASSERT_EQ(comp->loadCount, 1);
@@ -918,7 +923,7 @@ TEST(PhScene2dTest, DestructorStopsAndUnloadsRunningScene) {
 TEST(PhScene2dArchiveTest, LoadSceneDeletesExistingRootChildren) {
   CountingNode2d::destroyed = 0;
   PhScene2d scene;
-  scene.getRootNode()->addChild(new CountingNode2d("Old"));
+  scene.getRootNode()->addChild(std::make_unique<CountingNode2d>("Old"));
 
   PhScene2d emptyScene;
   const PhArchive archive = PhScene2dArchive::saveScene(emptyScene);
@@ -1088,8 +1093,7 @@ struct PickFixture {
   PhNode2d *back = nullptr;
 
   PickFixture() {
-    canvas = new PhNode2d("Canvas");
-    scene.getRootNode()->addChild(canvas);
+    canvas = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
     canvas->setSize({1000.0f, 1000.0f});
     canvas->addComponent(std::make_shared<PhCanvasComponent2d>());
     back = addLayer("Back");
@@ -1097,8 +1101,7 @@ struct PickFixture {
   }
 
   PhNode2d *addLayer(const char *name) {
-    auto *node = new PhNode2d(name);
-    canvas->addChild(node);
+    auto *node = canvas->addChild(std::make_unique<PhNode2d>(name));
     node->setSize({200.0f, 200.0f});
     node->addComponent(std::make_shared<PhRendererComponent2d>());
     return node;
@@ -1218,13 +1221,14 @@ TEST(PhScene2dArchiveTest, AnOlderFileKeepsItsLayersInFront) {
 // never reaches an output; the editor's view finds it to draw it itself.
 TEST(PhScene2dTest, AnEditorOnlyNodeIsDrawnByTheEditorAlone) {
   PhNode2d canvas("Canvas");
-  auto *layer = new PhNode2d("Layer");
-  auto *preview = new PhNode2d("Preview");
+  auto layerOwned = std::make_unique<PhNode2d>("Layer");
+  auto *layer = layerOwned.get();
+  auto previewOwned = std::make_unique<PhNode2d>("Preview");
+  auto *preview = previewOwned.get();
   preview->setFlag(PhNode2dFlag::EditorOnly);
-  auto *item = new PhNode2d("Item");
-  preview->addChild(item);
-  canvas.addChild(layer);
-  canvas.addChild(preview);
+  auto *item = preview->addChild(std::make_unique<PhNode2d>("Item"));
+  canvas.addChild(std::move(layerOwned));
+  canvas.addChild(std::move(previewOwned));
 
   std::vector<PhNode2d *> drawn;
   phCollectDrawNodes2d(&canvas, drawn);

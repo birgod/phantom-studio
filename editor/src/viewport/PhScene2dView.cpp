@@ -70,11 +70,8 @@ void placeUnder(PhNode2d &node, const PhNode2d &parent, const PhVector2f &w) {
 }
 
 void deleteNode(PhNode2d *node) {
-  if (!node)
-    return;
-  if (auto *parent = node->getParent())
-    parent->removeChild(node);
-  delete node;
+  if (auto *parent = node ? node->getParent() : nullptr)
+    parent->takeChild(node);
 }
 } // namespace
 
@@ -981,9 +978,7 @@ void PhScene2dView::insertAt(
             PhNode2d *item =
                 holder && holder->getChildCount() > 0 ? holder->getChild(0)
                                                       : nullptr;
-            if (item)
-              holder->removeChild(item);
-            nodes.emplace_back(item);
+            nodes.push_back(item ? holder->takeChild(item) : nullptr);
             deleteNode(holder);
           }
         } else {
@@ -1007,7 +1002,7 @@ void PhScene2dView::insertAt(
             cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
                 parent, std::move(nodes[i]), "Add " + name));
           else
-            parent->addChild(nodes[i].release());
+            parent->addChild(std::move(nodes[i]));
           if (scene.getSceneState() == PhScene::SceneState::Running)
             inserted->start();
         }
@@ -1044,7 +1039,7 @@ void PhScene2dView::beginDropPreview(const QString &descriptor, qreal vpX,
         outcome.node2d) {
       auto holder = std::make_unique<PhNode2d>(kDropPreviewName);
       holder->setFlags(kDropPreviewFlags);
-      holder->addChild(outcome.node2d.release());
+      holder->addChild(std::move(outcome.node2d));
       ids.push_back(holder->getId());
       holders->push_back(std::move(holder));
     }
@@ -1079,9 +1074,9 @@ void PhScene2dView::beginDropPreview(const QString &descriptor, qreal vpX,
               deleteNode(stale);
 
         for (size_t i = 0; i < holders->size() && i < points.size(); ++i) {
-          PhNode2d *holder = (*holders)[i].release();
-          PhNode2d *item = holder->getChild(0);
-          dropParent(scene2d, *item, points[i])->addChild(holder);
+          PhNode2d *item = (*holders)[i]->getChild(0);
+          PhNode2d *holder = dropParent(scene2d, *item, points[i])
+                                 ->addChild(std::move((*holders)[i]));
           placeUnder(*item, *holder, points[i]);
         }
       },
@@ -1107,11 +1102,8 @@ void PhScene2dView::sendDropPreviewMove() {
           PhNode2d *item = holder->getChild(0);
           // Over another canvas now: into that one, as the drop would be.
           PhNode2d *parent = dropParent(scene2d, *item, points[i]);
-          if (holder->getParent() != parent) {
-            if (auto *old = holder->getParent())
-              old->removeChild(holder);
-            parent->addChild(holder);
-          }
+          if (holder->getParent() != parent)
+            holder->moveTo(*parent);
           placeUnder(*item, *holder, points[i]);
         }
       },

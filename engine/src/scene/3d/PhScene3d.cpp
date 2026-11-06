@@ -655,9 +655,9 @@ void PhScene3d::removeNodeSafe(PhNode3d *node) {
     node->stop();
   if (node->isLoaded())
     node->unload();
-  if (node->getParent())
-    node->getParent()->removeChild(node);
-  _impl->pendingDestroyNodes.push_back(std::unique_ptr<PhNode3d>(node));
+  // A node with no parent is the root, which the scene keeps.
+  if (auto *parent = node->getParent())
+    _impl->pendingDestroyNodes.push_back(parent->takeChild(node));
 }
 
 void PhScene3d::flushPendingDeletions() {

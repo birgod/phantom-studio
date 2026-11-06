@@ -121,14 +121,14 @@ void importModel(const std::string &relative, PhScene3d &scene,
   const std::string path = phMujocoModel(relative);
   // Importing first gives the bundled MuJoCo plugin libraries their chance to
   // register, so "missing" below means missing from this build.
-  PhNode3d *root = importMujocoScene(path, visuals);
+  auto root = importMujocoScene(path, visuals);
   if (!root) {
     if (const std::string plugin = missingPlugin(path); !plugin.empty()) {
       GTEST_SKIP() << "MuJoCo plugin '" << plugin << "' is not in this build";
     }
   }
   ASSERT_NE(root, nullptr);
-  scene.getRootNode()->addChild(root);
+  scene.getRootNode()->addChild(std::move(root));
 }
 
 struct Backend {

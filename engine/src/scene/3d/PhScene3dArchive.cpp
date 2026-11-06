@@ -179,10 +179,10 @@ PhArchive saveNodeImpl(const PhNode3d &node, const PhArchiveRefResolver &refs) {
   return n;
 }
 
-PhNode3d *createNodeImpl(const PhArchive &node,
-                         const PhArchiveRefResolver &refs) {
-  auto *n = new PhNode3d();
-  PhReflectionArchive::load(n, PhTypeRegistry::getType<PhNode3d>(), node,
+std::unique_ptr<PhNode3d> createNodeImpl(const PhArchive &node,
+                                         const PhArchiveRefResolver &refs) {
+  auto n = std::make_unique<PhNode3d>();
+  PhReflectionArchive::load(n.get(), PhTypeRegistry::getType<PhNode3d>(), node,
                             &refs);
 
   if (const PhArchive *comps = node.find("components");
@@ -195,8 +195,8 @@ PhNode3d *createNodeImpl(const PhArchive &node,
 
   if (const PhArchive *ch = node.find("children"); ch && ch->isArray())
     for (const auto &elem : ch->elements())
-      if (auto *child = createNodeImpl(elem, refs))
-        n->addChild(child);
+      if (auto child = createNodeImpl(elem, refs))
+        n->addChild(std::move(child));
 
   return n;
 }
@@ -250,8 +250,8 @@ void restoreChildrenImpl(PhNode3d &parent, const PhArchive *children,
       if (it != existing.end()) {
         restoreNodeImpl(*it->second, elem, refs);
         existing.erase(it);
-      } else if (auto *created = createNodeImpl(elem, refs)) {
-        parent.addChild(created);
+      } else if (auto *created =
+                     parent.addChild(createNodeImpl(elem, refs))) {
         // Parenting alone does not run lifecycle, and the subtree was built
         // detached, so components never saw load(). Catch it up to its new
         // home.
@@ -264,8 +264,7 @@ void restoreChildrenImpl(PhNode3d &parent, const PhArchive *children,
 
   for (auto &[id, stale] : existing) {
     releaseRuntimeCamera(*stale);
-    parent.removeChild(stale);
-    delete stale;
+    parent.takeChild(stale);
   }
 }
 
@@ -348,9 +347,10 @@ void addPrimitiveComponents(PhNode3d &node,
   node.addComponent(std::move(mr));
 }
 
-PhNode3d *buildContainerNode(const PhSceneContainer3dResource &container,
-                             const PhSceneContainer3dResource::Node &cnode) {
-  auto *node = new PhNode3d(cnode.name);
+std::unique_ptr<PhNode3d>
+buildContainerNode(const PhSceneContainer3dResource &container,
+                   const PhSceneContainer3dResource::Node &cnode) {
+  auto node = std::make_unique<PhNode3d>(cnode.name);
   node->transform() = cnode.transform;
 
   // Single bare primitive: render on this node directly; otherwise give each
@@ -364,10 +364,9 @@ PhNode3d *buildContainerNode(const PhSceneContainer3dResource &container,
       const auto *prim = container.getPrimitive(primId);
       if (!prim)
         continue;
-      auto *child =
-          new PhNode3d(PhSceneContainer3dResource::primitiveNodeName(prim->id));
+      auto *child = node->createChild(
+          PhSceneContainer3dResource::primitiveNodeName(prim->id));
       addPrimitiveComponents(*child, container, *prim, cnode.skinId);
-      node->addChild(child);
     }
   }
 
@@ -380,13 +379,14 @@ PhNode3d *buildContainerNode(const PhSceneContainer3dResource &container,
 
 // What makes a model move once it is built: its skins bend under its root, and
 // its first animation plays there (the others are the container's to choose).
-PhNode3d *rigContainerNode(const PhSceneContainer3dResource &container,
-                           PhNode3d *root) {
+std::unique_ptr<PhNode3d>
+rigContainerNode(const PhSceneContainer3dResource &container,
+                 std::unique_ptr<PhNode3d> root) {
   if (!root)
     return nullptr;
   const std::function<void(PhNode3d &)> walk = [&](PhNode3d &node) {
     for (auto *skin : node.getComponents<PhSkinComponent3d>())
-      skin->setSkeleton(PhRef<PhNode3d>(root));
+      skin->setSkeleton(PhRef<PhNode3d>(root.get()));
     for (auto *child : node.getChildren())
       walk(*child);
   };
@@ -406,7 +406,7 @@ PhNode3d *rigContainerNode(const PhSceneContainer3dResource &container,
 
 } // namespace
 
-PhNode3d *PhScene3dArchive::instantiateContainer(
+std::unique_ptr<PhNode3d> PhScene3dArchive::instantiateContainer(
     const PhSceneContainer3dResource &container) {
   const auto &nodes = container.getNodes();
   if (nodes.empty()) {
@@ -437,28 +437,29 @@ PhNode3d *PhScene3dArchive::instantiateContainer(
                             buildContainerNode(container, *roots[0]));
 
   // Multiple roots: wrap them under one node.
-  auto *wrapper = new PhNode3d("Model");
+  auto wrapper = std::make_unique<PhNode3d>("Model");
   for (const auto *root : roots)
     wrapper->addChild(buildContainerNode(container, *root));
-  return rigContainerNode(container, wrapper);
+  return rigContainerNode(container, std::move(wrapper));
 }
 
 PhArchive PhScene3dArchive::saveNode(const PhNode3d &node) {
   return saveNodeImpl(node, makeResolver(nullptr, nullptr));
 }
 
-PhNode3d *PhScene3dArchive::createNode(const PhArchive &node) {
+std::unique_ptr<PhNode3d> PhScene3dArchive::createNode(const PhArchive &node) {
   PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
-  PhNode3d *root = createNodeImpl(node, refs);
+  std::unique_ptr<PhNode3d> root = createNodeImpl(node, refs);
   refs.runDeferred(); // reconnect references within the just-built subtree
   return root;
 }
 
-PhNode3d *PhScene3dArchive::instantiateNode(const PhArchive &node) {
+std::unique_ptr<PhNode3d>
+PhScene3dArchive::instantiateNode(const PhArchive &node) {
   PhArchive fresh = node;
   PhSceneIdRemap::freshen(fresh);
   PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
-  PhNode3d *root = createNodeImpl(fresh, refs);
+  std::unique_ptr<PhNode3d> root = createNodeImpl(fresh, refs);
   refs.runDeferred();
   return root;
 }
@@ -519,16 +520,13 @@ bool PhScene3dArchive::loadScene(PhScene3d &scene, const PhArchive &node,
                             &refs);
 
   auto *root = scene.getRootNode();
-  while (root->getChildCount() > 0) {
-    auto *child = root->getChild(0);
-    root->removeChild(child);
-    delete child;
-  }
+  while (root->getChildCount() > 0)
+    root->takeChild(root->getChild(0));
 
   if (const PhArchive *nodes = node.find("nodes"); nodes && nodes->isArray())
     for (const auto &elem : nodes->elements())
-      if (auto *child = createNodeImpl(elem, refs))
-        root->addChild(child);
+      if (auto child = createNodeImpl(elem, refs))
+        root->addChild(std::move(child));
 
   // Now every object exists and is registered, so references that pointed at
   // objects not yet built on the first pass can be reconnected.
@@ -584,7 +582,8 @@ bool PhScene3dArchive::savePrefab(const PhNode3d &node,
   return PhArchiveFile::write(path, saveNode(node), formatForScene(path));
 }
 
-PhNode3d *PhScene3dArchive::instantiatePrefab(const std::string &path) {
+std::unique_ptr<PhNode3d>
+PhScene3dArchive::instantiatePrefab(const std::string &path) {
   const std::optional<PhArchive> node =
       PhArchiveFile::read(path, formatForScene(path));
   if (!node)

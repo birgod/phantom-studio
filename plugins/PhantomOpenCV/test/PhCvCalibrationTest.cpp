@@ -438,8 +438,7 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
   // The board lies on the floor of this scene: a node laid on its back, a
   // little way from the origin, with the board as a texture on a card of its
   // true size.
-  auto *holder = new PhNode3d("Board");
-  scene.getRootNode()->addChild(holder);
+  auto *holder = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Board"));
   holder->transform().setPosition(PhVector3f(0.5f, 0.0f, 1.0f));
   holder->transform().setRotation(PhQuaternionf(
       PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
@@ -447,8 +446,7 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
   marker->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
   holder->addComponent(marker);
 
-  auto *card = new PhNode3d("Card");
-  holder->addChild(card);
+  auto *card = holder->addChild(std::make_unique<PhNode3d>("Card"));
   // A plane lies flat with its top towards -z and its u along -x. Turned about
   // its normal and stood up in the node's frame, it faces -z with its top
   // towards +y and its u along +x, which is how the board is defined.
@@ -468,8 +466,7 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
   card->addComponent(std::move(cardRenderer));
 
   // The camera looks down at it from where we say, off to the side.
-  auto *eye = new PhNode3d("Eye");
-  scene.getRootNode()->addChild(eye);
+  auto *eye = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
   const PhVector3f truePosition(0.75f, 0.55f, 0.6f);
   eye->transform().setPosition(truePosition);
   eye->transform().lookAt(PhVector3f(0.5f, 0.0f, 1.0f));
@@ -620,10 +617,8 @@ TEST_F(PhCvCalibrationRender, ASceneDrawnThroughALensIsSolvedBackToIt) {
   truth.coeffs = {-0.28f, 0.09f, 0.0f, 0.0f, 0.0f};
 
   PhScene3d scene;
-  auto *holder = new PhNode3d("Board");
-  scene.getRootNode()->addChild(holder);
-  auto *card = new PhNode3d("Card");
-  holder->addChild(card);
+  auto *holder = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Board"));
+  auto *card = holder->addChild(std::make_unique<PhNode3d>("Card"));
   card->transform().setRotation(
       PhQuaternionf(PhVector3f(1.0f, 0.0f, 0.0f),
                     -std::numbers::pi_v<float> / 2.0f) *
@@ -639,8 +634,7 @@ TEST_F(PhCvCalibrationRender, ASceneDrawnThroughALensIsSolvedBackToIt) {
   cardRenderer->setMaterialAt(0, material);
   card->addComponent(std::move(cardRenderer));
 
-  auto *eye = new PhNode3d("Eye");
-  scene.getRootNode()->addChild(eye);
+  auto *eye = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
   auto camera = std::make_shared<PhCameraComponent3d>();
   camera->setPerspective(50.0f, 0.05f, 50.0f);
   camera->setIntrinsics(truth);
@@ -805,8 +799,7 @@ TEST_F(PhCvCalibrationRender, AutoCaptureThroughToACamerasLens) {
   EXPECT_EQ(output->latest()->image->width(), truth.width);
 
   PhScene3d scene;
-  auto *node = new PhNode3d("Camera");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   auto camera = std::make_shared<PhCameraComponent3d>();
   node->addComponent(camera);
   camera->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
@@ -995,14 +988,14 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedThroughACamera) {
 
   // Handed to a scene: the projector is where the camera says.
   PhScene3d scene;
-  auto *cameraNode = new PhNode3d("Camera");
+  auto cameraNodeOwned = std::make_unique<PhNode3d>("Camera");
+  auto *cameraNode = cameraNodeOwned.get();
   cameraNode->transform().setPosition(PhVector3f(1.0f, 2.0f, -3.0f));
-  scene.getRootNode()->addChild(cameraNode);
+  scene.getRootNode()->addChild(std::move(cameraNodeOwned));
   auto cameraComponent = std::make_shared<PhCameraComponent3d>();
   cameraComponent->setCalibrator(calibrator->getLensCalibrator());
   cameraNode->addComponent(cameraComponent);
-  auto *projectorNode = new PhNode3d("Projector");
-  scene.getRootNode()->addChild(projectorNode);
+  auto *projectorNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
   auto projectorComponent = std::make_shared<PhProjectorComponent3d>();
   projectorComponent->setCalibrator(
       PhRef<PhProjectorCalibratorResource>(calibrator));
@@ -1382,14 +1375,14 @@ TEST_F(PhCvCalibrationRender, AScannerIsFoundFromTheFaceOfABoard) {
 
   // Handed to a scene: the node stands for the device frame.
   PhScene3d scene;
-  auto *cameraNode = new PhNode3d("Camera");
+  auto cameraNodeOwned = std::make_unique<PhNode3d>("Camera");
+  auto *cameraNode = cameraNodeOwned.get();
   cameraNode->transform().setPosition(PhVector3f(0.0f, 1.0f, 0.0f));
-  scene.getRootNode()->addChild(cameraNode);
+  scene.getRootNode()->addChild(std::move(cameraNodeOwned));
   auto cameraComponent = std::make_shared<PhCameraComponent3d>();
   cameraComponent->setCalibrator(calibrator->getLensCalibrator());
   cameraNode->addComponent(cameraComponent);
-  auto *scannerNode = new PhNode3d("Scanner");
-  scene.getRootNode()->addChild(scannerNode);
+  auto *scannerNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Scanner"));
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setCameraCalibrator(
       PhRef<PhLidarCameraCalibratorResource>(calibrator));
@@ -1427,8 +1420,7 @@ TEST_F(PhCvCalibrationRender, AScannerIsFoundFromTheFaceOfABoard) {
 TEST_F(PhCvCalibrationRender, PointsOnAWallPlaceACameraOfKnownLens) {
   const PhCameraIntrinsics lens = truthLens();
   PhScene3d scene;
-  auto *node = new PhNode3d("Camera");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   auto camera = std::make_shared<PhCameraComponent3d>();
   node->addComponent(camera);
   camera->setIntrinsics(lens);
@@ -2466,8 +2458,7 @@ struct WallRig {
   std::shared_ptr<WallRoom> room;
 
   WallRig() {
-    wall = new PhNode3d("Wall");
-    scene.getRootNode()->addChild(wall);
+    wall = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Wall"));
     auto meshComponent = std::make_shared<PhMeshComponent3d>();
     meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
     wall->addComponent(std::move(meshComponent));
@@ -2492,8 +2483,7 @@ struct WallRig {
     scanner->setFramesPerStep(1);
 
     // The projector in the scene: its lens is known, and it starts elsewhere.
-    projectorNode = new PhNode3d("Projector");
-    scene.getRootNode()->addChild(projectorNode);
+    projectorNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     auto component = std::make_shared<PhProjectorComponent3d>();
     projector = component.get();
     projectorNode->addComponent(std::move(component));
@@ -2526,8 +2516,7 @@ struct WallRig {
                   direction = PhVector3f(ray.x(), -ray.y(), ray.z());
                   return true;
                 });
-    auto *node = new PhNode3d("Camera");
-    scene.getRootNode()->addChild(node);
+    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     node->transform().setPosition(origin);
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setIntrinsics(k);
@@ -2587,8 +2576,7 @@ TEST_F(PhCvCalibrationRender, WhatTheModelGetsWrongIsLeftOut) {
 
   auto ball = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makeSphereGeometry(0.45f, 24, 16));
-  auto *thing = new PhNode3d("Pillar");
-  rig.scene.getRootNode()->addChild(thing);
+  auto *thing = rig.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Pillar"));
   thing->transform().setPosition(PhVector3f(0.15f, 1.25f, 1.7f));
   auto meshComponent = std::make_shared<PhMeshComponent3d>();
   meshComponent->setMesh(PhRef<PhMesh3dResource>(ball));
@@ -2689,8 +2677,7 @@ TEST_F(PhCvCalibrationRender, AProjectorIsPlacedThroughA360DegreeCamera) {
         direction = PhVector3f(-inNode.x(), inNode.y(), -inNode.z());
         return true;
       });
-  auto *node = new PhNode3d("360");
-  rig.scene.getRootNode()->addChild(node);
+  auto *node = rig.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("360"));
   node->transform().setPosition(origin);
   node->transform().setRotation(PhQuaternionf(0.0f, 0.0f, 1.0f, 0.0f));
   auto camera = std::make_shared<PhPanoramicCameraComponent3d>();
@@ -2717,11 +2704,9 @@ TEST_F(PhCvCalibrationRender, AWarpIsFittedToAModelsTexture) {
   ASSERT_GT(points.size() / 4, 2000u);
 
   PhScene2d mapping;
-  auto *canvas = new PhNode2d("Canvas");
-  mapping.getRootNode()->addChild(canvas);
+  auto *canvas = mapping.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvas->setSize(PhVector2f(1280.0f, 800.0f));
-  auto *layer = new PhNode2d("Layer");
-  canvas->addChild(layer);
+  auto *layer = canvas->addChild(std::make_unique<PhNode2d>("Layer"));
   layer->setSize(PhVector2f(1280.0f, 800.0f));
   auto warp = std::make_shared<PhWarpComponent2d>();
   auto *warpComponent = warp.get();

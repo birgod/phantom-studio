@@ -96,8 +96,7 @@ struct QuadSceneFixture {
         PhPrimitiveMesh3d::makeQuadGeometry(2.0f, 2.0f));
     quad->prepareGpuResources();
 
-    auto *quadNode = new PhNode3d("Quad");
-    scene.getRootNode()->addChild(quadNode);
+    auto *quadNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Quad"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(quad));
     quadNode->addComponent(std::move(meshComp));
@@ -110,8 +109,7 @@ struct QuadSceneFixture {
     quadNode->addComponent(std::move(renderer));
 
     // The quad faces +Z, so the camera has to be on that side to see its front.
-    auto *cameraNode = new PhNode3d("Camera");
-    scene.getRootNode()->addChild(cameraNode);
+    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 0.0f, 3.0f});

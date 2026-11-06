@@ -93,8 +93,7 @@ struct PhMaterial3dPreview::Impl {
       return true;
 
     auto builtScene = std::make_unique<PhScene3d>();
-    auto *node = new PhNode3d("PreviewShape");
-    builtScene->getRootNode()->addChild(node);
+    auto *node = builtScene->getRootNode()->createChild("PreviewShape");
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     node->addComponent(meshComp);
     auto mr = std::make_shared<PhMeshRendererComponent3d>();
@@ -102,8 +101,8 @@ struct PhMaterial3dPreview::Impl {
 
     constexpr float fovRadians = kFovDegrees * (kPi / 180.0f);
     const float distance = kShapeRadius / std::sin(fovRadians * 0.5f) * 1.15f;
-    auto *builtCameraNode = new PhNode3d("PreviewCamera");
-    builtScene->getRootNode()->addChild(builtCameraNode);
+    auto *builtCameraNode =
+        builtScene->getRootNode()->createChild("PreviewCamera");
     auto camera = std::make_shared<PhCameraComponent3d>();
     builtCameraNode->addComponent(camera);
     // Square, drawn at whatever size the thumbnail is: only the shape matters.

@@ -64,8 +64,7 @@ struct Scene3dFixture {
   PhNode3d *boxNode = nullptr;
 
   Scene3dFixture() {
-    boxNode = new PhNode3d("Box");
-    scene.getRootNode()->addChild(boxNode);
+    boxNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Box"));
     boxNode->transform().setPosition({1.2f, 0.0f, 0.0f});
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
@@ -77,8 +76,7 @@ struct Scene3dFixture {
     renderer->setMaterials({red});
     boxNode->addComponent(renderer);
 
-    auto *cameraNode = new PhNode3d("Camera");
-    scene.getRootNode()->addChild(cameraNode);
+    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     cameraNode->transform().setPosition({0.0f, 0.0f, 5.0f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
     auto cam = std::make_shared<PhCameraComponent3d>();
@@ -87,8 +85,7 @@ struct Scene3dFixture {
     camera = cam.get();
     cameraNode->addComponent(cam);
 
-    auto *projectorNode = new PhNode3d("Projector");
-    scene.getRootNode()->addChild(projectorNode);
+    auto *projectorNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     projectorNode->transform().setPosition({0.0f, 0.0f, 5.0f});
     projectorNode->transform().lookAt(PhVector3f::Zero());
     auto proj = std::make_shared<PhProjectorComponent3d>();
@@ -200,13 +197,11 @@ TEST_F(PhSceneCaptureRender, TheSceneServerShowsASceneToATool) {
 TEST_F(PhSceneCaptureRender, TwoDShowsARegionOrOneCanvas) {
   PhScene2d scene;
   // A 100x50 canvas filled red, sitting above the world origin.
-  auto *canvasNode = new PhNode2d("Main");
-  scene.getRootNode()->addChild(canvasNode);
+  auto *canvasNode = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Main"));
   canvasNode->setSize({100.0f, 50.0f});
   canvasNode->setPosition({0.0f, 100.0f});
   canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
-  auto *fill = new PhNode2d("Fill");
-  canvasNode->addChild(fill);
+  auto *fill = canvasNode->addChild(std::make_unique<PhNode2d>("Fill"));
   fill->setSize({100.0f, 50.0f});
   auto renderer = std::make_shared<PhRendererComponent2d>();
   renderer->setTint(PhColor(1.0f, 0.0f, 0.0f, 1.0f));

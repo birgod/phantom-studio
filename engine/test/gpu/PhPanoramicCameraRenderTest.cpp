@@ -66,8 +66,7 @@ struct PanoramaSceneFixture {
     target->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     keepAlive.push_back(target);
 
-    auto *node = new PhNode3d("Panorama");
-    scene.getRootNode()->addChild(node);
+    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Panorama"));
     auto component = std::make_shared<PhPanoramicCameraComponent3d>();
     component->setLayout(layout);
     component->setFaceSize(128);
@@ -78,8 +77,7 @@ struct PanoramaSceneFixture {
     // A panoramic camera is not a viewport camera -- it has no view-projection
     // to show a frame with -- so the scene still needs an ordinary one for the
     // frame that carries this work.
-    auto *viewNode = new PhNode3d("View");
-    scene.getRootNode()->addChild(viewNode);
+    auto *viewNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("View"));
     auto view = std::make_shared<PhCameraComponent3d>();
     viewNode->addComponent(view);
     viewNode->transform().setPosition({0.0f, 0.0f, 12.0f});
@@ -103,8 +101,7 @@ struct PanoramaSceneFixture {
     material->setBaseColor(color);
     keepAlive.push_back(material);
 
-    auto *node = new PhNode3d("Plate");
-    scene.getRootNode()->addChild(node);
+    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plate"));
     node->transform().setPosition(position);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
@@ -371,8 +368,7 @@ TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
       PhPrimitiveMesh3d::makeSphereGeometry(0.3f, 24, 16));
   auto material = std::make_shared<PhUnlitMaterial3dResource>();
   material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
-  auto *target = new PhNode3d("Target");
-  scene.getRootNode()->addChild(target);
+  auto *target = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Target"));
   // Ahead and to the right, facing -z, and up a little: looking along -z with y
   // up, the right hand is -x.
   const PhVector3f where(-2.0f, 1.0f, -4.0f);
@@ -387,8 +383,7 @@ TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
 
   // A plain camera, as the anchor.
   {
-    auto *node = new PhNode3d("Eye");
-    scene.getRootNode()->addChild(node);
+    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
     node->transform().lookAt(PhVector3f(0.0f, 0.0f, -1.0f));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({320, 180});
@@ -412,8 +407,7 @@ TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
     EXPECT_GT(sum / count, 160.0) << "the plain camera's right";
   }
 
-  auto *node = new PhNode3d("Panorama");
-  scene.getRootNode()->addChild(node);
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Panorama"));
   auto panorama = std::make_shared<PhPanoramicCameraComponent3d>();
   auto *raw = panorama.get();
   node->addComponent(std::move(panorama));

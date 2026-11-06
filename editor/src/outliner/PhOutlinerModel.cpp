@@ -929,7 +929,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
             cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
                 parent, std::move(*nodeBox), "Add " + name));
           } else {
-            parent->addChild(nodeBox->release());
+            parent->addChild(std::move(*nodeBox));
           }
           if (taskScene.getSceneState() == PhScene::SceneState::Running)
             inserted->start();
@@ -1266,7 +1266,7 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
           cs->execute(std::make_unique<PhMoveNodeCommand<NodeT>>(
               node, newParent, rawIndex));
         else
-          newParent->insertChild(node, rawIndex);
+          node->moveTo(*newParent, rawIndex);
         previous = node;
         moved = true;
       }
@@ -2564,7 +2564,7 @@ QModelIndex PhOutlinerModel::insertNode3d(const std::string &sceneId,
           cs->execute(std::make_unique<PhInsertNodeCommand<PhNode3d>>(
               parent, std::move(*nodeBox), label, 0));
         } else {
-          parent->insertChild(nodeBox->release(), 0);
+          parent->insertChild(std::move(*nodeBox), 0);
         }
         placeAtView3d(scene, parent, inserted);
       });
@@ -2596,7 +2596,7 @@ QModelIndex PhOutlinerModel::insertNode2d(const std::string &sceneId,
           cs->execute(std::make_unique<PhInsertNodeCommand<PhNode2d>>(
               parent, std::move(*nodeBox), label));
         } else {
-          parent->addChild(nodeBox->release());
+          parent->addChild(std::move(*nodeBox));
         }
         // After insertion: a layer takes its parent's size on attaching.
         placeAtView2d(scene, parent, inserted);

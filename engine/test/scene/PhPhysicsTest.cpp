@@ -229,7 +229,8 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   material->setRestitution(0.5f);
   material->setDensity(2.0f);
 
-  auto *node = new PhNode3d("Body");
+  auto nodeOwned = std::make_unique<PhNode3d>("Body");
+  auto *node = nodeOwned.get();
   node->transform().setPosition({1.0f, 2.0f, 3.0f});
 
   auto body = std::make_shared<PhRigidBodyComponent3d>();
@@ -252,7 +253,7 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
 
   node->addComponent(body);
   node->addComponent(collider);
-  scene.getRootNode()->addChild(node);
+  scene.getRootNode()->addChild(std::move(nodeOwned));
 
   PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
 
@@ -331,10 +332,11 @@ TEST(PhPhysicsScene3dTest, ChildColliderResolvesToBodyAndFollowsItsNode) {
 
 TEST(PhPhysicsScene3dTest, AppliesPhysicsWriteBackByNodeId) {
   PhScene3d scene;
-  auto *node = new PhNode3d("Body");
+  auto nodeOwned = std::make_unique<PhNode3d>("Body");
+  auto *node = nodeOwned.get();
   auto body = std::make_shared<PhRigidBodyComponent3d>();
   node->addComponent(body);
-  scene.getRootNode()->addChild(node);
+  scene.getRootNode()->addChild(std::move(nodeOwned));
 
   PhPhysicsBodyWriteBack bodyWriteBack;
   bodyWriteBack.bodyId = body->getId();

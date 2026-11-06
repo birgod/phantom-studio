@@ -56,8 +56,7 @@ struct OverlapFixture {
   PhNode2d *rightNode = nullptr;
 
   OverlapFixture() {
-    auto *canvasNode = new PhNode2d("Canvas");
-    scene.getRootNode()->addChild(canvasNode);
+    auto *canvasNode = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
     canvasNode->setSize(
         {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
     auto canvasComp = std::make_shared<PhCanvasComponent2d>();
@@ -77,8 +76,7 @@ struct OverlapFixture {
   // from -kCanvasSize/2 to +kCanvasSize/2 about the canvas pivot.
   PhRendererComponent2d *addRect(PhNode2d *canvasNode, const char *name,
                                  float centerX) {
-    auto *node = new PhNode2d(name);
-    canvasNode->addChild(node);
+    auto *node = canvasNode->addChild(std::make_unique<PhNode2d>(name));
     node->setSize({kCanvasSize * 0.75f, static_cast<float>(kCanvasSize)});
     node->setPosition({centerX, 0.0f});
 
@@ -176,8 +174,7 @@ TEST_F(PhBlend2dRender, ComplementaryRampsSumToOne) {
     OverlapFixture fixture;
     // Last: siblings draw back to front by index, so a layer that dims what
     // is under it goes after them.
-    auto *node = new PhNode2d("Blend");
-    fixture.canvas->getNode()->addChild(node);
+    auto *node = fixture.canvas->getNode()->addChild(std::make_unique<PhNode2d>("Blend"));
     node->setSize(
         {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
     PhEdgeBlend blend;
@@ -213,8 +210,7 @@ TEST_F(PhBlend2dRender, AMultiplyLayerOnlyDarkens) {
 
   // Last: siblings draw back to front by index, so a layer that dims what is
   // under it goes after them.
-  auto *node = new PhNode2d("Blend");
-  fixture.canvas->getNode()->addChild(node);
+  auto *node = fixture.canvas->getNode()->addChild(std::make_unique<PhNode2d>("Blend"));
   node->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   PhEdgeBlend blend;
@@ -253,8 +249,7 @@ TEST_F(PhBlend2dRender, AFreshEdgeBlendDoesNotPaintOverTheShow) {
   ASSERT_NEAR(was.r, kHalf, 0.02f);
 
   // Added the way a person does: default settings, nothing configured.
-  auto *node = new PhNode2d("Blend");
-  fixture.canvas->getNode()->addChild(node);
+  auto *node = fixture.canvas->getNode()->addChild(std::make_unique<PhNode2d>("Blend"));
   node->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   node->addComponent(std::make_shared<PhEdgeBlendComponent2d>());
@@ -272,8 +267,7 @@ TEST_F(PhBlend2dRender, AFreshEdgeBlendDoesNotPaintOverTheShow) {
 TEST_F(PhBlend2dRender, TheFlatWidthRowsShapeTheRamp) {
   OverlapFixture fixture;
 
-  auto *node = new PhNode2d("Blend");
-  fixture.canvas->getNode()->addChild(node);
+  auto *node = fixture.canvas->getNode()->addChild(std::make_unique<PhNode2d>("Blend"));
   node->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   auto edge = std::make_shared<PhEdgeBlendComponent2d>();
@@ -301,8 +295,7 @@ TEST_F(PhBlend2dRender, TheFlatWidthRowsShapeTheRamp) {
 
 TEST_F(PhBlend2dRender, LinearVectorShapeFadeRendersFromDistanceField) {
   PhScene2d scene;
-  auto *canvasNode = new PhNode2d("Canvas");
-  scene.getRootNode()->addChild(canvasNode);
+  auto *canvasNode = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvasNode->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   auto canvas = std::make_shared<PhCanvasComponent2d>();
@@ -310,8 +303,7 @@ TEST_F(PhBlend2dRender, LinearVectorShapeFadeRendersFromDistanceField) {
   auto *canvasRaw = canvas.get();
   canvasNode->addComponent(std::move(canvas));
 
-  auto *shapeNode = new PhNode2d("Vector Shape");
-  canvasNode->addChild(shapeNode);
+  auto *shapeNode = canvasNode->addChild(std::make_unique<PhNode2d>("Vector Shape"));
   shapeNode->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   auto shape = std::make_shared<PhVectorShapeComponent2d>();

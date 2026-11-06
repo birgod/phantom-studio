@@ -73,10 +73,10 @@ PhArchive saveNodeImpl(const PhNode2d &node, const PhArchiveRefResolver &refs) {
   return n;
 }
 
-PhNode2d *createNodeImpl(const PhArchive &node,
-                         const PhArchiveRefResolver &refs) {
-  auto *n = new PhNode2d();
-  PhReflectionArchive::load(n, PhTypeRegistry::getType<PhNode2d>(), node,
+std::unique_ptr<PhNode2d> createNodeImpl(const PhArchive &node,
+                                         const PhArchiveRefResolver &refs) {
+  auto n = std::make_unique<PhNode2d>();
+  PhReflectionArchive::load(n.get(), PhTypeRegistry::getType<PhNode2d>(), node,
                             &refs);
 
   if (const PhArchive *comps = node.find("components");
@@ -89,8 +89,8 @@ PhNode2d *createNodeImpl(const PhArchive &node,
 
   if (const PhArchive *ch = node.find("children"); ch && ch->isArray())
     for (const auto &elem : ch->elements())
-      if (auto *child = createNodeImpl(elem, refs))
-        n->addChild(child);
+      if (auto child = createNodeImpl(elem, refs))
+        n->addChild(std::move(child));
 
   return n;
 }
@@ -101,11 +101,11 @@ PhArchive PhScene2dArchive::saveNode(const PhNode2d &node) {
   return saveNodeImpl(node, makeResolver(nullptr));
 }
 
-PhNode2d *PhScene2dArchive::createNode(const PhArchive &node) {
+std::unique_ptr<PhNode2d> PhScene2dArchive::createNode(const PhArchive &node) {
   return createNodeImpl(node, makeResolver(nullptr));
 }
 
-PhNode2d *PhScene2dArchive::instantiateNode(const PhArchive &node) {
+std::unique_ptr<PhNode2d> PhScene2dArchive::instantiateNode(const PhArchive &node) {
   PhArchive fresh = node;
   PhSceneIdRemap::freshen(fresh);
   return createNodeImpl(fresh, makeResolver(nullptr));
@@ -165,16 +165,13 @@ bool PhScene2dArchive::loadScene(PhScene2d &scene, const PhArchive &node,
                             &refs);
 
   auto *root = scene.getRootNode();
-  while (root->getChildCount() > 0) {
-    auto *child = root->getChild(0);
-    root->removeChild(child);
-    delete child;
-  }
+  while (root->getChildCount() > 0)
+    root->takeChild(root->getChild(0));
 
   if (const PhArchive *nodes = node.find("nodes"); nodes && nodes->isArray())
     for (const auto &elem : nodes->elements())
-      if (auto *child = createNodeImpl(elem, refs))
-        root->addChild(child);
+      if (auto child = createNodeImpl(elem, refs))
+        root->addChild(std::move(child));
 
   return true;
 }
@@ -214,7 +211,8 @@ bool PhScene2dArchive::savePrefab(const PhNode2d &node,
   return PhArchiveFile::write(path, saveNode(node), formatForScene(path));
 }
 
-PhNode2d *PhScene2dArchive::instantiatePrefab(const std::string &path) {
+std::unique_ptr<PhNode2d>
+PhScene2dArchive::instantiatePrefab(const std::string &path) {
   const std::optional<PhArchive> node = readFile(path, "children");
   if (!node)
     return nullptr;

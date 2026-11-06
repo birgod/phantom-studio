@@ -165,7 +165,7 @@ TEST(PhSwitcher2d, RestartOnSelectIsTheSwitchersChoice) {
 TEST(PhSwitcher2d, ReorderingTheChildrenChangesWhatIsShown) {
   SwitcherFixture f;
   // Position is the index, so moving a child to the top shows it.
-  f.switcherNode->insertChild(f.choices[2], 0);
+  f.choices[2]->moveTo(*f.switcherNode, 0);
   EXPECT_TRUE(f.choices[2]->isActiveInHierarchy());
   EXPECT_FALSE(f.choices[0]->isActiveInHierarchy());
 }

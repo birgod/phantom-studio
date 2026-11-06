@@ -98,9 +98,11 @@ struct PH_API PhDropOutcome {
 class PH_API PhDropServer : public PhSubsystem {
 public:
   using Node3dFactory =
-      std::function<PhNode3d *(const PhDropPayload &, PhDropServer &)>;
+      std::function<std::unique_ptr<PhNode3d>(const PhDropPayload &,
+                                                   PhDropServer &)>;
   using Node2dFactory =
-      std::function<PhNode2d *(const PhDropPayload &, PhDropServer &)>;
+      std::function<std::unique_ptr<PhNode2d>(const PhDropPayload &,
+                                                   PhDropServer &)>;
   using GraphNodeFactory = std::function<std::shared_ptr<PhGraphNode>(
       const PhDropPayload &, PhDropServer &)>;
 
@@ -148,7 +150,7 @@ public:
   // keeps its resources to itself and nothing is published. Null when no
   // importer claims the extension or it declines the file. Previews use this,
   // so they show what a drop would make.
-  PhNode3d *importFile3d(const std::string &filePath);
+  std::unique_ptr<PhNode3d> importFile3d(const std::string &filePath);
 
   // Servers used by handlers; resolved from the engine when not set explicitly.
   PhAssetServer *assetServer() const;

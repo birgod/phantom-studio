@@ -55,21 +55,18 @@ protected:
 
     // The mapping surface comes first in the hierarchy on purpose: it shows
     // "Main", so it has to render after it whatever order they were made in.
-    _mappingNode = new PhNode2d("Projector L");
-    _scene->getRootNode()->addChild(_mappingNode);
+    _mappingNode = _scene->getRootNode()->addChild(std::make_unique<PhNode2d>("Projector L"));
     _mappingNode->setSize(
         {static_cast<float>(kSize), static_cast<float>(kSize)});
     _mappingNode->addComponent(std::make_shared<PhCanvasComponent2d>());
 
     // The content: a canvas with something on it.
-    _canvasNode = new PhNode2d("Main");
-    _scene->getRootNode()->addChild(_canvasNode);
+    _canvasNode = _scene->getRootNode()->addChild(std::make_unique<PhNode2d>("Main"));
     _canvasNode->setSize(
         {static_cast<float>(kSize), static_cast<float>(kSize)});
     _canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
 
-    auto *fill = new PhNode2d("Fill");
-    _canvasNode->addChild(fill);
+    auto *fill = _canvasNode->addChild(std::make_unique<PhNode2d>("Fill"));
     fill->setSize({static_cast<float>(kSize), static_cast<float>(kSize)});
     auto renderer = std::make_shared<PhRendererComponent2d>();
     renderer->setTint(kFill);
@@ -79,8 +76,7 @@ protected:
     // Size left unchosen on purpose: the layer fills its parent, and content
     // may then size it to itself. Setting it here would be choosing, which is
     // exactly what stops the fit.
-    auto *layer = new PhNode2d("Layer");
-    _mappingNode->addChild(layer);
+    auto *layer = _mappingNode->addChild(std::make_unique<PhNode2d>("Layer"));
     auto source = std::make_shared<PhCanvasSourceComponent2d>();
     _source = source.get();
     layer->addComponent(std::move(source));
@@ -115,8 +111,7 @@ protected:
   // A layer on `canvas` showing the canvas named `name`.
   PhCanvasSourceComponent2d *addLayer(PhNode2d *canvas,
                                       const std::string &name) {
-    auto *layer = new PhNode2d("Layer " + name);
-    canvas->addChild(layer);
+    auto *layer = canvas->addChild(std::make_unique<PhNode2d>("Layer " + name));
     auto source = std::make_shared<PhCanvasSourceComponent2d>();
     auto *raw = source.get();
     layer->addComponent(std::move(source));

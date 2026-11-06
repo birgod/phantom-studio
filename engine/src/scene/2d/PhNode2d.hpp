@@ -6,6 +6,7 @@
 #include "PhSceneObject.hpp"
 #include "PhVariant.hpp"
 #include "PhVector.hpp"
+#include <concepts>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -32,6 +33,7 @@ private:
 
   struct Impl;
   std::unique_ptr<Impl> _impl;
+  void adoptChild(std::unique_ptr<PhNode2d> child, size_t index);
 
 public:
   using ComponentType = PhComponent2d;
@@ -88,12 +90,29 @@ public:
   bool containsPoint(const PhVector2f &canvasPos) const;
 
   // Hierarchy
-  void setParent(PhNode2d *parent);
+  // A node is owned by its parent (a scene owns its root). Ownership comes in
+  // and goes out as a std::unique_ptr; everything else is borrowed.
   PhNode2d *getParent() const;
-  void addChild(PhNode2d *child);
+  // Takes `child` and hands it back borrowed. Past the end appends.
+  template <std::derived_from<PhNode2d> T> T *addChild(std::unique_ptr<T> child) {
+    T *added = child.get();
+    adoptChild(std::move(child), SIZE_MAX);
+    return added;
+  }
+  template <std::derived_from<PhNode2d> T>
+  T *insertChild(std::unique_ptr<T> child, size_t index) {
+    T *added = child.get();
+    adoptChild(std::move(child), index);
+    return added;
+  }
   PhNode2d *createChild(const std::string &name = "Node2d");
-  void insertChild(PhNode2d *child, size_t index);
-  void removeChild(PhNode2d *child);
+  // Moves this node, already in a tree, under `parent` at `index` (past the
+  // end appends). Ownership stays in the tree, so a move within one scene
+  // keeps the node loaded and started.
+  void moveTo(PhNode2d &parent, size_t index = SIZE_MAX);
+  // Detaches `child` and hands its ownership back; null when it is not one of
+  // this node's children.
+  std::unique_ptr<PhNode2d> takeChild(PhNode2d *child);
   PhNode2d *getChild(size_t index) const;
   size_t getChildCount() const;
   std::vector<PhNode2d *> getChildren() const;
