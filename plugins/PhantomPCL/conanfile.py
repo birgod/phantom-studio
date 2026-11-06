@@ -88,28 +88,18 @@ class PhantomPCLConan(ConanFile):
         o.shared = False
         o.fPIC = True
 
-        # PhantomPCL starts as an IO bridge. Keep heavy processing, UI, GPU, and
-        # optional device dependencies out until a plugin feature actually needs
-        # them.
+        # What the nodes use -- segmentation (region growing, supervoxels,
+        # min-cut) and tracking (particle filter) -- and what those are built
+        # on. UI, GPU and device dependencies stay out.
         for component in (
-            "2d",
-            "features",
-            "filters",
-            "geometry",
-            "kdtree",
             "keypoints",
-            "ml",
             "outofcore",
             "people",
             "recognition",
             "registration",
-            "sample_consensus",
-            "search",
-            "segmentation",
             "simulation",
             "stereo",
             "surface",
-            "tracking",
             "visualization",
             "cuda_common",
             "cuda_features",
@@ -130,11 +120,25 @@ class PhantomPCLConan(ConanFile):
             "tools",
         ):
             setattr(o, component, False)
-        o.io = True
-        o.octree = True
+        for component in (
+            "2d",
+            "features",
+            "filters",
+            "geometry",
+            "io",
+            "kdtree",
+            "ml",
+            "octree",
+            "sample_consensus",
+            "search",
+            "segmentation",
+            "tracking",
+        ):
+            setattr(o, component, True)
 
         o.with_cuda = False
-        o.with_flann = False
+        # kdtree and search are FLANN.
+        o.with_flann = True
         o.with_libusb = False
         o.with_opencv = False
         o.with_opengl = False
@@ -147,9 +151,14 @@ class PhantomPCLConan(ConanFile):
         o.precompile_only_core_point_types = True
         o.add_build_type_postfix = False
 
+        # No AVX: under it PCL lays its Eigen members out on 32 bytes, the
+        # engine on 16. Its classes are compiled in its libraries and set up
+        # inline here, so the two sides read each other's members at different
+        # offsets -- the particle filter read its particle count as garbage and
+        # tried to allocate it.
         arch = str(self.settings.arch)
         o.use_sse = arch in ("x86", "x86_64")
-        o.use_avx = arch == "x86_64"
+        o.use_avx = False
 
     def generate(self):
         CMakeDeps(self).generate()

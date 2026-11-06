@@ -3,6 +3,12 @@ add_executable(PhantomPCLTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclPointCloud.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclPointCloudCodec.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclVoxelDownsampleNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclSegmentation.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclAsyncNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclRegionGrowingNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclSupervoxelNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclMinCutNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclParticleTrackerNode.cpp
 )
 
 target_include_directories(PhantomPCLTest PRIVATE
@@ -21,9 +27,6 @@ else()
     target_link_libraries(PhantomPCLTest PRIVATE ${PCL_LIBRARIES})
     target_compile_definitions(PhantomPCLTest PRIVATE ${PCL_DEFINITIONS})
 endif()
-
-# The engine's Eigen layout, as the module has it (see ../CMakeLists.txt).
-target_compile_definitions(PhantomPCLTest PRIVATE EIGEN_MAX_STATIC_ALIGN_BYTES=16)
 
 set_target_properties(PhantomPCLTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
