@@ -3,7 +3,7 @@
 
 PH_REGISTRATION {
   PhType<PhFtdiSettings>("FtdiSettings")
-      .module("Ftdi")
+      .module("FTDI")
       .base_class<PhSettings>()
       .constructor<>()
       .type_meta(PhMeta::SettingsScope, "Project")

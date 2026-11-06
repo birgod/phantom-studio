@@ -81,7 +81,7 @@ void PhFtdiHeaderResource::onEnable() {
 
 PH_REGISTRATION {
   PhType<PhFtdiHeaderResource>("FtdiHeaderResource")
-      .module("Ftdi")
+      .module("FTDI")
       .constructor<>()
       .base_class<PhPinHeaderResource>()
       .type_meta(PhMeta::Category, "Device")

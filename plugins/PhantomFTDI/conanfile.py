@@ -2,7 +2,7 @@ from conan import ConanFile
 from conan.tools.cmake import CMakeDeps, CMakeToolchain
 
 
-class PhantomFtdiConan(ConanFile):
+class PhantomFTDIConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
     # ⚠️ libftdi is LGPL-2.1 and libusb is LGPL-2.1: both are linked

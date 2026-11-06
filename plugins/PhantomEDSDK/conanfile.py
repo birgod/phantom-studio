@@ -6,7 +6,7 @@ class PhantomEDSDKConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
     # Canon's Linux library asks for libusb-1.0.so.0 by name. One version with the
-    # plugins that load the same soname (PhantomRfidChip, PhantomFtdi, PhantomGPhoto2).
+    # plugins that load the same soname (PhantomRfidChip, PhantomFTDI, PhantomGPhoto2).
     default_options = {"libusb/*:shared": True}
 
     def requirements(self):

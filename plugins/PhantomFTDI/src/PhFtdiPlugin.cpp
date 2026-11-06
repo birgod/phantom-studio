@@ -36,7 +36,7 @@ void PhFtdiPlugin::finalize() {
 
 PH_REGISTRATION {
   PhType<PhFtdiPlugin>("FtdiPlugin")
-      .module("Ftdi")
+      .module("FTDI")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()
