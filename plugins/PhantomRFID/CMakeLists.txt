@@ -1,12 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(PhantomLogicalAccess CXX)
+project(PhantomRFID CXX)
 
-ph_plugin_begin(LogicalAccess)
+ph_plugin_begin(RFID)
 
 if(PH_USE_CONAN)
     ph_conan_install()
 endif()
+
+find_package(libusb REQUIRED CONFIG)
 
 # liblogicalaccess is LGPL, so it stays a shared library the plugin links
 # against and ships beside -- never absorbed the way the MIT-licensed code
@@ -17,7 +19,7 @@ find_package(logicalaccess CONFIG REQUIRED)
 # it does. Before the call, not after: ph_add_plugin adds test/, and the test
 # asserts that this is the folder liblogicalaccess loads its backends from.
 ph_platform_tag(PH_LLA_PLATFORM_TAG)
-set(PH_LLA_BACKEND_DIR "${PH_PLUGIN_DIR}/LogicalAccess/bin/${PH_LLA_PLATFORM_TAG}")
+set(PH_LLA_BACKEND_DIR "${PH_PLUGIN_DIR}/RFID/bin/${PH_LLA_PLATFORM_TAG}")
 
 # The reader and card backends (LOGICALACCESS_BACKENDS, from the package) are
 # opened by LLA's own LibraryManager, not linked, so they are shipped as runtime
@@ -31,8 +33,14 @@ set(PH_LLA_BACKEND_DIR "${PH_PLUGIN_DIR}/LogicalAccess/bin/${PH_LLA_PLATFORM_TAG
 # already-loaded soname returns the same handle -- but leaving them out is: the
 # module would fail to resolve `typeinfo for logicalaccess::MifareCommands` the
 # moment it is mapped.
-ph_add_plugin(LogicalAccess
-    LINK logicalaccess::core
+#
+# ⚠️ RUNTIME_DIRS is what vendors LLA's core DLLs on Windows, where no rpath
+# leads the bundler to them. One module serves every reader here, so without
+# them the chips this plugin drives directly would not load either.
+ph_add_plugin(RFID
+    LINK libusb::libusb
+         logicalaccess::core
          logicalaccess::mifarecards
          logicalaccess::mifareultralightcards
+    RUNTIME_DIRS ${logicalaccess_BIN_DIRS_RELEASE}
     RUNTIME_FILES ${LOGICALACCESS_BACKENDS})

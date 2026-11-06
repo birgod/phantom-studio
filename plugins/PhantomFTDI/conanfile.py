@@ -20,7 +20,7 @@ class PhantomFTDIConan(ConanFile):
 
     def requirements(self):
         self.requires("libftdi/1.5")
-        # libftdi pins libusb/1.0.26. PhantomRfidChip already ships 1.0.29, and
+        # libftdi pins libusb/1.0.26. PhantomRFID already ships 1.0.29, and
         # both plugins load into one process under the same soname
         # (libusb-1.0.so.0) -- whichever is mapped first serves both. Pinning
         # them to one version makes that harmless instead of arbitrary.

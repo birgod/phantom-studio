@@ -3,7 +3,7 @@
 
 PH_REGISTRATION {
   PhType<PhRfidChipSettings>("RfidChipSettings")
-      .module("RfidChip")
+      .module("RFID")
       .base_class<PhSettings>()
       .constructor<>()
       .type_meta(PhMeta::SettingsScope, "Project")

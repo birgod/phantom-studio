@@ -27,7 +27,7 @@ std::vector<PhPort100Device> attached() {
 
 } // namespace
 
-TEST(PhantomRfidChip, EnumerationNamesEachChipStably) {
+TEST(PhantomRFIDTest,EnumerationNamesEachChipStably) {
   PhPort100Provider provider;
   EXPECT_EQ(provider.name(), std::string("port100"));
 
@@ -47,7 +47,7 @@ TEST(PhantomRfidChip, EnumerationNamesEachChipStably) {
     EXPECT_EQ(again[i].id, readers[i].id);
 }
 
-TEST(PhantomRfidChip, AReaderIsNamedByItsSerialOrElseItsPort) {
+TEST(PhantomRFIDTest,AReaderIsNamedByItsSerialOrElseItsPort) {
   PhPort100Device device;
   device.vendorId = 0x054C;
   device.productId = 0x06C3;
@@ -65,7 +65,7 @@ TEST(PhantomRfidChip, AReaderIsNamedByItsSerialOrElseItsPort) {
   EXPECT_FALSE(device.isNamedBy(""));
 }
 
-TEST(PhantomRfidChip, UnitsSharingASerialFallBackToTheirPorts) {
+TEST(PhantomRFIDTest,UnitsSharingASerialFallBackToTheirPorts) {
   PhPort100Device a, b, c;
   a.vendorId = b.vendorId = c.vendorId = 0x054C;
   a.productId = b.productId = c.productId = 0x06C3;
@@ -81,13 +81,13 @@ TEST(PhantomRfidChip, UnitsSharingASerialFallBackToTheirPorts) {
   EXPECT_EQ(devices[2].id(), "054c:06c3/0876716");
 }
 
-TEST(PhantomRfidChip, OpeningSomethingThatIsNotThereYieldsNothing) {
+TEST(PhantomRFIDTest,OpeningSomethingThatIsNotThereYieldsNothing) {
   PhPort100Provider provider;
   EXPECT_EQ(provider.openReader("054c:06c3@99-99"), nullptr);
   EXPECT_EQ(provider.openReader("nonsense"), nullptr);
 }
 
-TEST(PhantomRfidChip, TheChipAnswersInitialization) {
+TEST(PhantomRFIDTest,TheChipAnswersInitialization) {
   const std::vector<PhPort100Device> devices = attached();
   if (devices.empty())
     GTEST_SKIP() << "no Port-100 (RC-S380) attached";
@@ -103,7 +103,7 @@ TEST(PhantomRfidChip, TheChipAnswersInitialization) {
          "error.";
 }
 
-TEST(PhantomRfidChip, PollingComesBackWhenItSaidItWould) {
+TEST(PhantomRFIDTest,PollingComesBackWhenItSaidItWould) {
   const std::vector<PhPort100Device> devices = attached();
   if (devices.empty())
     GTEST_SKIP() << "no Port-100 (RC-S380) attached";
@@ -130,7 +130,7 @@ TEST(PhantomRfidChip, PollingComesBackWhenItSaidItWould) {
   }
 }
 
-TEST(PhantomRfidChip, TheDeviceOffersTheChipsItCanOpen) {
+TEST(PhantomRFIDTest,TheDeviceOffersTheChipsItCanOpen) {
   PhPort100ReaderResource device;
   // One line per chip, "id\tname": what the reader dropdown lists.
   const std::string list = device.getReaderListStr();
@@ -143,7 +143,7 @@ TEST(PhantomRfidChip, TheDeviceOffersTheChipsItCanOpen) {
   EXPECT_TRUE(device.findService<PhRfidAccess>());
 }
 
-TEST(PhantomRfidChip, EveryReaderKindIsANewAsset) {
+TEST(PhantomRFIDTest,EveryReaderKindIsANewAsset) {
   for (const char *name : {"Port100ReaderResource", "Mfrc522ReaderResource",
                            "Rdm6300ReaderResource", "Pn532ReaderResource",
                            "WedgeReaderResource"}) {
@@ -155,7 +155,7 @@ TEST(PhantomRfidChip, EveryReaderKindIsANewAsset) {
   }
 }
 
-TEST(PhantomRfidChip, AReaderThatIsNotThereIsWaitedFor) {
+TEST(PhantomRFIDTest,AReaderThatIsNotThereIsWaitedFor) {
   PhPort100ReaderResource device;
   device.setReader("054c:06c3@99.99");
   device.enable();
@@ -166,12 +166,12 @@ TEST(PhantomRfidChip, AReaderThatIsNotThereIsWaitedFor) {
 }
 // Disabled because it needs a person: run it and hold a card on the reader.
 //
-//   ./bin/PhantomRfidChipTest --gtest_also_run_disabled_tests \
+//   ./bin/PhantomRFIDTest--gtest_also_run_disabled_tests \
 //       --gtest_filter='*TapACard*'
 //
 // The same convention the render dumps use -- a probe that lives with the code
 // it exercises rather than in a scratch file that rots.
-TEST(PhantomRfidChip, DISABLED_TapACardToSeeItRead) {
+TEST(PhantomRFIDTest,DISABLED_TapACardToSeeItRead) {
   const std::vector<PhPort100Device> devices = attached();
   if (devices.empty())
     GTEST_SKIP() << "no Port-100 (RC-S380) attached";
@@ -212,14 +212,14 @@ TEST(PhantomRfidChip, DISABLED_TapACardToSeeItRead) {
 // The same path the editor drives: a real graph scene holding a real
 // PhRfidReadNode, pointed at the real chip, started and then ticked.
 //
-//   ./bin/PhantomRfidChipTest --gtest_also_run_disabled_tests \
+//   ./bin/PhantomRFIDTest--gtest_also_run_disabled_tests \
 //       --gtest_filter='*TapACardIntoAGraph*'
 //
 // ⚠️ A graph node only runs while its scene is playing -- onSceneStart is what
 // calls start(), and onSceneUpdate is what calls process(). A stopped editor
 // ticks neither, which is what "I placed a card and nothing happened" looks
 // like from the outside.
-TEST(PhantomRfidChip, DISABLED_TapACardIntoAGraph) {
+TEST(PhantomRFIDTest,DISABLED_TapACardIntoAGraph) {
   const std::vector<PhPort100Device> devices = attached();
   if (devices.empty())
     GTEST_SKIP() << "no Port-100 (RC-S380) attached";

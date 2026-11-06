@@ -1,0 +1,14 @@
+[plugin]
+id = "RFID"
+name = "RFID"
+version = "0.1.0"
+module = "RFID"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "RFID/NFC readers: chips driven directly (RC-S380, MFRC522, RDM6300, PN532, keyboard wedges) and readers through liblogicalaccess (PC/SC, USB and serial)."
+category = "Hardware"
+default_enabled = false
+
+[[license]]
+name = "liblogicalaccess"
+spdx = "LGPL-3.0-or-later"

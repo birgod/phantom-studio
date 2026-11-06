@@ -1,5 +1,6 @@
-#include "PhLogicalAccessPlugin.hpp"
+#include "PhRfidPlugin.hpp"
 #include "PhLogicalAccessReaderResource.hpp"
+#include "PhRfidChipDevices.hpp"
 #include <PhEngine.hpp>
 #include <PhLog.hpp>
 #include <PhPluginManifest.hpp>
@@ -20,8 +21,7 @@ namespace {
 // machine with a reader attached reporting that it has none.
 void pointLibraryManagerAtTheBundle() {
   auto *plugins = PhEngine::getInstance().getSubsystem<PhPluginServer>();
-  const PhPluginInfo *self =
-      plugins ? plugins->pluginInfo("LogicalAccess") : nullptr;
+  const PhPluginInfo *self = plugins ? plugins->pluginInfo("RFID") : nullptr;
   if (!self || self->bundleDir.empty()) {
     PH_LOG_WARN("logicalaccess: cannot locate this plugin's bundle; reader "
                 "backends will not be found");
@@ -36,33 +36,35 @@ void pointLibraryManagerAtTheBundle() {
 
 } // namespace
 
-bool PhLogicalAccessPlugin::initialize() {
+bool PhRfidPlugin::initialize() {
   if (_initialized)
     return false;
   pointLibraryManagerAtTheBundle();
-  // The reader device is a reflected type: nothing else to register.
+  // Nothing to register by hand: the reader devices are reflected types, so
+  // the asset browser offers them and every RFID node takes them as soon as
+  // this module is loaded.
   _initialized = true;
   return true;
 }
 
-void PhLogicalAccessPlugin::finalize() {
+void PhRfidPlugin::finalize() {
   if (!_initialized)
     return;
-  // Stops every reader this backend opened, and joins their threads, before
-  // this module is unmapped -- the handles and the threads are code that is
-  // about to go away.
+  // The reader threads run this module's code -- the handles, the finders --
+  // and it is unmapped right after this returns.
   PhRfidReaderResource::stopAll([](PhRfidReaderResource &reader) {
-    return dynamic_cast<PhLogicalAccessReaderResource *>(&reader) != nullptr;
+    return dynamic_cast<PhRfidChipReaderBase *>(&reader) != nullptr ||
+           dynamic_cast<PhLogicalAccessReaderResource *>(&reader) != nullptr;
   });
   _initialized = false;
 }
 
 PH_REGISTRATION {
-  PhType<PhLogicalAccessPlugin>("LogicalAccessPlugin")
-      .module("LogicalAccess")
+  PhType<PhRfidPlugin>("RfidPlugin")
+      .module("RFID")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()
-      .method("initialize", &PhLogicalAccessPlugin::initialize)
-      .method("finalize", &PhLogicalAccessPlugin::finalize);
+      .method("initialize", &PhRfidPlugin::initialize)
+      .method("finalize", &PhRfidPlugin::finalize);
 }

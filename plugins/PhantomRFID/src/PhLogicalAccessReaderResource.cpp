@@ -51,7 +51,7 @@ std::unique_ptr<PhRfidReader> PhLogicalAccessReaderResource::openReader() {
 
 PH_REGISTRATION {
   PhType<PhLogicalAccessReaderResource>("LogicalAccessReaderResource")
-      .module("LogicalAccess")
+      .module("RFID")
       .constructor<>()
       .base_class<PhRfidReaderResource>()
       .type_meta(PhMeta::Category, "Device")

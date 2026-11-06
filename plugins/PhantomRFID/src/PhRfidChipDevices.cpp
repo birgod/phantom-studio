@@ -92,7 +92,7 @@ namespace {
 // row is on the kind itself, since an asset's panel shows its own type's.
 template <typename Device> void registerReader(const char *name) {
   PhType<Device>(name)
-      .module("RfidChip")
+      .module("RFID")
       .template constructor<>()
       .template base_class<PhRfidReaderResource>()
       .type_meta(PhMeta::Category, "Device")
@@ -115,7 +115,7 @@ PH_REGISTRATION {
   registerReader<PhWedgeReaderResource>("WedgeReaderResource");
 
   PhType<PhMfrc522ReaderResource>("Mfrc522ReaderResource")
-      .module("RfidChip")
+      .module("RFID")
       .constructor<>()
       .base_class<PhRfidReaderResource>()
       .type_meta(PhMeta::Category, "Device")

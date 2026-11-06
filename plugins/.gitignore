@@ -52,8 +52,6 @@
 !PhantomLightGBM/**
 !PhantomLlama/
 !PhantomLlama/**
-!PhantomLogicalAccess/
-!PhantomLogicalAccess/**
 !PhantomMujoco/
 !PhantomMujoco/**
 !PhantomNDI/
@@ -80,8 +78,8 @@
 !PhantomRaspberryPi/**
 !PhantomRealsense/
 !PhantomRealsense/**
-!PhantomRfidChip/
-!PhantomRfidChip/**
+!PhantomRFID/
+!PhantomRFID/**
 !PhantomROS/
 !PhantomROS/**
 !PhantomRPLidar/

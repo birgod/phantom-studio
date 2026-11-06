@@ -7,7 +7,7 @@ class PhantomGPhoto2Conan(ConanFile):
 
     # ⚠️ libgphoto2 and libusb are LGPL-2.1: shipped beside the module, so a user
     # can replace them. Other plugins load libusb-1.0.so.0 into the same process
-    # (PhantomRfidChip, PhantomFTDI), and whichever is mapped first serves them
+    # (PhantomRFID, PhantomFTDI), and whichever is mapped first serves them
     # all, so all of them ask for one version.
     default_options = {"libusb/*:shared": True}
 

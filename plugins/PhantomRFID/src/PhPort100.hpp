@@ -8,8 +8,8 @@
 
 // Sony NFC Port-100 (RC-S380). Not a PC/SC reader: it is an NFC frontend chip
 // in a USB shell, so the frame protocol and the ISO14443A activation sequence
-// are driven from here. That is the same relationship PhantomRfidChip has with
-// an MFRC522 on SPI -- only the transport differs.
+// are driven from here. That is the same relationship this plugin has with an
+// MFRC522 on SPI -- only the transport differs.
 //
 // Two layers, because they fail differently: the transport moves bytes and can
 // time out, while the chipset speaks commands and can be refused.
