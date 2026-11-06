@@ -3,16 +3,17 @@
 #include "PhArchiveFile.hpp"
 #include "PhAssetServer.hpp"
 #include "PhAudioServer.hpp"
+#include "PhCalibrationServer.hpp"
 #include "PhCommandServer.hpp"
 #include "PhConsoleServer.hpp"
 #include "PhDropServer.hpp"
 #include "PhEventServer.hpp"
+#include "PhFaceServer.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhFontSystem.hpp"
 #include "PhGpuServer.hpp"
 #include "PhInputServer.hpp"
-#include "PhCalibrationServer.hpp"
 #include "PhKinematicsServer.hpp"
 #include "PhLog.hpp"
 #include "PhMcpServer.hpp"
@@ -204,6 +205,7 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhPhysicsServer>());
   registerSubsystem(std::make_unique<PhKinematicsServer>());
   registerSubsystem(std::make_unique<PhCalibrationServer>());
+  registerSubsystem(std::make_unique<PhFaceServer>());
   registerSubsystem(std::make_unique<PhSceneServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());

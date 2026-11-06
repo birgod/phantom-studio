@@ -10,21 +10,25 @@ class PhantomOpenCVConan(ConanFile):
 
     def configure(self):
         # The nodes use core + imgproc; camera calibration adds calib3d and
-        # objdetect (ChArUco), which bring features2d and flann. Disable every
-        # other module and its third-party deps to keep the build small and
-        # fast. (Re-enable a module here when something needs it.)
+        # objdetect (ChArUco), which bring features2d and flann; the faces
+        # (YuNet, SFace) are networks run by dnn. Disable every other module
+        # and its third-party deps to keep the build small and fast.
+        # (Re-enable a module here when something needs it.)
         o = self.options["opencv"]
         for module in (
-            "dnn", "gapi", "highgui", "imgcodecs", "ml", "photo", "stitching",
+            "gapi", "highgui", "imgcodecs", "ml", "photo", "stitching",
             "video", "videoio",
         ):
             setattr(o, module, False)
+        o.dnn = True
+        o.dnn_cuda = False
         # Third-party deps pulled by the now-disabled modules.
         o.with_eigen = False
         o.with_ffmpeg = False
         o.with_v4l = False
         o.with_tesseract = False
-        o.with_protobuf = False
+        # ONNX is protobuf; TFLite (flatbuffers) is not read.
+        o.with_protobuf = True
         o.with_flatbuffers = False
         o.with_quirc = False
         o.with_gtk = False

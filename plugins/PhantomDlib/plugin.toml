@@ -1,0 +1,10 @@
+[plugin]
+id = "Dlib"
+name = "dlib"
+version = "0.1.0"
+module = "Dlib"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "dlib's ways of finding faces: HOG and CNN detectors, 5 and 68 point landmarks, and the ResNet that tells people apart."
+category = "Vision"
+default_enabled = false

@@ -1,0 +1,12 @@
+diff --git a/dlib/type_traits.h b/dlib/type_traits.h
+index 8391050..a2d3e6a 100644
+--- a/dlib/type_traits.h
++++ b/dlib/type_traits.h
+@@ -9,6 +9,7 @@
+     deprecate old dlib type traits.
+ */
+ 
++#include <cstdint>
+ #include <type_traits>
+ 
+ namespace dlib

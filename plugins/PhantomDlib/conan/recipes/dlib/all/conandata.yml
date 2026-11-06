@@ -1,0 +1,10 @@
+patches:
+  19.24.2:
+  - patch_file: patches/19.24.2-0001-fix-template-arg-error.patch
+  - patch_file: patches/19.24.2-0002-include-cstdint.patch
+    patch_description: "uint8_t without <cstdint>: GCC 16's headers no longer bring it in"
+    patch_type: portability
+sources:
+  19.24.2:
+    sha256: 0f5c7e3de6316a513635052c5f0a16a84e1cef26a7d233bf00c21348462b6d6f
+    url: https://github.com/davisking/dlib/archive/v19.24.2.tar.gz

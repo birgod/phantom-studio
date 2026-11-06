@@ -28,6 +28,8 @@
 !PhantomDeckLink/**
 !PhantomDime/
 !PhantomDime/**
+!PhantomDlib/
+!PhantomDlib/**
 !PhantomDotNet/
 !PhantomDotNet/**
 !PhantomFeetech/

@@ -2,6 +2,8 @@ add_executable(PhantomOpenCVTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomOpenCVTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvCalibrationTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvCameraRigTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhCvFacesTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvFaces.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCalibration.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvImage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvSensor.cpp
@@ -14,6 +16,10 @@ add_executable(PhantomOpenCVTest
 target_include_directories(PhantomOpenCVTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
 )
+
+# Where the package's Haar cascades are, for the test that has no bundle.
+target_compile_definitions(PhantomOpenCVTest PRIVATE
+    PH_OPENCV_HAAR_DIR="${PH_OPENCV_HAAR_DIR}")
 
 target_link_libraries(PhantomOpenCVTest PRIVATE
     PhEngine

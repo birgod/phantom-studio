@@ -1,4 +1,5 @@
 #include "PhObjectTracking.hpp"
+#include "PhAssignment.hpp"
 #include "PhCalibrationSolve.hpp"
 #include <algorithm>
 #include <cmath>
@@ -12,63 +13,6 @@ namespace {
 // expected, which grows the further it has gone unseen: it may have slowed, and
 // what it was doing when it went behind something was half hidden already.
 constexpr float kUnseenDrift = 1.0f;
-
-// For each row the column that gives the smallest total, with at least as many
-// columns as rows (the Hungarian algorithm, with potentials).
-std::vector<int>
-cheapestAssignment(const std::vector<std::vector<float>> &cost) {
-  const int rows = static_cast<int>(cost.size());
-  const int columns = rows ? static_cast<int>(cost[0].size()) : 0;
-  constexpr float kInfinity = std::numeric_limits<float>::infinity();
-  std::vector<float> u(static_cast<size_t>(rows) + 1, 0.0f);
-  std::vector<float> v(static_cast<size_t>(columns) + 1, 0.0f);
-  std::vector<int> rowOf(static_cast<size_t>(columns) + 1, 0);
-  std::vector<int> way(static_cast<size_t>(columns) + 1, 0);
-  for (int row = 1; row <= rows; ++row) {
-    rowOf[0] = row;
-    int column = 0;
-    std::vector<float> least(static_cast<size_t>(columns) + 1, kInfinity);
-    std::vector<char> used(static_cast<size_t>(columns) + 1, 0);
-    do {
-      used[column] = 1;
-      const int current = rowOf[column];
-      float delta = kInfinity;
-      int next = 0;
-      for (int j = 1; j <= columns; ++j) {
-        if (used[j])
-          continue;
-        const float reduced = cost[current - 1][j - 1] - u[current] - v[j];
-        if (reduced < least[j]) {
-          least[j] = reduced;
-          way[j] = column;
-        }
-        if (least[j] < delta) {
-          delta = least[j];
-          next = j;
-        }
-      }
-      for (int j = 0; j <= columns; ++j) {
-        if (used[j]) {
-          u[rowOf[j]] += delta;
-          v[j] -= delta;
-        } else {
-          least[j] -= delta;
-        }
-      }
-      column = next;
-    } while (rowOf[column] != 0);
-    do {
-      const int previous = way[column];
-      rowOf[column] = rowOf[previous];
-      column = previous;
-    } while (column != 0);
-  }
-  std::vector<int> columnOf(static_cast<size_t>(rows), -1);
-  for (int j = 1; j <= columns; ++j)
-    if (rowOf[j] > 0)
-      columnOf[rowOf[j] - 1] = j - 1;
-  return columnOf;
-}
 
 int64_t cellKey(int x, int y) {
   return (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(y);
@@ -292,7 +236,7 @@ void PhObjectTracker::match(std::vector<Track *> &tracks,
       const float reach = options.trackDistance + kUnseenDrift * track.missing;
       cost[r][c] = d <= reach ? d : tooFar;
     }
-  const std::vector<int> assigned = cheapestAssignment(cost);
+  const std::vector<int> assigned = phCheapestAssignment(cost);
   for (size_t r = 0; r < rows; ++r) {
     const int c = assigned[r];
     if (c < 0 || cost[r][static_cast<size_t>(c)] >= tooFar)
