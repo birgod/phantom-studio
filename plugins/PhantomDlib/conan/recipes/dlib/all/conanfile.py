@@ -1,6 +1,6 @@
-# conan-center-index's dlib recipe, with what Phantom changes marked
-# "Phantom": a patch for GCC 16, and the BLAS and FFmpeg dlib would otherwise
-# take from the machine that builds it.
+# conan-center-index's dlib recipe (which stops at 19.24.2), with what Phantom
+# changes marked "Phantom": the BLAS, LAPACK, FFmpeg and JPEG XL dlib would
+# otherwise take from the machine that builds it.
 from conan import ConanFile
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 from conan.tools.files import get, save, replace_in_file, copy, rmdir, collect_libs, rm, apply_conandata_patches, export_conandata_patches
@@ -182,8 +182,10 @@ class DlibConan(ConanFile):
         # and with that a LAPACK the package does not carry.
         tc.variables["DLIB_USE_BLAS"] = self.options.with_openblas
         tc.variables["DLIB_USE_LAPACK"] = False
-        # Phantom: nor the FFmpeg the machine happens to have.
+        # Phantom: nor the FFmpeg or the libjxl (on by default since 20) the
+        # machine happens to have.
         tc.variables["DLIB_USE_FFMPEG"] = False
+        tc.variables["DLIB_JXL_SUPPORT"] = False
         tc.variables["DLIB_USE_CUDA"] = False   # TODO: add with_cuda option?
         tc.variables["DLIB_PNG_SUPPORT"] = self.options.with_png
         tc.variables["DLIB_GIF_SUPPORT"] = self.options.with_gif
