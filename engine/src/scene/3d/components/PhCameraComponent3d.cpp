@@ -1,4 +1,5 @@
 #include "PhCameraComponent3d.hpp"
+#include "PhCameraPairCalibratorResource.hpp"
 #include "PhComponent3d.hpp"
 #include "PhHandEyeCalibratorResource.hpp"
 #include "PhLensCalibratorResource.hpp"
@@ -211,6 +212,7 @@ float aspectRatioOf(const PhVector2i &resolution) {
 
 struct PhCameraComponent3d::Impl {
   PhRef<PhHandEyeCalibratorResource> handEye;
+  PhRef<PhCameraPairCalibratorResource> cameraPair;
   PhRef<PhPointAlignResource> pointAlign;
   PhProjection3d projection; // as typed
   PhVector2i resolution = PhVector2i(1920, 1080);
@@ -657,6 +659,17 @@ bool PhCameraComponent3d::pickRect(const PhRectPickContext &context) const {
 
 void PhCameraComponent3d::onUpdate(double deltaTime) { (void)deltaTime; }
 
+PhRef<PhCameraPairCalibratorResource>
+PhCameraComponent3d::getCameraPair() const {
+  return _impl->cameraPair;
+}
+
+void PhCameraComponent3d::setCameraPair(
+    PhRef<PhCameraPairCalibratorResource> pair) {
+  _impl->cameraPair = std::move(pair);
+  notifyPropertyChanged("cameraPair");
+}
+
 PhRef<PhHandEyeCalibratorResource> PhCameraComponent3d::getHandEye() const {
   return _impl->handEye;
 }
@@ -677,7 +690,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Unique, true)
       .type_meta(PhMeta::ComponentCommands,
                  "ApplyLensCalibrationCommand PlaceCameraFromBoardCommand "
-                 "PlaceFromPointsCommand PlaceCameraOnCarrierCommand")
+                 "PlaceFromPointsCommand PlaceCameraOnCarrierCommand "
+                 "PlaceCameraFromPairCommand")
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)
@@ -814,6 +828,12 @@ PH_REGISTRATION {
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the card's Place On Carrier takes its answer. Nothing "
+            "follows it by itself.")
+      .property("cameraPair", &PhCameraComponent3d::getCameraPair,
+                &PhCameraComponent3d::setCameraPair)
+      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::Description,
+            "Where the card's Place From Pair takes its answer. Nothing "
             "follows it by itself.")
       .property("pointAlign", &PhCameraComponent3d::getPointAlign,
                 &PhCameraComponent3d::setPointAlign)

@@ -110,6 +110,19 @@ protected:
   PhNode3d *nodeOf(PhObject &component) const override;
 };
 
+// Puts a camera where its Camera Pair Calibrator says it is from the first
+// camera of the pair: the scene's camera that has the first's Lens Calibrator.
+class PH_API PhPlaceCameraFromPairCommand
+    : public PhPlaceFromCalibratorCommand {
+public:
+  using PhPlaceFromCalibratorCommand::PhPlaceFromCalibratorCommand;
+  std::string getName() const override { return "Place From Pair"; }
+
+protected:
+  bool work(PhObject &component, PhMatrix4f &world) override;
+  PhNode3d *nodeOf(PhObject &component) const override;
+};
+
 // Puts a scanner's node where it is relative to the scene's camera.
 class PH_API PhPlaceScannerFromCalibratorCommand
     : public PhPlaceFromCalibratorCommand {

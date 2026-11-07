@@ -3,6 +3,7 @@
 #include "PhCalibrationServer.hpp"
 #include "PhCalibrationSolve.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhCameraPairCalibratorResource.hpp"
 #include "PhEngine.hpp"
 #include "PhHandEyeCalibratorResource.hpp"
 #include "PhLensCalibratorResource.hpp"
@@ -299,6 +300,38 @@ bool PhPlaceCameraOnCarrierCommand::work(PhObject &component,
   return true;
 }
 
+PhNode3d *PhPlaceCameraFromPairCommand::nodeOf(PhObject &component) const {
+  auto *camera = dynamic_cast<PhCameraComponent3d *>(&component);
+  return camera ? camera->getNode() : nullptr;
+}
+
+bool PhPlaceCameraFromPairCommand::work(PhObject &component,
+                                        PhMatrix4f &world) {
+  constexpr const char *kName = "Place From Pair";
+  auto *camera = dynamic_cast<PhCameraComponent3d *>(&component);
+  const auto pair = camera->getCameraPair();
+  if (!pair.get() || !pair->hasSolution()) {
+    PH_LOG_WARN("{}: the camera's Camera Pair Calibrator has no answer.",
+                kName);
+    return false;
+  }
+  const auto first = pair->getFirstLens();
+  if (first.get() && camera->getCalibrator().get() == first.get()) {
+    // It is the camera the other is placed from.
+    PH_LOG_WARN("{}: this is the pair's first camera. Place the second one "
+                "from it.",
+                kName);
+    return false;
+  }
+  PhNode3d *node = camera->getNode();
+  const PhMatrix4f eye(phCameraWorldFromPose(
+      pair->getSecondFromFirst(), cameraEye(*node, first.get(), kName)));
+  const PhMatrix4f eyeInNode(node->getWorldMatrix().inverse() *
+                             camera->getEyeMatrix());
+  world = PhMatrix4f(eye * eyeInNode.inverse());
+  return true;
+}
+
 PhNode3d *
 PhPlaceScannerFromCalibratorCommand::nodeOf(PhObject &component) const {
   auto *sensor = dynamic_cast<PhSensorComponent3d *>(&component);
@@ -350,6 +383,13 @@ PH_REGISTRATION {
       .module("Operation")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place On Carrier"))
+      .constructor<PhObject *>()
+      .params({"component"});
+
+  PhType<PhPlaceCameraFromPairCommand>("PlaceCameraFromPairCommand")
+      .module("Operation")
+      .base_class<PhPlaceFromCalibratorCommand>()
+      .type_meta("label", std::string("Place From Pair"))
       .constructor<PhObject *>()
       .params({"component"});
 

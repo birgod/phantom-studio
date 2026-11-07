@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhImage;
 class PhTestPatternResource;
@@ -23,6 +24,10 @@ class PhTestPatternResource;
 //
 // The answer is what a Projector Calibrator takes for a view of its surface
 // (scanView), and what a warp fits itself to (PhFitWarpToScanCommand).
+//
+// Other Cameras watch the same scan and each read what they see: two cameras
+// that saw the same projector pixel saw the same place, which relates them
+// with no board (a Camera Pair Calibrator). Every step waits for the slowest.
 class PH_API PhStructuredLightResource : public PhDeviceResource {
 public:
   struct Impl;
@@ -39,6 +44,10 @@ public:
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;
+  // More cameras that watch the same scan; each reads what it sees.
+  std::vector<std::shared_ptr<PhDeviceResource>> getOtherCameras() const;
+  void setOtherCameras(
+      const std::vector<std::shared_ptr<PhDeviceResource>> &cameras);
   PhRef<PhTestPatternResource> getPattern() const;
   void setPattern(PhRef<PhTestPatternResource> pattern);
 
@@ -80,6 +89,12 @@ public:
   std::shared_ptr<const PhImage> getWhiteFrame() const;
   PhProjectionSamples getSamples() const;
   void setSamples(const PhProjectionSamples &samples);
+  // What each of the other cameras read in the same scan, in their order.
+  // Invalid for one that read nothing.
+  std::vector<PhProjectionSamples> getOtherSamples() const;
+  void setOtherSamples(const std::vector<PhProjectionSamples> &samples);
+  // The camera's (0) or another's (1 on): invalid if there is none.
+  PhProjectionSamples getSamplesOf(int camera) const;
   // What of the scan fell on a model's surface: u, v of its texture and u, v of
   // the projector, for each place. Baked by the projector's Bake Scan To UV.
   std::vector<float> getSurfacePoints() const;

@@ -31,6 +31,15 @@ struct PH_API PhProjectorView {
 // and thousands of points on the printed board rather than some dozens beside
 // it. It takes longer, and the surface has to hold still through the scan.
 //
+// Or with no board at all (solveFromScan): one scan of something with depth --
+// a corner, a set, a dome -- is two views of the same places, the camera's and
+// the projector's, and two views say how they stand to each other. The
+// distance between the camera's lens and the projector's is measured and given
+// (baseline), since nothing seen says how big anything is. The projector's
+// focal length and its shift up and down are solved unless given; where the
+// projector stands straight above or below the camera they cannot be, and it
+// says so.
+//
 // The answer is a lens with a lens shift and a place relative to the camera,
 // which a projector takes from here (PhApplyProjectorCalibrationCommand).
 class PH_API PhProjectorCalibratorResource : public PhBoardCalibratorResource {
@@ -64,10 +73,29 @@ public:
   bool scanView();
   void clearViews();
   bool solve();
+
+  // For Solve From Scan. Metres between the camera's lens and the projector's.
+  float getBaseline() const;
+  void setBaseline(float metres);
+  // The projector's throw ratio, its throw distance over its picture's width.
+  // Zero solves it.
+  float getThrowRatio() const;
+  void setThrowRatio(float ratio);
+  // The projector's lens shift, as a share of half its picture. Across is
+  // taken as given; up and down too unless solveShift.
+  PhVector2f getLensShift() const;
+  void setLensShift(const PhVector2f &shift);
+  bool getSolveShift() const;
+  void setSolveShift(bool solve);
+  // Solves from the Structured Light asset's last scan alone.
+  bool solveFromScan();
+
   bool hasSolution() const;
   PhCameraIntrinsics getIntrinsics() const;
   // Where the projector is: optical frame of the camera -> its own.
   PhMatrix4f getOpticalFromCamera() const;
+  // The camera's lens, for a picture of this size.
+  PhCameraIntrinsics getCameraIntrinsics(int width, int height) const;
   double getRms() const;
   std::string getSolution() const;
 

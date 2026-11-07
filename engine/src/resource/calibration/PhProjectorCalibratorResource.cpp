@@ -6,6 +6,7 @@
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
 #include "PhStructuredLightResource.hpp"
+#include "PhTwoView.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -37,6 +38,10 @@ struct PhProjectorCalibratorResource::Impl {
   PhCameraIntrinsics intrinsics;
   PhMatrix4f opticalFromCamera = PhMatrix4f::Identity();
   double rms = 0.0;
+  float baseline = 0.0f;
+  float throwRatio = 0.0f;
+  PhVector2f lensShift = PhVector2f::Zero();
+  bool solveShift = true;
 };
 
 PhProjectorCalibratorResource::PhProjectorCalibratorResource()
@@ -442,6 +447,141 @@ bool PhProjectorCalibratorResource::solve() {
   return true;
 }
 
+float PhProjectorCalibratorResource::getBaseline() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->baseline;
+}
+void PhProjectorCalibratorResource::setBaseline(float metres) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->baseline = std::max(metres, 0.0f);
+  }
+  notifyPropertyChanged("baseline");
+}
+float PhProjectorCalibratorResource::getThrowRatio() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->throwRatio;
+}
+void PhProjectorCalibratorResource::setThrowRatio(float ratio) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->throwRatio = std::max(ratio, 0.0f);
+  }
+  notifyPropertyChanged("throwRatio");
+}
+PhVector2f PhProjectorCalibratorResource::getLensShift() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->lensShift;
+}
+void PhProjectorCalibratorResource::setLensShift(const PhVector2f &shift) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->lensShift = shift;
+  }
+  notifyPropertyChanged("lensShift");
+}
+bool PhProjectorCalibratorResource::getSolveShift() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->solveShift;
+}
+void PhProjectorCalibratorResource::setSolveShift(bool solve) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->solveShift = solve;
+  }
+  notifyPropertyChanged("solveShift");
+}
+
+bool PhProjectorCalibratorResource::solveFromScan() {
+  PhRef<PhStructuredLightResource> scanner;
+  float baseline;
+  float throwRatio;
+  PhVector2f shift;
+  bool solveShift;
+  {
+    std::lock_guard lock(_impl->mutex);
+    scanner = _impl->scanner;
+    baseline = _impl->baseline;
+    throwRatio = _impl->throwRatio;
+    shift = _impl->lensShift;
+    solveShift = _impl->solveShift;
+  }
+  if (!scanner.get()) {
+    say("Choose a Structured Light asset, and scan something with depth: a "
+        "corner, a set.");
+    return false;
+  }
+  if (!(baseline > 0.0f)) {
+    say("Measure the distance between the camera's lens and the projector's "
+        "and give it as the Baseline: nothing seen says how big things are.");
+    return false;
+  }
+  const PhProjectionSamples samples = scanner->getSamples();
+  if (!samples.isValid()) {
+    say("The Structured Light asset has no scan: scan first.");
+    return false;
+  }
+  const PhCameraIntrinsics camera = cameraLens(samples.width, samples.height);
+  if (!camera.isValid()) {
+    say("The camera's lens is not known: solve it with a Lens Calibrator.");
+    return false;
+  }
+
+  std::vector<PhVector2f> seen;
+  std::vector<PhVector2f> thrown;
+  for (int row = 0; row < samples.rows(); ++row)
+    for (int column = 0; column < samples.columns(); ++column) {
+      const float *value =
+          samples.values.data() +
+          (static_cast<size_t>(row) * samples.columns() + column) * 2;
+      if (value[0] < 0.0f)
+        continue;
+      seen.emplace_back(static_cast<float>(column * samples.spacing),
+                        static_cast<float>(row * samples.spacing));
+      thrown.emplace_back(value[0], value[1]);
+    }
+
+  PhTwoViewOptions options;
+  options.first = camera;
+  PhCameraIntrinsics &projector = options.second;
+  projector.width = samples.projectorWidth;
+  projector.height = samples.projectorHeight;
+  projector.fx = projector.fy =
+      throwRatio * static_cast<float>(samples.projectorWidth);
+  projector.cx =
+      0.5f * (1.0f - shift.x()) * static_cast<float>(projector.width) - 0.5f;
+  projector.cy =
+      0.5f * (1.0f + shift.y()) * static_cast<float>(projector.height) - 0.5f;
+  options.solveFocal = !(throwRatio > 0.0f);
+  options.solveCentreY = solveShift;
+  options.baseline = baseline;
+  const PhTwoViewSolution solution = phSolveTwoViews(seen, thrown, options);
+  if (!solution.solved) {
+    say("Could not solve: " + solution.error + ".");
+    return false;
+  }
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->intrinsics = solution.second;
+    _impl->opticalFromCamera = solution.secondFromFirst;
+    _impl->rms = solution.rms;
+  }
+  const PhCameraIntrinsics &k = solution.second;
+  say(std::format(
+      "Solved from {} of {} places, {:.3f} px: throw ratio {:.3f}{}, lens "
+      "shift {:.3f}{}.",
+      solution.inliers, solution.pairs, solution.rms, k.fx / k.width,
+      options.solveFocal
+          ? std::format(" (±{:.2f}%)", 100.0 * solution.focalUncertainty)
+          : std::string(" (given)"),
+      2.0f * (k.cy + 0.5f) / k.height - 1.0f,
+      options.solveCentreY
+          ? std::format(" (±{:.1f} px)", solution.centreUncertainty)
+          : std::string(" (given)")));
+  notifyPropertyChanged("solution");
+  return true;
+}
+
 bool PhProjectorCalibratorResource::hasSolution() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->intrinsics.isValid();
@@ -453,6 +593,11 @@ PhCameraIntrinsics PhProjectorCalibratorResource::getIntrinsics() const {
 PhMatrix4f PhProjectorCalibratorResource::getOpticalFromCamera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->opticalFromCamera;
+}
+PhCameraIntrinsics
+PhProjectorCalibratorResource::getCameraIntrinsics(int width,
+                                                   int height) const {
+  return cameraLens(width, height);
 }
 double PhProjectorCalibratorResource::getRms() const {
   std::lock_guard lock(_impl->mutex);
@@ -529,8 +674,37 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Scans the surface through the Structured Light asset, and counts "
             "what it finds on the printed board. Hold it still until it says.")
+      .property("baseline", &PhProjectorCalibratorResource::getBaseline,
+                &PhProjectorCalibratorResource::setBaseline)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Description,
+            "For Solve From Scan: metres between the camera's lens and the "
+            "projector's, measured. Nothing seen says how big things are.")
+      .property("throwRatio", &PhProjectorCalibratorResource::getThrowRatio,
+                &PhProjectorCalibratorResource::setThrowRatio)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Description,
+            "For Solve From Scan: the projector's throw distance over its "
+            "picture's width, from its specification. 0 solves it.")
+      .property("lensShift", &PhProjectorCalibratorResource::getLensShift,
+                &PhProjectorCalibratorResource::setLensShift)
+      .meta(PhMeta::Description,
+            "For Solve From Scan: the projector's lens shift, as a share of "
+            "half its picture. Across is taken as given; up and down too, "
+            "unless Solve Shift.")
+      .property("solveShift", &PhProjectorCalibratorResource::getSolveShift,
+                &PhProjectorCalibratorResource::setSolveShift)
+      .meta(PhMeta::Description,
+            "For Solve From Scan: works out the lens shift up and down.")
       .method("solve", &PhProjectorCalibratorResource::solve)
       .meta(PhMeta::AssetAction, "Solve")
+      .method("solveFromScan", &PhProjectorCalibratorResource::solveFromScan)
+      .meta(PhMeta::AssetAction, "Solve From Scan")
+      .meta(PhMeta::Description,
+            "Solves from the Structured Light asset's last scan of something "
+            "with depth, with no board: give the Baseline first.")
       .method("clearViews", &PhProjectorCalibratorResource::clearViews)
       .meta(PhMeta::AssetAction, "Clear Views");
 }

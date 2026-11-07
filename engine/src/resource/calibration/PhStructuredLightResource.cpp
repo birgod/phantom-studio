@@ -88,6 +88,8 @@ struct PhStructuredLightResource::Impl {
   std::shared_ptr<const PhImage> mapPicture;
   std::shared_ptr<const PhImage> white;
   PhProjectionSamples samples;
+  std::vector<std::shared_ptr<PhDeviceResource>> others;
+  std::vector<PhProjectionSamples> otherSamples;
   std::vector<float> surfacePoints;
   std::atomic<uint64_t> scans{0};
 
@@ -173,16 +175,57 @@ struct PhStructuredLightResource::Impl {
     return static_cast<float>(means.back().first) * 1.25f + 0.03f;
   }
 
-  bool runScan(const std::stop_token &stop) {
+  // One camera watching the scan, and what it took.
+  struct Watcher {
     PhResourceClaim<PhDeviceResource> holding;
+    std::shared_ptr<PhCameraSensor> picture;
+    std::vector<std::shared_ptr<const PhImage>> pictures;
+  };
+
+  // The pictures of one step from one camera, averaged. Null if it stopped.
+  static std::shared_ptr<const PhImage>
+  takeStep(const std::stop_token &stop, PhCameraSensor &picture, int frames) {
+    uint64_t seen = picture.frameCount();
+    // The picture on its way now may have been started before the change, if
+    // anything held things up: one such among forty still reads as a scan, a
+    // little wrong. The one after it cannot have been.
+    if (!nextFrame(stop, picture, seen))
+      return nullptr;
+    std::vector<std::shared_ptr<const PhImage>> taken;
+    for (int i = 0; i < frames; ++i) {
+      const auto frame = nextFrame(stop, picture, seen);
+      const auto gray = frame ? grayOf(*frame) : nullptr;
+      if (!gray)
+        return nullptr;
+      taken.push_back(gray);
+    }
+    if (taken.size() == 1)
+      return taken.front();
+    auto mean = std::make_shared<PhImage>(
+        taken.front()->width(), taken.front()->height(), PhPixelFormat::R8);
+    const size_t count = static_cast<size_t>(mean->width()) * mean->height();
+    for (size_t p = 0; p < count; ++p) {
+      int sum = 0;
+      for (const auto &one : taken)
+        sum += one->data()[p];
+      mean->data()[p] = static_cast<uint8_t>(
+          (sum + static_cast<int>(taken.size()) / 2) / taken.size());
+    }
+    return mean;
+  }
+
+  bool runScan(const std::stop_token &stop) {
+    std::vector<Watcher> watchers(1);
     PhRef<PhTestPatternResource> patternRef;
     int frames;
     float wait;
     PhGrayCodeOptions options;
     int spacing;
+    std::vector<std::shared_ptr<PhDeviceResource>> more;
     {
       std::lock_guard lock(mutex);
-      holding.set(camera.shared());
+      watchers[0].holding.set(camera.shared());
+      more = others;
       patternRef = pattern;
       frames = framesPerStep;
       wait = settle;
@@ -190,29 +233,48 @@ struct PhStructuredLightResource::Impl {
       options.window = window;
       spacing = sampleSpacing;
     }
+    for (auto &device : more) {
+      watchers.emplace_back();
+      watchers.back().holding.set(device);
+    }
     auto *shown = patternRef.get();
-    if (!holding.get()) {
+    if (!watchers[0].holding.get()) {
       say("Choose a camera.");
       return false;
     }
+    for (size_t c = 1; c < watchers.size(); ++c)
+      if (!watchers[c].holding.get()) {
+        say(std::format("Other camera {} is empty: choose one, or take it out.",
+                        c));
+        return false;
+      }
     if (!shown) {
       say("Choose a Test Pattern, and show it through the projector's output.");
       return false;
     }
-    holding.setActive(true);
-    const auto picture = findPicture();
-    if (!picture) {
-      holding.setActive(false);
-      say("This camera has no such picture.");
-      return false;
-    }
+    for (Watcher &watcher : watchers)
+      watcher.holding.setActive(true);
+    const auto letGo = [&] {
+      for (Watcher &watcher : watchers)
+        watcher.holding.setActive(false);
+    };
+    watchers[0].picture = findPicture();
+    for (size_t c = 1; c < watchers.size(); ++c)
+      watchers[c].picture = watchers[c].holding.get()->find<PhCameraSensor>("");
+    for (size_t c = 0; c < watchers.size(); ++c)
+      if (!watchers[c].picture) {
+        letGo();
+        say(c == 0 ? "This camera has no such picture."
+                   : std::format("Other camera {} has no picture.", c));
+        return false;
+      }
 
     const PhTestPatternKind wasKind = shown->getPattern();
     const int wasStep = shown->getStep();
     const auto putBack = [&] {
       shown->setStep(wasStep);
       shown->setPattern(wasKind);
-      holding.setActive(false);
+      letGo();
     };
     shown->setPattern(PhTestPatternKind::GrayCode);
     const PhGrayCodeLayout layout = shown->getLayout();
@@ -220,7 +282,18 @@ struct PhStructuredLightResource::Impl {
 
     if (wait <= 0.0f) {
       say("Measuring how long the projector and camera take.");
-      wait = measureSettle(stop, *picture, *shown);
+      // The slowest camera's: every one has to have caught up.
+      for (size_t c = 0; c < watchers.size() && wait >= 0.0f; ++c) {
+        const float taken = measureSettle(stop, *watchers[c].picture, *shown);
+        wait = taken < 0.0f ? -1.0f : std::max(wait, taken);
+        if (taken < 0.0f && c > 0 && !stop.stop_requested()) {
+          putBack();
+          say(std::format("Showing the pattern changed nothing in other camera "
+                          "{}'s picture. Is it looking at where it falls?",
+                          c));
+          return false;
+        }
+      }
       if (stop.stop_requested()) {
         putBack();
         say("Stopped.");
@@ -240,50 +313,21 @@ struct PhStructuredLightResource::Impl {
       owner->notifyPropertyChanged("measuredSettle");
     }
 
-    std::vector<std::shared_ptr<const PhImage>> pictures;
-    pictures.reserve(static_cast<size_t>(steps));
+    for (Watcher &watcher : watchers)
+      watcher.pictures.reserve(static_cast<size_t>(steps));
     for (int step = 0; step < steps; ++step) {
       say(std::format("Scanning: {} of {}.", step + 1, steps));
       shown->setStep(step);
       std::this_thread::sleep_for(std::chrono::duration<float>(wait));
-      uint64_t seen = picture->frameCount();
-      // The picture on its way now may have been started before the change, if
-      // anything held things up: one such among forty still reads as a scan, a
-      // little wrong. The one after it cannot have been.
-      if (!nextFrame(stop, *picture, seen) && !stop.stop_requested()) {
-        putBack();
-        say("The camera stopped sending pictures.");
-        return false;
-      }
-      std::vector<std::shared_ptr<const PhImage>> taken;
-      for (int i = 0; i < frames; ++i) {
-        const auto frame = nextFrame(stop, *picture, seen);
-        const auto gray = frame ? grayOf(*frame) : nullptr;
-        if (!gray)
-          break;
-        taken.push_back(gray);
-      }
-      if (stop.stop_requested() || static_cast<int>(taken.size()) != frames) {
-        putBack();
-        say(stop.stop_requested() ? "Stopped."
-                                  : "The camera stopped sending pictures.");
-        return false;
-      }
-      if (taken.size() == 1) {
-        pictures.push_back(taken.front());
-      } else {
-        auto mean = std::make_shared<PhImage>(
-            taken.front()->width(), taken.front()->height(), PhPixelFormat::R8);
-        const size_t count =
-            static_cast<size_t>(mean->width()) * mean->height();
-        for (size_t p = 0; p < count; ++p) {
-          int sum = 0;
-          for (const auto &one : taken)
-            sum += one->data()[p];
-          mean->data()[p] = static_cast<uint8_t>(
-              (sum + static_cast<int>(taken.size()) / 2) / taken.size());
+      for (Watcher &watcher : watchers) {
+        const auto taken = takeStep(stop, *watcher.picture, frames);
+        if (!taken) {
+          putBack();
+          say(stop.stop_requested() ? "Stopped."
+                                    : "The camera stopped sending pictures.");
+          return false;
         }
-        pictures.push_back(std::move(mean));
+        watcher.pictures.push_back(taken);
       }
       progress = static_cast<float>(step + 1) / static_cast<float>(steps);
       owner->notifyPropertyChanged("progress");
@@ -292,10 +336,28 @@ struct PhStructuredLightResource::Impl {
 
     say("Reading what was seen.");
     auto found = std::make_shared<PhGrayCodeMap>(
-        phDecodeGrayCode(layout, pictures, options));
+        phDecodeGrayCode(layout, watchers[0].pictures, options));
     if (!found->error.empty()) {
       say(std::format("Could not read it: {}.", found->error));
       return false;
+    }
+    // What the others saw, each in its own pictures. One that read nothing is
+    // kept empty and said; the scan of the first still stands.
+    std::vector<PhProjectionSamples> moreFound;
+    std::string othersSaid;
+    for (size_t c = 1; c < watchers.size(); ++c) {
+      const PhGrayCodeMap map =
+          phDecodeGrayCode(layout, watchers[c].pictures, options);
+      if (!map.error.empty()) {
+        moreFound.emplace_back();
+        othersSaid +=
+            std::format(" Other camera {} read nothing: {}.", c, map.error);
+        continue;
+      }
+      moreFound.push_back(phSampleProjection(map, layout, spacing));
+      othersSaid += std::format(" Other camera {} read {:.0f}%.", c,
+                                100.0f * static_cast<float>(map.known) /
+                                    static_cast<float>(map.u.size()));
     }
     const auto samplesFound = phSampleProjection(*found, layout, spacing);
     const auto colour = pictureOf(*found);
@@ -305,16 +367,18 @@ struct PhStructuredLightResource::Impl {
       std::lock_guard lock(mutex);
       map = found;
       mapPicture = colour;
-      white = pictures[1];
+      white = watchers[0].pictures[1];
       samples = samplesFound;
+      otherSamples = std::move(moreFound);
       surfacePoints.clear(); // of the last scan, which this one replaces
     }
     ++scans;
     say(std::format(
         "Read {:.0f}% of the camera's picture. Finest stripes read: {} x {} "
-        "projector pixels.",
-        share, found->columnStripe, found->rowStripe));
+        "projector pixels.{}",
+        share, found->columnStripe, found->rowStripe, othersSaid));
     owner->notifyPropertyChanged("samples");
+    owner->notifyPropertyChanged("otherSamples");
     return true;
   }
 
@@ -510,6 +574,45 @@ void PhStructuredLightResource::setSamples(const PhProjectionSamples &samples) {
   notifyPropertyChanged("samples");
 }
 
+std::vector<std::shared_ptr<PhDeviceResource>>
+PhStructuredLightResource::getOtherCameras() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->others;
+}
+
+void PhStructuredLightResource::setOtherCameras(
+    const std::vector<std::shared_ptr<PhDeviceResource>> &cameras) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->others = cameras;
+  }
+  notifyPropertyChanged("otherCameras");
+}
+
+std::vector<PhProjectionSamples>
+PhStructuredLightResource::getOtherSamples() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->otherSamples;
+}
+
+void PhStructuredLightResource::setOtherSamples(
+    const std::vector<PhProjectionSamples> &samples) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->otherSamples = samples;
+  }
+  notifyPropertyChanged("otherSamples");
+}
+
+PhProjectionSamples PhStructuredLightResource::getSamplesOf(int camera) const {
+  std::lock_guard lock(_impl->mutex);
+  if (camera == 0)
+    return _impl->samples;
+  if (camera < 0 || static_cast<size_t>(camera) > _impl->otherSamples.size())
+    return {};
+  return _impl->otherSamples[static_cast<size_t>(camera) - 1];
+}
+
 std::vector<float> PhStructuredLightResource::getSurfacePoints() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->surfacePoints;
@@ -531,6 +634,7 @@ void PhStructuredLightResource::clearScan() {
     _impl->mapPicture.reset();
     _impl->white.reset();
     _impl->samples = {};
+    _impl->otherSamples.clear();
     _impl->surfacePoints.clear();
   }
   _impl->say("Cleared.");
@@ -585,6 +689,14 @@ PH_REGISTRATION {
           })
       .meta("options_method", "getSensorListStr")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
+      .property("otherCameras", &PhStructuredLightResource::getOtherCameras,
+                &PhStructuredLightResource::setOtherCameras)
+      .meta(PhMeta::RefElement, "DeviceResource")
+      .meta(PhMeta::Description,
+            "More cameras that watch the same scan, each reading what it sees "
+            "of the projector at once. Two cameras that saw the same projector "
+            "pixels see the same places: a Camera Pair Calibrator relates them "
+            "from that, with no board.")
       .property("pattern", &PhStructuredLightResource::getPattern,
                 &PhStructuredLightResource::setPattern)
       .meta(PhMeta::NoClaim, true)
@@ -633,6 +745,9 @@ PH_REGISTRATION {
             "camera's picture.")
       .property("samples", &PhStructuredLightResource::getSamples,
                 &PhStructuredLightResource::setSamples)
+      .meta(PhMeta::EditorVisible, false)
+      .property("otherSamples", &PhStructuredLightResource::getOtherSamples,
+                &PhStructuredLightResource::setOtherSamples)
       .meta(PhMeta::EditorVisible, false)
       .property("surfacePoints", &PhStructuredLightResource::getSurfacePoints,
                 &PhStructuredLightResource::setSurfacePoints)

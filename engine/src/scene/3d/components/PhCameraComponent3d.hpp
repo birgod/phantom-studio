@@ -10,6 +10,7 @@
 #include <optional>
 #include <vector>
 
+class PhCameraPairCalibratorResource;
 class PhHandEyeCalibratorResource;
 class PhLensCalibratorResource;
 class PhLensResource;
@@ -144,6 +145,9 @@ public:
   // Where the card's commands take their answer. Nothing follows it by itself.
   PhRef<PhHandEyeCalibratorResource> getHandEye() const;
   void setHandEye(PhRef<PhHandEyeCalibratorResource> calibrator);
+  // Where the card's Place From Pair takes its answer.
+  PhRef<PhCameraPairCalibratorResource> getCameraPair() const;
+  void setCameraPair(PhRef<PhCameraPairCalibratorResource> pair);
 
   // Where the card's Apply Calibration and Place From Board take their answers.
   // Only that: nothing follows it by itself, and it can be thrown away after.

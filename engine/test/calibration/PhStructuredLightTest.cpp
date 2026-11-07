@@ -780,3 +780,60 @@ TEST(PhFitGrid, CarriesOnPastWhatItKnowsAndSaysWhenItKnowsNothing) {
   EXPECT_NEAR(grid[14].x(), (80.0f + 0.5f) / 100.0f, 1e-3f);
   EXPECT_NEAR(grid[13].x(), (60.0f + 0.5f) / 100.0f, 1e-3f);
 }
+
+// Two cameras watch one scan: each reads what it sees, and the slower one sets
+// how long every step waits.
+TEST(PhStructuredLight, OtherCamerasReadTheSameScanAtOnce) {
+  Rig rig(0.05);
+  const Sees otherSees = curvedWall(0.30f, 120.0f, 84.0f, 0.05f);
+  auto other = std::make_shared<RoomCamera>(rig.pattern, otherSees, 0.25);
+  rig.scanner.setOtherCameras({other});
+  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus();
+  std::cout << rig.scanner.getStatus() << "\n";
+  EXPECT_GE(rig.scanner.getMeasuredSettle(), 0.25f);
+  EXPECT_NE(rig.scanner.getStatus().find("Other camera 1 read"),
+            std::string::npos);
+
+  const auto others = rig.scanner.getOtherSamples();
+  ASSERT_EQ(others.size(), 1u);
+  ASSERT_TRUE(others[0].isValid());
+  EXPECT_EQ(rig.scanner.getSamplesOf(1), others[0]);
+  EXPECT_EQ(rig.scanner.getSamplesOf(0), rig.scanner.getSamples());
+  EXPECT_FALSE(rig.scanner.getSamplesOf(2).isValid());
+  double sum = 0.0;
+  int counted = 0;
+  for (int y = 40; y < 320; y += 13)
+    for (int x = 90; x < 550; x += 17) {
+      PhVector2f found;
+      if (!others[0].at(static_cast<float>(x), static_cast<float>(y), found))
+        continue;
+      const PhVector2f truth =
+          otherSees(static_cast<float>(x), static_cast<float>(y));
+      sum += std::hypot(found.x() - truth.x(), found.y() - truth.y());
+      ++counted;
+    }
+  ASSERT_GT(counted, 300);
+  EXPECT_LT(sum / counted, 0.05);
+  // Both are let go of.
+  EXPECT_EQ(other->getEnableCount(), 0);
+  EXPECT_EQ(rig.camera->getEnableCount(), 0);
+
+  // What they read is kept with the project.
+  PhStructuredLightResource back;
+  PhReflectionArchive::load(
+      &back, back.getTypeInfo(),
+      PhReflectionArchive::save(&rig.scanner, rig.scanner.getTypeInfo()));
+  ASSERT_EQ(back.getOtherSamples().size(), 1u);
+  EXPECT_EQ(back.getOtherSamples()[0], others[0]);
+}
+
+TEST(PhStructuredLight, SaysWhichOtherCameraSeesNothing) {
+  Rig rig(0.02);
+  auto other = std::make_shared<RoomCamera>(rig.pattern, rig.sees, 0.02);
+  other->lookingAway = true;
+  rig.scanner.setOtherCameras({other});
+  EXPECT_FALSE(rig.scanner.scanAndWait());
+  EXPECT_NE(rig.scanner.getStatus().find("other camera 1"), std::string::npos)
+      << rig.scanner.getStatus();
+  EXPECT_EQ(other->getEnableCount(), 0);
+}
