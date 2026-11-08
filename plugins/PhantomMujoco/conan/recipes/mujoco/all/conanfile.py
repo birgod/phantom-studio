@@ -103,6 +103,8 @@ class MujocoConan(ConanFile):
             plugin_build_folders = [
                 os.path.join(plugin_build_folder, str(self.settings.build_type)),
                 plugin_build_folder,
+                # 4.0.0 builds them a folder down, in one of their own.
+                os.path.join(plugin_build_folder, "mujoco_plugin"),
             ]
             # 4.0.0 dropped the elasticity plugin (its cable is a 1D flexcomp
             # with <elasticity> now).
