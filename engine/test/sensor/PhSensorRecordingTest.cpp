@@ -1,0 +1,409 @@
+#include "PhSensorRecording.hpp"
+#include "PhDeviceResource.hpp"
+#include "PhFilePath.hpp"
+#include "PhFrameStamp.hpp"
+#include "PhObjectTrackerResource.hpp"
+#include "PhRange.hpp"
+#include "PhSensorPlaybackResource.hpp"
+#include "PhSensorRecorderResource.hpp"
+#include "PhTrackedObjects.hpp"
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <functional>
+#include <gtest/gtest.h>
+#include <limits>
+#include <numbers>
+#include <thread>
+
+namespace {
+
+class FakeScanner final : public PhDeviceResource {
+public:
+  FakeScanner() {
+    scan->setToDevice(phSensorScannerToOptical());
+    setSensors({scan, camera});
+  }
+  std::shared_ptr<PhLaserScanSensor> scan =
+      std::make_shared<PhLaserScanSensor>("Scan");
+  // A kind with no codec: left out of a take.
+  std::shared_ptr<PhCameraSensor> camera =
+      std::make_shared<PhCameraSensor>("Color");
+};
+
+// 360 rays a turn; `index` makes each scan different from the last.
+PhLaserScanFrame scanNumbered(int index, int64_t hostTimeNs = 0) {
+  PhLaserScanFrame frame;
+  frame.stamp.hostTimeNs = hostTimeNs;
+  frame.stamp.sequence = static_cast<uint64_t>(index);
+  frame.angleMin = -std::numbers::pi_v<float>;
+  frame.angleIncrement = 2.0f * std::numbers::pi_v<float> / 360.0f;
+  frame.minRange = 0.05f;
+  frame.maxRange = 30.0f;
+  frame.ranges.resize(360);
+  frame.intensities.resize(360);
+  for (int i = 0; i < 360; ++i) {
+    frame.ranges[i] = i % 7 == 0 ? 0.0f : 1.0f + 0.01f * index + 0.001f * i;
+    frame.intensities[i] = static_cast<float>(i + index);
+  }
+  return frame;
+}
+
+// Someone standing 2 m straight ahead of the scanner, nothing else.
+PhLaserScanFrame scanOfSomeone() {
+  PhLaserScanFrame frame = scanNumbered(0);
+  frame.intensities.clear();
+  for (int i = 0; i < 360; ++i) {
+    const float angle = frame.angleMin + frame.angleIncrement * i;
+    frame.ranges[i] = std::abs(angle) < 0.06f ? 2.0f : 0.0f;
+  }
+  return frame;
+}
+
+bool waitFor(const std::function<bool()> &condition, double seconds = 6.0) {
+  const auto start = std::chrono::steady_clock::now();
+  while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+             .count() < seconds) {
+    if (condition())
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return condition();
+}
+
+std::filesystem::path testFile(const std::string &name) {
+  return PhFilePath::userRoot() / name;
+}
+
+} // namespace
+
+// The bytes are sensor_msgs/LaserScan as ROS 2 writes them, so other tools
+// read them: spelled out here from the CDR rules, not from the writer.
+TEST(PhSensorRecording, AScanIsWrittenAsRos2Writes) {
+  PhLaserScanSensor sensor("Scan");
+  PhLaserScanFrame frame;
+  frame.stamp.hostTimeNs = 5'000'000'250;
+  frame.angleMin = -1.0f;
+  frame.angleIncrement = 0.5f;
+  frame.minRange = 0.1f;
+  frame.maxRange = 10.0f;
+  frame.ranges = {2.0f, 0.0f, 3.0f};
+  sensor.publish(frame);
+
+  const auto codec = phSensorRecordingCodec("LaserScan");
+  ASSERT_TRUE(codec);
+  EXPECT_STREQ(codec->schemaName(), "sensor_msgs/msg/LaserScan");
+  uint64_t seen = 0;
+  std::vector<PhRecordedSample> samples;
+  EXPECT_EQ(codec->take(sensor, seen, "scan", 1'000'000'000, samples), 0u);
+  ASSERT_EQ(samples.size(), 1u);
+  EXPECT_EQ(seen, 1u);
+
+  std::vector<std::byte> expected;
+  const auto put = [&](const void *data, size_t size) {
+    const auto *bytes = static_cast<const std::byte *>(data);
+    expected.insert(expected.end(), bytes, bytes + size);
+  };
+  const auto putU32 = [&](uint32_t v) { put(&v, 4); };
+  const auto putF32 = [&](float v) { put(&v, 4); };
+  put("\x00\x01\x00\x00", 4); // CDR, little endian
+  putU32(6);                  // sec: 5 s of host time + 1 s to the epoch
+  putU32(250);                // nanosec
+  putU32(5);                  // "scan" and its terminator
+  put("scan\0", 5);
+  put("\0\0\0", 3); // to the next 4
+  putF32(-1.0f);    // angle_min
+  putF32(0.0f);     // angle_max: -1 + 2 * 0.5
+  putF32(0.5f);     // angle_increment
+  putF32(0.0f);     // time_increment
+  putF32(0.0f);     // scan_time
+  putF32(0.1f);     // range_min
+  putF32(10.0f);    // range_max
+  putU32(3);
+  putF32(2.0f);
+  putF32(std::numeric_limits<float>::infinity()); // no return (REP 117)
+  putF32(3.0f);
+  putU32(0); // no intensities
+  EXPECT_EQ(samples[0].data, expected);
+  EXPECT_EQ(samples[0].timeNs, 6'000'000'250);
+
+  // And back: no return is 0 again.
+  PhLaserScanSensor played("Scan");
+  ASSERT_TRUE(codec->play(played, samples[0].data, 7));
+  const auto back = played.latest();
+  ASSERT_TRUE(back);
+  EXPECT_EQ(back->ranges, frame.ranges);
+  EXPECT_EQ(back->angleMin, -1.0f);
+  EXPECT_EQ(back->angleIncrement, 0.5f);
+  EXPECT_EQ(back->stamp.sequence, 7u);
+  EXPECT_GT(back->stamp.hostTimeNs, 0); // when it was played
+}
+
+TEST(PhSensorRecording, SamplesThatFellOutOfTheHistoryAreCounted) {
+  PhLaserScanSensor sensor("Scan"); // keeps one
+  const auto codec = phSensorRecordingCodec("LaserScan");
+  uint64_t seen = 0;
+  std::vector<PhRecordedSample> samples;
+  for (int i = 0; i < 3; ++i)
+    sensor.publish(scanNumbered(i));
+  EXPECT_EQ(codec->take(sensor, seen, "scan", 0, samples), 2u);
+  EXPECT_EQ(samples.size(), 1u);
+  EXPECT_EQ(seen, 3u);
+  samples.clear();
+  EXPECT_EQ(codec->take(sensor, seen, "scan", 0, samples), 0u);
+  EXPECT_TRUE(samples.empty());
+}
+
+TEST(PhSensorRecording, ATakeReadsBackAsItWasRecorded) {
+  auto device = std::make_shared<FakeScanner>();
+  const auto file = testFile("take.mcap");
+  std::string error;
+  {
+    PhSensorRecordingWriter writer;
+    ASSERT_TRUE(writer.open(file, "FakeScanner", "Lab", error)) << error;
+    // What was there before the take is not part of it.
+    device->scan->publish(scanNumbered(-1, 1));
+    EXPECT_TRUE(writer.record(*device->scan));
+    EXPECT_FALSE(writer.record(*device->camera));
+    for (int i = 0; i < 50; ++i) {
+      device->scan->publish(
+          scanNumbered(i, 1'000'000'000 + int64_t{i} * 25'000'000));
+      writer.record(*device->scan);
+    }
+    EXPECT_EQ(writer.counts().messages, 50u);
+    EXPECT_EQ(writer.counts().lost, 0u);
+    writer.close();
+  }
+
+  // To open in other tools (Foxglove, the mcap Python library).
+  if (const char *dump = std::getenv("PHANTOM_SENSOR_RECORDING_DUMP"))
+    std::filesystem::copy_file(
+        file, std::filesystem::path(dump) / "take.mcap",
+        std::filesystem::copy_options::overwrite_existing);
+
+  PhSensorRecordingReader reader;
+  ASSERT_TRUE(reader.open(file, error)) << error;
+  ASSERT_EQ(reader.sensors().size(), 1u);
+  const PhRecordedSensor &sensor = reader.sensors()[0];
+  EXPECT_EQ(sensor.kind, "LaserScan");
+  EXPECT_EQ(sensor.name, "Scan");
+  EXPECT_TRUE(sensor.readable);
+  EXPECT_EQ(sensor.messages, 50u);
+  EXPECT_TRUE(sensor.toDevice.isApprox(phSensorScannerToOptical()));
+  EXPECT_EQ(reader.deviceType(), "FakeScanner");
+  EXPECT_EQ(reader.endNs() - reader.startNs(), 49 * 25'000'000);
+
+  const auto codec = phSensorRecordingCodec("LaserScan");
+  PhLaserScanSensor played("Scan", 64);
+  int index = 0;
+  int64_t last = 0;
+  ASSERT_TRUE(reader.read(0, [&](size_t which, int64_t timeNs, uint64_t,
+                                 std::span<const std::byte> data) {
+    EXPECT_EQ(which, 0u);
+    EXPECT_GE(timeNs, last);
+    last = timeNs;
+    EXPECT_TRUE(codec->play(played, data, 0));
+    const auto frame = played.latest();
+    const PhLaserScanFrame wanted = scanNumbered(index++);
+    EXPECT_EQ(frame->ranges, wanted.ranges);
+    EXPECT_EQ(frame->intensities, wanted.intensities);
+    EXPECT_FLOAT_EQ(frame->angleIncrement, wanted.angleIncrement);
+    return true;
+  }));
+  EXPECT_EQ(index, 50);
+
+  // From a time on.
+  int fromHalfway = 0;
+  reader.read(reader.startNs() + 25 * 25'000'000,
+              [&](size_t, int64_t, uint64_t, std::span<const std::byte>) {
+                ++fromHalfway;
+                return true;
+              });
+  EXPECT_EQ(fromHalfway, 25);
+}
+
+// A take something else wrote: ROS 2 LaserScans without this engine's
+// metadata, e.g. from the mcap Python library or rosbag2. The name comes from
+// the topic and the pose is a scanner's.
+TEST(PhSensorRecording, ATakeAnotherToolWrotePlays) {
+  const char *path = std::getenv("PHANTOM_SENSOR_RECORDING_FOREIGN");
+  if (!path)
+    GTEST_SKIP() << "PHANTOM_SENSOR_RECORDING_FOREIGN is not set";
+  PhSensorPlaybackResource playback;
+  playback.setPath(path);
+  ASSERT_EQ(playback.getSensors().size(), 1u) << playback.getStatus();
+  const auto scan = playback.find<PhLaserScanSensor>("front_lidar");
+  ASSERT_TRUE(scan) << playback.getStatus();
+  EXPECT_TRUE(scan->toDevice().isApprox(phSensorScannerToOptical()));
+  playback.setRate(10.0f);
+  playback.enable();
+  ASSERT_TRUE(waitFor([&] { return scan->frameCount() >= 1; }))
+      << playback.getStatus();
+  const auto frame = scan->latest();
+  ASSERT_EQ(frame->ranges.size(), 3u);
+  EXPECT_FLOAT_EQ(frame->ranges[0], 2.0f);
+  EXPECT_EQ(frame->ranges[1], 0.0f); // +Inf: no return
+  EXPECT_FLOAT_EQ(frame->angleMin, -1.0f);
+  playback.disable();
+}
+
+TEST(PhSensorRecording, WhatIsNotAnMcapIsSaidSo) {
+  const auto file = testFile("not.mcap");
+  {
+    std::ofstream out(file);
+    out << "hello";
+  }
+  PhSensorRecordingReader reader;
+  std::string error;
+  EXPECT_FALSE(reader.open(file, error));
+  EXPECT_FALSE(error.empty());
+  EXPECT_FALSE(reader.open(testFile("missing.mcap"), error));
+}
+
+// A device recorded through its assets, then played back in its place.
+TEST(PhSensorRecordingAssets, ADeviceIsRecordedAndPlayedBackInItsPlace) {
+  auto device = std::make_shared<FakeScanner>();
+  const std::string path = "user://lab take.mcap";
+  PhSensorRecorderResource recorder;
+  recorder.setDevice(PhRef<PhDeviceResource>(device));
+  recorder.setPath(path);
+  recorder.startRecording();
+  ASSERT_TRUE(recorder.isRecording());
+  // The recorder runs the device.
+  EXPECT_TRUE(device->isEnabled());
+  for (int i = 0; i < 20; ++i) {
+    device->scan->publish(scanNumbered(i));
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+  }
+  recorder.stopRecording();
+  EXPECT_FALSE(recorder.isRecording());
+  EXPECT_FALSE(device->isEnabled());
+  EXPECT_NE(recorder.getStatus().find("Wrote"), std::string::npos)
+      << recorder.getStatus();
+  EXPECT_NE(recorder.getStatus().find("Camera"), std::string::npos)
+      << recorder.getStatus();
+  EXPECT_EQ(recorder.getLastTake(),
+            PhFilePath::shorten(PhFilePath::toUtf8(PhFilePath::resolve(path))));
+
+  PhSensorPlaybackResource playback;
+  playback.setPath(path);
+  // Its sensors are there before it plays, named and placed as recorded.
+  const auto scan = playback.find<PhLaserScanSensor>("Scan");
+  ASSERT_TRUE(scan) << playback.getStatus();
+  EXPECT_TRUE(scan->toDevice().isApprox(phSensorScannerToOptical()));
+  EXPECT_EQ(playback.getSensors().size(), 1u);
+  EXPECT_NEAR(playback.getDuration(), 19 * 0.025f, 0.1f);
+
+  playback.setRepeat(false);
+  const auto start = std::chrono::steady_clock::now();
+  playback.enable();
+  ASSERT_TRUE(waitFor([&] { return scan->frameCount() >= 20; }))
+      << playback.getStatus();
+  // At the pace it was recorded: 20 scans 25 ms apart.
+  const double took =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+          .count();
+  EXPECT_GT(took, 0.35);
+  EXPECT_LT(took, 2.0);
+  EXPECT_EQ(scan->latest()->ranges, scanNumbered(19).ranges);
+  ASSERT_TRUE(waitFor([&] {
+    return playback.getStatus().find("end") != std::string::npos;
+  })) << playback.getStatus();
+  EXPECT_EQ(scan->frameCount(), 20u);
+  EXPECT_FALSE(playback.isStreaming());
+  playback.disable();
+}
+
+TEST(PhSensorRecordingAssets, ATakeRepeatsAndPlaysFaster) {
+  auto device = std::make_shared<FakeScanner>();
+  const auto file = testFile("loop.mcap");
+  std::string error;
+  {
+    PhSensorRecordingWriter writer;
+    ASSERT_TRUE(writer.open(file, "", "", error));
+    writer.record(*device->scan);
+    // One second of take.
+    for (int i = 0; i <= 10; ++i) {
+      device->scan->publish(
+          scanNumbered(i, 1'000'000'000 + int64_t{i} * 100'000'000));
+      writer.record(*device->scan);
+    }
+  }
+
+  PhSensorPlaybackResource playback;
+  playback.setPath(PhFilePath::toUtf8(file));
+  playback.setRate(4.0f);
+  const auto scan = playback.find<PhLaserScanSensor>("Scan");
+  ASSERT_TRUE(scan);
+  const auto start = std::chrono::steady_clock::now();
+  playback.enable();
+  // Twice through at four times: half a second.
+  ASSERT_TRUE(waitFor([&] { return scan->frameCount() >= 22; }))
+      << playback.getStatus();
+  const double took =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+          .count();
+  EXPECT_GT(took, 0.4);
+  EXPECT_LT(took, 1.5);
+  EXPECT_TRUE(playback.isStreaming());
+  playback.disable();
+  EXPECT_FALSE(playback.isStreaming());
+}
+
+TEST(PhSensorRecordingAssets, WithNoPathATakeIsNamedForTheDeviceAndTheTime) {
+  PhFilePath::setProjectRoot(PhFilePath::userRoot() / "project");
+  auto device = std::make_shared<FakeScanner>();
+  device->setName("Lobby Scanner");
+  PhSensorRecorderResource recorder;
+  recorder.setDevice(PhRef<PhDeviceResource>(device));
+  recorder.startRecording();
+  device->scan->publish(scanNumbered(0));
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  recorder.stopRecording();
+  const std::string take = recorder.getLastTake();
+  EXPECT_TRUE(take.starts_with("project://recordings/Lobby Scanner ")) << take;
+  EXPECT_TRUE(take.ends_with(".mcap")) << take;
+  EXPECT_TRUE(std::filesystem::exists(PhFilePath::resolve(take)));
+}
+
+TEST(PhSensorRecordingAssets, RecordingNothingSaysWhatToChoose) {
+  PhSensorRecorderResource recorder;
+  recorder.startRecording();
+  EXPECT_FALSE(recorder.isRecording());
+  EXPECT_NE(recorder.getStatus().find("device"), std::string::npos);
+}
+
+// What the take is for: trying a tracker again on what was seen on site.
+TEST(PhSensorRecordingAssets, AnObjectTrackerFollowsATake) {
+  auto device = std::make_shared<FakeScanner>();
+  const auto file = testFile("someone.mcap");
+  std::string error;
+  {
+    PhSensorRecordingWriter writer;
+    ASSERT_TRUE(writer.open(file, "", "", error));
+    writer.record(*device->scan);
+    for (int i = 0; i < 20; ++i) {
+      PhLaserScanFrame frame = scanOfSomeone();
+      frame.stamp.hostTimeNs = 1'000'000'000 + int64_t{i} * 25'000'000;
+      device->scan->publish(frame);
+      writer.record(*device->scan);
+    }
+  }
+  auto playback = std::make_shared<PhSensorPlaybackResource>();
+  playback->setPath(PhFilePath::toUtf8(file));
+
+  PhObjectTrackerResource tracker;
+  tracker.setSources({playback});
+  tracker.enable();
+  EXPECT_TRUE(playback->isEnabled());
+  ASSERT_TRUE(waitFor([&] {
+    const auto frame = tracker.find<PhObjectSensor>("Objects")->latest();
+    return frame && frame->objects.size() == 1;
+  })) << tracker.getStatus();
+  const auto frame = tracker.find<PhObjectSensor>("Objects")->latest();
+  // 2 m ahead of a scanner at the origin looking along +z.
+  EXPECT_NEAR(frame->objects[0].position.x(), 0.0f, 0.1f);
+  EXPECT_NEAR(frame->objects[0].position.z(), 2.05f, 0.1f);
+  tracker.disable();
+}

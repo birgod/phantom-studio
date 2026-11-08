@@ -36,6 +36,9 @@ find_package(miniaudio REQUIRED CONFIG)
 find_package(ufbx REQUIRED CONFIG)
 find_package(libtess2 REQUIRED CONFIG)
 find_package(meshoptimizer REQUIRED CONFIG)
+find_package(mcap REQUIRED CONFIG)
+find_package(zstd REQUIRED CONFIG)
+find_package(lz4 REQUIRED CONFIG)
 
 # Shader compiler selection. Shaders are authored in HLSL (the SDL GPU canonical
 # form). Windows (DXIL) and Linux (SPIR-V) only need the standalone `dxc` CLI, so
@@ -316,14 +319,18 @@ file(GENERATE
 # run the editor at all. Hiding these lets each side reach the copy it allocated
 # with.
 #
-# Only xkbcommon: nothing else linked here collides with a system library, and
-# excluding every archive would also hide the symbols SDL reaches libdecor
-# through, which breaks linking against this library.
+# zstd and lz4 (sensor recordings) are the same case: GStreamer and others load
+# the system's copies.
+#
+# Only these: excluding every archive would also hide the symbols SDL reaches
+# libdecor through, which breaks linking against this library.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(PhEngine PRIVATE
         "LINKER:--exclude-libs,libxkbcommon.a"
         "LINKER:--exclude-libs,libxkbcommon-x11.a"
-        "LINKER:--exclude-libs,libxkbregistry.a")
+        "LINKER:--exclude-libs,libxkbregistry.a"
+        "LINKER:--exclude-libs,libzstd.a"
+        "LINKER:--exclude-libs,liblz4.a")
 endif()
 
 # Include directories: every folder under src/ is on the include path, so a
@@ -383,6 +390,9 @@ target_link_libraries(PhEngine
         ufbx::ufbx
         libtess2::libtess2
         meshoptimizer::meshoptimizer
+        mcap::mcap
+        zstd::libzstd_static
+        LZ4::lz4_static
         Freetype::Freetype
         Fontconfig::Fontconfig
         avbridge

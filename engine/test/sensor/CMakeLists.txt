@@ -21,3 +21,15 @@ set_target_properties(PhTrackingTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhTrackingTest)
+
+add_executable(PhSensorRecordingTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSensorRecordingTest.cpp)
+
+target_link_libraries(PhSensorRecordingTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSensorRecordingTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSensorRecordingTest)
