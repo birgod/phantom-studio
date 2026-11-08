@@ -38,8 +38,7 @@ double localSecondsOfDay() {
       std::chrono::duration<double>(
           now - std::chrono::system_clock::from_time_t(whole))
           .count();
-  return local.tm_hour * 3600.0 + local.tm_min * 60.0 + local.tm_sec +
-         fraction;
+  return local.tm_hour * 3600.0 + local.tm_min * 60.0 + local.tm_sec + fraction;
 }
 
 // A player's state as last read on its own thread, with when it was read.
@@ -77,7 +76,7 @@ struct PhTimecodeGeneratorNode::Impl {
   std::unique_ptr<PhLtcSource> ltc;
   std::shared_ptr<Followed> followed = std::make_shared<Followed>();
   uint64_t seenPlay = 0, seenStop = 0, seenLocate = 0;
-  bool following = false;   // what the source was last told
+  bool following = false; // what the source was last told
   double followedSpeed = 0.0;
 
   PhTimecode label(int64_t frame) const {
@@ -150,8 +149,8 @@ struct PhTimecodeGeneratorNode::Impl {
     if (frame == artNetSent)
       return;
     artNetSent = frame;
-    const std::string packet =
-        phArtNetTimecodePacket(label(frame), static_cast<uint8_t>(artNetStream));
+    const std::string packet = phArtNetTimecodePacket(
+        label(frame), static_cast<uint8_t>(artNetStream));
     socket.sendTo(packet.data(), packet.size(), artNetTarget);
   }
   void applySettings() {
@@ -202,7 +201,8 @@ struct PhTimecodeGeneratorNode::Impl {
         if (PhTransport *transport = phFindTransport(object))
           report(*transport);
     auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-    if (auto runtime = scenes ? scenes->findRuntimeForObject(target) : nullptr) {
+    if (auto runtime =
+            scenes ? scenes->findRuntimeForObject(target) : nullptr) {
       // Another scene's player is read on its thread: a frame late, with the
       // time it was read, so it is counted on to now.
       std::shared_ptr<Followed> f = followed;
@@ -234,7 +234,8 @@ struct PhTimecodeGeneratorNode::Impl {
   }
 };
 
-PhTimecodeGeneratorNode::PhTimecodeGeneratorNode() : _impl(std::make_unique<Impl>()) {
+PhTimecodeGeneratorNode::PhTimecodeGeneratorNode()
+    : _impl(std::make_unique<Impl>()) {
   setName("Timecode Generator");
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addExecInput("play");
@@ -335,7 +336,9 @@ void PhTimecodeGeneratorNode::setSource(PhTimecodeGeneratorSource source) {
   notifyPropertyChanged("source");
 }
 
-const std::string &PhTimecodeGeneratorNode::start() const { return _impl->start; }
+const std::string &PhTimecodeGeneratorNode::start() const {
+  return _impl->start;
+}
 void PhTimecodeGeneratorNode::setStart(const std::string &start) {
   if (_impl->start == start)
     return;
@@ -351,7 +354,9 @@ void PhTimecodeGeneratorNode::setPlayOnStart(bool play) {
   notifyPropertyChanged("playOnStart");
 }
 
-const std::string &PhTimecodeGeneratorNode::target() const { return _impl->target; }
+const std::string &PhTimecodeGeneratorNode::target() const {
+  return _impl->target;
+}
 void PhTimecodeGeneratorNode::setTarget(const std::string &id) {
   if (_impl->target == id)
     return;
@@ -360,7 +365,9 @@ void PhTimecodeGeneratorNode::setTarget(const std::string &id) {
   notifyPropertyChanged("target");
 }
 
-const std::string &PhTimecodeGeneratorNode::offset() const { return _impl->offset; }
+const std::string &PhTimecodeGeneratorNode::offset() const {
+  return _impl->offset;
+}
 void PhTimecodeGeneratorNode::setOffset(const std::string &offset) {
   if (_impl->offset == offset)
     return;
@@ -533,7 +540,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 255)
       .meta(PhMeta::Description,
             "Which timecode this is, when there are several on one network.")
-      .property("rate", &PhTimecodeGeneratorNode::rate, &PhTimecodeGeneratorNode::setRate)
+      .property("rate", &PhTimecodeGeneratorNode::rate,
+                &PhTimecodeGeneratorNode::setRate)
       .meta(PhMeta::Description,
             "The code's rate. Whatever it follows is converted through "
             "seconds.")
@@ -545,7 +553,9 @@ PH_REGISTRATION {
             "Timecode: a timecode device's, sent on again.")
       .property(
           "start", [](const PhTimecodeGeneratorNode &n) { return n.start(); },
-          [](PhTimecodeGeneratorNode &n, const std::string &v) { n.setStart(v); })
+          [](PhTimecodeGeneratorNode &n, const std::string &v) {
+            n.setStart(v);
+          })
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals,
             static_cast<int>(PhTimecodeGeneratorSource::Internal))
@@ -559,7 +569,9 @@ PH_REGISTRATION {
             static_cast<int>(PhTimecodeGeneratorSource::Internal))
       .property(
           "target", [](const PhTimecodeGeneratorNode &n) { return n.target(); },
-          [](PhTimecodeGeneratorNode &n, const std::string &v) { n.setTarget(v); })
+          [](PhTimecodeGeneratorNode &n, const std::string &v) {
+            n.setTarget(v);
+          })
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals,
@@ -569,7 +581,9 @@ PH_REGISTRATION {
             "player, in any open scene.")
       .property(
           "offset", [](const PhTimecodeGeneratorNode &n) { return n.offset(); },
-          [](PhTimecodeGeneratorNode &n, const std::string &v) { n.setOffset(v); })
+          [](PhTimecodeGeneratorNode &n, const std::string &v) {
+            n.setOffset(v);
+          })
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals,
             static_cast<int>(PhTimecodeGeneratorSource::Transport))

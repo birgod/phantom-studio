@@ -453,7 +453,8 @@ void PhTimelinePlayer::chase(double clock) {
     _chaseStatus = "Waiting for the code.";
     return;
   }
-  const double target = c->time + (clock - c->clock) * (c->running ? c->speed : 0.0);
+  const double target =
+      c->time + (clock - c->clock) * (c->running ? c->speed : 0.0);
   const double dur = duration();
   auto park = [&](double at, const char *why) {
     if (_state == PhPlaybackState::Playing)
@@ -520,8 +521,9 @@ void PhTimelinePlayer::fireMarkers(double from, double to) {
         fired.emplace_back(start, &clip.reference);
       });
   }
-  std::stable_sort(fired.begin(), fired.end(),
-                   [](const auto &a, const auto &b) { return a.first < b.first; });
+  std::stable_sort(
+      fired.begin(), fired.end(),
+      [](const auto &a, const auto &b) { return a.first < b.first; });
   for (const auto &[start, name] : fired) {
     Marker marker;
     marker.sequence = ++_markerSequence;

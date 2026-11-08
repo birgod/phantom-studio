@@ -1,7 +1,7 @@
 #include "PhOutputResource.hpp"
 #include "PhDeviceResource.hpp"
-#include <mutex>
 #include "PhReflection.hpp"
+#include <mutex>
 
 struct PhOutputResource::Impl {
   std::string audioBus;

@@ -14,7 +14,7 @@ namespace {
 struct Movement {
   double from = 0.0;
   double to = 0.0;
-  bool first = true;  // nothing to compare with yet
+  bool first = true;   // nothing to compare with yet
   bool played = false; // ran forward from `from` to `to`
 };
 
@@ -110,8 +110,8 @@ void PhAtTimecodeNode::process() {
       port->setValue(std::move(value));
   };
   if (!move) {
-    set("error", PhVariant(std::string(
-                     sensor ? "No code yet." : "Choose a timecode device.")));
+    set("error", PhVariant(std::string(sensor ? "No code yet."
+                                              : "Choose a timecode device.")));
     return;
   }
   const PhTimecode &rate = _impl->follower.rate();
@@ -181,8 +181,8 @@ void PhTimecodeCuesNode::process() {
       port->setValue(std::move(value));
   };
   if (!move) {
-    set("error", PhVariant(std::string(
-                     sensor ? "No code yet." : "Choose a timecode device.")));
+    set("error", PhVariant(std::string(sensor ? "No code yet."
+                                              : "Choose a timecode device.")));
     return;
   }
 
@@ -199,8 +199,9 @@ void PhTimecodeCuesNode::process() {
     }
     list.emplace_back(static_cast<double>(tc.toFrameNumber()), &name);
   }
-  std::stable_sort(list.begin(), list.end(),
-                   [](const auto &a, const auto &b) { return a.first < b.first; });
+  std::stable_sort(list.begin(), list.end(), [](const auto &a, const auto &b) {
+    return a.first < b.first;
+  });
   set("error", PhVariant(bad.empty() ? std::string()
                                      : "Not timecodes at this rate: " + bad));
 

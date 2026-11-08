@@ -49,8 +49,12 @@ class PhTimelineModel : public QObject {
   // The set length; 0 means it follows the clips.
   Q_PROPERTY(double timelineDuration READ timelineDuration NOTIFY changed)
   Q_PROPERTY(double clipsEnd READ clipsEnd NOTIFY changed)
+  // Following a timecode device, and what that is doing.
+  Q_PROPERTY(bool chasing READ chasing NOTIFY changed)
+  Q_PROPERTY(QString chaseStatus READ chaseStatus NOTIFY changed)
   Q_PROPERTY(bool loop READ loop NOTIFY changed)
-  Q_PROPERTY(double playhead READ playhead WRITE setPlayhead NOTIFY playheadChanged)
+  Q_PROPERTY(
+      double playhead READ playhead WRITE setPlayhead NOTIFY playheadChanged)
   Q_PROPERTY(bool playing READ playing NOTIFY changed)
   // The selection is a clip's owner (an Animation component, a graph's
   // Animation node), shown as one Animation track holding its clip: its
@@ -78,6 +82,12 @@ public:
   double duration() const { return _snapshot.duration; }
   double timelineDuration() const { return _snapshot.timelineDuration; }
   double clipsEnd() const { return _snapshot.clipsEnd; }
+  bool chasing() const { return _snapshot.chasing; }
+  QString chaseStatus() const { return _snapshot.chaseStatus; }
+  // A time on the timeline as a timecode label: at the timeline's frame rate,
+  // counted from the timecode its beginning chases (00:00:00:00 when it
+  // chases nothing). Drop-frame when that offset is written with a ';'.
+  Q_INVOKABLE QString timecodeAt(double seconds) const;
   bool loop() const { return _snapshot.loop; }
   double playhead() const { return _playhead; }
   bool playing() const { return _snapshot.playing; }
@@ -162,6 +172,11 @@ private:
     bool single = false;
     bool readOnly = false;
     bool targetable = false;
+    bool chasing = false;
+    QString chaseStatus;
+    // What timecodeAt() counts with.
+    int frameRate = 0; // PhFrameRate
+    std::string timecodeOffset;
   };
 
   std::shared_ptr<PhSceneRuntime> runtime() const;

@@ -14,11 +14,11 @@
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
 #include <PhLtc.hpp>
-#include <PhTimecodeGeneratorNode.hpp>
 #include <PhLtcReaderResource.hpp>
 #include <PhMicrophoneResource.hpp>
 #include <PhResourceClaim.hpp>
 #include <PhSensors.hpp>
+#include <PhTimecodeGeneratorNode.hpp>
 #include <chrono>
 #include <gtest/gtest.h>
 #include <memory>
@@ -123,10 +123,9 @@ TEST_F(PhLtcDeviceTest, AReaderHearsItsInputsChannelAndTellsTheRate) {
     PhFrameRate rate;
     bool drop;
   };
-  for (const Case c : {Case{PhFrameRate::Fps_30, false},
-                       Case{PhFrameRate::Fps_2997, false},
-                       Case{PhFrameRate::Fps_2997, true},
-                       Case{PhFrameRate::Fps_25, false}}) {
+  for (const Case c :
+       {Case{PhFrameRate::Fps_30, false}, Case{PhFrameRate::Fps_2997, false},
+        Case{PhFrameRate::Fps_2997, true}, Case{PhFrameRate::Fps_25, false}}) {
     played = 0;
     const uint64_t count = reader->find<PhTimecodeSensor>()->frameCount();
     play(c.rate, c.drop, hour(c.rate, c.drop), rate * 3);
@@ -267,8 +266,8 @@ TEST_F(PhLtcDeviceTest, AGeneratorFollowsATimecodeDevice) {
 
   // In real time, so the two clocks agree.
   Listener ear(rate);
-  const double from = PhTimecode(2, 0, 0, 0, PhFrameRate::Fps_25)
-                          .toFrameNumber();
+  const double from =
+      PhTimecode(2, 0, 0, 0, PhFrameRate::Fps_25).toFrameNumber();
   PhLtcEncoder encoder(rate);
   encoder.setRate(PhFrameRate::Fps_25, false);
   const double step = 1.0 / encoder.samplesPerFrame();
@@ -284,8 +283,8 @@ TEST_F(PhLtcDeviceTest, AGeneratorFollowsATimecodeDevice) {
     ltc->process();
     output->pump(kBlock);
     ear.hear(output->buffer());
-    std::this_thread::sleep_for(std::chrono::microseconds(
-        static_cast<int64_t>(kBlock * 1e6 / rate)));
+    std::this_thread::sleep_for(
+        std::chrono::microseconds(static_cast<int64_t>(kBlock * 1e6 / rate)));
   }
   ASSERT_GE(ear.frames.size(), 10u);
   // The last frame sent is the one arriving, give or take the time it took
@@ -303,9 +302,9 @@ TEST(PhArtNetTimecode, PacketsAreTheBytesTheSpecificationSays) {
   const PhTimecode tc(12, 34, 56, 20, PhFrameRate::Fps_2997, true);
   const std::string packet = phArtNetTimecodePacket(tc, 3);
   ASSERT_EQ(packet.size(), 19u);
-  const unsigned char expected[19] = {'A', 'r', 't', '-', 'N', 'e', 't', 0,
-                                      0x00, 0x97, 0, 14, 0, 3,
-                                      20, 56, 34, 12, 2};
+  const unsigned char expected[19] = {'A', 'r',  't',  '-', 'N', 'e', 't',
+                                      0,   0x00, 0x97, 0,   14,  0,   3,
+                                      20,  56,   34,   12,  2};
   for (size_t i = 0; i < 19; ++i)
     EXPECT_EQ(static_cast<unsigned char>(packet[i]), expected[i]) << i;
 
@@ -313,9 +312,10 @@ TEST(PhArtNetTimecode, PacketsAreTheBytesTheSpecificationSays) {
   ASSERT_TRUE(back);
   EXPECT_EQ(back->stream, 3);
   EXPECT_EQ(back->timecode.toString(), "12:34:56;20");
-  EXPECT_EQ(phArtNetTimecodePacket(PhTimecode(1, 0, 0, 0, PhFrameRate::Fps_2398))
-                .back(),
-            0)
+  EXPECT_EQ(
+      phArtNetTimecodePacket(PhTimecode(1, 0, 0, 0, PhFrameRate::Fps_2398))
+          .back(),
+      0)
       << "23.976 goes as Film";
   EXPECT_FALSE(phArtNetParseTimecode("Art-Net"));
   std::string other = packet;

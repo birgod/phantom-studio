@@ -12,31 +12,28 @@ TEST(PhTimecodeTest, DropFrameSkipsTwoLabelsAMinuteButEveryTenth) {
   EXPECT_FALSE(PhTimecode(0, 1, 0, 0, PhFrameRate::Fps_2997, true).isValid());
   EXPECT_FALSE(PhTimecode(0, 1, 0, 1, PhFrameRate::Fps_2997, true).isValid());
   EXPECT_TRUE(PhTimecode(0, 10, 0, 0, PhFrameRate::Fps_2997, true).isValid());
-  EXPECT_EQ(PhTimecode(0, 10, 0, 0, PhFrameRate::Fps_2997, true)
-                .toFrameNumber(),
-            17982);
-  EXPECT_EQ(PhTimecode(1, 0, 0, 0, PhFrameRate::Fps_2997, true)
-                .toFrameNumber(),
+  EXPECT_EQ(
+      PhTimecode(0, 10, 0, 0, PhFrameRate::Fps_2997, true).toFrameNumber(),
+      17982);
+  EXPECT_EQ(PhTimecode(1, 0, 0, 0, PhFrameRate::Fps_2997, true).toFrameNumber(),
             107892);
-  EXPECT_EQ(PhTimecode::fromFrameNumber(1799, PhFrameRate::Fps_2997, true)
-                .toString(),
-            "00:00:59;29");
-  EXPECT_EQ(PhTimecode::fromFrameNumber(1800, PhFrameRate::Fps_2997, true)
-                .toString(),
-            "00:01:00;02");
+  EXPECT_EQ(
+      PhTimecode::fromFrameNumber(1799, PhFrameRate::Fps_2997, true).toString(),
+      "00:00:59;29");
+  EXPECT_EQ(
+      PhTimecode::fromFrameNumber(1800, PhFrameRate::Fps_2997, true).toString(),
+      "00:01:00;02");
   // At 59.94 four are skipped.
   EXPECT_FALSE(PhTimecode(0, 1, 0, 3, PhFrameRate::Fps_5994, true).isValid());
-  EXPECT_EQ(PhTimecode(0, 1, 0, 4, PhFrameRate::Fps_5994, true)
-                .toFrameNumber(),
+  EXPECT_EQ(PhTimecode(0, 1, 0, 4, PhFrameRate::Fps_5994, true).toFrameNumber(),
             3600);
 }
 
 TEST(PhTimecodeTest, EveryFrameOfADayCountsBackToItsLabel) {
-  for (const auto &[rate, drop] :
-       {std::pair{PhFrameRate::Fps_2997, true},
-        std::pair{PhFrameRate::Fps_2997, false},
-        std::pair{PhFrameRate::Fps_25, false},
-        std::pair{PhFrameRate::Fps_5994, true}}) {
+  for (const auto &[rate, drop] : {std::pair{PhFrameRate::Fps_2997, true},
+                                   std::pair{PhFrameRate::Fps_2997, false},
+                                   std::pair{PhFrameRate::Fps_25, false},
+                                   std::pair{PhFrameRate::Fps_5994, true}}) {
     const PhTimecode first(0, 0, 0, 0, rate, drop);
     const int64_t day = first.framesPerDay();
     int64_t previousSeconds = -1;
@@ -75,15 +72,15 @@ TEST(PhTimecodeTest, SecondsAreTheFrameCountAtTheExactRate) {
 }
 
 TEST(PhTimecodeTest, ReadsAndWritesTheLabel) {
-  const PhTimecode df = PhTimecode::fromString("01:02:03;04",
-                                               PhFrameRate::Fps_2997);
+  const PhTimecode df =
+      PhTimecode::fromString("01:02:03;04", PhFrameRate::Fps_2997);
   EXPECT_TRUE(df.isValid());
   EXPECT_TRUE(df.isDropFrame());
   EXPECT_EQ(df.toString(), "01:02:03;04");
   // A ';' says nothing at a rate without drop-frame.
-  EXPECT_EQ(PhTimecode::fromString("01:02:03;04", PhFrameRate::Fps_25)
-                .toString(),
-            "01:02:03:04");
+  EXPECT_EQ(
+      PhTimecode::fromString("01:02:03;04", PhFrameRate::Fps_25).toString(),
+      "01:02:03:04");
   EXPECT_EQ(PhTimecode::fromString("10:00").toString(), "00:00:10:00");
   EXPECT_EQ(PhTimecode::fromString(" 01:00:00:00 ").toString(), "01:00:00:00");
   EXPECT_EQ(PhTimecode::fromString("01000012").toString(), "01:00:00:12");

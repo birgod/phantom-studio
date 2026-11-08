@@ -95,9 +95,8 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
         continue; // nobody reading: drop it
       Heard &heard = ring[at % kRing];
       heard.frame = frame;
-      heard.timeNs = static_cast<int64_t>(originNs + frame.startSample *
-                                                         nsPerSample -
-                                          latency.load() * 1e9);
+      heard.timeNs = static_cast<int64_t>(
+          originNs + frame.startSample * nsPerSample - latency.load() * 1e9);
       written.store(at + 1, std::memory_order_release);
     }
   }
@@ -144,8 +143,8 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
       const int nominal = tc.nominalFps();
       if (starts.size() >= kRateWindow / 2 && !tc.isDropFrame() &&
           (nominal == 24 || nominal == 30)) {
-        const double fps = static_cast<double>(starts.size() - 1) *
-                           sampleRate / (starts.back() - starts.front());
+        const double fps = static_cast<double>(starts.size() - 1) * sampleRate /
+                           (starts.back() - starts.front());
         const double ratio = fps / nominal;
         // Within a tenth of a percent of real time: which side of it.
         if (std::abs(ratio - 0.9995) < 0.0015)
@@ -171,9 +170,8 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
     frame.running = true;
     sensor->publish(frame);
     last = frame;
-    lastEndNs = heard.timeNs +
-                static_cast<int64_t>(heard.frame.lengthSamples * 1e9 /
-                                     sampleRate);
+    lastEndNs = heard.timeNs + static_cast<int64_t>(heard.frame.lengthSamples *
+                                                    1e9 / sampleRate);
     running = true;
     {
       std::lock_guard lock(statusMutex);

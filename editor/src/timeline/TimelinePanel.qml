@@ -302,7 +302,14 @@ Rectangle {
         return -1;
     }
     function pad2(n) { return (n < 10 ? "0" : "") + n; }
+    // The ruler and the playhead read as timecode labels; on by itself while
+    // the timeline chases a timecode, until toggled.
+    property bool showTimecode: timelineModel.chasing
+    function timeText(t) {
+        return showTimecode ? timelineModel.timecodeAt(t) : t.toFixed(3) + "s";
+    }
     function tickLabel(t) {
+        if (showTimecode) return timelineModel.timecodeAt(t);
         var decimals = tickStep < 0.1 ? 2 : tickStep < 1 ? 1 : 0;
         if (spanDur < 60) return t.toFixed(decimals) + "s";
         var m = Math.floor(t / 60), s = t - m * 60;
@@ -545,13 +552,26 @@ Rectangle {
             }
         }
 
+        PhToolButton {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "TC"
+            checkable: true
+            checked: root.showTimecode
+            toolTip: "Show times as timecode, from the timecode the timeline chases"
+            onToggled: {
+                root.showTimecode = checked;
+                checked = Qt.binding(function () { return root.showTimecode; });
+            }
+        }
+
         PhLabel {
             anchors.verticalCenter: parent.verticalCenter
             color: theme.color.timeline.label
             text: timelineModel.hasTarget
-                  ? (timelineModel.targetName + "   " + timelineModel.playhead.toFixed(3)
-                     + " / " + timelineModel.duration.toFixed(3) + "s"
-                     + (timelineModel.readOnly ? "   (plays an asset: read-only here)" : ""))
+                  ? (timelineModel.targetName + "   " + root.timeText(timelineModel.playhead)
+                     + " / " + root.timeText(timelineModel.duration)
+                     + (timelineModel.readOnly ? "   (plays an asset: read-only here)" : "")
+                     + (timelineModel.chasing ? "   " + timelineModel.chaseStatus : ""))
                   : "No timeline selected"
         }
     }

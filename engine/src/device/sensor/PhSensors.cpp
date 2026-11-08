@@ -1,10 +1,10 @@
 #include "PhSensors.hpp"
-#include <cmath>
 #include "PhFrameStamp.hpp"
 #include "PhImage.hpp"
 #include "PhImageOps.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
+#include <cmath>
 
 PhSensor::PhSensor(std::string kind, std::string name)
     : _kind(std::move(kind)), _name(std::move(name)) {}
@@ -117,8 +117,8 @@ phLensEncoderAt(const PhLensEncoderSensor &sensor, int64_t timeNs) {
       });
 }
 
-std::optional<PhTimecodePosition>
-phTimecodeAt(const PhTimecodeSensor &sensor, int64_t timeNs) {
+std::optional<PhTimecodePosition> phTimecodeAt(const PhTimecodeSensor &sensor,
+                                               int64_t timeNs) {
   const auto kept = sensor.since(0);
   if (kept.empty())
     return std::nullopt;

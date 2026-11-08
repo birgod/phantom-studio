@@ -105,9 +105,8 @@ void PhLtcDecoder::reset() {
 void PhLtcDecoder::write(const float *samples, int count, int stride) {
   // Slow enough to leave the code's DC-free signal alone at a tenth of its
   // speed, quick enough to follow a hum.
-  const float dcRate =
-      1.0f - std::exp(-2.0f * std::numbers::pi_v<float> * 5.0f /
-                      static_cast<float>(_sampleRate));
+  const float dcRate = 1.0f - std::exp(-2.0f * std::numbers::pi_v<float> *
+                                       5.0f / static_cast<float>(_sampleRate));
   const float release =
       std::exp(-1.0f / (0.05f * static_cast<float>(_sampleRate)));
   for (int i = 0; i < count; ++i, ++_sample) {
@@ -317,7 +316,8 @@ const PhLtcEncoder::Cells &PhLtcEncoder::cellsOf(int64_t frame) {
   const uint64_t data = phLtcPack(tc);
   int8_t level = -1; // what the frame before ended on
   for (int i = 0; i < 80; ++i) {
-    const int value = i < 64 ? static_cast<int>((data >> i) & 1) : kSync[i - 64];
+    const int value =
+        i < 64 ? static_cast<int>((data >> i) & 1) : kSync[i - 64];
     level = static_cast<int8_t>(-level);
     c.level[2 * i] = level;
     if (value)
@@ -330,11 +330,11 @@ const PhLtcEncoder::Cells &PhLtcEncoder::cellsOf(int64_t frame) {
 
 void PhLtcEncoder::render(float *out, int count, double position, double step,
                           int stride) {
-  const double halfSamples =
-      step != 0.0 ? 1.0 / (std::abs(step) * 160.0) : 0.0;
+  const double halfSamples = step != 0.0 ? 1.0 / (std::abs(step) * 160.0) : 0.0;
   const double w = _edgeWidth;
   auto edge = [w](double x) { // 0 .. 1 across [-w/2, w/2]
-    return 0.5 + 0.5 * std::sin(std::numbers::pi * std::clamp(x / w, -0.5, 0.5));
+    return 0.5 +
+           0.5 * std::sin(std::numbers::pi * std::clamp(x / w, -0.5, 0.5));
   };
   for (int i = 0; i < count; ++i) {
     const double p = position + static_cast<double>(i) * step;
@@ -398,12 +398,11 @@ double PhLtcSource::positionAt(int64_t mixFrame) const {
   std::lock_guard lock(_mutex);
   if (!_anchor.running)
     return _anchor.position;
-  const PhFrameRatio r =
-      phFrameRateToRatio(_anchor.rate, _anchor.customFps);
+  const PhFrameRatio r = phFrameRateToRatio(_anchor.rate, _anchor.customFps);
   const double perSample =
-      r.denominator > 0 ? static_cast<double>(r.numerator) / r.denominator /
-                              _sampleRate
-                        : 0.0;
+      r.denominator > 0
+          ? static_cast<double>(r.numerator) / r.denominator / _sampleRate
+          : 0.0;
   return _anchor.position + static_cast<double>(mixFrame - _anchor.mixFrame) *
                                 _anchor.speed * perSample;
 }
@@ -435,8 +434,7 @@ int PhLtcSource::read(float *out, int frames, int channels) {
     const int n = std::min(frames - done, static_cast<int>(_mono.size()));
     _encoder.render(_mono.data(), n, position, step);
     phMapAudioChannels(_mono.data(), 1,
-                       out + static_cast<size_t>(done) * channels, channels,
-                       n);
+                       out + static_cast<size_t>(done) * channels, channels, n);
     position += step * n;
     done += n;
   }

@@ -124,8 +124,8 @@ PhTimecode PhTimecode::fromSeconds(double seconds, PhFrameRate rate,
 }
 
 PhTimecode PhTimecode::plusFrames(int64_t frames) const {
-  PhTimecode tc = fromFrameNumber(toFrameNumber() + frames, _rate, _dropFrame,
-                                  _customFps);
+  PhTimecode tc =
+      fromFrameNumber(toFrameNumber() + frames, _rate, _dropFrame, _customFps);
   tc._userBits = _userBits;
   return tc;
 }
@@ -205,7 +205,8 @@ bool PhTimecode::operator==(const PhTimecode &other) const {
          (_rate != PhFrameRate::Fps_Custom || _customFps == other._customFps);
 }
 
-PhFrameRate phGuessTimecodeRate(int nominalFps, bool dropFrame, bool pulledDown) {
+PhFrameRate phGuessTimecodeRate(int nominalFps, bool dropFrame,
+                                bool pulledDown) {
   const bool slow = dropFrame || pulledDown;
   switch (nominalFps) {
   case 24:
@@ -296,7 +297,8 @@ PH_REGISTRATION {
           "frames", [](const PhTimecode &t) { return t.frames(); },
           [](PhTimecode &t, int v) { t.setFrames(v); })
       .property(
-          "rate", [](const PhTimecode &t) { return static_cast<int>(t.rate()); },
+          "rate",
+          [](const PhTimecode &t) { return static_cast<int>(t.rate()); },
           [](PhTimecode &t, int v) { t.setRate(static_cast<PhFrameRate>(v)); })
       .meta(PhMeta::Enum, "FrameRate")
       .property(
@@ -307,7 +309,9 @@ PH_REGISTRATION {
           [](PhTimecode &t, bool v) { t.setDropFrame(v); })
       .property(
           "userBits",
-          [](const PhTimecode &t) { return static_cast<int64_t>(t.userBits()); },
+          [](const PhTimecode &t) {
+            return static_cast<int64_t>(t.userBits());
+          },
           [](PhTimecode &t, int64_t v) {
             t.setUserBits(static_cast<uint32_t>(v));
           })

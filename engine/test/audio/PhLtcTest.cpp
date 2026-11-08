@@ -55,7 +55,8 @@ std::vector<PhLtcFrame> decode(const std::vector<float> &samples,
   PhLtcDecoder decoder(rate);
   std::vector<PhLtcFrame> frames;
   for (size_t at = 0; at < samples.size(); at += block) {
-    const int n = static_cast<int>(std::min<size_t>(block, samples.size() - at));
+    const int n =
+        static_cast<int>(std::min<size_t>(block, samples.size() - at));
     decoder.write(samples.data() + at, n);
     PhLtcFrame frame;
     while (decoder.next(frame))
@@ -77,9 +78,7 @@ std::vector<float> encode(PhFrameRate rate, bool drop, double position,
   return out;
 }
 
-int64_t frameNumber(const PhLtcFrame &f) {
-  return f.timecode.toFrameNumber();
-}
+int64_t frameNumber(const PhLtcFrame &f) { return f.timecode.toFrameNumber(); }
 
 // Counted at 25 whatever the decoder guessed the rate to be: before a second
 // has rolled over, a 25 fps code played fast is taken for 30.
@@ -144,8 +143,7 @@ TEST(PhLtcTest, ReadsAFileAnotherProgramWrote) {
     EXPECT_EQ(frameNumber(frames[i]), frameNumber(frames[i - 1]) + 1);
     EXPECT_FALSE(frames[i].reverse);
     EXPECT_NEAR(frames[i].lengthSamples, 1600.0, 2.0);
-    EXPECT_NEAR(frames[i].startSample - frames[i - 1].startSample, 1600.0,
-                1.0);
+    EXPECT_NEAR(frames[i].startSample - frames[i - 1].startSample, 1600.0, 1.0);
   }
 }
 
@@ -174,30 +172,26 @@ TEST(PhLtcTest, WhatIsWrittenIsReadAtEveryRate) {
     const auto samples = encode(rate, drop, position, 1.0, 48000 * 3);
     const auto frames = decode(samples);
     ASSERT_GE(frames.size(), static_cast<size_t>(fps * 3 - 2));
-    const double perFrame =
-        kRate / phFrameRateToRatio(rate, 0).toFps();
+    const double perFrame = kRate / phFrameRateToRatio(rate, 0).toFps();
     for (const auto &f : frames) {
-      const int64_t k =
-          (f.timecode.toFrameNumber() - from.toFrameNumber() +
-           from.framesPerDay()) %
-          from.framesPerDay();
+      const int64_t k = (f.timecode.toFrameNumber() - from.toFrameNumber() +
+                         from.framesPerDay()) %
+                        from.framesPerDay();
       // Each frame begins where it was written to, to well under a sample.
       EXPECT_NEAR(f.startSample, k * perFrame, 0.3) << f.timecode.toString();
       EXPECT_EQ(f.timecode.rate(), rate);
       EXPECT_EQ(f.timecode.isDropFrame(), drop);
     }
     for (size_t i = 1; i < frames.size(); ++i)
-      EXPECT_EQ(frames[i].timecode,
-                frames[i - 1].timecode.plusFrames(1));
+      EXPECT_EQ(frames[i].timecode, frames[i - 1].timecode.plusFrames(1));
   }
 }
 
 TEST(PhLtcTest, ReadsAtAnySpeedAndBackwards) {
   for (const double speed : {0.2, 0.5, 1.7, 3.0, -1.0, -0.4}) {
     const double seconds = std::max(2.0, 3.0 / std::abs(speed));
-    const auto samples =
-        encode(PhFrameRate::Fps_25, false, 2500.0, speed,
-               static_cast<int>(kRate * seconds));
+    const auto samples = encode(PhFrameRate::Fps_25, false, 2500.0, speed,
+                                static_cast<int>(kRate * seconds));
     const auto frames = decode(samples);
     ASSERT_GE(frames.size(), 20u) << speed;
     for (size_t i = 1; i < frames.size(); ++i) {
@@ -253,8 +247,7 @@ TEST(PhLtcTest, ReadsAfterAGapAndAtOtherSampleRates) {
 
 TEST(PhLtcTest, TellsTheRateFromWhereTheLabelsRollOver) {
   // 25 frames played fast enough to sound like 30.
-  const auto samples =
-      encode(PhFrameRate::Fps_25, false, 20.0, 1.2, 48000 * 2);
+  const auto samples = encode(PhFrameRate::Fps_25, false, 20.0, 1.2, 48000 * 2);
   PhLtcDecoder decoder(kRate);
   decoder.write(samples.data(), static_cast<int>(samples.size()));
   EXPECT_EQ(decoder.nominalFps(), 25);
@@ -268,8 +261,8 @@ TEST(PhLtcTest, ASourceSoundsTheCodeItIsTold) {
   PhLtcSource source(kRate, nullptr);
   source.setRate(PhFrameRate::Fps_25, false);
   source.setLevel(0.5f);
-  const double start = PhTimecode(1, 0, 0, 0, PhFrameRate::Fps_25)
-                           .toFrameNumber();
+  const double start =
+      PhTimecode(1, 0, 0, 0, PhFrameRate::Fps_25).toFrameNumber();
   source.follow(0, start, 1.0, true);
 
   std::vector<float> mono;

@@ -38,8 +38,8 @@ std::string phArtNetTimecodePacket(const PhTimecode &tc, uint8_t stream) {
 
 std::optional<PhArtNetTimecode>
 phArtNetParseTimecode(const std::string &packet) {
-  if (packet.size() < kSize || !std::equal(std::begin(kId), std::end(kId),
-                                           packet.begin()))
+  if (packet.size() < kSize ||
+      !std::equal(std::begin(kId), std::end(kId), packet.begin()))
     return std::nullopt;
   const auto byte = [&](size_t i) { return static_cast<uint8_t>(packet[i]); };
   if ((byte(8) | byte(9) << 8) != kOpTimeCode)
@@ -52,9 +52,9 @@ phArtNetParseTimecode(const std::string &packet) {
   const PhTimecodeRate rate = kRates[byte(18)];
   PhArtNetTimecode out;
   out.stream = byte(13);
-  out.timecode = PhTimecode(byte(17), byte(16), byte(15), byte(14),
-                            phTimecodeFrameRate(rate),
-                            phTimecodeDropFrame(rate));
+  out.timecode =
+      PhTimecode(byte(17), byte(16), byte(15), byte(14),
+                 phTimecodeFrameRate(rate), phTimecodeDropFrame(rate));
   if (!out.timecode.isValid())
     return std::nullopt;
   return out;

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhTimecode.hpp"
 #include "PhAudioSource.hpp"
+#include "PhTimecode.hpp"
 #include <array>
 #include <cstdint>
 #include <mutex>
@@ -33,7 +33,7 @@ PH_API bool phLtcUnpack(uint64_t data, PhTimecode &timecode,
 
 // A frame read off the signal.
 struct PhLtcFrame {
-  PhTimecode timecode; // its rate is the decoder's guess (nominalFps)
+  PhTimecode timecode;  // its rate is the decoder's guess (nominalFps)
   bool reverse = false; // the signal was running backwards
   bool colorFrame = false;
   bool clockFlag = false; // the user bits are a clock's (BGF1)
@@ -204,7 +204,7 @@ private:
   // busy, it goes on with what it read last.
   mutable std::mutex _mutex;
   Anchor _anchor;
-  Anchor _seen; // mix thread
+  Anchor _seen;          // mix thread
   PhLtcEncoder _encoder; // mix thread
   std::array<float, 1024> _mono{};
 };

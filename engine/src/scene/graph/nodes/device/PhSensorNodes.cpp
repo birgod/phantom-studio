@@ -1,13 +1,13 @@
 #include "PhSensorNodes.hpp"
-#include <cmath>
-#include "PhFrameStamp.hpp"
 #include "PhDepthCamera.hpp"
+#include "PhFrameStamp.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhPointCloud.hpp"
 #include "PhRange.hpp"
 #include "PhReflection.hpp"
 #include "PhTensor.hpp"
+#include <cmath>
 #include <numbers>
 
 namespace {
@@ -252,9 +252,9 @@ void PhTimecodeSensorNode::process() {
   set("seconds", PhVariant(static_cast<double>(tc.seconds())));
   set("frames", PhVariant(static_cast<double>(tc.frames())));
   const PhFrameRatio r = tc.ratio();
-  set("time", PhVariant(r.numerator > 0 ? at->frames * r.denominator /
-                                              r.numerator
-                                        : 0.0));
+  set("time",
+      PhVariant(r.numerator > 0 ? at->frames * r.denominator / r.numerator
+                                : 0.0));
   set("frameNumber", PhVariant(std::floor(at->frames + 1e-6)));
   set("speed", PhVariant(at->frame.speed));
   set("running", PhVariant(at->frame.running));

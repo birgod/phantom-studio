@@ -588,7 +588,8 @@ TEST(PhTimelinePlayerTest, AChasingTimelineStartsWhenTheCodeReachesIt) {
   p.setClock([&] { return clock; });
   p.setTransport("sound", &sound);
   p.setChase([&] {
-    return std::optional(PhTimelinePlayer::Chase{clock - 1.0, clock, 1.0, true});
+    return std::optional(
+        PhTimelinePlayer::Chase{clock - 1.0, clock, 1.0, true});
   });
 
   p.evaluate(&scene);

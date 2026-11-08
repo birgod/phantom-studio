@@ -68,8 +68,8 @@ struct PhArtNetTimecodeResource::Impl {
     if (moved == 0) {
       // The same label again: a console paused, still sending. Stopped once
       // it has stood for two frames.
-      if (running && now - lastChangeNs >
-                         static_cast<int64_t>(2e9 / tc.ratio().toFps()))
+      if (running &&
+          now - lastChangeNs > static_cast<int64_t>(2e9 / tc.ratio().toFps()))
         stop(now);
       return;
     }
