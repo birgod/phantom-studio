@@ -21,8 +21,10 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <tlhelp32.h>
 #include <windows.h>
+
+// Needs the types windows.h declares, so it stays after it.
+#include <tlhelp32.h>
 #endif
 #include <filesystem>
 #include <fstream>

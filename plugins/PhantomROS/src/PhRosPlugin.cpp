@@ -5,6 +5,7 @@
 #include "PhUrdfImporter.hpp"
 #include <PhDropServer.hpp>
 #include <PhEngine.hpp>
+#include <PhNode3d.hpp>
 #include <PhReflection.hpp>
 
 bool PhRosPlugin::initialize() {
