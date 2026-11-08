@@ -279,6 +279,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.damping = joint->getDamping();
           desc.stiffness = joint->getStiffness();
           desc.springReference = joint->getSpringReference();
+          desc.springYield = joint->getSpringYield();
           desc.armature = joint->getArmature();
           desc.frictionLoss = joint->getFrictionLoss();
           desc.initialPosition = joint->getInitialPosition();
@@ -317,6 +318,11 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           } else if (auto *joint = actuator->getTargetJoint().get()) {
             desc.target = PhPhysicsActuatorTarget::Joint;
             desc.targetId = joint->getId();
+          } else if (auto *deformable =
+                         actuator->getTargetDeformable().get()) {
+            desc.target = PhPhysicsActuatorTarget::DeformableTwist;
+            desc.targetId = deformable->getId();
+            desc.twistEdge = actuator->getTwistEdge();
           } else {
             continue;
           }
@@ -348,6 +354,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
             desc.damping = tendon->getDamping();
             desc.springMinLength = tendon->getSpringMinLength();
             desc.springMaxLength = tendon->getSpringMaxLength();
+            desc.springYield = tendon->getSpringYield();
             desc.settings = tendon->getSettings().shared();
           };
           // A fixed tendon couples joints instead of measuring a path.
@@ -389,6 +396,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           if (auto *jointB = coupling->getJointB().get())
             desc.jointId2 = jointB->getId();
           desc.polycoef = coupling->getPolycoef();
+          desc.settings = coupling->getSettings().shared();
           snapshot.jointCouplings.push_back(std::move(desc));
         }
 

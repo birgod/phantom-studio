@@ -1,5 +1,6 @@
 #include "PhJointCouplingComponent3d.hpp"
 #include "PhJointComponent3d.hpp"
+#include "PhPhysicsSettingsResource.hpp"
 #include "PhReflection.hpp"
 #include <vector>
 
@@ -7,6 +8,7 @@ struct PhJointCouplingComponent3d::Impl {
   PhRef<PhJointComponent3d> jointA;
   PhRef<PhJointComponent3d> jointB;
   std::array<float, 5> polycoef{{0.0f, 1.0f, 0.0f, 0.0f, 0.0f}};
+  PhRef<PhPhysicsSettingsResource> settings;
 };
 
 PhJointCouplingComponent3d::PhJointCouplingComponent3d()
@@ -42,6 +44,19 @@ void PhJointCouplingComponent3d::setPolycoef(
   notifyPropertyChanged("polycoef");
 }
 
+PhRef<PhPhysicsSettingsResource>
+PhJointCouplingComponent3d::getSettings() const {
+  return _impl->settings;
+}
+
+void PhJointCouplingComponent3d::setSettings(
+    PhRef<PhPhysicsSettingsResource> settings) {
+  if (_impl->settings.get() == settings.get())
+    return;
+  _impl->settings = std::move(settings);
+  notifyPropertyChanged("settings");
+}
+
 PH_REGISTRATION {
   PhType<PhJointCouplingComponent3d>("JointCouplingComponent3d")
       .module("Scene3d")
@@ -69,5 +84,8 @@ PH_REGISTRATION {
             for (size_t i = 0; i < p.size() && i < v.size(); ++i)
               p[i] = v[i];
             c.setPolycoef(p);
-          });
+          })
+      .property("settings", &PhJointCouplingComponent3d::getSettings,
+                &PhJointCouplingComponent3d::setSettings)
+      .meta(PhMeta::NoClaim, true);
 }

@@ -10,9 +10,11 @@
 class PhJointComponent3d;
 class PhTendonComponent3d;
 class PhRigidBodyComponent3d;
+class PhDeformableComponent3d;
 
-// Drives a joint, tendon, body adhesion or slider-crank transmission through
-// the physics backend. `control` flows through the scene snapshot each step.
+// Drives a joint, tendon, body adhesion, slider-crank transmission or the twist
+// of a rod through the physics backend. `control` flows through the scene
+// snapshot each step.
 class PH_API PhActuatorComponent3d : public PhComponent3d {
 private:
   struct Impl;
@@ -29,7 +31,7 @@ public:
   void setTargetJoint(PhRef<PhJointComponent3d> joint);
 
   // Drive a tendon instead of a joint (a cable-driven mechanism). Whichever of
-  // the four transmissions is set last is the one that acts.
+  // the transmissions is set last is the one that acts.
   PhRef<PhTendonComponent3d> getTargetTendon() const;
   void setTargetTendon(PhRef<PhTendonComponent3d> tendon);
 
@@ -37,6 +39,13 @@ public:
   // body's geoms stick to whatever they are near, scaled by `gain` and control.
   PhRef<PhRigidBodyComponent3d> getTargetBody() const;
   void setTargetBody(PhRef<PhRigidBodyComponent3d> body);
+
+  // Twist one edge of a 1D deformable about itself (a rod or belt turned at
+  // its end). Only a backend with rod twist acts on it.
+  PhRef<PhDeformableComponent3d> getTargetDeformable() const;
+  void setTargetDeformable(PhRef<PhDeformableComponent3d> deformable);
+  int getTwistEdge() const;
+  void setTwistEdge(int edge);
 
   const PhPhysicsSliderCrankDesc &getSliderCrank() const;
   void setSliderCrank(PhPhysicsSliderCrankDesc transmission);

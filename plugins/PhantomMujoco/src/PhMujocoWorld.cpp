@@ -27,9 +27,13 @@ namespace {
 // Whether MuJoCo refuses this scene under implicit / implicitfast. It
 // integrates an elastic flex, and one that contacts passively, through the
 // effective metric, which only the discrete integrator has. A flex held
-// together by edge or strain equalities alone carries no such stiffness.
+// together by edge or strain equalities alone carries no such stiffness. A
+// rod bends through the metric too: since MuJoCo 4 an elastic 1D flex is
+// refused under those two as well.
 bool flexesNeedDiscrete(const PhPhysicsSceneSnapshot &snapshot) {
   return std::ranges::any_of(snapshot.deformables, [](const auto &deformable) {
+    if (deformable.dimension == 1)
+      return deformable.young > 0.0f;
     return deformable.dimension >= 2 &&
            (deformable.passiveContact ||
             (deformable.young > 0.0f &&
@@ -103,6 +107,12 @@ std::string constraintSolver(const PhPhysicsSettingsResource *resource,
 // A joint or a tendon states the solver of its limits.
 std::string limitSolver(const PhPhysicsSettingsResource *resource) {
   return constraintSolver(resource, "limit");
+}
+
+// Moved by interpolation nodes rather than by its own vertices.
+bool isInterpolated(const PhPhysicsDeformableDesc &deformable) {
+  return deformable.dof == PhPhysicsDeformableDof::Trilinear ||
+         deformable.dof == PhPhysicsDeformableDof::Quadratic;
 }
 
 bool isSoftPin(const PhPhysicsDeformableDesc &deformable, uint32_t vertex) {
@@ -235,6 +245,8 @@ std::string tendonSpring(const PhPhysicsTendonDesc &tendon) {
         << tendon.springMinLength << ' ' << tendon.springMaxLength << "\"";
   if (tendon.damping > 0.0f)
     xml << " damping=\"" << tendon.damping << "\"";
+  if (tendon.springYield > 0.0f)
+    xml << " springyield=\"" << tendon.springYield << "\"";
   xml << limitSolver(tendon.settings.get());
   return xml.str();
 }
@@ -372,6 +384,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, joint.armature);
     appendTopologyValue(out, joint.frictionLoss);
     appendTopologyValue(out, joint.springReference);
+    appendTopologyValue(out, joint.springYield);
   }
   appendTopologyValue(out, snapshot.materials.size());
   for (const auto &material : snapshot.materials) {
@@ -409,6 +422,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, tendon.damping);
     appendTopologyValue(out, tendon.springMinLength);
     appendTopologyValue(out, tendon.springMaxLength);
+    appendTopologyValue(out, tendon.springYield);
     appendTopologyString(out, limitSolver(tendon.settings.get()));
     appendTopologyValue(out, tendon.attachments.size());
     for (const auto &attachment : tendon.attachments) {
@@ -456,6 +470,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, actuator.muscle.activationTimeConstant);
     appendTopologyValue(out, actuator.muscle.deactivationTimeConstant);
     appendTopologyValue(out, actuator.muscle.smoothingWidth);
+    if (actuator.target == PhPhysicsActuatorTarget::DeformableTwist)
+      appendTopologyValue(out, actuator.twistEdge);
     if (actuator.target == PhPhysicsActuatorTarget::Wrench) {
       appendTopologyVector(out, actuator.wrenchFrame.position());
       appendTopologyRotation(out, actuator.wrenchFrame.rotation());
@@ -478,6 +494,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyString(out, coupling.jointId2);
     for (float coefficient : coupling.polycoef)
       appendTopologyValue(out, coefficient);
+    appendTopologyString(out, constraintSolver(coupling.settings.get()));
   }
   appendTopologyValue(out, snapshot.deformables.size());
   for (const auto &deformable : snapshot.deformables) {
@@ -508,6 +525,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, deformable.section);
     appendTopologyValue(out, deformable.sectionSize.x());
     appendTopologyValue(out, deformable.sectionSize.y());
+    appendTopologyValue(out, deformable.shear);
+    appendTopologyValue(out, deformable.yieldStrain.x());
+    appendTopologyValue(out, deformable.yieldStrain.y());
     appendTopologyVector(out, deformable.worldTransform.position());
     appendTopologyRotation(out, deformable.worldTransform.rotation());
     appendTopologyVector(out, deformable.worldTransform.scale());
@@ -732,9 +752,10 @@ const char *deformableDofName(const PhPhysicsDeformableDesc &deformable) {
 const char *deformableEqualityName(PhPhysicsDeformableEquality equality) {
   switch (equality) {
   case PhPhysicsDeformableEquality::Edge:
-    return "true";
+  // MuJoCo 4 dropped the vertex equality; edge equality is what it names in its
+  // place for a cloth.
   case PhPhysicsDeformableEquality::Vertex:
-    return "vert";
+    return "true";
   case PhPhysicsDeformableEquality::Strain:
     return "strain";
   default:
@@ -1593,9 +1614,38 @@ struct PhMujocoWorld::Impl {
               xml << "\" section=\"box\" sectionsize=\""
                   << deformable.sectionSize.x() << ' '
                   << deformable.sectionSize.y();
+            if (deformable.shear > 0.0f)
+              xml << "\" shear=\"" << deformable.shear;
+            // Both thresholds, as compiled: one value alone would be read as
+            // the bending one too on a 2D shell.
+            if (deformable.yieldStrain.x() > 0.0f ||
+                deformable.yieldStrain.y() > 0.0f)
+              xml << "\" yield=\"" << deformable.yieldStrain.x() << ' '
+                  << deformable.yieldStrain.y();
             xml << "\"/>\n";
           }
         };
+
+    // The discrete integrator has no edge springs: since MuJoCo 4 it raises a
+    // fatal error from mj_step for a flex that states one, which would take
+    // the process down. Where discrete is what runs, they are left out.
+    const bool edgeSpringsAllowed =
+        resolveIntegrator(snapshot) != mjINT_DISCRETE;
+    const auto edgeSpring = [&](const PhPhysicsDeformableDesc &deformable) {
+      std::ostringstream attributes;
+      attributes << std::setprecision(9);
+      if (edgeSpringsAllowed) {
+        attributes << " stiffness=\"" << deformable.edgeStiffness
+                   << "\" damping=\"" << deformable.edgeDamping << "\"";
+      } else if (deformable.edgeStiffness > 0.0f ||
+                 deformable.edgeDamping > 0.0f) {
+        PH_LOG_WARN("MuJoCo world: deformable '{}' drops its edge stiffness "
+                    "and damping, which the discrete integrator does not "
+                    "support; use elasticity or an edge equality instead",
+                    deformable.nodeId);
+      }
+      return attributes.str();
+    };
 
     const auto emitDeformable = [&](const PhPhysicsDeformableDesc &deformable,
                                     const PhPhysicsBodyDesc *host,
@@ -1645,8 +1695,7 @@ struct PhMujocoWorld::Impl {
           << "\" solimp=\"";
       for (size_t i = 0; i < deformable.edgeSolimp.size(); ++i)
         xml << (i ? " " : "") << deformable.edgeSolimp[i];
-      xml << "\" stiffness=\"" << deformable.edgeStiffness << "\" damping=\""
-          << deformable.edgeDamping << "\"/>\n";
+      xml << "\"" << edgeSpring(deformable) << "/>\n";
       emitFlexElasticity(deformable, indent);
       if (host) {
         for (const auto &pin : deformable.controlPins)
@@ -1658,11 +1707,22 @@ struct PhMujocoWorld::Impl {
             if (pin.bodyId == host->bodyId &&
                 !isSoftPin(deformable, pin.vertex))
               xml << indent << "  <pin id=\"" << pin.vertex << "\"/>\n";
+      } else {
+        // Emitted in the worldbody, so a <pin> holds a control point to the
+        // world, as the model's own did.
+        for (const auto &pin : deformable.controlPins)
+          if (pin.bodyId.empty() &&
+              !isSoftControlPin(deformable, pin.controlPoint))
+            xml << indent << "  <pin id=\"" << pin.controlPoint << "\"/>\n";
       }
-      for (uint32_t vertex : deformable.fixedVertices)
-        if (vertex < deformable.vertices.size() &&
-            !isSoftPin(deformable, vertex))
-          xml << indent << "  <pin id=\"" << vertex << "\"/>\n";
+      // An interpolated flexcomp's <pin id> names a node (MuJoCo 4 rejects one
+      // past the last); its fixed vertices are for backends without nodes, and
+      // its control pins already say what holds it.
+      if (!isInterpolated(deformable))
+        for (uint32_t vertex : deformable.fixedVertices)
+          if (vertex < deformable.vertices.size() &&
+              !isSoftPin(deformable, vertex))
+            xml << indent << "  <pin id=\"" << vertex << "\"/>\n";
       xml << indent << "</flexcomp>\n";
     };
 
@@ -1782,6 +1842,9 @@ struct PhMujocoWorld::Impl {
               if (j->stiffness != 0.0f)
                 xml << " stiffness=\"" << std::setprecision(9) << j->stiffness
                     << "\" springref=\"" << j->springReference << "\"";
+              if (j->springYield > 0.0f)
+                xml << " springyield=\"" << std::setprecision(9)
+                    << j->springYield << "\"";
               if (j->armature != 0.0f)
                 xml << " armature=\"" << std::setprecision(9) << j->armature
                     << "\"";
@@ -1932,8 +1995,7 @@ struct PhMujocoWorld::Impl {
           xml << (i ? " " : "") << elements[i];
         xml << "\">\n";
         emitFlexContact(*deformable, "    ");
-        xml << "      <edge stiffness=\"" << deformable->edgeStiffness
-            << "\" damping=\"" << deformable->edgeDamping << "\"/>\n";
+        xml << "      <edge" << edgeSpring(*deformable) << "/>\n";
         emitFlexElasticity(*deformable, "    ");
         xml << "    </flex>\n";
       }
@@ -1995,8 +2057,10 @@ struct PhMujocoWorld::Impl {
       }
       for (const auto &pin : deformable.controlPins) {
         const bool soft = isSoftControlPin(deformable, pin.controlPoint);
-        // Welded onto the body the flex was emitted inside: a <pin> said it.
-        if (!soft && host != pinHostByDeformable.end())
+        // Welded onto the body the flex was emitted inside, or onto the world
+        // it was emitted in: a <pin> said it.
+        if (!soft &&
+            (host != pinHostByDeformable.end() || pin.bodyId.empty()))
           continue;
         const std::string control =
             controlBodyName(name->second, deformable, pin.controlPoint);
@@ -2081,7 +2145,7 @@ struct PhMujocoWorld::Impl {
       xml << " polycoef=\"";
       for (int k = 0; k < 5; ++k)
         xml << (k ? " " : "") << std::setprecision(9) << coupling.polycoef[k];
-      xml << "\"/>\n";
+      xml << "\"" << constraintSolver(coupling.settings.get()) << "/>\n";
     }
     if (wroteEqualityHeader)
       xml << "  </equality>\n";
@@ -2229,16 +2293,40 @@ struct PhMujocoWorld::Impl {
         continue;
       }
       const bool viaTendon = act.target == PhPhysicsActuatorTarget::Tendon;
-      const auto &names = viaTendon ? tendonNamesById : jointNamesById;
-      auto target = names.find(act.targetId);
-      if (target == names.end())
-        continue; // transmission not emitted (e.g. a free joint)
+      std::string targetName;
+      if (act.target == PhPhysicsActuatorTarget::DeformableTwist) {
+        // The hinge flexcomp gives each free edge of an open elastic rod:
+        // "<name>_twist_<e>", the last edge's "<name>_twist".
+        const auto name = deformableNamesById.find(act.targetId);
+        const auto deformable = std::ranges::find_if(
+            snapshot.deformables, [&](const auto &candidate) {
+              return candidate.deformableId == act.targetId;
+            });
+        if (name == deformableNamesById.end() ||
+            deformable == snapshot.deformables.end() ||
+            deformable->dimension != 1)
+          continue;
+        const int edges = static_cast<int>(deformable->elements.size() / 2);
+        if (act.twistEdge >= edges)
+          continue;
+        targetName = name->second + "_twist";
+        if (act.twistEdge < edges - 1)
+          targetName += '_' + std::to_string(act.twistEdge);
+      } else {
+        const auto &names = viaTendon ? tendonNamesById : jointNamesById;
+        auto target = names.find(act.targetId);
+        if (target == names.end())
+          continue; // transmission not emitted (e.g. a free joint)
+        targetName = target->second;
+      }
       if (!wroteActuatorHeader) {
         xml << "  <actuator>\n";
         wroteActuatorHeader = true;
       }
       const auto actName = safeName("act", actIndex++);
       actuatorNamesById[act.actuatorId] = actName;
+      if (act.target == PhPhysicsActuatorTarget::DeformableTwist)
+        twistActuators.emplace_back(actName, targetName);
       // A plugin's control law stands in for the built-in one.
       const auto *plugin = pluginOf(act.settings);
       const bool general = !plugin && needsGeneralForm(act);
@@ -2248,7 +2336,7 @@ struct PhMujocoWorld::Impl {
                         : actuatorTypeName(act.type))
           << " name=\"" << xmlEscape(actName)
           << (viaTendon ? "\" tendon=\"" : "\" joint=\"")
-          << xmlEscape(target->second) << "\" gear=\"" << std::setprecision(9)
+          << xmlEscape(targetName) << "\" gear=\"" << std::setprecision(9)
           << act.gear << "\"";
       if (plugin)
         xml << " plugin=\"" << xmlEscape(plugin->getPlugin())
@@ -2439,6 +2527,7 @@ struct PhMujocoWorld::Impl {
     jointNamesById.clear();
     tendonNamesById.clear();
     actuatorNamesById.clear();
+    twistActuators.clear();
     geomRecordsByName.clear();
     geomNamesByColliderId.clear();
 
@@ -2471,6 +2560,21 @@ struct PhMujocoWorld::Impl {
     if (!attachMeshData(spec)) {
       mj_deleteSpec(spec);
       return;
+    }
+    // A rod gets its twist hinges from flexcomp while the XML is read, and only
+    // where it can twist: an elastic open chain, on edges its pins leave free.
+    // An actuator on an edge without one would refuse the whole world, so it
+    // goes instead.
+    for (const auto &[actuator, joint] : twistActuators) {
+      if (mjs_findElement(spec, mjOBJ_JOINT, joint.c_str()))
+        continue;
+      if (mjsElement *element =
+              mjs_findElement(spec, mjOBJ_ACTUATOR, actuator.c_str()))
+        mjs_delete(spec, element);
+      PH_LOG_WARN("MuJoCo world: actuator '{}' drops: the rod has no twist "
+                  "joint '{}' (it needs elasticity, an open chain and an "
+                  "unpinned edge)",
+                  actuator, joint);
     }
 
     // A world MuJoCo refuses simulates nothing, and nothing else says why.
@@ -2658,6 +2762,8 @@ struct PhMujocoWorld::Impl {
   std::unordered_map<std::string, std::string> jointNamesById;
   std::unordered_map<std::string, std::string> tendonNamesById;
   std::unordered_map<std::string, std::string> actuatorNamesById;
+  // Twist actuators as emitted: the actuator's name and the hinge it drives.
+  std::vector<std::pair<std::string, std::string>> twistActuators;
   std::unordered_map<std::string, int> actuatorCtrlById;
   std::unordered_map<std::string, GeomRecord> geomRecordsByName;
   std::unordered_map<std::string, std::string> geomNamesByColliderId;

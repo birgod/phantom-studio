@@ -291,6 +291,9 @@ struct PH_API PhPhysicsJointDesc {
   float damping = 0.0f;
   float stiffness = 0.0f; // spring pulling back towards springReference
   float springReference = 0.0f;
+  // How far the spring may be displaced before springReference itself gives
+  // way and moves with it, a permanent set. Zero keeps the spring elastic.
+  float springYield = 0.0f;
   float armature = 0.0f;     // added rotor inertia, stabilises geared joints
   float frictionLoss = 0.0f; // dry friction opposing motion
   // Coordinate the joint starts at. A model states its intended starting pose
@@ -340,6 +343,9 @@ enum class PhPhysicsActuatorTarget {
   SliderCrank,
   // A force and a torque applied to a body at a frame fixed in it.
   Wrench,
+  // The twist of one edge of a 1D deformable about itself: a rod or belt
+  // turned at its end. targetId names the deformable, twistEdge the edge.
+  DeformableTwist,
 };
 
 // A slider-crank transmission between a point on the crank body and an axis
@@ -369,7 +375,10 @@ PH_API PhPhysicsSliderCrankState phPhysicsSliderCrankState(
 struct PH_API PhPhysicsActuatorDesc {
   std::string actuatorId;
   PhPhysicsActuatorTarget target = PhPhysicsActuatorTarget::Joint;
-  std::string targetId; // joint, tendon or body, per `target`
+  std::string targetId; // joint, tendon, body or deformable, per `target`
+  // A DeformableTwist target: which edge of the deformable, in the order its
+  // elements list them.
+  int twistEdge = 0;
   PhPhysicsActuatorType type = PhPhysicsActuatorType::Motor;
   float gear = 1.0f;
   float ctrlMin = 0.0f;
@@ -449,6 +458,9 @@ struct PH_API PhPhysicsTendonDesc {
   float damping = 0.0f;
   float springMinLength = 0.0f;
   float springMaxLength = 0.0f;
+  // How far the length may leave the rest band before the band itself moves
+  // with it, a permanent set. Zero keeps the spring elastic.
+  float springYield = 0.0f;
   // Backend-specific tuning of how the length limits are enforced.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
@@ -464,6 +476,8 @@ struct PH_API PhPhysicsJointCouplingDesc {
   std::string jointId1;
   std::string jointId2;
   std::array<float, 5> polycoef{{0.0f, 1.0f, 0.0f, 0.0f, 0.0f}};
+  // Backend-specific tuning of how stiffly the coupling is enforced.
+  std::shared_ptr<PhPhysicsSettingsResource> settings;
 };
 
 enum class PhPhysicsDeformableSelfCollision {
@@ -588,6 +602,12 @@ struct PH_API PhPhysicsDeformableDesc {
   PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
   PhPhysicsDeformableSection section = PhPhysicsDeformableSection::Circle;
   PhVector2f sectionSize = PhVector2f::Zero();
+  // The shear modulus a 1D deformable twists with. Zero derives it from young
+  // and poisson.
+  float shear = 0.0f;
+  // The strain past which the material yields and keeps the deformation, for
+  // stretching (x) and bending (y). Zero keeps it elastic.
+  PhVector2f yieldStrain = PhVector2f::Zero();
 };
 
 // A surface sampled at discrete taxels. Positions and frames are local to the

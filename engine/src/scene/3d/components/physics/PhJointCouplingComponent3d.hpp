@@ -7,6 +7,7 @@
 #include <memory>
 
 class PhJointComponent3d;
+class PhPhysicsSettingsResource;
 
 // A bilateral equality coupling two joint coordinates by a polynomial:
 // qpos[jointA] = polycoef(qpos[jointB]) -- A follows B, as MuJoCo's joint1
@@ -38,4 +39,9 @@ public:
   // non-native backends; higher terms are honoured by MuJoCo alone.
   const std::array<float, 5> &getPolycoef() const;
   void setPolycoef(const std::array<float, 5> &polycoef);
+
+  // Backend-specific tuning of how stiffly the coupling is enforced. Ignored
+  // by a backend it was not written for.
+  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  void setSettings(PhRef<PhPhysicsSettingsResource> settings);
 };

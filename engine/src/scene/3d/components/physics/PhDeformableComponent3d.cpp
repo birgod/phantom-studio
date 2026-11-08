@@ -122,6 +122,7 @@ PH_DEFORMABLE_VALUE_ACCESSORS(float, VertexDamping, vertexDamping)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableElastic2d, Elastic2d,
                               elastic2d)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableSection, Section, section)
+PH_DEFORMABLE_VALUE_ACCESSORS(float, Shear, shear)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableDof, Dof, dof)
 PH_DEFORMABLE_VALUE_ACCESSORS(bool, Planar, planar)
 
@@ -137,6 +138,19 @@ void PhDeformableComponent3d::setSectionSize(const PhVector2f &size) {
     return;
   _impl->desc.sectionSize = clamped;
   notifyPropertyChanged("sectionSize");
+}
+
+PhVector2f PhDeformableComponent3d::getYieldStrain() const {
+  return _impl->desc.yieldStrain;
+}
+
+void PhDeformableComponent3d::setYieldStrain(const PhVector2f &strain) {
+  const PhVector2f clamped(std::max(strain.x(), 0.0f),
+                           std::max(strain.y(), 0.0f));
+  if (_impl->desc.yieldStrain == clamped)
+    return;
+  _impl->desc.yieldStrain = clamped;
+  notifyPropertyChanged("yieldStrain");
 }
 
 PhVector3i PhDeformableComponent3d::getCellCount() const {
@@ -778,5 +792,9 @@ PH_REGISTRATION {
       .property("section", &PhDeformableComponent3d::getSection,
                 &PhDeformableComponent3d::setSection)
       .property("sectionSize", &PhDeformableComponent3d::getSectionSize,
-                &PhDeformableComponent3d::setSectionSize);
+                &PhDeformableComponent3d::setSectionSize)
+      .property("shear", &PhDeformableComponent3d::getShear,
+                &PhDeformableComponent3d::setShear)
+      .property("yieldStrain", &PhDeformableComponent3d::getYieldStrain,
+                &PhDeformableComponent3d::setYieldStrain);
 }

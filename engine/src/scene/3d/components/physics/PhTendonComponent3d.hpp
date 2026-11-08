@@ -51,6 +51,10 @@ public:
   void setSpringMinLength(float length);
   float getSpringMaxLength() const;
   void setSpringMaxLength(float length);
+  // How far the length may leave the rest band before the band moves with it
+  // and the stretch stays. Zero keeps the spring elastic.
+  float getSpringYield() const;
+  void setSpringYield(float yield);
 
   // Backend-specific tuning of how the length limits are enforced.
   PhRef<PhPhysicsSettingsResource> getSettings() const;

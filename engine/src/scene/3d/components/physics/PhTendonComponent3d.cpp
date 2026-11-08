@@ -4,6 +4,7 @@
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include "PhRigidBodyComponent3d.hpp"
+#include <algorithm>
 #include <vector>
 
 struct PhTendonComponent3d::Impl {
@@ -15,6 +16,7 @@ struct PhTendonComponent3d::Impl {
   float damping = 0.0f;
   float springMinLength = 0.0f;
   float springMaxLength = 0.0f;
+  float springYield = 0.0f;
   PhRef<PhPhysicsSettingsResource> settings;
 };
 
@@ -90,6 +92,14 @@ void PhTendonComponent3d::setSpringMaxLength(float length) {
     return;
   _impl->springMaxLength = length;
   notifyPropertyChanged("springMaxLength");
+}
+float PhTendonComponent3d::getSpringYield() const { return _impl->springYield; }
+void PhTendonComponent3d::setSpringYield(float yield) {
+  yield = std::max(0.0f, yield);
+  if (_impl->springYield == yield)
+    return;
+  _impl->springYield = yield;
+  notifyPropertyChanged("springYield");
 }
 
 PhRef<PhPhysicsSettingsResource> PhTendonComponent3d::getSettings() const {
@@ -173,6 +183,8 @@ PH_REGISTRATION {
                 &PhTendonComponent3d::setSpringMinLength)
       .property("springMaxLength", &PhTendonComponent3d::getSpringMaxLength,
                 &PhTendonComponent3d::setSpringMaxLength)
+      .property("springYield", &PhTendonComponent3d::getSpringYield,
+                &PhTendonComponent3d::setSpringYield)
       .property("settings", &PhTendonComponent3d::getSettings,
                 &PhTendonComponent3d::setSettings)
       .meta(PhMeta::NoClaim, true);

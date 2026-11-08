@@ -1,4 +1,5 @@
 #include "PhActuatorComponent3d.hpp"
+#include "PhDeformableComponent3d.hpp"
 #include "PhJointComponent3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObjectRegistry.hpp"
@@ -6,6 +7,7 @@
 #include "PhReflection.hpp"
 #include "PhRigidBodyComponent3d.hpp"
 #include "PhTendonComponent3d.hpp"
+#include <algorithm>
 
 struct PhActuatorComponent3d::Impl {
   PhRef<PhJointComponent3d> targetJoint;
@@ -25,6 +27,8 @@ struct PhActuatorComponent3d::Impl {
   PhPhysicsMuscleDesc muscle;
   PhRef<PhTendonComponent3d> targetTendon;
   PhRef<PhRigidBodyComponent3d> targetBody;
+  PhRef<PhDeformableComponent3d> targetDeformable;
+  int twistEdge = 0;
   PhPhysicsSliderCrankDesc sliderCrank;
 };
 
@@ -43,6 +47,7 @@ void PhActuatorComponent3d::setTargetJoint(PhRef<PhJointComponent3d> joint) {
   if (_impl->targetJoint.get()) {
     _impl->targetTendon = {};
     _impl->targetBody = {};
+    _impl->targetDeformable = {};
     _impl->sliderCrank = {};
   }
   notifyPropertyChanged("targetJoint");
@@ -116,9 +121,40 @@ void PhActuatorComponent3d::setTargetBody(PhRef<PhRigidBodyComponent3d> body) {
   if (_impl->targetBody.get()) {
     _impl->targetJoint = {};
     _impl->targetTendon = {};
+    _impl->targetDeformable = {};
     _impl->sliderCrank = {};
   }
   notifyPropertyChanged("targetBody");
+}
+
+PhRef<PhDeformableComponent3d>
+PhActuatorComponent3d::getTargetDeformable() const {
+  return _impl->targetDeformable;
+}
+
+void PhActuatorComponent3d::setTargetDeformable(
+    PhRef<PhDeformableComponent3d> deformable) {
+  if (_impl->targetDeformable.get() == deformable.get())
+    return;
+  _impl->targetDeformable = std::move(deformable);
+  // One transmission at a time.
+  if (_impl->targetDeformable.get()) {
+    _impl->targetJoint = {};
+    _impl->targetTendon = {};
+    _impl->targetBody = {};
+    _impl->sliderCrank = {};
+  }
+  notifyPropertyChanged("targetDeformable");
+}
+
+int PhActuatorComponent3d::getTwistEdge() const { return _impl->twistEdge; }
+
+void PhActuatorComponent3d::setTwistEdge(int edge) {
+  edge = std::max(0, edge);
+  if (_impl->twistEdge == edge)
+    return;
+  _impl->twistEdge = edge;
+  notifyPropertyChanged("twistEdge");
 }
 
 float PhActuatorComponent3d::getForceMin() const { return _impl->forceMin; }
@@ -212,6 +248,7 @@ void PhActuatorComponent3d::setTargetTendon(PhRef<PhTendonComponent3d> tendon) {
   if (_impl->targetTendon.get()) {
     _impl->targetJoint = {};
     _impl->targetBody = {};
+    _impl->targetDeformable = {};
     _impl->sliderCrank = {};
   }
   notifyPropertyChanged("targetTendon");
@@ -229,6 +266,7 @@ void PhActuatorComponent3d::setSliderCrank(
     _impl->targetJoint = {};
     _impl->targetTendon = {};
     _impl->targetBody = {};
+    _impl->targetDeformable = {};
   }
   notifyPropertyChanged("sliderCrank");
 }
@@ -294,6 +332,10 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setTargetTendon)
       .property("targetBody", &PhActuatorComponent3d::getTargetBody,
                 &PhActuatorComponent3d::setTargetBody)
+      .property("targetDeformable", &PhActuatorComponent3d::getTargetDeformable,
+                &PhActuatorComponent3d::setTargetDeformable)
+      .property("twistEdge", &PhActuatorComponent3d::getTwistEdge,
+                &PhActuatorComponent3d::setTwistEdge)
       .property("sliderCrank", &PhActuatorComponent3d::getSliderCrank,
                 &PhActuatorComponent3d::setSliderCrank)
       .property("actuatorType", &PhActuatorComponent3d::getActuatorType,

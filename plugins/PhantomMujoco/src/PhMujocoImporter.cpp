@@ -237,6 +237,8 @@ struct AuthoredFlexSettings {
   PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
   PhPhysicsDeformableSection section = PhPhysicsDeformableSection::Circle;
   PhVector2f sectionSize = PhVector2f::Zero();
+  // Compiled into the rod's bending record, so only the source says it.
+  float shear = 0.0f;
 };
 
 struct CompoundMassProperties {
@@ -439,8 +441,7 @@ PhPhysicsDeformableEquality equalityFromMujoco(int mode) {
   switch (mode) {
   case 1:
     return PhPhysicsDeformableEquality::Edge;
-  case 2:
-    return PhPhysicsDeformableEquality::Vertex;
+  // 2 was the vertex equality, which MuJoCo 4 no longer has.
   case 3:
     return PhPhysicsDeformableEquality::Strain;
   default:
@@ -481,6 +482,7 @@ void collectAuthoredFlexSettings(
     settings.poisson = elasticity.attribute("poisson").as_float();
     settings.thickness = elasticity.attribute("thickness").as_float();
     settings.damping = elasticity.attribute("damping").as_float();
+    settings.shear = elasticity.attribute("shear").as_float();
     settings.elastic2d =
         elastic2dFromName(elasticity.attribute("elastic2d").as_string());
     if (std::string_view(elasticity.attribute("section").as_string()) == "box")
@@ -728,6 +730,8 @@ void importTendonSpring(const mjModel *model, int tendon,
       static_cast<float>(model->tendon_lengthspring[2 * tendon]));
   component.setSpringMaxLength(
       static_cast<float>(model->tendon_lengthspring[2 * tendon + 1]));
+  component.setSpringYield(
+      static_cast<float>(model->tendon_springyield[tendon]));
 }
 
 // The ellipsoid MuJoCo's fluid model reads a geom as: a sphere, capsule or
@@ -1237,9 +1241,18 @@ std::shared_ptr<PhPbrMaterial3dResource> makeGeomMaterial(const mjModel *m,
   return material;
 }
 
+// The material a flex is drawn with. MuJoCo 4 gives each element its own; a
+// deformable here is one mesh with one material, so it takes its first
+// element's, as MuJoCo's own island view does.
+int flexMaterialIndex(const mjModel *m, int flexIndex) {
+  return m->flex_elemnum[flexIndex] > 0
+             ? m->flex_matid[m->flex_elemadr[flexIndex]]
+             : -1;
+}
+
 std::shared_ptr<PhPbrMaterial3dResource> makeFlexMaterial(const mjModel *m,
                                                           int flexIndex) {
-  const int matId = m->flex_matid[flexIndex];
+  const int matId = flexMaterialIndex(m, flexIndex);
   const float *rgba =
       matId >= 0 ? m->mat_rgba + 4 * matId : m->flex_rgba + 4 * flexIndex;
   auto material = std::make_shared<PhPbrMaterial3dResource>();
@@ -1351,7 +1364,7 @@ int geomAlbedoTexId(const mjModel *m, int geomIndex) {
 }
 
 int flexAlbedoTexId(const mjModel *m, int flexIndex) {
-  return materialAlbedoTexId(m, m->flex_matid[flexIndex]);
+  return materialAlbedoTexId(m, flexMaterialIndex(m, flexIndex));
 }
 
 // MuJoCo hides geoms in groups 3+ by convention (they carry collision geometry
@@ -1757,12 +1770,12 @@ bool PhMujocoContainer3dResource::loadSource(const std::string &path) {
         flexName ? flexName : ("flex_" + std::to_string(f));
     addMesh(flexMeshId(f), name, std::move(mesh));
     auto material = makeFlexMaterial(model, f);
-    auto texture = baseColorOpacity(model->flex_matid[f]);
+    auto texture = baseColorOpacity(flexMaterialIndex(model, f));
     if (!texture)
       texture = textureById(flexAlbedoTexId(model, f));
     if (texture)
       material->setBaseColorMap(std::move(texture));
-    applyMaterialMaps(*material, model->flex_matid[f]);
+    applyMaterialMaps(*material, flexMaterialIndex(model, f));
     addMaterial(flexMaterialId(f), name, std::move(material));
   }
   mj_deleteData(data);
@@ -1853,6 +1866,36 @@ importMujocoScene(const std::string &path,
         generatedFlexOwner[static_cast<size_t>(bodyId)] = f;
         generatedFlexVertex[static_cast<size_t>(bodyId)] = i;
       }
+    }
+  }
+  // An open elastic rod also gets a twist body per edge: a world child with a
+  // single hinge and nothing else, named after the flex. The deformable makes
+  // them again, so they are not bodies of the scene; an actuator on one twists
+  // that edge of the deformable instead.
+  struct TwistJoint {
+    int flex = -1;
+    int edge = -1;
+  };
+  std::vector<TwistJoint> twistJoints(static_cast<size_t>(model->njnt));
+  for (int f = 0; f < model->nflex; ++f) {
+    const char *flexName = mj_id2name(model, mjOBJ_FLEX, f);
+    if (model->flex_dim[f] != 1 || !flexName)
+      continue;
+    const std::string twist = std::string(flexName) + "_twist";
+    for (int e = -1; e < model->flex_edgenum[f]; ++e) {
+      const std::string jointName =
+          e < 0 ? twist : twist + '_' + std::to_string(e);
+      const int joint = mj_name2id(model, mjOBJ_JOINT, jointName.c_str());
+      if (joint < 0 || model->jnt_type[joint] != mjJNT_HINGE)
+        continue;
+      const int bodyId = model->jnt_bodyid[joint];
+      if (bodyId <= 0 || model->body_parentid[bodyId] != 0 ||
+          model->body_jntnum[bodyId] != 1 || model->body_geomnum[bodyId] != 0)
+        continue;
+      generatedFlexBody[static_cast<size_t>(bodyId)] = true;
+      // "<name>_twist" is the last edge's, "<name>_twist_<e>" the others'.
+      twistJoints[static_cast<size_t>(joint)] = {
+          f, e < 0 ? model->flex_edgenum[f] - 1 : e};
     }
   }
 
@@ -2172,6 +2215,7 @@ importMujocoScene(const std::string &path,
     joint->setStiffness(static_cast<float>(model->jnt_stiffness[j]));
     joint->setSpringReference(
         static_cast<float>(model->qpos_spring[model->jnt_qposadr[j]]));
+    joint->setSpringYield(static_cast<float>(model->jnt_springyield[j]));
     // Post-keyframe coordinate: mj_resetDataKeyframe above put the model in its
     // intended starting pose, and a hinge or slide has one scalar for it.
     if (const int qpos = model->jnt_qposadr[j]; qpos >= 0 && qpos < model->nq)
@@ -2241,6 +2285,8 @@ importMujocoScene(const std::string &path,
         poly[static_cast<size_t>(k)] =
             static_cast<float>(model->eq_data[mjNEQDATA * e + k]);
       coupling->setPolycoef(poly);
+      coupling->setSettings(limitSettings.get(model->eq_solref + mjNREF * e,
+                                              model->eq_solimp + mjNIMP * e));
       root->addComponent(std::move(coupling));
       continue;
     }
@@ -2434,7 +2480,12 @@ importMujocoScene(const std::string &path,
   }
 
   // Tendon and slider-crank actuators live on the model root; joint actuators
-  // live on their driven body.
+  // live on their driven body, and a rod's twist actuators on its node.
+  struct TwistActuator {
+    int flex = -1;
+    std::shared_ptr<PhActuatorComponent3d> actuator;
+  };
+  std::vector<TwistActuator> twistActuators;
   for (int a = 0; a < model->nu; ++a) {
     if (model->actuator_trntype[a] == mjTRN_SLIDERCRANK) {
       const int crankSite = model->actuator_trnid[2 * a];
@@ -2542,6 +2593,15 @@ importMujocoScene(const std::string &path,
       continue;
     PhJointComponent3d *jointComp =
         jointComponents[static_cast<size_t>(jointId)];
+    if (const auto &twist = twistJoints[static_cast<size_t>(jointId)];
+        !jointComp && twist.flex >= 0) {
+      // Its deformable does not exist yet; it is pointed at it below.
+      auto actuator = std::make_shared<PhActuatorComponent3d>();
+      applyActuatorSettings(*actuator, model, data, a);
+      actuator->setTwistEdge(twist.edge);
+      twistActuators.push_back({twist.flex, std::move(actuator)});
+      continue;
+    }
     if (!jointComp)
       continue; // e.g. actuator on a free joint
 
@@ -2710,6 +2770,7 @@ importMujocoScene(const std::string &path,
       material = makeGeomMaterial(model, g);
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterials({std::move(material)});
+    renderer->setCastShadows(model->geom_castshadow[g] != 0);
     geomNode->addComponent(std::move(renderer));
   }
 
@@ -3106,7 +3167,6 @@ importMujocoScene(const std::string &path,
     deformable->setEquality(equalityFromMujoco(model->flex_edgeequality[f]));
     for (int equality = 0; equality < model->neq; ++equality) {
       if ((model->eq_type[equality] != mjEQ_FLEX &&
-           model->eq_type[equality] != mjEQ_FLEXVERT &&
            model->eq_type[equality] != mjEQ_FLEXSTRAIN) ||
           model->eq_obj1id[equality] != f)
         continue;
@@ -3124,6 +3184,11 @@ importMujocoScene(const std::string &path,
         static_cast<float>(model->flex_edgestiffness[f]));
     deformable->setEdgeDamping(static_cast<float>(model->flex_edgedamping[f]));
     deformable->setElasticDamping(static_cast<float>(model->flex_damping[f]));
+    // Compiled: a single authored value is already the bending one too where
+    // MuJoCo makes it so.
+    deformable->setYieldStrain(
+        {static_cast<float>(model->flex_yield[2 * f]),
+         static_cast<float>(model->flex_yield[2 * f + 1])});
     if (flexName) {
       const auto authored = sourceFlexSettings.find(flexName);
       if (authored != sourceFlexSettings.end()) {
@@ -3134,6 +3199,7 @@ importMujocoScene(const std::string &path,
         deformable->setElastic2d(authored->second.elastic2d);
         deformable->setSection(authored->second.section);
         deformable->setSectionSize(authored->second.sectionSize);
+        deformable->setShear(authored->second.shear);
       }
     }
     auto *deformableComponent = deformable.get();
@@ -3149,6 +3215,14 @@ importMujocoScene(const std::string &path,
     renderer->setMaterials({std::move(material)});
     flexNode->addComponent(std::move(renderer));
     deformableComponent->refreshRenderMesh();
+
+    for (auto &twist : twistActuators) {
+      if (twist.flex != f || !twist.actuator)
+        continue;
+      twist.actuator->setTargetDeformable(
+          PhRef<PhDeformableComponent3d>(deformableComponent));
+      flexNode->addComponent(std::move(twist.actuator));
+    }
   }
 
   mj_deleteData(data);

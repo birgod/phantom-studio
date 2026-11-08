@@ -9,8 +9,8 @@
 // the plugin's signed distance field as its shape, a body its passive forces,
 // an actuator its control law.
 //
-// Everything sharing one resource shares one instance, which is how the
-// segments of a cable find each other.
+// Everything sharing one resource shares one instance, which is how the bodies
+// and actuators one plugin drives find each other.
 class PhMujocoPluginSettingsResource : public PhPhysicsSettingsResource {
 private:
   struct Impl;

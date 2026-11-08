@@ -57,6 +57,10 @@ public:
   void setStiffness(float stiffness);
   float getSpringReference() const;
   void setSpringReference(float reference);
+  // The displacement past which the spring's reference moves with the joint
+  // and the bend stays. Zero keeps the spring elastic.
+  float getSpringYield() const;
+  void setSpringYield(float yield);
   float getArmature() const;
   void setArmature(float armature);
   float getFrictionLoss() const;

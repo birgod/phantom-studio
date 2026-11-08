@@ -117,6 +117,14 @@ public:
   void setSection(PhPhysicsDeformableSection section);
   PhVector2f getSectionSize() const;
   void setSectionSize(const PhVector2f &size);
+  // The shear modulus a 1D deformable twists with; zero derives it from young
+  // and poisson.
+  float getShear() const;
+  void setShear(float shear);
+  // The strain past which stretching (x) and bending (y) stay; zero keeps the
+  // deformable elastic.
+  PhVector2f getYieldStrain() const;
+  void setYieldStrain(const PhVector2f &strain);
 
   PhPhysicsDeformableDesc buildPhysicsDesc() const;
   void applyWorldVertices(const std::vector<PhVector3f> &vertices);

@@ -266,7 +266,7 @@ TEST_P(PhantomMujocoModelTest, Imports) {
   }
 
   // A plugin instance is one thing however many bodies, geoms and actuators
-  // name it: a cable's segments find each other through the one they share.
+  // name it: what one plugin drives finds the rest through the one they share.
   std::set<int> nativeInstances;
   for (int body = 0; body < native->nbody; ++body)
     nativeInstances.insert(native->body_plugin[body]);

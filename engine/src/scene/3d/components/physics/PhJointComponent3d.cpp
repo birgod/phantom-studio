@@ -16,6 +16,7 @@ struct PhJointComponent3d::Impl {
   float damping = 0.0f;
   float stiffness = 0.0f;
   float springReference = 0.0f;
+  float springYield = 0.0f;
   float armature = 0.0f;
   float frictionLoss = 0.0f;
   float initialPosition = 0.0f;
@@ -143,6 +144,16 @@ void PhJointComponent3d::setSpringReference(float value) {
   notifyPropertyChanged("springReference");
 }
 
+float PhJointComponent3d::getSpringYield() const { return _impl->springYield; }
+
+void PhJointComponent3d::setSpringYield(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->springYield == value)
+    return;
+  _impl->springYield = value;
+  notifyPropertyChanged("springYield");
+}
+
 float PhJointComponent3d::getArmature() const { return _impl->armature; }
 
 void PhJointComponent3d::setArmature(float value) {
@@ -212,6 +223,8 @@ PH_REGISTRATION {
                 &PhJointComponent3d::setStiffness)
       .property("springReference", &PhJointComponent3d::getSpringReference,
                 &PhJointComponent3d::setSpringReference)
+      .property("springYield", &PhJointComponent3d::getSpringYield,
+                &PhJointComponent3d::setSpringYield)
       .property("armature", &PhJointComponent3d::getArmature,
                 &PhJointComponent3d::setArmature)
       .property("frictionLoss", &PhJointComponent3d::getFrictionLoss,
