@@ -60,6 +60,7 @@ ph_gtest_discover_tests(PhantomMujocoTest)
 
 add_executable(PhantomMujocoRenderTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoRenderTest.cpp
+    ${PH_MUJOCO_PLUGIN_SOURCES}
 )
 
 target_compile_definitions(PhantomMujocoRenderTest PRIVATE
@@ -71,11 +72,14 @@ target_include_directories(PhantomMujocoRenderTest PRIVATE
 )
 
 target_link_libraries(PhantomMujocoRenderTest PRIVATE
-    PhantomMujoco
     PhEngine
+    mujoco::mujoco
+    pugixml::pugixml
     GTest::gtest
     GTest::gtest_main
 )
+
+add_dependencies(PhantomMujocoRenderTest PhantomMujoco)
 
 set_target_properties(PhantomMujocoRenderTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
