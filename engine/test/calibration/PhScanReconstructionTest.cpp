@@ -20,6 +20,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <random>
 #include <vector>
 
@@ -539,7 +540,8 @@ TEST(PhTwoView, AKnownLensIsPlacedByTheScanAlone) {
   options.baseline = static_cast<float>(baselineOf(truth));
   const PhTwoViewSolution solution = phSolveTwoViews(seen, thrown, options);
   ASSERT_TRUE(solution.solved) << solution.error;
-  EXPECT_LT(turnBetween(solution.secondFromFirst, truth), 0.02 * M_PI / 180.0);
+  EXPECT_LT(turnBetween(solution.secondFromFirst, truth),
+            0.02 * std::numbers::pi / 180.0);
   EXPECT_LT(distanceBetween(solution.secondFromFirst, truth), 0.002);
   EXPECT_LT(solution.rms, 0.2);
   EXPECT_GT(solution.inliers, seen.size() * 99 / 100);
@@ -569,7 +571,8 @@ TEST(PhTwoView, AProjectorsFocalLengthAndShiftComeFromWhereItStands) {
             << " px\n";
   EXPECT_NEAR(solution.second.fx, projector.fx, 0.005 * projector.fx);
   EXPECT_NEAR(solution.second.cy, projector.cy, 8.0f);
-  EXPECT_LT(turnBetween(solution.secondFromFirst, truth), 0.2 * M_PI / 180.0);
+  EXPECT_LT(turnBetween(solution.secondFromFirst, truth),
+            0.2 * std::numbers::pi / 180.0);
   EXPECT_LT(distanceBetween(solution.secondFromFirst, truth), 0.01);
 }
 
@@ -771,7 +774,7 @@ TEST(PhCameraPairCalibrator, RelatesTwoCamerasThatWatchedOneScan) {
   scanner->setOtherSamples({otherScanOf(room)});
   ASSERT_TRUE(pair->solve()) << pair->getStatus();
   EXPECT_LT(turnBetween(pair->getSecondFromFirst(), truth),
-            0.02 * M_PI / 180.0);
+            0.02 * std::numbers::pi / 180.0);
   EXPECT_LT(distanceBetween(pair->getSecondFromFirst(), truth), 0.002);
 
   PhScanSurfaceResource surface;
