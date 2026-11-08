@@ -1,11 +1,19 @@
 #include <PhDeviceResource.hpp>
 #include <PhFrameStamp.hpp>
 #include <PhGraphPort.hpp>
+#include <PhMediaResource.hpp>
+#include <PhMediaSource.hpp>
+#include <PhResourceClaim.hpp>
 #include <PhSensorNodes.hpp>
 #include <PhSensors.hpp>
 #include <PhTimecodeNodes.hpp>
+#include <PhVideoTimecodeResource.hpp>
+#include <chrono>
 #include <gtest/gtest.h>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
 
 // Reading a timecode between its frames, and the events at a timecode.
 namespace {
@@ -159,4 +167,135 @@ TEST(PhTimecodeNodes, CuesSayWhereTheClockIsAndFireAsTheyArePlayed) {
   EXPECT_EQ(node.findOutput("index")->value().toDouble(), 1.0);
   EXPECT_EQ(pulses(node, "fired"), firedBefore);
   EXPECT_GT(pulses(node, "changed"), changed + 1);
+}
+
+// ── Timecode off a video input's frames ────────────────────────────────────
+
+namespace {
+
+// A live input whose frames are handed to it, as a capture card's would be.
+class Feed : public PhMediaSource {
+public:
+  bool open() override { return true; }
+  void close() override {}
+  bool isOpen() const override { return true; }
+  uint64_t frameCount() const override {
+    std::lock_guard lock(mutex);
+    return count;
+  }
+  PhVideoFrame acquireFrame() override {
+    std::lock_guard lock(mutex);
+    return latest;
+  }
+  void push(std::optional<PhTimecode> timecode, int64_t timeNs) {
+    PhVideoFrame frame;
+    frame.width = frame.height = 2;
+    frame.format = PhPixelFormat::RGBA8;
+    frame.timecode = timecode;
+    frame.captureTimeNs = timeNs;
+    std::lock_guard lock(mutex);
+    frame.sequence = ++count;
+    latest = frame;
+  }
+
+private:
+  mutable std::mutex mutex;
+  PhVideoFrame latest;
+  uint64_t count = 0;
+};
+
+class Card : public PhMediaResource {
+public:
+  std::shared_ptr<Feed> feed = std::make_shared<Feed>();
+  std::shared_ptr<PhMediaSource> openSource() override { return feed; }
+  bool isPositioned() const override { return false; }
+};
+
+struct VideoTimecode : public ::testing::Test {
+  std::shared_ptr<Card> card = std::make_shared<Card>();
+  std::shared_ptr<PhVideoTimecodeResource> reader =
+      std::make_shared<PhVideoTimecodeResource>();
+  PhResourceClaim<PhVideoTimecodeResource> use;
+  int64_t clock = 1000 * kSecond;
+
+  void SetUp() override {
+    reader->setSource(PhRef<PhResource>(card));
+    use.set(reader);
+    use.setActive(true);
+  }
+  void TearDown() override { use.setActive(false); }
+
+  // One frame a `fps`-th of a second after the last, slow enough for the
+  // reader to see every one.
+  void frame(std::optional<PhTimecode> timecode, double fps) {
+    clock += static_cast<int64_t>(1e9 / fps);
+    card->feed->push(timecode, clock);
+    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+  }
+  PhTimecodeSensor::FramePtr newest() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    return reader->find<PhTimecodeSensor>()->latest();
+  }
+};
+
+} // namespace
+
+TEST_F(VideoTimecode, ReadsTheLabelsAFeedCarries) {
+  const PhTimecode from(10, 0, 0, 0, PhFrameRate::Fps_2997, true);
+  for (int i = 0; i < 40; ++i)
+    frame(from.plusFrames(i), 29.97);
+  const auto latest = newest();
+  ASSERT_TRUE(latest);
+  EXPECT_EQ(latest->timecode.toString(), "10:00:01;09");
+  EXPECT_TRUE(latest->running);
+  EXPECT_NEAR(latest->speed, 1.0, 0.01);
+  EXPECT_EQ(latest->stamp.hostTimeNs, clock) << "the frame's own time";
+  EXPECT_NE(reader->getStatus().find("29.97 drop-frame"), std::string::npos)
+      << reader->getStatus();
+
+  // Paused on a frame: the label stands, and the code has stopped.
+  for (int i = 0; i < 5; ++i)
+    frame(from.plusFrames(39), 29.97);
+  EXPECT_FALSE(newest()->running);
+}
+
+// 59.94 counted a label a pair of frames: read at 29.97 once a whole second
+// says so.
+TEST_F(VideoTimecode, APairedSignalIsReadAtHalfItsRate) {
+  const int64_t from =
+      PhTimecode(1, 0, 0, 20, PhFrameRate::Fps_2997, true).toFrameNumber();
+  for (int i = 0; i < 160; ++i) {
+    // The card says its own rate; the labels count half of it.
+    const PhTimecode half =
+        PhTimecode::fromFrameNumber(from + i / 2, PhFrameRate::Fps_2997, true);
+    frame(PhTimecode(half.hours(), half.minutes(), half.seconds(),
+                     half.frames(), PhFrameRate::Fps_5994, true),
+          59.94);
+  }
+  const auto latest = newest();
+  ASSERT_TRUE(latest);
+  EXPECT_EQ(latest->timecode.rate(), PhFrameRate::Fps_2997);
+  EXPECT_EQ(latest->timecode.toString(), "01:00:03;09");
+  EXPECT_NEAR(latest->speed, 1.0, 0.05);
+}
+
+TEST_F(VideoTimecode, SaysWhenTheFramesCarryNone) {
+  for (int i = 0; i < 40; ++i)
+    frame(std::nullopt, 25.0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_NE(reader->getStatus().find("carry no timecode"), std::string::npos)
+      << reader->getStatus();
+  EXPECT_FALSE(reader->find<PhTimecodeSensor>()->latest());
+}
+
+TEST_F(VideoTimecode, ARateCanBeSaid) {
+  reader->setDetectRate(false);
+  reader->setRate(PhTimecodeRate::Fps_2997);
+  const PhTimecode from(10, 0, 0, 0, PhFrameRate::Fps_2997, true);
+  for (int i = 0; i < 10; ++i)
+    frame(from.plusFrames(i), 29.97);
+  const auto latest = newest();
+  ASSERT_TRUE(latest);
+  EXPECT_FALSE(latest->timecode.isDropFrame());
+  EXPECT_EQ(latest->timecode.toString(), "10:00:00:09");
 }

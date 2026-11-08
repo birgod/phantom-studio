@@ -6,6 +6,7 @@
 #include <PhThread.hpp>
 #include <PhVideoFramePool.hpp>
 #include <algorithm>
+#include <cmath>
 #include <mutex>
 #include <thread>
 
@@ -14,6 +15,26 @@ namespace {
 // ours, so without a ceiling a paused consumer would grow this forever.
 constexpr int kAudioBacklogSeconds = 1;
 } // namespace
+
+// The frame's timecode (100 ns units) as a label at the frame's rate: the
+// nearest frame, since a sender stamps where a frame begins. A rate with a
+// drop-frame form is read as drop-frame -- NDI does not say, and it is the
+// form that keeps to the clock. None when the sender left NDI to make it up.
+static std::optional<PhTimecode>
+phNdiTimecode(const NDIlib_video_frame_v2_t &frame) {
+  if (frame.timecode == NDIlib_send_timecode_synthesize ||
+      frame.frame_rate_N <= 0 || frame.frame_rate_D <= 0)
+    return std::nullopt;
+  float custom = 0.0f;
+  const PhFrameRate rate =
+      phFrameRateFromRatio(frame.frame_rate_N, frame.frame_rate_D, &custom);
+  const bool drop =
+      rate == PhFrameRate::Fps_2997 || rate == PhFrameRate::Fps_5994;
+  const long double frames = static_cast<long double>(frame.timecode) *
+                             frame.frame_rate_N /
+                             (10000000.0L * frame.frame_rate_D);
+  return PhTimecode::fromFrameNumber(std::llround(frames), rate, drop, custom);
+}
 
 struct PhNdiReceiver::Impl {
   std::string sourceName;
@@ -40,8 +61,8 @@ struct PhNdiReceiver::Impl {
       NDIlib_audio_frame_v3_t audioFrame;
       // Blocks briefly, so a stopped receiver is torn down promptly rather
       // than after a whole frame interval.
-      const auto type = NDIlib_recv_capture_v3(receiver, &video, &audioFrame,
-                                               nullptr, 100);
+      const auto type =
+          NDIlib_recv_capture_v3(receiver, &video, &audioFrame, nullptr, 100);
       if (type == NDIlib_frame_type_video) {
         takeVideo(video);
         NDIlib_recv_free_video_v2(receiver, &video);
@@ -65,10 +86,11 @@ struct PhNdiReceiver::Impl {
     auto *pixels = const_cast<uint8_t *>(published.planeData[0]);
     const int rowBytes = frame.xres * 4;
     for (int y = 0; y < frame.yres; ++y)
-      std::copy_n(frame.p_data + static_cast<size_t>(y) *
-                                     frame.line_stride_in_bytes,
+      std::copy_n(frame.p_data +
+                      static_cast<size_t>(y) * frame.line_stride_in_bytes,
                   rowBytes, pixels + static_cast<size_t>(y) * rowBytes);
     published.ptsSec = static_cast<double>(frame.timestamp) / 10000000.0;
+    published.timecode = phNdiTimecode(frame);
 
     std::lock_guard lock(frameMutex);
     published.sequence = frameCount + 1;
@@ -135,8 +157,8 @@ bool PhNdiReceiver::open() {
     return false;
   }
   _impl->sourceName = resolvedName;
-  _impl->thread = std::jthread(
-      [this](std::stop_token stop) { _impl->captureLoop(stop); });
+  _impl->thread =
+      std::jthread([this](std::stop_token stop) { _impl->captureLoop(stop); });
   PH_LOG_INFO("PhantomNDI: receiving '{}'", resolvedName);
   return true;
 }
@@ -144,7 +166,8 @@ bool PhNdiReceiver::open() {
 void PhNdiReceiver::close() {
   if (!_impl)
     return;
-  // The thread reads through the receiver, so it stops before the receiver goes.
+  // The thread reads through the receiver, so it stops before the receiver
+  // goes.
   if (_impl->thread.joinable()) {
     _impl->thread.request_stop();
     _impl->thread.join();

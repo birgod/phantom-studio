@@ -46,6 +46,23 @@ float phFrameRateToFps(PhFrameRate rate, float customFps) {
   return static_cast<float>(phFrameRateToRatio(rate, customFps).toFps());
 }
 
+PhFrameRate phFrameRateFromRatio(int64_t numerator, int64_t denominator,
+                                 float *customFps) {
+  if (numerator > 0 && denominator > 0)
+    for (int i = 0; i < static_cast<int>(PhFrameRate::Fps_Custom); ++i) {
+      const auto rate = static_cast<PhFrameRate>(i);
+      const PhFrameRatio r = phFrameRateToRatio(rate, 0.0f);
+      if (numerator * r.denominator == denominator * r.numerator)
+        return rate;
+    }
+  if (customFps)
+    *customFps = denominator > 0
+                     ? static_cast<float>(static_cast<double>(numerator) /
+                                          static_cast<double>(denominator))
+                     : 0.0f;
+  return PhFrameRate::Fps_Custom;
+}
+
 PH_REGISTRATION {
   PhEnum<PhFrameRate>("FrameRate")
       .module("Scene")

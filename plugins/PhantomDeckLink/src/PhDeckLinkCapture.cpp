@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <libyuv/convert_argb.h>
 #include <mutex>
+#include <optional>
 
 namespace {
 // How much audio to hold when nobody is draining it. The card's clock is not
@@ -28,6 +29,38 @@ const std::array<uint8_t, 1024> &videoRange10To8() {
   }();
   return table;
 }
+// The timecode the signal carried with `frame`: RP 188 where there is one,
+// else VITC, at the frame's own rate (its duration on a scale every broadcast
+// rate divides: 8008 of 240000 is 30000/1001).
+std::optional<PhTimecode> frameTimecode(IDeckLinkVideoInputFrame &frame) {
+  constexpr BMDTimeScale kScale = 240000;
+  BMDTimeValue time = 0;
+  BMDTimeValue duration = 0;
+  if (frame.GetStreamTime(&time, &duration, kScale) != S_OK || duration <= 0)
+    return std::nullopt;
+  float custom = 0.0f;
+  const PhFrameRate rate = phFrameRateFromRatio(kScale, duration, &custom);
+  for (const BMDTimecodeFormat format :
+       {bmdTimecodeRP188Any, bmdTimecodeVITC}) {
+    IDeckLinkTimecode *timecode = nullptr;
+    if (frame.GetTimecode(format, &timecode) != S_OK || !timecode)
+      continue;
+    uint8_t h = 0, m = 0, s = 0, f = 0;
+    const bool read = timecode->GetComponents(&h, &m, &s, &f) == S_OK;
+    const BMDTimecodeFlags flags = timecode->GetFlags();
+    BMDTimecodeUserBits bits = 0;
+    timecode->GetTimecodeUserBits(&bits);
+    phDeckLinkRelease(timecode);
+    if (!read)
+      continue;
+    PhTimecode out(h, m, s, f, rate, (flags & bmdTimecodeIsDropFrame) != 0);
+    out.setCustomFps(custom);
+    out.setUserBits(bits);
+    return out;
+  }
+  return std::nullopt;
+}
+
 } // namespace
 
 #ifdef _MSC_VER
@@ -379,6 +412,7 @@ struct PhDeckLinkCapture::Impl {
 
     if (!filled)
       return;
+    published.timecode = frameTimecode(frame);
     const bool firstFrame = !reportedFirstFrame.exchange(true);
     uint8_t sampledMin = 255;
     uint8_t sampledMax = 0;

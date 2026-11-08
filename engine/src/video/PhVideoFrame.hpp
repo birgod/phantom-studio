@@ -2,8 +2,10 @@
 
 #include <PhApi.hpp>
 #include <PhImage.hpp>
+#include <PhTimecode.hpp>
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 // A frame can be split across separate allocations (Hap Q Alpha carries its
 // colour and its alpha as two block-compressed planes).
@@ -43,6 +45,11 @@ struct PhVideoFrame {
   // does not say.
   uint64_t sequence = 0;
   int64_t captureTimeNs = 0;
+  // The timecode the signal carried with this frame: SDI's RP 188 or VITC,
+  // NDI's frame timecode. Its rate is the signal's; a 50 or 60 frame signal
+  // may count its labels at half that (a label a pair of frames). Empty when
+  // the signal carried none.
+  std::optional<PhTimecode> timecode;
   PhVideoFrameMemory memory = PhVideoFrameMemory::Cpu;
   int planeCount = 0;
   const uint8_t *planeData[PhVideoMaxPlanes]{};

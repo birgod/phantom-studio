@@ -3,6 +3,7 @@
 #include <PhFrameStamp.hpp>
 
 #include <PhLog.hpp>
+#include <PhLtc.hpp>
 #include <PhThread.hpp>
 #include <PhVideoFramePool.hpp>
 #include <libyuv/convert_argb.h>
@@ -53,11 +54,10 @@ NTV2InputSource chooseInputSource(CNTV2Card &card,
   if (sources.contains(preferred) &&
       NTV2_IS_VALID_VIDEO_FORMAT(card.GetInputVideoFormat(preferred)))
     return preferred;
-  const auto live = std::find_if(sources.begin(), sources.end(),
-                                 [&card](NTV2InputSource source) {
-                                   return NTV2_IS_VALID_VIDEO_FORMAT(
-                                       card.GetInputVideoFormat(source));
-                                 });
+  const auto live = std::find_if(
+      sources.begin(), sources.end(), [&card](NTV2InputSource source) {
+        return NTV2_IS_VALID_VIDEO_FORMAT(card.GetInputVideoFormat(source));
+      });
   if (live != sources.end())
     return *live;
   if (sources.contains(preferred))
@@ -121,7 +121,28 @@ struct PhAjaCapture::Impl {
   std::mutex audioMutex;
   std::vector<float> audio;
 
-  void publishVideo() {
+  // The rate the signal's labels are read at, and the input they ride on.
+  PhFrameRate timecodeRate = PhFrameRate::Fps_30;
+  float timecodeCustomFps = 30.0f;
+
+  // RP 188 off the frame just transferred: its bits are LTC's.
+  std::optional<PhTimecode>
+  frameTimecode(const AUTOCIRCULATE_TRANSFER &transfer) {
+    NTV2_RP188 rp188;
+    if (!transfer.GetFrameInfo().GetInputTimeCode(
+            rp188, NTV2InputSourceToTimecodeIndex(inputSource)) ||
+        !rp188.IsValid())
+      return std::nullopt;
+    const uint64_t bits = static_cast<uint64_t>(rp188.fLo) |
+                          static_cast<uint64_t>(rp188.fHi) << 32;
+    PhTimecode timecode;
+    if (!phLtcUnpack(bits, timecode, timecodeRate))
+      return std::nullopt;
+    timecode.setCustomFps(timecodeCustomFps);
+    return timecode;
+  }
+
+  void publishVideo(std::optional<PhTimecode> timecode = std::nullopt) {
     PhVideoFrame frame = pool.acquire(width, height, PhPixelFormat::BGRA8);
     if (!frame.isValid())
       return;
@@ -174,6 +195,7 @@ struct PhAjaCapture::Impl {
       return;
 
     std::lock_guard lock(frameMutex);
+    frame.timecode = std::move(timecode);
     frame.ptsSec =
         frameRate > 0.0 ? static_cast<double>(frames) / frameRate : 0.0;
     frame.sequence = frames + 1;
@@ -217,7 +239,7 @@ struct PhAjaCapture::Impl {
       card.AutoCirculateGetStatus(channel, status);
       if (status.IsRunning() && status.HasAvailableInputFrame()) {
         if (card.AutoCirculateTransfer(channel, transfer)) {
-          publishVideo();
+          publishVideo(frameTimecode(transfer));
           publishAudio(transfer);
         }
       } else {
@@ -361,8 +383,8 @@ bool PhAjaCapture::open() {
         _impl->card.GetHDMIInBitDepth(inputBitDepth, _impl->channel);
     PH_LOG_INFO("PhantomAJANTV2: {} HDMI status: version={}, color={} "
                 "(read={}), depth={} (read={})",
-                phAjaInputSourceToString(_impl->inputSource),
-                hdmiVersion, inputIsRgb ? "RGB" : "YCbCr", colorRead,
+                phAjaInputSourceToString(_impl->inputSource), hdmiVersion,
+                inputIsRgb ? "RGB" : "YCbCr", colorRead,
                 depthRead ? NTV2HDMIBitDepthToString(inputBitDepth, true)
                           : std::string("unknown"),
                 depthRead);
@@ -390,18 +412,17 @@ bool PhAjaCapture::open() {
                                     _impl->requestedPixelFormat == "Auto";
   _impl->pixelFormat =
       automaticPixelFormat
-          ? (inputIsRgb
-                 ? (inputBitDepth == NTV2_HDMI10Bit && canUseRgb10
-                        ? NTV2_FBF_10BIT_RGB
-                    : canUseRgb  ? NTV2_FBF_ARGB
-                    : canUseYuv8 ? NTV2_FBF_8BIT_YCBCR
-                                 : NTV2_FBF_INVALID)
-                 : (canUseYuv8 ? NTV2_FBF_8BIT_YCBCR
-                    : canUseRgb ? NTV2_FBF_ARGB
-                                : NTV2_FBF_INVALID))
+          ? (inputIsRgb ? (inputBitDepth == NTV2_HDMI10Bit && canUseRgb10
+                               ? NTV2_FBF_10BIT_RGB
+                           : canUseRgb  ? NTV2_FBF_ARGB
+                           : canUseYuv8 ? NTV2_FBF_8BIT_YCBCR
+                                        : NTV2_FBF_INVALID)
+                        : (canUseYuv8  ? NTV2_FBF_8BIT_YCBCR
+                           : canUseRgb ? NTV2_FBF_ARGB
+                                       : NTV2_FBF_INVALID))
           : phAjaOutputFormatFromString(_impl->requestedPixelFormat);
-  if (hdmiConvertsToYuv &&
-      _impl->pixelFormat != NTV2_FBF_8BIT_YCBCR && canUseYuv8) {
+  if (hdmiConvertsToYuv && _impl->pixelFormat != NTV2_FBF_8BIT_YCBCR &&
+      canUseYuv8) {
     PH_LOG_WARN("PhantomAJANTV2: {} uses a first-generation HDMI widget; "
                 "capturing '{}' as YUV8",
                 phAjaInputSourceToString(_impl->inputSource),
@@ -434,6 +455,13 @@ bool PhAjaCapture::open() {
   _impl->sourceStride = static_cast<int>(descriptor.GetBytesPerRow());
   _impl->frameRate =
       GetFramesPerSecond(GetNTV2FrameRateFromVideoFormat(_impl->videoFormat));
+  {
+    ULWord numerator = 0, denominator = 0;
+    GetFramesPerSecond(GetNTV2FrameRateFromVideoFormat(_impl->videoFormat),
+                       numerator, denominator);
+    _impl->timecodeRate =
+        phFrameRateFromRatio(numerator, denominator, &_impl->timecodeCustomFps);
+  }
 
   _impl->card.EnableChannel(_impl->channel);
   _impl->card.SetVideoFormat(_impl->videoFormat, false, false, _impl->channel);
@@ -488,7 +516,8 @@ bool PhAjaCapture::open() {
   _impl->transferVideo.resize(descriptor.GetTotalBytes());
   _impl->card.AutoCirculateStop(_impl->channel);
   if (!_impl->card.AutoCirculateInitForInput(_impl->channel, kFrameQueueDepth,
-                                             _impl->audioSystem, 0) ||
+                                             _impl->audioSystem,
+                                             AUTOCIRCULATE_WITH_RP188) ||
       !_impl->card.AutoCirculateStart(_impl->channel)) {
     PH_LOG_ERROR("PhantomAJANTV2: could not start '{}' {}",
                  _impl->resolvedReference,

@@ -4,12 +4,14 @@
 #include "PhNdiSources.hpp"
 #include <PhAudioBus.hpp>
 #include <PhEngine.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhGpuDevice.hpp>
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
 #include <PhLayerCompositor.hpp>
+#include <PhSensors.hpp>
 #include <chrono>
 #include <gtest/gtest.h>
 #if defined(__linux__)
@@ -245,6 +247,65 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   EXPECT_NEAR(pixels[middle + 0], 20, 16) << "red";
   EXPECT_NEAR(pixels[middle + 1], 130, 16) << "green";
   EXPECT_NEAR(pixels[middle + 2], 210, 16) << "blue";
+
+  receiver.reset();
+  PhNdiSources::collect();
+  compositor.invalidate();
+  target.close();
+}
+
+// The timecode a sender writes into its frames (a timecode device's, here a
+// clock running from 10:00:00;00 at 29.97 drop-frame) comes off the receiver's
+// frames as the same label -- what a Video Timecode device reads.
+TEST_F(PhantomNDITest, TheTimecodeRidesTheStream) {
+  if (!PhNdiOutputTarget::available())
+    GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  ASSERT_NE(gs, nullptr);
+  auto *device = gs->getDevice();
+  ASSERT_NE(device, nullptr);
+
+  auto clock = std::make_shared<PhTimecodeSensor>("Timecode", 8);
+  PhTimecodeFrame start;
+  start.stamp.hostTimeNs = PhFrameStamp::now();
+  start.timecode = PhTimecode(10, 0, 0, 0, PhFrameRate::Fps_2997, true);
+  clock->publish(start);
+
+  constexpr const char *kStreamName = "PhantomStudio Timecode";
+  PhNdiOutputTarget target(kStreamName, 160, 90);
+  target.setFrameRate({30000, 1001});
+  target.setTimecodeSource(clock);
+  ASSERT_TRUE(target.open());
+  auto source = makeSource(*device, 160, 90, 40, 80, 120);
+  ASSERT_NE(source, nullptr);
+  PhLayerCompositor compositor;
+  PhCompositeLayer layer;
+  layer.texture = source.get();
+
+  std::shared_ptr<PhNdiReceiver> receiver;
+  for (int attempt = 0; attempt < 150 && !receiver; ++attempt) {
+    target.present(compositor, {layer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    receiver = PhNdiSources::acquire(kStreamName);
+  }
+  ASSERT_NE(receiver, nullptr) << "the sender was never discovered";
+
+  PhVideoFrame frame;
+  for (int attempt = 0; attempt < 150 && !frame.timecode; ++attempt) {
+    target.present(compositor, {layer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    frame = receiver->acquireFrame();
+  }
+  ASSERT_TRUE(frame.timecode) << "no timecode on the received frames";
+  EXPECT_EQ(frame.timecode->rate(), PhFrameRate::Fps_2997);
+  EXPECT_TRUE(frame.timecode->isDropFrame());
+  // Sent as the clock stood then; it arrived a little later.
+  const auto expected = phTimecodeAt(*clock, frame.captureTimeNs);
+  ASSERT_TRUE(expected);
+  const int64_t late = expected->frame.timecode.toFrameNumber() -
+                       frame.timecode->toFrameNumber();
+  EXPECT_GE(late, 0) << frame.timecode->toString();
+  EXPECT_LE(late, 6) << frame.timecode->toString();
 
   receiver.reset();
   PhNdiSources::collect();

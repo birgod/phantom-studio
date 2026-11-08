@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include <cstdint>
 
 // Scene / timeline frame rate. Drop-frame entries (Fps_2398, Fps_2997, ...) are
 // the exact NTSC 1000/1001 rates, resolved by phFrameRateToFps().
@@ -53,3 +54,9 @@ PH_API PhFrameRatio phFrameRateToRatio(PhFrameRate rate, float customFps);
 // Derived from phFrameRateToRatio so there is one table, not two that can
 // disagree.
 PH_API float phFrameRateToFps(PhFrameRate rate, float customFps);
+
+// The entry that is exactly `numerator` / `denominator` (240000/8008 is
+// Fps_2997), compared as a ratio. Fps_Custom when none is, with the rate in
+// `customFps` when given.
+PH_API PhFrameRate phFrameRateFromRatio(int64_t numerator, int64_t denominator,
+                                        float *customFps = nullptr);
