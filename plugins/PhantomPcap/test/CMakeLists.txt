@@ -5,6 +5,7 @@ add_executable(PhantomPcapTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapDeviceList.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapFrame.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapFrameSink.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapGraphSink.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapIndex.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapPacket.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPcapPlayer.cpp

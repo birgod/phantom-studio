@@ -14,6 +14,7 @@ class PhPcapFrameSink;
 enum class PhPcapOutput : uint8_t {
   Socket,    // the datagrams, from an ordinary socket: no driver, no privileges
   Interface, // the frames, onto a network interface: takes Npcap on Windows
+  Graph,     // nowhere: the payloads come out of the node's data pin only
 };
 
 // Plays a packet capture back: at the pace it was recorded, its UDP datagrams
@@ -26,6 +27,10 @@ enum class PhPcapOutput : uint8_t {
 // remember it and a scene stopping undoes it, so nothing reaches a network
 // because a project was opened. Unarmed it goes through the motions, and the
 // status says what would have gone.
+//
+// Whatever the output, the payloads also come out of the `data` pin, joined for
+// each step, with `played` pulsing: a serial or a TCP take goes back through a
+// Serial Write or a TCP Client. Graph sends nothing anywhere else.
 //
 // A transport like any player's: the pins drive it, and a timeline can conduct
 // it alongside video and sound.

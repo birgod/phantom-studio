@@ -9,8 +9,10 @@
 class PhSerialServer;
 
 // Source node: opens a serial device via PhSerialServer (shared across scenes)
-// and outputs incoming data. "data" carries the latest raw chunk (bytes);
-// "line" carries the latest complete newline-terminated line (CR/LF stripped).
+// and outputs incoming data. "data" carries every byte that came since the last
+// step, with "received" pulsing; "line" one complete newline-terminated line a
+// step (CR/LF stripped), in order, with "lineReceived" pulsing. Lines that come
+// faster than the graph steps wait their turn, up to a few hundred.
 class PH_API PhSerialReadNode : public PhGraphNode {
 private:
   struct Impl;

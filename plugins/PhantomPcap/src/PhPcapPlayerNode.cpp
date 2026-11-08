@@ -1,6 +1,7 @@
 #include "PhPcapPlayerNode.hpp"
 #include "PhPcapDeviceList.hpp"
 #include "PhPcapFrameSink.hpp"
+#include "PhPcapGraphSink.hpp"
 #include "PhPcapPlayer.hpp"
 #include "PhPcapUdpSink.hpp"
 #include <PhGraphTransportControl.hpp>
@@ -16,6 +17,8 @@ struct PhPcapPlayerNode::Impl {
   PhPcapPlayer player;
   std::shared_ptr<PhPcapUdpSink> sink = std::make_shared<PhPcapUdpSink>();
   std::shared_ptr<PhPcapFrameSink> frames = std::make_shared<PhPcapFrameSink>();
+  // In front of whichever of the two sends: the graph hears every output.
+  std::shared_ptr<PhPcapGraphSink> graph = std::make_shared<PhPcapGraphSink>();
   PhPcapDeviceList devices;
   PhPcapOutput output = PhPcapOutput::Socket;
   PhGraphTransportControl control;
@@ -30,7 +33,10 @@ PhPcapPlayerNode::PhPcapPlayerNode() : _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   PhGraphTransportControl::addPorts(*this);
   PhGraphTransportControl::addStatusPorts(*this);
-  _impl->player.setSink(_impl->sink);
+  addOutput("data", "string");
+  addExecOutput("played");
+  _impl->graph->setNext(_impl->sink);
+  _impl->player.setSink(_impl->graph);
 }
 
 PhPcapPlayerNode::~PhPcapPlayerNode() = default;
@@ -68,10 +74,12 @@ void PhPcapPlayerNode::setOutput(PhPcapOutput output) {
   setArmed(false);
   _impl->output = output;
   if (output == PhPcapOutput::Interface) {
-    _impl->player.setSink(_impl->frames);
+    _impl->graph->setNext(_impl->frames);
     _impl->devices.refresh();
+  } else if (output == PhPcapOutput::Socket) {
+    _impl->graph->setNext(_impl->sink);
   } else {
-    _impl->player.setSink(_impl->sink);
+    _impl->graph->setNext(nullptr);
   }
   notifyPropertyChanged("output");
 }
@@ -211,6 +219,13 @@ void PhPcapPlayerNode::process() {
   _impl->control.report(*this, _impl->player.playbackState(),
                         _impl->player.position());
 
+  // A pulse with every step that played something, so the same bytes twice are
+  // heard twice.
+  if (std::string played = _impl->graph->take(); !played.empty()) {
+    findOutput("data")->setValue(PhVariant(std::move(played)));
+    trigger("played");
+  }
+
   if (const uint64_t revision = _impl->devices.revision();
       revision != _impl->lastChoices) {
     _impl->lastChoices = revision;
@@ -233,7 +248,8 @@ PH_REGISTRATION {
   PhEnum<PhPcapOutput>("PcapOutput")
       .module("Pcap")
       .value("Socket", PhPcapOutput::Socket)
-      .value("Interface", PhPcapOutput::Interface);
+      .value("Interface", PhPcapOutput::Interface)
+      .value("Graph", PhPcapOutput::Graph);
 
   constexpr int kSocket = static_cast<int>(PhPcapOutput::Socket);
   constexpr int kInterface = static_cast<int>(PhPcapOutput::Interface);
@@ -258,7 +274,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Socket sends the datagrams from an ordinary socket. Interface "
             "puts the frames onto a network interface, for equipment that "
-            "needs them as they were.")
+            "needs them as they were. Graph sends nothing: the payloads only "
+            "come out of the data pin, for a Serial Write or a TCP Client. "
+            "They come out of it with the other two as well.")
       .property(
           "interface", [](const PhPcapPlayerNode &n) { return n.device(); },
           [](PhPcapPlayerNode &n, const std::string &v) { n.setDevice(v); })

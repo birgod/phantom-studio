@@ -3,7 +3,19 @@
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
 #include "PhSerialServer.hpp"
+#include <deque>
 #include <mutex>
+#include <optional>
+#include <utility>
+
+namespace {
+// What is held for a graph that has not taken it yet: a stopped scene, a
+// stalled step. Past these the oldest goes.
+constexpr size_t kMostBytes = 16 * 1024 * 1024;
+constexpr size_t kMostLines = 256;
+// A line with no end in sight is not a line: binary data, a wrong baud rate.
+constexpr size_t kLongestLine = 64 * 1024;
+} // namespace
 
 struct PhSerialReadNode::Impl {
   std::string path;
@@ -11,9 +23,10 @@ struct PhSerialReadNode::Impl {
   PhSerialServer *injected = nullptr;
 
   std::mutex mutex;
-  std::string data;       // latest raw chunk
-  std::string line;       // latest complete line
-  std::string lineBuffer; // partial line accumulator
+  std::string data;              // every byte since the last step
+  std::deque<std::string> lines; // complete lines not yet given out
+  std::string lineBuffer;        // partial line accumulator
+  bool overlong = false;         // skipping to the end of a line too long
 
   PhSerialServer *server = nullptr;
   PhSerialServer::Subscription subscription = 0;
@@ -24,6 +37,8 @@ PhSerialReadNode::PhSerialReadNode() : _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addOutput("data", "string");
   addOutput("line", "string");
+  addExecOutput("received");
+  addExecOutput("lineReceived");
 }
 
 PhSerialReadNode::~PhSerialReadNode() = default;
@@ -94,15 +109,27 @@ void PhSerialReadNode::onStart() {
   _impl->subscription = server->subscribe(
       _impl->path, _impl->config, [this](const std::string &chunk) {
         std::lock_guard<std::mutex> lock(_impl->mutex);
-        _impl->data = chunk;
+        Impl &impl = *_impl;
+        impl.data += chunk;
+        if (impl.data.size() > kMostBytes)
+          impl.data.erase(0, impl.data.size() - kMostBytes);
         for (char c : chunk) {
           if (c == '\n') {
-            if (!_impl->lineBuffer.empty() && _impl->lineBuffer.back() == '\r')
-              _impl->lineBuffer.pop_back();
-            _impl->line = _impl->lineBuffer;
-            _impl->lineBuffer.clear();
+            if (!impl.lineBuffer.empty() && impl.lineBuffer.back() == '\r')
+              impl.lineBuffer.pop_back();
+            if (!impl.overlong)
+              impl.lines.push_back(std::move(impl.lineBuffer));
+            impl.lineBuffer.clear();
+            impl.overlong = false;
+            if (impl.lines.size() > kMostLines)
+              impl.lines.pop_front();
+          } else if (impl.overlong) {
+            continue;
+          } else if (impl.lineBuffer.size() < kLongestLine) {
+            impl.lineBuffer.push_back(c);
           } else {
-            _impl->lineBuffer.push_back(c);
+            impl.lineBuffer.clear();
+            impl.overlong = true;
           }
         }
       });
@@ -119,17 +146,24 @@ void PhSerialReadNode::onStop() {
 
 void PhSerialReadNode::process() {
   std::string data;
-  std::string line;
+  std::optional<std::string> line;
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
-    data = _impl->data;
-    line = _impl->line;
+    data = std::exchange(_impl->data, std::string());
+    if (!_impl->lines.empty()) {
+      line = std::move(_impl->lines.front());
+      _impl->lines.pop_front();
+    }
   }
-  auto outputs = getOutputs();
-  if (outputs.size() >= 1)
-    outputs[0]->setValue(PhVariant(data));
-  if (outputs.size() >= 2)
-    outputs[1]->setValue(PhVariant(line));
+  // The pulses say something came, so the same bytes twice are heard twice.
+  if (!data.empty()) {
+    findOutput("data")->setValue(PhVariant(std::move(data)));
+    trigger("received");
+  }
+  if (line) {
+    findOutput("line")->setValue(PhVariant(std::move(*line)));
+    trigger("lineReceived");
+  }
 }
 
 PH_REGISTRATION {

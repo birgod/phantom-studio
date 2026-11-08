@@ -1498,6 +1498,83 @@ TEST(PhantomPcapNode, ItsPinsDriveThePlayerAndReportIt) {
   node.onUnload();
 }
 
+namespace {
+// Plays a take through the node and gathers what came out of its data pin.
+struct PlayedToTheGraph {
+  std::string data;
+  int pulses = 0;
+};
+PlayedToTheGraph playToTheGraph(LoadedNode &node) {
+  PlayedToTheGraph out;
+  auto *played = node.findOutput("played");
+  uint64_t seen = played->revision();
+  node.onLoad();
+  node.onStart();
+  pulse(node, "play");
+  node.process();
+  waitFor([&] {
+    node.process();
+    if (played->revision() != seen) {
+      seen = played->revision();
+      out.data += node.findOutput("data")->value().toString();
+      ++out.pulses;
+    }
+    return node.transport()->playbackState() == PhPlaybackState::Ended;
+  });
+  node.process(); // what came with the end
+  if (played->revision() != seen) {
+    out.data += node.findOutput("data")->value().toString();
+    ++out.pulses;
+  }
+  node.onStop();
+  node.onUnload();
+  return out;
+}
+} // namespace
+
+// A serial or a TCP take goes back into the graph -- to a Serial Write -- and
+// nowhere else.
+TEST(PhantomPcapNode, GraphGivesThePayloadsToTheGraphAndSendsNothing) {
+  Listener listener;
+  const auto path =
+      writeCapture("graph.pcap", {{0, udpFrame(2368, text("ab"))},
+                                  {30, udpFrame(2368, text("cd"))},
+                                  {60, udpFrame(2368, text("ab"))}});
+  LoadedNode node;
+  node.setPath(pathText(path));
+  node.setPortMap(std::format("2368={}", listener.port));
+  node.setOutput(PhPcapOutput::Graph);
+  const PlayedToTheGraph out = playToTheGraph(node);
+  EXPECT_EQ(out.data, "abcdab");
+  EXPECT_GE(out.pulses, 2); // 30 ms apart: not all in one step
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_TRUE(listener.hear(0).empty());
+
+  // The output is kept by name.
+  PhPcapPlayerNode saved;
+  saved.setOutput(PhPcapOutput::Graph);
+  const PhArchive archive =
+      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  EXPECT_EQ(archive.find("output")->asString(), "Graph");
+  PhPcapPlayerNode loaded;
+  ASSERT_TRUE(
+      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  EXPECT_EQ(loaded.output(), PhPcapOutput::Graph);
+}
+
+TEST(PhantomPcapNode, ASocketTakeComesOutOfTheDataPinToo) {
+  Listener listener;
+  const auto path =
+      writeCapture("both.pcap", {{0, udpFrame(2368, text("x"))},
+                                 {20, udpFrame(2368, text("y"))}});
+  LoadedNode node;
+  node.setPath(pathText(path));
+  node.setPortMap(std::format("2368={}", listener.port));
+  const PlayedToTheGraph out = playToTheGraph(node);
+  EXPECT_EQ(out.data, "xy");
+  EXPECT_EQ(listener.hear(2), (Strings{"x", "y"}));
+}
+
 TEST(PhantomPcapNode, PlaysOnStartWhenAskedTo) {
   LoadedNode node;
   node.setPath(pathText(writeNumbered("onstart.pcap", 2, 60000)));
@@ -4275,3 +4352,132 @@ TEST(PhantomPcapRecorderNode, RecordsWhatTheEngineReceives) {
   EXPECT_EQ(heard[0].payload, message);
   server.finalize();
 }
+
+// ── A serial take, there and back ─────────────────────────────────────────
+
+#if !defined(_WIN32)
+
+#include <PhSerialReadNode.hpp>
+#include <PhSerialServer.hpp>
+#include <PhSerialWriteNode.hpp>
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+
+namespace {
+// A pseudo-terminal: the test holds the master, a serial node opens the slave.
+struct SerialEnd {
+  int master = -1;
+  std::string path;
+  SerialEnd() {
+    master = posix_openpt(O_RDWR | O_NOCTTY);
+    if (master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0)
+      if (const char *name = ptsname(master))
+        path = name;
+  }
+  ~SerialEnd() {
+    if (master >= 0)
+      ::close(master);
+  }
+  void write(const std::string &bytes) {
+    [[maybe_unused]] const auto n = ::write(master, bytes.data(), bytes.size());
+  }
+  std::string read(size_t count) {
+    std::string got;
+    waitFor([&] {
+      pollfd pfd{master, POLLIN, 0};
+      char buffer[256];
+      while (::poll(&pfd, 1, 0) > 0) {
+        const auto n = ::read(master, buffer, sizeof(buffer));
+        if (n <= 0)
+          break;
+        got.append(buffer, size_t(n));
+      }
+      return got.size() >= count;
+    });
+    return got;
+  }
+};
+} // namespace
+
+// What DataCapture did: a serial device recorded through a graph (Serial Read
+// -> Pcap Write), and played back to a serial port (Pcap Player on Graph ->
+// Serial Write). Every byte, in order, and nothing on the network.
+TEST(PhantomPcapSerialTake, ASerialTakeGoesBackToASerialPort) {
+  SerialEnd device;
+  SerialEnd replayed;
+  ASSERT_FALSE(device.path.empty());
+  ASSERT_FALSE(replayed.path.empty());
+  PhSerialServer server;
+  ASSERT_TRUE(server.initialize());
+
+  PhSerialReadNode reader;
+  reader.setSerialServer(&server);
+  reader.setPath(device.path);
+  reader.start();
+  WritingNode writer;
+  std::error_code ignored;
+  std::filesystem::remove_all(scratchFile("serial"), ignored);
+  writer.setPath(pathText(scratchFile("serial") / "take.pcap"));
+  writer.setRecording(true);
+
+  // Written in pieces, several between two steps.
+  const std::vector<std::string> pieces = {"$GPGGA,1", "23519,",
+                                           "4807.038,N\r\n", "$GPGGA,123520,",
+                                           "4807.039,N\r\n"};
+  auto *received = reader.findOutput("received");
+  uint64_t seen = received->revision();
+  for (size_t step = 0; step < pieces.size() + 6; ++step) {
+    if (step < pieces.size())
+      device.write(pieces[step]);
+    if (step % 2 == 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    reader.process();
+    if (received->revision() != seen) {
+      seen = received->revision();
+      writer.findInput("data")->setValue(reader.findOutput("data")->value());
+      pulse(writer, "write");
+      writer.process();
+    }
+  }
+  writer.onUnload(); // finished and on the disk
+  const std::string take = writer.lastFile();
+  reader.stop();
+
+  LoadedNode player;
+  player.setPath(take);
+  player.setOutput(PhPcapOutput::Graph);
+  PhSerialWriteNode sender;
+  sender.setSerialServer(&server);
+  sender.setPath(replayed.path);
+  sender.setAppendNewline(false); // the take has its own line endings
+  sender.start();
+  auto *played = player.findOutput("played");
+  uint64_t heard = played->revision();
+  player.onLoad();
+  player.onStart();
+  pulse(player, "play");
+  waitFor([&] {
+    player.process();
+    if (played->revision() != heard) {
+      heard = played->revision();
+      sender.findInput("data")->setValue(player.findOutput("data")->value());
+      pulse(sender, "trigger");
+      sender.process();
+    }
+    return player.transport()->playbackState() == PhPlaybackState::Ended &&
+           played->revision() == heard;
+  });
+
+  std::string all;
+  for (const auto &piece : pieces)
+    all += piece;
+  EXPECT_EQ(replayed.read(all.size()), all);
+
+  sender.stop();
+  player.onStop();
+  player.onUnload();
+  server.finalize();
+}
+
+#endif
