@@ -7,6 +7,18 @@
 // of the frame calls, images released before they are handed in. What it cannot
 // say is that a real runtime's compositor agrees.
 #define XR_USE_GRAPHICS_API_VULKAN
+#if defined(_WIN32)
+// And Direct3D 12, which is what the engine draws with on Windows.
+#define XR_USE_GRAPHICS_API_D3D12
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+// After windows.h, which they build on.
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+#endif
 #include <vulkan/vulkan.h>
 // openxr_platform.h goes after what it needs.
 #include "PhFakeXrRuntime.hpp"
@@ -26,8 +38,14 @@
 
 #if defined(_WIN32)
 #define PH_FAKE_EXPORT __declspec(dllexport)
+// The loader header already declares the negotiation entry point (the
+// prototype keeps this definition honest), and MSVC refuses a later
+// declaration that adds dllexport. The linker exports it by name instead.
+#pragma comment(linker, "/EXPORT:xrNegotiateLoaderRuntimeInterface")
+#define PH_FAKE_NEGOTIATE_EXPORT
 #else
 #define PH_FAKE_EXPORT __attribute__((visibility("default")))
+#define PH_FAKE_NEGOTIATE_EXPORT PH_FAKE_EXPORT
 #endif
 
 namespace {
@@ -45,6 +63,9 @@ void misuse(const std::string &what) {
 struct SwapchainImage {
   VkImage image = VK_NULL_HANDLE;
   VkDeviceMemory memory = VK_NULL_HANDLE;
+#if defined(_WIN32)
+  Microsoft::WRL::ComPtr<ID3D12Resource> texture;
+#endif
 };
 
 struct FakeSwapchain {
@@ -68,6 +89,18 @@ struct FakeSpace {
 
 struct Runtime {
   bool hasInstance = false;
+  // The graphics API the instance was made for: Direct3D 12, else Vulkan.
+  bool d3d12 = false;
+#if defined(_WIN32)
+  Microsoft::WRL::ComPtr<ID3D12Device> d3dDevice;
+  Microsoft::WRL::ComPtr<ID3D12CommandQueue> d3dQueue;
+  Microsoft::WRL::ComPtr<ID3D12CommandAllocator> d3dAllocator;
+  Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> d3dList;
+  Microsoft::WRL::ComPtr<ID3D12Fence> d3dFence;
+  Microsoft::WRL::ComPtr<ID3D12Resource> d3dReadback;
+  UINT64 d3dFenceValue = 0;
+  HANDLE d3dEvent = nullptr;
+#endif
   std::map<std::string, XrPath> paths;
   std::vector<std::string> pathNames = {""};
   PFN_vkGetInstanceProcAddr getInstanceProcAddr = nullptr;
@@ -139,24 +172,41 @@ XRAPI_ATTR XrResult XRAPI_CALL enumerateExtensions(const char *,
                                                    uint32_t capacity,
                                                    uint32_t *count,
                                                    XrExtensionProperties *out) {
+#if defined(_WIN32)
+  *count = 2;
+#else
   *count = 1;
+#endif
   if (capacity == 0)
     return XR_SUCCESS;
+  if (capacity < *count)
+    return XR_ERROR_SIZE_INSUFFICIENT;
   std::strcpy(out[0].extensionName, XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME);
   out[0].extensionVersion = 2;
+#if defined(_WIN32)
+  std::strcpy(out[1].extensionName, XR_KHR_D3D12_ENABLE_EXTENSION_NAME);
+  out[1].extensionVersion = 1;
+#endif
   return XR_SUCCESS;
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL createInstance(const XrInstanceCreateInfo *info,
                                               XrInstance *instance) {
   bool vulkan = false;
-  for (uint32_t i = 0; i < info->enabledExtensionCount; ++i)
-    vulkan = vulkan || std::strcmp(info->enabledExtensionNames[i],
-                                   XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME) == 0;
-  if (!vulkan)
+  bool d3d12 = false;
+  for (uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
+    const char *name = info->enabledExtensionNames[i];
+    vulkan =
+        vulkan || std::strcmp(name, XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME) == 0;
+#if defined(_WIN32)
+    d3d12 = d3d12 || std::strcmp(name, XR_KHR_D3D12_ENABLE_EXTENSION_NAME) == 0;
+#endif
+  }
+  if (!vulkan && !d3d12)
     return XR_ERROR_EXTENSION_NOT_PRESENT;
   rt = Runtime{};
   rt.hasInstance = true;
+  rt.d3d12 = d3d12;
   {
     std::lock_guard lock(control().mutex);
     ++control().instancesMade;
@@ -314,6 +364,53 @@ createVulkanDevice(XrInstance, const XrVulkanDeviceCreateInfoKHR *info,
   return *result == VK_SUCCESS ? XR_SUCCESS : XR_ERROR_VALIDATION_FAILURE;
 }
 
+#if defined(_WIN32)
+// On the adapter the engine is: the first by high performance, as SDL picks.
+XRAPI_ATTR XrResult XRAPI_CALL getD3D12Requirements(
+    XrInstance, XrSystemId, XrGraphicsRequirementsD3D12KHR *requirements) {
+  Microsoft::WRL::ComPtr<IDXGIFactory6> factory;
+  Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+  DXGI_ADAPTER_DESC1 desc{};
+  if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
+      FAILED(factory->EnumAdapterByGpuPreference(
+          0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter))) ||
+      FAILED(adapter->GetDesc1(&desc)))
+    return XR_ERROR_RUNTIME_FAILURE;
+  requirements->adapterLuid = desc.AdapterLuid;
+  requirements->minFeatureLevel = D3D_FEATURE_LEVEL_11_0;
+  rt.requirementsAsked = true;
+  return XR_SUCCESS;
+}
+
+// Runs what the list recorded on the session's queue, and waits for it.
+void runD3D12() {
+  rt.d3dList->Close();
+  ID3D12CommandList *lists[] = {rt.d3dList.Get()};
+  rt.d3dQueue->ExecuteCommandLists(1, lists);
+  rt.d3dQueue->Signal(rt.d3dFence.Get(), ++rt.d3dFenceValue);
+  if (rt.d3dFence->GetCompletedValue() < rt.d3dFenceValue) {
+    rt.d3dFence->SetEventOnCompletion(rt.d3dFenceValue, rt.d3dEvent);
+    WaitForSingleObject(rt.d3dEvent, INFINITE);
+  }
+}
+
+void recordD3D12() {
+  rt.d3dAllocator->Reset();
+  rt.d3dList->Reset(rt.d3dAllocator.Get(), nullptr);
+}
+
+void transitionD3D12(ID3D12Resource *resource, D3D12_RESOURCE_STATES from,
+                     D3D12_RESOURCE_STATES to) {
+  D3D12_RESOURCE_BARRIER barrier{};
+  barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  barrier.Transition.pResource = resource;
+  barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+  barrier.Transition.StateBefore = from;
+  barrier.Transition.StateAfter = to;
+  rt.d3dList->ResourceBarrier(1, &barrier);
+}
+#endif
+
 PFN_vkVoidFunction vk(const char *name) {
   return rt.getInstanceProcAddr(rt.vkInstance, name);
 }
@@ -328,9 +425,36 @@ XRAPI_ATTR XrResult XRAPI_CALL createSession(XrInstance,
                                              const XrSessionCreateInfo *info,
                                              XrSession *session) {
   if (!rt.requirementsAsked) {
-    misuse("xrCreateSession before asking the Vulkan requirements");
+    misuse("xrCreateSession before asking the graphics requirements");
     return XR_ERROR_GRAPHICS_REQUIREMENTS_CALL_MISSING;
   }
+#if defined(_WIN32)
+  if (rt.d3d12) {
+    const auto *d3d =
+        static_cast<const XrGraphicsBindingD3D12KHR *>(info->next);
+    if (!d3d || d3d->type != XR_TYPE_GRAPHICS_BINDING_D3D12_KHR ||
+        !d3d->device || !d3d->queue) {
+      misuse("xrCreateSession without a Direct3D 12 binding");
+      return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    rt.d3dDevice = d3d->device;
+    rt.d3dQueue = d3d->queue;
+    if (FAILED(rt.d3dDevice->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&rt.d3dAllocator))) ||
+        FAILED(rt.d3dDevice->CreateCommandList(
+            0, D3D12_COMMAND_LIST_TYPE_DIRECT, rt.d3dAllocator.Get(), nullptr,
+            IID_PPV_ARGS(&rt.d3dList))) ||
+        FAILED(rt.d3dDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE,
+                                         IID_PPV_ARGS(&rt.d3dFence))))
+      return XR_ERROR_RUNTIME_FAILURE;
+    rt.d3dList->Close();
+    rt.d3dEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+    rt.sessionMade = true;
+    rt.pendingStates = {XR_SESSION_STATE_IDLE, XR_SESSION_STATE_READY};
+    *session = handleOf<XrSession>(&rt);
+    return XR_SUCCESS;
+  }
+#endif
   const auto *binding =
       static_cast<const XrGraphicsBindingVulkan2KHR *>(info->next);
   if (!binding || binding->type != XR_TYPE_GRAPHICS_BINDING_VULKAN2_KHR) {
@@ -353,6 +477,23 @@ XRAPI_ATTR XrResult XRAPI_CALL createSession(XrInstance,
 }
 
 XRAPI_ATTR XrResult XRAPI_CALL destroySession(XrSession) {
+#if defined(_WIN32)
+  if (rt.d3d12) {
+    // Nothing of the session's is still running on the queue.
+    recordD3D12();
+    runD3D12();
+    CloseHandle(rt.d3dEvent);
+    rt.d3dEvent = nullptr;
+    rt.d3dReadback.Reset();
+    rt.d3dList.Reset();
+    rt.d3dAllocator.Reset();
+    rt.d3dFence.Reset();
+    rt.d3dQueue.Reset();
+    rt.d3dDevice.Reset();
+    rt.sessionMade = false;
+    return XR_SUCCESS;
+  }
+#endif
   deviceFunction<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle")(rt.device);
   deviceFunction<PFN_vkDestroyCommandPool>("vkDestroyCommandPool")(
       rt.device, rt.pool, nullptr);
@@ -436,6 +577,13 @@ XRAPI_ATTR XrResult XRAPI_CALL enumerateSwapchainFormats(XrSession,
     formats[0] = VK_FORMAT_R8G8B8A8_UNORM;
     if (control().offersSrgb)
       formats[1] = VK_FORMAT_R8G8B8A8_SRGB;
+#if defined(_WIN32)
+    if (rt.d3d12) {
+      formats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+      if (control().offersSrgb)
+        formats[1] = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    }
+#endif
   }
   return XR_SUCCESS;
 }
@@ -499,6 +647,35 @@ XRAPI_ATTR XrResult XRAPI_CALL createSwapchain(
   auto *fake = new FakeSwapchain;
   fake->width = static_cast<int>(info->width);
   fake->height = static_cast<int>(info->height);
+#if defined(_WIN32)
+  if (rt.d3d12) {
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width = info->width;
+    desc.Height = info->height;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.Format = static_cast<DXGI_FORMAT>(info->format);
+    desc.SampleDesc.Count = 1;
+    desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    for (int i = 0; i < 3; ++i) {
+      SwapchainImage image;
+      // A render target when acquired, as the Direct3D 12 binding promises.
+      if (FAILED(rt.d3dDevice->CreateCommittedResource(
+              &heap, D3D12_HEAP_FLAG_NONE, &desc,
+              D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
+              IID_PPV_ARGS(&image.texture)))) {
+        delete fake;
+        return XR_ERROR_RUNTIME_FAILURE;
+      }
+      fake->images.push_back(image);
+    }
+    *swapchain = handleOf<XrSwapchain>(fake);
+    return XR_SUCCESS;
+  }
+#endif
   for (int i = 0; i < 3; ++i) {
     SwapchainImage image;
     VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -538,6 +715,15 @@ XRAPI_ATTR XrResult XRAPI_CALL createSwapchain(
 
 XRAPI_ATTR XrResult XRAPI_CALL destroySwapchain(XrSwapchain swapchain) {
   auto *fake = objectOf<FakeSwapchain>(swapchain);
+#if defined(_WIN32)
+  if (rt.d3d12) {
+    // Nothing still reading its images when they go.
+    recordD3D12();
+    runD3D12();
+    delete fake;
+    return XR_SUCCESS;
+  }
+#endif
   deviceFunction<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle")(rt.device);
   for (const SwapchainImage &image : fake->images) {
     deviceFunction<PFN_vkDestroyImage>("vkDestroyImage")(rt.device, image.image,
@@ -556,6 +742,19 @@ enumerateSwapchainImages(XrSwapchain swapchain, uint32_t capacity,
   *count = static_cast<uint32_t>(fake->images.size());
   if (capacity < *count)
     return capacity == 0 ? XR_SUCCESS : XR_ERROR_SIZE_INSUFFICIENT;
+#if defined(_WIN32)
+  if (rt.d3d12) {
+    auto *d3d = reinterpret_cast<XrSwapchainImageD3D12KHR *>(images);
+    for (uint32_t i = 0; i < *count; ++i) {
+      if (d3d[i].type != XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR) {
+        misuse("xrEnumerateSwapchainImages with images of another API");
+        return XR_ERROR_VALIDATION_FAILURE;
+      }
+      d3d[i].texture = fake->images[i].texture.Get();
+    }
+    return XR_SUCCESS;
+  }
+#endif
   auto *vulkan = reinterpret_cast<XrSwapchainImageVulkan2KHR *>(images);
   for (uint32_t i = 0; i < *count; ++i)
     vulkan[i].image = fake->images[i].image;
@@ -661,8 +860,76 @@ XRAPI_ATTR XrResult XRAPI_CALL locateViews(XrSession,
   return XR_SUCCESS;
 }
 
+#if defined(_WIN32)
+// What a compositor would see of a released image: its bytes, row after row.
+std::vector<uint8_t> readBackD3D12(const SwapchainImage &image, int width,
+                                   int height) {
+  ID3D12Resource *texture = image.texture.Get();
+  const D3D12_RESOURCE_DESC desc = texture->GetDesc();
+  D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+  UINT64 total = 0;
+  rt.d3dDevice->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, nullptr,
+                                      nullptr, &total);
+  // Kept from one picture to the next: making one every frame costs more than
+  // the frame a fast headset has.
+  Microsoft::WRL::ComPtr<ID3D12Resource> &buffer = rt.d3dReadback;
+  if (!buffer || buffer->GetDesc().Width < total) {
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+    D3D12_RESOURCE_DESC bufferDesc{};
+    bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    bufferDesc.Width = total;
+    bufferDesc.Height = 1;
+    bufferDesc.DepthOrArraySize = 1;
+    bufferDesc.MipLevels = 1;
+    bufferDesc.SampleDesc.Count = 1;
+    bufferDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    buffer.Reset();
+    if (FAILED(rt.d3dDevice->CreateCommittedResource(
+            &heap, D3D12_HEAP_FLAG_NONE, &bufferDesc,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&buffer))))
+      return {};
+  }
+
+  recordD3D12();
+  transitionD3D12(texture, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                  D3D12_RESOURCE_STATE_COPY_SOURCE);
+  D3D12_TEXTURE_COPY_LOCATION from{};
+  from.pResource = texture;
+  from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+  D3D12_TEXTURE_COPY_LOCATION to{};
+  to.pResource = buffer.Get();
+  to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+  to.PlacedFootprint = footprint;
+  rt.d3dList->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+  transitionD3D12(texture, D3D12_RESOURCE_STATE_COPY_SOURCE,
+                  D3D12_RESOURCE_STATE_RENDER_TARGET);
+  runD3D12();
+
+  const size_t row = static_cast<size_t>(width) * 4;
+  std::vector<uint8_t> pixels(row * static_cast<size_t>(height));
+  void *mapped = nullptr;
+  const D3D12_RANGE read{0, static_cast<SIZE_T>(total)};
+  if (FAILED(buffer->Map(0, &read, &mapped)))
+    return {};
+  // Rows are as far apart as Direct3D aligns them, not as wide as they are.
+  for (int y = 0; y < height; ++y)
+    std::memcpy(pixels.data() + row * y,
+                static_cast<const uint8_t *>(mapped) + footprint.Offset +
+                    footprint.Footprint.RowPitch * y,
+                row);
+  const D3D12_RANGE written{0, 0};
+  buffer->Unmap(0, &written);
+  return pixels;
+}
+#endif
+
 std::vector<uint8_t> readBack(const SwapchainImage &image, int width,
                               int height) {
+#if defined(_WIN32)
+  if (rt.d3d12)
+    return readBackD3D12(image, width, height);
+#endif
   const VkDeviceSize size = static_cast<VkDeviceSize>(width) * height * 4;
   VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
   bufferInfo.size = size;
@@ -963,6 +1230,9 @@ XRAPI_ATTR XrResult XRAPI_CALL getInstanceProcAddr(
       PH_FAKE("xrCreateVulkanInstanceKHR", createVulkanInstance),
       PH_FAKE("xrGetVulkanGraphicsDevice2KHR", getVulkanDevice),
       PH_FAKE("xrCreateVulkanDeviceKHR", createVulkanDevice),
+#if defined(_WIN32)
+      PH_FAKE("xrGetD3D12GraphicsRequirementsKHR", getD3D12Requirements),
+#endif
       PH_FAKE("xrCreateSession", createSession),
       PH_FAKE("xrDestroySession", destroySession),
       PH_FAKE("xrBeginSession", beginSession),
@@ -1015,7 +1285,7 @@ XRAPI_ATTR XrResult XRAPI_CALL getInstanceProcAddr(
 
 extern "C" {
 
-PH_FAKE_EXPORT XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
+PH_FAKE_NEGOTIATE_EXPORT XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
     const XrNegotiateLoaderInfo *loader, XrNegotiateRuntimeRequest *request) {
   if (!loader || !request ||
       loader->structType != XR_LOADER_INTERFACE_STRUCT_LOADER_INFO ||

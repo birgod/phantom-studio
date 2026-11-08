@@ -1,4 +1,5 @@
 #include "PhXrVulkan.hpp"
+#include <PhGpuDevice.hpp>
 #include <algorithm>
 #include <cstring>
 #include <format>
@@ -66,6 +67,25 @@ bool xrFunction(XrInstance instance, const char *name, Function &function) {
 }
 
 } // namespace
+
+std::shared_ptr<PhXrGraphics> phXrOpenVulkan(XrInstance instance,
+                                             XrSystemId system,
+                                             PhGpuDevice &engine,
+                                             std::string &why) {
+  auto vulkan = PhXrVulkan::open(instance, system, why);
+  if (!vulkan)
+    return nullptr;
+  // ⚠️ Vulkan does not refuse the memory of another GPU: opening it is
+  // undefined. On a machine with two, the runtime picks the one its headset is
+  // on and SDL the fastest, and they need not agree.
+  if (engine.adapterId() != vulkan->adapter()) {
+    why = std::format("The headset is on another GPU ({}) than the engine: run "
+                      "the engine on that one.",
+                      vulkan->deviceName());
+    return nullptr;
+  }
+  return vulkan;
+}
 
 PhXrVulkan::PhXrVulkan() = default;
 
@@ -286,6 +306,11 @@ std::shared_ptr<PhXrVulkan> PhXrVulkan::open(XrInstance xr, XrSystemId system,
     why = "The headset's Vulkan device is out of resources.";
     return nullptr;
   }
+  vulkan->_binding.instance = vulkan->_instance;
+  vulkan->_binding.physicalDevice = vulkan->_physical;
+  vulkan->_binding.device = vulkan->_device;
+  vulkan->_binding.queueFamilyIndex = vulkan->_queueFamily;
+  vulkan->_binding.queueIndex = 0;
   return vulkan;
 }
 
@@ -303,14 +328,20 @@ bool PhXrVulkan::load(std::string &why) {
   return true;
 }
 
-XrGraphicsBindingVulkan2KHR PhXrVulkan::binding() const {
-  XrGraphicsBindingVulkan2KHR binding{XR_TYPE_GRAPHICS_BINDING_VULKAN2_KHR};
-  binding.instance = _instance;
-  binding.physicalDevice = _physical;
-  binding.device = _device;
-  binding.queueFamilyIndex = _queueFamily;
-  binding.queueIndex = 0;
-  return binding;
+int64_t PhXrVulkan::swapchainFormat() const { return VK_FORMAT_R8G8B8A8_SRGB; }
+
+std::vector<uint64_t> PhXrVulkan::swapchainImages(XrSwapchain swapchain) {
+  uint32_t count = 0;
+  xrEnumerateSwapchainImages(swapchain, 0, &count, nullptr);
+  std::vector<XrSwapchainImageVulkan2KHR> images(
+      count, {XR_TYPE_SWAPCHAIN_IMAGE_VULKAN2_KHR});
+  xrEnumerateSwapchainImages(
+      swapchain, count, &count,
+      reinterpret_cast<XrSwapchainImageBaseHeader *>(images.data()));
+  std::vector<uint64_t> result;
+  for (const auto &image : images)
+    result.push_back(reinterpret_cast<uint64_t>(image.image));
+  return result;
 }
 
 bool PhXrVulkan::makeImage(uint32_t width, uint32_t height, VkImage &image,
@@ -387,7 +418,7 @@ bool PhXrVulkan::makeImage(uint32_t width, uint32_t height, VkImage &image,
   return true;
 }
 
-PhXrVulkan::Shared PhXrVulkan::makeShared(uint32_t width, uint32_t height) {
+PhXrGraphics::Shared PhXrVulkan::makeShared(uint32_t width, uint32_t height) {
   struct Allocation {
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -434,7 +465,7 @@ PhXrVulkan::Shared PhXrVulkan::makeShared(uint32_t width, uint32_t height) {
       return {};
     }
     allocations.push_back(allocation);
-    shared.images.push_back(allocation.image);
+    shared.images.push_back(reinterpret_cast<uint64_t>(allocation.image));
     desc.textures.push_back(external);
   }
   std::vector<PhGpuExternalTexture> handles = desc.textures;
@@ -449,8 +480,10 @@ PhXrVulkan::Shared PhXrVulkan::makeShared(uint32_t width, uint32_t height) {
   return shared;
 }
 
-bool PhXrVulkan::copy(VkImage from, VkImage to, uint32_t width,
+bool PhXrVulkan::copy(uint64_t fromImage, uint64_t toImage, uint32_t width,
                       uint32_t height) {
+  const auto from = reinterpret_cast<VkImage>(fromImage);
+  const auto to = reinterpret_cast<VkImage>(toImage);
   _resetCommandBuffer(_commands, 0);
   VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;

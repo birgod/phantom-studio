@@ -19,15 +19,58 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
-#include <dlfcn.h>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <gtest/gtest.h>
 #include <numbers>
+#include <string>
 #include <thread>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 namespace {
+
+// The environment the loader reads, and the runtime it loads, the way each
+// platform says it.
+void setEnvironment(const char *name, const char *value) {
+#if defined(_WIN32)
+  _putenv_s(name, value);
+#else
+  setenv(name, value, 1);
+#endif
+}
+
+void *openLibrary(const char *path) {
+#if defined(_WIN32)
+  return LoadLibraryW(std::filesystem::path(path).make_preferred().c_str());
+#else
+  return dlopen(path, RTLD_NOW | RTLD_LOCAL);
+#endif
+}
+
+void *librarySymbol(void *library, const char *name) {
+#if defined(_WIN32)
+  return reinterpret_cast<void *>(
+      GetProcAddress(static_cast<HMODULE>(library), name));
+#else
+  return dlsym(library, name);
+#endif
+}
+
+std::string libraryError() {
+#if defined(_WIN32)
+  return "error " + std::to_string(GetLastError());
+#else
+  const char *error = dlerror();
+  return error ? error : "";
+#endif
+}
 
 // Time for what is asynchronous to happen, without sleeping a fixed time.
 bool within(double seconds, const std::function<bool()> &condition) {
@@ -41,8 +84,8 @@ bool within(double seconds, const std::function<bool()> &condition) {
   return condition();
 }
 
-// The fake runtime, as the loader will find it. The same file, so dlopen gives
-// the copy the loader has.
+// The fake runtime, as the loader will find it. The same file, so opening it
+// gives the copy the loader has.
 PhFakeXrControl *useFakeRuntime() {
   static const std::string manifest = [] {
     const auto path = std::filesystem::temp_directory_path() /
@@ -52,12 +95,12 @@ PhFakeXrControl *useFakeRuntime() {
                         << PH_FAKE_XR_RUNTIME << "\"}}";
     return path.string();
   }();
-  setenv("XR_RUNTIME_JSON", manifest.c_str(), 1);
-  void *library = dlopen(PH_FAKE_XR_RUNTIME, RTLD_NOW | RTLD_LOCAL);
+  setEnvironment("XR_RUNTIME_JSON", manifest.c_str());
+  void *library = openLibrary(PH_FAKE_XR_RUNTIME);
   if (!library)
     return nullptr;
-  auto function =
-      reinterpret_cast<PhFakeXrControlFunction>(dlsym(library, "phFakeXr"));
+  auto function = reinterpret_cast<PhFakeXrControlFunction>(
+      librarySymbol(library, "phFakeXr"));
   PhFakeXrControl *control = function ? function() : nullptr;
   if (control) {
     std::lock_guard lock(control->mutex);
@@ -138,7 +181,7 @@ protected:
 
   void SetUp() override {
     control = useFakeRuntime();
-    ASSERT_NE(control, nullptr) << dlerror();
+    ASSERT_NE(control, nullptr) << libraryError();
   }
 
   void expectNoMisuse() {
@@ -344,10 +387,13 @@ TEST_F(PhOpenXr, EachPictureShowsTheWorldFromThePlaceHandedInWithIt) {
 TEST_F(PhOpenXr, APictureThatComesLateIsHandedInWithThePlaceItWasDrawnFrom) {
   {
     std::lock_guard lock(control->mutex);
-    control->periodNs = 2'000'000;
+    // Faster than any GPU draws even this scene: a picture is taken until
+    // three quarters of a period after the frame wakes, and a fast one draws
+    // it inside a 2 ms period's.
+    control->periodNs = 500'000;
     // A picture a frame or two late is then 10-20 ms behind a head turning
     // fast.
-    control->clockScale = 5;
+    control->clockScale = 20;
   }
   XrStage stage;
   ASSERT_TRUE(stage.open());
@@ -372,7 +418,7 @@ TEST_F(PhOpenXr, APictureThatComesLateIsHandedInWithThePlaceItWasDrawnFrom) {
 }
 
 TEST_F(PhOpenXr, WithNoRuntimeItSaysSoAndTheSceneGoesOn) {
-  setenv("XR_RUNTIME_JSON", "/nonexistent/phantom_openxr.json", 1);
+  setEnvironment("XR_RUNTIME_JSON", "/nonexistent/phantom_openxr.json");
   XrStage stage;
   ASSERT_TRUE(stage.open());
   EXPECT_TRUE(within(5.0, [&] {
@@ -516,7 +562,7 @@ TEST(PhOpenXrRealRuntime, TakesWhatItIsGiven) {
   const char *manifest = std::getenv("PHANTOM_OPENXR_REAL");
   if (!manifest || !*manifest)
     GTEST_SKIP() << "set PHANTOM_OPENXR_REAL to a runtime's manifest";
-  setenv("XR_RUNTIME_JSON", manifest, 1);
+  setEnvironment("XR_RUNTIME_JSON", manifest);
   ASSERT_TRUE(PhEngine::getInstance().initialize());
   // However this test ends: left to the engine's static destruction, it
   // finalizes after the plugins' statics have gone.

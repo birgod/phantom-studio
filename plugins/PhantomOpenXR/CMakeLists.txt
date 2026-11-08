@@ -15,15 +15,22 @@ if(PH_USE_CONAN)
 endif()
 
 # The loader finds whichever runtime the machine has (SteamVR, Monado, Meta's),
-# by itself: static, absorbed into the module. Vulkan is only headers here: the
+# by itself: static, absorbed into the module. The headset is given pictures in
+# the API the engine draws with: Vulkan, which is only headers here -- the
 # library is opened at run time, since a machine without one simply has no
-# headset to speak of.
+# headset to speak of -- or Direct3D 12 on Windows, which every Windows has.
 find_package(openxr-loader CONFIG REQUIRED)
 find_package(VulkanHeaders CONFIG REQUIRED)
 
+set(PH_OPENXR_GRAPHICS_LIBS openxr-loader::openxr-loader Vulkan::Headers
+    ${CMAKE_DL_LIBS})
+if(WIN32)
+    list(APPEND PH_OPENXR_GRAPHICS_LIBS d3d12 dxgi)
+endif()
+
 ph_add_plugin(OpenXR
     NO_VENDOR_DEPS
-    LINK openxr-loader::openxr-loader Vulkan::Headers ${CMAKE_DL_LIBS})
+    LINK ${PH_OPENXR_GRAPHICS_LIBS})
 
 # The loader's json parser and anything else in it stay in here.
 if(NOT WIN32)

@@ -9,6 +9,7 @@
 #endif
 #include <vulkan/vulkan.h>
 // openxr_platform.h goes after what it needs.
+#include "PhXrGraphics.hpp"
 #include <PhGpuSharedSwapchain.hpp>
 #include <PhGpuTexture.hpp>
 #include <memory>
@@ -17,33 +18,26 @@
 #include <string>
 #include <vector>
 
-// The Vulkan device a headset's runtime asks to be given, which is not the
-// engine's: SDL makes that one, and it is not open to the requirements a
-// runtime has. The pictures cross the same way an editor view's do
-// (PhGpuSharedSwapchain): images here, whose memory the engine opens and draws
-// into, then a copy into the runtime's image on this device. On one GPU, so the
-// copy is the only cost.
-class PhXrVulkan : public std::enable_shared_from_this<PhXrVulkan> {
+// The headset's device, in Vulkan: what the engine draws with on Linux. Its
+// images are shared by their memory (PhGpuExternalTexture::VulkanFd, or the
+// same as a Windows handle).
+class PhXrVulkan : public PhXrGraphics,
+                   public std::enable_shared_from_this<PhXrVulkan> {
 public:
-  // A picture crossing from the engine: its images, as the engine opens them.
-  struct Shared {
-    std::shared_ptr<PhGpuSharedSwapchain> swapchain;
-    std::vector<VkImage> images;
-  };
-
   // Empty and with `why` said when it will not do.
   static std::shared_ptr<PhXrVulkan> open(XrInstance instance,
                                           XrSystemId system, std::string &why);
-  ~PhXrVulkan();
+  ~PhXrVulkan() override;
 
-  XrGraphicsBindingVulkan2KHR binding() const;
   PhGpuAdapterId adapter() const { return _adapter; }
   std::string deviceName() const { return _deviceName; }
 
-  Shared makeShared(uint32_t width, uint32_t height);
-
-  // Puts the engine's picture into the runtime's image. Done when it returns.
-  bool copy(VkImage from, VkImage to, uint32_t width, uint32_t height);
+  const void *binding() const override { return &_binding; }
+  int64_t swapchainFormat() const override;
+  std::vector<uint64_t> swapchainImages(XrSwapchain swapchain) override;
+  Shared makeShared(uint32_t width, uint32_t height) override;
+  bool copy(uint64_t from, uint64_t to, uint32_t width,
+            uint32_t height) override;
 
 private:
   PhXrVulkan();
@@ -62,6 +56,7 @@ private:
   VkFence _fence = VK_NULL_HANDLE;
   PhGpuAdapterId _adapter;
   std::string _deviceName;
+  XrGraphicsBindingVulkan2KHR _binding{XR_TYPE_GRAPHICS_BINDING_VULKAN2_KHR};
 
   PFN_vkGetInstanceProcAddr _getInstanceProcAddr = nullptr;
   PFN_vkDestroyInstance _destroyInstance = nullptr;

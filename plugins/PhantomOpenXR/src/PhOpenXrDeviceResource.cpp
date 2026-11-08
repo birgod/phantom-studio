@@ -1,6 +1,6 @@
 #include "PhOpenXrDeviceResource.hpp"
 #include "PhOpenXrMath.hpp"
-#include "PhXrVulkan.hpp"
+#include "PhXrGraphics.hpp"
 #include <PhEngine.hpp>
 #include <PhFrameStamp.hpp>
 #include <PhGamepadResource.hpp>
@@ -160,8 +160,9 @@ struct PhOpenXrDeviceResource::Impl {
 
 namespace {
 
-// Everything of one session, gone together however it ends. The Vulkan device
-// outlives it for as long as the engine still has pictures open on it.
+// Everything of one session, gone together however it ends. The headset's
+// graphics device outlives it for as long as the engine still has pictures
+// open on it.
 struct Session {
   PhOpenXrDeviceResource::Impl &device;
   XrInstance instance = XR_NULL_HANDLE;
@@ -170,14 +171,14 @@ struct Session {
   XrSpace space = XR_NULL_HANDLE;
   XrSpace viewSpace = XR_NULL_HANDLE;
   XrEnvironmentBlendMode blendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
-  std::shared_ptr<PhXrVulkan> vulkan;
+  std::shared_ptr<PhXrGraphics> graphics;
   uint32_t width = 0;
   uint32_t height = 0;
 
   struct Eye {
     XrSwapchain swapchain = XR_NULL_HANDLE;
-    std::vector<XrSwapchainImageVulkan2KHR> images;
-    PhXrVulkan::Shared shared;
+    std::vector<uint64_t> images;
+    PhXrGraphics::Shared shared;
     uint64_t viewportId = 0;
     std::array<EyePlace, 16> places{};
     size_t nextPlace = 0;
@@ -266,9 +267,26 @@ struct Session {
 };
 
 bool Session::open(std::string &why) {
+  // The headset is given pictures in the API the engine draws them with: the
+  // engine opens no images of another.
+  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gpuDevice = gpu ? gpu->getDevice() : nullptr;
+  if (!gpuDevice) {
+    why = "The engine has no GPU device.";
+    return false;
+  }
+  const std::string driver = gpuDevice->getDriverName();
+  const char *graphicsExtension = PhXrGraphics::extensionFor(driver);
+  if (!graphicsExtension) {
+    why = std::format("The engine draws with {}, which has no way to a "
+                      "headset.",
+                      driver.empty() ? std::string("no GPU driver") : driver);
+    return false;
+  }
+
   // The runtime speaks 1.0 at the least, whichever newer version this was built
   // against: asking for more turns away the older ones for nothing.
-  const char *extensions[] = {XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME};
+  const char *extensions[] = {graphicsExtension};
   XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO};
   std::strncpy(info.applicationInfo.applicationName, "Phantom Studio",
                XR_MAX_APPLICATION_NAME_SIZE - 1);
@@ -279,7 +297,8 @@ bool Session::open(std::string &why) {
   info.enabledExtensionNames = extensions;
   XrResult result = xrCreateInstance(&info, &instance);
   if (result == XR_ERROR_EXTENSION_NOT_PRESENT) {
-    why = "The OpenXR runtime has no Vulkan support.";
+    why = std::format("The OpenXR runtime has no {} support.",
+                      PhXrGraphics::nameFor(driver));
     return false;
   }
   if (XR_FAILED(result)) {
@@ -349,28 +368,13 @@ bool Session::open(std::string &why) {
                 XR_ENVIRONMENT_BLEND_MODE_OPAQUE) == blends.end())
     blendMode = blends.front();
 
-  vulkan = PhXrVulkan::open(instance, system, why);
-  if (!vulkan)
+  // On the headset's GPU, and refused when that is not the engine's.
+  graphics = PhXrGraphics::open(instance, system, *gpuDevice, why);
+  if (!graphics)
     return false;
-  // ⚠️ Vulkan does not refuse the memory of another GPU: opening it is
-  // undefined. On a machine with two, the runtime picks the one its headset is
-  // on and SDL the fastest, and they need not agree.
-  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
-  auto *gpuDevice = gpu ? gpu->getDevice() : nullptr;
-  if (!gpuDevice) {
-    why = "The engine has no GPU device.";
-    return false;
-  }
-  if (gpuDevice->adapterId() != vulkan->adapter()) {
-    why = std::format("The headset is on another GPU ({}) than the engine: run "
-                      "the engine on that one.",
-                      vulkan->deviceName());
-    return false;
-  }
 
-  const XrGraphicsBindingVulkan2KHR binding = vulkan->binding();
   XrSessionCreateInfo sessionInfo{XR_TYPE_SESSION_CREATE_INFO};
-  sessionInfo.next = &binding;
+  sessionInfo.next = graphics->binding();
   sessionInfo.systemId = system;
   result = xrCreateSession(instance, &sessionInfo, &session);
   if (XR_FAILED(result)) {
@@ -544,8 +548,8 @@ bool Session::makeSwapchains(std::string &why) {
   xrEnumerateSwapchainFormats(session, 0, &count, nullptr);
   std::vector<int64_t> formats(count);
   xrEnumerateSwapchainFormats(session, count, &count, formats.data());
-  if (std::find(formats.begin(), formats.end(), VK_FORMAT_R8G8B8A8_SRGB) ==
-      formats.end()) {
+  const int64_t format = graphics->swapchainFormat();
+  if (std::find(formats.begin(), formats.end(), format) == formats.end()) {
     why = "The OpenXR runtime has no RGBA sRGB swapchain.";
     return false;
   }
@@ -554,7 +558,7 @@ bool Session::makeSwapchains(std::string &why) {
     XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     info.usageFlags = XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT |
                       XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
-    info.format = VK_FORMAT_R8G8B8A8_SRGB;
+    info.format = format;
     info.sampleCount = 1;
     info.width = width;
     info.height = height;
@@ -567,13 +571,12 @@ bool Session::makeSwapchains(std::string &why) {
                         xrResultName(instance, result));
       return false;
     }
-    uint32_t imageCount = 0;
-    xrEnumerateSwapchainImages(eye.swapchain, 0, &imageCount, nullptr);
-    eye.images.assign(imageCount, {XR_TYPE_SWAPCHAIN_IMAGE_VULKAN2_KHR});
-    xrEnumerateSwapchainImages(
-        eye.swapchain, imageCount, &imageCount,
-        reinterpret_cast<XrSwapchainImageBaseHeader *>(eye.images.data()));
-    eye.shared = vulkan->makeShared(width, height);
+    eye.images = graphics->swapchainImages(eye.swapchain);
+    if (eye.images.empty()) {
+      why = "The OpenXR runtime made a swapchain with no images.";
+      return false;
+    }
+    eye.shared = graphics->makeShared(width, height);
     if (!eye.shared.swapchain) {
       why = "The headset's GPU would not make images to share.";
       return false;
@@ -749,8 +752,9 @@ bool Session::handIn(Eye &eye, XrCompositionLayerProjectionView &layerView) {
   wait.timeout = 100'000'000;
   if (xrWaitSwapchainImage(eye.swapchain, &wait) != XR_SUCCESS)
     return false;
-  const bool copied = vulkan->copy(eye.shared.images[eye.shownIndex],
-                                   eye.images[index].image, width, height);
+  const bool copied = index < eye.images.size() &&
+                      graphics->copy(eye.shared.images[eye.shownIndex],
+                                     eye.images[index], width, height);
   XrSwapchainImageReleaseInfo release{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
   xrReleaseSwapchainImage(eye.swapchain, &release);
   if (!copied)
@@ -850,7 +854,7 @@ void Session::frame() {
     }
     if (eyes[0].shared.swapchain->rejected())
       device.say("The engine could not open the pictures it is to draw: is it "
-                 "drawing with Vulkan?");
+                 "on the headset's GPU?");
     shown = handIn(eyes[0], layerViews[0]) && handIn(eyes[1], layerViews[1]);
   }
 
