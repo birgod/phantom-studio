@@ -25,6 +25,8 @@ public:
                const std::vector<PhCompositeLayer> &layers) override;
   void setFrameRate(PhFrameRatio ratio) override;
   void setAudioTap(PhAudioTap *tap) override;
+  void setTimecodeSource(
+      std::shared_ptr<PhSensorOf<PhTimecodeFrame>> source) override;
   std::string describe() const override;
 
   // Whether an NDI sender can be created at all here (the runtime is present).

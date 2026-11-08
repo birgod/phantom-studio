@@ -3,12 +3,14 @@
 #include <PhAudioBus.hpp>
 #include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhGpuDevice.hpp>
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhLog.hpp>
 #include <PhOutputSender.hpp>
+#include <PhSensors.hpp>
 #include <libyuv/convert_from_argb.h>
 #include <algorithm>
 #include <atomic>
@@ -59,6 +61,7 @@ struct PhDeckLinkOutputTarget::Impl {
     uint64_t generation = 0;
   };
   std::vector<CardFrame> frames;
+  bool rp188 = false; // output enabled with RP 188
   uint64_t sourceGeneration = 0;
 
   // YUV conversion is deliberately kept off the DeckLink completion callback.
@@ -266,9 +269,41 @@ struct PhDeckLinkOutputTarget::Impl {
     }
   }
 
+  // RP 188 on the frame: the label at the moment it will be shown, which is
+  // the queue's length after now.
+  std::mutex timecodeMutex;
+  std::shared_ptr<PhTimecodeSensor> timecode;
+  void stampTimecode(CardFrame &card) {
+    std::shared_ptr<PhTimecodeSensor> source;
+    {
+      std::lock_guard lock(timecodeMutex);
+      source = timecode;
+    }
+    if (!source || !rp188)
+      return;
+    BMDTimeValue streamTime = 0;
+    double speed = 0.0;
+    int64_t ahead = 0;
+    if (output->GetScheduledStreamTime(timeScale, &streamTime, &speed) ==
+            S_OK &&
+        timeScale > 0)
+      ahead = (nextDisplayTime - streamTime) * 1'000'000'000 / timeScale;
+    const auto at =
+        phTimecodeAt(*source, PhFrameStamp::now() + std::max<int64_t>(0, ahead));
+    if (!at)
+      return;
+    const PhTimecode &tc = at->frame.timecode;
+    card.frame->SetTimecodeFromComponents(
+        bmdTimecodeRP188Any, static_cast<uint8_t>(tc.hours()),
+        static_cast<uint8_t>(tc.minutes()), static_cast<uint8_t>(tc.seconds()),
+        static_cast<uint8_t>(tc.frames()),
+        tc.isDropFrame() ? bmdTimecodeIsDropFrame : bmdTimecodeFlagDefault);
+  }
+
   void schedule(CardFrame &card) {
     if (!output || !card.frame)
       return;
+    stampTimecode(card);
     output->ScheduleVideoFrame(card.frame, nextDisplayTime, frameDuration,
                                timeScale);
     nextDisplayTime += frameDuration;
@@ -375,7 +410,12 @@ bool PhDeckLinkOutputTarget::open() {
   _impl->rowBytes = _impl->signalWidth *
                     (_impl->pixelFormat == bmdFormat8BitYUV ? 2 : 4);
 
-  if (_impl->output->EnableVideoOutput(_impl->displayMode,
+  // RP 188 where the mode takes it, so a timecode can ride along; a mode
+  // that refuses it still sends pictures.
+  _impl->rp188 = _impl->output->EnableVideoOutput(
+                     _impl->displayMode, bmdVideoOutputRP188) == S_OK;
+  if (!_impl->rp188 &&
+      _impl->output->EnableVideoOutput(_impl->displayMode,
                                        bmdVideoOutputFlagDefault) != S_OK) {
     PH_LOG_ERROR("PhantomDeckLink: could not enable video output on '{}'",
                  _impl->resolvedName);
@@ -490,6 +530,12 @@ void PhDeckLinkOutputTarget::close() {
     std::lock_guard lock(_impl->audioMutex);
     _impl->tap = nullptr;
   }
+}
+
+void PhDeckLinkOutputTarget::setTimecodeSource(
+    std::shared_ptr<PhSensorOf<PhTimecodeFrame>> source) {
+  std::lock_guard lock(_impl->timecodeMutex);
+  _impl->timecode = std::move(source);
 }
 
 void PhDeckLinkOutputTarget::setAudioTap(PhAudioTap *tap) {

@@ -29,6 +29,8 @@ public:
   void present(PhLayerCompositor &compositor,
                const std::vector<PhCompositeLayer> &layers) override;
   void setAudioTap(PhAudioTap *tap) override;
+  void setTimecodeSource(
+      std::shared_ptr<PhSensorOf<PhTimecodeFrame>> source) override;
   std::string describe() const override;
 
   // How many frames the card has taken off the queue, and how many of those

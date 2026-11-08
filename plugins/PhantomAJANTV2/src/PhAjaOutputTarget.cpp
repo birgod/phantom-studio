@@ -5,12 +5,15 @@
 #include <PhAudioBus.hpp>
 #include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhGpuDevice.hpp>
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhLog.hpp>
+#include <PhLtc.hpp>
 #include <PhOutputSender.hpp>
+#include <PhSensors.hpp>
 #include <PhThread.hpp>
 
 #include <algorithm>
@@ -115,6 +118,30 @@ struct PhAjaOutputTarget::Impl {
     return true;
   }
 
+  // RP 188 on every SDI output: the label at the moment the frame will be
+  // shown, after the frames already waiting on the card. The bits are LTC's
+  // (RP 188 carries them as they are).
+  std::mutex timecodeMutex;
+  std::shared_ptr<PhTimecodeSensor> timecode;
+  void addTimecode(AUTOCIRCULATE_TRANSFER &transfer, ULWord waiting) {
+    std::shared_ptr<PhTimecodeSensor> source;
+    {
+      std::lock_guard lock(timecodeMutex);
+      source = timecode;
+    }
+    if (!source || !NTV2_IS_VALID_NTV2FrameRate(frameRate))
+      return;
+    const int64_t ahead =
+        static_cast<int64_t>(waiting * GetFrameTime(frameRate) * 1e9);
+    const auto at = phTimecodeAt(*source, PhFrameStamp::now() + ahead);
+    if (!at)
+      return;
+    const uint64_t bits = phLtcPack(at->frame.timecode);
+    transfer.SetAllOutputTimeCodes(
+        NTV2_RP188(0, static_cast<ULWord>(bits & 0xFFFFFFFFu),
+                   static_cast<ULWord>(bits >> 32)));
+  }
+
   void addAudio(AUTOCIRCULATE_TRANSFER &transfer) {
     std::lock_guard lock(audioMutex);
     if (audioChannels <= 0 || !NTV2_IS_VALID_NTV2FrameRate(frameRate))
@@ -216,6 +243,7 @@ struct PhAjaOutputTarget::Impl {
           reinterpret_cast<ULWord *>(video->GetHostPointer()),
           static_cast<ULWord>(video->GetByteCount()));
       addAudio(transfer);
+      addTimecode(transfer, status.GetBufferLevel());
 
       if (card.AutoCirculateTransfer(channel, transfer)) {
         transferred.fetch_add(1, std::memory_order_relaxed);
@@ -513,7 +541,8 @@ bool PhAjaOutputTarget::open() {
   _impl->card.AutoCirculateStop(_impl->channel);
   if (!_impl->card.AutoCirculateInitForOutput(_impl->channel,
                                               kDeviceFrameCount,
-                                              _impl->audioSystem, 0)) {
+                                              _impl->audioSystem,
+                                              AUTOCIRCULATE_WITH_RP188)) {
     PH_LOG_ERROR("PhantomAJANTV2: could not initialize '{}' output '{}'",
                  _impl->resolvedReference, _impl->destinationName);
     close();
@@ -597,6 +626,12 @@ void PhAjaOutputTarget::present(PhLayerCompositor &compositor,
   const auto frame = _impl->surface->downloadBorrowed(*commandBuffer);
   if (frame.isValid())
     _impl->sender.submit(frame.pixels, _impl->width, _impl->height, frame.slot);
+}
+
+void PhAjaOutputTarget::setTimecodeSource(
+    std::shared_ptr<PhSensorOf<PhTimecodeFrame>> source) {
+  std::lock_guard lock(_impl->timecodeMutex);
+  _impl->timecode = std::move(source);
 }
 
 void PhAjaOutputTarget::setAudioTap(PhAudioTap *tap) {

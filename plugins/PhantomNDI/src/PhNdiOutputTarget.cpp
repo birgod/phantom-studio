@@ -7,9 +7,12 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhLog.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhOutputSender.hpp>
+#include <PhSensors.hpp>
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <cmath>
 #include <vector>
 
@@ -55,6 +58,24 @@ struct PhNdiOutputTarget::Impl {
   // never reads one rate's numerator beside another's denominator.
   std::atomic<uint64_t> frameRate{(uint64_t{60} << 32) | 1};
 
+  // The timecode each frame carries; none, NDI makes one up.
+  std::mutex timecodeMutex;
+  std::shared_ptr<PhTimecodeSensor> timecode;
+
+  // NDI's timecode is in 100 ns units: the label of the frame going out now.
+  int64_t timecodeNow() {
+    std::shared_ptr<PhTimecodeSensor> source;
+    {
+      std::lock_guard lock(timecodeMutex);
+      source = timecode;
+    }
+    const auto at =
+        source ? phTimecodeAt(*source, PhFrameStamp::now()) : std::nullopt;
+    if (!at)
+      return NDIlib_send_timecode_synthesize;
+    return std::llround(at->frame.timecode.toSeconds() * 1e7);
+  }
+
   bool ensureSurface(PhGpuDevice &device, int w, int h) {
     if (surface && width == w && height == h)
       return true;
@@ -87,7 +108,7 @@ struct PhNdiOutputTarget::Impl {
     frame.frame_rate_D = static_cast<int>(packed & 0xffffffffu);
     frame.picture_aspect_ratio = static_cast<float>(w) / static_cast<float>(h);
     frame.frame_format_type = NDIlib_frame_format_type_progressive;
-    frame.timecode = NDIlib_send_timecode_synthesize;
+    frame.timecode = timecodeNow();
     frame.p_data = const_cast<uint8_t *>(pixels);
     frame.line_stride_in_bytes = w * 4;
     frame.p_metadata = nullptr;
@@ -132,6 +153,12 @@ struct PhNdiOutputTarget::Impl {
     NDIlib_send_send_audio_v3(sender, &frame);
   }
 };
+
+void PhNdiOutputTarget::setTimecodeSource(
+    std::shared_ptr<PhSensorOf<PhTimecodeFrame>> source) {
+  std::lock_guard lock(_impl->timecodeMutex);
+  _impl->timecode = std::move(source);
+}
 
 PhNdiOutputTarget::PhNdiOutputTarget(const std::string &streamName, int width,
                                      int height)
