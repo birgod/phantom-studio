@@ -203,6 +203,7 @@ using PhSkeletonSensor = PhSensorOf<PhSkeletonFrame>;
 using PhExpressionSensor = PhSensorOf<PhExpressionFrame>;
 using PhPoseSensor = PhSensorOf<PhPoseFrame>;
 using PhLensEncoderSensor = PhSensorOf<PhLensEncoderFrame>;
+using PhTimecodeSensor = PhSensorOf<PhTimecodeFrame>;
 
 // The sensor as it read at `timeNs` (PhFrameStamp::now()'s clock, against each
 // sample's host time), between the two kept samples around it: a pose turns the
@@ -213,6 +214,17 @@ PH_API std::optional<PhPoseFrame> phPoseAt(const PhPoseSensor &sensor,
                                            int64_t timeNs);
 PH_API std::optional<PhLensEncoderFrame>
 phLensEncoderAt(const PhLensEncoderSensor &sensor, int64_t timeNs);
+
+// Where a timecode is at `timeNs`: frames since 00:00:00:00, fractional,
+// counted on from the newest sample at its speed (nothing is counted past a
+// stopped one). The sample comes back with it, its timecode the frame showing
+// then. Empty before the first sample.
+struct PhTimecodePosition {
+  double frames = 0.0;
+  PhTimecodeFrame frame;
+};
+PH_API std::optional<PhTimecodePosition>
+phTimecodeAt(const PhTimecodeSensor &sensor, int64_t timeNs);
 
 // Downcast by kind. The kind is checked rather than the C++ type, so a sensor
 // made in a plugin's module converts the same as one made here.

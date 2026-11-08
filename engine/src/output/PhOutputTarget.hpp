@@ -10,6 +10,8 @@
 
 class PhAudioTap;
 class PhDisplayClock;
+struct PhTimecodeFrame;
+template <typename Frame> class PhSensorOf;
 
 // What a target can do beyond taking pictures. Both fields are about things the
 // server has to arrange for, not things the target does alone: audio has to be
@@ -108,6 +110,17 @@ public:
   // called back with samples. Owned by the server, and null when the output
   // carries no audio.
   virtual void setAudioTap(PhAudioTap *tap) { (void)tap; }
+
+  // Where the timecode each frame carries comes from: a timecode device's
+  // sensor (PhOutputResource::timecode), or null for none. The target reads it
+  // (phTimecodeAt) for the moment a frame goes out -- for a card scheduling
+  // ahead, the moment it will be shown -- and writes it where its signal keeps
+  // one: NDI's frame timecode, RP 188 on SDI. A target whose signal has
+  // nowhere to put one ignores it. Same thread as present().
+  virtual void
+  setTimecodeSource(std::shared_ptr<PhSensorOf<PhTimecodeFrame>> source) {
+    (void)source;
+  }
 
   // True once the target wants to be torn down (e.g. its window was closed).
   virtual bool closeRequested() const { return false; }

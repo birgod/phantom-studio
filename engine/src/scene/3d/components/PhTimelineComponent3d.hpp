@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+class PhDeviceResource;
 class PhTimelineResource;
 class PhScene;
 
@@ -60,6 +61,24 @@ public:
 
   PhTransport *transport() override { return &_player; }
 
+  // Chase a timecode device (an LTC Reader): its code says where the timeline
+  // is, and the timeline plays, parks and locates with it -- its own play and
+  // stop are overruled while there is a device. `chaseOffset` is the label at
+  // the timeline's beginning; drift up to `chaseTolerance` seconds is let be.
+  PhRef<PhDeviceResource> chaseDevice() const;
+  void setChaseDevice(PhRef<PhDeviceResource> device);
+  const std::string &chaseOffset() const { return _chaseOffset; }
+  void setChaseOffset(const std::string &offset);
+  double chaseTolerance() const { return _chaseTolerance; }
+  void setChaseTolerance(double seconds);
+  std::string chaseStatus() const { return _player.chaseStatus(); }
+
+  // The last marker played through, and how many have been.
+  std::string lastMarker() const;
+  int64_t markerCount() const {
+    return static_cast<int64_t>(_player.markerSequence());
+  }
+
 protected:
   void onStart() override;
   void onStop() override;
@@ -68,8 +87,12 @@ protected:
 private:
   PhScene *scene() const;
   void syncTimelineOverride();
+  void applyChase();
 
   PhTimelinePlayer _player;
   PhRef<PhTimelineResource> _timelineRef;
   bool _autoPlay = true;
+  PhRef<PhDeviceResource> _chaseDevice;
+  std::string _chaseOffset = "01:00:00:00";
+  double _chaseTolerance = 0.1;
 };

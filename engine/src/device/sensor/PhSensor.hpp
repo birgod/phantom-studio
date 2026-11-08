@@ -5,6 +5,7 @@
 #include "PhMatrix.hpp"
 #include "PhQuaternion.hpp"
 #include "PhRfid.hpp"
+#include "PhTimecode.hpp"
 #include "PhVector.hpp"
 #include <array>
 #include <cmath>
@@ -47,6 +48,8 @@ class PhPointCloud;
 //   tracker,
 //               a robotic head, a headset
 //   LensEncoder where a lens's rings are: a tracked camera's zoom and focus
+//   Timecode    which frame a show's clock is on: LTC, Art-Net, a video
+//               signal's timecode
 //
 // And beside the devices that measure them, the same way a plugin's are:
 //   Depth       a depth image (PhDepthCamera.hpp)
@@ -189,6 +192,22 @@ struct PhLensEncoderFrame {
   float focus = 0.0f;
   float iris = 0.0f;
   bool hasIris = false; // most trackers report only the other two
+};
+
+// Which frame a clock is on, as a timecode reader hears it: one sample per
+// frame, stamped with when that frame began. Between samples a consumer counts
+// on at `speed` (phTimecodeAt), so it is read at any instant, not only when a
+// frame arrives.
+struct PhTimecodeFrame {
+  static constexpr const char *kKind = "Timecode";
+  PhSensorStamp stamp; // hostTimeNs: when this frame began
+  PhTimecode timecode;
+  // Frames per frame of real time at the timecode's rate: 1 playing, 0.5 at
+  // half speed, negative backwards.
+  double speed = 1.0;
+  // False on the sample a reader publishes when the code stops (the tape is
+  // parked, the cable pulled): `timecode` is where it stopped.
+  bool running = true;
 };
 
 // ── Views ──────────────────────────────────────────────────────────────────

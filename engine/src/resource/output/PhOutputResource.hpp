@@ -2,13 +2,17 @@
 
 #include "PhApi.hpp"
 #include "PhOutputBinding.hpp"
+#include "PhRef.hpp"
 #include "PhResource.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
 #include <string>
 
+class PhDeviceResource;
 class PhOutputTarget;
+struct PhTimecodeFrame;
+template <typename Frame> class PhSensorOf;
 
 /**
  * @brief An asset that a picture leaves the machine through
@@ -81,6 +85,14 @@ public:
   // won.
   void setAudioBus(const std::string &bus);
   const std::string &getAudioBus() const;
+
+  // A timecode device (an LTC Reader, Art-Net Timecode) whose code each frame
+  // carries, where the device's signal keeps one: NDI's frame timecode, RP 188
+  // on SDI. Null: none.
+  PhRef<PhDeviceResource> getTimecode() const;
+  void setTimecode(PhRef<PhDeviceResource> device);
+  // Its Timecode sensor, for the target. Any thread.
+  std::shared_ptr<PhSensorOf<PhTimecodeFrame>> timecodeSource() const;
 
 protected:
   // Anything a live target was built from has changed, so it has to be built

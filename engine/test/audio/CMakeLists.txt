@@ -108,3 +108,23 @@ set_target_properties(PhAudioCodecTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhAudioCodecTest)
+
+add_executable(PhLtcTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLtcTest.cpp)
+target_link_libraries(PhLtcTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_compile_definitions(PhLtcTest PRIVATE
+    PH_LTC_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+set_target_properties(PhLtcTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhLtcTest)
+
+add_executable(PhLtcDeviceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLtcDeviceTest.cpp)
+target_link_libraries(PhLtcDeviceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhLtcDeviceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhLtcDeviceTest)

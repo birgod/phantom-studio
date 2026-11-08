@@ -1,8 +1,12 @@
 #include "PhOutputResource.hpp"
+#include "PhDeviceResource.hpp"
+#include <mutex>
 #include "PhReflection.hpp"
 
 struct PhOutputResource::Impl {
   std::string audioBus;
+  mutable std::mutex mutex; // the device, read by the output thread
+  PhRef<PhDeviceResource> timecode;
 };
 
 PhOutputResource::PhOutputResource() : _impl(std::make_unique<Impl>()) {}
@@ -21,6 +25,27 @@ const std::string &PhOutputResource::getAudioBus() const {
 
 void PhOutputResource::invalidateTarget() { incrementVersion(); }
 
+PhRef<PhDeviceResource> PhOutputResource::getTimecode() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->timecode;
+}
+
+void PhOutputResource::setTimecode(PhRef<PhDeviceResource> device) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->timecode.get() == device.get())
+      return;
+    _impl->timecode = device;
+  }
+  notifyPropertyChanged("timecode");
+}
+
+std::shared_ptr<PhTimecodeSensor> PhOutputResource::timecodeSource() const {
+  std::lock_guard lock(_impl->mutex);
+  auto *device = _impl->timecode.get();
+  return device ? device->find<PhTimecodeSensor>() : nullptr;
+}
+
 PH_REGISTRATION {
   PhType<PhOutputResource>("OutputResource")
       .module("Resource")
@@ -33,6 +58,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,
             "Which mix this device carries. Empty means the master mix.")
+      .property("timecode", &PhOutputResource::getTimecode,
+                &PhOutputResource::setTimecode)
+      .meta(PhMeta::Description,
+            "A timecode device (an LTC Reader, Art-Net Timecode) whose code "
+            "each frame carries, where the signal keeps one: NDI's timecode, "
+            "RP 188 on SDI. Empty: none.")
       // Reflected so anything can ask a device kind what it is without knowing
       // the class: the settings page shows a screen picker for one and a
       // device-name field for the other, and reflection is how it tells them

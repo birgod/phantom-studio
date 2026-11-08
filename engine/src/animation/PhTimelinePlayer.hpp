@@ -4,8 +4,11 @@
 #include "PhApi.hpp"
 #include "PhTimeline.hpp"
 #include "PhTransport.hpp"
+#include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +33,17 @@ class PhScene;
  * one moment. A timeline that is not playing keeps its players cued where the
  * playhead is, so a later play() has nothing to wait for.
  *
+ * **Chasing.** Given a chase (setChase) -- where an outside clock, a timecode,
+ * puts the timeline -- it follows that instead of its own commands: parked
+ * where the code is while the code stands still, started on the moment the
+ * code reaches its beginning, and started again where the code is when the two
+ * drift further apart than the tolerance. Running the other way it parks too:
+ * the players cannot play backwards.
+ *
+ * **Markers** fire when the playhead plays through them, loops included -- not
+ * when it is put past them. Each is written to a log a reader asks for by
+ * sequence number (markersSince), so one in another thread misses none.
+ *
  * Commands (play / pause / cue / playAt) say what is wanted; evaluate(), which
  * has the scene, does it. Players are looked up by object id on every evaluate
  * rather than held, so one deleted under the timeline is simply not there.
@@ -38,6 +52,24 @@ class PH_API PhTimelinePlayer : public PhTransport {
 public:
   // A clock in seconds. The timeline and the players it starts must share it.
   using Clock = std::function<double()>;
+
+  // Where an outside clock puts the timeline: at `time` (seconds) on `clock`
+  // (the timeline's own clock), moving at `speed`; or standing still.
+  struct Chase {
+    double time = 0.0;
+    double clock = 0.0;
+    double speed = 1.0;
+    bool running = false;
+  };
+  // Asked on every evaluate; empty while there is no outside clock to follow,
+  // and the timeline then stays as it is.
+  using ChaseSource = std::function<std::optional<Chase>()>;
+
+  struct Marker {
+    uint64_t sequence = 0;
+    std::string name;
+    double time = 0.0; // on the timeline
+  };
 
   PhTimelinePlayer() = default;
 
@@ -60,6 +92,21 @@ public:
 
   double time() const { return _time; }
   void setTime(double time) { seek(time); }
+
+  // Follow an outside clock. Null stops following (the timeline stays where it
+  // got to). Drift up to `tolerance` seconds is let be.
+  void setChase(ChaseSource chase, double tolerance = 0.1);
+  bool chasing() const { return static_cast<bool>(_chase); }
+  // What the chase is doing, for a status line.
+  const std::string &chaseStatus() const { return _chaseStatus; }
+
+  // Markers fired after `sequence` (0: every one still kept), oldest first.
+  std::vector<Marker> markersSince(uint64_t sequence) const;
+  uint64_t markerSequence() const { return _markerSequence; }
+  // Called for each marker as it fires, on the thread that evaluates.
+  void setMarkerListener(std::function<void(const Marker &)> listener) {
+    _markerListener = std::move(listener);
+  }
 
   // A player for a clip reference that is not an object in the scene (a test,
   // a host that owns the player itself). Looked up before the scene is.
@@ -123,6 +170,8 @@ private:
   void releaseFinished(double time);
   void joinNewcomers(const std::map<std::string, PhTransport *> &previous);
   void pauseAll();
+  void chase(double clock);
+  void fireMarkers(double from, double to);
 
   PhTimeline _timeline;
   const PhTimeline *_timelineOverride = nullptr;       // non-owning
@@ -163,4 +212,14 @@ private:
   // reference, with the unwrapped time it begins.
   std::map<std::string, double> _pending;
   std::vector<std::string> _engaged; // references playing a clip
+
+  ChaseSource _chase;
+  double _chaseTolerance = 0.1;
+  std::string _chaseStatus;
+
+  // Markers: the unwrapped time the last look reached.
+  double _markerFrom = 0.0;
+  uint64_t _markerSequence = 0;
+  std::deque<Marker> _markers;
+  std::function<void(const Marker &)> _markerListener;
 };

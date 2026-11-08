@@ -523,3 +523,134 @@ TEST(PhTimelineComponent3dTest, ConductsPlacedMediaTransport) {
   // The timeline found the placed media component and cued it there.
   EXPECT_EQ(media->transport()->playbackState(), PhPlaybackState::Paused);
 }
+
+// ── Chasing an outside clock ───────────────────────────────────────────────
+
+// The code says where the timeline is: started there, left alone while they
+// agree, put back where the code is when it jumps, parked when it stops.
+TEST(PhTimelinePlayerTest, AChasingTimelineGoesWhereTheCodeIs) {
+  PhScene3d scene;
+  PhTimeline tl;
+  tl.addTrack(PhTimelineTrackKind::Media)
+      .clips.push_back(conducted("video", 0.0, 60.0));
+  FakeTransport video;
+  double clock = 10.0;
+  PhTimelinePlayer::Chase code{5.0, 10.0, 1.0, true};
+  PhTimelinePlayer p;
+  p.setTimeline(tl);
+  p.setClock([&] { return clock; });
+  p.setTransport("video", &video);
+  p.setChase([&] { return std::optional(code); }, 0.1);
+
+  p.evaluate(&scene);
+  ASSERT_EQ(video.starts.size(), 1u);
+  EXPECT_NEAR(video.starts[0].mixTime, 10.05, 1e-9);
+  EXPECT_NEAR(video.starts[0].position, 5.05, 1e-9);
+  EXPECT_EQ(p.chaseStatus(), "Following the code.");
+
+  // Running together: nothing to do.
+  clock = 11.0;
+  p.evaluate(&scene);
+  EXPECT_EQ(video.starts.size(), 1u);
+  EXPECT_NEAR(p.time(), 6.0, 1e-9);
+
+  // A drift within the tolerance is let be; past it, a locate.
+  code = {6.05, 11.0, 1.0, true};
+  p.evaluate(&scene);
+  EXPECT_EQ(video.starts.size(), 1u);
+  code = {20.0, 11.0, 1.0, true};
+  p.evaluate(&scene);
+  ASSERT_EQ(video.starts.size(), 2u);
+  EXPECT_NEAR(video.starts[1].mixTime, 11.05, 1e-9);
+  EXPECT_NEAR(video.starts[1].position, 20.05, 1e-9);
+
+  // Stopped: parked where the code is, the player cued there.
+  clock = 12.0;
+  code = {20.5, 12.0, 0.0, false};
+  p.evaluate(&scene);
+  EXPECT_FALSE(p.isPlaying());
+  EXPECT_NEAR(p.time(), 20.5, 1e-9);
+  EXPECT_NEAR(video.cues.back(), 20.5, 1e-9);
+  EXPECT_EQ(p.chaseStatus(), "Parked where the code stopped.");
+}
+
+// A code before the timeline's beginning: it waits, then starts on the moment
+// the code gets there rather than at the next look.
+TEST(PhTimelinePlayerTest, AChasingTimelineStartsWhenTheCodeReachesIt) {
+  PhScene3d scene;
+  PhTimeline tl;
+  tl.addTrack(PhTimelineTrackKind::Audio)
+      .clips.push_back(conducted("sound", 0.0, 10.0));
+  FakeTransport sound;
+  double clock = 0.0;
+  PhTimelinePlayer p;
+  p.setTimeline(tl);
+  p.setClock([&] { return clock; });
+  p.setTransport("sound", &sound);
+  p.setChase([&] {
+    return std::optional(PhTimelinePlayer::Chase{clock - 1.0, clock, 1.0, true});
+  });
+
+  p.evaluate(&scene);
+  EXPECT_TRUE(sound.starts.empty());
+  EXPECT_EQ(p.chaseStatus(), "Waiting for the code to reach the start.");
+  clock = 0.95;
+  p.evaluate(&scene);
+  ASSERT_EQ(sound.starts.size(), 1u);
+  EXPECT_NEAR(sound.starts[0].mixTime, 1.0, 1e-9);
+  EXPECT_NEAR(sound.starts[0].position, 0.0, 1e-9);
+}
+
+TEST(PhTimelinePlayerTest, NoCodeLeavesTheTimelineWhereItIs) {
+  PhScene3d scene;
+  PhTimelinePlayer p;
+  double clock = 0.0;
+  p.setClock([&] { return clock; });
+  p.setChase([] { return std::optional<PhTimelinePlayer::Chase>(); });
+  p.evaluate(&scene);
+  EXPECT_FALSE(p.isPlaying());
+  EXPECT_EQ(p.chaseStatus(), "Waiting for the code.");
+}
+
+// ── Markers ────────────────────────────────────────────────────────────────
+
+TEST(PhTimelinePlayerTest, MarkersFireWhenPlayedThroughNotWhenSkipped) {
+  PhScene3d scene;
+  PhTimeline tl;
+  tl.setDuration(4.0);
+  auto &markers = tl.addTrack(PhTimelineTrackKind::Marker);
+  markers.clips.push_back(conducted("Start", 0.0, 0.0));
+  markers.clips.push_back(conducted("Doors", 1.0, 0.0));
+  markers.clips.push_back(conducted("Bow", 3.0, 0.0));
+  double clock = 0.0;
+  PhTimelinePlayer p;
+  p.setTimeline(tl);
+  p.setClock([&] { return clock; });
+  std::vector<std::string> heard;
+  p.setMarkerListener(
+      [&](const PhTimelinePlayer::Marker &m) { heard.push_back(m.name); });
+
+  p.play();
+  p.evaluate(&scene);
+  EXPECT_EQ(heard, std::vector<std::string>{"Start"}) << "the one it starts on";
+  for (clock = 0.0; clock < 1.5; clock += 0.1)
+    p.evaluate(&scene);
+  EXPECT_EQ(heard, (std::vector<std::string>{"Start", "Doors"}));
+
+  // Put past "Bow": not played through.
+  p.seek(3.5);
+  p.evaluate(&scene);
+  clock += 0.3;
+  p.evaluate(&scene);
+  EXPECT_EQ(heard.size(), 2u);
+
+  // Looping, they come round again.
+  p.setLoop(true);
+  clock += 1.0;
+  p.evaluate(&scene);
+  EXPECT_EQ(heard.back(), "Start");
+  const auto log = p.markersSince(1);
+  ASSERT_GE(log.size(), 2u);
+  EXPECT_EQ(log.front().name, "Doors");
+  EXPECT_EQ(p.markerSequence(), log.back().sequence);
+}

@@ -1,4 +1,6 @@
 #include "PhSensorNodes.hpp"
+#include <cmath>
+#include "PhFrameStamp.hpp"
 #include "PhDepthCamera.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
@@ -204,6 +206,69 @@ void PhLensEncoderSensorNode::process() {
     trigger("received");
 }
 
+// ── Timecode ───────────────────────────────────────────────────────────────
+
+struct PhTimecodeSensorNode::Impl {
+  int64_t label = INT64_MIN;
+  bool running = false;
+};
+
+PhTimecodeSensorNode::PhTimecodeSensorNode()
+    : PhSensorNode(PhTimecodeSensor::kKind), _impl(std::make_unique<Impl>()) {
+  setName("Timecode Sensor");
+  addOutput("timecode", "string");
+  addOutput("hours", "number");
+  addOutput("minutes", "number");
+  addOutput("seconds", "number");
+  addOutput("frames", "number");
+  addOutput("time", "number");
+  addOutput("frameNumber", "number");
+  addOutput("speed", "number");
+  addOutput("running", "bool");
+  addExecOutput("frame");
+  addExecOutput("started");
+  addExecOutput("stopped");
+}
+
+PhTimecodeSensorNode::~PhTimecodeSensorNode() = default;
+
+void PhTimecodeSensorNode::process() {
+  auto sensor = current<PhTimecodeSensor>();
+  const auto at =
+      sensor ? phTimecodeAt(*sensor, PhFrameStamp::now()) : std::nullopt;
+  auto set = [this](const char *name, PhVariant value) {
+    if (auto *port = findOutput(name))
+      port->setValue(std::move(value));
+  };
+  if (!at) {
+    set("timecode", PhVariant(std::string()));
+    set("running", PhVariant(false));
+    return;
+  }
+  const PhTimecode &tc = at->frame.timecode;
+  set("timecode", PhVariant(tc.toString()));
+  set("hours", PhVariant(static_cast<double>(tc.hours())));
+  set("minutes", PhVariant(static_cast<double>(tc.minutes())));
+  set("seconds", PhVariant(static_cast<double>(tc.seconds())));
+  set("frames", PhVariant(static_cast<double>(tc.frames())));
+  const PhFrameRatio r = tc.ratio();
+  set("time", PhVariant(r.numerator > 0 ? at->frames * r.denominator /
+                                              r.numerator
+                                        : 0.0));
+  set("frameNumber", PhVariant(std::floor(at->frames + 1e-6)));
+  set("speed", PhVariant(at->frame.speed));
+  set("running", PhVariant(at->frame.running));
+  const int64_t label = tc.toFrameNumber();
+  if (label != _impl->label) {
+    _impl->label = label;
+    trigger("frame");
+  }
+  if (at->frame.running != _impl->running) {
+    _impl->running = at->frame.running;
+    trigger(_impl->running ? "started" : "stopped");
+  }
+}
+
 // ── Range ──────────────────────────────────────────────────────────────────
 
 struct PhRangeSensorNode::Impl {
@@ -342,6 +407,11 @@ PH_REGISTRATION {
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Device");
   PhType<PhLensEncoderSensorNode>("LensEncoderSensorNode")
+      .module("SceneGraph")
+      .constructor<>()
+      .base_class<PhSensorNode>()
+      .type_meta(PhMeta::Category, "Device");
+  PhType<PhTimecodeSensorNode>("TimecodeSensorNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()

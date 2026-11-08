@@ -19,6 +19,7 @@
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
+#include "PhSensors.hpp"
 #include "PhSettingsServer.hpp"
 #include "PhTextureResource.hpp"
 #include "PhThread.hpp"
@@ -202,6 +203,8 @@ struct TargetEntry {
   // Last rate handed to the target, so it is told when it changes and not once
   // per frame.
   PhFrameRatio frameRate{0, 1};
+  // Likewise the timecode it reads.
+  std::shared_ptr<PhTimecodeSensor> timecode;
   // Where the last composite put each canvas, for a click on the window to be
   // traced back (locateWindowPoint). The layers without their textures.
   struct Placed {
@@ -984,6 +987,13 @@ void PhOutputServer::presentTargets(bool workerThread) {
          frameRate.denominator != entry.frameRate.denominator)) {
       entry.frameRate = frameRate;
       entry.target->setFrameRate(frameRate);
+    }
+    if (auto resource = resourceFor(entry.key)) {
+      auto timecode = resource->timecodeSource();
+      if (timecode != entry.timecode) {
+        entry.timecode = timecode;
+        entry.target->setTimecodeSource(std::move(timecode));
+      }
     }
     if (changed && !layers.empty()) {
       auto clock = entry.target->displayClock();

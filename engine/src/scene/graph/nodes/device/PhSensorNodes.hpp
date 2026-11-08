@@ -120,3 +120,19 @@ public:
   ~PhLensEncoderSensorNode() override;
   void process() override;
 };
+
+// Timecode (an LTC reader, Art-Net): where a show's clock is, counted on from
+// the newest frame heard at its speed, so it moves smoothly between frames.
+// "timecode" is the label as text, "time" its seconds since 00:00:00:00 and
+// "frameNumber" its frames; "frame" fires when the label changes, "started"
+// and "stopped" when the code does.
+class PH_API PhTimecodeSensorNode : public PhSensorNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhTimecodeSensorNode();
+  ~PhTimecodeSensorNode() override;
+  void process() override;
+};

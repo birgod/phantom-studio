@@ -194,3 +194,15 @@ set_target_properties(PhMeshSimplifyTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhMeshSimplifyTest)
+
+add_executable(PhTimecodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTimecodeTest.cpp)
+
+target_link_libraries(PhTimecodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhTimecodeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhTimecodeTest)

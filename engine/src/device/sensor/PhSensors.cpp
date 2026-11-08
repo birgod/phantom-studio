@@ -1,4 +1,5 @@
 #include "PhSensors.hpp"
+#include <cmath>
 #include "PhFrameStamp.hpp"
 #include "PhImage.hpp"
 #include "PhImageOps.hpp"
@@ -114,6 +115,31 @@ phLensEncoderAt(const PhLensEncoderSensor &sensor, int64_t timeNs) {
         frame.hasIris = a.hasIris && b.hasIris;
         return frame;
       });
+}
+
+std::optional<PhTimecodePosition>
+phTimecodeAt(const PhTimecodeSensor &sensor, int64_t timeNs) {
+  const auto kept = sensor.since(0);
+  if (kept.empty())
+    return std::nullopt;
+  // The newest sample taken by then; before all of them, the oldest.
+  auto from = kept.front();
+  for (const auto &frame : kept)
+    if (frame->stamp.hostTimeNs <= timeNs)
+      from = frame;
+  PhTimecodePosition position;
+  position.frame = *from;
+  position.frames = static_cast<double>(from->timecode.toFrameNumber());
+  if (from->running) {
+    const double fps = from->timecode.ratio().toFps();
+    position.frames += static_cast<double>(timeNs - from->stamp.hostTimeNs) *
+                       1e-9 * fps * from->speed;
+    // A hair over, so a moment computed from a frame's start lands on it.
+    position.frame.timecode = from->timecode.plusFrames(
+        static_cast<int64_t>(std::floor(position.frames + 1e-6)) -
+        from->timecode.toFrameNumber());
+  }
+  return position;
 }
 
 // Shared sensor enums, reflected once for every sensor node's and component's
