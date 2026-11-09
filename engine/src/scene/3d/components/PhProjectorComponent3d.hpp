@@ -8,6 +8,7 @@
 #include "PhRef.hpp"
 #include "PhVector.hpp"
 #include <memory>
+#include <vector>
 
 class PhStructuredLightResource;
 class PhCameraComponent3d;
@@ -93,14 +94,29 @@ public:
   float getPixelAspect() const;
 
   // Frames the same thing as measured optics: sets the resolution, the field
-  // of view, the lens shift and the pixel aspect from them, keeping the clip
-  // planes. The lens's bending is not carried.
+  // of view, the lens shift, the pixel aspect and the distortion from them,
+  // keeping the clip planes.
   void setIntrinsics(const PhCameraIntrinsics &intrinsics);
   PhCameraIntrinsics getIntrinsics() const;
 
-  // A measured lens to throw through, as PhCameraComponent3d has. Its frustum
-  // and nodal offset take effect; what it bends is not modelled, since the
-  // light is shaded by a matrix.
+  // How the lens bends what it throws, as a camera's does: a projector is a
+  // camera run backwards, measured the same way. Ignored while there is a
+  // Lens, whose own is used.
+  PhLensDistortion getDistortion() const;
+  void setDistortion(PhLensDistortion model);
+  std::vector<float> getDistortionCoefficients() const;
+  void setDistortionCoefficients(const std::vector<float> &coefficients);
+  // Whether the bending is drawn: where its light lands in the scene, and the
+  // picture rendered for it from the scene (what to send it so that what lands
+  // is straight). Brown-Conrady only for the light.
+  bool getDrawDistortion() const;
+  void setDrawDistortion(bool draw);
+  // The view-projection its light, depth map and decal are drawn with: wider
+  // than getViewProjectionMatrix() while the lens bends, by `bend`.
+  PhMatrix4f getLightMatrix(PhProjectorLensBend *bend = nullptr) const;
+
+  // A measured lens to throw through, as PhCameraComponent3d has. Its frustum,
+  // nodal offset and bending take effect.
   PhRef<PhLensResource> getLens() const;
   void setLens(PhRef<PhLensResource> lens);
   float getZoom() const;

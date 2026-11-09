@@ -31,10 +31,18 @@ struct PH_API PhFundamentalFit {
   // this: it then says nothing of depth, and nothing of a lens.
   bool flat = false;
 };
+// RANSAC stops before `attempts` once what it has is all but certainly the best
+// (phRansacAttempts at 99.9%).
 PH_API PhFundamentalFit phFitFundamental(const std::vector<PhVector2f> &first,
                                          const std::vector<PhVector2f> &second,
                                          float tolerance = 1.5f,
                                          int attempts = 400);
+
+// How many random samples of `sampleSize` RANSAC needs for one of them, with
+// `confidence`, to be all inliers when `inlierShare` of the data are:
+// log(1 - confidence) / log(1 - share^size).
+PH_API int phRansacAttempts(double inlierShare, int sampleSize,
+                            double confidence = 0.999);
 
 struct PhTwoViewOptions {
   // The first view's lens, known. The second's: known except for what is

@@ -8,6 +8,7 @@ add_executable(PhantomOpenCVTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvImage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvSensor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCannyNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCornersNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvDepthMaskNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvGaussianBlurNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvThresholdNode.cpp

@@ -67,12 +67,21 @@ public:
   void setViews(const std::vector<PhProjectorView> &views);
   int getViewCount() const;
 
+  // Works out how the projector's lens bends too, radially (k1 and k2), which
+  // its light and the picture rendered for it then draw.
+  bool getSolveDistortion() const;
+  void setSolveDistortion(bool solve);
+
   bool capture();
   // Scans, on the scan's own thread, and takes what it finds as a view. The
   // status says how it went. False if it could not start.
   bool scanView();
   void clearViews();
   bool solve();
+  // Drops the view the last solution fitted worst, and solves again.
+  void removeWorstView();
+  // Each view's error as last solved, in pixels; -1 for one not used.
+  std::vector<double> getViewErrors() const;
 
   // For Solve From Scan. Metres between the camera's lens and the projector's.
   float getBaseline() const;

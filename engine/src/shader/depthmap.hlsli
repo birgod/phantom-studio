@@ -56,6 +56,40 @@ PhDepthMapLookup phDepthMapProject(float4x4 viewProjection, float3 worldPos,
     return phDepthMapFromClip(mul(viewProjection, float4(worldPos, 1.0)), tile);
 }
 
+// A projector's lens. A rasterizer draws a straight frustum, so a projector
+// whose lens bends has its frustum drawn wider than its picture, and where a
+// point falls in that is bent to the picture's pixel that lands there: the
+// same Brown-Conrady PhCameraIntrinsics::distort works, written twice since
+// HLSL and C++ share no code (PhProjectorLensRenderTest holds them together).
+//
+//   frame    the wider frame in ideal coordinates: left, top, width, height.
+//            Zero width: the lens bends nothing, and `local` is the picture.
+//   pixel    ideal -> the picture's 0..1: fx / w, fy / h, (cx + .5) / w,
+//            (cy + .5) / h
+//   radial   k1 k2 p1 p2
+//   rational k3 k4 k5 k6
+//
+// `local` is where the point fell in the frustum, 0..1, y down. False when no
+// pixel of the picture lands there.
+bool phBendToPicture(float2 local, float4 frame, float4 pixel, float4 radial,
+    float4 rational, out float2 picture)
+{
+    picture = local;
+    if (frame.z <= 0.0)
+        return true;
+    float2 p = frame.xy + local * frame.zw;
+    float r2 = dot(p, p);
+    float r4 = r2 * r2;
+    float r6 = r4 * r2;
+    float bend = (1.0 + radial.x * r2 + radial.y * r4 + rational.x * r6) /
+                 (1.0 + rational.y * r2 + rational.z * r4 + rational.w * r6);
+    float2 bent = p * bend + float2(
+        2.0 * radial.z * p.x * p.y + radial.w * (r2 + 2.0 * p.x * p.x),
+        radial.z * (r2 + 2.0 * p.y * p.y) + 2.0 * radial.w * p.x * p.y);
+    picture = bent * pixel.xy + pixel.zw;
+    return all(picture >= 0.0) && all(picture <= 1.0);
+}
+
 // Keeps a filter tap inside its own tile. The neighbouring tile holds another
 // viewpoint's map, and reading that would occlude with entirely unrelated
 // geometry.

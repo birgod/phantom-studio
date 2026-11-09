@@ -32,9 +32,13 @@ public:
   static bool parseCube(std::string_view text, PhColorLut &out,
                         std::string *error = nullptr);
 
+  // The table as a `.cube` that parseCube reads back to the same entries.
+  std::string toCube() const;
+
   bool isValid() const { return _size >= 2; }
   int size() const { return _size; }
   const std::string &title() const { return _title; }
+  void setTitle(std::string title) { _title = std::move(title); }
 
   // The entry at integer coordinates. Red varies fastest in storage, as in the
   // file.

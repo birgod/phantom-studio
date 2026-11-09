@@ -28,6 +28,11 @@ struct Projector
     // x = shape, y = layout (panoramic only), z = range, w = atlas tiles
     // per side (panoramic only, where the map is six tiles rather than one)
     float4 shape;
+    // The lens (phBendToPicture): zero width when it bends nothing
+    float4 bendFrame;
+    float4 bendPixel;
+    float4 bendRadial;
+    float4 bendRational;
 };
 
 cbuffer ProjectorBlock : register(b0, space3)
@@ -77,6 +82,13 @@ float4 projectorContribution(Projector projector, float4 clip,
         lookup = phDepthMapFromClip(clip, projector.occlusion.yzw);
         if (!lookup.inside)
             return 0.0;
+        // Through the lens: which of its pixels lands here, if any.
+        float2 picture;
+        if (!phBendToPicture(lookup.local, projector.bendFrame,
+                             projector.bendPixel, projector.bendRadial,
+                             projector.bendRational, picture))
+            return 0.0;
+        lookup.local = picture;
     }
 
     // The image is the projector's own, so it is sampled with the position

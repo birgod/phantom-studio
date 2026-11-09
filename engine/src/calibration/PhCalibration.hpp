@@ -128,6 +128,15 @@ struct PH_API PhBoardView {
 
 PH_API PhBoardView phBoardViewOf(const PhBoardDetection &detection);
 
+// Several cameras' pictures of one place of the board, taken together: one
+// view each, in the cameras' order, with no ids for a camera that did not see
+// it.
+struct PH_API PhCameraGroupView {
+  std::vector<PhBoardView> cameras;
+
+  bool operator==(const PhCameraGroupView &) const = default;
+};
+
 // How far apart two views of the board are, in pixels: the mean distance of the
 // corners both saw. Negative when they share too few to say.
 PH_API float phBoardViewDistance(const PhBoardView &a, const PhBoardView &b);
@@ -159,8 +168,8 @@ struct PhIntrinsicsOptions {
   bool fixPrincipalPoint = false;
   bool fixAspectRatio = false;
   bool zeroTangent = false;
-  // A straight lens, no coefficients at all: what a renderer that throws light
-  // through a matrix can take from a projector.
+  // A straight lens, no coefficients at all: for few views, or a lens known to
+  // bend nothing.
   bool noDistortion = false;
 };
 

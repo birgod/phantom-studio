@@ -64,6 +64,17 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
       out.cookieTile[i][3] = 1.0f;
     }
 
+    if (light.lensBend.bends) {
+      std::memcpy(out.bendFrame[i], light.lensBend.frame,
+                  sizeof(out.bendFrame[i]));
+      std::memcpy(out.bendPixel[i], light.lensBend.pixel,
+                  sizeof(out.bendPixel[i]));
+      std::memcpy(out.bendRadial[i], light.lensBend.coeffs,
+                  sizeof(out.bendRadial[i]));
+      std::memcpy(out.bendRational[i], light.lensBend.coeffs + 4,
+                  sizeof(out.bendRational[i]));
+    }
+
     if (light.castsShadows) {
       std::memcpy(out.shadowViewProjection[i],
                   light.shadowViewProjection.data(),
@@ -156,4 +167,29 @@ bool phLightViewProjection(const PhLightRenderData &light, const PhAABB &bounds,
   // A point light has six maps rather than one; the caller asks for them by
   // face through phPointLightViewProjection.
   return false;
+}
+
+PhProjectorLensBend phProjectorLensBend(const PhCameraIntrinsics &lens,
+                                        PhMatrix4f &overscan) {
+  overscan = PhMatrix4f::Identity();
+  PhProjectorLensBend bend;
+  if (!lens.isValid() || !lens.hasDistortion() ||
+      lens.distortion != PhLensDistortion::BrownConrady)
+    return bend;
+  const PhIdealFrame straight = lens.straightFrame();
+  const PhIdealFrame cover = lens.coverFrame();
+  overscan = phOverscanMatrix(straight, cover);
+  bend.bends = true;
+  bend.frame[0] = cover.left;
+  bend.frame[1] = cover.top;
+  bend.frame[2] = cover.width();
+  bend.frame[3] = cover.height();
+  const float w = static_cast<float>(lens.width);
+  const float h = static_cast<float>(lens.height);
+  bend.pixel[0] = lens.fx / w;
+  bend.pixel[1] = lens.fy / h;
+  bend.pixel[2] = (lens.cx + 0.5f) / w;
+  bend.pixel[3] = (lens.cy + 0.5f) / h;
+  std::copy(lens.coeffs.begin(), lens.coeffs.end(), bend.coeffs);
+  return bend;
 }

@@ -759,6 +759,11 @@ void PhLensCalibratorResource::removeWorstView() {
   solve();
 }
 
+std::vector<double> PhLensCalibratorResource::getViewErrors() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->viewRms;
+}
+
 void PhLensCalibratorResource::clearViews() {
   {
     std::lock_guard lock(_impl->mutex);
@@ -979,6 +984,11 @@ PH_REGISTRATION {
             "The same, returning true once solved. Seconds, with many views.")
       .method("isSolving", &PhLensCalibratorResource::isSolving)
       .meta(PhMeta::ReadOnly, true)
+      .readonly_property("viewErrors", &PhLensCalibratorResource::getViewErrors)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "Each view's error as last solved, in pixels: the one far above "
+            "the rest is the one Remove Worst drops.")
       .method("removeWorstView", &PhLensCalibratorResource::removeWorstView)
       .meta(PhMeta::AssetAction, "Remove Worst View")
       .meta(PhMeta::Description,

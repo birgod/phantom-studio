@@ -200,6 +200,9 @@ struct PhProjectorComponent3d::Impl {
     return optics.projection(projection, resolution);
   }
   PhVector2i resolution = PhVector2i(1920, 1080);
+  PhLensDistortion distortion = PhLensDistortion::None;
+  std::array<float, 8> coefficients{};
+  bool drawDistortion = true;
   PhRef<PhTextureResource> texture;
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
@@ -424,14 +427,73 @@ void PhProjectorComponent3d::setIntrinsics(
   _impl->resolution = PhVector2i(intrinsics.width, intrinsics.height);
   _impl->projection.setIntrinsics(intrinsics, _impl->projection.getNearPlane(),
                                   _impl->projection.getFarPlane());
-  for (const char *property : {"projectionType", "resolution", "fieldOfView",
-                               "lensShift", "pixelAspect", "aspectRatio"})
+  _impl->distortion = intrinsics.distortion;
+  _impl->coefficients = intrinsics.coeffs;
+  for (const char *property :
+       {"projectionType", "resolution", "fieldOfView", "lensShift",
+        "pixelAspect", "aspectRatio", "distortion", "distortionCoefficients"})
     notifyPropertyChanged(property);
 }
 
 PhCameraIntrinsics PhProjectorComponent3d::getIntrinsics() const {
-  return _impl->effective().getIntrinsics(_impl->resolution.x(),
-                                          _impl->resolution.y());
+  if (_impl->projection.getType() == PhProjection3d::Type::Perspective &&
+      _impl->optics.hasLens())
+    return _impl->optics.state().intrinsics.filling(_impl->resolution.x(),
+                                                    _impl->resolution.y());
+  PhCameraIntrinsics k = _impl->effective().getIntrinsics(
+      _impl->resolution.x(), _impl->resolution.y());
+  k.distortion = _impl->distortion;
+  k.coeffs = _impl->coefficients;
+  return k;
+}
+
+PhLensDistortion PhProjectorComponent3d::getDistortion() const {
+  return _impl->distortion;
+}
+
+void PhProjectorComponent3d::setDistortion(PhLensDistortion model) {
+  if (_impl->distortion == model)
+    return;
+  _impl->distortion = model;
+  notifyPropertyChanged("distortion");
+}
+
+std::vector<float> PhProjectorComponent3d::getDistortionCoefficients() const {
+  return {_impl->coefficients.begin(), _impl->coefficients.end()};
+}
+
+void PhProjectorComponent3d::setDistortionCoefficients(
+    const std::vector<float> &coefficients) {
+  _impl->coefficients.fill(0.0f);
+  std::copy_n(coefficients.begin(),
+              std::min(coefficients.size(), _impl->coefficients.size()),
+              _impl->coefficients.begin());
+  notifyPropertyChanged("distortionCoefficients");
+}
+
+bool PhProjectorComponent3d::getDrawDistortion() const {
+  return _impl->drawDistortion;
+}
+
+void PhProjectorComponent3d::setDrawDistortion(bool draw) {
+  if (_impl->drawDistortion == draw)
+    return;
+  _impl->drawDistortion = draw;
+  notifyPropertyChanged("drawDistortion");
+}
+
+PhMatrix4f
+PhProjectorComponent3d::getLightMatrix(PhProjectorLensBend *bend) const {
+  PhProjectorLensBend none;
+  PhProjectorLensBend &out = bend ? *bend : none;
+  out = {};
+  const PhMatrix4f straight = getViewProjectionMatrix();
+  if (!_impl->drawDistortion ||
+      _impl->projection.getType() != PhProjection3d::Type::Perspective)
+    return straight;
+  PhMatrix4f overscan;
+  out = phProjectorLensBend(getIntrinsics(), overscan);
+  return overscan * straight;
 }
 
 void PhProjectorComponent3d::setTexture(PhRef<PhTextureResource> texture) {
@@ -532,7 +594,9 @@ bool PhProjectorComponent3d::getDepthMapMatrix(const PhAABB &, uint32_t,
                                                PhMatrix4f &out) const {
   if (!getNode())
     return false;
-  out = getViewProjectionMatrix();
+  // What it lights is what it sees: the same frustum, the wider one if its
+  // lens bends.
+  out = getLightMatrix();
   return true;
 }
 
@@ -560,7 +624,7 @@ bool PhProjectorComponent3d::getLightData(PhLightRenderData &out) const {
   // The frustum is rectangular, so the cone cosines say nothing. The shader
   // reads the matrix instead, and that is also the shadow map's, because for a
   // projector "what I light" and "what I can see" are one frustum.
-  out.frustum = getViewProjectionMatrix();
+  out.frustum = getLightMatrix(&out.lensBend);
   return true;
 }
 
@@ -577,7 +641,7 @@ bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
     return false;
 
   const PhMatrix4f world = getNode()->getWorldMatrix();
-  out.viewProjection = getViewProjectionMatrix();
+  out.viewProjection = getLightMatrix(&out.lensBend);
   out.position = {world(0, 3), world(1, 3), world(2, 3)};
   out.color = _impl->color;
   out.intensity = _impl->intensity;
@@ -685,6 +749,12 @@ void PhProjectorComponent3d::aimEye(PhNode3d &rig,
   eye.setPerspective(getFieldOfView(), getNearPlane(), getFarPlane());
   eye.setLensShift(getLensShift());
   eye.setPixelAspect(getPixelAspect());
+  // A projector is a camera run backwards: to land straight through a lens,
+  // it is sent what a camera with that lens would see.
+  const PhCameraIntrinsics lens = getIntrinsics();
+  eye.setDistortion(lens.distortion);
+  eye.setDistortionCoefficients({lens.coeffs.begin(), lens.coeffs.end()});
+  eye.setDrawDistortion(_impl->drawDistortion);
 }
 
 PH_REGISTRATION {
@@ -822,6 +892,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "fx / fy: how much wider a pixel is than it "
                                  "is tall. One but for anamorphic lenses and "
                                  "what a calibration measures.")
+      .property("distortion", &PhProjectorComponent3d::getDistortion,
+                &PhProjectorComponent3d::setDistortion)
+      .meta(PhMeta::EditorVisibleWhen, "withoutLens")
+      .property("distortionCoefficients",
+                &PhProjectorComponent3d::getDistortionCoefficients,
+                &PhProjectorComponent3d::setDistortionCoefficients)
+      .meta(PhMeta::EditorVisibleWhen, "withoutLens")
+      .property("drawDistortion", &PhProjectorComponent3d::getDrawDistortion,
+                &PhProjectorComponent3d::setDrawDistortion)
+      .meta(PhMeta::Description,
+            "Whether the lens's bending is drawn: where its light lands, and "
+            "the picture rendered for it, which is bent so that what lands is "
+            "straight. Costs a pass for the picture.")
       .property("intrinsics", &PhProjectorComponent3d::getIntrinsics,
                 &PhProjectorComponent3d::setIntrinsics)
       .meta(PhMeta::Transient, true)

@@ -228,4 +228,9 @@ PH_REGISTRATION {
       .property("height", &PhBoardView::height)
       .property("ids", &PhBoardView::ids)
       .property("pixels", &PhBoardView::pixels);
+
+  PhType<PhCameraGroupView>("CameraGroupView")
+      .module("Calibration")
+      .constructor<>()
+      .property("cameras", &PhCameraGroupView::cameras);
 }

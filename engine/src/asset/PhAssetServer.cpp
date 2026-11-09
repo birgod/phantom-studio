@@ -586,6 +586,10 @@ PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
     const std::string key = pathString(parent) + '\n' +
                             canonicalPath(resolveSource(imported.asset));
     if (const auto existing = bySource.find(key); existing != bySource.end()) {
+      // The asset to reveal is the one that keeps its id, not the new id the
+      // importer made for it.
+      if (result.mainAssetId == imported.asset.id)
+        result.mainAssetId = existing->second->id;
       imported.asset.id = existing->second->id;
       imported.asset.overrides = existing->second->overrides;
       imported.asset.subresourceOverrides =
@@ -1280,8 +1284,8 @@ std::string PhAssetServer::copy(const std::string &path,
   if (source.extension() == ".asset")
     return copyAsset(path, destDir);
 
-  const fs::path target = freePath(dir, pathString(source.stem()),
-                                   pathString(source.extension()));
+  const fs::path target =
+      freePath(dir, pathString(source.stem()), pathString(source.extension()));
   return PhFile::copy(pathString(source), pathString(target), false)
              ? pathString(target)
              : std::string{};
@@ -1336,9 +1340,10 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
     if (pathExists(assetDest))
       continue;
     if (ownsData) {
-      dataDest = n == 0 ? dir / data.filename()
-                        : dir / PhFilePath::fromUtf8(
-                                    base + pathString(data.extension()));
+      dataDest =
+          n == 0
+              ? dir / data.filename()
+              : dir / PhFilePath::fromUtf8(base + pathString(data.extension()));
       if (pathExists(dataDest))
         continue;
     }
@@ -1356,8 +1361,8 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
     const std::string from = pathString(data);
     const std::string to = pathString(dataDest);
     PhResourceServer *rs = resourceServer();
-    const auto live = rs && isInstanceData(from) ? rs->getById(original.id)
-                                                 : nullptr;
+    const auto live =
+        rs && isInstanceData(from) ? rs->getById(original.id) : nullptr;
     bool written = false;
     if (isSceneType(original.typeName)) {
       // Every object in a scene carries an id unique across everything open;
@@ -1372,19 +1377,20 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
       // not as it was when the project was last saved.
       PhArchiveRefResolver resolver = referenceResolver();
       written = PhArchiveFile::write(
-          to, PhReflectionArchive::save(live.get(), live->getTypeInfo(),
-                                        &resolver),
+          to,
+          PhReflectionArchive::save(live.get(), live->getTypeInfo(), &resolver),
           PhArchive::Format::TOML);
     } else if (!oldClass.empty() && newClass != oldClass) {
       PhFile in(from);
       if (in.open(PhFile::ReadOnly | PhFile::Text)) {
-        const std::string code = scripting->renameClassInCode(
-            scripting->getLanguageForPath(from), in.readAll(), oldClass,
-            newClass);
+        const std::string code =
+            scripting->renameClassInCode(scripting->getLanguageForPath(from),
+                                         in.readAll(), oldClass, newClass);
         in.close();
         PhFile out(to);
-        written = out.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text) &&
-                  out.write(code);
+        written =
+            out.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text) &&
+            out.write(code);
       }
     } else {
       written = PhFile::copy(from, to, false);
@@ -1569,8 +1575,7 @@ void PhAssetServer::relocate(const std::string &oldPath,
     asset.source = makeAssetSourcePath(newData);
     // An open resource keeps its identity across the move and has to be told
     // where its file went, exactly as on a rename (see renameAsset).
-    if (PhResourceServer *rs = resourceServer();
-        rs && !isInstanceData(newData))
+    if (PhResourceServer *rs = resourceServer(); rs && !isInstanceData(newData))
       if (auto resource = rs->getById(asset.id))
         followSourceMove(asset.id, *resource, newData);
   }

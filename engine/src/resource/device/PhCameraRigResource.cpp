@@ -1,5 +1,6 @@
 #include "PhCameraRigResource.hpp"
 #include "PhCalibrationServer.hpp"
+#include "PhCameraCapture.hpp"
 #include "PhCameraRig.hpp"
 #include "PhEngine.hpp"
 #include "PhFrameStamp.hpp"
@@ -91,32 +92,11 @@ struct PhCameraRigResource::Impl {
 
   // What each camera shows now, in RGBA8 or RGB8, once they all have shown
   // something since this was asked. Null for those that had not in time.
+  // What each camera shows now, once they all have shown something since
+  // this was asked. Null for those that had not in time.
   std::vector<std::shared_ptr<const PhCameraFrame>>
   nextFrames(const std::stop_token &stop) {
-    const auto sensors = findPictures();
-    std::vector<uint64_t> seen;
-    for (const auto &picture : sensors)
-      seen.push_back(picture ? picture->frameCount() : 0);
-    const auto start = Clock::now();
-    std::vector<std::shared_ptr<const PhCameraFrame>> frames(sensors.size());
-    while (!stop.stop_requested() &&
-           secondsSince(start) < kLongestWaitForPictures) {
-      bool all = true;
-      for (size_t i = 0; i < sensors.size(); ++i) {
-        if (!sensors[i]) {
-          all = false;
-          continue;
-        }
-        if (sensors[i]->frameCount() != seen[i])
-          frames[i] = sensors[i]->latest();
-        else if (!frames[i])
-          all = false;
-      }
-      if (all)
-        break;
-      std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    return frames;
+    return phNextCameraFrames(stop, findPictures(), kLongestWaitForPictures);
   }
 
   // Add pairs of pixels two cameras have for one place.

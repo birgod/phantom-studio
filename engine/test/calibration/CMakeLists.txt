@@ -81,3 +81,15 @@ set_target_properties(PhScanReconstructionTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhScanReconstructionTest)
+
+add_executable(PhProjectorColorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProjectorColorTest.cpp)
+
+target_link_libraries(PhProjectorColorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhProjectorColorTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhProjectorColorTest)

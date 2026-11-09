@@ -69,3 +69,15 @@ set_target_properties(PhMattingTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhMattingTest)
+
+add_executable(PhTwoViewNodesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTwoViewNodesTest.cpp)
+
+target_link_libraries(PhTwoViewNodesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhTwoViewNodesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhTwoViewNodesTest)

@@ -910,3 +910,237 @@ phSolveProjectionAllowingStrays(const std::vector<PhVector3f> &objectPoints,
     }
   return phSolveProjection(objects, images, width, height);
 }
+
+PhCameraGroupSolution
+phSolveCameraGroup(const std::vector<PhCameraIntrinsics> &lenses,
+                   const std::vector<std::vector<PhCalibrationView>> &views,
+                   const std::vector<std::vector<PhMatrix4f>> &poses) {
+  PhCameraGroupSolution solution;
+  const size_t cameras = lenses.size();
+  if (cameras < 2) {
+    solution.error = "two cameras at least";
+    return solution;
+  }
+  for (size_t c = 0; c < cameras; ++c)
+    if (!lenses[c].isValid()) {
+      solution.error = std::format("camera {}'s lens is not known", c + 1);
+      return solution;
+    }
+  const size_t places = views.size();
+  const auto saw = [&](size_t v, size_t c) {
+    return c < views[v].size() && views[v][c].objectPoints.size() >= 4 &&
+           v < poses.size() && c < poses[v].size();
+  };
+
+  // Joined through whoever saw what: a camera's place from each view it
+  // shared with one already placed.
+  std::vector<Mat4> fromFirst(cameras, Mat4::Identity());
+  std::vector<bool> placed(cameras, false);
+  placed[0] = true;
+  for (bool progress = true; progress;) {
+    progress = false;
+    for (size_t c = 1; c < cameras; ++c) {
+      if (placed[c])
+        continue;
+      std::vector<PhMatrix4f> found;
+      for (size_t v = 0; v < places; ++v) {
+        if (!saw(v, c))
+          continue;
+        for (size_t k = 0; k < cameras; ++k)
+          if (placed[k] && saw(v, k))
+            found.push_back(toPh(toMat(poses[v][c]) *
+                                 toMat(poses[v][k]).inverse() * fromFirst[k]));
+      }
+      if (!found.empty()) {
+        fromFirst[c] = toMat(phAveragePose(found));
+        placed[c] = true;
+        progress = true;
+      }
+    }
+  }
+  for (size_t c = 1; c < cameras; ++c)
+    if (!placed[c]) {
+      solution.error = std::format(
+          "camera {} never saw the board at a place another camera did", c + 1);
+      return solution;
+    }
+
+  // The board at each place, from every camera that saw it there.
+  std::vector<Mat4> boards(places, Mat4::Identity());
+  std::vector<bool> seenAt(places, false);
+  for (size_t v = 0; v < places; ++v) {
+    std::vector<PhMatrix4f> found;
+    for (size_t c = 0; c < cameras; ++c)
+      if (saw(v, c))
+        found.push_back(toPh(fromFirst[c].inverse() * toMat(poses[v][c])));
+    if (!found.empty()) {
+      boards[v] = toMat(phAveragePose(found));
+      seenAt[v] = true;
+    }
+  }
+
+  // Through each lens once: a plain pinhole is left, weighed in that lens's
+  // pixels.
+  struct Block {
+    size_t view;
+    size_t camera;
+    std::vector<Vec3> objects;
+    std::vector<Vec2> seen;
+    Vec2 pixelsPerUnit;
+  };
+  std::vector<Block> blocks;
+  for (size_t v = 0; v < places; ++v)
+    for (size_t c = 0; c < cameras; ++c) {
+      if (!saw(v, c) || !seenAt[v])
+        continue;
+      Block block{v, c, {}, {}, Vec2(lenses[c].fx, lenses[c].fy)};
+      const auto &view = views[v][c];
+      const size_t count =
+          std::min(view.objectPoints.size(), view.imagePoints.size());
+      for (size_t i = 0; i < count; ++i) {
+        const PhVector3f ray = lenses[c].deproject(
+            view.imagePoints[i].x(), view.imagePoints[i].y(), 1.0f);
+        block.objects.push_back(toVec(view.objectPoints[i]));
+        block.seen.emplace_back(ray.x(), ray.y());
+      }
+      blocks.push_back(std::move(block));
+    }
+
+  // Parameters: a turn and a shift for each camera but the first, then for
+  // each place, applied on the right of what is there.
+  using Vec6 = Eigen::Matrix<double, 6, 1>;
+  const auto moved = [](const Mat4 &pose, const Vec6 &step) {
+    return Mat4(pose *
+                poseOf(rotationExp(step.head<3>()), Vec3(step.tail<3>())));
+  };
+  const Eigen::Index cameraParameters =
+      static_cast<Eigen::Index>(6 * (cameras - 1));
+  const Eigen::Index size =
+      cameraParameters + static_cast<Eigen::Index>(6 * places);
+  const auto cameraAt = [&](size_t c) {
+    return static_cast<Eigen::Index>(6 * (c - 1));
+  };
+  const auto placeAt = [&](size_t v) {
+    return cameraParameters + static_cast<Eigen::Index>(6 * v);
+  };
+  const auto errorsOf = [](const Block &block, const Mat4 &camera,
+                           const Mat4 &board, Eigen::VectorXd &out) {
+    const Mat4 seenFromCamera = camera * board;
+    out.resize(static_cast<Eigen::Index>(2 * block.objects.size()));
+    for (size_t i = 0; i < block.objects.size(); ++i) {
+      const Vec3 p = seenFromCamera.topLeftCorner<3, 3>() * block.objects[i] +
+                     seenFromCamera.topRightCorner<3, 1>();
+      const Eigen::Index at = static_cast<Eigen::Index>(2 * i);
+      out(at) = (p.x() / p.z() - block.seen[i].x()) * block.pixelsPerUnit.x();
+      out(at + 1) =
+          (p.y() / p.z() - block.seen[i].y()) * block.pixelsPerUnit.y();
+    }
+  };
+  const auto totalCost = [&](const std::vector<Mat4> &cams,
+                             const std::vector<Mat4> &bds) {
+    double sum = 0.0;
+    Eigen::VectorXd e;
+    for (const Block &block : blocks) {
+      errorsOf(block, cams[block.camera], bds[block.view], e);
+      sum += e.allFinite() ? e.squaredNorm() : 1e30;
+    }
+    return sum;
+  };
+
+  constexpr int kIterations = 60;
+  constexpr double kNudge = 1e-6;
+  double damping = 1e-3;
+  double cost = totalCost(fromFirst, boards);
+  for (int iteration = 0; iteration < kIterations; ++iteration) {
+    Eigen::MatrixXd normal = Eigen::MatrixXd::Zero(size, size);
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(size);
+    Eigen::VectorXd base, nudged;
+    for (const Block &block : blocks) {
+      errorsOf(block, fromFirst[block.camera], boards[block.view], base);
+      const bool movesCamera = block.camera > 0;
+      Eigen::MatrixXd J(base.size(), movesCamera ? 12 : 6);
+      for (int p = 0; p < 6; ++p) {
+        Vec6 step = Vec6::Zero();
+        step(p) = kNudge;
+        errorsOf(block, fromFirst[block.camera],
+                 moved(boards[block.view], step), nudged);
+        J.col(p) = (nudged - base) / kNudge;
+        if (movesCamera) {
+          errorsOf(block, moved(fromFirst[block.camera], step),
+                   boards[block.view], nudged);
+          J.col(6 + p) = (nudged - base) / kNudge;
+        }
+      }
+      const Eigen::MatrixXd JtJ = J.transpose() * J;
+      const Eigen::VectorXd Jtr = J.transpose() * base;
+      const Eigen::Index v = placeAt(block.view);
+      normal.block<6, 6>(v, v) += JtJ.topLeftCorner<6, 6>();
+      gradient.segment<6>(v) += Jtr.head<6>();
+      if (movesCamera) {
+        const Eigen::Index c = cameraAt(block.camera);
+        normal.block<6, 6>(c, c) += JtJ.bottomRightCorner<6, 6>();
+        normal.block<6, 6>(v, c) += JtJ.topRightCorner<6, 6>();
+        normal.block<6, 6>(c, v) += JtJ.bottomLeftCorner<6, 6>();
+        gradient.segment<6>(c) += Jtr.tail<6>();
+      }
+    }
+    // A place no block reaches has nothing to say; hold it where it is.
+    for (Eigen::Index i = 0; i < size; ++i)
+      if (normal(i, i) == 0.0)
+        normal(i, i) = 1.0;
+    bool improved = false;
+    while (damping < 1e8) {
+      Eigen::MatrixXd damped = normal;
+      damped.diagonal() += damping * normal.diagonal();
+      const Eigen::VectorXd step = damped.ldlt().solve(-gradient);
+      std::vector<Mat4> cams = fromFirst;
+      std::vector<Mat4> bds = boards;
+      for (size_t c = 1; c < cameras; ++c)
+        cams[c] = moved(cams[c], step.segment<6>(cameraAt(c)));
+      for (size_t v = 0; v < places; ++v)
+        bds[v] = moved(bds[v], step.segment<6>(placeAt(v)));
+      const double next = totalCost(cams, bds);
+      if (std::isfinite(next) && next < cost) {
+        improved = cost - next > 1e-12 * cost;
+        fromFirst = std::move(cams);
+        boards = std::move(bds);
+        cost = next;
+        damping = std::max(damping * 0.3, 1e-9);
+        break;
+      }
+      damping *= 4.0;
+    }
+    if (!improved)
+      break;
+  }
+
+  solution.cameraRms.assign(cameras, 0.0);
+  solution.viewRms.assign(places, 0.0);
+  std::vector<size_t> cameraCount(cameras, 0), viewCount(places, 0);
+  size_t total = 0;
+  double sum = 0.0;
+  Eigen::VectorXd e;
+  for (const Block &block : blocks) {
+    errorsOf(block, fromFirst[block.camera], boards[block.view], e);
+    const double squared = e.squaredNorm();
+    sum += squared;
+    total += block.objects.size();
+    solution.cameraRms[block.camera] += squared;
+    cameraCount[block.camera] += block.objects.size();
+    solution.viewRms[block.view] += squared;
+    viewCount[block.view] += block.objects.size();
+  }
+  for (size_t c = 0; c < cameras; ++c)
+    solution.cameraRms[c] =
+        cameraCount[c] ? std::sqrt(solution.cameraRms[c] / cameraCount[c]) : 0;
+  for (size_t v = 0; v < places; ++v)
+    solution.viewRms[v] =
+        viewCount[v] ? std::sqrt(solution.viewRms[v] / viewCount[v]) : 0;
+  solution.rms = total ? std::sqrt(sum / static_cast<double>(total)) : 0.0;
+  for (const Mat4 &pose : fromFirst)
+    solution.fromFirst.push_back(toPh(pose));
+  for (const Mat4 &pose : boards)
+    solution.boards.push_back(toPh(pose));
+  solution.solved = true;
+  return solution;
+}

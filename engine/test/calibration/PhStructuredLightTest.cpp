@@ -243,7 +243,27 @@ TEST(PhTestPattern, GoesThroughTheKindsAndTheSequence) {
   EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::White);
   pattern.previous();
   pattern.previous();
+  EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::Color);
+  pattern.previous();
   EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::CircleGrid);
+}
+
+TEST(PhTestPattern, ColorFillsItsAreaWithTheColourSent) {
+  PhTestPatternResource pattern;
+  pattern.setWidth(8);
+  pattern.setHeight(6);
+  pattern.setArea(PhTestPatternArea::BottomRight);
+  pattern.setPattern(PhTestPatternKind::Color);
+  pattern.setColor(PhColor(1.0f, 0.5f, 0.0f));
+  const auto image = pattern.acquireImage();
+  ASSERT_NE(image, nullptr);
+  const uint8_t *inside = image->data() + (4 * 8 + 6) * 4;
+  EXPECT_EQ(inside[0], 255);
+  EXPECT_EQ(inside[1], 128);
+  EXPECT_EQ(inside[2], 0);
+  const uint8_t *outside = image->data();
+  EXPECT_EQ(outside[0], 0);
+  EXPECT_EQ(outside[1], 0);
 }
 
 TEST(PhTestPattern, AnAreaIsAPartOfThePictureAndTheRestIsBlack) {

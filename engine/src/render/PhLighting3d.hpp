@@ -2,6 +2,7 @@
 
 #include "PhAABB.hpp"
 #include "PhApi.hpp"
+#include "PhCameraIntrinsics.hpp"
 #include "PhColor.hpp"
 #include "PhCubeFace.hpp"
 #include "PhEnvironmentMap.hpp"
@@ -25,6 +26,29 @@ enum class PhLightKind : int32_t {
   // other can project.
   PanoramicProjector = 4
 };
+
+// How a projector's lens bends what it throws, for the shading. A rasterizer's
+// frustum is straight, so the projector's is drawn wider than its picture --
+// the light, its depth map and its decal all use the wider one -- and where a
+// point falls in that is bent to the pixel of the picture that lands there
+// (phBendToPicture in shader/depthmap.hlsli). Brown-Conrady only: what a
+// projector calibration measures.
+struct PhProjectorLensBend {
+  bool bends = false;
+  // The wider frame, in ideal coordinates: left, top, width, height.
+  float frame[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  // Ideal -> the picture's 0..1: fx / w, fy / h, (cx + 0.5) / w, (cy + 0.5) /
+  // h.
+  float pixel[4] = {1.0f, 1.0f, 0.0f, 0.0f};
+  // k1 k2 p1 p2 k3 k4 k5 k6.
+  float coeffs[8] = {};
+};
+
+// The bend for a projector with this lens, and the matrix to multiply onto its
+// view-projection to draw the wider frame. Not bending, with `overscan` the
+// identity, for a lens that bends nothing or that the shading cannot draw.
+PH_API PhProjectorLensBend phProjectorLensBend(const PhCameraIntrinsics &lens,
+                                               PhMatrix4f &overscan);
 
 // A light as the renderer sees it: world space, resolved from the component and
 // its node once per view. Nothing here refers back to the scene, so materials
@@ -55,6 +79,8 @@ struct PhLightRenderData {
   // Which layout a PanoramicProjector's image is written in
   // (PhEnvironmentLayout). Meaningless for every other kind.
   int32_t cookieLayout = 0;
+  // A Projector's lens, when it bends (frustum is then the wider frame's).
+  PhProjectorLensBend lensBend;
 
   // The image this source projects, as a tile of the scene's cookie atlas:
   // xy = origin in uv, z = extent. Set only once the image is actually in the
@@ -125,8 +151,14 @@ struct PhLightUniformBlock {
   float frustum[PhFrameLighting::MaxLights][16];
   // xy = cookie tile origin in uv, z = extent, w = 1 when an image is bound.
   float cookieTile[PhFrameLighting::MaxLights][4];
+  // A projector's lens bend (PhProjectorLensBend): the frame (zero width when
+  // it does not bend), the pixel mapping, and the coefficients in two.
+  float bendFrame[PhFrameLighting::MaxLights][4];
+  float bendPixel[PhFrameLighting::MaxLights][4];
+  float bendRadial[PhFrameLighting::MaxLights][4];
+  float bendRational[PhFrameLighting::MaxLights][4];
 };
-static_assert(sizeof(PhLightUniformBlock) == 1872,
+static_assert(sizeof(PhLightUniformBlock) == 2384,
               "PhLightUniformBlock must match LightBlock in lighting.hlsli");
 
 // A point light shines everywhere, so its map is six: one 90-degree view down

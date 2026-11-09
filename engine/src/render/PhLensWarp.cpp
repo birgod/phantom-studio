@@ -135,17 +135,11 @@ struct PhLensWarp::Impl {
   void lay(const PhCameraIntrinsics &k) {
     const float w = static_cast<float>(k.width);
     const float h = static_cast<float>(k.height);
-    // The picture's edges, straight: half a pixel outside the outer centres.
-    const float frameLeft = (-0.5f - k.cx) / k.fx;
-    const float frameRight = (w - 0.5f - k.cx) / k.fx;
-    const float frameTop = (-0.5f - k.cy) / k.fy;
-    const float frameBottom = (h - 0.5f - k.cy) / k.fy;
-    const float frameWidth = frameRight - frameLeft;
-    const float frameHeight = frameBottom - frameTop;
+    const PhIdealFrame straight = k.straightFrame();
+    const float frameWidth = straight.width();
+    const float frameHeight = straight.height();
 
     std::vector<PhVector2f> rays(kMapColumns * kMapRows);
-    float left = frameLeft, right = frameRight;
-    float top = frameTop, bottom = frameBottom;
     for (int row = 0; row < kMapRows; ++row)
       for (int column = 0; column < kMapColumns; ++column) {
         const float px = static_cast<float>(column) /
@@ -154,20 +148,13 @@ struct PhLensWarp::Impl {
         const float py =
             static_cast<float>(row) / static_cast<float>(kMapRows - 1) * h -
             0.5f;
-        const PhVector2f ray =
+        rays[static_cast<size_t>(row) * kMapColumns + column] =
             k.undistort(PhVector2f((px - k.cx) / k.fx, (py - k.cy) / k.fy));
-        rays[static_cast<size_t>(row) * kMapColumns + column] = ray;
-        left = std::min(left, ray.x());
-        right = std::max(right, ray.x());
-        top = std::min(top, ray.y());
-        bottom = std::max(bottom, ray.y());
       }
-    const float spareX = 0.5f * frameWidth * (kMostOverscan - 1.0f);
-    const float spareY = 0.5f * frameHeight * (kMostOverscan - 1.0f);
-    left = std::max(left, frameLeft - spareX);
-    right = std::min(right, frameRight + spareX);
-    top = std::max(top, frameTop - spareY);
-    bottom = std::min(bottom, frameBottom + spareY);
+    const PhIdealFrame cover =
+        k.coverFrame(kMostOverscan, kMapColumns, kMapRows);
+    float left = cover.left, right = cover.right;
+    float top = cover.top, bottom = cover.bottom;
 
     // The straight frame's pixels keep their size, so nothing is lost at the
     // centre. Whole steps of them with the edges moved to match, so a lens
@@ -189,13 +176,7 @@ struct PhLensWarp::Impl {
 
     // From the camera's clip space, where the straight frame is -1 to 1 (y up),
     // to one where this wider one is.
-    const float a = frameWidth / (right - left);
-    const float d = frameHeight / (bottom - top);
-    overscan = PhMatrix4f::Identity();
-    overscan(0, 0) = a;
-    overscan(0, 3) = 2.0f * (frameLeft - left) / (right - left) - 1.0f + a;
-    overscan(1, 1) = d;
-    overscan(1, 3) = 1.0f - 2.0f * (frameTop - top) / (bottom - top) - d;
+    overscan = phOverscanMatrix(straight, {left, top, right, bottom});
 
     auto *out = reinterpret_cast<float *>(mapImage.data());
     for (size_t i = 0; i < rays.size(); ++i) {

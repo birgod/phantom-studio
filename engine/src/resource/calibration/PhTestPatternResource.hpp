@@ -1,13 +1,21 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhColor.hpp"
 #include "PhGrayCode.hpp"
 #include "PhTextureResource.hpp"
 #include <memory>
 #include <string>
 
 // What a projector or a screen is shown to line it up or to measure it.
-enum class PhTestPatternKind : uint8_t { Black, White, GrayCode, CircleGrid };
+// Color is one colour over the area: what a Projector Color Calibrator shows.
+enum class PhTestPatternKind : uint8_t {
+  Black,
+  White,
+  GrayCode,
+  CircleGrid,
+  Color,
+};
 
 // Which part of the picture shows it. One output can feed several projectors, a
 // part of its picture to each.
@@ -59,6 +67,10 @@ public:
   // so light on dark leaves the room alone.
   bool getDarkOnLight() const;
   void setDarkOnLight(bool dark);
+
+  // What Color shows, as sent to the projector (alpha is not used).
+  PhColor getColor() const;
+  void setColor(const PhColor &color);
 
   // Where the Gray code goes. Safe from any thread.
   PhGrayCodeLayout getLayout() const;

@@ -1,4 +1,5 @@
 #include "PhCvCalibration.hpp"
+#include "PhCvCornersNode.hpp"
 #include "PhCvImage.hpp"
 #include "PhCvSensor.hpp"
 #include <PhApplyCalibrationCommand.hpp>
@@ -10,15 +11,19 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhFitWarpToScanCommand.hpp>
+#include <PhFundamentalMatrixNode.hpp>
+#include <PhGraphPort.hpp>
 #include <PhHandEyeCalibratorResource.hpp>
 #include <PhImage.hpp>
 #include <PhLensCalibratorResource.hpp>
 #include <PhLensResource.hpp>
 #include <PhLensTable.hpp>
 #include <PhLidarCameraCalibratorResource.hpp>
+#include <PhMatchFeaturesNode.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
+#include <PhMultiCameraCalibratorResource.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPanoramicCameraComponent3d.hpp>
@@ -40,6 +45,7 @@
 #include <PhSensorComponent3d.hpp>
 #include <PhSensors.hpp>
 #include <PhStructuredLightResource.hpp>
+#include <PhTensor.hpp>
 #include <PhTestPatternResource.hpp>
 #include <PhTrackedPoseComponent3d.hpp>
 #include <PhTransform.hpp>
@@ -438,7 +444,8 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
   // The board lies on the floor of this scene: a node laid on its back, a
   // little way from the origin, with the board as a texture on a card of its
   // true size.
-  auto *holder = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Board"));
+  auto *holder =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Board"));
   holder->transform().setPosition(PhVector3f(0.5f, 0.0f, 1.0f));
   holder->transform().setRotation(PhQuaternionf(
       PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
@@ -617,7 +624,8 @@ TEST_F(PhCvCalibrationRender, ASceneDrawnThroughALensIsSolvedBackToIt) {
   truth.coeffs = {-0.28f, 0.09f, 0.0f, 0.0f, 0.0f};
 
   PhScene3d scene;
-  auto *holder = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Board"));
+  auto *holder =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Board"));
   auto *card = holder->addChild(std::make_unique<PhNode3d>("Card"));
   card->transform().setRotation(
       PhQuaternionf(PhVector3f(1.0f, 0.0f, 0.0f),
@@ -799,7 +807,8 @@ TEST_F(PhCvCalibrationRender, AutoCaptureThroughToACamerasLens) {
   EXPECT_EQ(output->latest()->image->width(), truth.width);
 
   PhScene3d scene;
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   auto camera = std::make_shared<PhCameraComponent3d>();
   node->addComponent(camera);
   camera->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
@@ -995,7 +1004,8 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedThroughACamera) {
   auto cameraComponent = std::make_shared<PhCameraComponent3d>();
   cameraComponent->setCalibrator(calibrator->getLensCalibrator());
   cameraNode->addComponent(cameraComponent);
-  auto *projectorNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+  auto *projectorNode =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
   auto projectorComponent = std::make_shared<PhProjectorComponent3d>();
   projectorComponent->setCalibrator(
       PhRef<PhProjectorCalibratorResource>(calibrator));
@@ -1013,6 +1023,128 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedThroughACamera) {
     EXPECT_NEAR(inProjector(r, 3), expected(r, 3), 1e-3f) << r;
   apply.undo();
   EXPECT_EQ(projectorNode->transform().position(), PhVector3f::Zero());
+  calibrator->disable();
+}
+
+// A projector's lens bends as a camera's does, and is measured the same way:
+// solved with its bending, a place on the surface is thrown to the pixel it
+// really is, out to the corners; taken as straight, it is not.
+TEST_F(PhCvCalibrationRender, AProjectorsLensIsMeasuredWithItsBending) {
+  PhCameraIntrinsics camera;
+  camera.width = 1280;
+  camera.height = 720;
+  camera.fx = camera.fy = 880.0f;
+  camera.cx = 639.5f;
+  camera.cy = 359.5f;
+
+  PhCameraIntrinsics projector;
+  projector.width = 1280;
+  projector.height = 800;
+  projector.fx = projector.fy = 1500.0f;
+  projector.cx = 639.5f;
+  projector.cy = 720.0f;
+  projector.distortion = PhLensDistortion::BrownConrady;
+  projector.coeffs = {-0.15f, 0.03f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+  const PhMatrix4f projectorFromCamera =
+      makePose(0.05f, -0.28f, 0.02f, -0.45f, 0.12f, 0.08f);
+
+  auto printedAsset = std::make_shared<PhCalibrationBoardResource>();
+  printedAsset->setBoard(makeBoard());
+  auto thrownAsset = std::make_shared<PhCalibrationBoardResource>();
+  thrownAsset->setSizing(PhCalibrationBoardSizing::Screen);
+  thrownAsset->setScreenWidth(projector.width);
+  thrownAsset->setScreenHeight(projector.height);
+  thrownAsset->setColumns(10);
+  thrownAsset->setRows(7);
+  thrownAsset->setDictionary(PhArucoDictionary::Dict6x6_100);
+  const auto printedImage = softened(*printedAsset->acquireImage());
+  const auto thrownImage = softened(*thrownAsset->acquireImage());
+
+  auto device = std::make_shared<FakeCamera>();
+  auto calibrator = std::make_shared<PhProjectorCalibratorResource>();
+  calibrator->setCamera(PhRef<PhDeviceResource>(device));
+  calibrator->setLensCalibrator(
+      PhRef<PhLensCalibratorResource>(solvedLens(camera)));
+  calibrator->setPrintedBoard(PhRef<PhCalibrationBoardResource>(printedAsset));
+  calibrator->setProjectedBoard(PhRef<PhCalibrationBoardResource>(thrownAsset));
+  calibrator->enable();
+  for (const PhMatrix4f &surface :
+       {makePose(0.25f, 0.2f, 0.0f, -0.34f, 0.02f, 1.35f),
+        makePose(-0.3f, 0.15f, 0.05f, -0.32f, 0.0f, 1.45f),
+        makePose(0.1f, -0.25f, -0.05f, -0.3f, -0.02f, 1.3f),
+        makePose(0.35f, -0.1f, 0.03f, -0.36f, 0.05f, 1.5f),
+        makePose(-0.15f, 0.35f, -0.03f, -0.33f, 0.0f, 1.55f),
+        makePose(-0.35f, -0.2f, 0.02f, -0.3f, -0.05f, 1.4f),
+        makePose(0.2f, 0.35f, 0.08f, -0.38f, 0.03f, 1.6f),
+        makePose(0.0f, 0.1f, 0.0f, -0.35f, 0.0f, 1.25f),
+        makePose(0.3f, 0.05f, -0.06f, -0.4f, 0.04f, 1.7f),
+        makePose(-0.2f, -0.3f, 0.06f, -0.28f, -0.04f, 1.2f)}) {
+    publishUntilSeen(*device, *calibrator,
+                     photographProjection(
+                         *printedImage, printedAsset->getBoard(), *thrownImage,
+                         camera, projector, surface, projectorFromCamera));
+    calibrator->capture();
+  }
+  ASSERT_GE(calibrator->getViewCount(), 6) << calibrator->getStatus();
+
+  // How far from where it really lands each place is thrown, worst of a
+  // spread over the surface.
+  const auto worstThrow = [&] {
+    const PhCameraIntrinsics found = calibrator->getIntrinsics();
+    const PhMatrix4f relation = calibrator->getOpticalFromCamera();
+    const PhMatrix4f surface = makePose(0.1f, 0.2f, 0.0f, -0.3f, 0.0f, 1.4f);
+    float worst = 0.0f;
+    for (float x = 0.25f; x <= 0.85f; x += 0.1f)
+      for (float y = -0.3f; y <= 0.3f; y += 0.1f) {
+        const Eigen::Vector4f inCamera =
+            surface.toEigen() * Eigen::Vector4f(x, y, 0.0f, 1.0f);
+        const Eigen::Vector4f trulyAt =
+            projectorFromCamera.toEigen() * inCamera;
+        const Eigen::Vector4f foundAt = relation.toEigen() * inCamera;
+        const PhVector2f wanted = projector.project(
+            PhVector3f(trulyAt.x(), trulyAt.y(), trulyAt.z()));
+        if (wanted.x() < 0 || wanted.y() < 0 || wanted.x() > projector.width ||
+            wanted.y() > projector.height)
+          continue;
+        const PhVector2f got =
+            found.project(PhVector3f(foundAt.x(), foundAt.y(), foundAt.z()));
+        worst = std::max(
+            worst, std::hypot(got.x() - wanted.x(), got.y() - wanted.y()));
+      }
+    return worst;
+  };
+
+  calibrator->setSolveDistortion(false);
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  const float straight = worstThrow();
+  calibrator->setSolveDistortion(true);
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  const float bent = worstThrow();
+  const PhCameraIntrinsics found = calibrator->getIntrinsics();
+  std::cout << "straight: worst " << straight << " px; with its bending: worst "
+            << bent << " px, k1 " << found.coeffs[0] << " k2 "
+            << found.coeffs[1] << ", " << calibrator->getRms() << " px rms\n";
+  EXPECT_EQ(found.distortion, PhLensDistortion::BrownConrady);
+  EXPECT_NEAR(found.coeffs[0], projector.coeffs[0], 0.03f);
+  EXPECT_LT(bent, 1.0f);
+  EXPECT_GT(straight, 3.0f * bent);
+
+  // Handed to the projector, its light is bent by it.
+  auto projectorComponent = std::make_shared<PhProjectorComponent3d>();
+  projectorComponent->setIntrinsics(found);
+  PhProjectorLensBend bend;
+  projectorComponent->getLightMatrix(&bend);
+  EXPECT_TRUE(bend.bends);
+
+  // Each view's error is told, and the worst can go.
+  const auto errors = calibrator->getViewErrors();
+  ASSERT_EQ(errors.size(), static_cast<size_t>(calibrator->getViewCount()));
+  for (double error : errors)
+    EXPECT_LT(error, 1.0);
+  const int before = calibrator->getViewCount();
+  calibrator->removeWorstView();
+  EXPECT_EQ(calibrator->getViewCount(), before - 1);
+  EXPECT_TRUE(calibrator->hasSolution()) << calibrator->getStatus();
   calibrator->disable();
 }
 
@@ -1382,7 +1514,8 @@ TEST_F(PhCvCalibrationRender, AScannerIsFoundFromTheFaceOfABoard) {
   auto cameraComponent = std::make_shared<PhCameraComponent3d>();
   cameraComponent->setCalibrator(calibrator->getLensCalibrator());
   cameraNode->addComponent(cameraComponent);
-  auto *scannerNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Scanner"));
+  auto *scannerNode =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Scanner"));
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setCameraCalibrator(
       PhRef<PhLidarCameraCalibratorResource>(calibrator));
@@ -1420,7 +1553,8 @@ TEST_F(PhCvCalibrationRender, AScannerIsFoundFromTheFaceOfABoard) {
 TEST_F(PhCvCalibrationRender, PointsOnAWallPlaceACameraOfKnownLens) {
   const PhCameraIntrinsics lens = truthLens();
   PhScene3d scene;
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   auto camera = std::make_shared<PhCameraComponent3d>();
   node->addComponent(camera);
   camera->setIntrinsics(lens);
@@ -2483,7 +2617,8 @@ struct WallRig {
     scanner->setFramesPerStep(1);
 
     // The projector in the scene: its lens is known, and it starts elsewhere.
-    projectorNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+    projectorNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     auto component = std::make_shared<PhProjectorComponent3d>();
     projector = component.get();
     projectorNode->addComponent(std::move(component));
@@ -2516,7 +2651,8 @@ struct WallRig {
                   direction = PhVector3f(ray.x(), -ray.y(), ray.z());
                   return true;
                 });
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     node->transform().setPosition(origin);
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setIntrinsics(k);
@@ -2576,7 +2712,8 @@ TEST_F(PhCvCalibrationRender, WhatTheModelGetsWrongIsLeftOut) {
 
   auto ball = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makeSphereGeometry(0.45f, 24, 16));
-  auto *thing = rig.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Pillar"));
+  auto *thing =
+      rig.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Pillar"));
   thing->transform().setPosition(PhVector3f(0.15f, 1.25f, 1.7f));
   auto meshComponent = std::make_shared<PhMeshComponent3d>();
   meshComponent->setMesh(PhRef<PhMesh3dResource>(ball));
@@ -2677,7 +2814,8 @@ TEST_F(PhCvCalibrationRender, AProjectorIsPlacedThroughA360DegreeCamera) {
         direction = PhVector3f(-inNode.x(), inNode.y(), -inNode.z());
         return true;
       });
-  auto *node = rig.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("360"));
+  auto *node =
+      rig.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("360"));
   node->transform().setPosition(origin);
   node->transform().setRotation(PhQuaternionf(0.0f, 0.0f, 1.0f, 0.0f));
   auto camera = std::make_shared<PhPanoramicCameraComponent3d>();
@@ -2704,7 +2842,8 @@ TEST_F(PhCvCalibrationRender, AWarpIsFittedToAModelsTexture) {
   ASSERT_GT(points.size() / 4, 2000u);
 
   PhScene2d mapping;
-  auto *canvas = mapping.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
+  auto *canvas =
+      mapping.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
   canvas->setSize(PhVector2f(1280.0f, 800.0f));
   auto *layer = canvas->addChild(std::make_unique<PhNode2d>("Layer"));
   layer->setSize(PhVector2f(1280.0f, 800.0f));
@@ -2744,4 +2883,337 @@ TEST_F(PhCvCalibrationRender, AWarpIsFittedToAModelsTexture) {
 
   bake.undo();
   EXPECT_TRUE(rig.scanner->getSurfacePoints().empty());
+}
+
+// ── Several cameras, one board ─────────────────────────────────────────────
+namespace {
+
+PhCameraIntrinsics smallLens(float shift) {
+  PhCameraIntrinsics k;
+  k.width = 1280;
+  k.height = 720;
+  k.fx = 920.0f;
+  k.fy = 924.0f;
+  k.cx = 644.0f + shift;
+  k.cy = 356.0f;
+  return k;
+}
+
+// Publishes each camera's picture until what was started on another thread
+// is done, so that it takes pictures sent after it asked.
+void showUntilDone(const std::vector<std::shared_ptr<FakeCamera>> &cameras,
+                   const std::vector<std::shared_ptr<PhImage>> &pictures,
+                   const std::atomic<bool> &done) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!done && std::chrono::steady_clock::now() < deadline) {
+    for (size_t c = 0; c < cameras.size(); ++c) {
+      PhCameraFrame frame;
+      frame.image = pictures[c];
+      cameras[c]->sensor->publish(std::move(frame));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+  }
+}
+
+} // namespace
+
+// Three cameras in a row, the third turned away so it never sees the board
+// with the first: it is joined through the second. Solved together, each is
+// where it is, to a millimetre.
+TEST_F(PhCvCalibrationRender, CamerasThatSawABoardTogetherArePlaced) {
+  auto boardAsset = std::make_shared<PhCalibrationBoardResource>();
+  boardAsset->setBoard(makeBoard());
+  const auto boardImage = softened(*boardAsset->acquireImage());
+  const PhCalibrationBoard board = boardAsset->getBoard();
+
+  const std::vector<PhCameraIntrinsics> lenses = {
+      smallLens(0.0f), smallLens(-6.0f), smallLens(4.0f)};
+  // Optical frame of the first -> each's: the second 32 cm to the right and
+  // turned a little right, the third 62 cm along and turned well away.
+  const auto standing = [](float x, float y, float z, float yaw) {
+    return PhMatrix4f(makePose(0.0f, yaw, 0.0f, x, y, z).inverse());
+  };
+  const std::vector<PhMatrix4f> truth = {PhMatrix4f::Identity(),
+                                         standing(0.32f, 0.01f, 0.0f, 0.25f),
+                                         standing(0.62f, 0.02f, 0.05f, 0.85f)};
+
+  std::vector<std::shared_ptr<FakeCamera>> cameras;
+  std::vector<std::shared_ptr<PhDeviceResource>> devices;
+  std::vector<std::shared_ptr<PhLensCalibratorResource>> lensAssets;
+  for (const auto &lens : lenses) {
+    cameras.push_back(std::make_shared<FakeCamera>());
+    devices.push_back(cameras.back());
+    lensAssets.push_back(solvedLens(lens));
+  }
+  auto calibrator = std::make_shared<PhMultiCameraCalibratorResource>();
+  calibrator->setCameras(devices);
+  calibrator->setLenses(lensAssets);
+  calibrator->setBoard(PhRef<PhCalibrationBoardResource>(boardAsset));
+
+  // Where the board is held, in the first camera's frame: where the first
+  // two see it, then off to the right where the second and third do.
+  const std::vector<PhMatrix4f> places = {
+      makePose(-0.35f, 0.0f, 0.01f, 0.19f, -0.07f, 1.04f),
+      makePose(0.41f, -0.09f, 0.06f, 0.17f, 0.02f, 1.05f),
+      makePose(0.25f, -0.32f, 0.08f, 0.4f, 0.02f, 0.94f),
+      makePose(0.23f, 0.44f, -0.16f, 0.29f, 0.06f, 0.92f),
+      makePose(-0.32f, 0.28f, -0.08f, 0.37f, -0.02f, 0.94f),
+      makePose(-0.09f, 0.2f, -0.12f, 0.39f, -0.04f, 0.97f),
+      makePose(0.11f, 0.7f, 0.19f, 1.18f, -0.07f, 1.19f),
+      makePose(0.15f, 0.75f, 0.01f, 1.09f, -0.03f, 1.04f),
+      makePose(0.28f, 0.89f, -0.1f, 1.22f, 0.07f, 1.1f),
+      makePose(-0.1f, 0.47f, 0.09f, 1.18f, 0.03f, 1.06f),
+      makePose(0.0f, 0.7f, 0.02f, 1.15f, 0.06f, 1.16f),
+      makePose(0.25f, 0.72f, 0.09f, 1.18f, 0.0f, 1.06f)};
+  int withFirstAndThird = 0;
+  for (const PhMatrix4f &place : places) {
+    std::vector<std::shared_ptr<PhImage>> pictures;
+    for (size_t c = 0; c < lenses.size(); ++c)
+      pictures.push_back(
+          photograph(*boardImage, board, lenses[c],
+                     PhMatrix4f(truth[c].toEigen() * place.toEigen())));
+    std::atomic<bool> done{false};
+    ASSERT_TRUE(calibrator->capture([&](bool) { done = true; }));
+    showUntilDone(cameras, pictures, done);
+    const auto views = calibrator->getViews();
+    if (!views.empty() && views.size() > 0 &&
+        views.back().cameras.size() == 3 &&
+        !views.back().cameras[0].ids.empty() &&
+        !views.back().cameras[2].ids.empty())
+      ++withFirstAndThird;
+  }
+  ASSERT_GE(calibrator->getViewCount(), 10) << calibrator->getStatus();
+  EXPECT_EQ(withFirstAndThird, 0) << "the third should not see with the first";
+
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  std::cout << calibrator->getSolution() << "\n";
+  EXPECT_LT(calibrator->getRms(), 0.5);
+  for (size_t c = 1; c < truth.size(); ++c) {
+    const PhMatrix4f found = calibrator->getFromFirst(static_cast<int>(c));
+    for (int r = 0; r < 3; ++r)
+      EXPECT_NEAR(found(r, 3), truth[c](r, 3), 0.002f) << c << " " << r;
+    const Eigen::Matrix3f turn =
+        found.toEigen().topLeftCorner<3, 3>() *
+        truth[c].toEigen().topLeftCorner<3, 3>().transpose();
+    EXPECT_LT(Eigen::AngleAxisf(turn).angle(), 0.002f) << c;
+    std::cout << "camera " << c + 1 << ": "
+              << (found.toEigen().topRightCorner<3, 1>() -
+                  truth[c].toEigen().topRightCorner<3, 1>())
+                         .norm() *
+                     1000.0f
+              << " mm, " << Eigen::AngleAxisf(turn).angle() * 57.2958f
+              << " deg off\n";
+  }
+  ASSERT_EQ(calibrator->getViewErrors().size(),
+            static_cast<size_t>(calibrator->getViewCount()));
+
+  // Kept with the project: what was solved comes back.
+  auto back = std::make_shared<PhMultiCameraCalibratorResource>();
+  PhReflectionArchive::load(
+      back.get(), back->getTypeInfo(),
+      PhReflectionArchive::save(calibrator.get(), calibrator->getTypeInfo()));
+  EXPECT_TRUE(back->hasSolution());
+  EXPECT_EQ(back->getViewCount(), calibrator->getViewCount());
+
+  // Handed to a scene: the third camera is put where it is from the first.
+  PhScene3d scene;
+  std::vector<PhCameraComponent3d *> components;
+  std::vector<PhNode3d *> nodes;
+  for (size_t c = 0; c < lenses.size(); ++c) {
+    auto *node = scene.getRootNode()->addChild(
+        std::make_unique<PhNode3d>("Camera " + std::to_string(c + 1)));
+    auto component = std::make_shared<PhCameraComponent3d>();
+    component->setCalibrator(PhRef<PhLensCalibratorResource>(lensAssets[c]));
+    component->setMultiCamera(
+        PhRef<PhMultiCameraCalibratorResource>(calibrator));
+    components.push_back(component.get());
+    nodes.push_back(node);
+    node->addComponent(std::move(component));
+  }
+  nodes[0]->transform().setPosition(PhVector3f(1.0f, 1.5f, -2.0f));
+  PhPlaceCameraFromGroupCommand place(components[2]);
+  place.execute();
+  const PhMatrix4f mirror = phSensorOpticalToScene();
+  const PhMatrix4f relation(nodes[0]->getWorldMatrix().inverse() *
+                            nodes[2]->getWorldMatrix());
+  const PhMatrix4f expected(mirror * PhMatrix4f(truth[2].inverse()) * mirror);
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(relation(r, 3), expected(r, 3), 0.003f) << r;
+  place.undo();
+  EXPECT_EQ(nodes[2]->transform().position(), PhVector3f::Zero());
+  // The first is what the others are placed from.
+  PhPlaceCameraFromGroupCommand first(components[0]);
+  first.execute();
+  EXPECT_EQ(nodes[0]->transform().position(), PhVector3f(1.0f, 1.5f, -2.0f));
+
+  // The worst place goes, and it solves again without it.
+  const int before = calibrator->getViewCount();
+  calibrator->removeWorstView();
+  EXPECT_EQ(calibrator->getViewCount(), before - 1);
+  EXPECT_TRUE(calibrator->hasSolution());
+}
+
+TEST_F(PhCvCalibrationRender, AMultiCameraCalibratorSaysWhatIsMissing) {
+  PhMultiCameraCalibratorResource calibrator;
+  EXPECT_FALSE(calibrator.captureAndWait());
+  EXPECT_NE(calibrator.getStatus().find("board"), std::string::npos)
+      << calibrator.getStatus();
+  EXPECT_FALSE(calibrator.solve());
+  calibrator.removeWorstView();
+  EXPECT_NE(calibrator.getStatus().find("Solve first"), std::string::npos)
+      << calibrator.getStatus();
+}
+
+// ── Features, two views ────────────────────────────────────────────────────
+namespace {
+
+// Blocks of colour scattered on white: what a feature finder holds on to.
+std::shared_ptr<PhImage> scatteredTexture(int seed) {
+  cv::Mat texture(560, 800, CV_8UC4, cv::Scalar(255, 255, 255, 255));
+  std::mt19937 random(static_cast<unsigned>(seed));
+  std::uniform_int_distribution<int> x(0, 780), y(0, 540), size(6, 40),
+      level(0, 230);
+  for (int i = 0; i < 700; ++i) {
+    const cv::Point corner(x(random), y(random));
+    cv::rectangle(texture, corner,
+                  corner + cv::Point(size(random), size(random)),
+                  cv::Scalar(level(random), level(random), level(random), 255),
+                  cv::FILLED);
+  }
+  return softened(*PhCv::toImage(texture), 0.8);
+}
+
+// Two textured walls at different depths and angles, as a camera at `pose`
+// (first camera -> this one) sees them: the nearer where they overlap.
+std::shared_ptr<PhImage>
+twoWalls(const PhCameraIntrinsics &k, const PhMatrix4f &pose,
+         const std::vector<PhMatrix4f> &walls,
+         const std::vector<std::shared_ptr<PhImage>> &textures,
+         const PhCalibrationBoard &size) {
+  std::shared_ptr<PhImage> out;
+  for (size_t w = 0; w < walls.size(); ++w) {
+    const auto picture = photograph(
+        *textures[w], size, k, PhMatrix4f(pose.toEigen() * walls[w].toEigen()));
+    if (!out) {
+      out = picture;
+      continue;
+    }
+    for (size_t i = 0; i < out->totalBytes(); ++i)
+      out->data()[i] = std::min(out->data()[i], picture->data()[i]);
+  }
+  return out;
+}
+
+} // namespace
+
+// Two pictures of a room: matched by how they look, then sorted by the geometry
+// they share. What is kept is right by the room's true geometry.
+TEST_F(PhCvCalibrationRender, FeaturesMatchedAcrossTwoViewsGiveTheirGeometry) {
+  const PhCameraIntrinsics k = truthLens();
+  PhCalibrationBoard size;
+  size.columns = 10;
+  size.rows = 7;
+  size.spacing = 0.2f; // a 2 m x 1.4 m wall
+  const std::vector<PhMatrix4f> walls = {
+      makePose(0.0f, 0.35f, 0.0f, -0.5f, 0.0f, 3.0f),
+      makePose(0.05f, -0.4f, 0.02f, 0.7f, 0.1f, 4.0f)};
+  const std::vector<std::shared_ptr<PhImage>> textures = {scatteredTexture(1),
+                                                          scatteredTexture(2)};
+  const PhMatrix4f second = makePose(0.01f, -0.1f, 0.0f, -0.35f, 0.0f, 0.05f);
+  const auto first = twoWalls(k, PhMatrix4f::Identity(), walls, textures, size);
+  const auto other = twoWalls(k, second, walls, textures, size);
+
+  PhMatchFeaturesNode match;
+  match.findInput("first")->setValue(PhVariant(first));
+  match.findInput("second")->setValue(PhVariant(other));
+  ASSERT_TRUE(match.prepareJob());
+  match.runJob();
+  match.publishResult();
+  ASSERT_EQ(match.findOutput("error")->value().toString(), "");
+  const auto matches = match.findOutput("matches")->value().getAs<PhTensor>();
+  ASSERT_NE(matches, nullptr);
+  EXPECT_NE(match.findOutput("image")->value().getAs<PhImage>(), nullptr);
+
+  PhFundamentalMatrixNode fit;
+  fit.findInput("matches")->setValue(PhVariant(matches));
+  fit.process();
+  ASSERT_EQ(fit.findOutput("error")->value().toString(), "");
+  const auto inliers = fit.findOutput("inliers")->value().getAs<PhTensor>();
+  ASSERT_NE(inliers, nullptr);
+
+  // The truth: K^-T [t]x R K^-1.
+  Eigen::Matrix3f K;
+  K << k.fx, 0, k.cx, 0, k.fy, k.cy, 0, 0, 1;
+  const Eigen::Matrix4f m = second.toEigen();
+  const Eigen::Vector3f t = m.topRightCorner<3, 1>();
+  Eigen::Matrix3f cross;
+  cross << 0, -t.z(), t.y(), t.z(), 0, -t.x(), -t.y(), t.x(), 0;
+  const Eigen::Matrix3f truth =
+      K.inverse().transpose() * cross * m.topLeftCorner<3, 3>() * K.inverse();
+  int right = 0;
+  for (int64_t i = 0; i < inliers->dim(0); ++i) {
+    const float *row = inliers->floatData() + 4 * i;
+    const Eigen::Vector3f line = truth * Eigen::Vector3f(row[0], row[1], 1.0f);
+    const float off =
+        std::abs(line.dot(Eigen::Vector3f(row[2], row[3], 1.0f))) /
+        std::hypot(line.x(), line.y());
+    right += off < 1.5f;
+  }
+  std::cout << matches->dim(0) << " matched, " << inliers->dim(0) << " kept, "
+            << right << " right by the room, "
+            << fit.findOutput("rms")->value().toDouble() << " px\n";
+  EXPECT_GT(inliers->dim(0), 100);
+  EXPECT_GE(right, inliers->dim(0) * 95 / 100);
+  EXPECT_FALSE(fit.findOutput("flat")->value().toBool());
+}
+
+// Corners of a chessboard drawn in, found to a fraction of a pixel.
+TEST(PhCvCornersNode, FindsTheCornersOfAChessboard) {
+  constexpr int kCell = 40;
+  cv::Mat board(8 * kCell + 80, 10 * kCell + 80, CV_8UC4,
+                cv::Scalar(255, 255, 255, 255));
+  for (int r = 0; r < 8; ++r)
+    for (int c = 0; c < 10; ++c)
+      if ((r + c) % 2)
+        cv::rectangle(
+            board, cv::Point(40 + c * kCell, 40 + r * kCell),
+            cv::Point(40 + (c + 1) * kCell - 1, 40 + (r + 1) * kCell - 1),
+            cv::Scalar(0, 0, 0, 255), cv::FILLED);
+  const auto picture = softened(*PhCv::toImage(board), 1.0);
+
+  for (const auto method :
+       {PhCvCornerMethod::Harris, PhCvCornerMethod::ShiTomasi}) {
+    PhCvCornersNode node;
+    node.setMethod(method);
+    node.setMinDistance(10.0f);
+    node.findInput("image")->setValue(PhVariant(picture));
+    node.process();
+    const auto corners = node.findOutput("corners")->value().getAs<PhTensor>();
+    ASSERT_NE(corners, nullptr);
+    int found = 0;
+    double worst = 0.0;
+    for (int r = 1; r < 8; ++r)
+      for (int c = 1; c < 10; ++c) {
+        // The corner between four cells: half a pixel before the next cell's
+        // first pixel.
+        const float x = 40.0f + c * kCell - 0.5f;
+        const float y = 40.0f + r * kCell - 0.5f;
+        double nearest = 1e9;
+        for (int64_t i = 0; i < corners->dim(0); ++i)
+          nearest = std::min<double>(
+              nearest, std::hypot(corners->floatData()[3 * i] - x,
+                                  corners->floatData()[3 * i + 1] - y));
+        if (nearest < 2.0) {
+          ++found;
+          worst = std::max(worst, nearest);
+        }
+      }
+    std::cout << (method == PhCvCornerMethod::Harris ? "Harris" : "Shi-Tomasi")
+              << ": " << found << " of 63 corners, worst " << worst << " px, "
+              << corners->dim(0) << " in all\n";
+    EXPECT_EQ(found, 63);
+    EXPECT_LT(worst, 0.3);
+    EXPECT_NE(node.findOutput("image")->value().getAs<PhImage>(), nullptr);
+  }
 }

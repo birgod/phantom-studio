@@ -57,6 +57,10 @@ struct PhProjectorRenderData {
   // tiles starting at occlusionTile.
   float range = 20.0f;
   float atlasTilesPerSide = 1.0f;
+
+  // A frustum projector's lens, when it bends: viewProjection is then the
+  // wider frame's.
+  PhProjectorLensBend lensBend;
 };
 
 struct PhDepthRender3dContext {

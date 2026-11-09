@@ -9,6 +9,7 @@
 #include "PhLensCalibratorResource.hpp"
 #include "PhLidarCameraCalibratorResource.hpp"
 #include "PhLog.hpp"
+#include "PhMultiCameraCalibratorResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhProjectionScan3d.hpp"
 #include "PhProjectorCalibratorResource.hpp"
@@ -332,6 +333,46 @@ bool PhPlaceCameraFromPairCommand::work(PhObject &component,
   return true;
 }
 
+PhNode3d *PhPlaceCameraFromGroupCommand::nodeOf(PhObject &component) const {
+  auto *camera = dynamic_cast<PhCameraComponent3d *>(&component);
+  return camera ? camera->getNode() : nullptr;
+}
+
+bool PhPlaceCameraFromGroupCommand::work(PhObject &component,
+                                         PhMatrix4f &world) {
+  constexpr const char *kName = "Place From Multi-Camera";
+  auto *camera = dynamic_cast<PhCameraComponent3d *>(&component);
+  const auto group = camera->getMultiCamera();
+  if (!group.get() || !group->hasSolution()) {
+    PH_LOG_WARN("{}: the camera's Multi-Camera Calibrator has no answer.",
+                kName);
+    return false;
+  }
+  const int index = group->indexOfLens(camera->getCalibrator().get());
+  if (index < 0) {
+    PH_LOG_WARN("{}: this camera's Lens Calibrator is not one of the "
+                "Multi-Camera Calibrator's lenses.",
+                kName);
+    return false;
+  }
+  if (index == 0) {
+    PH_LOG_WARN("{}: this is the first camera, which the others are placed "
+                "from.",
+                kName);
+    return false;
+  }
+  const auto lenses = group->getLenses();
+  PhNode3d *node = camera->getNode();
+  const PhMatrix4f eye(phCameraWorldFromPose(
+      group->getFromFirst(index),
+      cameraEye(*node, lenses.empty() ? nullptr : lenses.front().get(),
+                kName)));
+  const PhMatrix4f eyeInNode(node->getWorldMatrix().inverse() *
+                             camera->getEyeMatrix());
+  world = PhMatrix4f(eye * eyeInNode.inverse());
+  return true;
+}
+
 PhNode3d *
 PhPlaceScannerFromCalibratorCommand::nodeOf(PhObject &component) const {
   auto *sensor = dynamic_cast<PhSensorComponent3d *>(&component);
@@ -390,6 +431,13 @@ PH_REGISTRATION {
       .module("Operation")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place From Pair"))
+      .constructor<PhObject *>()
+      .params({"component"});
+
+  PhType<PhPlaceCameraFromGroupCommand>("PlaceCameraFromGroupCommand")
+      .module("Operation")
+      .base_class<PhPlaceFromCalibratorCommand>()
+      .type_meta("label", std::string("Place From Multi-Camera"))
       .constructor<PhObject *>()
       .params({"component"});
 

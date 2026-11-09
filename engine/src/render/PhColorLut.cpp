@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -93,6 +94,23 @@ PhColorLut PhColorLut::identity(int size) {
       for (int r = 0; r < size; ++r)
         lut.setEntry(r, g, b, PhColor(r * step, g * step, b * step, 1.0f));
   return lut;
+}
+
+std::string PhColorLut::toCube() const {
+  std::string out;
+  if (!isValid())
+    return out;
+  out.reserve(static_cast<size_t>(_size) * _size * _size * 28 + 64);
+  if (!_title.empty())
+    out += "TITLE \"" + _title + "\"\n";
+  out += "LUT_3D_SIZE " + std::to_string(_size) + "\n";
+  char row[64];
+  for (size_t i = 0; i + 2 < _data.size(); i += 3) {
+    std::snprintf(row, sizeof(row), "%.6f %.6f %.6f\n", _data[i], _data[i + 1],
+                  _data[i + 2]);
+    out += row;
+  }
+  return out;
 }
 
 PhColor PhColorLut::entry(int r, int g, int b) const {

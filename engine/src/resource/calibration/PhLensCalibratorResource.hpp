@@ -90,6 +90,8 @@ public:
   bool isSolving() const;
   // Drops the view the last solution fitted worst, and solves again.
   void removeWorstView();
+  // Each view's error as last solved, in pixels.
+  std::vector<double> getViewErrors() const;
   void clearViews();
 
   // Where the camera is relative to the board in view now, through `intrinsics`

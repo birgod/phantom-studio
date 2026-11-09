@@ -52,8 +52,12 @@ struct ProjectorSlot {
   // x = shape (0 frustum, 1 panoramic), y = layout, z = range,
   // w = atlas tiles per side
   float shape[4];
+  float bendFrame[4];
+  float bendPixel[4];
+  float bendRadial[4];
+  float bendRational[4];
 };
-static_assert(sizeof(ProjectorSlot) == 80, "ProjectorSlot must be 80 bytes");
+static_assert(sizeof(ProjectorSlot) == 144, "ProjectorSlot must be 144 bytes");
 
 struct ProjectorBlock {
   ProjectorSlot projectors[MAX_PROJECTORS];
@@ -62,8 +66,8 @@ struct ProjectorBlock {
   // one blend state.
   int32_t projectorCount[4];
 };
-static_assert(sizeof(ProjectorBlock) == 336,
-              "ProjectorBlock must be 336 bytes");
+static_assert(sizeof(ProjectorBlock) == 592,
+              "ProjectorBlock must be 592 bytes");
 
 // Normal, Additive, Multiply -- mirrors PhProjectorComponent3d::BlendMode.
 constexpr size_t BLEND_MODE_COUNT = 3;
@@ -312,6 +316,16 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
     slot.shape[1] = static_cast<float>(projector.layout);
     slot.shape[2] = projector.range;
     slot.shape[3] = projector.atlasTilesPerSide;
+    if (projector.lensBend.bends) {
+      std::memcpy(slot.bendFrame, projector.lensBend.frame,
+                  sizeof(slot.bendFrame));
+      std::memcpy(slot.bendPixel, projector.lensBend.pixel,
+                  sizeof(slot.bendPixel));
+      std::memcpy(slot.bendRadial, projector.lensBend.coeffs,
+                  sizeof(slot.bendRadial));
+      std::memcpy(slot.bendRational, projector.lensBend.coeffs + 4,
+                  sizeof(slot.bendRational));
+    }
   }
 
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));

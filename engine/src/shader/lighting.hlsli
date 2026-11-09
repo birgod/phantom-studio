@@ -38,6 +38,11 @@ cbuffer LightBlock : register(b1, space3)
     float4x4 lightFrustum[PH_MAX_LIGHTS];
     // xy=cookie tile origin in uv, z=extent, w=1 when an image is bound
     float4 lightCookieTile[PH_MAX_LIGHTS];
+    // A projector's lens (phBendToPicture): zero width when it bends nothing
+    float4 lightBendFrame[PH_MAX_LIGHTS];
+    float4 lightBendPixel[PH_MAX_LIGHTS];
+    float4 lightBendRadial[PH_MAX_LIGHTS];
+    float4 lightBendRational[PH_MAX_LIGHTS];
 };
 
 // Every shadow map this frame, packed into tiles of one texture. Which slot it
@@ -186,10 +191,20 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
                 lightFrustum[i], worldPos, lightCookieTile[i].xyz);
             if (!lookup.inside)
                 return false;
+            // Through the lens: which pixel of the picture lands here, if
+            // any does -- with or without an image, the lens decides what
+            // is lit.
+            float2 picture;
+            if (!phBendToPicture(lookup.local, lightBendFrame[i],
+                                 lightBendPixel[i], lightBendRadial[i],
+                                 lightBendRational[i], picture))
+                return false;
             if (lightCookieTile[i].w > 0.5)
             {
+                float2 cookieUv = lightCookieTile[i].xy +
+                                  picture * lightCookieTile[i].z;
                 float4 image = cookieAtlasMap.SampleLevel(cookieAtlasSmp,
-                                                          lookup.uv, 0);
+                                                          cookieUv, 0);
                 // The image is authored for display; the scene is lit in
                 // linear, the same conversion an unlit surface makes.
                 result.radiance = pow(max(image.rgb, 0.0), 2.2) * image.a;

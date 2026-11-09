@@ -388,8 +388,8 @@ TEST(PhAssetServerTest, MoveAssetKeepsItsIdAndTakesItsData) {
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->id, id);
   EXPECT_EQ(as.getById(id), asset);
-  EXPECT_TRUE(
-      fs::equivalent(PhAssetServer::resolveSource(*asset), sub / "balloons.xml"));
+  EXPECT_TRUE(fs::equivalent(PhAssetServer::resolveSource(*asset),
+                             sub / "balloons.xml"));
 }
 
 // A folder takes what is in it along, and each asset's data is found at its
@@ -398,8 +398,8 @@ TEST(PhAssetServerTest, MoveFolderCarriesItsAssets) {
   TempProject p;
   const fs::path modelDir = p.root / "external" / "model";
   fs::create_directories(modelDir / "data");
-  std::FILE *h = std::fopen((modelDir / "data" / "nested.png").string().c_str(),
-                            "w");
+  std::FILE *h =
+      std::fopen((modelDir / "data" / "nested.png").string().c_str(), "w");
   std::fputs("x", h);
   std::fclose(h);
 
@@ -451,8 +451,8 @@ TEST(PhAssetServerTest, RenameFolderKeepsItsAssetsData) {
   PhFilePath::setAssetsRoot(p.assets.string());
   const fs::path modelDir = p.root / "external" / "model";
   fs::create_directories(modelDir / "data");
-  std::FILE *h = std::fopen((modelDir / "data" / "nested.png").string().c_str(),
-                            "w");
+  std::FILE *h =
+      std::fopen((modelDir / "data" / "nested.png").string().c_str(), "w");
   std::fputs("x", h);
   std::fclose(h);
 
@@ -460,21 +460,20 @@ TEST(PhAssetServerTest, RenameFolderKeepsItsAssetsData) {
   as.initialize();
   ASSERT_TRUE(as.importAsset(modelDir.string(), p.assets.string()).succeeded);
   const std::string id =
-      as.getByPath((p.assets / "model" / "data" / "nested.asset").string())
-          ->id;
+      as.getByPath((p.assets / "model" / "data" / "nested.asset").string())->id;
 
   ASSERT_TRUE(as.renameFolder((p.assets / "model").string(), "renamed"));
-  const PhAsset *asset = as.getByPath(
-      (p.assets / "renamed" / "data" / "nested.asset").string());
+  const PhAsset *asset =
+      as.getByPath((p.assets / "renamed" / "data" / "nested.asset").string());
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->id, id);
   EXPECT_TRUE(fs::exists(PhAssetServer::resolveSource(*asset)))
       << "the asset still names " << asset->source;
   EXPECT_TRUE(fs::equivalent(PhAssetServer::resolveSource(*asset),
                              p.assets / "renamed" / "data" / "nested.png"));
-  EXPECT_EQ(as.getByPath((p.assets / "model" / "data" / "nested.asset")
-                             .string()),
-            nullptr);
+  EXPECT_EQ(
+      as.getByPath((p.assets / "model" / "data" / "nested.asset").string()),
+      nullptr);
 }
 
 TEST(PhAssetServerTest, MoveFolderIntoItselfIsRefused) {
@@ -648,6 +647,26 @@ TEST(PhAssetImporterTest, ReimportReplaysTheImporterAndKeepsTheId) {
   ASSERT_NE(after, nullptr);
   EXPECT_EQ(after->id, originalId); // references stay valid
   EXPECT_EQ(after->importer, "widget");
+}
+
+// Importing the same source again keeps the asset's id, and what is handed back
+// to reveal is that id -- not the new one the importer made before it was
+// found to be the same.
+TEST(PhAssetImporterTest, ImportingTheSameSourceAgainHandsBackTheKeptId) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  const fs::path source = writeFile(p.assets / "table.txt", "one");
+  const PhImportResult first =
+      as.importAsset(source.string(), p.assets.string());
+  ASSERT_TRUE(first.succeeded);
+  writeFile(p.assets / "table.txt", "two");
+  const PhImportResult second =
+      as.importAsset(source.string(), p.assets.string());
+  ASSERT_TRUE(second.succeeded);
+  EXPECT_EQ(second.mainAssetId, first.mainAssetId);
+  EXPECT_EQ(as.getByPath((p.assets / "table.asset").string())->id,
+            first.mainAssetId);
 }
 
 // An internally authored asset has no importer to replay.
@@ -825,9 +844,8 @@ TEST(PhPluginAssetTest, MoveIntoOrOutOfAPluginIsRefused) {
   EXPECT_TRUE(as.move((plugin.project.assets / "balloons.asset").string(),
                       plugin.assets.string())
                   .empty());
-  EXPECT_TRUE(
-      as.move(plugin.assetFile.string(), plugin.project.assets.string())
-          .empty());
+  EXPECT_TRUE(as.move(plugin.assetFile.string(), plugin.project.assets.string())
+                  .empty());
   EXPECT_TRUE(fs::exists(plugin.assetFile));
   EXPECT_TRUE(fs::exists(plugin.project.assets / "balloons.asset"));
 }
@@ -897,8 +915,8 @@ TEST(PhAssetServerTest, RenameScriptAssetInANonAsciiProjectPath) {
   as.initialize();
 
   const fs::path assetFile = assets / "Spinner.asset";
-  ASSERT_TRUE(as.createAsset("ScriptResource", PhFilePath::toUtf8(assetFile),
-                             ".py"));
+  ASSERT_TRUE(
+      as.createAsset("ScriptResource", PhFilePath::toUtf8(assetFile), ".py"));
   ASSERT_TRUE(fs::exists(assets / "Spinner.py"));
 
   ASSERT_TRUE(as.renameAsset(PhFilePath::toUtf8(assetFile), "Rotator"));

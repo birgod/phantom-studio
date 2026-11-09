@@ -311,3 +311,61 @@ PH_REGISTRATION {
       .params({"width", "height"})
       .meta(PhMeta::ReadOnly, true);
 }
+
+PhIdealFrame PhCameraIntrinsics::straightFrame() const {
+  PhIdealFrame frame;
+  if (!isValid())
+    return frame;
+  frame.left = (-0.5f - cx) / fx;
+  frame.right = (static_cast<float>(width) - 0.5f - cx) / fx;
+  frame.top = (-0.5f - cy) / fy;
+  frame.bottom = (static_cast<float>(height) - 0.5f - cy) / fy;
+  return frame;
+}
+
+PhIdealFrame PhCameraIntrinsics::coverFrame(float mostOverscan, int columns,
+                                            int rows) const {
+  const PhIdealFrame frame = straightFrame();
+  if (!isValid() || !hasDistortion())
+    return frame;
+  columns = std::max(columns, 2);
+  rows = std::max(rows, 2);
+  PhIdealFrame cover = frame;
+  for (int row = 0; row < rows; ++row)
+    for (int column = 0; column < columns; ++column) {
+      const float px = static_cast<float>(column) /
+                           static_cast<float>(columns - 1) *
+                           static_cast<float>(width) -
+                       0.5f;
+      const float py = static_cast<float>(row) / static_cast<float>(rows - 1) *
+                           static_cast<float>(height) -
+                       0.5f;
+      const PhVector2f ray =
+          undistort(PhVector2f((px - cx) / fx, (py - cy) / fy));
+      cover.left = std::min(cover.left, ray.x());
+      cover.right = std::max(cover.right, ray.x());
+      cover.top = std::min(cover.top, ray.y());
+      cover.bottom = std::max(cover.bottom, ray.y());
+    }
+  const float spareX = 0.5f * frame.width() * (mostOverscan - 1.0f);
+  const float spareY = 0.5f * frame.height() * (mostOverscan - 1.0f);
+  cover.left = std::max(cover.left, frame.left - spareX);
+  cover.right = std::min(cover.right, frame.right + spareX);
+  cover.top = std::max(cover.top, frame.top - spareY);
+  cover.bottom = std::min(cover.bottom, frame.bottom + spareY);
+  return cover;
+}
+
+PhMatrix4f phOverscanMatrix(const PhIdealFrame &frame,
+                            const PhIdealFrame &wider) {
+  PhMatrix4f out = PhMatrix4f::Identity();
+  if (wider.width() <= 0.0f || wider.height() <= 0.0f)
+    return out;
+  const float a = frame.width() / wider.width();
+  const float d = frame.height() / wider.height();
+  out(0, 0) = a;
+  out(0, 3) = 2.0f * (frame.left - wider.left) / wider.width() - 1.0f + a;
+  out(1, 1) = d;
+  out(1, 3) = 1.0f - 2.0f * (frame.top - wider.top) / wider.height() - d;
+  return out;
+}

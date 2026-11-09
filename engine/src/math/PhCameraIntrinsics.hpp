@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhMatrix.hpp"
 #include "PhVector.hpp"
 #include <array>
 #include <cstdint>
@@ -18,6 +19,16 @@ enum class PhLensDistortion : uint8_t {
   BrownConrady,
   InverseBrownConrady,
   KannalaBrandt4,
+};
+
+// A box in ideal coordinates: at unit depth, x right, y down.
+struct PhIdealFrame {
+  float left = 0.0f;
+  float top = 0.0f;
+  float right = 0.0f;
+  float bottom = 0.0f;
+  float width() const { return right - left; }
+  float height() const { return bottom - top; }
 };
 
 // A camera's or a projector's optics, in pixels of the image it was measured
@@ -67,9 +78,23 @@ struct PH_API PhCameraIntrinsics {
   // covers it, and what overhangs cut off, as a camera crops to its target.
   PhCameraIntrinsics filling(int newWidth, int newHeight) const;
 
+  // The picture's own edges, straight: half a pixel outside its outer centres.
+  PhIdealFrame straightFrame() const;
+  // Where the picture looks through the lens: the straight frame grown to take
+  // in every pixel's ray, sampled on a grid of `columns` by `rows`, but to no
+  // more than `mostOverscan` times its own size (a fisheye looks further than
+  // any straight frame can).
+  PhIdealFrame coverFrame(float mostOverscan = 2.0f, int columns = 65,
+                          int rows = 37) const;
+
   // An ideal pinhole with a vertical field of view, centred: how a rendered or
   // simulated camera (MuJoCo's fovy) describes itself.
   static PhCameraIntrinsics fromFovY(int width, int height, float fovYRadians);
 
   bool operator==(const PhCameraIntrinsics &) const = default;
 };
+
+// From clip space where `frame` is -1 to 1 (y up) to one where `wider` is:
+// multiplied onto a view-projection drawn for `frame`, it draws `wider`.
+PH_API PhMatrix4f phOverscanMatrix(const PhIdealFrame &frame,
+                                   const PhIdealFrame &wider);

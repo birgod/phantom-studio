@@ -42,6 +42,9 @@ struct PhProjectorCalibratorResource::Impl {
   float throwRatio = 0.0f;
   PhVector2f lensShift = PhVector2f::Zero();
   bool solveShift = true;
+  bool solveDistortion = true;
+  // Each view's error as last solved, in pixels; negative for one not used.
+  std::vector<double> viewErrors;
 };
 
 PhProjectorCalibratorResource::PhProjectorCalibratorResource()
@@ -295,10 +298,41 @@ void PhProjectorCalibratorResource::clearViews() {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->views.clear();
+    _impl->viewErrors.clear();
     _impl->intrinsics = {};
   }
   say("Views cleared.");
   notifyPropertyChanged("views");
+}
+
+void PhProjectorCalibratorResource::removeWorstView() {
+  size_t worst = 0;
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->viewErrors.size() != _impl->views.size() ||
+        _impl->views.empty()) {
+      worst = 0;
+    } else {
+      worst = static_cast<size_t>(std::ranges::max_element(_impl->viewErrors) -
+                                  _impl->viewErrors.begin()) +
+              1;
+      _impl->views.erase(_impl->views.begin() +
+                         static_cast<std::ptrdiff_t>(worst - 1));
+      _impl->viewErrors.clear();
+    }
+  }
+  if (!worst) {
+    say("Solve first: that says which view fits worst.");
+    return;
+  }
+  notifyPropertyChanged("views");
+  if (solve())
+    say(std::format("Dropped view {}. {}", worst, getSolution()));
+}
+
+std::vector<double> PhProjectorCalibratorResource::getViewErrors() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->viewErrors;
 }
 
 bool PhProjectorCalibratorResource::solve() {
@@ -364,7 +398,9 @@ bool PhProjectorCalibratorResource::solve() {
   // it each thrown corner fell.
   std::vector<PhCalibrationView> thrown;
   std::vector<PhMatrix4f> opticalFromSurface;
-  for (const PhProjectorView &view : views) {
+  std::vector<size_t> used; // which of `views` each of `thrown` is
+  for (size_t index = 0; index < views.size(); ++index) {
+    const PhProjectorView &view = views[index];
     const PhCameraIntrinsics camera =
         cameraLens(view.printed.width, view.printed.height);
     if (!camera.isValid()) {
@@ -410,6 +446,7 @@ bool PhProjectorCalibratorResource::solve() {
     if (onSurface.objectPoints.size() >= 6) {
       thrown.push_back(std::move(onSurface));
       opticalFromSurface.push_back(pose.opticalFromObject);
+      used.push_back(index);
     }
   }
   if (thrown.size() < kFewestViews) {
@@ -418,7 +455,11 @@ bool PhProjectorCalibratorResource::solve() {
   }
 
   PhIntrinsicsOptions options;
-  options.noDistortion = true;
+  options.noDistortion = !getSolveDistortion();
+  // Radial only. A tangential term moves the picture as a shifted centre
+  // does, and a projector's centre is far off its middle (its lens shift):
+  // solved together, the shift came out 60 pixels wrong from eight views.
+  options.zeroTangent = true;
   const PhIntrinsicsSolution lens =
       server->solveIntrinsics(thrown, width, height, options);
   if (!lens.solved) {
@@ -436,15 +477,34 @@ bool PhProjectorCalibratorResource::solve() {
     say("Could not place the projector.");
     return false;
   }
+  std::vector<double> errors(views.size(), -1.0);
+  for (size_t v = 0; v < used.size() && v < lens.viewRms.size(); ++v)
+    errors[used[v]] = lens.viewRms[v];
   {
     std::lock_guard lock(_impl->mutex);
     _impl->intrinsics = lens.intrinsics;
     _impl->opticalFromCamera = phAveragePose(relations);
     _impl->rms = lens.rms;
+    _impl->viewErrors = std::move(errors);
   }
   say(std::format("Solved: {:.3f} px from {} views.", lens.rms, thrown.size()));
   notifyPropertyChanged("solution");
   return true;
+}
+
+bool PhProjectorCalibratorResource::getSolveDistortion() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->solveDistortion;
+}
+
+void PhProjectorCalibratorResource::setSolveDistortion(bool solve) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->solveDistortion == solve)
+      return;
+    _impl->solveDistortion = solve;
+  }
+  notifyPropertyChanged("solveDistortion");
 }
 
 float PhProjectorCalibratorResource::getBaseline() const {
@@ -660,6 +720,13 @@ PH_REGISTRATION {
       .property("views", &PhProjectorCalibratorResource::getViews,
                 &PhProjectorCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
+      .property("solveDistortion",
+                &PhProjectorCalibratorResource::getSolveDistortion,
+                &PhProjectorCalibratorResource::setSolveDistortion)
+      .meta(PhMeta::Description,
+            "Works out how the projector's lens bends too (radially: k1 and "
+            "k2), which its light and the picture rendered for it then draw. "
+            "Off, a straight lens.")
       .readonly_property("viewCount",
                          &PhProjectorCalibratorResource::getViewCount)
       .meta(PhMeta::Transient, true)
@@ -669,6 +736,17 @@ PH_REGISTRATION {
       .method("capture", &PhProjectorCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")
       .meta(PhMeta::Description, "Counts what is in view now.")
+      .readonly_property("viewErrors",
+                         &PhProjectorCalibratorResource::getViewErrors)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "Each view's error as last solved, in pixels: the one far above "
+            "the rest is the one to drop (-1: not used).")
+      .method("removeWorstView",
+              &PhProjectorCalibratorResource::removeWorstView)
+      .meta(PhMeta::AssetAction, "Remove Worst View")
+      .meta(PhMeta::Description,
+            "Drops the view the last solution fitted worst, and solves again.")
       .method("scanView", &PhProjectorCalibratorResource::scanView)
       .meta(PhMeta::AssetAction, "Scan View")
       .meta(PhMeta::Description,

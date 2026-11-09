@@ -5,6 +5,7 @@
 #include "PhLensCalibratorResource.hpp"
 #include "PhLensResource.hpp"
 #include "PhLensedOptics.hpp"
+#include "PhMultiCameraCalibratorResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhPointAlignResource.hpp"
 #include "PhPrimitiveBatch.hpp"
@@ -213,6 +214,7 @@ float aspectRatioOf(const PhVector2i &resolution) {
 struct PhCameraComponent3d::Impl {
   PhRef<PhHandEyeCalibratorResource> handEye;
   PhRef<PhCameraPairCalibratorResource> cameraPair;
+  PhRef<PhMultiCameraCalibratorResource> multiCamera;
   PhRef<PhPointAlignResource> pointAlign;
   PhProjection3d projection; // as typed
   PhVector2i resolution = PhVector2i(1920, 1080);
@@ -670,6 +672,17 @@ void PhCameraComponent3d::setCameraPair(
   notifyPropertyChanged("cameraPair");
 }
 
+PhRef<PhMultiCameraCalibratorResource>
+PhCameraComponent3d::getMultiCamera() const {
+  return _impl->multiCamera;
+}
+
+void PhCameraComponent3d::setMultiCamera(
+    PhRef<PhMultiCameraCalibratorResource> group) {
+  _impl->multiCamera = std::move(group);
+  notifyPropertyChanged("multiCamera");
+}
+
 PhRef<PhHandEyeCalibratorResource> PhCameraComponent3d::getHandEye() const {
   return _impl->handEye;
 }
@@ -691,7 +704,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::ComponentCommands,
                  "ApplyLensCalibrationCommand PlaceCameraFromBoardCommand "
                  "PlaceFromPointsCommand PlaceCameraOnCarrierCommand "
-                 "PlaceCameraFromPairCommand")
+                 "PlaceCameraFromPairCommand PlaceCameraFromGroupCommand")
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)
@@ -835,6 +848,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where the card's Place From Pair takes its answer. Nothing "
             "follows it by itself.")
+      .property("multiCamera", &PhCameraComponent3d::getMultiCamera,
+                &PhCameraComponent3d::setMultiCamera)
+      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::Description,
+            "Where the card's Place From Multi-Camera takes its answer: this "
+            "camera's place among its lenses is this camera's Lens "
+            "Calibrator's. Nothing follows it by itself.")
       .property("pointAlign", &PhCameraComponent3d::getPointAlign,
                 &PhCameraComponent3d::setPointAlign)
       .meta(PhMeta::NoClaim, true)

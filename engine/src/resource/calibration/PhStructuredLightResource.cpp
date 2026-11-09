@@ -1,4 +1,5 @@
 #include "PhStructuredLightResource.hpp"
+#include "PhCameraCapture.hpp"
 #include "PhImage.hpp"
 #include "PhImageOps.hpp"
 #include "PhReflection.hpp"
@@ -17,34 +18,6 @@
 #include <thread>
 
 namespace {
-
-using Clock = std::chrono::steady_clock;
-
-constexpr float kSteadyShare = 0.9f; // of the change, to count as arrived
-constexpr float kFewestLevels = 3.0f;
-constexpr double kLongestChange = 2.5; // seconds to look for it arriving
-constexpr double kLongestWaitForFrame = 2.0;
-
-double secondsSince(Clock::time_point start) {
-  return std::chrono::duration<double>(Clock::now() - start).count();
-}
-
-float meanOf(const PhImage &gray) {
-  const size_t count = static_cast<size_t>(gray.width()) * gray.height();
-  double sum = 0.0;
-  for (size_t i = 0; i < count; i += 11)
-    sum += gray.data()[i];
-  return static_cast<float>(sum / static_cast<double>(count / 11 + 1));
-}
-
-std::shared_ptr<const PhImage> grayOf(const PhCameraFrame &frame) {
-  if (!frame.image)
-    return nullptr;
-  return frame.image->format() == PhPixelFormat::R8
-             ? frame.image
-             : std::shared_ptr<const PhImage>(
-                   PhImageOps::convert(*frame.image, PhPixelFormat::R8));
-}
 
 // Across for the column, down for the row, in the colours of a position: dark
 // where nothing is known.
@@ -114,105 +87,12 @@ struct PhStructuredLightResource::Impl {
     return device ? device->find<PhCameraSensor>(sensor) : nullptr;
   }
 
-  // What the camera sends next, after whatever it has sent already.
-  static std::shared_ptr<const PhCameraFrame>
-  nextFrame(const std::stop_token &stop, PhCameraSensor &picture,
-            uint64_t &seen) {
-    const auto start = Clock::now();
-    while (!stop.stop_requested() &&
-           secondsSince(start) < kLongestWaitForFrame) {
-      const uint64_t count = picture.frameCount();
-      if (count != seen) {
-        seen = count;
-        return picture.latest();
-      }
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return nullptr;
-  }
-
-  // How long a change of picture takes to come back through the camera: from
-  // black to white, until the picture stops getting brighter. Negative if it
-  // does not change at all, which is the camera looking somewhere else or the
-  // pattern not being on the projector.
-  float measureSettle(const std::stop_token &stop, PhCameraSensor &picture,
-                      PhTestPatternResource &shown) {
-    shown.setStep(0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(800));
-    uint64_t seen = picture.frameCount();
-    const auto first = nextFrame(stop, picture, seen);
-    const auto dark = first ? grayOf(*first) : nullptr;
-    if (!dark)
-      return -1.0f;
-    const float black = meanOf(*dark);
-
-    shown.setStep(1);
-    const auto start = Clock::now();
-    std::vector<std::pair<double, float>> means;
-    while (!stop.stop_requested() && secondsSince(start) < kLongestChange) {
-      const auto frame = nextFrame(stop, picture, seen);
-      const auto gray = frame ? grayOf(*frame) : nullptr;
-      if (!gray)
-        return -1.0f;
-      const float mean = meanOf(*gray);
-      means.emplace_back(secondsSince(start), mean);
-      // Steady for three pictures, and up from where it was.
-      if (means.size() >= 4 && mean - black >= kFewestLevels) {
-        const float span = mean - black;
-        bool steady = true;
-        for (size_t i = means.size() - 3; i < means.size(); ++i)
-          steady = steady && std::abs(means[i].second - mean) <= 0.01f * span;
-        if (steady)
-          break;
-      }
-    }
-    if (means.empty() || means.back().second - black < kFewestLevels)
-      return -1.0f;
-    const float arrived = black + kSteadyShare * (means.back().second - black);
-    for (const auto &[seconds, mean] : means)
-      if (mean >= arrived)
-        return static_cast<float>(seconds) * 1.25f + 0.03f;
-    return static_cast<float>(means.back().first) * 1.25f + 0.03f;
-  }
-
   // One camera watching the scan, and what it took.
   struct Watcher {
     PhResourceClaim<PhDeviceResource> holding;
     std::shared_ptr<PhCameraSensor> picture;
     std::vector<std::shared_ptr<const PhImage>> pictures;
   };
-
-  // The pictures of one step from one camera, averaged. Null if it stopped.
-  static std::shared_ptr<const PhImage>
-  takeStep(const std::stop_token &stop, PhCameraSensor &picture, int frames) {
-    uint64_t seen = picture.frameCount();
-    // The picture on its way now may have been started before the change, if
-    // anything held things up: one such among forty still reads as a scan, a
-    // little wrong. The one after it cannot have been.
-    if (!nextFrame(stop, picture, seen))
-      return nullptr;
-    std::vector<std::shared_ptr<const PhImage>> taken;
-    for (int i = 0; i < frames; ++i) {
-      const auto frame = nextFrame(stop, picture, seen);
-      const auto gray = frame ? grayOf(*frame) : nullptr;
-      if (!gray)
-        return nullptr;
-      taken.push_back(gray);
-    }
-    if (taken.size() == 1)
-      return taken.front();
-    auto mean = std::make_shared<PhImage>(
-        taken.front()->width(), taken.front()->height(), PhPixelFormat::R8);
-    const size_t count = static_cast<size_t>(mean->width()) * mean->height();
-    for (size_t p = 0; p < count; ++p) {
-      int sum = 0;
-      for (const auto &one : taken)
-        sum += one->data()[p];
-      mean->data()[p] = static_cast<uint8_t>(
-          (sum + static_cast<int>(taken.size()) / 2) / taken.size());
-    }
-    return mean;
-  }
 
   bool runScan(const std::stop_token &stop) {
     std::vector<Watcher> watchers(1);
@@ -284,7 +164,10 @@ struct PhStructuredLightResource::Impl {
       say("Measuring how long the projector and camera take.");
       // The slowest camera's: every one has to have caught up.
       for (size_t c = 0; c < watchers.size() && wait >= 0.0f; ++c) {
-        const float taken = measureSettle(stop, *watchers[c].picture, *shown);
+        const float taken =
+            phMeasureCameraSettle(stop, *watchers[c].picture, [&](bool light) {
+              shown->setStep(light ? 1 : 0);
+            });
         wait = taken < 0.0f ? -1.0f : std::max(wait, taken);
         if (taken < 0.0f && c > 0 && !stop.stop_requested()) {
           putBack();
@@ -320,7 +203,8 @@ struct PhStructuredLightResource::Impl {
       shown->setStep(step);
       std::this_thread::sleep_for(std::chrono::duration<float>(wait));
       for (Watcher &watcher : watchers) {
-        const auto taken = takeStep(stop, *watcher.picture, frames);
+        const auto taken = phAverageCameraFrames(stop, *watcher.picture, frames,
+                                                 PhPixelFormat::R8);
         if (!taken) {
           putBack();
           say(stop.stop_requested() ? "Stopped."

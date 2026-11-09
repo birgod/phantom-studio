@@ -46,6 +46,26 @@ void drawCircles(PhImage &image, const PhGrayCodeLayout &area, int columns,
     }
 }
 
+void fillArea(PhImage &image, const PhGrayCodeLayout &area,
+              const PhColor &color) {
+  const auto level = [](float value) {
+    return static_cast<uint8_t>(
+        std::lround(255.0f * std::clamp(value, 0.0f, 1.0f)));
+  };
+  const uint8_t rgb[3] = {level(color.r), level(color.g), level(color.b)};
+  const int width = image.width();
+  for (int y = 0; y < area.height; ++y)
+    for (int x = 0; x < area.width; ++x) {
+      uint8_t *p =
+          image.data() +
+          (static_cast<size_t>(area.top + y) * width + area.left + x) * 4;
+      p[0] = rgb[0];
+      p[1] = rgb[1];
+      p[2] = rgb[2];
+      p[3] = 255;
+    }
+}
+
 } // namespace
 
 struct PhTestPatternResource::Impl {
@@ -59,6 +79,7 @@ struct PhTestPatternResource::Impl {
   int circleRows = 15;
   float circleDiameter = 25.0f;
   bool darkOnLight = false;
+  PhColor color{1.0f, 1.0f, 1.0f, 1.0f};
   std::shared_ptr<const PhImage> image;
   std::atomic<bool> stale{true};
   std::atomic<bool> uploaded{false};
@@ -107,6 +128,11 @@ struct PhTestPatternResource::Impl {
         drawCircles(*picture, where, circleColumns, circleRows, circleDiameter,
                     darkOnLight);
       break;
+    case PhTestPatternKind::Color:
+      picture = phDrawGrayCode(where, 0);
+      if (picture)
+        fillArea(*picture, where, color);
+      break;
     }
     image = picture;
     stale = false;
@@ -147,6 +173,23 @@ PH_PATTERN_SETTING(bool, getDarkOnLight, setDarkOnLight, darkOnLight,
                    "darkOnLight")
 
 #undef PH_PATTERN_SETTING
+
+PhColor PhTestPatternResource::getColor() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->color;
+}
+
+void PhTestPatternResource::setColor(const PhColor &color) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    const PhColor &now = _impl->color;
+    if (now.r == color.r && now.g == color.g && now.b == color.b)
+      return;
+    _impl->color = PhColor(color.r, color.g, color.b, 1.0f);
+    _impl->stale = true;
+  }
+  notifyPropertyChanged("color");
+}
 
 // A setting clamped before it is compared.
 #define PH_PATTERN_LIMITED(Type, Getter, Setter, member, name, least)          \
@@ -205,7 +248,8 @@ void PhTestPatternResource::next() {
     setStep(getStep() + 1);
     return;
   }
-  const int following = (static_cast<int>(kind) + 1) % 4;
+  constexpr int kKinds = static_cast<int>(PhTestPatternKind::Color) + 1;
+  const int following = (static_cast<int>(kind) + 1) % kKinds;
   setPattern(static_cast<PhTestPatternKind>(following));
   setStep(0);
 }
@@ -216,8 +260,9 @@ void PhTestPatternResource::previous() {
     setStep(getStep() - 1);
     return;
   }
-  const auto before =
-      static_cast<PhTestPatternKind>((static_cast<int>(kind) + 3) % 4);
+  constexpr int kKinds = static_cast<int>(PhTestPatternKind::Color) + 1;
+  const auto before = static_cast<PhTestPatternKind>(
+      (static_cast<int>(kind) + kKinds - 1) % kKinds);
   setPattern(before);
   setStep(before == PhTestPatternKind::GrayCode ? getStepCount() - 1 : 0);
 }
@@ -271,13 +316,15 @@ std::shared_ptr<const PhImage> PhTestPatternResource::acquireImage() const {
 PH_REGISTRATION {
   constexpr int kGrayCode = static_cast<int>(PhTestPatternKind::GrayCode);
   constexpr int kCircles = static_cast<int>(PhTestPatternKind::CircleGrid);
+  constexpr int kColor = static_cast<int>(PhTestPatternKind::Color);
 
   PhEnum<PhTestPatternKind>("TestPatternKind")
       .module("Resource")
       .value("Black", PhTestPatternKind::Black)
       .value("White", PhTestPatternKind::White)
       .value("GrayCode", PhTestPatternKind::GrayCode)
-      .value("CircleGrid", PhTestPatternKind::CircleGrid);
+      .value("CircleGrid", PhTestPatternKind::CircleGrid)
+      .value("Color", PhTestPatternKind::Color);
 
   PhEnum<PhTestPatternArea>("TestPatternArea")
       .module("Resource")
@@ -343,6 +390,13 @@ PH_REGISTRATION {
                 &PhTestPatternResource::setDarkOnLight)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
       .meta(PhMeta::EditorVisibleEquals, kCircles)
+      .property("color", &PhTestPatternResource::getColor,
+                &PhTestPatternResource::setColor)
+      .meta(PhMeta::EditorVisibleWhen, "pattern")
+      .meta(PhMeta::EditorVisibleEquals, kColor)
+      .meta(PhMeta::Description,
+            "The colour shown, as the projector is sent it. A Projector Color "
+            "Calibrator drives this by itself.")
       .readonly_property("status", &PhTestPatternResource::getStatus)
       .meta(PhMeta::Transient, true)
       .method("next", &PhTestPatternResource::next)

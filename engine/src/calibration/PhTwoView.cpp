@@ -173,9 +173,14 @@ PhFundamentalFit fitFundamental(const std::vector<Vec2> &p,
     return std::pair(std::move(in), count);
   };
 
+  // Until what has been found is all but certainly the best there is: the
+  // more of the places it agrees with, the fewer samples could have missed
+  // a better one.
+  const double share = static_cast<double>(p.size());
   Mat3 best;
   size_t bestCount = 0;
-  for (int attempt = 0; attempt < attempts; ++attempt) {
+  int needed = attempts;
+  for (int attempt = 0; attempt < std::min(attempts, needed); ++attempt) {
     Mat3 F;
     if (!fundamentalThrough(p, q, pick(random, p.size(), 8), F))
       continue;
@@ -184,6 +189,7 @@ PhFundamentalFit fitFundamental(const std::vector<Vec2> &p,
     if (count > bestCount) {
       bestCount = count;
       best = F;
+      needed = phRansacAttempts(static_cast<double>(count) / share, 8);
     }
   }
   if (bestCount < 8) {
@@ -212,13 +218,18 @@ PhFundamentalFit fitFundamental(const std::vector<Vec2> &p,
 
   // As many of them on one homography means a plane.
   size_t flatCount = 0;
-  for (int attempt = 0; attempt < attempts / 2; ++attempt) {
+  int flatNeeded = attempts / 2;
+  for (int attempt = 0; attempt < std::min(attempts / 2, flatNeeded);
+       ++attempt) {
     Mat3 H;
     if (!homographyThrough(p, q, pick(random, p.size(), 4), H))
       continue;
-    flatCount = std::max(flatCount, inliersOf([&](size_t i) {
-                                      return transfer(H, p[i], q[i]);
-                                    }).second);
+    const size_t on =
+        inliersOf([&](size_t i) { return transfer(H, p[i], q[i]); }).second;
+    if (on > flatCount) {
+      flatCount = on;
+      flatNeeded = phRansacAttempts(static_cast<double>(on) / share, 4);
+    }
   }
 
   fit.found = true;
@@ -604,4 +615,21 @@ PhTwoViewSolution phSolveTwoViews(const std::vector<PhVector2f> &first,
   solution.inliers = fit.inlierCount;
   solution.solved = true;
   return solution;
+}
+
+int phRansacAttempts(double inlierShare, int sampleSize, double confidence) {
+  constexpr int kMost = 1 << 24;
+  inlierShare = std::clamp(inlierShare, 0.0, 1.0);
+  if (inlierShare >= 1.0)
+    return 1;
+  const double allGood = std::pow(inlierShare, std::max(sampleSize, 1));
+  // log1p: 1 - allGood is 1 in doubles long before allGood is zero, and the
+  // answer would come out as minus infinity rather than as very many.
+  const double perSample = std::log1p(-allGood);
+  if (!(perSample < 0.0))
+    return kMost;
+  const double needed =
+      std::log1p(-std::clamp(confidence, 0.0, 0.999999)) / perSample;
+  return needed >= kMost ? kMost
+                         : std::max(1, static_cast<int>(std::ceil(needed)));
 }

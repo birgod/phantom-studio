@@ -77,6 +77,30 @@ PH_API PhHandEyeRefinement phRefineHandEye(
     const std::vector<PhCalibrationView> &views,
     const std::vector<PhCameraIntrinsics> &lenses);
 
+// Several cameras, each with its lens known, that saw a board together from
+// several places: where each camera is from the first (what OpenCV's
+// stereoCalibrate does for two, for any number). `views[v][c]` is what camera
+// c saw of the board at place v -- no points where it did not see it -- and
+// `poses[v][c]` the board's pose in its optical frame found from that alone.
+// A camera need only share views with some other camera, not with the first:
+// they are joined through whoever saw what. All of it is then fitted together,
+// every corner's pixel in every camera at once.
+struct PhCameraGroupSolution {
+  bool solved = false;
+  std::string error;
+  // Optical frame of the first camera -> each's (the first's is the identity).
+  std::vector<PhMatrix4f> fromFirst;
+  // Where the board was at each place, in the first's optical frame.
+  std::vector<PhMatrix4f> boards;
+  double rms = 0.0;              // pixels, over every corner
+  std::vector<double> cameraRms; // pixels, per camera
+  std::vector<double> viewRms;   // pixels, per place
+};
+PH_API PhCameraGroupSolution
+phSolveCameraGroup(const std::vector<PhCameraIntrinsics> &lenses,
+                   const std::vector<std::vector<PhCalibrationView>> &views,
+                   const std::vector<std::vector<PhMatrix4f>> &poses);
+
 // A zoom lens at one more of its stops, the camera having stayed put: where the
 // board is was found at a stop whose lens is known, and only what a zoom
 // changes is left to find -- the focal length, the centre, how far along its
