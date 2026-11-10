@@ -2,10 +2,6 @@ sources:
   # The version is LIBYUV_VERSION in include/libyuv/version.h of that commit.
   # Taken by commit: googlesource builds its +archive tarballs on request and
   # they differ on every download, so there is no sha256 to pin.
-  "1975":
+  "1981":
     url: "https://chromium.googlesource.com/libyuv/libyuv"
-    commit: "4bc04198654971d9190475bbc9bbef8ae3b97aa7"
-patches:
-  "1975":
-    - patch_file: "patches/1975-0001-sve-mov-gas.patch"
-      patch_description: "GNU as refuses `mov z25.s, #0x01010101` (Clang takes it), which stops the build on aarch64 Linux with GCC: a value of the same byte repeated is only written by the byte form. `mov z25.b, #1` puts the same bits in the register. Added upstream with ARGBAlphaBlendRow_SVE2 (38e2113) and not fixed as of 0b8dd23; drop this when it is."
+    commit: "b9906befd6abc3fe3596f6c3a33630f9c3b22af2"
