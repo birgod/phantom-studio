@@ -12,6 +12,7 @@ int phChannelCount(PhPixelFormat format) {
   case PhPixelFormat::R32F:
     return 1;
   case PhPixelFormat::RG8:
+  case PhPixelFormat::RG32F:
     return 2;
   case PhPixelFormat::RGB8:
   case PhPixelFormat::BGR8:
@@ -32,6 +33,7 @@ int phBytesPerChannel(PhPixelFormat format) {
   case PhPixelFormat::RGBA16F:
     return 2;
   case PhPixelFormat::R32F:
+  case PhPixelFormat::RG32F:
   case PhPixelFormat::RGBA32F:
     return 4;
   case PhPixelFormat::Unknown:
@@ -135,8 +137,7 @@ size_t phImageByteSize(int width, int height, PhPixelFormat format) {
     return 0;
 
   if (phImagePlaneCount(format) > 1)
-    return phImagePlaneOffset(width, height, format,
-                              phImagePlaneCount(format));
+    return phImagePlaneOffset(width, height, format, phImagePlaneCount(format));
 
   const size_t rows = phIsBlockCompressed(format)
                           ? static_cast<size_t>((height + 3) / 4)
@@ -512,6 +513,7 @@ PH_REGISTRATION {
       .value("R16F", PhPixelFormat::R16F)
       .value("RGBA16F", PhPixelFormat::RGBA16F)
       .value("R32F", PhPixelFormat::R32F)
+      .value("RG32F", PhPixelFormat::RG32F)
       .value("RGBA32F", PhPixelFormat::RGBA32F)
       .value("BC1_RGB", PhPixelFormat::BC1_RGB)
       .value("BC3_RGBA", PhPixelFormat::BC3_RGBA)

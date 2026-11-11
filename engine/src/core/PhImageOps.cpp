@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <type_traits>
 
 namespace {
 
@@ -83,6 +84,85 @@ void writeRGBA(PhImage &img, int x, int y, const uint8_t rgba[4]) {
     break;
   default:
     break;
+  }
+}
+
+// Where an 8-bit format keeps red, green, blue and alpha (-1: none); grey
+// formats keep one channel.
+struct Layout {
+  int channels, r, g, b, a;
+  bool grey;
+};
+
+constexpr Layout layoutOf(PhPixelFormat format) {
+  switch (format) {
+  case PhPixelFormat::R8:
+    return {1, 0, 0, 0, -1, true};
+  case PhPixelFormat::RGB8:
+    return {3, 0, 1, 2, -1, false};
+  case PhPixelFormat::RGBA8:
+    return {4, 0, 1, 2, 3, false};
+  case PhPixelFormat::BGR8:
+    return {3, 2, 1, 0, -1, false};
+  case PhPixelFormat::BGRA8:
+    return {4, 2, 1, 0, 3, false};
+  default:
+    return {0, -1, -1, -1, -1, false};
+  }
+}
+
+// Every pixel from one 8-bit format to another, the formats known while
+// compiling: the same as readRGBA then writeRGBA, without asking each pixel
+// what it is (a 720p frame took 24 ms so).
+template <PhPixelFormat From, PhPixelFormat To>
+void convertPixels(const uint8_t *src, uint8_t *dst, size_t count) {
+  constexpr Layout s = layoutOf(From), d = layoutOf(To);
+  for (size_t i = 0; i < count; ++i, src += s.channels, dst += d.channels) {
+    uint8_t r, g, b;
+    if constexpr (s.grey) {
+      r = g = b = src[0];
+    } else {
+      r = src[s.r];
+      g = src[s.g];
+      b = src[s.b];
+    }
+    if constexpr (d.grey) {
+      dst[0] = static_cast<uint8_t>((r * 299 + g * 587 + b * 114) / 1000);
+    } else {
+      dst[d.r] = r;
+      dst[d.g] = g;
+      dst[d.b] = b;
+      if constexpr (d.a >= 0) {
+        if constexpr (s.a >= 0)
+          dst[d.a] = src[s.a];
+        else
+          dst[d.a] = 255;
+      }
+    }
+  }
+}
+
+// Calls `fn` with the format as a compile-time constant; false for one that
+// is not 8-bit RGB or grey.
+template <typename Fn> bool withFormat(PhPixelFormat format, Fn &&fn) {
+  switch (format) {
+  case PhPixelFormat::R8:
+    fn(std::integral_constant<PhPixelFormat, PhPixelFormat::R8>{});
+    return true;
+  case PhPixelFormat::RGB8:
+    fn(std::integral_constant<PhPixelFormat, PhPixelFormat::RGB8>{});
+    return true;
+  case PhPixelFormat::RGBA8:
+    fn(std::integral_constant<PhPixelFormat, PhPixelFormat::RGBA8>{});
+    return true;
+  case PhPixelFormat::BGR8:
+    fn(std::integral_constant<PhPixelFormat, PhPixelFormat::BGR8>{});
+    return true;
+  case PhPixelFormat::BGRA8:
+    fn(std::integral_constant<PhPixelFormat, PhPixelFormat::BGRA8>{});
+    return true;
+  default:
+    return false;
   }
 }
 
@@ -196,8 +276,8 @@ std::shared_ptr<PhImage> crop(const PhImage &src, int x, int y, int width,
 std::shared_ptr<PhImage> convert(const PhImage &src, PhPixelFormat target) {
   // Formats meant for the GPU (decoder output) are expanded to RGBA8 first,
   // the same way the GPU would read them.
-  if (src.isValid() && (phIsBlockCompressed(src.format()) ||
-                        phIsYuvFormat(src.format()))) {
+  if (src.isValid() &&
+      (phIsBlockCompressed(src.format()) || phIsYuvFormat(src.format()))) {
     auto rgba = std::make_shared<PhImage>();
     const bool expanded = phIsYuvFormat(src.format())
                               ? phConvertYuvImage(src, *rgba)
@@ -219,14 +299,16 @@ std::shared_ptr<PhImage> convert(const PhImage &src, PhPixelFormat target) {
   if (!dst->isValid())
     return nullptr;
 
-  uint8_t rgba[4];
-  for (int y = 0; y < h; ++y)
-    for (int x = 0; x < w; ++x) {
-      if (!readRGBA(src, x, y, rgba))
-        return nullptr;
-      writeRGBA(*dst, x, y, rgba);
-    }
-  return dst;
+  const size_t count = static_cast<size_t>(w) * h;
+  bool converted = false;
+  withFormat(src.format(), [&](auto from) {
+    withFormat(target, [&](auto to) {
+      convertPixels<decltype(from)::value, decltype(to)::value>(
+          src.data(), dst->data(), count);
+      converted = true;
+    });
+  });
+  return converted ? dst : nullptr;
 }
 
 std::shared_ptr<PhImage> blend(const PhImage &base, const PhImage &over,

@@ -3217,4 +3217,36 @@ TEST(PhCvCornersNode, FindsTheCornersOfAChessboard) {
     EXPECT_LT(worst, 0.3);
     EXPECT_NE(node.findOutput("image")->value().getAs<PhImage>(), nullptr);
   }
+
+  // A mask, half the picture's size, white on its left: only the corners
+  // there (the inner columns 1..4, of the 9) are looked for.
+  PhCvCornersNode masked;
+  masked.setMinDistance(10.0f);
+  auto mask = std::make_shared<PhImage>(
+      picture->width() / 2, picture->height() / 2, PhPixelFormat::RGBA8);
+  for (int y = 0; y < mask->height(); ++y)
+    for (int x = 0; x < mask->width(); ++x) {
+      uint8_t *p =
+          mask->data() + (static_cast<size_t>(y) * mask->width() + x) * 4;
+      p[0] = p[1] = p[2] = x < (40 + 4 * kCell + kCell / 2) / 2 ? 255 : 0;
+      p[3] = 255;
+    }
+  masked.findInput("image")->setValue(PhVariant(picture));
+  masked.findInput("mask")->setValue(PhVariant(mask));
+  masked.process();
+  const auto inside = masked.findOutput("corners")->value().getAs<PhTensor>();
+  ASSERT_NE(inside, nullptr);
+  for (int64_t i = 0; i < inside->dim(0); ++i)
+    EXPECT_LT(inside->floatData()[3 * i], 40.0f + 4 * kCell + kCell / 2);
+  int inner = 0;
+  for (int r = 1; r < 8; ++r)
+    for (int c = 1; c <= 4; ++c)
+      for (int64_t i = 0; i < inside->dim(0); ++i)
+        if (std::hypot(inside->floatData()[3 * i] - (40.0f + c * kCell - 0.5f),
+                       inside->floatData()[3 * i + 1] -
+                           (40.0f + r * kCell - 0.5f)) < 0.5) {
+          ++inner;
+          break;
+        }
+  EXPECT_EQ(inner, 4 * 7);
 }

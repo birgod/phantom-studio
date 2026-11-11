@@ -23,6 +23,7 @@ enum class PhPixelFormat : uint8_t {
   RGBA16F,
   // 32-bit float (ML tensor interchange)
   R32F,
+  RG32F, // two values a pixel: an optical flow's (dx, dy)
   RGBA32F,
   // Block-compressed, 4x4 blocks. Kept in their compressed form so a GPU that
   // samples them natively never pays a decompression. BC3_YCoCg carries scaled

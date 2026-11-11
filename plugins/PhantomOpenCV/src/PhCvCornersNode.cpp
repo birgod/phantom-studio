@@ -24,6 +24,7 @@ PhCvCornersNode::PhCvCornersNode() : _impl(std::make_unique<Impl>()) {
   setName("Detect Corners");
   setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("image", "image");
+  addInput("mask", "image");
   addOutput("corners", "tensor");
   addOutput("count", "number");
   addOutput("image", "image");
@@ -68,11 +69,30 @@ void PhCvCornersNode::process() {
     return;
   }
   const cv::Mat mat = PhCv::toMat(*gray);
+  // Where to look: the mask's bright part (a matte's person, a region drawn
+  // white), brought to the picture's size.
+  cv::Mat where;
+  if (const auto mask = findInput("mask")->value().getAs<PhImage>()) {
+    std::shared_ptr<const PhImage> grey =
+        mask->format() == PhPixelFormat::R8
+            ? std::shared_ptr<const PhImage>(mask)
+            : PhImageOps::convert(*mask, PhPixelFormat::R8);
+    if (grey && (grey->width() != mat.cols || grey->height() != mat.rows))
+      grey = PhImageOps::resize(*grey, mat.cols, mat.rows,
+                                PhImageOps::ResizeFilter::Nearest);
+    if (grey)
+      cv::threshold(PhCv::toMat(*grey), where, 127, 255, cv::THRESH_BINARY);
+  }
   std::vector<cv::Point2f> corners;
   const bool harris = _impl->method == PhCvCornerMethod::Harris;
-  cv::goodFeaturesToTrack(mat, corners, _impl->maxCorners, _impl->quality,
-                          _impl->minDistance, cv::noArray(), _impl->blockSize,
-                          harris, _impl->harrisK);
+  if (where.empty())
+    cv::goodFeaturesToTrack(mat, corners, _impl->maxCorners, _impl->quality,
+                            _impl->minDistance, cv::noArray(), _impl->blockSize,
+                            harris, _impl->harrisK);
+  else
+    cv::goodFeaturesToTrack(mat, corners, _impl->maxCorners, _impl->quality,
+                            _impl->minDistance, where, _impl->blockSize, harris,
+                            _impl->harrisK);
   if (_impl->subPixel && !corners.empty())
     cv::cornerSubPix(
         mat, corners, cv::Size(4, 4), cv::Size(-1, -1),

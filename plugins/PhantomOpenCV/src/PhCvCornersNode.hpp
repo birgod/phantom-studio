@@ -12,7 +12,8 @@ enum class PhCvCornerMethod : uint8_t { Harris, ShiTomasi };
 // Corners in a picture: places that differ from their neighbours whichever way
 // one looks. `corners` is a tensor with a row for each, the strongest first:
 // x, y in pixels (refined below a pixel), and how strong it is next to the
-// strongest. `image` shows them.
+// strongest. `image` shows them. `mask`, when given, says where to look:
+// its bright part (a Matting node's matte, a region drawn white).
 class PhCvCornersNode : public PhGraphNode {
 private:
   struct Impl;

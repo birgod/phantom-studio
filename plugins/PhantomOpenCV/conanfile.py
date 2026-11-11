@@ -17,8 +17,11 @@ class PhantomOpenCVConan(ConanFile):
         # SIFT (features); the faces are YuNet and SFace, networks dnn runs
         # (ONNX, so protobuf), and the Haar cascade, contrib's xobjdetect since
         # OpenCV 5 (which brings imgcodecs, without any image format: the
-        # engine reads pictures itself). The modules they require come along.
-        o.modules = "core,imgproc,calib,features,objdetect,dnn,xobjdetect"
+        # engine reads pictures itself). Optical flow (DIS, Farneback,
+        # Lucas-Kanade) and the MIL / ViT / Nano box trackers are video; CSRT
+        # and KCF are contrib's tracking. The modules they require come along.
+        o.modules = ("core,imgproc,calib,features,objdetect,dnn,xobjdetect,"
+                     "video,tracking")
         o.with_protobuf = True
         o.with_png = False
         o.with_jpeg = False

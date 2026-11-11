@@ -83,3 +83,42 @@ TEST(PhImageOpsTest, BlendOpacityHalf) {
   ASSERT_TRUE(out);
   EXPECT_NEAR(out->getPixel(0, 0).r, 0.5f, 0.02f);
 }
+
+// Every pair of 8-bit formats, each pixel as read in its own layout: red,
+// green, blue (alpha 255 where there is none), grey as 0.299 / 0.587 / 0.114.
+TEST(PhImageOps, ConvertMovesEveryChannelToItsPlaceInEveryPair) {
+  using F = PhPixelFormat;
+  struct Layout {
+    F format;
+    int channels, r, g, b, a;
+  };
+  const Layout layouts[] = {{F::R8, 1, 0, 0, 0, -1},
+                            {F::RGB8, 3, 0, 1, 2, -1},
+                            {F::RGBA8, 4, 0, 1, 2, 3},
+                            {F::BGR8, 3, 2, 1, 0, -1},
+                            {F::BGRA8, 4, 2, 1, 0, 3}};
+  for (const Layout &from : layouts) {
+    PhImage src(5, 3, from.format);
+    for (size_t i = 0; i < src.totalBytes(); ++i)
+      src.data()[i] = static_cast<uint8_t>(i * 37 + 11);
+    for (const Layout &to : layouts) {
+      const auto dst = PhImageOps::convert(src, to.format);
+      ASSERT_TRUE(dst) << int(from.format) << " -> " << int(to.format);
+      for (int i = 0; i < 15; ++i) {
+        const uint8_t *s = src.data() + i * from.channels;
+        const int r = s[from.r], g = s[from.g], b = s[from.b];
+        const int a = from.a >= 0 ? s[from.a] : 255;
+        const uint8_t *d = dst->data() + i * to.channels;
+        if (to.channels == 1) {
+          EXPECT_EQ(d[0], (r * 299 + g * 587 + b * 114) / 1000);
+          continue;
+        }
+        EXPECT_EQ(d[to.r], r);
+        EXPECT_EQ(d[to.g], g);
+        EXPECT_EQ(d[to.b], b);
+        if (to.a >= 0)
+          EXPECT_EQ(d[to.a], a);
+      }
+    }
+  }
+}

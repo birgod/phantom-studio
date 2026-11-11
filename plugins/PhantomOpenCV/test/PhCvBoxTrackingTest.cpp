@@ -1,0 +1,406 @@
+#include "PhCvBoxTracking.hpp"
+#include "PhCvCornersNode.hpp"
+#include <PhBoxTracking.hpp>
+#include <PhBoxTrackingServer.hpp>
+#include <PhDetectPeopleNode.hpp>
+#include <PhEngine.hpp>
+#include <PhGraphPort.hpp>
+#include <PhImage.hpp>
+#include <PhImageOps.hpp>
+#include <PhModelResource.hpp>
+#include <PhTensor.hpp>
+#include <PhTrackBoxNode.hpp>
+#include <PhVariant.hpp>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+
+// With the networks when they are given:
+//   PHANTOM_BOX_TRACKER_MODELS  a folder (searched within) with
+//                               object_tracking_vittrack_2023sep.onnx,
+//                               nanotrack_backbone_sim.onnx and
+//                               nanotrack_head_sim.onnx (opencv_zoo)
+//   PHANTOM_BOX_FOOTAGE         folders, ':' between, each with frames/ and
+//                               reference/ (tools/box_reference.py)
+
+namespace {
+
+std::string modelFile(const char *name) {
+  const char *folder = std::getenv("PHANTOM_BOX_TRACKER_MODELS");
+  if (!folder || !*folder)
+    return {};
+  for (const auto &entry :
+       std::filesystem::recursive_directory_iterator(folder))
+    if (entry.path().filename() == name)
+      return entry.path().string();
+  return {};
+}
+
+struct Way {
+  const char *name; // the method
+  const char *file; // the reference's name
+  std::vector<std::string> models;
+  // Whether it follows a change of size (KCF and MIL keep the box's).
+  bool scales = true;
+  // How much of Python's box it has to be on the footage, on average: the
+  // same where the same code runs the same way; less where Python's pip
+  // OpenCV computes otherwise (IPP, the dnn engine) and the difference adds
+  // up frame by frame; 0 not compared -- OpenCV 5.0's ViT scaled its input
+  // wrong (`1.0 / Scalar` is a quaternion's inverse), fixed in 5.1.
+  double likePython = 0.999;
+  // Whether it says when the thing is gone (Nano stays sure).
+  bool knowsLost = false;
+  // The share of frames its box's centre has to be on the thing. MIL draws
+  // its features with C's rand(), which every thread of the process shares:
+  // it follows differently each run, and now and then slides off.
+  double steady = 1.0;
+};
+
+// The ways there are here: the three with no model, and the networks whose
+// models are given.
+std::vector<Way> ways() {
+  std::vector<Way> out{{"OpenCV CSRT", "csrt", {}, true, 0.9},
+                       {"OpenCV KCF", "kcf", {}, false},
+                       // Alone in a process with rand() seeded as Python's,
+                       // MIL is Python's to the pixel; among other tests,
+                       // other threads draw from rand() too.
+                       {"OpenCV MIL", "mil", {}, false, 0.0, false, 0.9}};
+  if (const auto vit = modelFile("object_tracking_vittrack_2023sep.onnx");
+      !vit.empty())
+    out.push_back({"OpenCV ViT", "vit", {vit}, true, 0.0, true});
+  const auto backbone = modelFile("nanotrack_backbone_sim.onnx");
+  const auto head = modelFile("nanotrack_head_sim.onnx");
+  if (!backbone.empty() && !head.empty())
+    out.push_back({"OpenCV Nano", "nano", {backbone, head}, true, 0.9});
+  return out;
+}
+
+float value(float u, float v, float a, float b) {
+  return 128.0f + 60.0f * std::sin(u * a + v * b) +
+         40.0f * std::cos(u * b * 0.7f - v * a * 1.3f);
+}
+
+// A still, finely textured background, and in front of it a thing of its own
+// colours and pattern at `thing`.
+std::shared_ptr<PhImage> scene(const PhRectf &thing, int width = 320,
+                               int height = 240) {
+  auto image = std::make_shared<PhImage>(width, height, PhPixelFormat::RGB8);
+  for (int y = 0; y < height; ++y)
+    for (int x = 0; x < width; ++x) {
+      uint8_t *p = image->data() + (static_cast<size_t>(y) * width + x) * 3;
+      const bool inside = x >= thing.x() && x < thing.x() + thing.width() &&
+                          y >= thing.y() && y < thing.y() + thing.height();
+      if (inside) {
+        const float u = (x - thing.x()) * 48.0f / thing.width();
+        const float v = (y - thing.y()) * 48.0f / thing.height();
+        p[0] = static_cast<uint8_t>(
+            std::clamp(value(u, v, 0.5f, 0.3f), 0.0f, 255.0f));
+        p[1] = static_cast<uint8_t>(40 + (static_cast<int>(u / 8 + v / 8) % 2) *
+                                             160);
+        p[2] = 60;
+      } else {
+        const uint8_t g = static_cast<uint8_t>(
+            std::clamp(value(x, y, 0.13f, 0.21f) * 0.6f + 40.0f, 0.0f, 255.0f));
+        p[0] = static_cast<uint8_t>(g * 0.6f);
+        p[1] = g;
+        p[2] = static_cast<uint8_t>(std::min(255.0f, g * 1.2f));
+      }
+    }
+  return image;
+}
+
+// Where the thing is at frame t: around a loop, growing a little.
+PhRectf thingAt(int t) {
+  const float size = 48.0f + 0.4f * t;
+  const float cx = 160.0f + 80.0f * std::sin(t * 0.08f);
+  const float cy = 120.0f + 50.0f * std::sin(t * 0.13f);
+  return PhRectf(cx - size / 2, cy - size / 2, size, size);
+}
+
+std::unique_ptr<PhBoxTrackerStep> stepOf(const Way &way) {
+  std::string error;
+  auto step = phCreateCvBoxProvider()->createStep(way.name, way.models, error);
+  EXPECT_TRUE(step) << way.name << ": " << error;
+  return step;
+}
+
+std::vector<std::filesystem::path> footage() {
+  std::vector<std::filesystem::path> folders;
+  const char *value = std::getenv("PHANTOM_BOX_FOOTAGE");
+  if (!value)
+    return folders;
+  std::string list = value;
+  for (size_t start = 0; start <= list.size();) {
+    size_t end = list.find(':', start);
+    if (end == std::string::npos)
+      end = list.size();
+    if (end > start)
+      folders.emplace_back(list.substr(start, end - start));
+    start = end + 1;
+  }
+  return folders;
+}
+
+} // namespace
+
+TEST(PhCvBoxTracking, EachWayFollowsAThingThatMovesAndGrows) {
+  for (const Way &way : ways()) {
+    PhBoxFollower follower(stepOf(way));
+    std::string error;
+    ASSERT_TRUE(follower.start(scene(thingAt(0)), thingAt(0), error))
+        << way.name << ": " << error;
+    double sum = 0.0;
+    float worst = 1.0f;
+    int on = 0;
+    const int frames = 60;
+    for (int t = 1; t <= frames; ++t) {
+      ASSERT_TRUE(follower.follow(scene(thingAt(t)), error))
+          << way.name << ": " << error;
+      const float overlap = phBoxOverlap(follower.box(), thingAt(t));
+      sum += overlap;
+      worst = std::min(worst, overlap);
+      on += thingAt(t).contains(follower.box().center());
+    }
+    std::printf("%s: %.2f of the thing on average, %.2f at worst, its centre "
+                "on it %d of %d; %.1f ms\n",
+                way.name, sum / frames, worst, on, frames,
+                follower.milliseconds());
+    EXPECT_TRUE(follower.found()) << way.name;
+    EXPECT_GE(on, frames * way.steady) << way.name;
+    // The thing grows by half: a box that keeps its size covers less of it.
+    if (way.scales) {
+      EXPECT_GT(sum / frames, 0.6) << way.name;
+      EXPECT_GT(worst, 0.3f) << way.name;
+    }
+  }
+}
+
+TEST(PhCvBoxTracking, ANetworkLosesAThingThatIsGone) {
+  for (const Way &way : ways()) {
+    if (!way.knowsLost)
+      continue;
+    PhBoxFollower follower(stepOf(way));
+    std::string error;
+    ASSERT_TRUE(follower.start(scene(thingAt(0)), thingAt(0), error)) << error;
+    ASSERT_TRUE(follower.follow(scene(thingAt(1)), error)) << error;
+    EXPECT_TRUE(follower.found()) << way.name;
+    // The background alone, for a while.
+    bool lost = false;
+    for (int t = 0; t < 10 && !lost; ++t) {
+      ASSERT_TRUE(follower.follow(scene({0, 0, 0, 0}), error)) << error;
+      lost = !follower.found();
+    }
+    std::printf("%s: score %.2f with nothing there\n", way.name,
+                follower.score());
+    EXPECT_TRUE(lost) << way.name;
+  }
+}
+
+TEST(PhCvBoxTrackingFootage, EachWayFollowsAsPythonsOpenCVDoes) {
+  const auto folders = footage();
+  if (folders.empty())
+    GTEST_SKIP() << "PHANTOM_BOX_FOOTAGE is not set";
+  for (const auto &folder : folders) {
+    std::vector<std::filesystem::path> paths;
+    for (const auto &entry :
+         std::filesystem::directory_iterator(folder / "frames"))
+      paths.push_back(entry.path());
+    std::sort(paths.begin(), paths.end());
+    std::vector<std::shared_ptr<PhImage>> frames;
+    for (const auto &path : paths) {
+      PhImage loaded(path.string().c_str());
+      frames.push_back(PhImageOps::convert(loaded, PhPixelFormat::RGB8));
+    }
+    float x, y, w, h;
+    std::ifstream start(folder / "reference" / "box_start.txt");
+    ASSERT_TRUE(start >> x >> y >> w >> h) << folder;
+    for (const Way &way : ways()) {
+      std::ifstream reference(folder / "reference" /
+                              (std::string("box_") + way.file + ".txt"));
+      if (!reference)
+        continue;
+      if (way.likePython <= 0.0)
+        continue;
+      auto step = stepOf(way);
+      std::string error;
+      PhRectf box(x, y, w, h);
+      ASSERT_TRUE(step->start(*frames[0], box, error)) << error;
+      double overlap = 0.0;
+      float worst = 1.0f;
+      int agreed = 0, compared = 0;
+      for (size_t i = 1; i < frames.size(); ++i) {
+        float score = 0.0f;
+        bool found = false;
+        ASSERT_TRUE(step->follow(*frames[i], box, score, found, error))
+            << error;
+        float rx, ry, rw, rh, rfound, rscore;
+        ASSERT_TRUE(reference >> rx >> ry >> rw >> rh >> rfound >> rscore);
+        const float o = phBoxOverlap(box, PhRectf(rx, ry, rw, rh));
+        overlap += o;
+        worst = std::min(worst, o);
+        agreed += found == (rfound > 0.5f);
+        ++compared;
+      }
+      std::printf("%s %s: %.3f of Python's box on average, %.3f at worst; "
+                  "found as it %d of %d\n",
+                  folder.filename().string().c_str(), way.name,
+                  overlap / compared, worst, agreed, compared);
+      EXPECT_GE(overlap / compared, way.likePython)
+          << folder << " " << way.name;
+      EXPECT_EQ(agreed, compared) << folder << " " << way.name;
+    }
+  }
+}
+
+namespace {
+
+class PhCvBoxTrackingFixture : public ::testing::Test {
+protected:
+  static bool _ready;
+  static void SetUpTestSuite() {
+    _ready = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_ready)
+      PhEngine::getInstance().finalize();
+  }
+  void SetUp() override {
+    if (!_ready)
+      GTEST_SKIP() << "engine init failed";
+    server = PhEngine::getInstance().getSubsystem<PhBoxTrackingServer>();
+    ASSERT_NE(server, nullptr);
+    server->registerProvider(phCreateCvBoxProvider());
+  }
+
+  PhBoxTrackingServer *server = nullptr;
+};
+
+bool PhCvBoxTrackingFixture::_ready = false;
+
+} // namespace
+
+TEST_F(PhCvBoxTrackingFixture, TrackBoxFollowsWithEachWay) {
+  EXPECT_EQ(server->defaultMethod(), "OpenCV CSRT");
+  for (const Way &way : ways()) {
+    PhTrackBoxNode node;
+    node.setMethod(way.name);
+    if (!way.models.empty()) {
+      auto model = std::make_shared<PhModelResource>();
+      model->loadSource(way.models[0]);
+      node.setModel(
+          PhRef<PhResource>(std::static_pointer_cast<PhResource>(model)));
+    }
+    if (way.models.size() > 1) {
+      auto model = std::make_shared<PhModelResource>();
+      model->loadSource(way.models[1]);
+      node.setSecondModel(
+          PhRef<PhResource>(std::static_pointer_cast<PhResource>(model)));
+    }
+    node.onAsyncReset();
+    const PhRectf first = thingAt(0);
+    const float row[] = {first.x(), first.y(), first.width(), first.height(),
+                         1.0f};
+    node.findInput("box")->setValue(
+        PhVariant(PhTensor::fromFloats({1, 5}, row)));
+    for (int t = 0; t <= 20; ++t) {
+      node.findInput("image")->setValue(PhVariant(scene(thingAt(t))));
+      ASSERT_TRUE(node.prepareJob()) << way.name << " " << t;
+      node.runJob();
+      node.publishResult();
+      ASSERT_EQ(node.findOutput("error")->value().toString(), "") << way.name;
+    }
+    const auto out = node.findOutput("box")->value().getAs<PhTensor>();
+    ASSERT_TRUE(out) << way.name;
+    const float *b = out->floatData();
+    const PhRectf box(b[0], b[1], b[2], b[3]);
+    if (way.steady >= 1.0)
+      EXPECT_TRUE(thingAt(20).contains(box.center())) << way.name;
+    if (way.scales)
+      EXPECT_GT(phBoxOverlap(box, thingAt(20)), 0.5f) << way.name;
+    EXPECT_TRUE(node.findOutput("found")->value().toBool()) << way.name;
+  }
+}
+
+// What test.py of 2020 did, with the nodes: people found, the corners on
+// them, one of them followed. Set PHANTOM_PEOPLE_MODEL (the person detector
+// the Body Tracker uses, rtmlib's YOLOX) and PHANTOM_PEOPLE_IMAGE (a picture
+// with people in it).
+TEST_F(PhCvBoxTrackingFixture, PeopleFoundTheirCornersAndOneFollowed) {
+  const char *modelPath = std::getenv("PHANTOM_PEOPLE_MODEL");
+  const char *imagePath = std::getenv("PHANTOM_PEOPLE_IMAGE");
+  if (!modelPath || !imagePath)
+    GTEST_SKIP() << "PHANTOM_PEOPLE_MODEL / PHANTOM_PEOPLE_IMAGE not set";
+  PhImage loaded(imagePath);
+  ASSERT_TRUE(loaded.isValid());
+  auto picture = PhImageOps::convert(loaded, PhPixelFormat::RGB8);
+
+  auto model = std::make_shared<PhModelResource>();
+  model->loadSource(modelPath);
+  PhDetectPeopleNode people;
+  people.setModel(PhRef<PhModelResource>(model));
+  people.onAsyncReset();
+  people.findInput("image")->setValue(PhVariant(picture));
+  ASSERT_TRUE(people.prepareJob());
+  people.runJob();
+  people.publishResult();
+  ASSERT_EQ(people.findOutput("error")->value().toString(), "");
+  const auto rows = people.findOutput("people")->value().getAs<PhTensor>();
+  ASSERT_TRUE(rows);
+  std::printf("%d people\n",
+              static_cast<int>(people.findOutput("count")->value().toDouble()));
+  EXPECT_GE(rows->dim(0), 5);
+  if (const char *dump = std::getenv("PHANTOM_BOX_DUMP"))
+    people.findOutput("image")->value().getAs<PhImage>()->save(
+        (std::filesystem::path(dump) / "people.png").string().c_str());
+
+  // The corners on the people only.
+  PhCvCornersNode corners;
+  corners.findInput("image")->setValue(PhVariant(picture));
+  corners.findInput("mask")->setValue(people.findOutput("mask")->value());
+  corners.process();
+  const auto found = corners.findOutput("corners")->value().getAs<PhTensor>();
+  ASSERT_TRUE(found);
+  for (int64_t i = 0; i < found->dim(0); ++i) {
+    const PhVector2f at(found->floatData()[3 * i],
+                        found->floatData()[3 * i + 1]);
+    bool onSomeone = false;
+    for (int64_t p = 0; p < rows->dim(0); ++p) {
+      const float *r = rows->floatData() + 5 * p;
+      // Refined below a pixel, a corner moves up to the refinement's window
+      // (4 pixels) from where the mask let it be found.
+      onSomeone |= PhRectf(r[0] - 4, r[1] - 4, r[2] + 8, r[3] + 8).contains(at);
+    }
+    EXPECT_TRUE(onSomeone) << at.x() << ", " << at.y();
+  }
+
+  // The most certain person followed into the picture moved 6 pixels right.
+  auto moved = std::make_shared<PhImage>(picture->width(), picture->height(),
+                                         PhPixelFormat::RGB8);
+  for (int y = 0; y < picture->height(); ++y)
+    for (int x = 0; x < picture->width(); ++x)
+      std::memcpy(
+          moved->data() + (static_cast<size_t>(y) * moved->width() + x) * 3,
+          picture->data() +
+              (static_cast<size_t>(y) * picture->width() + std::max(0, x - 6)) *
+                  3,
+          3);
+  PhTrackBoxNode track;
+  track.onAsyncReset();
+  track.findInput("box")->setValue(people.findOutput("people")->value());
+  for (const auto &frame : {picture, moved}) {
+    track.findInput("image")->setValue(PhVariant(frame));
+    ASSERT_TRUE(track.prepareJob());
+    track.runJob();
+    track.publishResult();
+  }
+  const auto followed = track.findOutput("box")->value().getAs<PhTensor>();
+  ASSERT_TRUE(followed);
+  EXPECT_NEAR(followed->floatData()[0], rows->floatData()[0] + 6.0f, 2.0f);
+  EXPECT_NEAR(followed->floatData()[1], rows->floatData()[1], 2.0f);
+  EXPECT_TRUE(track.findOutput("found")->value().toBool());
+}

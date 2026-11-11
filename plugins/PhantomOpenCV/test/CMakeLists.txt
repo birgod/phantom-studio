@@ -3,7 +3,11 @@ add_executable(PhantomOpenCVTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvCalibrationTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvCameraRigTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvFacesTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhCvOpticalFlowTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhCvBoxTrackingTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvFaces.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvOpticalFlow.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvBoxTracking.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCalibration.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvImage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvSensor.cpp

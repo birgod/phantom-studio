@@ -1,10 +1,14 @@
 #include "PhOpenCVPlugin.hpp"
+#include "PhCvBoxTracking.hpp"
 #include "PhCvCalibration.hpp"
 #include "PhCvFaces.hpp"
+#include "PhCvOpticalFlow.hpp"
 #include "PhReflection.hpp"
+#include <PhBoxTrackingServer.hpp>
 #include <PhCalibrationServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFaceServer.hpp>
+#include <PhOpticalFlowServer.hpp>
 #include <PhPluginBundle.hpp>
 #include <filesystem>
 
@@ -32,6 +36,10 @@ bool PhOpenCVPlugin::initialize() {
             ? std::string()
             : (std::filesystem::path(bundle) / "resources").string()));
   }
+  if (auto *flow = PhEngine::getInstance().getSubsystem<PhOpticalFlowServer>())
+    flow->registerProvider(phCreateCvFlowProvider());
+  if (auto *boxes = PhEngine::getInstance().getSubsystem<PhBoxTrackingServer>())
+    boxes->registerProvider(phCreateCvBoxProvider());
   return true;
 }
 
@@ -44,6 +52,10 @@ void PhOpenCVPlugin::finalize() {
   // The steps the server holds are this module's code.
   if (auto *faces = PhEngine::getInstance().getSubsystem<PhFaceServer>())
     faces->unregisterProvider(kPhCvFaceProvider);
+  if (auto *flow = PhEngine::getInstance().getSubsystem<PhOpticalFlowServer>())
+    flow->unregisterProvider(kPhCvFlowProvider);
+  if (auto *boxes = PhEngine::getInstance().getSubsystem<PhBoxTrackingServer>())
+    boxes->unregisterProvider(kPhCvBoxProvider);
   _impl->initialized = false;
 }
 
