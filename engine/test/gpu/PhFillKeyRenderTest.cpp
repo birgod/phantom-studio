@@ -1,6 +1,6 @@
-#include <PhCamera3dSourceComponent2d.hpp>
+#include <PhCamera3dSourceLayerComponent.hpp>
 #include <PhCameraComponent3d.hpp>
-#include <PhCanvasComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
 #include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhFrameStamp.hpp>
@@ -9,26 +9,26 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
-#include <PhLayerCompositor.hpp>
+#include <PhLayer.hpp>
 #include <PhLightComponent3d.hpp>
 #include <PhMediaResource.hpp>
 #include <PhMediaSource.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
-#include <PhOutputComponent2d.hpp>
+#include <PhOutputCompositor.hpp>
+#include <PhOutputLayerComponent.hpp>
 #include <PhOutputResource.hpp>
 #include <PhOutputServer.hpp>
 #include <PhOutputTarget.hpp>
-#include <PhPlateSourceComponent2d.hpp>
+#include <PhPlateSourceLayerComponent.hpp>
 #include <PhPrimitiveMesh3d.hpp>
-#include <PhRendererComponent2d.hpp>
+#include <PhRendererLayerComponent.hpp>
 #include <PhResourceServer.hpp>
-#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneBoard.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSensors.hpp>
@@ -97,8 +97,8 @@ public:
     caps.selfSynchronized = _worker;
     return caps;
   }
-  void present(PhLayerCompositor &compositor,
-               const std::vector<PhCompositeLayer> &layers) override {
+  void present(PhOutputCompositor &compositor,
+               const std::vector<PhOutputFeed> &layers) override {
     const int64_t started = PhFrameStamp::now();
     if (_delayMs > 0)
       std::this_thread::sleep_for(std::chrono::milliseconds(_delayMs));
@@ -212,12 +212,12 @@ protected:
   PhOutputServer *_outputs = nullptr;
   PhResourceServer *_resources = nullptr;
   std::shared_ptr<PhScene3d> _studio;
-  std::shared_ptr<PhScene2d> _show;
+  std::shared_ptr<PhSceneComposite> _show;
   std::shared_ptr<Tracker> _tracker = std::make_shared<Tracker>();
   std::vector<std::shared_ptr<void>> _keep;
   std::vector<std::string> _devices;
   PhCameraComponent3d *_camera = nullptr;
-  PhNode2d *_keyedCanvas = nullptr;
+  PhLayer *_keyedCanvas = nullptr;
 
   std::shared_ptr<PhMaterial3dResource> colour(float r, float g, float b,
                                                float a = 1.0f) {
@@ -246,23 +246,24 @@ protected:
     node->addComponent(std::move(renderer));
   }
 
-  PhNode2d *canvas(const char *name, bool transparent) {
-    auto *node = _show->getRootNode()->addChild(std::make_unique<PhNode2d>(name));
+  PhLayer *canvas(const char *name, bool transparent) {
+    auto *node =
+        _show->getRootLayer()->addChild(std::make_unique<PhLayer>(name));
     node->setSize({static_cast<float>(kWidth), kHeight});
-    auto component = std::make_shared<PhCanvasComponent2d>();
+    auto component = std::make_shared<PhCanvasLayerComponent>();
     if (transparent)
       component->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
     node->addComponent(std::move(component));
     return node;
   }
 
-  void cgLayer(PhNode2d *under) {
-    auto *node = under->addChild(std::make_unique<PhNode2d>("CG"));
+  void cgLayer(PhLayer *under) {
+    auto *node = under->addChild(std::make_unique<PhLayer>("CG"));
     node->setSize({static_cast<float>(kWidth), kHeight});
-    auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
+    auto layer = std::make_shared<PhCamera3dSourceLayerComponent>();
     layer->setSourceCamera(_camera->getId());
     node->addComponent(std::move(layer));
-    node->addComponent(std::make_shared<PhRendererComponent2d>());
+    node->addComponent(std::make_shared<PhRendererLayerComponent>());
   }
 
   void SetUp() override {
@@ -278,7 +279,8 @@ protected:
     _studio = std::make_shared<PhScene3d>();
     _studio->setName("Studio");
     _studio->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
-    auto *cameraNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kWidth, kHeight});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
@@ -288,7 +290,7 @@ protected:
     tracked->setDevice(PhRef<PhDeviceResource>(_tracker));
     cameraNode->addComponent(std::move(tracked));
 
-    _show = std::make_shared<PhScene2d>();
+    _show = std::make_shared<PhSceneComposite>();
     _show->setName("Show");
     _keyedCanvas = canvas("For the keyer", true);
     cgLayer(_keyedCanvas);
@@ -331,9 +333,9 @@ protected:
     return created;
   }
 
-  void output(PhNode2d *on, const std::shared_ptr<ReadingDevice> &to,
-              PhLayerSignal signal) {
-    auto component = std::make_shared<PhOutputComponent2d>();
+  void output(PhLayer *on, const std::shared_ptr<ReadingDevice> &to,
+              PhOutputSignal signal) {
+    auto component = std::make_shared<PhOutputLayerComponent>();
     component->setTarget(PhRef<PhOutputResource>(to));
     component->setSignal(signal);
     component->setOutputEnabled(true);
@@ -361,10 +363,10 @@ TEST_F(PhFillKeyRender, EachSignalIsItsPartOfThePicture) {
   auto fill = device("fill", false);
   auto unshaped = device("unshaped", false);
   auto key = device("key", false);
-  output(_keyedCanvas, picture, PhLayerSignal::Picture);
-  output(_keyedCanvas, fill, PhLayerSignal::Fill);
-  output(_keyedCanvas, unshaped, PhLayerSignal::UnshapedFill);
-  output(_keyedCanvas, key, PhLayerSignal::Key);
+  output(_keyedCanvas, picture, PhOutputSignal::Picture);
+  output(_keyedCanvas, fill, PhOutputSignal::Fill);
+  output(_keyedCanvas, unshaped, PhOutputSignal::UnshapedFill);
+  output(_keyedCanvas, key, PhOutputSignal::Key);
   open();
   run(5);
 
@@ -419,18 +421,18 @@ TEST_F(PhFillKeyRender, AKeyerMakesWhatOurOwnCompositeMakes) {
 
   // Our own composite: the plate behind the same CG.
   auto *program = canvas("Program", false);
-  auto *plateNode = program->addChild(std::make_unique<PhNode2d>("Plate"));
+  auto *plateNode = program->addChild(std::make_unique<PhLayer>("Plate"));
   plateNode->setSize({static_cast<float>(kWidth), kHeight});
-  plateNode->addComponent(std::make_shared<PhPlateSourceComponent2d>());
-  plateNode->addComponent(std::make_shared<PhRendererComponent2d>());
+  plateNode->addComponent(std::make_shared<PhPlateSourceLayerComponent>());
+  plateNode->addComponent(std::make_shared<PhRendererLayerComponent>());
   cgLayer(program);
 
   auto ours = device("ours", false);
   auto fill = device("fill", false);
   auto key = device("key", false);
-  output(program, ours, PhLayerSignal::Picture);
-  output(_keyedCanvas, fill, PhLayerSignal::Fill);
-  output(_keyedCanvas, key, PhLayerSignal::Key);
+  output(program, ours, PhOutputSignal::Picture);
+  output(_keyedCanvas, fill, PhOutputSignal::Fill);
+  output(_keyedCanvas, key, PhOutputSignal::Key);
   open();
   for (int i = 0; i < 6; ++i) {
     plate->source->publish(200, 150, 90);
@@ -467,9 +469,9 @@ TEST_F(PhFillKeyRender, FillAndKeyAreOfOneFrame) {
   auto fill = device("fill", true);
   auto key = device("key", true, 6);
   output(_keyedCanvas, fill,
-         control ? PhLayerSignal::Picture : PhLayerSignal::Fill);
+         control ? PhOutputSignal::Picture : PhOutputSignal::Fill);
   output(_keyedCanvas, key,
-         control ? PhLayerSignal::Picture : PhLayerSignal::Key);
+         control ? PhOutputSignal::Picture : PhOutputSignal::Key);
   open();
   run(3);
   studio()->setThreaded(true);

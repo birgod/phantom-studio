@@ -1,13 +1,13 @@
 #include "PhFakeScriptLanguage.hpp"
 #include "PhLogCapture.hpp"
 #include <PhAssetServer.hpp>
-#include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhDropServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhFileWatcher.hpp>
+#include <PhLayerComponent.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflection.hpp>
 #include <PhReflectionArchive.hpp>
@@ -1025,14 +1025,14 @@ TEST_F(PhScriptClassTest, DroppingOntoA2dNodeMakesA2dComponent) {
   auto script = resources->create<PhScriptResource>("drop-2d-class");
   ASSERT_TRUE(script);
   script->setLanguage("fake");
-  script->setText("class Mover : Component2d\nprop speed 1\n");
+  script->setText("class Mover : LayerComponent\nprop speed 1\n");
 
   PhDropPayload payload;
   payload.kind = PhDropPayload::Kind::Object;
   payload.typeName = "ScriptResource";
   payload.objectId = script->getId();
 
-  PhDropOutcome outcome = drops->resolve(PhDropTarget::Component2d, payload);
+  PhDropOutcome outcome = drops->resolve(PhDropTarget::LayerComponent, payload);
   ASSERT_TRUE(outcome.component2d);
   EXPECT_EQ(outcome.component2d->getName(), "Mover");
 

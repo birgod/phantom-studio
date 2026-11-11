@@ -1,5 +1,5 @@
-#include <PhCanvasComponent2d.hpp>
-#include <PhCanvasSourceComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
+#include <PhCanvasSourceLayerComponent.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhGpuCommandBuffer.hpp>
@@ -7,9 +7,9 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
-#include <PhNode2d.hpp>
-#include <PhRendererComponent2d.hpp>
-#include <PhScene2d.hpp>
+#include <PhLayer.hpp>
+#include <PhRendererLayerComponent.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhTextureResource.hpp>
@@ -32,11 +32,11 @@ class PhCanvasSourceRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   PhSceneServer *_scenes = nullptr;
-  std::shared_ptr<PhScene2d> _scene;
-  PhNode2d *_canvasNode = nullptr;
-  PhNode2d *_mappingNode = nullptr;
-  PhCanvasSourceComponent2d *_source = nullptr;
-  PhRendererComponent2d *_fill = nullptr;
+  std::shared_ptr<PhSceneComposite> _scene;
+  PhLayer *_canvasNode = nullptr;
+  PhLayer *_mappingNode = nullptr;
+  PhCanvasSourceLayerComponent *_source = nullptr;
+  PhRendererLayerComponent *_fill = nullptr;
 
   static void SetUpTestSuite() {
     _engineReady = PhEngine::getInstance().initialize();
@@ -51,24 +51,26 @@ protected:
       GTEST_SKIP() << "engine init failed (no display/GPU)";
     _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
-    _scene = std::make_shared<PhScene2d>();
+    _scene = std::make_shared<PhSceneComposite>();
 
     // The mapping surface comes first in the hierarchy on purpose: it shows
     // "Main", so it has to render after it whatever order they were made in.
-    _mappingNode = _scene->getRootNode()->addChild(std::make_unique<PhNode2d>("Projector L"));
+    _mappingNode = _scene->getRootLayer()->addChild(
+        std::make_unique<PhLayer>("Projector L"));
     _mappingNode->setSize(
         {static_cast<float>(kSize), static_cast<float>(kSize)});
-    _mappingNode->addComponent(std::make_shared<PhCanvasComponent2d>());
+    _mappingNode->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
     // The content: a canvas with something on it.
-    _canvasNode = _scene->getRootNode()->addChild(std::make_unique<PhNode2d>("Main"));
+    _canvasNode =
+        _scene->getRootLayer()->addChild(std::make_unique<PhLayer>("Main"));
     _canvasNode->setSize(
         {static_cast<float>(kSize), static_cast<float>(kSize)});
-    _canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
+    _canvasNode->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
-    auto *fill = _canvasNode->addChild(std::make_unique<PhNode2d>("Fill"));
+    auto *fill = _canvasNode->addChild(std::make_unique<PhLayer>("Fill"));
     fill->setSize({static_cast<float>(kSize), static_cast<float>(kSize)});
-    auto renderer = std::make_shared<PhRendererComponent2d>();
+    auto renderer = std::make_shared<PhRendererLayerComponent>();
     renderer->setTint(kFill);
     _fill = renderer.get();
     fill->addComponent(std::move(renderer));
@@ -76,11 +78,11 @@ protected:
     // Size left unchosen on purpose: the layer fills its parent, and content
     // may then size it to itself. Setting it here would be choosing, which is
     // exactly what stops the fit.
-    auto *layer = _mappingNode->addChild(std::make_unique<PhNode2d>("Layer"));
-    auto source = std::make_shared<PhCanvasSourceComponent2d>();
+    auto *layer = _mappingNode->addChild(std::make_unique<PhLayer>("Layer"));
+    auto source = std::make_shared<PhCanvasSourceLayerComponent>();
     _source = source.get();
     layer->addComponent(std::move(source));
-    layer->addComponent(std::make_shared<PhRendererComponent2d>());
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
 
     ASSERT_TRUE(_scenes->registerScene(kScenePath, _scene));
     // updateContent runs on loaded objects: a stopped scene still shows a
@@ -109,19 +111,19 @@ protected:
   }
 
   // A layer on `canvas` showing the canvas named `name`.
-  PhCanvasSourceComponent2d *addLayer(PhNode2d *canvas,
-                                      const std::string &name) {
-    auto *layer = canvas->addChild(std::make_unique<PhNode2d>("Layer " + name));
-    auto source = std::make_shared<PhCanvasSourceComponent2d>();
+  PhCanvasSourceLayerComponent *addLayer(PhLayer *canvas,
+                                         const std::string &name) {
+    auto *layer = canvas->addChild(std::make_unique<PhLayer>("Layer " + name));
+    auto source = std::make_shared<PhCanvasSourceLayerComponent>();
     auto *raw = source.get();
     layer->addComponent(std::move(source));
-    layer->addComponent(std::make_shared<PhRendererComponent2d>());
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
     raw->setSourceCanvas(name);
     return raw;
   }
 
-  PhGpuTexture &masterOf(PhNode2d *node) {
-    auto *canvas = node->getComponent<PhCanvasComponent2d>();
+  PhGpuTexture &masterOf(PhLayer *node) {
+    auto *canvas = node->getComponent<PhCanvasLayerComponent>();
     EXPECT_NE(canvas, nullptr);
     auto texture = canvas->getSharedGpuTexture();
     EXPECT_NE(texture, nullptr) << node->getName() << " never rendered";
@@ -238,7 +240,7 @@ TEST_F(PhCanvasSourceRender, RenamingTheShownCanvasKeepsTheRouting) {
   renderFrame();
   step();
 
-  EXPECT_EQ(_source->sourceCanvasNode(), _canvasNode);
+  EXPECT_EQ(_source->sourceCanvasLayer(), _canvasNode);
   PhTextureResource *texture = _source->texture();
   ASSERT_NE(texture, nullptr);
   ASSERT_NE(texture->getGpuTexture(), nullptr) << "the rename cut the routing";
@@ -321,12 +323,12 @@ TEST_F(PhCanvasSourceRender, RemovingTheMappingLeavesTheCanvasIntact) {
   step();
   ASSERT_NE(_source->texture(), nullptr);
 
-  _scene->removeNodeSafe(_mappingNode);
+  _scene->removeLayerSafe(_mappingNode);
   _mappingNode = nullptr;
   _source = nullptr;
   step();
 
-  auto *canvas = _canvasNode->getComponent<PhCanvasComponent2d>();
+  auto *canvas = _canvasNode->getComponent<PhCanvasLayerComponent>();
   ASSERT_NE(canvas, nullptr);
   int width = 0, height = 0;
   auto master = canvas->renderToTexture(width, height);
@@ -343,7 +345,7 @@ TEST_F(PhCanvasSourceRender, ALayerTakesItsContentsSize) {
   renderFrame();
   step();
 
-  PhNode2d *layer = _source->getNode();
+  PhLayer *layer = _source->getLayer();
   ASSERT_NE(layer, nullptr);
   EXPECT_FLOAT_EQ(layer->size().x(), 64.0f);
   EXPECT_FLOAT_EQ(layer->size().y(), 48.0f);
@@ -357,7 +359,7 @@ TEST_F(PhCanvasSourceRender, AHandChosenSizeSurvivesTheNextFrames) {
   renderFrame();
   step();
 
-  PhNode2d *layer = _source->getNode();
+  PhLayer *layer = _source->getLayer();
   ASSERT_NE(layer, nullptr);
   layer->setSize({10.0f, 10.0f});
   renderFrame();
@@ -380,7 +382,7 @@ TEST_F(PhCanvasSourceRender, AHandChosenSizeSurvivesTheNextFrames) {
 // makes the two threads' record-and-submit indivisible, which is the second
 // half: in that order the read does see the frame.
 TEST_F(PhCanvasSourceRender, AReadSubmittedBeforeTheCanvasMissesItsFrame) {
-  auto *canvas = _canvasNode->getComponent<PhCanvasComponent2d>();
+  auto *canvas = _canvasNode->getComponent<PhCanvasLayerComponent>();
   ASSERT_NE(canvas, nullptr);
   renderFrame(); // red, fully submitted
   _fill->setTint({0.0f, 1.0f, 0.0f, 1.0f});

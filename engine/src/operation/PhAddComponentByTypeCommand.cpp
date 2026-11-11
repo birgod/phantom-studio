@@ -1,8 +1,8 @@
 #include "PhAddComponentByTypeCommand.hpp"
 
-#include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhNode2d.hpp"
+#include "PhLayer.hpp"
+#include "PhLayerComponent.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 
@@ -14,10 +14,10 @@ PH_REGISTRATION {
       .constructor<PhNode3d *, std::string>()
       .params({"node", "componentType"});
 
-  PhType<PhAddComponentByTypeCommand<PhNode2d, PhComponent2d>>(
-      "AddComponent2dCommand")
+  PhType<PhAddComponentByTypeCommand<PhLayer, PhLayerComponent>>(
+      "AddLayerComponentCommand")
       .module("Operation")
       .base_class<PhCommand>()
-      .constructor<PhNode2d *, std::string>()
-      .params({"node", "componentType"});
+      .constructor<PhLayer *, std::string>()
+      .params({"layer", "componentType"});
 }

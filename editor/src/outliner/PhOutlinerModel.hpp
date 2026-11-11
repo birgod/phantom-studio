@@ -23,7 +23,7 @@ class PhCommandServer;
 class PhSelectionModel;
 class PhGraphNode;
 class PhGraphScene;
-class PhNode2d;
+class PhLayer;
 class PhNode3d;
 class PhResourceServer;
 class PhScene;
@@ -73,7 +73,7 @@ public:
   };
   Q_ENUM(SceneFilter)
 
-  enum class ItemKind { Scene, Node3d, Node2d, GraphNode };
+  enum class ItemKind { Scene, Node3d, Layer, GraphNode };
 
   explicit PhOutlinerModel(QObject *parent = nullptr);
 
@@ -365,10 +365,10 @@ private:
                            const std::string &parentId,
                            std::unique_ptr<PhNode3d> node,
                            const std::string &label);
-  QModelIndex insertNode2d(const std::string &sceneId,
-                           const std::string &parentId,
-                           std::unique_ptr<PhNode2d> node,
-                           const std::string &label);
+  QModelIndex insertLayer(const std::string &sceneId,
+                          const std::string &parentId,
+                          std::unique_ptr<PhLayer> node,
+                          const std::string &label);
   void beginNaming(const QString &objectId);
 
   std::function<std::vector<std::string>()> _sceneOrderProvider;

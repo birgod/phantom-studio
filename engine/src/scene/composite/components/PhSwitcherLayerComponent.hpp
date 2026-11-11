@@ -1,0 +1,77 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhLayerComponent.hpp"
+#include "PhTransition.hpp"
+#include "PhTween.hpp"
+#include <memory>
+
+/**
+ * @brief Shows one of its node's children, and changes which with a transition
+ *
+ * The children are the choices -- a movie, a text, a canvas source, a group of
+ * layers -- and `index` says which one is shown. The others are inactive in
+ * hierarchy: not drawn, not updated, their movies paused. What changes is the
+ * branch, not its content, so a movie can give way to a title as easily as to
+ * another movie.
+ *
+ * Between transitions the chosen child is drawn directly, as if the switcher
+ * were not there. During one, both branches are drawn into textures the size of
+ * this node and mixed; content reaching outside the node is clipped for that
+ * time, and a blend mode inside a branch (additive, multiply) blends with the
+ * branch rather than with what is under the switcher.
+ */
+class PH_API PhSwitcherLayerComponent : public PhLayerComponent {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhSwitcherLayerComponent();
+  ~PhSwitcherLayerComponent() override;
+
+  PhSwitcherLayerComponent(const PhSwitcherLayerComponent &) = delete;
+  PhSwitcherLayerComponent &
+  operator=(const PhSwitcherLayerComponent &) = delete;
+
+  // Which child is shown, counting from the top of the outliner. Outside the
+  // children, none is.
+  void setIndex(int index);
+  int getIndex() const;
+
+  void setTransition(PhTransition transition);
+  PhTransition getTransition() const;
+  void setDuration(double seconds);
+  double getDuration() const;
+  void setEasing(PhTweenEasing easing);
+  PhTweenEasing getEasing() const;
+
+  // Whether a child starts over when it is chosen, or carries on from where it
+  // was when it was last put away.
+  void setRestartOnSelect(bool restart);
+  bool getRestartOnSelect() const;
+
+  bool isTransitioning() const;
+  double progress() const; // 0..1 through the transition, before easing
+
+  // The child that is shown, or the one coming in during a transition.
+  PhLayer *selectedChild() const;
+
+  // The layers inside are the size of what they switch between.
+  PhVector2f preferredLayerSize() const override;
+
+  bool showsChild(const PhLayer &child) const override;
+  bool drawsChildren() const override;
+  void renderOffscreen2d(PhGpuCommandBuffer &cb) override;
+  void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
+
+  // A transition moves on its own, playing or not.
+  bool hasLiveContent() const override;
+  void onUpdateContent() override;
+
+  void onStop() override;
+
+  // Advances the transition by `seconds`. What onUpdateContent() does with the
+  // time since the last step; public so the clock can be driven in tests.
+  void advance(double seconds);
+};

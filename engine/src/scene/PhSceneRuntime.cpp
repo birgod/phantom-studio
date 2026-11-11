@@ -1,7 +1,7 @@
 #include "PhSceneRuntime.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhCameraFeed.hpp"
-#include "PhCanvasComponent2d.hpp"
+#include "PhCanvasLayerComponent.hpp"
 #include "PhCommandServer.hpp"
 #include "PhDisplayClock.hpp"
 #include "PhEngine.hpp"
@@ -14,8 +14,8 @@
 #include "PhGpuSharedSwapchain.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhImage.hpp"
+#include "PhLayer.hpp"
 #include "PhLog.hpp"
-#include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPanoramicCameraComponent3d.hpp"
 #include "PhPhysicsServer.hpp"
@@ -24,12 +24,12 @@
 #include "PhProjectorComponent3d.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhScene.hpp"
-#include "PhScene2d.hpp"
-#include "PhScene2dRenderer.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhScene3dRenderer.hpp"
 #include "PhSceneBoard.hpp"
+#include "PhSceneComposite.hpp"
+#include "PhSceneCompositeRenderer.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhThread.hpp"
 #include <SDL3/SDL.h>
@@ -90,7 +90,7 @@ private:
 
 struct RuntimeViewportRenderState {
   PhSceneRenderRequest request;
-  PhScene2dRenderer renderer2d;
+  PhSceneCompositeRenderer renderer2d;
   PhScene3dRenderer renderer3d;
   std::shared_ptr<const PhSceneRenderFrame> latestFrame;
   std::shared_ptr<const PhSceneRenderGpuFrame> latestGpuFrame;
@@ -1335,8 +1335,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // New render epoch: scene state is now fixed for this step, so each canvas
   // renders its master once and the requests below (viewport + outputs) share
   // it instead of re-rendering.
-  if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get()))
-    scene2d->beginRenderEpoch();
+  if (auto *sceneComposite =
+          dynamic_cast<PhSceneComposite *>(_impl->scene.get()))
+    sceneComposite->beginRenderEpoch();
   else if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get()))
     scene3d->beginRenderEpoch();
 
@@ -1367,14 +1368,15 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // canvases this step -- the epoch guard turns the repeat into a no-op --
     // and a static scene draws nothing, only refreshing a target rebuilt
     // meanwhile.
-    if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get());
-        scene2d && scene2d->hasCanvasTargets()) {
+    if (auto *sceneComposite =
+            dynamic_cast<PhSceneComposite *>(_impl->scene.get());
+        sceneComposite && sceneComposite->hasCanvasTargets()) {
       std::lock_guard gpuLock(gpuRenderMutex());
       if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
         if (auto *device = gs->getDevice())
           if (auto cb = device->acquireCommandBuffer()) {
-            scene2d->renderCanvasTargets(*cb, sceneMaybeDirty ||
-                                                  !_impl->canvasTargetsDrawn);
+            sceneComposite->renderCanvasTargets(
+                *cb, sceneMaybeDirty || !_impl->canvasTargetsDrawn);
             cb->submit(/*waitForIdle=*/false);
             _impl->canvasTargetsDrawn = true;
           }
@@ -1654,7 +1656,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         state.renderer3d.setSharedTarget(sharedTarget);
       }
 
-      if (auto *scene2d = dynamic_cast<PhScene2d *>(_impl->scene.get())) {
+      if (auto *sceneComposite =
+              dynamic_cast<PhSceneComposite *>(_impl->scene.get())) {
         if (!request.canvasId.empty()) {
           // Raw canvas output: render the master texture and share it directly
           // (zero-copy). Outputs composite on the GPU, so even one that ends up
@@ -1667,28 +1670,28 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
             if (auto *device = gs->getDevice())
               if (auto cb = device->acquireCommandBuffer()) {
-                scene2d->renderCanvases(*cb);
+                sceneComposite->renderCanvases(*cb);
                 cb->submit(/*waitForIdle=*/false);
               }
-          for (auto *node : scene2d->getCanvases()) {
+          for (auto *node : sceneComposite->getCanvases()) {
             if (node->getId() != request.canvasId)
               continue;
-            if (auto *canvas = node->getComponent<PhCanvasComponent2d>())
+            if (auto *canvas = node->getComponent<PhCanvasLayerComponent>())
               canvasGpuTexture =
                   canvas->renderToTexture(canvasGpuWidth, canvasGpuHeight);
             break;
           }
         } else {
-          std::vector<PhNode2d *> selectedNodes;
+          std::vector<PhLayer *> selectedNodes;
           selectedNodes.reserve(request.selectedObjectIds.size());
           for (const auto &id : request.selectedObjectIds)
-            if (auto *node = findSceneObjectById<PhNode2d>(*scene2d, id))
+            if (auto *node = findSceneObjectById<PhLayer>(*sceneComposite, id))
               selectedNodes.push_back(node);
 
           state.renderer2d.setSize(request.width, request.height);
-          state.renderer2d.setClearColor(scene2d->getClearColor());
+          state.renderer2d.setClearColor(sceneComposite->getClearColor());
           state.renderer2d.setPipelinedReadback(pipelineReadback);
-          if (state.renderer2d.render(*scene2d, selectedNodes)) {
+          if (state.renderer2d.render(*sceneComposite, selectedNodes)) {
             rendered = true;
             image = state.renderer2d.image();
           }

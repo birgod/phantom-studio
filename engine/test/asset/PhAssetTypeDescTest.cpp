@@ -32,7 +32,7 @@ TEST(PhAssetTypeDescTest, KindIsInheritedFromTheNearestDeclaringBase) {
   EXPECT_EQ(PhAssetTypes::describe("MediaTextureResource").kind, "texture");
   // Scenes all report the kind declared on PhScene.
   EXPECT_EQ(PhAssetTypes::describe("Scene3d").kind, "scene");
-  EXPECT_EQ(PhAssetTypes::describe("Scene2d").kind, "scene");
+  EXPECT_EQ(PhAssetTypes::describe("SceneComposite").kind, "scene");
   EXPECT_EQ(PhAssetTypes::describe("GraphScene").kind, "scene");
 }
 
@@ -40,7 +40,7 @@ TEST(PhAssetTypeDescTest, EveryKindOfSceneIsInTheSceneGroup) {
   // The "New Asset" menu groups by this; a scene kind without it fell into
   // "Other" rather than sitting with the rest.
   EXPECT_EQ(PhAssetTypes::describe("Scene3d").group, "Scene");
-  EXPECT_EQ(PhAssetTypes::describe("Scene2d").group, "Scene");
+  EXPECT_EQ(PhAssetTypes::describe("SceneComposite").group, "Scene");
   EXPECT_EQ(PhAssetTypes::describe("GraphScene").group, "Scene");
 }
 
@@ -63,7 +63,7 @@ TEST(PhAssetTypeDescTest, PreviewSurfacePrefersTheDerivedDeclaration) {
 
 TEST(PhAssetTypeDescTest, SceneAndContainerFlags) {
   EXPECT_TRUE(PhAssetTypes::describe("Scene3d").isScene);
-  EXPECT_TRUE(PhAssetTypes::describe("Scene2d").isScene);
+  EXPECT_TRUE(PhAssetTypes::describe("SceneComposite").isScene);
   EXPECT_TRUE(PhAssetTypes::describe("GraphScene").isScene);
   EXPECT_FALSE(PhAssetTypes::describe("SceneContainer3dResource").isScene);
 
@@ -76,7 +76,7 @@ TEST(PhAssetTypeDescTest, SceneAndContainerFlags) {
 
 TEST(PhAssetTypeDescTest, SceneKindDistinguishesSceneTypes) {
   EXPECT_EQ(PhAssetTypes::describe("Scene3d").sceneKind, "3D");
-  EXPECT_EQ(PhAssetTypes::describe("Scene2d").sceneKind, "2D");
+  EXPECT_EQ(PhAssetTypes::describe("SceneComposite").sceneKind, "Composite");
   EXPECT_EQ(PhAssetTypes::describe("GraphScene").sceneKind, "Graph");
   EXPECT_TRUE(PhAssetTypes::describe("ImageTextureResource").sceneKind.empty());
 }
@@ -89,7 +89,7 @@ TEST(PhAssetTypeDescTest, IconAndColourAreInherited) {
   EXPECT_EQ(PhAssetTypes::describe("ImageTextureResource").icon, "photo");
   // Scene subclasses declare their own.
   EXPECT_EQ(PhAssetTypes::describe("Scene3d").icon, "cube");
-  EXPECT_EQ(PhAssetTypes::describe("Scene2d").icon, "square");
+  EXPECT_EQ(PhAssetTypes::describe("SceneComposite").icon, "square");
   EXPECT_EQ(PhAssetTypes::describe("GraphScene").icon, "binary-tree");
 }
 

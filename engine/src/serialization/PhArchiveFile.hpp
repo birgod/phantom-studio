@@ -11,9 +11,8 @@
 // format it was written in. Bumped when a change would make an older reader
 // misread a newer file. A file without one predates 0.1 and reads as 0.
 //
-//   2  2D siblings are stored back to front (a later one draws over an earlier
-//      one); before, the first was in front. PhScene2dArchive reverses older
-//      2D scenes and prefabs as it reads them.
+//   2  Layer siblings are stored back to front (a later one draws over an
+//      earlier one). Older files are not read back.
 namespace PhArchiveFile {
 
 inline constexpr int64_t FormatVersion = 2;

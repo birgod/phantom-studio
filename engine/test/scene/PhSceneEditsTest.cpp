@@ -2,11 +2,11 @@
 #include <PhGraphConnection.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
+#include <PhLayer.hpp>
 #include <PhLogNode.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
-#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneEdits.hpp>
 #include <PhValueNode.hpp>
 #include <gtest/gtest.h>
@@ -100,7 +100,7 @@ TEST(PhSceneEditsTest, ADroppedNodeGoesUnderTheNodeNamed) {
 }
 
 TEST(PhSceneEditsTest, NothingDropsIntoASceneOfAnotherKind) {
-  PhScene2d scene;
+  PhSceneComposite scene;
   EXPECT_TRUE(phInsertDroppedNode3d(scene, nullptr,
                                     std::make_unique<PhNode3d>("Dropped"), {})
                   .empty());
@@ -140,10 +140,11 @@ TEST(PhSceneEditsTest, ACopyOnlyGoesIntoItsKindOfScene) {
   Tree3d t;
   const std::string text = phCopySceneObjects(t.scene, Ids{t.a->getId()});
   EXPECT_TRUE(phCanPasteSceneObjects(PhScene::SceneType::Scene3D, text));
-  EXPECT_FALSE(phCanPasteSceneObjects(PhScene::SceneType::Scene2D, text));
+  EXPECT_FALSE(
+      phCanPasteSceneObjects(PhScene::SceneType::SceneComposite, text));
   EXPECT_FALSE(phCanPasteSceneObjects(PhScene::SceneType::Scene3D, "hello"));
 
-  PhScene2d other;
+  PhSceneComposite other;
   EXPECT_TRUE(phPasteSceneObjects(other, nullptr, text, {}).empty());
 }
 
@@ -160,15 +161,16 @@ TEST(PhSceneEditsTest, ParentsAndWhatCanBeSelected) {
 }
 
 TEST(PhSceneEditsTest, TwoDimensionalNodesToo) {
-  PhScene2d scene;
-  auto *layer = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Layer"));
+  PhSceneComposite scene;
+  auto *layer =
+      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Layer"));
   const Ids copies =
       phDuplicateSceneObjects(scene, nullptr, Ids{layer->getId()});
   ASSERT_EQ(copies.size(), 1u);
-  EXPECT_EQ(scene.getRootNode()->getChildCount(), 2u);
+  EXPECT_EQ(scene.getRootLayer()->getChildCount(), 2u);
   EXPECT_EQ(
       phDeleteSceneObjects(scene, nullptr, Ids{layer->getId(), copies[0]}), 2u);
-  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+  EXPECT_EQ(scene.getRootLayer()->getChildCount(), 0u);
 }
 
 TEST(PhSceneEditsTest, GraphCopiesStepAsideFromTheOriginal) {

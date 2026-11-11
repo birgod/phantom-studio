@@ -14,7 +14,7 @@ class PhGpuTexture;
  *
  * **Not an asset.** It has no reflected constructor and never appears in the
  * asset browser: it is created and owned by whoever publishes into it
- * (PhCanvasSourceComponent2d), and it holds no reference of its own. That
+ * (PhCanvasSourceLayerComponent), and it holds no reference of its own. That
  * matters because a resource is authored without a scene, so resource/ may not
  * look one up — the component does the looking and pushes the result here.
  *

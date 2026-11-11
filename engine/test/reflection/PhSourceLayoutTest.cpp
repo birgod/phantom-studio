@@ -73,10 +73,10 @@ bool isEngineGroup(const std::string &module) {
 
 // A module under scene/ carries the parent's name.
 //
-// Scene3d / Scene2d / SceneGraph read as one family because the prefix says so.
-// `Graph` used to sit at the root beside `Math`, which left two of three
-// siblings following the rule and one not. Dots would be the other way to group
-// them, but scene/3d cannot be Scene.3d: neither C# nor Python lets an
+// Scene3d / SceneComposite / SceneGraph read as one family because the prefix
+// says so. `Graph` used to sit at the root beside `Math`, which left two of
+// three siblings following the rule and one not. Dots would be the other way to
+// group them, but scene/3d cannot be Scene.3d: neither C# nor Python lets an
 // identifier begin with a digit, so nesting would reintroduce the exception it
 // was meant to remove.
 //
@@ -488,9 +488,9 @@ TEST(PhSourceLayoutTest, ResourcesSitUnderResourceAndWrapWhatIsBelow) {
          "resource wraps belongs in its own group):\n  "
       << joined(notResources);
 
-  for (const std::string &below : {"core", "font", "device", "cv", "ml",
-                                   "video", "codec", "input", "serial",
-                                   "calibration"}) {
+  for (const std::string &below :
+       {"core", "font", "device", "cv", "ml", "video", "codec", "input",
+        "serial", "calibration"}) {
     const auto up = crossings(below, "resource");
     EXPECT_TRUE(up.empty())
         << below

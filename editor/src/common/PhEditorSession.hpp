@@ -8,11 +8,11 @@
 // Persisted editor view for a single scene, keyed by asset path. One scene has
 // exactly one kind, and only that kind's fields are meaningful:
 //   "3d"    -> position (camera) + target (orbit pivot / lookAt) + orthographic
-//   "2d"    -> offset (canvas pan) + zoom
+//   "composite" -> offset (canvas pan) + zoom
 //   "graph" -> offset (canvas pan) + zoom (node-graph world scale)
 struct PhSceneViewState {
   std::string scene; // asset path
-  std::string kind;  // "3d" | "2d" | "graph"
+  std::string kind;  // "3d" | "composite" | "graph"
   std::array<float, 3> position{{0.0f, 0.0f, 0.0f}};
   std::array<float, 3> target{{0.0f, 0.0f, 0.0f}};
   std::array<float, 2> offset{{0.0f, 0.0f}};

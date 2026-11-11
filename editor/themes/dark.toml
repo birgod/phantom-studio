@@ -237,7 +237,7 @@ channels = ["#e2564d", "#66bb6a", "#5a9fd4", "#e6c84f"]
 # Scene-kind badge in the outliner.
 [color.sceneType]
 scene3d = "$blue"
-scene2d = "$teal"
+sceneComposite = "$teal"
 graph = "$purple"
 unknown = "$gray75"
 

@@ -7,7 +7,7 @@ cbuffer BlendBlock : register(b0, space3)
 {
     float4 widths; // L, R, T, B blend widths (normalized; 0 = off)
     float4 gammas; // L, R, T, B ramp gammas
-    float4 signal; // x = PhLayerSignal: 0 picture, 1 fill, 2 unshaped fill, 3 key
+    float4 signal; // x = PhOutputSignal: 0 picture, 1 fill, 2 unshaped fill, 3 key
 };
 
 struct Input

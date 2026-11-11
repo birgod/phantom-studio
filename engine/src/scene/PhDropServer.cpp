@@ -4,35 +4,35 @@
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhAssetTypeDesc.hpp"
-#include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEngine.hpp"
 #include "PhFilePath.hpp"
 #include "PhGraphNode.hpp"
 #include "PhImage.hpp"
 #include "PhImageTextureResource.hpp"
+#include "PhLayer.hpp"
+#include "PhLayerComponent.hpp"
 #include "PhMaterial3dResource.hpp"
 #include "PhMediaPlayback.hpp"
-#include "PhMediaPlayerComponent2d.hpp"
+#include "PhMediaPlayerLayerComponent.hpp"
 #include "PhMediaTextureResource.hpp"
 #include "PhMesh3dResource.hpp"
 #include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhMovieResource.hpp"
-#include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPbrMaterial3dResource.hpp"
 #include "PhRef.hpp"
 #include "PhRenderTextureResource.hpp"
-#include "PhRendererComponent2d.hpp"
+#include "PhRendererLayerComponent.hpp"
 #include "PhResourceServer.hpp"
-#include "PhScene2dArchive.hpp"
 #include "PhScene3dArchive.hpp"
+#include "PhSceneCompositeArchive.hpp"
 #include "PhSceneContainer3dResource.hpp"
 #include "PhScriptHost.hpp"
 #include "PhScriptResource.hpp"
 #include "PhScriptingServer.hpp"
-#include "PhSpriteComponent2d.hpp"
+#include "PhSpriteLayerComponent.hpp"
 #include "PhTextureResource.hpp"
 #include "PhTypeChain.hpp"
 #include "PhTypeHandlerRegistry.hpp"
@@ -74,7 +74,7 @@ std::string lowered(const std::string &text) {
 
 struct PhDropServer::Impl {
   PhTypeHandlerRegistry<Node3dFactory> factories3d;
-  PhTypeHandlerRegistry<Node2dFactory> factories2d;
+  PhTypeHandlerRegistry<LayerFactory> factories2d;
   PhTypeHandlerRegistry<GraphNodeFactory> factoriesGraph;
   // Keyed by file extension, not by type: resolved directly, no chain walk.
   std::unordered_map<std::string, Node3dFactory> fileImporters3d;
@@ -111,7 +111,7 @@ void PhDropServer::register3d(const std::string &typeName,
 }
 
 void PhDropServer::register2d(const std::string &typeName,
-                              Node2dFactory factory) {
+                              LayerFactory factory) {
   _impl->factories2d.bind(typeName, std::move(factory));
 }
 
@@ -274,18 +274,18 @@ std::optional<PhVector2f> textureSize(const PhTextureResource &texture,
 // A layer showing `source` -- a sprite for a texture, a player for a media
 // input -- drawn by a renderer on the same node (the source/renderer split),
 // and sized to the picture so it lands pixel for pixel.
-std::unique_ptr<PhNode2d> newLayer(const std::string &name,
-                                   std::shared_ptr<PhComponent2d> source,
-                                   std::optional<PhVector2f> size) {
-  auto node = std::make_unique<PhNode2d>(name);
+std::unique_ptr<PhLayer> newLayer(const std::string &name,
+                                  std::shared_ptr<PhLayerComponent> source,
+                                  std::optional<PhVector2f> size) {
+  auto node = std::make_unique<PhLayer>(name);
   node->setSize(size.value_or(kFallbackLayerSize));
   node->addComponent(std::move(source));
-  node->addComponent(std::make_shared<PhRendererComponent2d>());
+  node->addComponent(std::make_shared<PhRendererLayerComponent>());
   return node;
 }
 
-std::unique_ptr<PhNode2d> layerFor(PhDropServer &server,
-                                   const PhDropPayload &payload) {
+std::unique_ptr<PhLayer> layerFor(PhDropServer &server,
+                                  const PhDropPayload &payload) {
   auto resource = server.resolveResource(payload);
   if (!resource)
     return nullptr;
@@ -298,7 +298,7 @@ std::unique_ptr<PhNode2d> layerFor(PhDropServer &server,
 
   if (auto texture = std::dynamic_pointer_cast<PhTextureResource>(resource)) {
     const auto size = textureSize(*texture, asset);
-    auto sprite = std::make_shared<PhSpriteComponent2d>();
+    auto sprite = std::make_shared<PhSpriteLayerComponent>();
     sprite->setTexture(PhRef<PhTextureResource>(std::move(texture)));
     return newLayer(name, std::move(sprite), size);
   }
@@ -306,7 +306,7 @@ std::unique_ptr<PhNode2d> layerFor(PhDropServer &server,
   if (auto *type = resource->getTypeInfo();
       type && PhMediaPlayback::isSourceType(type->getName())) {
     const auto size = mediaSize(resource.get());
-    auto player = std::make_shared<PhMediaPlayerComponent2d>();
+    auto player = std::make_shared<PhMediaPlayerLayerComponent>();
     player->setSource(PhRef<PhResource>(std::move(resource)));
     return newLayer(name, std::move(player), size);
   }
@@ -343,7 +343,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
   }
 
   case PhDropTarget::Component3d:
-  case PhDropTarget::Component2d: {
+  case PhDropTarget::LayerComponent: {
     auto script = scriptFromPayload(*this, payload);
     if (!script)
       return outcome;
@@ -370,17 +370,17 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
       attach(*component);
       outcome.component3d = std::move(component);
     } else {
-      auto component = std::make_shared<PhComponent2d>();
+      auto component = std::make_shared<PhLayerComponent>();
       attach(*component);
       outcome.component2d = std::move(component);
     }
     return outcome;
   }
 
-  case PhDropTarget::Scene2d: {
-    std::unique_ptr<PhNode2d> node;
+  case PhDropTarget::SceneComposite: {
+    std::unique_ptr<PhLayer> node;
     if (endsWith(payload.path, ".prefab")) {
-      node = PhScene2dArchive::instantiatePrefab(payload.path);
+      node = PhSceneCompositeArchive::instantiatePrefab(payload.path);
     } else if (const auto *factory =
                    _impl->factories2d.find(payload.typeName)) {
       node = (*factory)(payload, *this);
@@ -483,12 +483,12 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
     return _impl->factoriesGraph.find(payload.typeName) != nullptr;
 
   case PhDropTarget::Component3d:
-  case PhDropTarget::Component2d:
+  case PhDropTarget::LayerComponent:
     // Answered from the declared type alone: compiling the script to count its
     // classes is resolve()'s job, not the hover feedback's.
     return PhTypeChain::derivesFrom(payload.typeName, "ScriptResource");
 
-  case PhDropTarget::Scene2d:
+  case PhDropTarget::SceneComposite:
     return endsWith(payload.path, ".prefab") ||
            _impl->factories2d.find(payload.typeName) != nullptr ||
            PhTypeChain::derivesFrom(payload.typeName, "TextureResource") ||

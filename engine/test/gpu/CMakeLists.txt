@@ -209,18 +209,18 @@ set_target_properties(PhBlockTextureRenderTest PROPERTIES
 # Holds its own GPU device, like the projector render tests.
 ph_gtest_discover_tests(PhBlockTextureRenderTest PROPERTIES RUN_SERIAL TRUE)
 
-add_executable(PhLayerCompositorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLayerCompositorTest.cpp)
+add_executable(PhOutputCompositorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhOutputCompositorTest.cpp)
 
-target_link_libraries(PhLayerCompositorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhOutputCompositorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-set_target_properties(PhLayerCompositorTest PROPERTIES
+set_target_properties(PhOutputCompositorTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
 # Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhLayerCompositorTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhOutputCompositorTest PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(PhGpuTextureUploadTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuTextureUploadTest.cpp)
 
@@ -311,30 +311,30 @@ set_target_properties(PhQuadOrientationRenderTest PROPERTIES
 ph_gtest_discover_tests(PhQuadOrientationRenderTest PROPERTIES RUN_SERIAL TRUE)
 
 
-add_executable(PhBlend2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhBlend2dRenderTest.cpp)
+add_executable(PhLayerBlendRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLayerBlendRenderTest.cpp)
 
-target_link_libraries(PhBlend2dRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhLayerBlendRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-set_target_properties(PhBlend2dRenderTest PROPERTIES
+set_target_properties(PhLayerBlendRenderTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
 # Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhBlend2dRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhLayerBlendRenderTest PROPERTIES RUN_SERIAL TRUE)
 
-add_executable(PhCrop2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCrop2dRenderTest.cpp)
+add_executable(PhLayerCropRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLayerCropRenderTest.cpp)
 
-target_link_libraries(PhCrop2dRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhLayerCropRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-set_target_properties(PhCrop2dRenderTest PROPERTIES
+set_target_properties(PhLayerCropRenderTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhCrop2dRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhLayerCropRenderTest PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(PhStructuredLightRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStructuredLightRenderTest.cpp)
 
@@ -348,17 +348,17 @@ set_target_properties(PhStructuredLightRenderTest PROPERTIES
 
 ph_gtest_discover_tests(PhStructuredLightRenderTest PROPERTIES RUN_SERIAL TRUE)
 
-add_executable(PhProceduralLayer2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProceduralLayer2dRenderTest.cpp)
+add_executable(PhProceduralLayerRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProceduralLayerRenderTest.cpp)
 
-target_link_libraries(PhProceduralLayer2dRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhProceduralLayerRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-set_target_properties(PhProceduralLayer2dRenderTest PROPERTIES
+set_target_properties(PhProceduralLayerRenderTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhProceduralLayer2dRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhProceduralLayerRenderTest PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(PhSwitcherRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSwitcherRenderTest.cpp)
 
@@ -496,18 +496,18 @@ set_target_properties(PhSceneCaptureRenderTest PROPERTIES
 
 ph_gtest_discover_tests(PhSceneCaptureRenderTest)
 
-add_executable(PhColorAdjust2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhColorAdjust2dRenderTest.cpp)
+add_executable(PhLayerColorAdjustRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLayerColorAdjustRenderTest.cpp)
 
-target_link_libraries(PhColorAdjust2dRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhLayerColorAdjustRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-set_target_properties(PhColorAdjust2dRenderTest PROPERTIES
+set_target_properties(PhLayerColorAdjustRenderTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
 # Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhColorAdjust2dRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhLayerColorAdjustRenderTest PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(PhSensorRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSensorRenderTest.cpp)
 

@@ -1,0 +1,293 @@
+#include "PhOutputCompositor.hpp"
+#include "PhByteArray.hpp"
+#include "PhEngine.hpp"
+#include "PhGpuBuffer.hpp"
+#include "PhGpuCommandBuffer.hpp"
+#include "PhGpuDevice.hpp"
+#include "PhGpuPipeline.hpp"
+#include "PhGpuSampler.hpp"
+#include "PhGpuServer.hpp"
+#include "PhGpuShader.hpp"
+#include "PhGpuTexture.hpp"
+#include <algorithm>
+#include <cstdint>
+
+namespace {
+
+struct BlendVertex {
+  float x, y; // unit quad position in [0,1]
+};
+
+struct CropUniform {
+  float crop[4]; // xy = source offset, zw = source scale (normalized)
+};
+
+struct BlendUniform {
+  float widths[4]; // L, R, T, B
+  float gammas[4]; // L, R, T, B
+  float signal[4]; // x = PhOutputSignal
+};
+
+} // namespace
+
+struct PhOutputCompositor::Impl {
+  std::unique_ptr<PhGpuShader> shader;
+  std::unique_ptr<PhGpuBuffer> vb;
+  std::unique_ptr<PhGpuBuffer> ib;
+  std::unique_ptr<PhGpuSampler> sampler;
+  // One pipeline per colour format: a swapchain is BGRA8 on some platforms and
+  // an offscreen readback target is RGBA8, and the format is part of the
+  // pipeline.
+  std::vector<std::pair<PhGpuTextureFormat, std::unique_ptr<PhGpuPipeline>>>
+      pipelines;
+
+  bool ensureShared(PhGpuDevice *device);
+  PhGpuPipeline *ensurePipeline(PhGpuDevice *device,
+                                PhGpuTextureFormat targetFormat);
+};
+
+bool PhOutputCompositor::Impl::ensureShared(PhGpuDevice *device) {
+  if (shader)
+    return true;
+
+  auto sh = device->newShader();
+  if (!sh->loadVertexBytecodeFromFile("exe://shader/edge_blend.vert.spv") ||
+      !sh->loadFragmentBytecodeFromFile("exe://shader/edge_blend.frag.spv"))
+    return false;
+  sh->setVertexUniformBufferCount(1);
+  sh->setFragmentSamplerCount(1);
+  sh->setFragmentUniformBufferCount(1);
+  if (!sh->create() || !sh->isValid())
+    return false;
+
+  BlendVertex verts[4] = {
+      {0.0f, 0.0f}, // top-left
+      {1.0f, 0.0f}, // top-right
+      {1.0f, 1.0f}, // bottom-right
+      {0.0f, 1.0f}, // bottom-left
+  };
+  auto vertBuf = device->newBuffer();
+  vertBuf->setType(PhGpuBufferType::Vertex);
+  vertBuf->setUsage(PhGpuBufferUsage::Static);
+  vertBuf->setSize(sizeof(verts));
+  if (!vertBuf->create())
+    return false;
+  vertBuf->update(
+      PhByteArray(reinterpret_cast<const uint8_t *>(verts), sizeof(verts)));
+
+  uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
+  auto idxBuf = device->newBuffer();
+  idxBuf->setType(PhGpuBufferType::Index);
+  idxBuf->setUsage(PhGpuBufferUsage::Static);
+  idxBuf->setSize(sizeof(indices));
+  if (!idxBuf->create())
+    return false;
+  idxBuf->update(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices), sizeof(indices)));
+
+  auto smp = device->newSampler();
+  smp->setMinFilter(PhGpuSamplerFilter::Linear);
+  smp->setMagFilter(PhGpuSamplerFilter::Linear);
+  smp->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
+  smp->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
+  smp->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
+  if (!smp->create())
+    return false;
+
+  shader = std::move(sh);
+  vb = std::move(vertBuf);
+  ib = std::move(idxBuf);
+  sampler = std::move(smp);
+  return true;
+}
+
+PhGpuPipeline *
+PhOutputCompositor::Impl::ensurePipeline(PhGpuDevice *device,
+                                         PhGpuTextureFormat targetFormat) {
+  for (const auto &entry : pipelines)
+    if (entry.first == targetFormat)
+      return entry.second.get();
+
+  if (!ensureShared(device))
+    return nullptr;
+
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = shader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+
+  PhGpuVertexAttribute posAttr;
+  posAttr.location = 0;
+  posAttr.binding = 0;
+  posAttr.format = PhGpuVertexFormat::Float2;
+  posAttr.offset = 0;
+  desc.vertexAttributes.push_back(posAttr);
+
+  PhGpuVertexBinding vbind;
+  vbind.binding = 0;
+  vbind.stride = sizeof(BlendVertex);
+  vbind.inputRate = PhGpuVertexInputRate::Vertex;
+  desc.vertexBindings.push_back(vbind);
+
+  desc.colorAttachmentFormats.push_back(targetFormat);
+  desc.sampleCount =
+      PhGpuSampleCount::Count1; // composited targets are single-sample
+  desc.depthTestEnable = false;
+  desc.depthWriteEnable = false;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
+  // Additive over the clear: where edge-blended layers overlap their ramps sum
+  // like overlapping projector light (no dark overwrite seam). Non-overlapping
+  // cells are unaffected (layer + black = layer).
+  desc.blendEnable = true;
+  desc.srcColorBlendFactor = PhGpuBlendFactor::One;
+  desc.dstColorBlendFactor = PhGpuBlendFactor::One;
+  desc.colorBlendOp = PhGpuBlendOp::Add;
+  desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+  desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+  desc.alphaBlendOp = PhGpuBlendOp::Add;
+
+  auto pipe = device->newPipeline();
+  pipe->setDescriptor(desc);
+  if (!pipe->create())
+    return nullptr;
+
+  pipelines.emplace_back(targetFormat, std::move(pipe));
+  return pipelines.back().second.get();
+}
+
+PhOutputCompositor::PhOutputCompositor() : _impl(std::make_unique<Impl>()) {}
+
+PhOutputCompositor::~PhOutputCompositor() { invalidate(); }
+
+void PhOutputCompositor::invalidate() {
+  if (!_impl)
+    return;
+  _impl->pipelines.clear();
+  _impl->shader.reset();
+  _impl->vb.reset();
+  _impl->ib.reset();
+  _impl->sampler.reset();
+}
+
+std::optional<PhOutputPlacement>
+PhOutputCompositor::placement(const PhOutputFeed &l, float sourceWidth,
+                              float sourceHeight, float targetWidth,
+                              float targetHeight) {
+  // Normalized crop; <= 0 width/height means the whole source.
+  const float scaleX = l.srcW > 0.0f ? l.srcW : 1.0f;
+  const float scaleY = l.srcH > 0.0f ? l.srcH : 1.0f;
+  const int cw = static_cast<int>(scaleX * sourceWidth);
+  const int ch = static_cast<int>(scaleY * sourceHeight);
+
+  // Normalized placement -> destination pixel cell in the target.
+  const int tw = static_cast<int>(targetWidth);
+  const int th = static_cast<int>(targetHeight);
+  const int cellX = static_cast<int>(l.dstX * targetWidth);
+  const int cellY = static_cast<int>(l.dstY * targetHeight);
+  int cellW = static_cast<int>(l.dstW * targetWidth);
+  int cellH = static_cast<int>(l.dstH * targetHeight);
+  if (cellW <= 0)
+    cellW = tw - cellX;
+  if (cellH <= 0)
+    cellH = th - cellY;
+  if (cw <= 0 || ch <= 0 || cellW <= 0 || cellH <= 0)
+    return std::nullopt;
+
+  // Aspect-fit the cropped source into the cell, letterboxed.
+  const float srcAspect = static_cast<float>(cw) / static_cast<float>(ch);
+  const float cellAspect =
+      static_cast<float>(cellW) / static_cast<float>(cellH);
+  int w = cellW, h = cellH;
+  if (srcAspect > cellAspect)
+    h = static_cast<int>(static_cast<float>(cellW) / srcAspect);
+  else
+    w = static_cast<int>(static_cast<float>(cellH) * srcAspect);
+  PhOutputPlacement placed;
+  placed.x = static_cast<float>(cellX + (cellW - w) / 2);
+  placed.y = static_cast<float>(cellY + (cellH - h) / 2);
+  placed.w = static_cast<float>(w);
+  placed.h = static_cast<float>(h);
+  return placed;
+}
+
+bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
+                                PhGpuTexture &target,
+                                const std::vector<PhOutputFeed> &layers,
+                                const PhColor &clearColor) {
+  if (!target.isValid())
+    return false;
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return false;
+
+  PhGpuPipeline *pipeline =
+      _impl->ensurePipeline(gs->getDevice(), target.format());
+  if (!pipeline)
+    return false;
+
+  const int tw = static_cast<int>(target.width());
+  const int th = static_cast<int>(target.height());
+  if (tw <= 0 || th <= 0)
+    return false;
+
+  // One render pass: clear the target once, then draw each layer into its own
+  // aspect-fit viewport cell with crop + edge-blend applied in the shader.
+  PhGpuColorTargetInfo color;
+  color.texture = &target;
+  color.clearColor = clearColor;
+  color.clear = true;
+  color.store = true;
+  if (!commandBuffer.beginRenderPass(&color, 1))
+    return false;
+
+  commandBuffer.bindGraphicsPipeline(*pipeline);
+  commandBuffer.bindVertexBuffer(0, *_impl->vb, 0);
+  commandBuffer.bindIndexBuffer(*_impl->ib, 0, true);
+
+  for (const auto &l : layers) {
+    if (!l.texture || !l.texture->isValid())
+      continue;
+    const auto placed =
+        placement(l, static_cast<float>(l.texture->width()),
+                  static_cast<float>(l.texture->height()),
+                  static_cast<float>(tw), static_cast<float>(th));
+    if (!placed)
+      continue;
+    // Normalized crop (offset, scale); <= 0 width/height means whole source.
+    float offX = l.srcX, offY = l.srcY, scaleX = l.srcW, scaleY = l.srcH;
+    if (scaleX <= 0.0f) {
+      offX = 0.0f;
+      scaleX = 1.0f;
+    }
+    if (scaleY <= 0.0f) {
+      offY = 0.0f;
+      scaleY = 1.0f;
+    }
+
+    PhGpuViewport vp;
+    vp.x = placed->x;
+    vp.y = placed->y;
+    vp.w = placed->w;
+    vp.h = placed->h;
+    commandBuffer.setViewport(vp);
+    commandBuffer.setScissor(
+        PhGpuScissor{static_cast<int32_t>(vp.x), static_cast<int32_t>(vp.y),
+                     static_cast<int32_t>(vp.w), static_cast<int32_t>(vp.h)});
+
+    CropUniform cu{{offX, offY, scaleX, scaleY}};
+    commandBuffer.pushVertexUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&cu), sizeof(cu)));
+
+    BlendUniform bu{
+        {l.blend.widthL, l.blend.widthR, l.blend.widthT, l.blend.widthB},
+        {l.blend.gammaL, l.blend.gammaR, l.blend.gammaT, l.blend.gammaB},
+        {static_cast<float>(l.signal), 0.0f, 0.0f, 0.0f}};
+    commandBuffer.pushFragmentUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&bu), sizeof(bu)));
+
+    commandBuffer.bindFragmentSampler(0, *l.texture, *_impl->sampler);
+    commandBuffer.drawIndexed(6, 1, 0, 0, 0);
+  }
+
+  commandBuffer.endRenderPass();
+  return true;
+}

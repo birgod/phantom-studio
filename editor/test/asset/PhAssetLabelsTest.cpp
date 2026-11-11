@@ -23,7 +23,7 @@
 //
 // The labels are derived from type names by stripping the parts that read as
 // noise ("Resource", "Component3d"), and one of those rules ate the "2d" / "3d"
-// off Scene2d and Scene3d -- the two entries that differ in nothing else. The
+// off Scene2d and Scene3d -- the two entries that differed in nothing else. The
 // menu offered "Scene" twice, and which one a person got was a coin toss.
 namespace {
 
@@ -39,7 +39,7 @@ protected:
 
 TEST_F(PhAssetLabelsTest, ASceneIsLabelledWithItsKind) {
   EXPECT_EQ(model.displayTypeName("Scene3d"), "3D Scene");
-  EXPECT_EQ(model.displayTypeName("Scene2d"), "2D Scene");
+  EXPECT_EQ(model.displayTypeName("SceneComposite"), "Composite Scene");
   // GraphScene says "Graph" in its own name, and is not called "Graph Graph".
   EXPECT_EQ(model.displayTypeName("GraphScene"), "Graph Scene");
 }
@@ -48,7 +48,7 @@ TEST_F(PhAssetLabelsTest, ASceneIsLabelledWithItsKind) {
 // the same string. They used to be two, and disagreed.
 TEST_F(PhAssetLabelsTest, ANewSceneIsNamedAfterItsEntry) {
   EXPECT_EQ(model.defaultAssetName("Scene3d"), "New 3D Scene");
-  EXPECT_EQ(model.defaultAssetName("Scene2d"), "New 2D Scene");
+  EXPECT_EQ(model.defaultAssetName("SceneComposite"), "New Composite Scene");
 }
 
 TEST_F(PhAssetLabelsTest, AssetTreeExpansionUsesStablePaths) {
@@ -115,8 +115,8 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   const bool ownImporter = !drops->hasFileImporter3d("xml");
   if (ownImporter)
     drops->registerFileImporter3d(
-        "xml", [](const PhDropPayload &,
-                  PhDropServer &) -> std::unique_ptr<PhNode3d> {
+        "xml",
+        [](const PhDropPayload &, PhDropServer &) -> std::unique_ptr<PhNode3d> {
           return nullptr;
         });
 

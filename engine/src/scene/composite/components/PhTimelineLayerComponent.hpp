@@ -1,0 +1,98 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhLayerComponent.hpp"
+#include "PhRef.hpp"
+#include "PhTimelinePlayer.hpp"
+#include "PhTransportProvider.hpp"
+#include <string>
+#include <vector>
+
+class PhDeviceResource;
+class PhTimelineResource;
+class PhScene;
+
+// Plays a multi-track timeline in a 2D scene: drives other objects' reflected
+// properties and conducts the players its Audio / Media clips name, through the
+// shared PhTimelinePlayer. A thin host: all timing / binding / apply logic
+// lives in the player so a 3D/graph host can reuse it. The timeline is
+// embedded; an optional PhTimelineResource reference overrides it.
+//
+// A transport provider itself, so a Transport node (or another timeline) can
+// start it.
+class PH_API PhTimelineLayerComponent : public PhLayerComponent,
+                                        public PhTransportProvider {
+public:
+  // Out-of-line so the referenced resource is destroyed where its type is
+  // complete.
+  PhTimelineLayerComponent();
+  ~PhTimelineLayerComponent() override;
+
+  PhTimelinePlayer &player() { return _player; }
+  const PhTimelinePlayer &player() const { return _player; }
+
+  // Embedded timeline (reflected / editor).
+  PhTimeline getTimeline() const { return _player.timeline(); }
+  void setTimeline(PhTimeline timeline) {
+    _player.setTimeline(std::move(timeline));
+  }
+
+  // Optional shared timeline asset; overrides the embedded timeline when set.
+  PhRef<PhTimelineResource> timelineResource() const;
+  void setTimelineResource(PhRef<PhTimelineResource> resource);
+
+  bool autoPlay() const { return _autoPlay; }
+  void setAutoPlay(bool autoPlay) { _autoPlay = autoPlay; }
+  double speed() const { return _player.rate(); }
+  void setSpeed(double speed) { _player.setRate(speed); }
+  bool loop() const { return _player.loop(); }
+  void setLoop(bool loop) { _player.setLoop(loop); }
+  bool playing() const { return _player.isPlaying(); }
+  double time() const { return _player.time(); }
+  void setTime(double time) { _player.setTime(time); }
+
+  void play() { _player.play(); }
+  void pause() { _player.pause(); }
+  void stop() { _player.stop(); }
+  // Get every player ready at `time`, so a play() after it starts at once.
+  void cue(double time) { _player.cue(time); }
+  // Sample at the current time and apply immediately (editor scrub / tests).
+  void evaluateNow();
+
+  PhTransport *transport() override { return &_player; }
+
+  // Chase a timecode device (an LTC Reader): its code says where the timeline
+  // is, and the timeline plays, parks and locates with it -- its own play and
+  // stop are overruled while there is a device. `chaseOffset` is the label at
+  // the timeline's beginning; drift up to `chaseTolerance` seconds is let be.
+  PhRef<PhDeviceResource> chaseDevice() const;
+  void setChaseDevice(PhRef<PhDeviceResource> device);
+  const std::string &chaseOffset() const { return _chaseOffset; }
+  void setChaseOffset(const std::string &offset);
+  double chaseTolerance() const { return _chaseTolerance; }
+  void setChaseTolerance(double seconds);
+  std::string chaseStatus() const { return _player.chaseStatus(); }
+
+  // The last marker played through, and how many have been.
+  std::string lastMarker() const;
+  int64_t markerCount() const {
+    return static_cast<int64_t>(_player.markerSequence());
+  }
+
+protected:
+  void onStart() override;
+  void onStop() override;
+  void onUpdate(double deltaTime) override;
+
+private:
+  PhScene *scene() const;
+  void syncTimelineOverride();
+  void applyChase();
+
+  PhTimelinePlayer _player;
+  PhRef<PhTimelineResource> _timelineRef;
+  bool _autoPlay = true;
+  PhRef<PhDeviceResource> _chaseDevice;
+  std::string _chaseOffset = "01:00:00:00";
+  double _chaseTolerance = 0.1;
+};

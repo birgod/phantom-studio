@@ -1,11 +1,11 @@
 #include "PhComponentEdits.hpp"
 #include "PhAddComponentCommand.hpp"
 #include "PhCommandServer.hpp"
-#include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhComponentClipboard.hpp"
 #include "PhComponentRules.hpp"
-#include "PhNode2d.hpp"
+#include "PhLayer.hpp"
+#include "PhLayerComponent.hpp"
 #include "PhNode3d.hpp"
 #include "PhRemoveComponentCommand.hpp"
 #include "PhScene.hpp"
@@ -49,8 +49,8 @@ std::string drop(PhCommandServer *commands, const Drop<NodeT> &drop,
   std::shared_ptr<ComponentT> moved;
   if (copy) {
     const std::string text = phCopyComponent(*drop.component);
-    if constexpr (std::is_same_v<NodeT, PhNode2d>)
-      moved = phPasteComponent2d(text);
+    if constexpr (std::is_same_v<NodeT, PhLayer>)
+      moved = phPasteLayerComponent(text);
     else
       moved = phPasteComponent3d(text);
     if (!moved)
@@ -88,10 +88,10 @@ std::string withDrop(PhScene &scene, const std::string &componentId,
     auto *target = dynamic_cast<PhNode3d *>(node);
     if (target && c3->getNode())
       return fn(Drop<PhNode3d>{c3, c3->getNode(), target});
-  } else if (auto *c2 = dynamic_cast<PhComponent2d *>(component)) {
-    auto *target = dynamic_cast<PhNode2d *>(node);
-    if (target && c2->getNode())
-      return fn(Drop<PhNode2d>{c2, c2->getNode(), target});
+  } else if (auto *c2 = dynamic_cast<PhLayerComponent *>(component)) {
+    auto *target = dynamic_cast<PhLayer *>(node);
+    if (target && c2->getLayer())
+      return fn(Drop<PhLayer>{c2, c2->getLayer(), target});
   }
   if (refused)
     *refused = component ? "A component goes onto a node of its own kind"

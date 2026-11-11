@@ -471,13 +471,13 @@ bool PhEditor::revealSceneObject(const QString &objectId) {
       continue;
     const bool component =
         entry->objectKind == PhSceneObjectKind::Component3d ||
-        entry->objectKind == PhSceneObjectKind::Component2d;
+        entry->objectKind == PhSceneObjectKind::LayerComponent;
     const auto *node =
         component ? directory->findObject(entry->parentId) : entry;
     if (!node)
       return false;
     if (node->objectKind != PhSceneObjectKind::Node3d &&
-        node->objectKind != PhSceneObjectKind::Node2d)
+        node->objectKind != PhSceneObjectKind::Layer)
       return false;
     _host->revealSceneNode(QString::fromStdString(node->id),
                            QString::fromStdString(info.id),
@@ -545,12 +545,13 @@ int PhEditor::execDialog(QDialog &dialog) {
 #ifdef Q_OS_WIN
   // Windows refuses to hand the foreground to an inactive application; Qt can
   // force it (by attaching to the foreground thread's input), but only when
-  // asked to. Asked for this dialog alone so nothing else starts stealing focus.
+  // asked to. Asked for this dialog alone so nothing else starts stealing
+  // focus.
   using QNativeInterface::Private::QWindowsApplication;
   auto *windowsApp = qGuiApp->nativeInterface<QWindowsApplication>();
-  const auto previousBehavior = windowsApp
-                                    ? windowsApp->windowActivationBehavior()
-                                    : QWindowsApplication::DefaultActivateWindow;
+  const auto previousBehavior =
+      windowsApp ? windowsApp->windowActivationBehavior()
+                 : QWindowsApplication::DefaultActivateWindow;
   if (windowsApp)
     windowsApp->setWindowActivationBehavior(
         QWindowsApplication::AlwaysActivateWindow);

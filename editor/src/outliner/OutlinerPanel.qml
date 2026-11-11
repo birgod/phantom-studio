@@ -289,8 +289,8 @@ Rectangle {
     function typeBadgeColor(sceneType) {
         if (sceneType === "3D")
             return theme.color.sceneType.scene3d
-        if (sceneType === "2D")
-            return theme.color.sceneType.scene2d
+        if (sceneType === "Composite")
+            return theme.color.sceneType.sceneComposite
         if (sceneType === "Graph")
             return theme.color.sceneType.graph
         return theme.color.sceneType.unknown
@@ -299,7 +299,7 @@ Rectangle {
     function sceneTypeIcon(sceneType) {
         if (sceneType === "3D")
             return "cube"
-        if (sceneType === "2D")
+        if (sceneType === "Composite")
             return "square"
         if (sceneType === "Graph")
             return "binary-tree"
@@ -311,7 +311,7 @@ Rectangle {
             return sceneTypeIcon(sceneType)
         if (itemKind === "node3d")
             return "box"
-        if (itemKind === "node2d")
+        if (itemKind === "layer")
             return "rectangle"
         if (itemKind === "graphNode")
             return "point"
@@ -489,7 +489,7 @@ Rectangle {
                         && outlinerPanel.renamingKey === model.stableKey
                     // Only spatial nodes carry an active/inactive toggle.
                     readonly property bool hasActiveToggle: model.itemKind === "node3d"
-                                                         || model.itemKind === "node2d"
+                                                         || model.itemKind === "layer"
                     // Every scene object can be edit-locked; scenes cannot.
                     readonly property bool hasLockToggle: !isScene
                     readonly property bool lockedSelf: model.locked === true

@@ -5,7 +5,7 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhLayerCompositor.hpp"
+#include "PhOutputCompositor.hpp"
 #include "PhWindow.hpp"
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -205,8 +205,8 @@ bool PhCompositeWindow::closeRequested() const {
   return _impl->watch.requested.load(std::memory_order_relaxed);
 }
 
-void PhCompositeWindow::present(PhLayerCompositor &compositor,
-                                const std::vector<PhCompositeLayer> &layers) {
+void PhCompositeWindow::present(PhOutputCompositor &compositor,
+                                const std::vector<PhOutputFeed> &layers) {
   std::lock_guard presentLock(_impl->presentMutex);
   // Not delivered until it is: every way out below short of the submit leaves
   // the frame for the server to offer again.

@@ -8,7 +8,7 @@
 #include <PhGpuDevice.hpp>
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
-#include <PhLayerCompositor.hpp>
+#include <PhOutputCompositor.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -501,8 +501,8 @@ TEST_F(PhantomDeckLinkTest, TheCardAsksForFramesOnItsOwnClock) {
                     PhGpuTextureUsage::Sampler);
   ASSERT_TRUE(texture->create());
 
-  PhLayerCompositor compositor;
-  PhCompositeLayer layer;
+  PhOutputCompositor compositor;
+  PhOutputFeed layer;
   layer.texture = texture.get();
 
   // Feed it for a while, the way the output server would.

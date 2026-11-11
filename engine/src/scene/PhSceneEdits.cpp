@@ -14,16 +14,16 @@
 #include "PhGraphScene.hpp"
 #include "PhGroupNode.hpp"
 #include "PhInsertNodeCommand.hpp"
+#include "PhLayer.hpp"
 #include "PhLog.hpp"
-#include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
 #include "PhRemoveGraphNodeCommand.hpp"
 #include "PhRigidBodyComponent3d.hpp"
-#include "PhScene2d.hpp"
-#include "PhScene2dArchive.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
+#include "PhSceneComposite.hpp"
+#include "PhSceneCompositeArchive.hpp"
 #include "PhSceneIdRemap.hpp"
 #include <algorithm>
 #include <memory>
@@ -43,8 +43,8 @@ const char *kindOf(PhScene::SceneType type) {
   switch (type) {
   case PhScene::SceneType::Scene3D:
     return "scene3d";
-  case PhScene::SceneType::Scene2D:
-    return "scene2d";
+  case PhScene::SceneType::SceneComposite:
+    return "sceneComposite";
   case PhScene::SceneType::SceneGraph:
     return "graph";
   case PhScene::SceneType::Custom:
@@ -57,7 +57,7 @@ const char *kindOf(PhScene::SceneType type) {
 PhObject *parentOf(PhObject *object) {
   if (auto *node = dynamic_cast<PhNode3d *>(object))
     return node->getParent();
-  if (auto *node = dynamic_cast<PhNode2d *>(object))
+  if (auto *node = dynamic_cast<PhLayer *>(object))
     return node->getParent();
   if (auto *node = dynamic_cast<PhGraphNode *>(object))
     return node->getParent();
@@ -65,7 +65,7 @@ PhObject *parentOf(PhObject *object) {
 }
 
 bool isNode(PhObject *object) {
-  return dynamic_cast<PhNode3d *>(object) || dynamic_cast<PhNode2d *>(object) ||
+  return dynamic_cast<PhNode3d *>(object) || dynamic_cast<PhLayer *>(object) ||
          dynamic_cast<PhGraphNode *>(object);
 }
 
@@ -211,12 +211,30 @@ std::vector<std::string> addGraphCopies(PhGraphScene &graph,
   return ids;
 }
 
-// Copies `archive` into `parent` (a 2D/3D node) as its child at `index`. The
-// copy stays alive once inserted (the parent or the command owns it).
-template <typename NodeT, typename ArchiveT>
+// One node of either tree, with everything under it, as an archive and back.
+PhArchive saveSubtree(const PhNode3d &node) {
+  return PhScene3dArchive::saveNode(node);
+}
+PhArchive saveSubtree(const PhLayer &layer) {
+  return PhSceneCompositeArchive::saveLayer(layer);
+}
+std::unique_ptr<PhNode3d> instantiateSubtree(const PhArchive &archive,
+                                             const PhNode3d *) {
+  return PhScene3dArchive::instantiateNode(archive);
+}
+std::unique_ptr<PhLayer> instantiateSubtree(const PhArchive &archive,
+                                            const PhLayer *) {
+  return PhSceneCompositeArchive::instantiateLayer(archive);
+}
+
+// Copies `archive` into `parent` (a 3D node or a layer) as its child at
+// `index`. The copy stays alive once inserted (the parent or the command owns
+// it).
+template <typename NodeT>
 NodeT *pasteNode(PhCommandServer *commands, NodeT *parent,
                  const PhArchive &archive, const char *label, size_t index) {
-  std::unique_ptr<NodeT> node(ArchiveT::instantiateNode(archive));
+  std::unique_ptr<NodeT> node =
+      instantiateSubtree(archive, static_cast<const NodeT *>(nullptr));
   if (!parent || !node)
     return nullptr;
   node->setName(uniqueChildName(parent, node->getName()));
@@ -297,7 +315,7 @@ std::string phUniqueChildName(const PhNode3d *parent, const std::string &name) {
   return uniqueChildName(parent, name);
 }
 
-std::string phUniqueChildName(const PhNode2d *parent, const std::string &name) {
+std::string phUniqueChildName(const PhLayer *parent, const std::string &name) {
   return uniqueChildName(parent, name);
 }
 
@@ -318,7 +336,7 @@ size_t phDeleteSceneObjects(PhScene &scene, PhCommandServer *commands,
     if (auto *node = dynamic_cast<PhNode3d *>(object)) {
       if (!node->isLockedInHierarchy() && deleteNode(commands, node))
         ++removed;
-    } else if (auto *node2d = dynamic_cast<PhNode2d *>(object)) {
+    } else if (auto *node2d = dynamic_cast<PhLayer *>(object)) {
       if (!node2d->isLockedInHierarchy() && deleteNode(commands, node2d))
         ++removed;
     } else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object)) {
@@ -348,20 +366,20 @@ phDuplicateSceneObjects(PhScene &scene, PhCommandServer *commands,
   PhCommandGroupScope group(commands, targets.size(), "Duplicate Nodes");
   std::vector<std::string> copies;
   std::vector<PhGraphNode *> graphSources;
-  auto duplicate = [&]<typename NodeT, typename ArchiveT>(NodeT *source) {
+  auto duplicate = [&]<typename NodeT>(NodeT *source) {
     auto *parent = source->getParent();
     if (!parent || source->isLockedInHierarchy())
       return;
-    if (auto *copy = pasteNode<NodeT, ArchiveT>(
-            commands, parent, ArchiveT::saveNode(*source), "Duplicate Node",
-            childIndexOf(parent, source) + 1))
+    if (auto *copy =
+            pasteNode(commands, parent, saveSubtree(*source), "Duplicate Node",
+                      childIndexOf(parent, source) + 1))
       copies.push_back(copy->getId());
   };
   for (auto *object : targets) {
     if (auto *node = dynamic_cast<PhNode3d *>(object)) {
-      duplicate.template operator()<PhNode3d, PhScene3dArchive>(node);
-    } else if (auto *node2d = dynamic_cast<PhNode2d *>(object)) {
-      duplicate.template operator()<PhNode2d, PhScene2dArchive>(node2d);
+      duplicate(node);
+    } else if (auto *layer = dynamic_cast<PhLayer *>(object)) {
+      duplicate(layer);
     } else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object)) {
       if (!graphNode->isLockedInHierarchy() &&
           !dynamic_cast<PhGraphInterfaceNode *>(graphNode))
@@ -393,8 +411,8 @@ std::string phCopySceneObjects(PhScene &scene,
   for (auto *object : topmostObjects(scene, ids)) {
     if (auto *node = dynamic_cast<PhNode3d *>(object))
       nodes.push(PhScene3dArchive::saveNode(*node));
-    else if (auto *node2d = dynamic_cast<PhNode2d *>(object))
-      nodes.push(PhScene2dArchive::saveNode(*node2d));
+    else if (auto *layer = dynamic_cast<PhLayer *>(object))
+      nodes.push(PhSceneCompositeArchive::saveLayer(*layer));
     else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object)) {
       nodes.push(PhGraphArchive::saveNode(*graphNode));
       graphNodes.push_back(graphNode);
@@ -464,25 +482,23 @@ std::vector<std::string> phPasteSceneObjects(PhScene &scene,
   // Each copy goes after the one before it, so they keep their order.
   PhObject *previous =
       afterId.empty() ? nullptr : scene.findObjectById(afterId);
-  auto pasteInto = [&]<typename NodeT, typename ArchiveT>(
-                       NodeT *root, const PhArchive &archive) -> NodeT * {
+  auto pasteInto = [&]<typename NodeT>(NodeT *root,
+                                       const PhArchive &archive) -> NodeT * {
     auto *parent =
         parentId.empty() ? root : dynamic_cast<NodeT *>(parentObject);
     auto *after = dynamic_cast<NodeT *>(previous);
     const size_t index = after && after->getParent() == parent
                              ? childIndexOf(parent, after) + 1
                              : SIZE_MAX;
-    return pasteNode<NodeT, ArchiveT>(commands, parent, archive, "Paste Node",
-                                      index);
+    return pasteNode(commands, parent, archive, "Paste Node", index);
   };
   for (const auto &archive : archives) {
     PhObject *copy = nullptr;
     if (auto *scene3d = dynamic_cast<PhScene3d *>(&scene)) {
-      copy = pasteInto.template operator()<PhNode3d, PhScene3dArchive>(
-          scene3d->getRootNode(), archive);
-    } else if (auto *scene2d = dynamic_cast<PhScene2d *>(&scene)) {
-      copy = pasteInto.template operator()<PhNode2d, PhScene2dArchive>(
-          scene2d->getRootNode(), archive);
+      copy = pasteInto(scene3d->getRootNode(), archive);
+    } else if (auto *sceneComposite =
+                   dynamic_cast<PhSceneComposite *>(&scene)) {
+      copy = pasteInto(sceneComposite->getRootLayer(), archive);
     }
     if (copy) {
       previous = copy;
@@ -510,9 +526,9 @@ std::vector<std::string> phSelectableSceneObjects(PhScene &scene) {
           !node->hasFlag(PhNodeFlag::HiddenInHierarchy) &&
           !node->isLockedInHierarchy())
         ids.push_back(node->getId());
-    } else if (auto *node2d = dynamic_cast<PhNode2d *>(object)) {
-      if (!node2d->hasFlag(PhNode2dFlag::NotSelectable) &&
-          !node2d->hasFlag(PhNode2dFlag::HiddenInHierarchy) &&
+    } else if (auto *node2d = dynamic_cast<PhLayer *>(object)) {
+      if (!node2d->hasFlag(PhLayerFlag::NotSelectable) &&
+          !node2d->hasFlag(PhLayerFlag::HiddenInHierarchy) &&
           !node2d->isLockedInHierarchy())
         ids.push_back(node2d->getId());
     } else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object)) {

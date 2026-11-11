@@ -43,6 +43,7 @@
 #include <PhImageSaveNode.hpp>
 #include <PhImageToBase64Node.hpp>
 #include <PhImageToTextureNode.hpp>
+#include <PhLayer.hpp>
 #include <PhLerpNode.hpp>
 #include <PhLlmNode.hpp>
 #include <PhLogNode.hpp>
@@ -50,10 +51,9 @@
 #include <PhManualTriggerNode.hpp>
 #include <PhMapNode.hpp>
 #include <PhMathNode.hpp>
-#include <PhMediaPlayerComponent2d.hpp>
+#include <PhMediaPlayerLayerComponent.hpp>
 #include <PhMovieResource.hpp>
 #include <PhNextTickNode.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectRegistry.hpp>
 #include <PhOnceNode.hpp>
@@ -63,8 +63,8 @@
 #include <PhRandomNode.hpp>
 #include <PhRemoveGraphNodeCommand.hpp>
 #include <PhRemoveGroupSlotCommand.hpp>
-#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSelectNode.hpp>
@@ -1426,7 +1426,7 @@ TEST(PhGraphDataflowTest, RestartAfterStop) {
 }
 
 TEST(PhObjectRegistryTest, ResolveById) {
-  auto obj = std::make_shared<PhNode2d>("Target");
+  auto obj = std::make_shared<PhLayer>("Target");
   EXPECT_EQ(PhObjectRegistry::resolve(obj->getId()), obj.get());
 
   const std::string oldId = obj->getId();
@@ -1441,9 +1441,9 @@ TEST(PhObjectRegistryTest, ResolveById) {
 
 TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
   auto *server = installSceneServerForGraphTest();
-  auto targetScene = std::make_shared<PhScene2d>();
-  auto *target =
-      targetScene->getRootNode()->addChild(std::make_unique<PhNode2d>("Player"));
+  auto targetScene = std::make_shared<PhSceneComposite>();
+  auto *target = targetScene->getRootLayer()->addChild(
+      std::make_unique<PhLayer>("Player"));
   ASSERT_TRUE(server->registerScene("target-2d", targetScene));
   auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
@@ -1476,9 +1476,9 @@ TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
 
 TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
   auto *server = installSceneServerForGraphTest();
-  auto targetScene = std::make_shared<PhScene2d>();
-  auto *target =
-      targetScene->getRootNode()->addChild(std::make_unique<PhNode2d>("Player"));
+  auto targetScene = std::make_shared<PhSceneComposite>();
+  auto *target = targetScene->getRootLayer()->addChild(
+      std::make_unique<PhLayer>("Player"));
   const std::string targetId = target->getId();
   ASSERT_TRUE(server->registerScene("threaded-target-2d", targetScene));
   auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
@@ -1509,7 +1509,7 @@ TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
   targetRuntime->postTask([observed, targetId](PhScene &runtimeScene) {
     float rotation = -1.0f;
     for (auto *object : runtimeScene.collectObjects()) {
-      auto *node = dynamic_cast<PhNode2d *>(object);
+      auto *node = dynamic_cast<PhLayer *>(object);
       if (node && node->getId() == targetId) {
         rotation = node->rotation();
         break;
@@ -1531,9 +1531,9 @@ TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
 
 TEST(PhGraphDataflowTest, GetPropertyReadsThreadedTargetRuntimeMirror) {
   auto *server = installSceneServerForGraphTest();
-  auto targetScene = std::make_shared<PhScene2d>();
-  auto *source =
-      targetScene->getRootNode()->addChild(std::make_unique<PhNode2d>("Source"));
+  auto targetScene = std::make_shared<PhSceneComposite>();
+  auto *source = targetScene->getRootLayer()->addChild(
+      std::make_unique<PhLayer>("Source"));
   source->setRotation(30.0f);
   ASSERT_TRUE(server->registerScene("threaded-source-2d", targetScene));
   auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
@@ -1558,11 +1558,11 @@ TEST(PhGraphDataflowTest, GetPropertyReadsThreadedTargetRuntimeMirror) {
 
 TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
   auto *server = installSceneServerForGraphTest();
-  auto targetScene = std::make_shared<PhScene2d>();
-  auto *source =
-      targetScene->getRootNode()->addChild(std::make_unique<PhNode2d>("Source"));
+  auto targetScene = std::make_shared<PhSceneComposite>();
+  auto *source = targetScene->getRootLayer()->addChild(
+      std::make_unique<PhLayer>("Source"));
   auto *dest =
-      targetScene->getRootNode()->addChild(std::make_unique<PhNode2d>("Dest"));
+      targetScene->getRootLayer()->addChild(std::make_unique<PhLayer>("Dest"));
   ASSERT_TRUE(server->registerScene("bridge-2d", targetScene));
   auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
   ASSERT_TRUE(targetRuntime);
@@ -1645,10 +1645,10 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
 // the id arrived at a reference property as text and nothing was assigned.
 TEST(PhGraphDataflowTest, SetPropertyWritesTheAssetTheAssetNodeNames) {
   auto *server = installSceneServerForGraphTest();
-  auto targetScene = std::make_shared<PhScene2d>();
-  auto *layer = targetScene->getRootNode()->createChild("Layer");
-  auto *player = static_cast<PhMediaPlayerComponent2d *>(
-      layer->createComponent("MediaPlayerComponent2d"));
+  auto targetScene = std::make_shared<PhSceneComposite>();
+  auto *layer = targetScene->getRootLayer()->createChild("Layer");
+  auto *player = static_cast<PhMediaPlayerLayerComponent *>(
+      layer->createComponent("MediaPlayerLayerComponent"));
   ASSERT_NE(player, nullptr);
   ASSERT_TRUE(server->registerScene("asset-target-2d", targetScene));
   auto targetRuntime = server->getRuntimeForSceneId(targetScene->getId());
@@ -1682,10 +1682,10 @@ TEST(PhGraphDataflowTest, SetPropertyWritesTheAssetTheAssetNodeNames) {
 // What does not resolve, or is not what the property holds, leaves it alone.
 // Storing an empty reference instead would turn a typo into a blank screen.
 TEST(PhGraphDataflowTest, AReferenceByIdIsCheckedBeforeItIsWritten) {
-  PhScene2d scene;
-  auto *layer = scene.getRootNode()->createChild("Layer");
-  auto *player = static_cast<PhMediaPlayerComponent2d *>(
-      layer->createComponent("MediaPlayerComponent2d"));
+  PhSceneComposite scene;
+  auto *layer = scene.getRootLayer()->createChild("Layer");
+  auto *player = static_cast<PhMediaPlayerLayerComponent *>(
+      layer->createComponent("MediaPlayerLayerComponent"));
   ASSERT_NE(player, nullptr);
   auto movie = std::make_shared<PhMovieResource>();
 
@@ -1954,8 +1954,8 @@ TEST(PhGraphDataflowTest, ALooseMapFillsTheLookupTable) {
 // What a lookup table gives a property is text; the property says what its
 // text means. A number that is not one leaves the property alone.
 TEST(PhGraphDataflowTest, TextBecomesTheNumberAPropertyHolds) {
-  PhScene2d scene;
-  auto *node = scene.getRootNode()->createChild("Layer");
+  PhSceneComposite scene;
+  auto *node = scene.getRootLayer()->createChild("Layer");
   PhPropertyEditSession::applyDirect(node, "opacity",
                                      PhVariant(std::string("0.25")));
   EXPECT_FLOAT_EQ(node->opacity(), 0.25f);

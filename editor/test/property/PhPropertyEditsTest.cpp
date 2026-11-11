@@ -8,20 +8,20 @@
 
 #include <PhAiModelResource.hpp>
 #include <PhCameraComponent3d.hpp>
-#include <PhCanvasComponent2d.hpp>
-#include <PhCanvasSourceComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
+#include <PhCanvasSourceLayerComponent.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent3d.hpp>
 #include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphNode.hpp>
-#include <PhGuideComponent2d.hpp>
+#include <PhGuideLayerComponent.hpp>
+#include <PhLayer.hpp>
 #include <PhLitMaterial3dResource.hpp>
 #include <PhLookupNode.hpp>
-#include <PhMediaPlayerComponent2d.hpp>
 #include <PhMediaPlayerComponent3d.hpp>
+#include <PhMediaPlayerLayerComponent.hpp>
 #include <PhMovieResource.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPrimitiveMeshResources.hpp>
 #include <PhProjectorCalibratorResource.hpp>
@@ -29,8 +29,8 @@
 #include <PhRef.hpp>
 #include <PhReflection.hpp>
 #include <PhRfidBlockNode.hpp>
-#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
@@ -39,7 +39,7 @@
 #include <PhSetPropertyNode.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
-#include <PhWarpComponent2d.hpp>
+#include <PhWarpLayerComponent.hpp>
 #include <PhWebCameraResource.hpp>
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -111,7 +111,7 @@ void expectMediaTransportRows(Player &player, bool visible,
 // Publishing the directory is what a refresh reads, so a test for "did the
 // refresh wait for it" needs the publish to be slow enough that not waiting is
 // guaranteed to lose. Same device as PhOutlinerModelTest.
-class SlowDirectoryScene2d : public PhScene2d {
+class SlowDirectorySceneComposite : public PhSceneComposite {
 public:
   void delayNextDirectoryPublish() {
     _delayNextPublish.store(true, std::memory_order_release);
@@ -120,7 +120,7 @@ public:
   std::vector<PhObject *> collectObjects() const override {
     if (_delayNextPublish.exchange(false, std::memory_order_acq_rel))
       std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    return PhScene2d::collectObjects();
+    return PhSceneComposite::collectObjects();
   }
 
 private:
@@ -208,22 +208,24 @@ QVariantMap rowNamed(const QVariantList &rows, const QString &name) {
 // inspection have to agree, so both are asked.
 TEST_F(PhPropertyEditsTest,
        AnObjectChoiceIsAReferenceRowOverTheChoicesThatFit) {
-  PhScene2d scene;
+  PhSceneComposite scene;
   // Two canvases of one name -- what a new scene starts with -- and a layer on
   // the first showing the second.
-  auto *wall = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
+  auto *wall =
+      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   wall->setSize({3840.0f, 2160.0f});
-  wall->addComponent(std::make_shared<PhCanvasComponent2d>());
-  auto *content = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
+  wall->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  auto *content =
+      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   content->setSize({1920.0f, 1080.0f});
-  content->addComponent(std::make_shared<PhCanvasComponent2d>());
-  auto *layer = wall->addChild(std::make_unique<PhNode2d>("Layer"));
-  auto source = std::make_shared<PhCanvasSourceComponent2d>();
+  content->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  auto *layer = wall->addChild(std::make_unique<PhLayer>("Layer"));
+  auto source = std::make_shared<PhCanvasSourceLayerComponent>();
   auto *raw = source.get();
   layer->addComponent(std::move(source));
   raw->setSourceCanvas(content->getId());
 
-  PhTypeInfo *type = PhTypeRegistry::getType<PhCanvasSourceComponent2d>();
+  PhTypeInfo *type = PhTypeRegistry::getType<PhCanvasSourceLayerComponent>();
   ASSERT_NE(type, nullptr);
   const std::array rowSets = {
       phReflectedPropertiesFor(raw, type),
@@ -250,11 +252,13 @@ TEST_F(PhPropertyEditsTest, ANodeDroppedOnAnObjectChoiceStandsForItsComponent) {
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   auto studio = std::make_shared<PhScene3d>();
-  auto *cameraNode = studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Stage Cam"));
+  auto *cameraNode =
+      studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Stage Cam"));
   auto camera = std::make_shared<PhCameraComponent3d>();
   const std::string cameraId = camera->getId();
   cameraNode->addComponent(std::move(camera));
-  auto *other = studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Prop"));
+  auto *other =
+      studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Prop"));
   ASSERT_TRUE(scenes->registerScene("scenes/drop.scene", studio));
   ASSERT_TRUE(scenes->loadScene(scenes->getSceneId("scenes/drop.scene")));
 
@@ -504,7 +508,7 @@ TEST_F(PhPropertyEditsTest, AnUndecidableConditionHidesTheRow) {
 
 TEST_F(PhPropertyEditsTest,
        MediaPlayerOnlyShowsTransportRowsForPositionedSources) {
-  PhMediaPlayerComponent2d player2d;
+  PhMediaPlayerLayerComponent player2d;
   PhMediaPlayerComponent3d player3d;
 
   expectMediaTransportRows(player2d, false);
@@ -526,14 +530,14 @@ TEST_F(PhPropertyEditsTest,
   expectMediaTransportRows(player3d, false, true);
 
   const QVariantList rows = phReflectedPropertiesFor(
-      &player2d, PhTypeRegistry::getType<PhMediaPlayerComponent2d>());
+      &player2d, PhTypeRegistry::getType<PhMediaPlayerLayerComponent>());
   EXPECT_TRUE(hasProperty(rows, "flipHorizontal"));
   EXPECT_TRUE(hasProperty(rows, "flipVertical"));
 }
 
 TEST_F(PhPropertyEditsTest, WarpOnlyShowsTheSplineRowsInWarpMode) {
-  PhWarpComponent2d warp;
-  PhTypeInfo *type = PhTypeRegistry::getType<PhWarpComponent2d>();
+  PhWarpLayerComponent warp;
+  PhTypeInfo *type = PhTypeRegistry::getType<PhWarpLayerComponent>();
   ASSERT_NE(type, nullptr);
 
   const auto rowsNow = [&] {
@@ -571,17 +575,18 @@ TEST_F(PhPropertyEditsTest, WarpOnlyShowsTheSplineRowsInWarpMode) {
 // reaches the rows the panel draws, without a second interaction.
 //
 // What this does NOT pin: which of the two refreshes gets it there. The
-// per-commit refresh in setComponent2dProperty already waits for the publish,
-// so the test passes even when the gesture-end refresh in finishEdit does not.
-// Anything that relies on the gesture-end refresh alone needs its own test.
+// per-commit refresh in setLayerComponentProperty already waits for the
+// publish, so the test passes even when the gesture-end refresh in finishEdit
+// does not. Anything that relies on the gesture-end refresh alone needs its own
+// test.
 TEST_F(PhPropertyEditsTest,
        AThreadedEditReachesTheRowsWithoutASecondInteraction) {
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "property-visibility-publish-test";
-  auto scene = std::make_shared<SlowDirectoryScene2d>();
-  auto *node = scene->createNodeWithComponent("WarpComponent2d", "Warp");
+  auto scene = std::make_shared<SlowDirectorySceneComposite>();
+  auto *node = scene->createLayerWithComponent("WarpLayerComponent", "Warp");
   ASSERT_NE(node, nullptr);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
 
@@ -590,7 +595,7 @@ TEST_F(PhPropertyEditsTest,
   runtime->setThreaded(true);
 
   PhPropertyModel model;
-  model.setNode2dId(scene->getId(), node->getId());
+  model.setLayerId(scene->getId(), node->getId());
 
   const auto warpRows = [&model] {
     const QVariantList components = model.components2d();
@@ -605,8 +610,8 @@ TEST_F(PhPropertyEditsTest,
   // One gesture, as the panel makes it: begin, commit, end.
   scene->delayNextDirectoryPublish();
   model.beginEdit();
-  model.setComponent2dProperty(0, "warpMode",
-                               QVariant(static_cast<int>(PhWarpMode::Warp)));
+  model.setLayerComponentProperty(0, "warpMode",
+                                  QVariant(static_cast<int>(PhWarpMode::Warp)));
   model.endEdit();
 
   // No second interaction: the refresh the gesture itself queued has to be the
@@ -633,8 +638,8 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "property-open-gesture-test";
-  auto scene = std::make_shared<SlowDirectoryScene2d>();
-  auto *node = scene->createNodeWithComponent("WarpComponent2d", "Warp");
+  auto scene = std::make_shared<SlowDirectorySceneComposite>();
+  auto *node = scene->createLayerWithComponent("WarpLayerComponent", "Warp");
   ASSERT_NE(node, nullptr);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
 
@@ -643,7 +648,7 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
   runtime->setThreaded(true);
 
   PhPropertyModel model;
-  model.setNode2dId(scene->getId(), node->getId());
+  model.setLayerId(scene->getId(), node->getId());
 
   const auto warpRows = [&model] {
     const QVariantList components = model.components2d();
@@ -656,14 +661,14 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
   // The sequence a dropdown used to produce: begin, commit, and no end,
   // because the field still had focus.
   model.beginEdit();
-  model.setComponent2dProperty(0, "warpMode",
-                               QVariant(static_cast<int>(PhWarpMode::Warp)));
+  model.setLayerComponentProperty(0, "warpMode",
+                                  QVariant(static_cast<int>(PhWarpMode::Warp)));
 
   // The edit reaches the scene either way -- this is what the viewport draws.
   PhWarpMode liveMode = PhWarpMode::Keystone;
   ASSERT_TRUE(pumpUntil([&] {
     runtime->runTaskSync([&](PhScene &) {
-      if (auto *warp = node->getComponent<PhWarpComponent2d>())
+      if (auto *warp = node->getComponent<PhWarpLayerComponent>())
         liveMode = warp->getWarpMode();
     });
     return liveMode == PhWarpMode::Warp;
@@ -793,14 +798,15 @@ TEST_F(PhPropertyEditsTest, AnObjectReferenceStoresThePickedId) {
 
 TEST_F(PhPropertyEditsTest,
        AResourceReferenceRefusesAnIdThatResolvedToNothing) {
-  PhMediaPlayerComponent2d player;
-  ASSERT_EQ(rowNamed(phReflectedPropertiesFor(
-                         &player,
-                         PhTypeRegistry::getType<PhMediaPlayerComponent2d>()),
-                     "source")
-                .value("typeName")
-                .toString(),
-            "ref");
+  PhMediaPlayerLayerComponent player;
+  ASSERT_EQ(
+      rowNamed(
+          phReflectedPropertiesFor(
+              &player, PhTypeRegistry::getType<PhMediaPlayerLayerComponent>()),
+          "source")
+          .value("typeName")
+          .toString(),
+      "ref");
   EXPECT_FALSE(phMakeRefEdit(&player, "source", "missing", nullptr));
   // Empty is the clear button.
   EXPECT_TRUE(phMakeRefEdit(&player, "source", "", nullptr));
@@ -857,20 +863,20 @@ TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-multi-edit-test";
-  auto scene = std::make_shared<PhScene2d>();
-  auto *a = scene->createNodeWithComponent("WarpComponent2d", "A");
-  auto *b = scene->createNodeWithComponent("WarpComponent2d", "B");
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *a = scene->createLayerWithComponent("WarpLayerComponent", "A");
+  auto *b = scene->createLayerWithComponent("WarpLayerComponent", "B");
   ASSERT_TRUE(a && b);
-  a->addComponent(std::make_shared<PhCanvasComponent2d>());
+  a->addComponent(std::make_shared<PhCanvasLayerComponent>());
   a->setPosition({10.0f, 5.0f});
   b->setPosition({20.0f, 5.0f});
-  b->getComponent<PhWarpComponent2d>()->setWarpMode(PhWarpMode::Warp);
+  b->getComponent<PhWarpLayerComponent>()->setWarpMode(PhWarpMode::Warp);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
   auto runtime = scenes->getRuntimeForSceneId(scene->getId());
   ASSERT_NE(runtime, nullptr);
 
   PhSelectionModel selection;
-  selection.pick(PhSelectionModel::Kind::Node2d, scene->getId(),
+  selection.pick(PhSelectionModel::Kind::Layer, scene->getId(),
                  std::vector<std::string>{b->getId(), a->getId()},
                  PhSelectOp::Replace);
   ASSERT_EQ(selection.current().activeId(), a->getId());
@@ -888,16 +894,16 @@ TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
 
   // One channel: each keeps its own other one.
   model.setPosY2d(7.0f);
-  model.setComponent2dProperty(0, "warpMode",
-                               QVariant(static_cast<int>(PhWarpMode::Warp)));
+  model.setLayerComponentProperty(0, "warpMode",
+                                  QVariant(static_cast<int>(PhWarpMode::Warp)));
   runtime->flush();
   EXPECT_EQ(a->position(), PhVector2f(10.0f, 7.0f));
   EXPECT_EQ(b->position(), PhVector2f(20.0f, 7.0f));
-  EXPECT_EQ(a->getComponent<PhWarpComponent2d>()->getWarpMode(),
+  EXPECT_EQ(a->getComponent<PhWarpLayerComponent>()->getWarpMode(),
             PhWarpMode::Warp);
 
   // Alone again, nothing is mixed.
-  selection.pick(PhSelectionModel::Kind::Node2d, scene->getId(),
+  selection.pick(PhSelectionModel::Kind::Layer, scene->getId(),
                  std::vector<std::string>{a->getId()}, PhSelectOp::Replace);
   model.setSelection(selection.current());
   EXPECT_TRUE(model.mixed().isEmpty());
@@ -1043,13 +1049,13 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-multi-component-test";
-  auto scene = std::make_shared<PhScene2d>();
-  auto *a = scene->createNode("A");
-  auto *b = scene->createNode("B");
-  auto *c = scene->createNode("C");
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *a = scene->createLayer("A");
+  auto *b = scene->createLayer("B");
+  auto *c = scene->createLayer("C");
   ASSERT_TRUE(a && b && c);
   // Guide is one to a node: A already has one.
-  a->addComponent(std::make_shared<PhGuideComponent2d>());
+  a->addComponent(std::make_shared<PhGuideLayerComponent>());
   c->setLocked(true);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
   auto runtime = scenes->getRuntimeForSceneId(scene->getId());
@@ -1058,7 +1064,7 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
   ASSERT_NE(commands, nullptr);
 
   PhSelectionModel selection;
-  selection.pick(PhSelectionModel::Kind::Node2d, scene->getId(),
+  selection.pick(PhSelectionModel::Kind::Layer, scene->getId(),
                  std::vector<std::string>{a->getId(), c->getId(), b->getId()},
                  PhSelectOp::Replace);
   ASSERT_EQ(selection.current().activeId(), b->getId());
@@ -1066,13 +1072,13 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
   model.setCommandServer(commands);
   model.setSelection(selection.current());
 
-  const auto guides = [](PhNode2d *node) {
+  const auto guides = [](PhLayer *node) {
     size_t n = 0;
     for (auto *component : node->getAllComponents())
-      n += dynamic_cast<PhGuideComponent2d *>(component) != nullptr;
+      n += dynamic_cast<PhGuideLayerComponent *>(component) != nullptr;
     return n;
   };
-  model.addComponent2d("GuideComponent2d");
+  model.addLayerComponent("GuideLayerComponent");
   runtime->flush();
   EXPECT_EQ(guides(a), 1u) << "it already had the one it may have";
   EXPECT_EQ(guides(b), 1u);
@@ -1085,7 +1091,7 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
   ASSERT_EQ(guides(b), 1u);
 
   // B's guide, and A's of the same type with it.
-  model.removeComponent2dAt(0);
+  model.removeLayerComponentAt(0);
   runtime->flush();
   EXPECT_EQ(guides(a), 0u);
   EXPECT_EQ(guides(b), 0u);

@@ -1,15 +1,15 @@
 #include <PhAsset.hpp>
 #include <PhAssetAction.hpp>
 #include <PhComponent3d.hpp>
+#include <PhLayer.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectPreset.hpp>
 #include <PhReflection.hpp>
-#include <PhRendererComponent2d.hpp>
+#include <PhRendererLayerComponent.hpp>
 #include <PhResource.hpp>
-#include <PhSpriteComponent2d.hpp>
+#include <PhSpriteLayerComponent.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <string>
@@ -88,8 +88,9 @@ TEST(PhObjectPresetTest, GraphSceneSharesTheCatalogShape) {
 
 // Kinds do not leak into each other.
 TEST(PhObjectPresetTest, KindsAreSeparate) {
-  EXPECT_FALSE(hasPreset(PhObjectPresetRegistry::presets(PhSceneKind::Scene2d),
-                         "PresetTestComponent3d"));
+  EXPECT_FALSE(
+      hasPreset(PhObjectPresetRegistry::presets(PhSceneKind::SceneComposite),
+                "PresetTestComponent3d"));
   EXPECT_FALSE(hasPreset(PhObjectPresetRegistry::presets(PhSceneKind::Graph),
                          "PresetTestComponent3d"));
 }
@@ -143,15 +144,15 @@ TEST(PhObjectPresetTest, APresetMakesItsNodeWithItsCompanions) {
   EXPECT_NE(mesh->getComponent<PhMeshRendererComponent3d>(), nullptr)
       << "companionComponents: drawable as made";
 
-  auto sprite = phMakePresetNode2d("SpriteComponent2d");
+  auto sprite = phMakePresetLayer("SpriteLayerComponent");
   ASSERT_NE(sprite, nullptr);
   EXPECT_EQ(sprite->getName(), "Sprite");
-  EXPECT_NE(sprite->getComponent<PhSpriteComponent2d>(), nullptr);
-  EXPECT_NE(sprite->getComponent<PhRendererComponent2d>(), nullptr)
+  EXPECT_NE(sprite->getComponent<PhSpriteLayerComponent>(), nullptr);
+  EXPECT_NE(sprite->getComponent<PhRendererLayerComponent>(), nullptr)
       << "presetCompanions";
 
   EXPECT_EQ(phMakePresetNode3d("NoSuchComponent"), nullptr);
-  EXPECT_EQ(phMakePresetNode2d("MeshComponent3d"), nullptr)
+  EXPECT_EQ(phMakePresetLayer("MeshComponent3d"), nullptr)
       << "a 3D component makes no 2D node";
 }
 

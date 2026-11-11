@@ -3,7 +3,7 @@
 #include "PhSerializer.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
-#include "PhWarpComponent2d.hpp"
+#include "PhWarpLayerComponent.hpp"
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -11,8 +11,8 @@
 // and setValue with the PhVariant the property model would build (enum ->
 // int64, PhVector2i -> shared_ptr).
 TEST(PhWarp2dTest, ReflectionApplyLikeInspector) {
-  PhWarpComponent2d comp;
-  auto *ti = PhTypeRegistry::getType<PhWarpComponent2d>();
+  PhWarpLayerComponent comp;
+  auto *ti = PhTypeRegistry::getType<PhWarpLayerComponent>();
   ASSERT_NE(ti, nullptr);
 
   auto *modeProp = ti->getProperty("warpMode");
@@ -136,7 +136,7 @@ TEST(PhWarp2dTest, BuildMeshCounts) {
 // The component exposes flat inspector properties that forward to the warp;
 // they are transient (only the `warp` object is serialized).
 TEST(PhWarp2dTest, ComponentFlatPropertiesAndSerialization) {
-  PhWarpComponent2d comp;
+  PhWarpLayerComponent comp;
   comp.setWarpMode(PhWarpMode::Warp);
   comp.setGrid(PhVector2i(4, 3));
   comp.setWarpInterpolation(PhSplineInterpolation::Monotone);
@@ -148,7 +148,7 @@ TEST(PhWarp2dTest, ComponentFlatPropertiesAndSerialization) {
   EXPECT_EQ(comp.getWarpInterpolation(), PhSplineInterpolation::Monotone);
   EXPECT_EQ(comp.getTessellation(), 10);
 
-  auto *ti = PhTypeRegistry::getType<PhWarpComponent2d>();
+  auto *ti = PhTypeRegistry::getType<PhWarpLayerComponent>();
   ASSERT_NE(ti, nullptr);
   const std::string toml =
       PhSerializer::serializeToString(&comp, ti, PhSerializer::Format::TOML);
@@ -158,7 +158,7 @@ TEST(PhWarp2dTest, ComponentFlatPropertiesAndSerialization) {
   EXPECT_EQ(toml.find("warpMode"), std::string::npos);
   EXPECT_NE(toml.find("warp"), std::string::npos);
 
-  PhWarpComponent2d dst;
+  PhWarpLayerComponent dst;
   ASSERT_TRUE(PhSerializer::deserializeFromString(&dst, ti, toml,
                                                   PhSerializer::Format::TOML));
   EXPECT_EQ(dst.getWarpMode(), PhWarpMode::Warp);

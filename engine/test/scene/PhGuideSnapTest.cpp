@@ -1,7 +1,7 @@
-#include <PhCanvasComponent2d.hpp>
-#include <PhGuideComponent2d.hpp>
-#include <PhNode2d.hpp>
-#include <PhScene2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
+#include <PhGuideLayerComponent.hpp>
+#include <PhLayer.hpp>
+#include <PhSceneComposite.hpp>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
@@ -15,10 +15,12 @@ constexpr float kSize = 1200.0f;
 
 // A guide covering a 1200x600 rect centred on the origin, cut into `columns`
 // by `rows`.
-PhGuideComponent2d *makeGuide(PhScene2d &scene, int columns, int rows) {
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Guide"));
+PhGuideLayerComponent *makeGuide(PhSceneComposite &scene, int columns,
+                                 int rows) {
+  auto *node =
+      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Guide"));
   node->setSize({kSize, kSize / 2.0f});
-  auto guide = std::make_shared<PhGuideComponent2d>();
+  auto guide = std::make_shared<PhGuideLayerComponent>();
   guide->setColumns(columns);
   guide->setRows(rows);
   auto *raw = guide.get();
@@ -37,7 +39,7 @@ bool hasLine(const std::vector<float> &lines, float value) {
 // The lattice includes its own outer edges: the outside of a video wall is as
 // much a line to land on as any seam inside it.
 TEST(PhGuideSnapTest, TheLatticeIncludesItsOwnEdges) {
-  PhScene2d scene;
+  PhSceneComposite scene;
   auto *guide = makeGuide(scene, 2, 1);
 
   std::vector<float> xs;
@@ -57,9 +59,9 @@ TEST(PhGuideSnapTest, TheLatticeIncludesItsOwnEdges) {
 
 // The lines follow the node, so moving the guide moves what things land on.
 TEST(PhGuideSnapTest, LinesFollowTheNode) {
-  PhScene2d scene;
+  PhSceneComposite scene;
   auto *guide = makeGuide(scene, 2, 1);
-  guide->getNode()->setPosition({100.0f, 0.0f});
+  guide->getLayer()->setPosition({100.0f, 0.0f});
 
   std::vector<float> xs;
   std::vector<float> ys;
@@ -72,7 +74,7 @@ TEST(PhGuideSnapTest, LinesFollowTheNode) {
 // Two switches for what a person thinks of as one thing is how you end up with
 // an invisible guide that still grabs.
 TEST(PhGuideSnapTest, DisablingTheGuideStopsItPulling) {
-  PhScene2d scene;
+  PhSceneComposite scene;
   auto *guide = makeGuide(scene, 4, 2);
   guide->setEnabled(false);
 
@@ -85,7 +87,7 @@ TEST(PhGuideSnapTest, DisablingTheGuideStopsItPulling) {
   // And the node's own active flag does it too: hiding the node hides its
   // lines, which is what hiding it looks like it should do.
   guide->setEnabled(true);
-  guide->getNode()->setActive(false);
+  guide->getLayer()->setActive(false);
   guide->collectSnapLines(xs, ys);
   EXPECT_TRUE(xs.empty());
   EXPECT_TRUE(ys.empty());
@@ -94,10 +96,10 @@ TEST(PhGuideSnapTest, DisablingTheGuideStopsItPulling) {
 // Every guide in the scene contributes, so a wall laid out against two lattices
 // snaps to both.
 TEST(PhGuideSnapTest, EveryGuideInTheSceneContributes) {
-  PhScene2d scene;
+  PhSceneComposite scene;
   makeGuide(scene, 2, 1);
   auto *second = makeGuide(scene, 2, 1);
-  second->getNode()->setPosition({0.0f, 1000.0f});
+  second->getLayer()->setPosition({0.0f, 1000.0f});
 
   std::vector<float> xs;
   std::vector<float> ys;

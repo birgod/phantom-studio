@@ -85,11 +85,15 @@ void expectMatchesKnownGaps(const std::set<std::string> &found,
 // one of these must exist and hold types, so a whole group silently losing its
 // membership declarations is caught.
 constexpr std::string_view kEngineModules[] = {
-    "Audio",    "Core",     "Reflection", "Math",    "AI",         "ML",
-    "Animation", "Asset",   "Codec",      "Command", "Event",      "Gpu",
-    "Media",    "Network",  "Os",         "Output",  "Peripheral", "Physics",
-    "Plugin",   "Resource", "Scene",      "Scene2d", "Scene3d",    "SceneGraph",
-    "Scripting", "Serial",
+    "Audio",          "Core",       "Reflection",
+    "Math",           "AI",         "ML",
+    "Animation",      "Asset",      "Codec",
+    "Command",        "Event",      "Gpu",
+    "Media",          "Network",    "Os",
+    "Output",         "Peripheral", "Physics",
+    "Plugin",         "Resource",   "Scene",
+    "SceneComposite", "Scene3d",    "SceneGraph",
+    "Scripting",      "Serial",
 };
 
 // Class / enum types that belong to no module. Auto-registered entries (a

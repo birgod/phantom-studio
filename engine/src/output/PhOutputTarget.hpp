@@ -2,7 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhFrameRate.hpp"
-#include "PhLayerCompositor.hpp"
+#include "PhOutputCompositor.hpp"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -43,8 +43,8 @@ struct PhOutputTargetCaps {
 // it, which is the only thing that knows what this kind of device has.
 //
 // A target is handed **layers**, not a finished image, and composites them with
-// the shared PhLayerCompositor into whatever surface it owns -- a swapchain, an
-// offscreen texture it then reads back and sends. Two consequences worth
+// the shared PhOutputCompositor into whatever surface it owns -- a swapchain,
+// an offscreen texture it then reads back and sends. Two consequences worth
 // stating: several sources can share one target (a video wall on one screen, or
 // several canvases in one NDI stream) with no extra code per target, and a
 // readback target sends the *composited* image, so crop, placement and edge
@@ -73,8 +73,8 @@ public:
   // On the output worker the server already holds it around present(), except
   // for a selfSynchronized target; that one and a main-thread target take it
   // themselves, after anything that can wait.
-  virtual void present(PhLayerCompositor &compositor,
-                       const std::vector<PhCompositeLayer> &layers) = 0;
+  virtual void present(PhOutputCompositor &compositor,
+                       const std::vector<PhOutputFeed> &layers) = 0;
 
   // Whether the last present() put its frame on its way, asked right after it
   // on the same thread. False when it had nowhere to put it -- a window with no

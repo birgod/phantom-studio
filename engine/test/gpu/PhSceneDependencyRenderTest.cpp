@@ -1,26 +1,26 @@
-#include <PhCamera3dSourceComponent2d.hpp>
+#include <PhCamera3dSourceLayerComponent.hpp>
 #include <PhCameraComponent3d.hpp>
-#include <PhCanvasComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
 #include <PhColor.hpp>
 #include <PhDisplayClock.hpp>
 #include <PhEngine.hpp>
 #include <PhFrameStamp.hpp>
+#include <PhLayer.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
-#include <PhOutputComponent2d.hpp>
+#include <PhOutputLayerComponent.hpp>
 #include <PhOutputResource.hpp>
 #include <PhOutputServer.hpp>
 #include <PhOutputTarget.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhRenderTextureResource.hpp>
-#include <PhRendererComponent2d.hpp>
+#include <PhRendererLayerComponent.hpp>
 #include <PhResourceServer.hpp>
-#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneBoard.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhThread.hpp>
@@ -50,8 +50,8 @@ class SinkTarget : public PhOutputTarget {
 public:
   bool open() override { return true; }
   void close() override {}
-  void present(PhLayerCompositor &,
-               const std::vector<PhCompositeLayer> &) override {}
+  void present(PhOutputCompositor &,
+               const std::vector<PhOutputFeed> &) override {}
 };
 
 class SinkOutputResource : public PhOutputResource {
@@ -93,10 +93,10 @@ protected:
   PhCameraComponent3d *_camera = nullptr;
   PhMeshRendererComponent3d *_screen = nullptr;
 
-  std::shared_ptr<PhScene2d> _show;
-  PhNode2d *_canvasNode = nullptr;
-  PhCanvasComponent2d *_canvas = nullptr;
-  PhCamera3dSourceComponent2d *_layer = nullptr;
+  std::shared_ptr<PhSceneComposite> _show;
+  PhLayer *_canvasNode = nullptr;
+  PhCanvasLayerComponent *_canvas = nullptr;
+  PhCamera3dSourceLayerComponent *_layer = nullptr;
 
   static void SetUpTestSuite() {
     _engineReady = PhEngine::getInstance().initialize();
@@ -114,13 +114,15 @@ protected:
 
     _studio = std::make_shared<PhScene3d>();
     _studio->setName("Studio");
-    auto *cameraNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Stage Cam"));
+    auto *cameraNode = _studio->getRootNode()->addChild(
+        std::make_unique<PhNode3d>("Stage Cam"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({32, 32}); // the layer's: one picture, unscaled
     camera->setPerspective(60.0f, 0.1f, 100.0f);
     _camera = camera.get();
     cameraNode->addComponent(std::move(camera));
-    auto *screenNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Screen"));
+    auto *screenNode =
+        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Screen"));
     auto plane = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(4.0f, 4.0f));
     _keepAlive.push_back(plane);
@@ -133,19 +135,21 @@ protected:
     ASSERT_TRUE(_scenes->registerScene(kStudioPath, _studio));
     ASSERT_TRUE(_scenes->loadScene(studioId()));
 
-    _show = std::make_shared<PhScene2d>();
+    _show = std::make_shared<PhSceneComposite>();
     _show->setName("Show");
-    _canvasNode = _show->getRootNode()->addChild(std::make_unique<PhNode2d>("Program"));
+    _canvasNode =
+        _show->getRootLayer()->addChild(std::make_unique<PhLayer>("Program"));
     _canvasNode->setSize({32.0f, 32.0f});
-    auto canvas = std::make_shared<PhCanvasComponent2d>();
+    auto canvas = std::make_shared<PhCanvasLayerComponent>();
     _canvas = canvas.get();
     _canvasNode->addComponent(std::move(canvas));
-    auto *layerNode = _canvasNode->addChild(std::make_unique<PhNode2d>("Camera"));
+    auto *layerNode =
+        _canvasNode->addChild(std::make_unique<PhLayer>("Camera"));
     layerNode->setSize({32.0f, 32.0f});
-    auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
+    auto layer = std::make_shared<PhCamera3dSourceLayerComponent>();
     _layer = layer.get();
     layerNode->addComponent(std::move(layer));
-    layerNode->addComponent(std::make_shared<PhRendererComponent2d>());
+    layerNode->addComponent(std::make_shared<PhRendererLayerComponent>());
     ASSERT_TRUE(_scenes->registerScene(kShowPath, _show));
     ASSERT_TRUE(_scenes->loadScene(showId()));
   }
@@ -326,18 +330,19 @@ TEST_F(PhSceneDependencyRender, TwoPicturesFromOneSceneAreWaitedForOnce) {
   pointLayer();
   PhCameraComponent3d *wide = nullptr;
   edit(*studio(), [&] {
-    auto *node = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Wide Cam"));
+    auto *node = _studio->getRootNode()->addChild(
+        std::make_unique<PhNode3d>("Wide Cam"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     wide = camera.get();
     node->addComponent(std::move(camera));
   });
   edit(*show(), [&] {
-    auto *node = _canvasNode->addChild(std::make_unique<PhNode2d>("Wide"));
+    auto *node = _canvasNode->addChild(std::make_unique<PhLayer>("Wide"));
     node->setSize({32.0f, 32.0f});
-    auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
+    auto layer = std::make_shared<PhCamera3dSourceLayerComponent>();
     layer->setSourceCamera(wide->getId());
     node->addComponent(std::move(layer));
-    node->addComponent(std::make_shared<PhRendererComponent2d>());
+    node->addComponent(std::make_shared<PhRendererLayerComponent>());
   });
   ASSERT_EQ(edges(studioId(), showId()).size(), 2u);
 
@@ -515,7 +520,7 @@ TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
   ASSERT_NE(device, nullptr);
   pointLayer();
   edit(*show(), [&] {
-    auto output = std::make_shared<PhOutputComponent2d>();
+    auto output = std::make_shared<PhOutputLayerComponent>();
     output->setTarget(PhRef<PhOutputResource>(device));
     output->setOutputEnabled(true);
     _canvasNode->addComponent(std::move(output));
@@ -574,7 +579,7 @@ TEST_F(PhSceneDependencyRender, DISABLED_MeasureALiveRunWithAndWithoutWaiting) {
   ASSERT_NE(device, nullptr);
   pointLayer();
   edit(*show(), [&] {
-    auto output = std::make_shared<PhOutputComponent2d>();
+    auto output = std::make_shared<PhOutputLayerComponent>();
     output->setTarget(PhRef<PhOutputResource>(device));
     output->setOutputEnabled(true);
     _canvasNode->addComponent(std::move(output));

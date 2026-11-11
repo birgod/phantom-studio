@@ -14,10 +14,10 @@ set_target_properties(PhSharedFrameSurfaceTest PROPERTIES
 
 ph_gtest_discover_tests(PhSharedFrameSurfaceTest)
 
-add_executable(PhScene2dViewTest PhScene2dViewTest.cpp)
-target_link_libraries(PhScene2dViewTest PRIVATE
+add_executable(PhSceneCompositeViewTest PhSceneCompositeViewTest.cpp)
+target_link_libraries(PhSceneCompositeViewTest PRIVATE
     PhEditor PhEngine Qt6::Quick GTest::gtest)
-set_target_properties(PhScene2dViewTest PROPERTIES
+set_target_properties(PhSceneCompositeViewTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}")
-ph_test_use_offscreen_platform(PhScene2dViewTest)
-ph_gtest_discover_tests(PhScene2dViewTest)
+ph_test_use_offscreen_platform(PhSceneCompositeViewTest)
+ph_gtest_discover_tests(PhSceneCompositeViewTest)

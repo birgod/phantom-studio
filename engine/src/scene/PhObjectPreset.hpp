@@ -10,10 +10,10 @@
 #include <vector>
 
 class PhNode3d;
-class PhNode2d;
+class PhLayer;
 
 // Which scene a preset can be created in.
-enum class PhSceneKind { Scene3d, Scene2d, Graph };
+enum class PhSceneKind { Scene3d, SceneComposite, Graph };
 
 // One entry in the "what can I add here?" catalog, whatever it is made of.
 //
@@ -60,8 +60,8 @@ public:
 // no constructible component of that dimension.
 PH_API std::unique_ptr<PhNode3d>
 phMakePresetNode3d(const std::string &componentType);
-PH_API std::unique_ptr<PhNode2d>
-phMakePresetNode2d(const std::string &componentType);
+PH_API std::unique_ptr<PhLayer>
+phMakePresetLayer(const std::string &componentType);
 
 // Instantiate a reflected component by type name and return it as the requested
 // component base pointer (adjusting for the base-class offset, across any

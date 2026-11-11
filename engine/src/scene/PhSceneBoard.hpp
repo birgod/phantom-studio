@@ -14,7 +14,8 @@ class PhDisplayClock;
 
 // How one scene uses another's pictures.
 enum class PhSceneDependencyKind {
-  // A layer showing a camera of the other scene (PhCamera3dSourceComponent2d).
+  // A layer showing a camera of the other scene
+  // (PhCamera3dSourceLayerComponent).
   CameraFeed,
   // A render texture the other scene draws into and this one shows.
   RenderTexture,
@@ -105,8 +106,7 @@ public:
   static void refreshDependencies();
   static std::vector<PhSceneDependency> dependencies();
   // The ones `sceneId` draws with.
-  static std::vector<PhSceneDependency>
-  upstreamsOf(const std::string &sceneId);
+  static std::vector<PhSceneDependency> upstreamsOf(const std::string &sceneId);
 
   // The scenes with an output, and the display each goes out on -- null for
   // an output with no display of its own to watch -- as the output server last

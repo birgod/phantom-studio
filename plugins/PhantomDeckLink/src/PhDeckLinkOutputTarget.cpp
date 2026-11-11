@@ -11,12 +11,12 @@
 #include <PhLog.hpp>
 #include <PhOutputSender.hpp>
 #include <PhSensors.hpp>
-#include <libyuv/convert_from_argb.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <libyuv/convert_from_argb.h>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -223,8 +223,7 @@ struct PhDeckLinkOutputTarget::Impl {
     bool copied = false;
     if (card.buffer->GetBytes(&destination) == S_OK && destination) {
       if (pixelFormat == bmdFormat8BitBGRA) {
-        std::memcpy(destination, pixels,
-                    static_cast<size_t>(rowBytes) * h);
+        std::memcpy(destination, pixels, static_cast<size_t>(rowBytes) * h);
         copied = true;
       }
     }
@@ -288,8 +287,8 @@ struct PhDeckLinkOutputTarget::Impl {
             S_OK &&
         timeScale > 0)
       ahead = (nextDisplayTime - streamTime) * 1'000'000'000 / timeScale;
-    const auto at =
-        phTimecodeAt(*source, PhFrameStamp::now() + std::max<int64_t>(0, ahead));
+    const auto at = phTimecodeAt(*source, PhFrameStamp::now() +
+                                              std::max<int64_t>(0, ahead));
     if (!at)
       return;
     const PhTimecode &tc = at->frame.timecode;
@@ -341,9 +340,11 @@ struct PhDeckLinkOutputTarget::Impl {
   }
 };
 
-PhDeckLinkOutputTarget::PhDeckLinkOutputTarget(
-    const std::string &deviceId, const std::string &outputFormat,
-    const std::string &pixelFormat, int preferredWidth, int preferredHeight)
+PhDeckLinkOutputTarget::PhDeckLinkOutputTarget(const std::string &deviceId,
+                                               const std::string &outputFormat,
+                                               const std::string &pixelFormat,
+                                               int preferredWidth,
+                                               int preferredHeight)
     : _impl(std::make_unique<Impl>()) {
   _impl->deviceName = deviceId;
   _impl->requestedOutputFormat = outputFormat.empty() ? "Auto" : outputFormat;
@@ -375,8 +376,7 @@ bool PhDeckLinkOutputTarget::open() {
     return true;
   const std::string requestedDevice =
       _impl->deviceName == "Auto" ? std::string() : _impl->deviceName;
-  _impl->output =
-      phDeckLinkOpenOutput(requestedDevice, &_impl->resolvedName);
+  _impl->output = phDeckLinkOpenOutput(requestedDevice, &_impl->resolvedName);
   if (!_impl->output) {
     PH_LOG_ERROR("PhantomDeckLink: no output device{}",
                  _impl->deviceName.empty()
@@ -385,15 +385,13 @@ bool PhDeckLinkOutputTarget::open() {
     return false;
   }
 
-  const int preferredWidth =
-      _impl->signalWidth > 0 ? _impl->signalWidth : 1920;
+  const int preferredWidth = _impl->signalWidth > 0 ? _impl->signalWidth : 1920;
   const int preferredHeight =
       _impl->signalHeight > 0 ? _impl->signalHeight : 1080;
   PhDeckLinkOutputModeInfo mode;
-  if (!phDeckLinkResolveOutputMode(
-          *_impl->output, _impl->requestedOutputFormat,
-          _impl->requestedPixelFormat, preferredWidth, preferredHeight, mode,
-          _impl->pixelFormat)) {
+  if (!phDeckLinkResolveOutputMode(*_impl->output, _impl->requestedOutputFormat,
+                                   _impl->requestedPixelFormat, preferredWidth,
+                                   preferredHeight, mode, _impl->pixelFormat)) {
     PH_LOG_ERROR("PhantomDeckLink: '{}' does not support output format '{}' "
                  "with pixel format '{}'",
                  _impl->resolvedName, _impl->requestedOutputFormat,
@@ -407,13 +405,13 @@ bool PhDeckLinkOutputTarget::open() {
   _impl->signalHeight = mode.height;
   _impl->frameDuration = mode.frameDuration;
   _impl->timeScale = mode.timeScale;
-  _impl->rowBytes = _impl->signalWidth *
-                    (_impl->pixelFormat == bmdFormat8BitYUV ? 2 : 4);
+  _impl->rowBytes =
+      _impl->signalWidth * (_impl->pixelFormat == bmdFormat8BitYUV ? 2 : 4);
 
   // RP 188 where the mode takes it, so a timecode can ride along; a mode
   // that refuses it still sends pictures.
-  _impl->rp188 = _impl->output->EnableVideoOutput(
-                     _impl->displayMode, bmdVideoOutputRP188) == S_OK;
+  _impl->rp188 = _impl->output->EnableVideoOutput(_impl->displayMode,
+                                                  bmdVideoOutputRP188) == S_OK;
   if (!_impl->rp188 &&
       _impl->output->EnableVideoOutput(_impl->displayMode,
                                        bmdVideoOutputFlagDefault) != S_OK) {
@@ -429,11 +427,9 @@ bool PhDeckLinkOutputTarget::open() {
   _impl->frames.reserve(kFrameQueueDepth);
   for (int i = 0; i < kFrameQueueDepth; ++i) {
     Impl::CardFrame card;
-    if (_impl->output->CreateVideoFrame(_impl->signalWidth,
-                                        _impl->signalHeight, _impl->rowBytes,
-                                        _impl->pixelFormat,
-                                        bmdFrameFlagDefault,
-                                        &card.frame) != S_OK ||
+    if (_impl->output->CreateVideoFrame(
+            _impl->signalWidth, _impl->signalHeight, _impl->rowBytes,
+            _impl->pixelFormat, bmdFrameFlagDefault, &card.frame) != S_OK ||
         card.frame->QueryInterface(IID_IDeckLinkVideoBuffer,
                                    reinterpret_cast<void **>(&card.buffer)) !=
             S_OK ||
@@ -545,9 +541,8 @@ void PhDeckLinkOutputTarget::setAudioTap(PhAudioTap *tap) {
   _impl->tap = tap;
 }
 
-void PhDeckLinkOutputTarget::present(
-    PhLayerCompositor &compositor,
-    const std::vector<PhCompositeLayer> &layers) {
+void PhDeckLinkOutputTarget::present(PhOutputCompositor &compositor,
+                                     const std::vector<PhOutputFeed> &layers) {
   if (!_impl->output || _impl->frames.empty())
     return;
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();

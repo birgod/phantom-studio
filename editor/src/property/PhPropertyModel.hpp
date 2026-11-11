@@ -3,7 +3,7 @@
 #include "PhEditorApi.hpp"
 #include "PhSelectionModel.hpp"
 #include <PhDropServer.hpp>
-#include <PhNode2d.hpp>
+#include <PhLayer.hpp>
 #include <PhPropertyEditSession.hpp>
 #include <PhQuaternion.hpp>
 #include <PhRef.hpp>
@@ -73,7 +73,7 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(bool hasNode READ hasNode NOTIFY nodeChanged)
 
   // ── 2D node properties ───────────────────────────────────────────────────
-  Q_PROPERTY(bool hasNode2d READ hasNode2d NOTIFY node2dChanged)
+  Q_PROPERTY(bool hasLayer READ hasLayer NOTIFY node2dChanged)
   Q_PROPERTY(QString name2d READ name2d NOTIFY node2dChanged)
   Q_PROPERTY(bool active2d READ active2d NOTIFY node2dChanged)
   Q_PROPERTY(QString tag2d READ tag2d NOTIFY node2dChanged)
@@ -239,8 +239,8 @@ public:
   qulonglong revision() const { return _revision; }
   bool hasNode() const { return !_nodeId.empty(); }
 
-  void setNode2dId(const std::string &sceneId, const std::string &nodeId);
-  bool hasNode2d() const { return !_node2dId.empty(); }
+  void setLayerId(const std::string &sceneId, const std::string &nodeId);
+  bool hasLayer() const { return !_node2dId.empty(); }
   quintptr nodeKey2d() const;
 
   void setSelection(const PhSelectionModel::Selection &selection);
@@ -340,7 +340,7 @@ public:
 
   QVariantList components2d() const;
   QStringList componentTypes2d() const;
-  Q_INVOKABLE void addComponent2d(const QString &typeName);
+  Q_INVOKABLE void addLayerComponent(const QString &typeName);
 
   // Dropping a script asset onto the component list attaches it, the same way
   // dropping it onto the node's outliner row does.
@@ -351,10 +351,10 @@ public:
   bool attachScriptAsset(const QString &assetPath);
   Q_INVOKABLE void showAddComponentMenu();
   Q_INVOKABLE void showAddComponentMenu2d();
-  Q_INVOKABLE void removeComponent2dAt(int index);
-  Q_INVOKABLE void setComponent2dProperty(int componentIndex,
-                                          const QString &name,
-                                          const QVariant &value);
+  Q_INVOKABLE void removeLayerComponentAt(int index);
+  Q_INVOKABLE void setLayerComponentProperty(int componentIndex,
+                                             const QString &name,
+                                             const QVariant &value);
 
   QString name() const;
   bool active() const;
@@ -469,12 +469,12 @@ public:
 
   Q_INVOKABLE void editComponentScript(int index);
   Q_INVOKABLE void removeComponentScript(int index);
-  Q_INVOKABLE void editComponent2dScript(int index);
-  Q_INVOKABLE void removeComponent2dScript(int index);
+  Q_INVOKABLE void editLayerComponentScript(int index);
+  Q_INVOKABLE void removeLayerComponentScript(int index);
   // Point the slot at another script, keeping the values authored against the
   // old one. What a missing script needs: removing and re-adding loses them.
   Q_INVOKABLE void reassignComponentScript(int index);
-  Q_INVOKABLE void reassignComponent2dScript(int index);
+  Q_INVOKABLE void reassignLayerComponentScript(int index);
 
   // ── Component cards ──────────────────────────────────────────────────────
   // `index` is the component's place on the active node, as the card's
@@ -661,7 +661,7 @@ private:
   bool addScriptComponents(
       std::vector<std::pair<PhDropPayload, PhDropSlot>> scripts);
 
-  enum class HeaderKind { None, Node3d, Node2d, Object, Resource, Scene };
+  enum class HeaderKind { None, Node3d, Layer, Object, Resource, Scene };
   HeaderKind headerKind() const;
   // The editable object behind the header (node/object), or null for
   // scene/resource. setHeaderName/Active/Tag route a reflected write to it and
@@ -681,7 +681,7 @@ private:
   // pending state resolves deterministically, regardless of directory-publish
   // timing.
   void confirmHeaderLockFromRuntime();
-  void refreshFromNode2dChange(uint64_t revision);
+  void refreshFromLayerChange(uint64_t revision);
   void refreshFromLocalEdit2d();
   void refreshFromResourceChange(uint64_t revision);
   void refreshFromResourceLocalEdit(bool queueRuntimeUpdate = true);
@@ -690,7 +690,7 @@ private:
   void refreshRotCache() const;
   void refreshComponentSnapshots(bool emitChanged);
   void refreshComponentSnapshot(bool emitChanged);
-  void refreshComponent2dSnapshot(bool emitChanged);
+  void refreshLayerComponentSnapshot(bool emitChanged);
 
   // While an edit gesture is live (slider drag / typing in a component field),
   // these swallow the model-rebuild signals. nodeChanged reassigns the
@@ -702,7 +702,7 @@ private:
   void removeObjectScript(const QString &objectId, bool is2d);
   void reassignObjectScript(const QString &objectId, bool is2d);
   void emitNodeChanged();
-  void emitNode2dChanged();
+  void emitLayerChanged();
   void emitObjectChanged();
   void emitResourceChanged();
   void emitSceneChanged();
@@ -770,8 +770,8 @@ private:
                             const std::string &id) const;
   PhNode3d *resolveNode3dById(const std::string &sceneId,
                               const std::string &nodeId) const;
-  PhNode2d *resolveNode2dById(const std::string &sceneId,
-                              const std::string &nodeId) const;
+  PhLayer *resolveLayerById(const std::string &sceneId,
+                            const std::string &nodeId) const;
   PhObject *resolveObjectById(const std::string &sceneId,
                               const std::string &objectId) const;
   std::shared_ptr<PhSceneRuntime>

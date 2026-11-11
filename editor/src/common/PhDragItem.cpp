@@ -77,8 +77,8 @@ bool PhDragItem::canDropAny(const QString &descriptor, PhDropTarget target,
 
 std::optional<PhDropTarget> PhDragItem::sceneTarget(PhScene::SceneType type) {
   switch (type) {
-  case PhScene::SceneType::Scene2D:
-    return PhDropTarget::Scene2d;
+  case PhScene::SceneType::SceneComposite:
+    return PhDropTarget::SceneComposite;
   case PhScene::SceneType::Scene3D:
     return PhDropTarget::Scene3d;
   case PhScene::SceneType::SceneGraph:

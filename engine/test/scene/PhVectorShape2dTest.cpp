@@ -3,14 +3,15 @@
 #include "PhSerializer.hpp"
 #include "PhShape2d.hpp"
 #include "PhTypeRegistry.hpp"
-#include "PhVectorShapeComponent2d.hpp"
+#include "PhVectorShapeLayerComponent.hpp"
 #include "PhVectorShapeMaterial2d.hpp"
 #include <cmath>
 #include <cstring>
 #include <gtest/gtest.h>
 
 namespace {
-void expectVecNear(const PhVector2f &a, const PhVector2f &b, float eps = 1e-4f) {
+void expectVecNear(const PhVector2f &a, const PhVector2f &b,
+                   float eps = 1e-4f) {
   EXPECT_NEAR(a.x(), b.x(), eps);
   EXPECT_NEAR(a.y(), b.y(), eps);
 }
@@ -134,12 +135,11 @@ TEST(PhVectorShape2dTest, CurvedFadeBuildsAContinuousDistanceField) {
 }
 
 TEST(PhVectorShape2dTest, EveryFadeComponentUsesDistanceFieldQuad) {
-  PhVectorShapeComponent2d component;
+  PhVectorShapeLayerComponent component;
   PhVectorShape2d selfIntersecting;
-  selfIntersecting.setPoints(
-      {PhVector2f(0.2f, 0.4f), PhVector2f(0.3f, 0.8f),
-       PhVector2f(0.75f, 0.7f), PhVector2f(0.8f, 0.2f),
-       PhVector2f(0.6f, 1.3f)});
+  selfIntersecting.setPoints({PhVector2f(0.2f, 0.4f), PhVector2f(0.3f, 0.8f),
+                              PhVector2f(0.75f, 0.7f), PhVector2f(0.8f, 0.2f),
+                              PhVector2f(0.6f, 1.3f)});
   selfIntersecting.setFadeWidth(0.2f);
   component.setVectorShape(std::move(selfIntersecting));
   component.onUpdateContent();
@@ -193,7 +193,7 @@ TEST(PhVectorShape2dTest, FadeGammaClampsAndReachesMaterial) {
   shape.setFadeGamma(0.0f);
   EXPECT_FLOAT_EQ(shape.fadeGamma(), 0.01f);
 
-  PhVectorShapeComponent2d component;
+  PhVectorShapeLayerComponent component;
   component.setFadeGamma(2.2f);
   EXPECT_FLOAT_EQ(component.getFadeGamma(), 2.2f);
   EXPECT_FLOAT_EQ(component.vectorShape().fadeGamma(), 2.2f);
@@ -252,8 +252,8 @@ TEST(PhVectorShape2dTest, SerializationRoundtrip) {
   src.setFadeWidth(0.05f);
   src.setFadeGamma(2.2f);
   src.setTessellation(12);
-  src.setPoints({PhVector2f(0.1f, 0.1f), PhVector2f(0.9f, 0.2f),
-                 PhVector2f(0.7f, 0.9f)});
+  src.setPoints(
+      {PhVector2f(0.1f, 0.1f), PhVector2f(0.9f, 0.2f), PhVector2f(0.7f, 0.9f)});
 
   auto *ti = PhTypeRegistry::getType<PhVectorShape2d>();
   ASSERT_NE(ti, nullptr);

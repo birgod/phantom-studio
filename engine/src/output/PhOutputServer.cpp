@@ -8,9 +8,9 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhLayerCompositor.hpp"
 #include "PhLog.hpp"
 #include "PhOutputBindings.hpp"
+#include "PhOutputCompositor.hpp"
 #include "PhOutputResource.hpp"
 #include "PhOutputTarget.hpp"
 #include "PhReflection.hpp"
@@ -38,7 +38,7 @@ namespace {
 // the editor's viewport render requests on the same runtime.
 constexpr uint64_t kOutputViewportTag = 0xACE0ull << 48;
 
-// The property on PhOutputComponent2d that names the device.
+// The property on PhOutputLayerComponent that names the device.
 constexpr const char *kTargetProperty = "target";
 
 // What PhOutputStats is worked out from, kept as running sums.
@@ -124,7 +124,7 @@ struct StatsAccumulator {
 // One canvas going to one target.
 struct Output {
   uint64_t id = 0;
-  // The PhOutputComponent2d that declared this. Empty for outputs created
+  // The PhOutputLayerComponent that declared this. Empty for outputs created
   // imperatively (tests, transient editor actions), which syncOutputs
   // therefore leaves alone. The component and not the canvas: one canvas can
   // go out through several devices.
@@ -150,7 +150,7 @@ struct Output {
   StatsAccumulator stats;
 };
 
-// One PhOutputComponent2d on a canvas: the canvas and the device it goes out
+// One PhOutputLayerComponent on a canvas: the canvas and the device it goes out
 // through.
 struct LayoutOutput {
   // Which open scene declared it: two shows can be open at once.
@@ -161,7 +161,7 @@ struct LayoutOutput {
   // destination yet, so it is skipped rather than defaulted -- guessing would
   // put an unrigged surface on a display.
   std::string targetId;
-  PhLayerSignal signal = PhLayerSignal::Picture;
+  PhOutputSignal signal = PhOutputSignal::Picture;
 };
 
 // One still copy of a canvas whose outputs have to agree: a fill and its key.
@@ -208,7 +208,7 @@ struct TargetEntry {
   // Where the last composite put each canvas, for a click on the window to be
   // traced back (locateWindowPoint). The layers without their textures.
   struct Placed {
-    PhCompositeLayer layer;
+    PhOutputFeed layer;
     float sourceWidth = 0.0f;
     float sourceHeight = 0.0f;
     std::string sceneId;
@@ -261,11 +261,11 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
   // a canvas has nothing to send.
   std::unordered_set<std::string> canvases;
   for (const auto &entry : directory->objects)
-    if (entry.typeName == "CanvasComponent2d")
+    if (entry.typeName == "CanvasLayerComponent")
       canvases.insert(entry.parentId);
 
   for (const auto &entry : directory->objects) {
-    if (entry.typeName != "OutputComponent2d" || !entry.active ||
+    if (entry.typeName != "OutputLayerComponent" || !entry.active ||
         !canvases.contains(entry.parentId))
       continue;
     // Switched off: the canvas draws as always, but nothing is sent.
@@ -276,7 +276,7 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
     LayoutOutput screen;
     if (auto it = entry.propertyValues.find("signal");
         it != entry.propertyValues.end())
-      screen.signal = static_cast<PhLayerSignal>(it->second.toInt32());
+      screen.signal = static_cast<PhOutputSignal>(it->second.toInt32());
     screen.sceneId = sceneId;
     screen.componentId = entry.id;
     screen.canvasId = entry.parentId;
@@ -302,7 +302,7 @@ std::vector<LayoutOutput> collectOpenScreens() {
   if (!scenes)
     return out;
   for (const auto &info : scenes->getSceneInfos()) {
-    if (info.type != PhScene::SceneType::Scene2D)
+    if (info.type != PhScene::SceneType::SceneComposite)
       continue;
     auto runtime = scenes->getRuntimeForSceneId(info.id);
     if (!runtime)
@@ -338,7 +338,7 @@ struct PhOutputServer::Impl {
   std::vector<TargetEntry> targets;
   // One compositor for every target: the pipeline cache is shared, and a target
   // that comes and goes does not rebuild it.
-  PhLayerCompositor compositor;
+  PhOutputCompositor compositor;
   uint64_t nextId = 1;
   std::map<std::pair<std::string, std::string>, CanvasCopy> canvasCopies;
   uint64_t presentPass = 0;
@@ -352,7 +352,7 @@ struct PhOutputServer::Impl {
     const bool split =
         std::any_of(outputs.begin(), outputs.end(), [&](const Output &o) {
           return o.sceneId == output.sceneId && o.canvasId == output.canvasId &&
-                 o.layout.signal != PhLayerSignal::Picture;
+                 o.layout.signal != PhOutputSignal::Picture;
         });
     if (!split)
       return frame;
@@ -831,13 +831,13 @@ PhOutputServer::locateWindowPoint(uint32_t windowId, float x, float y) const {
     for (auto it = entry.placed.rbegin(); it != entry.placed.rend(); ++it) {
       // Proportions are the same in logical and in drawable pixels, so the
       // composite's own placement answers in the window's units.
-      const auto placed = PhLayerCompositor::placement(
+      const auto placed = PhOutputCompositor::placement(
           it->layer, it->sourceWidth, it->sourceHeight,
           static_cast<float>(width), static_cast<float>(height));
       if (!placed || x < placed->x || y < placed->y ||
           x >= placed->x + placed->w || y >= placed->y + placed->h)
         continue;
-      const PhCompositeLayer &l = it->layer;
+      const PhOutputFeed &l = it->layer;
       const float cropX = l.srcW > 0.0f ? l.srcX : 0.0f;
       const float cropY = l.srcH > 0.0f ? l.srcY : 0.0f;
       const float cropW = l.srcW > 0.0f ? l.srcW : 1.0f;
@@ -870,7 +870,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
   struct PendingPresent {
     std::shared_ptr<PhOutputTarget> target;
     std::shared_ptr<PhDisplayClock> clock;
-    std::vector<PhCompositeLayer> layers;
+    std::vector<PhOutputFeed> layers;
     std::vector<std::shared_ptr<const PhSceneRenderGpuFrame>> frameOwners;
     std::vector<Advance> advances;
   };
@@ -926,7 +926,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
 
     // Gather this target's layers, and present only when one of them changed --
     // a still canvas costs nothing.
-    std::vector<PhCompositeLayer> layers;
+    std::vector<PhOutputFeed> layers;
     // Keep each published frame alive until present() has finished using the
     // raw texture pointer stored in its layer.
     std::vector<std::shared_ptr<const PhSceneRenderGpuFrame>> frameOwners;
@@ -960,7 +960,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
             {o.id, o.lastFrameIndex, frame->frameIndex, frame->stamp});
         o.lastFrameIndex = frame->frameIndex;
       }
-      PhCompositeLayer layer;
+      PhOutputFeed layer;
       layer.texture = frame->texture.get();
       layer.srcX = o.layout.cropX;
       layer.srcY = o.layout.cropY;

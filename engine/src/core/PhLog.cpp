@@ -114,11 +114,14 @@ std::string categoryOf(std::string_view file) {
   std::string name(group);
   name[0] =
       static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
-  // Under scene/ the kind is part of the name: Scene3d, Scene2d, SceneGraph.
+  // Under scene/ the kind is part of the name: Scene3d, SceneComposite,
+  // SceneGraph.
   if (group == "scene") {
     const std::string_view kind = head(rest.substr(group.size() + 1));
-    if (kind == "3d" || kind == "2d")
+    if (kind == "3d")
       name += kind;
+    else if (kind == "composite")
+      name += "Composite";
     else if (kind == "graph")
       name += "Graph";
   }

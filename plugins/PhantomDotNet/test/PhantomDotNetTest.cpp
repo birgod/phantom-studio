@@ -180,8 +180,8 @@ TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryScriptableBase) {
 
   const std::vector<std::string> bases = PhScriptType::allowedBaseTypes();
   ASSERT_FALSE(bases.empty());
-  for (const char *shipped : {"Component2d", "Component3d", "GraphNode",
-                              "AsyncGraphNode", "Node2d", "Node3d"})
+  for (const char *shipped : {"LayerComponent", "Component3d", "GraphNode",
+                              "AsyncGraphNode", "Layer", "Node3d"})
     EXPECT_NE(std::ranges::find(bases, shipped), bases.end()) << shipped;
 
   for (const std::string &base : bases) {

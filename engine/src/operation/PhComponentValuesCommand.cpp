@@ -1,7 +1,7 @@
 #include "PhComponentValuesCommand.hpp"
-#include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhComponentClipboard.hpp"
+#include "PhLayerComponent.hpp"
 #include "PhPropertyClipboard.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhReflection.hpp"
@@ -119,8 +119,8 @@ PhPasteComponentValuesCommand::PhPasteComponentValuesCommand(
   std::shared_ptr<PhObject> source;
   if (dynamic_cast<PhComponent3d *>(component))
     source = phPasteComponent3d(copy);
-  else if (dynamic_cast<PhComponent2d *>(component))
-    source = phPasteComponent2d(copy);
+  else if (dynamic_cast<PhLayerComponent *>(component))
+    source = phPasteLayerComponent(copy);
   if (source)
     takeValuesFrom(*source);
 }

@@ -18,8 +18,8 @@ public:
   PhOutputTargetCaps caps() const override;
   bool open() override;
   void close() override;
-  void present(PhLayerCompositor &compositor,
-               const std::vector<PhCompositeLayer> &layers) override;
+  void present(PhOutputCompositor &compositor,
+               const std::vector<PhOutputFeed> &layers) override;
   void setAudioTap(PhAudioTap *tap) override;
   void setTimecodeSource(
       std::shared_ptr<PhSensorOf<PhTimecodeFrame>> source) override;

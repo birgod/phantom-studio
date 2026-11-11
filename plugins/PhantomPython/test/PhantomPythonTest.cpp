@@ -1,12 +1,12 @@
 #include <PhAssetServer.hpp>
-#include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhConsoleServer.hpp>
 #include <PhConsoleSession.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
+#include <PhLayer.hpp>
+#include <PhLayerComponent.hpp>
 #include <PhLog.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
@@ -325,17 +325,17 @@ TEST_F(PhantomPythonTest, ANewScriptStartsWithAnAttachableClass) {
 // Every base a script may extend, not just the one the template used to
 // hardcode.
 //
-// A script extending Component2d or GraphNode was writable by hand, but nothing
-// could produce one: the template said PhComponent3d whatever you were making.
-// This is the test that would have caught that, and it grows by itself when a
-// type is marked scriptable.
+// A script extending LayerComponent or GraphNode was writable by hand, but
+// nothing could produce one: the template said PhComponent3d whatever you were
+// making. This is the test that would have caught that, and it grows by itself
+// when a type is marked scriptable.
 TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
   const std::vector<std::string> bases = PhScriptType::allowedBaseTypes();
   ASSERT_FALSE(bases.empty());
   // The ones the engine ships. Named so that losing one is a failure here
   // rather than a quietly shorter loop.
-  for (const char *shipped : {"Component2d", "Component3d", "GraphNode",
-                              "AsyncGraphNode", "Node2d", "Node3d"})
+  for (const char *shipped : {"LayerComponent", "Component3d", "GraphNode",
+                              "AsyncGraphNode", "Layer", "Node3d"})
     EXPECT_NE(std::ranges::find(bases, shipped), bases.end()) << shipped;
 
   auto domain = scriptingServer->domain("python");
@@ -2477,30 +2477,30 @@ TEST_F(PhantomPythonTest, SceneNodeFactoriesAreScriptableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-scene2d = PhantomEngine.Scene2d.PhScene2d()
-node2d = scene2d.create_node("Python 2D")
-assert node2d.type_name == "Node2d", node2d.type_name
-assert node2d.parent.id == scene2d.root_node.id
+sceneComposite = PhantomEngine.SceneComposite.PhSceneComposite()
+node2d = sceneComposite.create_layer("Python 2D")
+assert node2d.type_name == "Layer", node2d.type_name
+assert node2d.parent.id == sceneComposite.root_layer.id
 child2d = node2d.create_child("Child 2D")
 assert child2d.parent.id == node2d.id
-component2d = node2d.create_component("SpriteComponent2d")
+component2d = node2d.create_component("SpriteLayerComponent")
 assert component2d is not None
-assert component2d.type_name == "SpriteComponent2d", component2d.type_name
+assert component2d.type_name == "SpriteLayerComponent", component2d.type_name
 component2d.flip_horizontal = True
 assert component2d.flip_horizontal is True
-assert node2d.find_component("SpriteComponent2d").id == component2d.id
-assert scene2d.find_object_by_id(node2d.id).id == node2d.id
-assert scene2d.find_object_by_id(component2d.id).id == component2d.id
-preset2d = scene2d.create_node_with_component("SpriteComponent2d")
+assert node2d.find_component("SpriteLayerComponent").id == component2d.id
+assert sceneComposite.find_object_by_id(node2d.id).id == node2d.id
+assert sceneComposite.find_object_by_id(component2d.id).id == component2d.id
+preset2d = sceneComposite.create_layer_with_component("SpriteLayerComponent")
 assert preset2d.name == "Sprite", preset2d.name
-assert preset2d.find_component("SpriteComponent2d") is not None
-configured2d = scene2d.create_node_with_component_properties(
-    "SpriteComponent2d",
+assert preset2d.find_component("SpriteLayerComponent") is not None
+configured2d = sceneComposite.create_layer_with_component_properties(
+    "SpriteLayerComponent",
     {"flipHorizontal": True},
     "Configured 2D",
 )
 assert configured2d is not None
-configured_component2d = configured2d.find_component("SpriteComponent2d")
+configured_component2d = configured2d.find_component("SpriteLayerComponent")
 assert configured_component2d.flip_horizontal is True
 
 scene3d = PhantomEngine.Scene3d.PhScene3d()
@@ -2531,19 +2531,19 @@ assert configured_component3d.name == "Configured Script"
 
 assert node2d.create_component("__missing_component__") is None
 assert node3d.create_component("__missing_component__") is None
-assert scene2d.create_node_with_component("__missing_component__") is None
+assert sceneComposite.create_layer_with_component("__missing_component__") is None
 assert scene3d.create_node_with_component("__missing_component__") is None
-assert scene2d.create_node_with_component_properties(
-    "SpriteComponent2d", {"__missing_property__": True}, "Bad 2D"
+assert sceneComposite.create_layer_with_component_properties(
+    "SpriteLayerComponent", {"__missing_property__": True}, "Bad 2D"
 ) is None
 assert scene3d.create_node_with_component_properties(
     "Component3d", {"__missing_property__": True}, "Bad 3D"
 ) is None
-assert "create_node" in scene2d.method_names
+assert "create_layer" in sceneComposite.method_names
 assert "create_node" in scene3d.method_names
-assert "create_node_with_component" in scene2d.method_names
+assert "create_layer_with_component" in sceneComposite.method_names
 assert "create_node_with_component" in scene3d.method_names
-assert "create_node_with_component_properties" in scene2d.method_names
+assert "create_layer_with_component_properties" in sceneComposite.method_names
 assert "create_node_with_component_properties" in scene3d.method_names
 assert "create_component" in node2d.method_names
 assert "create_component" in node3d.method_names
@@ -2559,19 +2559,19 @@ TEST_F(PhantomPythonTest, SceneComponentCatalogsAreScriptableFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-scene2d = PhantomEngine.Scene2d.PhScene2d()
-names2d = scene2d.component_type_names
-assert "SpriteComponent2d" in names2d, names2d
+sceneComposite = PhantomEngine.SceneComposite.PhSceneComposite()
+names2d = sceneComposite.component_type_names
+assert "SpriteLayerComponent" in names2d, names2d
 assert names2d == sorted(names2d), names2d
-script2d = scene2d.describe_component_type("SpriteComponent2d")
-assert script2d["typeName"] == "SpriteComponent2d", script2d
+script2d = sceneComposite.describe_component_type("SpriteLayerComponent")
+assert script2d["typeName"] == "SpriteLayerComponent", script2d
 assert script2d["displayName"] == "Sprite", script2d
-assert script2d["category"] == "2D", script2d
+assert script2d["category"] == "Composite", script2d
 assert script2d["constructible"] is True, script2d
 assert any(prop["name"] == "flipHorizontal" for prop in script2d["properties"]), script2d
-catalog2d = scene2d.component_type_catalog
-assert any(item["typeName"] == "SpriteComponent2d" for item in catalog2d), catalog2d
-assert scene2d.describe_component_type("__missing_component__") == {}
+catalog2d = sceneComposite.component_type_catalog
+assert any(item["typeName"] == "SpriteLayerComponent" for item in catalog2d), catalog2d
+assert sceneComposite.describe_component_type("__missing_component__") == {}
 
 scene3d = PhantomEngine.Scene3d.PhScene3d()
 names3d = scene3d.get_component_type_names()
@@ -3076,14 +3076,14 @@ result = [1, "two", 3.5, None, {"nested": ("x", 2)}]
 }
 
 TEST_F(PhantomPythonTest, ScriptClassBecomesTheComponentType) {
-  PhComponent2d component;
+  PhLayerComponent component;
   component.setName("Before Python");
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
   component.ensureScriptHost().setScriptLanguage("python");
   component.ensureScriptHost().setScriptCode(R"PY(
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 
-class Probe(PhComponent2d):
+class Probe(PhLayerComponent):
     speed = 2.5
     label = "idle"
 
@@ -3104,7 +3104,7 @@ class Probe(PhComponent2d):
   // object API.
   EXPECT_EQ(component.getTypeName(), "Probe");
   EXPECT_TRUE(component.isA("Probe"));
-  EXPECT_TRUE(component.isA("Component2d"));
+  EXPECT_TRUE(component.isA("LayerComponent"));
 
   // Exported members are reflected properties, per instance.
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 2.5);
@@ -3123,12 +3123,12 @@ class Probe(PhComponent2d):
 // dropdown instead of a number to guess at -- and the script keeps seeing its
 // own member, not the integer the engine stores.
 TEST_F(PhantomPythonTest, ScriptEnumsBecomeChoices) {
-  PhComponent2d component;
+  PhLayerComponent component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
   component.ensureScriptHost().setScriptLanguage("python");
   component.ensureScriptHost().setScriptCode(R"PY(
 from enum import Enum
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 
 
 class Season(Enum):
@@ -3138,7 +3138,7 @@ class Season(Enum):
     WINTER = 4
 
 
-class Calendar(PhComponent2d):
+class Calendar(PhLayerComponent):
     season: Season = Season.AUTUMN
 
     def named(self):
@@ -3173,18 +3173,18 @@ class Calendar(PhComponent2d):
 }
 
 TEST_F(PhantomPythonTest, ScriptClassCanReachItsOwningNode) {
-  PhNode2d node;
+  PhLayer node;
   node.setName("Node Before Python");
 
-  auto component = std::make_shared<PhComponent2d>();
+  auto component = std::make_shared<PhLayerComponent>();
   component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
   component->ensureScriptHost().setScriptLanguage("python");
   component->ensureScriptHost().setScriptCode(R"PY(
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 
-class NodeToucher(PhComponent2d):
+class NodeToucher(PhLayerComponent):
     def touch(self):
-        node = self.node
+        node = self.layer
         assert node is not None
         assert node.name == "Node Before Python", node.name
         node.name = "Node Updated By Python"
@@ -3192,7 +3192,7 @@ class NodeToucher(PhComponent2d):
 )PY");
 
   node.addComponent(component);
-  ASSERT_EQ(component->getNode(), &node);
+  ASSERT_EQ(component->getLayer(), &node);
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
   // Calling into a script means the script has to be running, which is what
@@ -3205,13 +3205,13 @@ class NodeToucher(PhComponent2d):
 }
 
 TEST_F(PhantomPythonTest, ScriptClassLifecycleHooksRun) {
-  PhComponent2d component;
+  PhLayerComponent component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
   component.ensureScriptHost().setScriptLanguage("python");
   component.ensureScriptHost().setScriptCode(R"PY(
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 
-class Ticker(PhComponent2d):
+class Ticker(PhLayerComponent):
     started = 0
     elapsed = 0.0
 
@@ -3236,13 +3236,13 @@ class Ticker(PhComponent2d):
 }
 
 TEST_F(PhantomPythonTest, ScriptClassSurvivesAReloadWithItsState) {
-  PhComponent2d component;
+  PhLayerComponent component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
   component.ensureScriptHost().setScriptLanguage("python");
   component.ensureScriptHost().setScriptCode(R"PY(
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 
-class Keeper(PhComponent2d):
+class Keeper(PhLayerComponent):
     value = 1.0
 )PY");
 
@@ -3256,7 +3256,7 @@ class Keeper(PhComponent2d):
 }
 
 TEST_F(PhantomPythonTest, ABrokenScriptLeavesTheComponentUsable) {
-  PhComponent2d component;
+  PhLayerComponent component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
   component.ensureScriptHost().setScriptLanguage("python");
   component.ensureScriptHost().setScriptCode("this is not python\n");
@@ -3264,39 +3264,39 @@ TEST_F(PhantomPythonTest, ABrokenScriptLeavesTheComponentUsable) {
   EXPECT_FALSE(component.reloadScript());
   EXPECT_FALSE(component.ensureScriptHost().scriptDiagnostic().empty());
   // Still a component, still in the scene, just unscripted.
-  EXPECT_EQ(component.getTypeName(), "Component2d");
+  EXPECT_EQ(component.getTypeName(), "LayerComponent");
   component.start();
   component.update(0.1);
   component.stop();
 }
 
 TEST_F(PhantomPythonTest, ScriptClassCanTraverseTheNodeHierarchy) {
-  PhNode2d root;
+  PhLayer root;
   root.setName("Root");
-  PhNode2d *child = root.createChild("Child");
+  PhLayer *child = root.createChild("Child");
   child->createChild("Grandchild");
 
-  auto component = std::make_shared<PhComponent2d>();
+  auto component = std::make_shared<PhLayerComponent>();
   component->setName("Hierarchy Script");
   component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
   component->ensureScriptHost().setScriptLanguage("python");
   component->ensureScriptHost().setScriptCode(R"PY(
 import PhantomEngine
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 
-class Walker(PhComponent2d):
+class Walker(PhLayerComponent):
     def walk(self):
 
         def check(value, label):
             assert value, label
 
-        node = self.node
-        check(self.get_node().name == node.name, "self.get_node")
+        node = self.layer
+        check(self.get_layer().name == node.name, "self.get_layer")
         parent = node.parent
         children = parent.children
         components = node.components
-        check(node.type_name == "Node2d", "node.type_name")
-        check("Node2d" in repr(node), "node repr type")
+        check(node.type_name == "Layer", "node.type_name")
+        check("Layer" in repr(node), "node repr type")
         check("borrowed" in repr(node), "node repr borrowed")
         check(str(node) == repr(node), "node str repr")
         node_dir = dir(node)
@@ -3308,10 +3308,10 @@ class Walker(PhComponent2d):
         check("call" in node_dir, "node dir call")
         check("property_names" in node_dir, "node dir property_names")
         check("method_names" in node_dir, "node dir method_names")
-        check(node.is_a("Node2d"), "node.is_a PhNode2d")
+        check(node.is_a("Layer"), "node.is_a PhLayer")
         check(node.is_a("SceneObject"), "node.is_a PhSceneObject")
         check(node.is_a("Object"), "node.is_a Object")
-        check(not node.is_a("Component2d"), "node.is_a not Component2d")
+        check(not node.is_a("LayerComponent"), "node.is_a not LayerComponent")
         check(not node.is_a("MissingType"), "node.is_a not MissingType")
         check(node.has_property("name"), "node.has_property name")
         check(node.has_property("type_name"), "node.has_property type_name")
@@ -3342,8 +3342,8 @@ class Walker(PhComponent2d):
         check("is_a" in node.method_names, "node method_names inherited is_a")
         check("find_component" in node.method_names, "node method_names find_component")
         check("parent" in PhantomEngine.property_names(node), "module property_names node parent")
-        check("find_child" in PhantomEngine.method_names("Node2d"), "module method_names type find_child")
-        check(node.get_property_type_name("parent") == "Node2d", "node.propertyType parent")
+        check("find_child" in PhantomEngine.method_names("Layer"), "module method_names type find_child")
+        check(node.get_property_type_name("parent") == "Layer", "node.propertyType parent")
         check(parent.get_method_parameter_names("findChild") == ["name", "recursive"], "method parameters find_child")
         find_child_parameter_types = parent.get_method_parameter_type_names("findChild")
         check(len(find_child_parameter_types) == 2, "method parameter type count find_child")
@@ -3386,7 +3386,7 @@ class Walker(PhComponent2d):
         except RuntimeError as e:
             assert "missingMethod" in str(e)
         assert parent.name == "Root"
-        assert parent.type_name == "Node2d"
+        assert parent.type_name == "Layer"
         assert parent.get_child_count() == 1
         assert parent.child_count == 1
         assert parent.get_children()[0].name == "Child"
@@ -3408,24 +3408,24 @@ class Walker(PhComponent2d):
         assert script_component.name == "Hierarchy Script"
         assert script_component.type_name == "Walker"
         assert script_component.is_a("Walker")
-        assert script_component.is_a("Component2d")
+        assert script_component.is_a("LayerComponent")
         assert script_component.is_a("SceneObject")
         assert script_component.is_a("Object")
-        assert not script_component.is_a("Node2d")
+        assert not script_component.is_a("Layer")
         assert script_component.has_property("script")
-        assert script_component.has_property("node")
+        assert script_component.has_property("layer")
         assert "script" in script_component.property_names
-        assert "node" in script_component.property_names
+        assert "layer" in script_component.property_names
         assert script_component.has_method("reload_script")
         assert script_component.has_method("is_a")
         assert "reload_script" in dir(script_component)
-        assert "node" in dir(script_component)
+        assert "layer" in dir(script_component)
         assert "is_a" in dir(script_component)
         assert "reload_script" in script_component.method_names
-        assert script_component.get_property_type_name("node") == "Node2d"
+        assert script_component.get_property_type_name("layer") == "Layer"
         assert script_component.get_method_parameter_names("setProperty") == ["name", "value"]
         node_description = PhantomEngine.describe_object(node)
-        assert node_description["name"] == "Node2d"
+        assert node_description["name"] == "Layer"
         node_description_properties = {p["name"] for p in node_description["properties"]}
         assert "parent" in node_description_properties
         node_all_properties = {p["name"]: p for p in node_description["allProperties"]}
@@ -3436,14 +3436,14 @@ class Walker(PhComponent2d):
         assert "find_component" in node_all_methods
         assert "is_a" in node_all_methods
         assert node_all_methods["is_a"]["declaringType"] == "Object"
-        assert PhantomEngine.describe_property(node, "parent")["type"] == "Node2d"
+        assert PhantomEngine.describe_property(node, "parent")["type"] == "Layer"
         assert PhantomEngine.describe_method(script_component, "reload_script")["name"] == "reload_script"
         # Where the script came from is one property of every object now,
         # rather than five loose fields on a class made to carry them.
         assert "script" in script_component.property_names
-        assert node.find_component("Component2d").name == "Hierarchy Script"
+        assert node.find_component("LayerComponent").name == "Hierarchy Script"
         assert node.find_component("MissingComponent") is None
-        matches = node.find_components("Component2d")
+        matches = node.find_components("LayerComponent")
         assert len(matches) == 1
         assert matches[0].name == "Hierarchy Script"
         assert parent.find_component_in_children("Walker").name == "Hierarchy Script"
@@ -3502,10 +3502,10 @@ TEST_F(PhantomPythonTest, ScriptAssetsCanImportEachOther) {
   user->setLanguage("python");
   user->setSourcePath(PhFilePath::toUtf8(assets / "Spinner.py"));
   user->setText(R"PY(
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 from Shared import bonus
 
-class Importer(PhComponent2d):
+class Importer(PhLayerComponent):
     total = 0.0
 
     def add(self, value):
@@ -3513,7 +3513,7 @@ class Importer(PhComponent2d):
         return self.total
 )PY");
 
-  PhComponent2d component;
+  PhLayerComponent component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(user));
 
@@ -3548,9 +3548,9 @@ TEST_F(PhantomPythonTest, EditingAScriptFileReloadsItsObjects) {
   };
 
   write(R"PY(
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 
-class Reloadable(PhComponent2d):
+class Reloadable(PhLayerComponent):
     speed = 1.0
 )PY");
 
@@ -3562,7 +3562,7 @@ class Reloadable(PhComponent2d):
   ASSERT_EQ(script->language(), "python");
   ASSERT_FALSE(script->text().empty());
 
-  PhComponent2d component;
+  PhLayerComponent component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
@@ -3571,9 +3571,9 @@ class Reloadable(PhComponent2d):
   ASSERT_TRUE(component.setProperty("speed", 12.0));
 
   write(R"PY(
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 
-class Reloadable(PhComponent2d):
+class Reloadable(PhLayerComponent):
     speed = 1.0
     radius = 3.0
 )PY");
@@ -3611,7 +3611,7 @@ import PhantomEngine
 # Classes: flat on PhantomEngine, and also on the module they belong to, so a
 # script can say where a name came from.
 from PhantomEngine.Scene3d import PhComponent3d, PhNode3d
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 from PhantomEngine.Math import PhVector3f
 assert PhantomEngine.Math.PhVector3f is PhVector3f
 assert PhantomEngine.Math.PhVector3f is PhVector3f
@@ -3629,7 +3629,7 @@ def _phantom_cleanup(*names):
         globals().pop(name, None)
 
 _phantom_cleanup(
-    "PhComponent3d", "PhComponent2d", "PhNode3d", "PhVector3f",
+    "PhComponent3d", "PhLayerComponent", "PhNode3d", "PhVector3f",
     "_phantom_cleanup")
 )PY",
                                                      "python");
@@ -3649,13 +3649,13 @@ _phantom_cleanup(
 // lookup to keep walking past the dynamic type to the native base that declares
 // it, and a lookup that stopped early would answer None rather than fail.
 TEST_F(PhantomPythonTest, AScriptCanReadTheSourceItCameFrom) {
-  PhComponent2d component;
+  PhLayerComponent component;
   component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
   component.ensureScriptHost().setScriptLanguage("python");
   component.ensureScriptHost().setScriptCode(R"PY(
-from PhantomEngine.Scene2d import PhComponent2d
+from PhantomEngine.SceneComposite import PhLayerComponent
 
-class Prober(PhComponent2d):
+class Prober(PhLayerComponent):
     def probe(self):
         source = self.script
         assert source is not None, "a running script cannot see its own source"

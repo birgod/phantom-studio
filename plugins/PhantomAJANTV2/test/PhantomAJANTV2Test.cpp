@@ -6,7 +6,7 @@
 
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
-#include <PhMediaPlayerComponent2d.hpp>
+#include <PhMediaPlayerLayerComponent.hpp>
 #include <PhMediaResource.hpp>
 #include <PhTextureResource.hpp>
 #include <gtest/gtest.h>
@@ -279,7 +279,7 @@ TEST_F(PhantomAJANTV2Test, HdmiInputPublishesOpaqueFrames) {
   capture.close();
 }
 
-TEST_F(PhantomAJANTV2Test, HdmiInputReachesMediaPlayer2d) {
+TEST_F(PhantomAJANTV2Test, HdmiInputReachesMediaPlayerLayer) {
   const auto devices = phAjaInputDevices();
   if (devices.empty())
     GTEST_SKIP() << "no AJA capture hardware on this machine";
@@ -296,7 +296,7 @@ TEST_F(PhantomAJANTV2Test, HdmiInputReachesMediaPlayer2d) {
     GTEST_SKIP() << "could not open HDMI1";
 
   auto resource = std::make_shared<OpenCaptureResource>(capture);
-  PhMediaPlayerComponent2d player;
+  PhMediaPlayerLayerComponent player;
   player.setSource(std::static_pointer_cast<PhResource>(resource));
   player.load();
 
@@ -306,7 +306,7 @@ TEST_F(PhantomAJANTV2Test, HdmiInputReachesMediaPlayer2d) {
     player.onUpdateContent();
     image = player.texture()->acquireImage();
   }
-  ASSERT_NE(image, nullptr) << "MediaPlayer2d did not accept the HDMI frame";
+  ASSERT_NE(image, nullptr) << "MediaPlayerLayer did not accept the HDMI frame";
   EXPECT_TRUE(image->isValid());
   EXPECT_EQ(image->format(), PhPixelFormat::BGRA8);
   EXPECT_GT(image->width(), 0);

@@ -1,11 +1,11 @@
 #include "PhFitWarpToScanCommand.hpp"
 #include "PhGrayCode.hpp"
+#include "PhLayer.hpp"
 #include "PhLog.hpp"
-#include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhSetPropertyCommand.hpp"
 #include "PhStructuredLightResource.hpp"
-#include "PhWarpComponent2d.hpp"
+#include "PhWarpLayerComponent.hpp"
 #include <cmath>
 
 namespace {
@@ -23,7 +23,7 @@ PhFitWarpToScanCommand::PhFitWarpToScanCommand(PhObject *component)
 PhFitWarpToScanCommand::~PhFitWarpToScanCommand() = default;
 
 void PhFitWarpToScanCommand::execute() {
-  auto *warpComponent = dynamic_cast<PhWarpComponent2d *>(_component.get());
+  auto *warpComponent = dynamic_cast<PhWarpLayerComponent *>(_component.get());
   if (!warpComponent)
     return;
   if (!_set) {
@@ -50,7 +50,7 @@ void PhFitWarpToScanCommand::execute() {
                   : "the scan has nothing to fit to");
       return;
     }
-    if (const PhNode2d *node = warpComponent->getNode()) {
+    if (const PhLayer *node = warpComponent->getLayer()) {
       const PhVector2f &size = node->size();
       if (std::abs(size.x() - samples.pictureWidth) > 1.0f ||
           std::abs(size.y() - samples.pictureHeight) > 1.0f)

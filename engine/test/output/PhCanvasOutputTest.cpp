@@ -1,10 +1,10 @@
-#include "PhCanvasComponent2d.hpp"
+#include "PhCanvasLayerComponent.hpp"
 #include "PhEngine.hpp"
 #include "PhEvent.hpp"
-#include "PhNode2d.hpp"
+#include "PhLayer.hpp"
 #include "PhOutputServer.hpp"
 #include "PhResourceServer.hpp"
-#include "PhScene2d.hpp"
+#include "PhSceneComposite.hpp"
 #include "PhSceneServer.hpp"
 #include "PhWindowOutputResource.hpp"
 #include <SDL3/SDL.h>
@@ -27,17 +27,17 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
   ASSERT_NE(outputs, nullptr);
   ASSERT_NE(resources, nullptr);
 
-  auto scene = std::make_shared<PhScene2d>();
+  auto scene = std::make_shared<PhSceneComposite>();
   scene->setName("OutputTest");
 
-  auto canvasNodeOwned = std::make_unique<PhNode2d>("Canvas");
-  auto *canvasNode = canvasNodeOwned.get();
-  canvasNode->setSize({1280.0f, 720.0f});
-  auto canvas = std::make_shared<PhCanvasComponent2d>();
+  auto canvasNodeOwned = std::make_unique<PhLayer>("Canvas");
+  auto *canvasLayer = canvasNodeOwned.get();
+  canvasLayer->setSize({1280.0f, 720.0f});
+  auto canvas = std::make_shared<PhCanvasLayerComponent>();
   canvas->setBackgroundColor(PhColor{0.10f, 0.45f, 0.20f, 1.0f});
-  canvasNode->addComponent(canvas);
-  scene->getRootNode()->addChild(std::move(canvasNodeOwned));
-  const std::string canvasId = canvasNode->getId();
+  canvasLayer->addComponent(canvas);
+  scene->getRootLayer()->addChild(std::move(canvasNodeOwned));
+  const std::string canvasId = canvasLayer->getId();
 
   ASSERT_TRUE(scenes->registerScene("OutputTest", scene));
   const std::string sceneId = scene->getId();

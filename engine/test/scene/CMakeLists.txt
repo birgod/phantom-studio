@@ -58,29 +58,29 @@ set_target_properties(PhProcessNodeTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-add_executable(PhScene2dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScene2dTest.cpp)
+add_executable(PhSceneCompositeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneCompositeTest.cpp)
 
-target_link_libraries(PhScene2dTest PRIVATE
+target_link_libraries(PhSceneCompositeTest PRIVATE
     PhEngine
     GTest::gtest
     GTest::gtest_main
 )
 
-set_target_properties(PhScene2dTest PROPERTIES
+set_target_properties(PhSceneCompositeTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-add_executable(PhSwitcher2dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSwitcher2dTest.cpp)
+add_executable(PhSwitcherLayerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSwitcherLayerTest.cpp)
 
-target_link_libraries(PhSwitcher2dTest PRIVATE
+target_link_libraries(PhSwitcherLayerTest PRIVATE
     PhEngine
     GTest::gtest
     GTest::gtest_main
 )
 
-set_target_properties(PhSwitcher2dTest PROPERTIES
+set_target_properties(PhSwitcherLayerTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -139,8 +139,8 @@ ph_gtest_discover_tests(PhLogNodeTest)
 ph_gtest_discover_tests(PhImageGraphTest)
 ph_gtest_discover_tests(PhAudioGraphTest)
 ph_gtest_discover_tests(PhProcessNodeTest)
-ph_gtest_discover_tests(PhScene2dTest)
-ph_gtest_discover_tests(PhSwitcher2dTest)
+ph_gtest_discover_tests(PhSceneCompositeTest)
+ph_gtest_discover_tests(PhSwitcherLayerTest)
 ph_gtest_discover_tests(PhWarp2dTest)
 ph_gtest_discover_tests(PhVectorShape2dTest)
 ph_gtest_discover_tests(PhSceneRuntimeTest)
@@ -241,21 +241,21 @@ set_target_properties(PhNodeSizingTest PROPERTIES
 
 ph_gtest_discover_tests(PhNodeSizingTest)
 
-add_executable(PhSnapLines2dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSnapLines2dTest.cpp)
+add_executable(PhLayerSnapLinesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLayerSnapLinesTest.cpp)
 
-target_link_libraries(PhSnapLines2dTest PRIVATE
+target_link_libraries(PhLayerSnapLinesTest PRIVATE
     PhEngine
     GTest::gtest
     GTest::gtest_main
 )
 
-set_target_properties(PhSnapLines2dTest PROPERTIES
+set_target_properties(PhLayerSnapLinesTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhSnapLines2dTest)
+ph_gtest_discover_tests(PhLayerSnapLinesTest)
 
 add_executable(PhSceneEditsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneEditsTest.cpp)
 

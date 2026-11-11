@@ -5,7 +5,7 @@
 #include <PhInput.hpp>
 #include <PhInputNodes.hpp>
 #include <PhInputServer.hpp>
-#include <PhLayerCompositor.hpp>
+#include <PhOutputCompositor.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -266,10 +266,10 @@ TEST(PhMouseNode, AddsUpTheMovesOfAStep) {
   EXPECT_FALSE(output(node, "down")->value().toBool());
 }
 
-TEST(PhLayerCompositor, SaysWhereALayerLandsSoAClickCanBeTracedBack) {
+TEST(PhOutputCompositor, SaysWhereALayerLandsSoAClickCanBeTracedBack) {
   // A 16:9 canvas on a square window: letterboxed, centred.
-  PhCompositeLayer layer;
-  auto placed = PhLayerCompositor::placement(layer, 1920, 1080, 1000, 1000);
+  PhOutputFeed layer;
+  auto placed = PhOutputCompositor::placement(layer, 1920, 1080, 1000, 1000);
   ASSERT_TRUE(placed);
   EXPECT_FLOAT_EQ(placed->x, 0.0f);
   EXPECT_FLOAT_EQ(placed->w, 1000.0f);
@@ -280,7 +280,7 @@ TEST(PhLayerCompositor, SaysWhereALayerLandsSoAClickCanBeTracedBack) {
   layer.srcX = 0.5f;
   layer.srcW = 0.5f;
   layer.dstW = 0.5f;
-  placed = PhLayerCompositor::placement(layer, 1920, 1080, 1000, 1000);
+  placed = PhOutputCompositor::placement(layer, 1920, 1080, 1000, 1000);
   ASSERT_TRUE(placed);
   EXPECT_FLOAT_EQ(placed->w, 500.0f);
   EXPECT_FLOAT_EQ(placed->x, 0.0f);

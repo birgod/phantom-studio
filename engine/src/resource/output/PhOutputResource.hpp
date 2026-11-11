@@ -20,8 +20,8 @@ template <typename Frame> class PhSensorOf;
  * The mirror of PhMediaResource. Both are how this engine references a device:
  * through PhResourceClaim, the property panel's picker and asset serialization.
  * PhMediaResource opens to something that *produces* frames; this opens to
- * something that *takes* them, and PhOutputComponent2d points at one the way a
- * media player points at a movie.
+ * something that *takes* them, and PhOutputLayerComponent points at one the way
+ * a media player points at a movie.
  *
  * **The resource declares a role; the binding says who plays it here.** What
  * kind of device this is and everything about the signal it carries -- a stream

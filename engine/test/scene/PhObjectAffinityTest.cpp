@@ -1,14 +1,14 @@
-#include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
-#include <PhNode2d.hpp>
+#include <PhLayer.hpp>
+#include <PhLayerComponent.hpp>
 #include <PhNode3d.hpp>
 #include <PhObjectAffinity.hpp>
-#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <gtest/gtest.h>
@@ -58,12 +58,12 @@ TEST(PhObjectAffinityTest, NodesAndComponentsFollowTheirScene) {
 }
 
 TEST(PhObjectAffinityTest, Nodes2dAndComponentsFollowTheirScene) {
-  PhScene2d scene;
-  auto loose = std::make_unique<PhNode2d>("Layer");
-  auto component = std::make_shared<PhComponent2d>();
+  PhSceneComposite scene;
+  auto loose = std::make_unique<PhLayer>("Layer");
+  auto component = std::make_shared<PhLayerComponent>();
   loose->addComponent(component);
   EXPECT_EQ(component->getAffinity(), nullptr);
-  PhNode2d *layer = scene.getRootNode()->addChild(std::move(loose));
+  PhLayer *layer = scene.getRootLayer()->addChild(std::move(loose));
   EXPECT_EQ(layer->getAffinity(), sceneOf(scene));
   EXPECT_EQ(component->getAffinity(), sceneOf(scene));
 }

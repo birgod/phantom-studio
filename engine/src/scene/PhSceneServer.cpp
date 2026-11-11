@@ -1,6 +1,5 @@
 #include "PhSceneServer.hpp"
 #include "PhAssetServer.hpp"
-#include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhEngine.hpp"
 #include "PhFile.hpp"
@@ -8,8 +7,9 @@
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
+#include "PhLayer.hpp"
+#include "PhLayerComponent.hpp"
 #include "PhLog.hpp"
-#include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhObjectAffinity.hpp"
 #include "PhObjectRegistry.hpp"
@@ -31,12 +31,12 @@ const PhScene *sceneOf(const PhObject &object) {
     return scene;
   if (auto *node = dynamic_cast<const PhNode3d *>(&object))
     return node->getScene();
-  if (auto *node = dynamic_cast<const PhNode2d *>(&object))
+  if (auto *node = dynamic_cast<const PhLayer *>(&object))
     return node->getScene();
   if (auto *component = dynamic_cast<const PhComponent3d *>(&object))
     return component->getNode() ? component->getNode()->getScene() : nullptr;
-  if (auto *component = dynamic_cast<const PhComponent2d *>(&object))
-    return component->getNode() ? component->getNode()->getScene() : nullptr;
+  if (auto *component = dynamic_cast<const PhLayerComponent *>(&object))
+    return component->getLayer() ? component->getLayer()->getScene() : nullptr;
   if (auto *node = dynamic_cast<const PhGraphNode *>(&object))
     return node->getGraph();
   if (auto *port = dynamic_cast<const PhGraphPort *>(&object))

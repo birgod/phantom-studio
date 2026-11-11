@@ -32,7 +32,7 @@ struct PH_API PhAssetTypeDesc {
   std::string preview;
   // Editor surface that opens this asset, from type_meta("editor").
   std::string editorSurface;
-  // "3D" | "2D" | "Graph" for scene types, empty otherwise.
+  // "3D" | "Composite" | "Graph" for scene types, empty otherwise.
   std::string sceneKind;
   std::string icon;  // tabler icon name
   std::string color; // swatch colour

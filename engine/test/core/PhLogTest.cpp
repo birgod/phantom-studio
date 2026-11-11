@@ -73,6 +73,10 @@ TEST(PhLogTest, CategoryFollowsModuleNaming) {
             "Scene3d");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/scene/graph/nodes/math/PhX.cpp"),
             "SceneGraph");
+  EXPECT_EQ(
+      PhLog::categoryOf(
+          "/r/engine/src/scene/composite/components/PhTextLayerComponent.cpp"),
+      "SceneComposite");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/PhEngine.cpp"), "Engine");
   EXPECT_EQ(PhLog::categoryOf("C:\\r\\plugins\\PhantomNDI\\src\\PhNdi.cpp"),
             "NDI");

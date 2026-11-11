@@ -1,0 +1,78 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhLayerComponent.hpp"
+#include "PhMaterialProvider2d.hpp"
+#include "PhRef.hpp"
+#include "PhShapeProvider2d.hpp"
+#include "PhTextLayout.hpp" // PhTextAlign
+#include "PhVector.hpp"     // PhVector2f
+#include <memory>
+#include <string>
+
+class PhShape2d;
+class PhMaterial2d;
+class PhFontResource;
+
+// Draws a text string in a 2D scene via the source/renderer split: contributes
+// the glyph geometry (vector triangles) and the text material to the node's
+// PhRendererLayerComponent. Glyphs are laid out by PhTextLayout and normalized
+// to the node's [0,1] frame so text is crisp at any scale and composes with
+// warp / mask. Always content-sized (node.size tracks the text) and always
+// vector.
+class PH_API PhTextLayerComponent : public PhLayerComponent,
+                                    public PhShapeProvider2d,
+                                    public PhMaterialProvider2d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhTextLayerComponent();
+  ~PhTextLayerComponent() override;
+
+  PhTextLayerComponent(const PhTextLayerComponent &) = delete;
+  PhTextLayerComponent &operator=(const PhTextLayerComponent &) = delete;
+
+  void setLayer(PhLayer *node) override;
+
+  void setText(const std::string &text);
+  const std::string &getText() const;
+
+  // Text pixel size (scales the content, preserving aspect; drives node.size).
+  void setFontSize(int pixelSize);
+  int getFontSize() const;
+
+  void setColor(const PhColor &color);
+  PhColor getColor() const;
+
+  void setAlign(PhTextAlign align);
+  PhTextAlign getAlign() const;
+
+  void setLineSpacing(float spacing);
+  float getLineSpacing() const;
+
+  PhVector2f getContentSize() const;
+
+  // PhRef (not a bare shared_ptr) so reflection tags the property as a
+  // resource reference (refType) for serialization and the inspector.
+  void setFont(PhRef<PhFontResource> font);
+  PhRef<PhFontResource> getFont() const;
+
+  // PhShapeProvider2d / PhMaterialProvider2d.
+  const PhShape2d *shape() const override;
+  PhMaterial2d *material() const override;
+
+  void onUpdateContent() override;
+  void onLoad() override;
+
+private:
+  bool updateLayout();
+  void updateContentSize();
+  void syncLayerSize();
+  // On an external node resize, refit fontSize so node.size == contentSize
+  // stays consistent (the resize scales the text, aspect-locked).
+  void syncFontSizeToLayer();
+  void rebuild();
+};

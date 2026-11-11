@@ -1,6 +1,6 @@
-#include <PhCamera3dSourceComponent2d.hpp>
+#include <PhCamera3dSourceLayerComponent.hpp>
 #include <PhCameraComponent3d.hpp>
-#include <PhCanvasComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
 #include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhFrameStamp.hpp>
@@ -9,21 +9,21 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
+#include <PhLayer.hpp>
 #include <PhLightComponent3d.hpp>
-#include <PhMediaPlayerComponent2d.hpp>
+#include <PhMediaPlayerLayerComponent.hpp>
 #include <PhMediaResource.hpp>
 #include <PhMediaSource.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
-#include <PhPlateSourceComponent2d.hpp>
+#include <PhPlateSourceLayerComponent.hpp>
 #include <PhPrimitiveMesh3d.hpp>
-#include <PhRendererComponent2d.hpp>
-#include <PhScene2d.hpp>
+#include <PhRendererLayerComponent.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneBoard.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSensors.hpp>
@@ -145,15 +145,15 @@ protected:
 
   PhSceneServer *_scenes = nullptr;
   std::shared_ptr<PhScene3d> _studio;
-  std::shared_ptr<PhScene2d> _show;
+  std::shared_ptr<PhSceneComposite> _show;
   std::shared_ptr<PlateResource> _plate = std::make_shared<PlateResource>();
   std::shared_ptr<TrackerDevice> _tracker = std::make_shared<TrackerDevice>();
   std::vector<std::shared_ptr<void>> _keep;
   PhCameraComponent3d *_camera = nullptr;
   PhTrackedPoseComponent3d *_tracked = nullptr;
-  PhCamera3dSourceComponent2d *_layer = nullptr;
-  PhPlateSourceComponent2d *_plateLayer = nullptr;
-  PhCanvasComponent2d *_canvas = nullptr;
+  PhCamera3dSourceLayerComponent *_layer = nullptr;
+  PhPlateSourceLayerComponent *_plateLayer = nullptr;
+  PhCanvasLayerComponent *_canvas = nullptr;
 
   void SetUp() override {
     auto *gs =
@@ -166,7 +166,8 @@ protected:
     _studio = std::make_shared<PhScene3d>();
     _studio->setName("Studio");
     _studio->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
-    auto *cameraNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kWidth, kHeight});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
@@ -198,26 +199,27 @@ protected:
     ASSERT_TRUE(_scenes->registerScene(kStudioPath, _studio));
     ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kStudioPath)));
 
-    _show = std::make_shared<PhScene2d>();
+    _show = std::make_shared<PhSceneComposite>();
     _show->setName("Show");
-    auto *canvasNode = _show->getRootNode()->addChild(std::make_unique<PhNode2d>("Program"));
+    auto *canvasNode =
+        _show->getRootLayer()->addChild(std::make_unique<PhLayer>("Program"));
     canvasNode->setSize({static_cast<float>(kWidth), kHeight});
-    auto canvas = std::make_shared<PhCanvasComponent2d>();
+    auto canvas = std::make_shared<PhCanvasLayerComponent>();
     _canvas = canvas.get();
     canvasNode->addComponent(std::move(canvas));
     // The last child is the front: the plate goes first.
-    auto *plateNode = canvasNode->addChild(std::make_unique<PhNode2d>("Plate"));
+    auto *plateNode = canvasNode->addChild(std::make_unique<PhLayer>("Plate"));
     plateNode->setSize({static_cast<float>(kWidth), kHeight});
-    auto plateLayer = std::make_shared<PhPlateSourceComponent2d>();
+    auto plateLayer = std::make_shared<PhPlateSourceLayerComponent>();
     _plateLayer = plateLayer.get();
     plateNode->addComponent(std::move(plateLayer));
-    plateNode->addComponent(std::make_shared<PhRendererComponent2d>());
-    auto *layerNode = canvasNode->addChild(std::make_unique<PhNode2d>("CG"));
+    plateNode->addComponent(std::make_shared<PhRendererLayerComponent>());
+    auto *layerNode = canvasNode->addChild(std::make_unique<PhLayer>("CG"));
     layerNode->setSize({static_cast<float>(kWidth), kHeight});
-    auto layer = std::make_shared<PhCamera3dSourceComponent2d>();
+    auto layer = std::make_shared<PhCamera3dSourceLayerComponent>();
     _layer = layer.get();
     layerNode->addComponent(std::move(layer));
-    layerNode->addComponent(std::make_shared<PhRendererComponent2d>());
+    layerNode->addComponent(std::make_shared<PhRendererLayerComponent>());
     ASSERT_TRUE(_scenes->registerScene(kShowPath, _show));
     ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kShowPath)));
 
@@ -414,10 +416,10 @@ TEST_F(PhPlateMatchRender, ALateSceneBringsItsFrameLateWithIt) {
 // a plain Media Player, slides a newer frame under old CG.
 TEST_F(PhPlateMatchRender, APlainPlayerLetsThePairSlip) {
   ASSERT_TRUE(show()->runTaskSync([&](PhScene &) {
-    PhNode2d *node = _plateLayer->getNode();
+    PhLayer *node = _plateLayer->getLayer();
     node->removeComponent(_plateLayer);
     _plateLayer = nullptr;
-    auto player = std::make_shared<PhMediaPlayerComponent2d>();
+    auto player = std::make_shared<PhMediaPlayerLayerComponent>();
     player->setSource(PhRef<PhResource>(_plate));
     node->addComponent(std::move(player));
   }));
@@ -467,10 +469,10 @@ TEST_F(PhPlateMatchRender, TheyStayTogetherUnderRealTiming) {
   const bool control = std::getenv("PHANTOM_PLATE_CONTROL") != nullptr;
   if (control)
     ASSERT_TRUE(show()->runTaskSync([&](PhScene &) {
-      PhNode2d *node = _plateLayer->getNode();
+      PhLayer *node = _plateLayer->getLayer();
       node->removeComponent(_plateLayer);
       _plateLayer = nullptr;
-      auto player = std::make_shared<PhMediaPlayerComponent2d>();
+      auto player = std::make_shared<PhMediaPlayerLayerComponent>();
       player->setSource(PhRef<PhResource>(_plate));
       node->addComponent(std::move(player));
     }));

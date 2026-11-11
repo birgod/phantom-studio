@@ -79,7 +79,7 @@ struct PH_API PhOutputStats {
 // class -- there is no registration call and no list to be left out of.
 //
 // Which canvases those are comes from the open 2D scenes: every
-// PhOutputComponent2d sends the canvas it sits on, fitted to its device. One
+// PhOutputLayerComponent sends the canvas it sits on, fitted to its device. One
 // canvas can carry several. Crop, placement and edge blending are a mapping
 // canvas showing another one -- the ordinary 2D scene tools rather than an
 // output editor of their own.

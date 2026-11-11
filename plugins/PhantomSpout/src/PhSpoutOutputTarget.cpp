@@ -87,8 +87,8 @@ void PhSpoutOutputTarget::close() {
   _impl->sentName.clear();
 }
 
-void PhSpoutOutputTarget::present(PhLayerCompositor &compositor,
-                                  const std::vector<PhCompositeLayer> &layers) {
+void PhSpoutOutputTarget::present(PhOutputCompositor &compositor,
+                                  const std::vector<PhOutputFeed> &layers) {
   if (!_impl->open)
     return;
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -129,8 +129,7 @@ void PhSpoutOutputTarget::present(PhLayerCompositor &compositor,
   std::lock_guard lock(_impl->nameMutex);
   if (_impl->sentName.empty() && _impl->spout.IsInitialized()) {
     _impl->sentName = _impl->spout.GetName();
-    PH_LOG_INFO("PhantomSpout: sending as '{}' ({}x{})", _impl->sentName, w,
-                h);
+    PH_LOG_INFO("PhantomSpout: sending as '{}' ({}x{})", _impl->sentName, w, h);
   }
 }
 

@@ -6,13 +6,13 @@
 #include "PhCameraPreview.hpp"
 #include "PhCommandHistoryModel.hpp"
 #include "PhConsoleModel.hpp"
+#include "PhDragPreviewProvider.hpp"
 #include "PhEditor.hpp"
 #include "PhEditorSessionBackend.hpp"
 #include "PhEditorState.hpp"
 #include "PhEditorUiState.hpp"
 #include "PhGraphModel.hpp"
 #include "PhIconProvider.hpp"
-#include "PhDragPreviewProvider.hpp"
 #include "PhLiveImageProvider.hpp"
 #include "PhLogPanelModel.hpp"
 #include "PhLspClient.hpp"
@@ -20,37 +20,37 @@
 #include "PhOutlinerModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
-#include "PhScene2dView.hpp"
 #include "PhScene3dView.hpp"
+#include "PhSceneCompositeView.hpp"
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
-#include "PhTimelineModel.hpp"
 #include "PhSettingsDialog.hpp"
 #include "PhTextEditorModel.hpp"
 #include "PhTheme.hpp"
+#include "PhTimelineModel.hpp"
 #include "sceneflow/PhSceneFlowModel.hpp"
 #include "window/PhEditorOnTop.hpp"
 #include "window/PhTrayMode.hpp"
 #include <PhAssetServer.hpp>
 #include <PhAssetTypeDesc.hpp>
 #include <PhCameraComponent3d.hpp>
-#include <PhCanvasComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
 #include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
 #include <PhGraphNode.hpp>
 #include <PhGraphScene.hpp>
 #include <PhGridRendererComponent3d.hpp>
+#include <PhLayer.hpp>
 #include <PhLog.hpp>
 #include <PhMcpServer.hpp>
 #include <PhMeta.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhResourceServer.hpp>
-#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhScriptEditorSettings.hpp>
@@ -421,10 +421,9 @@ PhNode3d *ensureSingleEditorCamera(PhScene3d &scene, const PhVector3f &position,
     }
 
   if (!keep)
-    keep = editorCameras.empty()
-               ? scene.getRootNode()->addChild(
-                     createEditorCameraNode(position, target))
-               : editorCameras.front();
+    keep = editorCameras.empty() ? scene.getRootNode()->addChild(
+                                       createEditorCameraNode(position, target))
+                                 : editorCameras.front();
 
   for (auto it = editorCameras.rbegin(); it != editorCameras.rend(); ++it) {
     auto *node = *it;
@@ -689,13 +688,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   if (auto *th = theme())
     connect(th, &PhTheme::changed, this, &PhMainWindow::applyDockTheme);
 
-  DockPanel *outlinerPanel =
-      createPanel(kOutlinerPanel, tr("Outliner"),
-                  "qrc:/src/outliner/OutlinerPanel.qml",
-                  {{"outlinerModel", _outlinerModel},
-                   {"propertyModel", _propertyModel},
-                   {"assetModel", _assetModel}},
-                  inWorkspace(kMainWorkspace, DockArea::Left, 0.25));
+  DockPanel *outlinerPanel = createPanel(
+      kOutlinerPanel, tr("Outliner"), "qrc:/src/outliner/OutlinerPanel.qml",
+      {{"outlinerModel", _outlinerModel},
+       {"propertyModel", _propertyModel},
+       {"assetModel", _assetModel}},
+      inWorkspace(kMainWorkspace, DockArea::Left, 0.25));
   if (auto *qw = qobject_cast<QQuickWidget *>(outlinerPanel->widget()))
     qw->setAcceptDrops(true);
 
@@ -754,11 +752,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               besidePanel(kAssetsPanel, DockArea::Center));
   // The Timeline panel edits a Timeline component's tracks, and an Animation
   // component's (or node's) clip as one of them.
-  DockPanel *timelinePanel = createPanel(
-      QStringLiteral("timeline"), tr("Timeline"),
-      "qrc:/src/timeline/TimelinePanel.qml",
-      {{"timelineModel", _timelineModel}},
-      besidePanel(kAssetsPanel, DockArea::Center));
+  DockPanel *timelinePanel =
+      createPanel(QStringLiteral("timeline"), tr("Timeline"),
+                  "qrc:/src/timeline/TimelinePanel.qml",
+                  {{"timelineModel", _timelineModel}},
+                  besidePanel(kAssetsPanel, DockArea::Center));
   // Clips are placed by dropping a player dragged from the outliner.
   if (auto *qw = qobject_cast<QQuickWidget *>(timelinePanel->widget()))
     qw->setAcceptDrops(true);
@@ -1193,25 +1191,25 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   // leaves alone.
   const QString panelId = kScenePanelPrefix + QString::fromStdString(asset->id);
 
-  // --- Scene2d path ---
-  if (opened.sceneType == PhScene::SceneType::Scene2D) {
+  // --- SceneComposite path ---
+  if (opened.sceneType == PhScene::SceneType::SceneComposite) {
     const auto *saved = savedViewFor(assetPath);
     sceneRuntime->runTaskSync([saved, sceneRuntime](PhScene &taskScene) {
-      auto &scene = static_cast<PhScene2d &>(taskScene);
+      auto &scene = static_cast<PhSceneComposite &>(taskScene);
       // A fresh scene (no file, or a file with no canvas) needs at least one
       // canvas to host content. It is how the scene opens, not an edit: a new
       // scene is not unsaved before anything is done to it.
       if (scene.getCanvases().empty()) {
-        auto canvasNode = std::make_unique<PhNode2d>("Canvas");
+        auto canvasNode = std::make_unique<PhLayer>("Canvas");
         canvasNode->setSize({1920.0f, 1080.0f});
-        canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
-        scene.getRootNode()->addChild(std::move(canvasNode));
+        canvasNode->addComponent(std::make_shared<PhCanvasLayerComponent>());
+        scene.getRootLayer()->addChild(std::move(canvasNode));
         sceneRuntime->markSaved();
       }
       // Restore the saved canvas pan/zoom before the view first lays out: the
       // view only auto-fits a default (zoom 1, offset 0) view, so a restored
       // non-default value is preserved.
-      if (saved && saved->kind == "2d") {
+      if (saved && saved->kind == "composite") {
         scene.setViewOffset(saved->offset[0], saved->offset[1]);
         scene.setViewZoom(saved->zoom);
       }
@@ -1223,7 +1221,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto *qw = createQuickWidget();
     qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
-    qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
+    qw->setSource(QUrl("qrc:/src/viewport/ViewportPanelComposite.qml"));
     DockPanel *panel = createScenePanel(panelId, sceneName, "square", qw);
 
     SceneEntry entry;
@@ -1235,12 +1233,12 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto applyScene = [this, qw, sceneId, assetPath]() {
       if (auto *root = qw->rootObject())
-        if (auto *view = root->findChild<PhScene2dView *>()) {
+        if (auto *view = root->findChild<PhSceneCompositeView *>()) {
           view->setRuntime(runtimeForPath(assetPath));
           view->setSceneId(sceneId);
           view->setSelectionModel(_selection);
           // Persist (coalesced) whenever the user pans/zooms this canvas.
-          connect(view, &PhScene2dView::viewChanged, this,
+          connect(view, &PhSceneCompositeView::viewChanged, this,
                   &PhMainWindow::schedulePersist);
           if (auto it = _sceneEntries.find(assetPath);
               it != _sceneEntries.end()) {
@@ -1558,7 +1556,7 @@ void PhMainWindow::revealSceneNode(const QString &nodeId,
   if (!_selection || nodeId.isEmpty())
     return;
   _selection->requestFocus(is3d ? PhSelectionModel::Kind::Node3d
-                                : PhSelectionModel::Kind::Node2d,
+                                : PhSelectionModel::Kind::Layer,
                            nodeId.toStdString(), sceneId.toStdString());
 }
 
@@ -2509,9 +2507,9 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
         valid = true;
       }
     break;
-  case PhScene::SceneType::Scene2D:
-    if (auto *v = qobject_cast<PhScene2dView *>(entry.view)) {
-      state.kind = "2d";
+  case PhScene::SceneType::SceneComposite:
+    if (auto *v = qobject_cast<PhSceneCompositeView *>(entry.view)) {
+      state.kind = "composite";
       const QPointF offset = v->viewOffset();
       state.offset = {static_cast<float>(offset.x()),
                       static_cast<float>(offset.y())};
@@ -2925,9 +2923,7 @@ PhMainWindow::documentPlacement(const QString &except) const {
   return besidePanel(kAssetsPanel, DockArea::Top, 0.75);
 }
 
-void PhMainWindow::showWelcomePage() {
-  _dockManager->closePanels(_panelIds);
-}
+void PhMainWindow::showWelcomePage() { _dockManager->closePanels(_panelIds); }
 
 DockPanel *
 PhMainWindow::createPanel(const QString &id, const QString &title,

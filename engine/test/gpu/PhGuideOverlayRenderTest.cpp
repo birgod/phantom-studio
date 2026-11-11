@@ -1,15 +1,15 @@
-#include <PhCanvasComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhGpuDevice.hpp>
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
-#include <PhGuideComponent2d.hpp>
+#include <PhGuideLayerComponent.hpp>
 #include <PhImage.hpp>
-#include <PhNode2d.hpp>
-#include <PhScene2d.hpp>
-#include <PhScene2dRenderer.hpp>
+#include <PhLayer.hpp>
+#include <PhSceneComposite.hpp>
+#include <PhSceneCompositeRenderer.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -40,10 +40,11 @@ protected:
   }
 
   // A guide filling most of the view, so its lines cannot fall outside it.
-  static PhGuideComponent2d *addGuide(PhScene2d &scene) {
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Guide"));
+  static PhGuideLayerComponent *addGuide(PhSceneComposite &scene) {
+    auto *node =
+        scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Guide"));
     node->setSize({kView * 0.75f, kView * 0.75f});
-    auto guide = std::make_shared<PhGuideComponent2d>();
+    auto guide = std::make_shared<PhGuideLayerComponent>();
     guide->setColumns(2);
     guide->setRows(2);
     guide->setColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f)); // unmistakable
@@ -64,8 +65,8 @@ protected:
   // PhImage is move-only, so the count comes back rather than the image.
   // -1 says the render itself failed, which no expectation should mistake for
   // "nothing was drawn".
-  static int renderAndCountLit(PhScene2d &scene) {
-    PhScene2dRenderer renderer;
+  static int renderAndCountLit(PhSceneComposite &scene) {
+    PhSceneCompositeRenderer renderer;
     renderer.setSize(kView, kView);
     renderer.setClearColor(kClear);
     scene.setViewportSize(kView, kView);
@@ -83,7 +84,7 @@ bool PhGuideOverlayRender::_engineReady = false;
 // The point of the fix: a guide draws because it is in the scene, not because
 // anything selected it.
 TEST_F(PhGuideOverlayRender, AGuideDrawsWithNothingSelected) {
-  PhScene2d scene;
+  PhSceneComposite scene;
   addGuide(scene);
 
   EXPECT_GT(renderAndCountLit(scene), 0) << "the guide drew nothing at all";
@@ -92,7 +93,7 @@ TEST_F(PhGuideOverlayRender, AGuideDrawsWithNothingSelected) {
 // Switching it off stops the drawing, which is the same switch that stops the
 // snapping -- one act, as a person would expect.
 TEST_F(PhGuideOverlayRender, DisablingTheGuideStopsTheDrawing) {
-  PhScene2d scene;
+  PhSceneComposite scene;
   auto *guide = addGuide(scene);
 
   ASSERT_GT(renderAndCountLit(scene), 0);
@@ -107,19 +108,20 @@ TEST_F(PhGuideOverlayRender, DisablingTheGuideStopsTheDrawing) {
 // projected onto a wall looks exactly like a guide until someone is in the
 // room.
 TEST_F(PhGuideOverlayRender, AGuideNeverReachesACanvas) {
-  PhScene2d scene;
+  PhSceneComposite scene;
 
-  auto *canvasNode = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
-  canvasNode->setSize({static_cast<float>(kView), static_cast<float>(kView)});
-  auto canvas = std::make_shared<PhCanvasComponent2d>();
+  auto *canvasLayer =
+      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+  canvasLayer->setSize({static_cast<float>(kView), static_cast<float>(kView)});
+  auto canvas = std::make_shared<PhCanvasLayerComponent>();
   canvas->setBackgroundColor(kClear);
   auto *canvasComponent = canvas.get();
-  canvasNode->addComponent(std::move(canvas));
+  canvasLayer->addComponent(std::move(canvas));
 
   // Inside the canvas's own subtree, which is what a canvas composites.
-  auto *guideNode = canvasNode->addChild(std::make_unique<PhNode2d>("Guide"));
+  auto *guideNode = canvasLayer->addChild(std::make_unique<PhLayer>("Guide"));
   guideNode->setSize({kView * 0.75f, kView * 0.75f});
-  auto guide = std::make_shared<PhGuideComponent2d>();
+  auto guide = std::make_shared<PhGuideLayerComponent>();
   guide->setColumns(2);
   guide->setRows(2);
   guide->setColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));

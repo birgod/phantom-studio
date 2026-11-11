@@ -273,8 +273,7 @@ PhAjaOutputTarget::PhAjaOutputTarget(const std::string &deviceReference,
     : _impl(std::make_unique<Impl>()) {
   _impl->requestedReference = deviceReference;
   _impl->channelIndex =
-      std::clamp(legacyChannel, 0,
-                 static_cast<int>(NTV2_MAX_NUM_CHANNELS) - 1);
+      std::clamp(legacyChannel, 0, static_cast<int>(NTV2_MAX_NUM_CHANNELS) - 1);
   _impl->requestedOutputDestination = outputDestination;
   _impl->requestedVideoFormat = videoFormat;
   _impl->requestedPixelFormat = pixelFormat;
@@ -299,8 +298,7 @@ bool PhAjaOutputTarget::open() {
     if (!devices.empty())
       deviceReference = devices.front().reference;
   }
-  if (!phAjaOpen(deviceReference, _impl->card,
-                 &_impl->resolvedReference)) {
+  if (!phAjaOpen(deviceReference, _impl->card, &_impl->resolvedReference)) {
     PH_LOG_ERROR("PhantomAJANTV2: no output device{}",
                  _impl->requestedReference.empty()
                      ? std::string()
@@ -317,14 +315,12 @@ bool PhAjaOutputTarget::open() {
   NTV2OutputDestinations supportedDestinations;
   NTV2DeviceGetSupportedOutputDests(_impl->card.GetDeviceID(),
                                     supportedDestinations);
-  const bool automaticDestination =
-      _impl->requestedOutputDestination.empty() ||
-      _impl->requestedOutputDestination == "Auto";
-  _impl->outputDestination = automaticDestination
-                                 ? NTV2ChannelToOutputDestination(
-                                       phAjaChannel(_impl->channelIndex))
-                                 : phAjaOutputDestinationFromString(
-                                       _impl->requestedOutputDestination);
+  const bool automaticDestination = _impl->requestedOutputDestination.empty() ||
+                                    _impl->requestedOutputDestination == "Auto";
+  _impl->outputDestination =
+      automaticDestination
+          ? NTV2ChannelToOutputDestination(phAjaChannel(_impl->channelIndex))
+          : phAjaOutputDestinationFromString(_impl->requestedOutputDestination);
   if (automaticDestination &&
       !supportedDestinations.contains(_impl->outputDestination)) {
     _impl->outputDestination = NTV2_OUTPUTDESTINATION_INVALID;
@@ -399,20 +395,20 @@ bool PhAjaOutputTarget::open() {
   const bool canUseRgb =
       _impl->card.features().CanDoFrameBufferFormat(NTV2_FBF_ARGB) &&
       static_cast<UWord>(_impl->channel) < _impl->card.features().GetNumCSCs();
-  const bool canUseYuv8 = _impl->card.features().CanDoFrameBufferFormat(
-      NTV2_FBF_8BIT_YCBCR);
-  const bool canUseYuv10 = _impl->card.features().CanDoFrameBufferFormat(
-      NTV2_FBF_10BIT_YCBCR);
+  const bool canUseYuv8 =
+      _impl->card.features().CanDoFrameBufferFormat(NTV2_FBF_8BIT_YCBCR);
+  const bool canUseYuv10 =
+      _impl->card.features().CanDoFrameBufferFormat(NTV2_FBF_10BIT_YCBCR);
   const bool automaticOutputFormat = _impl->requestedPixelFormat.empty() ||
                                      _impl->requestedPixelFormat == "Auto";
   if (automaticOutputFormat)
     // YUV8 is the native, bandwidth-efficient wire path. A 1080p60 BGRA
     // frame is twice as large and some older cards (including Kona LHi) cannot
     // sustain that host DMA rate, even though the format is advertised.
-    _impl->pixelFormat = canUseYuv8     ? NTV2_FBF_8BIT_YCBCR
-                         : canUseRgb    ? NTV2_FBF_ARGB
-                         : canUseYuv10  ? NTV2_FBF_10BIT_YCBCR
-                                        : NTV2_FBF_INVALID;
+    _impl->pixelFormat = canUseYuv8    ? NTV2_FBF_8BIT_YCBCR
+                         : canUseRgb   ? NTV2_FBF_ARGB
+                         : canUseYuv10 ? NTV2_FBF_10BIT_YCBCR
+                                       : NTV2_FBF_INVALID;
   else
     _impl->pixelFormat =
         phAjaOutputFormatFromString(_impl->requestedPixelFormat);
@@ -453,9 +449,8 @@ bool PhAjaOutputTarget::open() {
     _impl->card.Connect(
         GetCSCInputXptFromChannel(_impl->channel),
         GetFrameStoreOutputXptFromChannel(_impl->channel, true));
-    _impl->card.Connect(
-        destinationInput,
-        GetCSCOutputXptFromChannel(_impl->channel, false, false));
+    _impl->card.Connect(destinationInput, GetCSCOutputXptFromChannel(
+                                              _impl->channel, false, false));
   } else {
     _impl->card.Connect(destinationInput,
                         GetFrameStoreOutputXptFromChannel(_impl->channel));
@@ -539,8 +534,7 @@ bool PhAjaOutputTarget::open() {
   }
 
   _impl->card.AutoCirculateStop(_impl->channel);
-  if (!_impl->card.AutoCirculateInitForOutput(_impl->channel,
-                                              kDeviceFrameCount,
+  if (!_impl->card.AutoCirculateInitForOutput(_impl->channel, kDeviceFrameCount,
                                               _impl->audioSystem,
                                               AUTOCIRCULATE_WITH_RP188)) {
     PH_LOG_ERROR("PhantomAJANTV2: could not initialize '{}' output '{}'",
@@ -559,8 +553,8 @@ bool PhAjaOutputTarget::open() {
         impl->run(std::move(stop));
       });
   PH_LOG_INFO("PhantomAJANTV2: sending on '{}' {} ({}, {})",
-              _impl->resolvedReference, _impl->destinationName,
-              _impl->modeName, pixelFormatName(_impl->pixelFormat));
+              _impl->resolvedReference, _impl->destinationName, _impl->modeName,
+              pixelFormatName(_impl->pixelFormat));
   return true;
 }
 
@@ -605,8 +599,8 @@ void PhAjaOutputTarget::close() {
   }
 }
 
-void PhAjaOutputTarget::present(PhLayerCompositor &compositor,
-                                const std::vector<PhCompositeLayer> &layers) {
+void PhAjaOutputTarget::present(PhOutputCompositor &compositor,
+                                const std::vector<PhOutputFeed> &layers) {
   if (!_impl->outputting.load(std::memory_order_acquire))
     return;
   auto *gpuServer = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -642,8 +636,8 @@ void PhAjaOutputTarget::setAudioTap(PhAudioTap *tap) {
 std::string PhAjaOutputTarget::describe() const {
   if (_impl->resolvedReference.empty())
     return "AJA NTV2";
-  std::string result = "AJA \"" + _impl->resolvedReference + "\" " +
-                       _impl->destinationName;
+  std::string result =
+      "AJA \"" + _impl->resolvedReference + "\" " + _impl->destinationName;
   if (!_impl->modeName.empty())
     result += " — " + _impl->modeName;
   return result;

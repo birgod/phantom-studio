@@ -14,7 +14,7 @@ class PhGpuCommandBuffer;
 
 class PH_API PhScene : public PhObject {
 public:
-  enum class SceneType { Scene3D, Scene2D, SceneGraph, Custom };
+  enum class SceneType { Scene3D, SceneComposite, SceneGraph, Custom };
   enum class SceneState { Stopped, Running, Paused };
 
 private:

@@ -9,9 +9,9 @@
 #include <unordered_map>
 
 class PhNode3d;
-class PhNode2d;
+class PhLayer;
 class PhComponent3d;
-class PhComponent2d;
+class PhLayerComponent;
 class PhGraphNode;
 class PhResource;
 class PhAssetServer;
@@ -39,15 +39,16 @@ struct PhDropPayload {
 // Where a payload is being dropped. Adding a destination is adding an enum
 // value plus a handler -- no new public method, which is why the graph scene
 // fits without growing the API.
-// Component3d / Component2d land *on an existing node* rather than making a new
-// one: dropping a script onto a node is how a script class becomes a component.
+// Component3d / LayerComponent land *on an existing node* rather than making a
+// new one: dropping a script onto a node is how a script class becomes a
+// component.
 enum class PhDropTarget {
   Scene3d,
-  Scene2d,
+  SceneComposite,
   SceneGraph,
   PropertySlot,
   Component3d,
-  Component2d
+  LayerComponent
 };
 
 // Destination detail. Only the fields its target uses are read.
@@ -55,11 +56,11 @@ struct PhDropSlot {
   // PropertySlot: reflected type the slot accepts. A payload resolving to
   // something else is rejected.
   std::string acceptedTypeName;
-  // Component3d / Component2d: which class in a multi-class script to attach.
-  // Empty means the script's only class, and a drop of a script with several
-  // is rejected rather than guessed at -- the editor asks first.
+  // Component3d / LayerComponent: which class in a multi-class script to
+  // attach. Empty means the script's only class, and a drop of a script with
+  // several is rejected rather than guessed at -- the editor asks first.
   std::string scriptClassName;
-  // Scene2d: where the drop landed, in world space.
+  // SceneComposite: where the drop landed, in world space.
   bool hasPosition = false;
   PhVector2f position{};
 };
@@ -69,12 +70,12 @@ struct PhDropSlot {
 // one by dropping it on the floor.
 struct PH_API PhDropOutcome {
   std::unique_ptr<PhNode3d> node3d;
-  std::unique_ptr<PhNode2d> node2d;
+  std::unique_ptr<PhLayer> node2d;
   std::shared_ptr<PhGraphNode> graphNode;
   std::shared_ptr<PhResource> resource;
   // Components come out shared: that is how nodes take ownership of them.
   std::shared_ptr<PhComponent3d> component3d;
-  std::shared_ptr<PhComponent2d> component2d;
+  std::shared_ptr<PhLayerComponent> component2d;
 
   PhDropOutcome();
   PhDropOutcome(PhDropOutcome &&) noexcept;
@@ -97,12 +98,10 @@ struct PH_API PhDropOutcome {
 // UActorFactory). Built-in handlers cover the engine's own resource types.
 class PH_API PhDropServer : public PhSubsystem {
 public:
-  using Node3dFactory =
-      std::function<std::unique_ptr<PhNode3d>(const PhDropPayload &,
-                                                   PhDropServer &)>;
-  using Node2dFactory =
-      std::function<std::unique_ptr<PhNode2d>(const PhDropPayload &,
-                                                   PhDropServer &)>;
+  using Node3dFactory = std::function<std::unique_ptr<PhNode3d>(
+      const PhDropPayload &, PhDropServer &)>;
+  using LayerFactory = std::function<std::unique_ptr<PhLayer>(
+      const PhDropPayload &, PhDropServer &)>;
   using GraphNodeFactory = std::function<std::shared_ptr<PhGraphNode>(
       const PhDropPayload &, PhDropServer &)>;
 
@@ -129,7 +128,7 @@ public:
 
   // Extension points: register a factory for a reflected type.
   void register3d(const std::string &typeName, Node3dFactory factory);
-  void register2d(const std::string &typeName, Node2dFactory factory);
+  void register2d(const std::string &typeName, LayerFactory factory);
   void registerGraph(const std::string &typeName, GraphNodeFactory factory);
 
   // Register a 3D importer keyed by a lowercase file extension (no dot, e.g.

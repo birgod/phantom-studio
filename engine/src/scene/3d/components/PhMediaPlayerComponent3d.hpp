@@ -13,7 +13,7 @@ class PhTransport;
 /**
  * @brief Scene media player: draws a media input's frames on a world quad
  *
- * The 3D counterpart of PhMediaPlayerComponent2d. Places any media input — a
+ * The 3D counterpart of PhMediaPlayerLayerComponent. Places any media input — a
  * movie, a camera, a stream, a card — in a 3D scene and draws its current frame
  * as an unlit quad. A movie gets a playhead of its own per component, so two
  * components play one file independently; a live input is shared, because there

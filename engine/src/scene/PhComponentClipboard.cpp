@@ -1,8 +1,8 @@
 #include "PhComponentClipboard.hpp"
-#include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhScene2dArchive.hpp"
+#include "PhLayerComponent.hpp"
 #include "PhScene3dArchive.hpp"
+#include "PhSceneCompositeArchive.hpp"
 #include "PhSceneObjectDirectory.hpp"
 
 namespace {
@@ -18,11 +18,11 @@ std::string phCopyComponent(const PhSceneObject &component) {
       return {};
     values = PhScene3dArchive::saveComponent(*c3);
     kind = PhSceneObjectKind::Component3d;
-  } else if (auto *c2 = dynamic_cast<const PhComponent2d *>(&component)) {
+  } else if (auto *c2 = dynamic_cast<const PhLayerComponent *>(&component)) {
     if (c2->hasFlag(PhComponentFlag::EditorOnly))
       return {};
-    values = PhScene2dArchive::saveComponent(*c2);
-    kind = PhSceneObjectKind::Component2d;
+    values = PhSceneCompositeArchive::saveComponent(*c2);
+    kind = PhSceneObjectKind::LayerComponent;
   }
   if (!values.isObject())
     return {};
@@ -56,9 +56,9 @@ std::shared_ptr<PhComponent3d> phPasteComponent3d(std::string_view text) {
   return PhScene3dArchive::instantiateComponent(copy->values);
 }
 
-std::shared_ptr<PhComponent2d> phPasteComponent2d(std::string_view text) {
+std::shared_ptr<PhLayerComponent> phPasteLayerComponent(std::string_view text) {
   auto copy = phReadCopiedComponent(text);
-  if (!copy || copy->kind != PhSceneObjectKind::Component2d)
+  if (!copy || copy->kind != PhSceneObjectKind::LayerComponent)
     return nullptr;
-  return PhScene2dArchive::instantiateComponent(copy->values);
+  return PhSceneCompositeArchive::instantiateComponent(copy->values);
 }

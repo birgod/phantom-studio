@@ -5,17 +5,17 @@
 #include <PhFilePath.hpp>
 #include <PhGraphNode.hpp>
 #include <PhImageTextureResource.hpp>
-#include <PhMediaPlayerComponent2d.hpp>
+#include <PhLayer.hpp>
+#include <PhMediaPlayerLayerComponent.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMovieResource.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhReflection.hpp>
 #include <PhRenderTextureResource.hpp>
-#include <PhRendererComponent2d.hpp>
+#include <PhRendererLayerComponent.hpp>
 #include <PhResourceServer.hpp>
 #include <PhSceneContainer3dResource.hpp>
-#include <PhSpriteComponent2d.hpp>
+#include <PhSpriteLayerComponent.hpp>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -48,7 +48,7 @@ TEST(PhDropServerTest, RejectsEmptyPayloads) {
   PhDropServer drops;
   drops.initialize();
   const PhDropPayload empty;
-  for (auto target : {PhDropTarget::Scene3d, PhDropTarget::Scene2d,
+  for (auto target : {PhDropTarget::Scene3d, PhDropTarget::SceneComposite,
                       PhDropTarget::SceneGraph, PhDropTarget::PropertySlot})
     EXPECT_FALSE(drops.canAccept(target, empty)) << "target accepted nothing";
 }
@@ -98,25 +98,26 @@ TEST(PhDropServerTest, Scene3dAcceptsPrefabsAndContainers) {
 
 // A 2D scene takes textures (they become sprites), media inputs (they become
 // players) and prefabs.
-TEST(PhDropServerTest, Scene2dAcceptsTexturesAndMedia) {
+TEST(PhDropServerTest, SceneCompositeAcceptsTexturesAndMedia) {
   PhDropServer drops;
   drops.initialize();
 
   EXPECT_TRUE(
-      drops.canAccept(PhDropTarget::Scene2d,
+      drops.canAccept(PhDropTarget::SceneComposite,
                       assetPayload("/p/tex.asset", "ImageTextureResource")));
-  EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
+  EXPECT_TRUE(drops.canAccept(PhDropTarget::SceneComposite,
                               assetPayload("/p/clip.asset", "MovieResource")));
   // A device with a picture is shown the way a media input is.
   EXPECT_TRUE(
-      drops.canAccept(PhDropTarget::Scene2d,
+      drops.canAccept(PhDropTarget::SceneComposite,
                       assetPayload("/p/cam.asset", "WebCameraResource")));
-  EXPECT_FALSE(drops.canAccept(
-      PhDropTarget::Scene2d, assetPayload("/p/pad.asset", "GamepadResource")));
-  EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene2d,
+  EXPECT_FALSE(
+      drops.canAccept(PhDropTarget::SceneComposite,
+                      assetPayload("/p/pad.asset", "GamepadResource")));
+  EXPECT_TRUE(drops.canAccept(PhDropTarget::SceneComposite,
                               assetPayload("/p/thing.prefab", "")));
   EXPECT_FALSE(drops.canAccept(
-      PhDropTarget::Scene2d,
+      PhDropTarget::SceneComposite,
       assetPayload("/p/model.asset", "SceneContainer3dResource")));
 }
 
@@ -130,11 +131,11 @@ TEST(PhDropServerTest, RegisteredFactoryEnablesATypeThroughItsBase) {
       assetPayload("/p/mesh.asset", "ImageTextureResource");
   EXPECT_FALSE(drops.canAccept(PhDropTarget::Scene3d, payload));
 
-  drops.register3d("TextureResource",
-                   [](const PhDropPayload &,
-                      PhDropServer &) -> std::unique_ptr<PhNode3d> {
-                     return std::make_unique<PhNode3d>("from-factory");
-                   });
+  drops.register3d(
+      "TextureResource",
+      [](const PhDropPayload &, PhDropServer &) -> std::unique_ptr<PhNode3d> {
+        return std::make_unique<PhNode3d>("from-factory");
+      });
   EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene3d, payload));
 
   auto outcome = drops.resolve(PhDropTarget::Scene3d, payload);
@@ -177,8 +178,8 @@ TEST(PhDropServerTest, FileImporterClaimsAnExtension) {
   EXPECT_FALSE(drops.hasFileImporter3d("mjcf"));
 
   drops.registerFileImporter3d(
-      "MJCF", [](const PhDropPayload &,
-                      PhDropServer &) -> std::unique_ptr<PhNode3d> {
+      "MJCF",
+      [](const PhDropPayload &, PhDropServer &) -> std::unique_ptr<PhNode3d> {
         return std::make_unique<PhNode3d>("imported");
       });
   // Registration and lookup are both case-insensitive.
@@ -195,17 +196,17 @@ TEST(PhDropServerTest, FileImporterClaimsAnExtension) {
 TEST(PhDropServerTest, OutcomeOwnsTheProducedNode) {
   PhDropServer drops;
   drops.initialize();
-  drops.register2d("TextureResource",
-                   [](const PhDropPayload &,
-                      PhDropServer &) -> std::unique_ptr<PhNode2d> {
-                     return std::make_unique<PhNode2d>("sprite");
-                   });
+  drops.register2d(
+      "TextureResource",
+      [](const PhDropPayload &, PhDropServer &) -> std::unique_ptr<PhLayer> {
+        return std::make_unique<PhLayer>("sprite");
+      });
 
   PhDropSlot slot;
   slot.hasPosition = true;
   slot.position = PhVector2f(12.0f, 34.0f);
   auto outcome =
-      drops.resolve(PhDropTarget::Scene2d,
+      drops.resolve(PhDropTarget::SceneComposite,
                     assetPayload("/p/tex.asset", "ImageTextureResource"), slot);
 
   ASSERT_NE(outcome.node2d, nullptr);
@@ -217,7 +218,7 @@ TEST(PhDropServerTest, OutcomeOwnsTheProducedNode) {
 // What a 2D scene accepts it can also build: a layer whose source shows the
 // dropped resource, a renderer to draw it, and the picture's own size -- or HD
 // when the source cannot say before it opens.
-TEST(PhDropServerTest, Scene2dDropBuildsALayer) {
+TEST(PhDropServerTest, SceneCompositeDropBuildsALayer) {
   auto &engine = PhEngine::getInstance();
   if (!engine.initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
@@ -239,13 +240,14 @@ TEST(PhDropServerTest, Scene2dDropBuildsALayer) {
     ASSERT_NE(target, nullptr);
     target->setSize(640, 360);
     auto outcome = drops.resolve(
-        PhDropTarget::Scene2d,
+        PhDropTarget::SceneComposite,
         objectPayload("drop-layer-target", "RenderTextureResource"));
     ASSERT_NE(outcome.node2d, nullptr);
-    auto *sprite = outcome.node2d->getComponent<PhSpriteComponent2d>();
+    auto *sprite = outcome.node2d->getComponent<PhSpriteLayerComponent>();
     ASSERT_NE(sprite, nullptr);
     EXPECT_EQ(sprite->getTexture().get(), target.get());
-    EXPECT_NE(outcome.node2d->getComponent<PhRendererComponent2d>(), nullptr);
+    EXPECT_NE(outcome.node2d->getComponent<PhRendererLayerComponent>(),
+              nullptr);
     EXPECT_EQ(outcome.node2d->size().x(), 640.0f);
     EXPECT_EQ(outcome.node2d->size().y(), 360.0f);
   }
@@ -255,13 +257,14 @@ TEST(PhDropServerTest, Scene2dDropBuildsALayer) {
     auto movie = rs->create<PhMovieResource>("drop-layer-movie");
     ASSERT_NE(movie, nullptr);
     auto outcome =
-        drops.resolve(PhDropTarget::Scene2d,
+        drops.resolve(PhDropTarget::SceneComposite,
                       objectPayload("drop-layer-movie", "MovieResource"));
     ASSERT_NE(outcome.node2d, nullptr);
-    auto *player = outcome.node2d->getComponent<PhMediaPlayerComponent2d>();
+    auto *player = outcome.node2d->getComponent<PhMediaPlayerLayerComponent>();
     ASSERT_NE(player, nullptr);
     EXPECT_EQ(player->getSource().get(), movie.get());
-    EXPECT_NE(outcome.node2d->getComponent<PhRendererComponent2d>(), nullptr);
+    EXPECT_NE(outcome.node2d->getComponent<PhRendererLayerComponent>(),
+              nullptr);
     EXPECT_EQ(outcome.node2d->size().x(), 1920.0f);
     EXPECT_EQ(outcome.node2d->size().y(), 1080.0f);
   }

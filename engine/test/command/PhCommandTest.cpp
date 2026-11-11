@@ -1,13 +1,13 @@
 #include <PhAddComponentCommand.hpp>
 #include <PhCommandServer.hpp>
-#include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhCreateNodeCommand.hpp>
 #include <PhDeleteNodeCommand.hpp>
 #include <PhInsertNodeCommand.hpp>
+#include <PhLayer.hpp>
+#include <PhLayerComponent.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhMoveNodeCommand.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPropertyEditSession.hpp>
 #include <PhReflectionArchive.hpp>
@@ -301,7 +301,8 @@ TEST(PhCommandServerTest, ForgetDropsWhatRanThroughADispatch) {
 
   cs.forget(*closing);
   EXPECT_EQ(destroyed, 1);
-  EXPECT_EQ(cs.getHistoryNames(), (std::vector<std::string>{"Counter", "Both"}));
+  EXPECT_EQ(cs.getHistoryNames(),
+            (std::vector<std::string>{"Counter", "Both"}));
   EXPECT_EQ(cs.getCursorPosition(), 2u);
   EXPECT_FALSE(cs.canRedo());
 
@@ -693,7 +694,7 @@ TEST(PhStructuralCommandTest, InsertPrebuiltNode) {
 
 namespace {
 class DummyComponent3d : public PhComponent3d {};
-class DummyComponent2d : public PhComponent2d {};
+class DummyLayerComponent : public PhLayerComponent {};
 } // namespace
 
 TEST(PhStructuralCommandTest, AddRemoveComponent3d) {
@@ -715,10 +716,10 @@ TEST(PhStructuralCommandTest, AddRemoveComponent3d) {
   EXPECT_EQ(node.getAllComponents().size(), 1u);
 }
 
-TEST(PhStructuralCommandTest, AddComponent2dTemplateInstantiates) {
-  PhNode2d node("N");
-  auto comp = std::make_shared<DummyComponent2d>();
-  PhAddComponentCommand<PhNode2d> add(&node, comp);
+TEST(PhStructuralCommandTest, AddLayerComponentTemplateInstantiates) {
+  PhLayer node("N");
+  auto comp = std::make_shared<DummyLayerComponent>();
+  PhAddComponentCommand<PhLayer> add(&node, comp);
   add.execute();
   EXPECT_EQ(node.getAllComponents().size(), 1u);
   add.undo();
@@ -743,7 +744,7 @@ TEST(PhValueEqualsTest, ScalarsAndVectors) {
 }
 
 TEST(PhSetPropertyCommandTest, Works2dNode) {
-  PhNode2d node("N");
+  PhLayer node("N");
   PhSetPropertyCommand cmd(&node, "position",
                            PhVariant(std::make_shared<PhVector2f>(3.0f, 4.0f)));
   cmd.execute();

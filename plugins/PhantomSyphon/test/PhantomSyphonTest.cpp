@@ -8,7 +8,7 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
-#include <PhLayerCompositor.hpp>
+#include <PhOutputCompositor.hpp>
 #import <Syphon/SyphonClientBase.h>
 #import <Syphon/SyphonServerBase.h>
 #import <Syphon/SyphonServerDirectory.h>
@@ -87,13 +87,15 @@ std::unique_ptr<PhGpuTexture> makeSource(PhGpuDevice &device, uint8_t r,
 
 // The centre pixel of a surface, as stored (BGRA).
 std::vector<uint8_t> centrePixel(IOSurfaceRef surface) {
-  if (IOSurfaceLock(surface, kIOSurfaceLockReadOnly, nullptr) != kIOReturnSuccess)
+  if (IOSurfaceLock(surface, kIOSurfaceLockReadOnly, nullptr) !=
+      kIOReturnSuccess)
     return {};
-  const auto *base = static_cast<const uint8_t *>(IOSurfaceGetBaseAddress(surface));
-  const auto *pixel = base +
-                      (IOSurfaceGetHeight(surface) / 2) *
-                          IOSurfaceGetBytesPerRow(surface) +
-                      (IOSurfaceGetWidth(surface) / 2) * 4;
+  const auto *base =
+      static_cast<const uint8_t *>(IOSurfaceGetBaseAddress(surface));
+  const auto *pixel =
+      base +
+      (IOSurfaceGetHeight(surface) / 2) * IOSurfaceGetBytesPerRow(surface) +
+      (IOSurfaceGetWidth(surface) / 2) * 4;
   std::vector<uint8_t> result(pixel, pixel + 4);
   IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, nullptr);
   return result;
@@ -115,8 +117,8 @@ TEST_F(PhantomSyphonTest, OutputIsReceivedByAnotherSyphonClient) {
   PhSyphonOutputTarget target("PhantomSyphonTest Out", kWidth, kHeight);
   ASSERT_TRUE(target.open());
   EXPECT_EQ(target.describe(), "Syphon \"PhantomSyphonTest Out\"");
-  PhLayerCompositor compositor;
-  PhCompositeLayer layer;
+  PhOutputCompositor compositor;
+  PhOutputFeed layer;
   layer.texture = source.get();
 
   // The other application: a plain client, reading the surface on the CPU.
@@ -167,9 +169,8 @@ TEST_F(PhantomSyphonTest, ServerIsReceivedAsAnEngineTexture) {
       [[SyphonServerBase alloc] initWithName:@"PhantomSyphonTest In"
                                      options:nil];
   ASSERT_TRUE(server);
-  IOSurfaceRef surface = [server newSurfaceForWidth:kWidth
-                                             height:kHeight
-                                            options:nil];
+  IOSurfaceRef surface =
+      [server newSurfaceForWidth:kWidth height:kHeight options:nil];
   ASSERT_TRUE(surface);
   ASSERT_EQ(IOSurfaceLock(surface, 0, nullptr), kIOReturnSuccess);
   auto *base = static_cast<uint8_t *>(IOSurfaceGetBaseAddress(surface));

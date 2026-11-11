@@ -83,9 +83,9 @@ struct PH_API PhSceneObjectDirectoryEntry {
 struct PH_API PhSceneObjectKind {
   static constexpr std::string_view Object = "object";
   static constexpr std::string_view Node3d = "node3d";
-  static constexpr std::string_view Node2d = "node2d";
+  static constexpr std::string_view Layer = "layer";
   static constexpr std::string_view Component3d = "component3d";
-  static constexpr std::string_view Component2d = "component2d";
+  static constexpr std::string_view LayerComponent = "layerComponent";
   static constexpr std::string_view GraphNode = "graphNode";
 };
 

@@ -132,7 +132,7 @@ TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
 
   for (const auto &[type, kind] :
        {std::pair{"Scene3d", PhScene::SceneType::Scene3D},
-        std::pair{"Scene2d", PhScene::SceneType::Scene2D},
+        std::pair{"SceneComposite", PhScene::SceneType::SceneComposite},
         std::pair{"GraphScene", PhScene::SceneType::SceneGraph}}) {
     const fs::path asset = root / "assets" / (std::string(type) + ".asset");
     const std::string path = PhFilePath::toUtf8(asset);
@@ -170,7 +170,7 @@ TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
 // anything else? -- not of what was done to it. Opening one is not an edit,
 // whatever its type settles on as it loads; an edit put back is no edit.
 TEST_F(PhSceneAssetTest, ASceneIsUnsavedOnlyWhileItHoldsWhatItsFileDoesNot) {
-  for (const char *type : {"Scene3d", "Scene2d", "GraphScene"}) {
+  for (const char *type : {"Scene3d", "SceneComposite", "GraphScene"}) {
     const std::string path =
         PhFilePath::toUtf8(root / "assets" / (std::string(type) + ".asset"));
     ASSERT_TRUE(assets->createAsset(type, path)) << type;

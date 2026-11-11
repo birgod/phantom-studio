@@ -23,7 +23,7 @@ class PhAudioBuffer;
  *
  * Graph-side seam mirrors PhMediaPlayer::acquireAudioBuffer(): the graph
  * thread drains what was captured into one PhAudioBuffer block per tick. To
- * hear an input in the mix, see PhAudioInputComponent2d.
+ * hear an input in the mix, see PhAudioInputLayerComponent.
  */
 class PH_API PhMicrophoneResource : public PhResource {
 private:

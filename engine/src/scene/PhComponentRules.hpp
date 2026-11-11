@@ -24,7 +24,7 @@ class PhTypeInfo;
 //
 // A third declaration says what a component needs beside it:
 //
-//   .type_meta(PhMeta::RequiresComponents, "CanvasComponent2d")
+//   .type_meta(PhMeta::RequiresComponents, "CanvasLayerComponent")
 //
 // That one is advisory -- the editor does not offer the component elsewhere --
 // and deliberately not enforced by addComponent: components load in the order

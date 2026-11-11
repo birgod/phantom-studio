@@ -3,19 +3,19 @@
 #include "PhTimelineEdits.hpp"
 #include <PhAnimationClip.hpp>
 #include <PhAnimationClipResource.hpp>
-#include <PhAnimationComponent2d.hpp>
 #include <PhAnimationComponent3d.hpp>
+#include <PhAnimationLayerComponent.hpp>
 #include <PhAnimationNode.hpp>
 #include <PhAnimationValueAdapter.hpp>
-#include <PhAudioPlayerComponent2d.hpp>
+#include <PhAudioPlayerLayerComponent.hpp>
 #include <PhAudioSourceComponent3d.hpp>
 #include <PhCommandServer.hpp>
-#include <PhComponent2d.hpp>
 #include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <PhMediaPlayerComponent2d.hpp>
+#include <PhLayer.hpp>
+#include <PhLayerComponent.hpp>
 #include <PhMediaPlayerComponent3d.hpp>
-#include <PhNode2d.hpp>
+#include <PhMediaPlayerLayerComponent.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhPropertyInfo.hpp>
@@ -25,8 +25,8 @@
 #include <PhSceneServer.hpp>
 #include <PhSceneTransport.hpp>
 #include <PhTimeline.hpp>
-#include <PhTimelineComponent2d.hpp>
 #include <PhTimelineComponent3d.hpp>
+#include <PhTimelineLayerComponent.hpp>
 #include <PhTimelinePlayer.hpp>
 #include <PhTimelineResource.hpp>
 #include <PhTransport.hpp>
@@ -62,7 +62,7 @@ QString displayName(PhObject *obj);
 // edit both.
 bool isTimeline(PhObject *obj) {
   return dynamic_cast<PhTimelineComponent3d *>(obj) ||
-         dynamic_cast<PhTimelineComponent2d *>(obj);
+         dynamic_cast<PhTimelineLayerComponent *>(obj);
 }
 
 std::shared_ptr<PhAnimationClip> clipOf(PhObject *obj) {
@@ -83,7 +83,7 @@ PhObject *findOwner(PhScene &scene, const std::string &objectId) {
   if (auto *n3 = dynamic_cast<PhNode3d *>(obj))
     for (auto *c : n3->getAllComponents())
       components.push_back(c);
-  if (auto *n2 = dynamic_cast<PhNode2d *>(obj))
+  if (auto *n2 = dynamic_cast<PhLayer *>(obj))
     for (auto *c : n2->getAllComponents())
       components.push_back(c);
   for (PhObject *c : components)
@@ -100,11 +100,11 @@ PhObject *findOwner(PhScene &scene, const std::string &objectId) {
 bool playsAnAsset(PhObject *owner) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
     return c3->timelineResource().shared() != nullptr;
-  if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
+  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
     return c2->timelineResource().shared() != nullptr;
   if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner))
     return a3->clipResource().shared() != nullptr;
-  if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner))
+  if (auto *a2 = dynamic_cast<PhAnimationLayerComponent *>(owner))
     return a2->clipResource().shared() != nullptr;
   return false;
 }
@@ -114,7 +114,7 @@ bool playsAnAsset(PhObject *owner) {
 std::string clipTargetOf(PhObject *owner) {
   if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner))
     return a3->targetId();
-  if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner))
+  if (auto *a2 = dynamic_cast<PhAnimationLayerComponent *>(owner))
     return a2->targetId();
   return {};
 }
@@ -124,7 +124,7 @@ std::string clipTargetOf(PhObject *owner) {
 PhTimeline timelineOf(PhObject *owner) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
     return c3->player().activeTimeline();
-  if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
+  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
     return c2->player().activeTimeline();
   PhTimeline tl;
   auto clip = clipOf(owner);
@@ -144,13 +144,13 @@ void scrub(PhObject *owner, double time) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner)) {
     c3->setTime(time);
     c3->evaluateNow();
-  } else if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner)) {
+  } else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner)) {
     c2->setTime(time);
     c2->evaluateNow();
   } else if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner)) {
     a3->setTime(time);
     a3->evaluateNow();
-  } else if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner)) {
+  } else if (auto *a2 = dynamic_cast<PhAnimationLayerComponent *>(owner)) {
     a2->setTime(time);
     a2->evaluateNow();
   }
@@ -159,11 +159,11 @@ void scrub(PhObject *owner, double time) {
 bool playingOf(PhObject *owner) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
     return c3->playing();
-  if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
+  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
     return c2->playing();
   if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner))
     return a3->playing();
-  if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner))
+  if (auto *a2 = dynamic_cast<PhAnimationLayerComponent *>(owner))
     return a2->playing();
   if (auto *node = dynamic_cast<PhAnimationNode *>(owner))
     return node->running();
@@ -173,11 +173,11 @@ bool playingOf(PhObject *owner) {
 double timeOf(PhObject *owner) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
     return c3->time();
-  if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
+  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
     return c2->time();
   if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner))
     return a3->time();
-  if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner))
+  if (auto *a2 = dynamic_cast<PhAnimationLayerComponent *>(owner))
     return a2->time();
   if (auto *node = dynamic_cast<PhAnimationNode *>(owner))
     return node->time();
@@ -189,7 +189,7 @@ double timeOf(PhObject *owner) {
 bool loopOf(PhObject *owner) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
     return c3->loop();
-  if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
+  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
     return c2->loop();
   if (owner && owner->hasProperty("loop"))
     return owner->getProperty("loop").toBool();
@@ -200,11 +200,11 @@ bool loopOf(PhObject *owner) {
 template <typename F> void transportOf(PhObject *owner, F &&f) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
     f(*c3);
-  else if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner))
+  else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
     f(*c2);
   else if (auto *a3 = dynamic_cast<PhAnimationComponent3d *>(owner))
     f(*a3);
-  else if (auto *a2 = dynamic_cast<PhAnimationComponent2d *>(owner))
+  else if (auto *a2 = dynamic_cast<PhAnimationLayerComponent *>(owner))
     f(*a2);
 }
 
@@ -245,15 +245,15 @@ bool isEditorObject(PhObject *obj) {
   if (auto *n3 = dynamic_cast<PhNode3d *>(obj))
     return n3->hasFlag(PhNodeFlag::EditorOnly) ||
            n3->hasFlag(PhNodeFlag::HiddenInHierarchy);
-  if (auto *n2 = dynamic_cast<PhNode2d *>(obj))
-    return n2->hasFlag(PhNode2dFlag::EditorOnly) ||
-           n2->hasFlag(PhNode2dFlag::HiddenInHierarchy);
+  if (auto *n2 = dynamic_cast<PhLayer *>(obj))
+    return n2->hasFlag(PhLayerFlag::EditorOnly) ||
+           n2->hasFlag(PhLayerFlag::HiddenInHierarchy);
   if (auto *c3 = dynamic_cast<PhComponent3d *>(obj))
     return c3->hasFlag(PhComponentFlag::EditorOnly) || !c3->getNode() ||
            isEditorObject(c3->getNode());
-  if (auto *c2 = dynamic_cast<PhComponent2d *>(obj))
-    return c2->hasFlag(PhComponentFlag::EditorOnly) || !c2->getNode() ||
-           isEditorObject(c2->getNode());
+  if (auto *c2 = dynamic_cast<PhLayerComponent *>(obj))
+    return c2->hasFlag(PhComponentFlag::EditorOnly) || !c2->getLayer() ||
+           isEditorObject(c2->getLayer());
   return false;
 }
 
@@ -262,8 +262,8 @@ QString displayName(PhObject *obj) {
   PhObject *named = obj;
   if (auto *c3 = dynamic_cast<PhComponent3d *>(obj))
     named = c3->getNode() ? static_cast<PhObject *>(c3->getNode()) : obj;
-  else if (auto *c2 = dynamic_cast<PhComponent2d *>(obj))
-    named = c2->getNode() ? static_cast<PhObject *>(c2->getNode()) : obj;
+  else if (auto *c2 = dynamic_cast<PhLayerComponent *>(obj))
+    named = c2->getLayer() ? static_cast<PhObject *>(c2->getLayer()) : obj;
   const std::string &name = named->getName();
   return QString::fromStdString(name.empty() ? named->getId() : name);
 }
@@ -286,9 +286,9 @@ double playerLength(PhObject *obj) {
 // by its node's and its type's ("Cube › Renderer").
 QString targetName(PhObject *obj) {
   if (dynamic_cast<PhComponent3d *>(obj) ||
-      dynamic_cast<PhComponent2d *>(obj)) {
+      dynamic_cast<PhLayerComponent *>(obj)) {
     QString type = QString::fromStdString(obj->getTypeName());
-    for (const char *suffix : {"Component3d", "Component2d"})
+    for (const char *suffix : {"Component3d", "LayerComponent"})
       if (type.endsWith(QLatin1String(suffix)))
         type.chop(static_cast<int>(qstrlen(suffix)));
     return displayName(obj) + QStringLiteral(" › ") + type;
@@ -310,15 +310,15 @@ QVariantMap candidatesOf(PhScene &scene) {
     QVariantMap entry;
     entry["id"] = QString::fromStdString(obj->getId());
     entry["name"] = displayName(obj);
-    if (dynamic_cast<PhAudioPlayerComponent2d *>(obj) ||
+    if (dynamic_cast<PhAudioPlayerLayerComponent *>(obj) ||
         dynamic_cast<PhAudioSourceComponent3d *>(obj)) {
       entry["duration"] = playerLength(obj);
       audio.push_back(entry);
-    } else if (dynamic_cast<PhMediaPlayerComponent2d *>(obj) ||
+    } else if (dynamic_cast<PhMediaPlayerLayerComponent *>(obj) ||
                dynamic_cast<PhMediaPlayerComponent3d *>(obj)) {
       entry["duration"] = playerLength(obj);
       media.push_back(entry);
-    } else if (dynamic_cast<PhNode3d *>(obj) || dynamic_cast<PhNode2d *>(obj)) {
+    } else if (dynamic_cast<PhNode3d *>(obj) || dynamic_cast<PhLayer *>(obj)) {
       // The scene lists no root, so every node here is one a person made.
       entry["duration"] = 0.0;
       nodes.push_back(entry);
@@ -612,7 +612,7 @@ void PhTimelineModel::runAndSnapshot(
         snapshot.timecodeOffset = c3->chaseOffset();
         snapshot.chasing = c3->player().chasing();
         snapshot.chaseStatus = QString::fromStdString(c3->chaseStatus());
-      } else if (auto *c2 = dynamic_cast<PhTimelineComponent2d *>(owner)) {
+      } else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner)) {
         snapshot.timecodeOffset = c2->chaseOffset();
         snapshot.chasing = c2->player().chasing();
         snapshot.chaseStatus = QString::fromStdString(c2->chaseStatus());

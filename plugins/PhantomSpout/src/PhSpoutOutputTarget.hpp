@@ -19,8 +19,8 @@ public:
   PhOutputTargetCaps caps() const override;
   bool open() override;
   void close() override;
-  void present(PhLayerCompositor &compositor,
-               const std::vector<PhCompositeLayer> &layers) override;
+  void present(PhOutputCompositor &compositor,
+               const std::vector<PhOutputFeed> &layers) override;
   std::string describe() const override;
 
   // Whether a sender can be created here at all (see PhSpoutD3D11).

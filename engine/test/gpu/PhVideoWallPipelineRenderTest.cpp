@@ -1,6 +1,6 @@
 #include <PhCameraComponent3d.hpp>
-#include <PhCanvasComponent2d.hpp>
-#include <PhCanvasSourceComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
+#include <PhCanvasSourceLayerComponent.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhGpuCommandBuffer.hpp>
@@ -8,19 +8,19 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
+#include <PhLayer.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhRenderTextureResource.hpp>
-#include <PhRendererComponent2d.hpp>
-#include <PhScene2d.hpp>
+#include <PhRendererLayerComponent.hpp>
 #include <PhScene3d.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
-#include <PhSpriteComponent2d.hpp>
+#include <PhSpriteLayerComponent.hpp>
 #include <PhTextureResource.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <gtest/gtest.h>
@@ -73,8 +73,8 @@ protected:
   std::shared_ptr<PhRenderTextureResource> _cameraTexture;
   std::vector<std::shared_ptr<void>> _keepAlive;
 
-  std::shared_ptr<PhScene2d> _wall;
-  PhCanvasComponent2d *_wallCanvas = nullptr;
+  std::shared_ptr<PhSceneComposite> _wall;
+  PhCanvasLayerComponent *_wallCanvas = nullptr;
 
   static void SetUpTestSuite() {
     _engineReady = PhEngine::getInstance().initialize();
@@ -115,7 +115,8 @@ protected:
     _keepAlive.push_back(material);
     _keepAlive.push_back(plane);
 
-    auto *screen = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Screen"));
+    auto *screen =
+        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Screen"));
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(plane));
     screen->addComponent(std::move(mesh));
@@ -127,7 +128,8 @@ protected:
     _cameraTexture->setSize(kContentSize, kContentSize);
     _cameraTexture->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
-    auto *cameraNode = _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({512, 512});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
@@ -143,34 +145,36 @@ protected:
   // "Content" shows the camera's texture; "Wall" tiles Content twice, side by
   // side, the way a two-screen wall is rigged.
   void buildWall() {
-    _wall = std::make_shared<PhScene2d>();
+    _wall = std::make_shared<PhSceneComposite>();
 
-    auto *content = _wall->getRootNode()->addChild(std::make_unique<PhNode2d>("Content"));
+    auto *content =
+        _wall->getRootLayer()->addChild(std::make_unique<PhLayer>("Content"));
     content->setSize({kContentSize, kContentSize});
-    content->addComponent(std::make_shared<PhCanvasComponent2d>());
+    content->addComponent(std::make_shared<PhCanvasLayerComponent>());
     // A texture asset on a canvas is a sprite, whatever drew the texture.
-    auto *feed = content->addChild(std::make_unique<PhNode2d>("Camera feed"));
+    auto *feed = content->addChild(std::make_unique<PhLayer>("Camera feed"));
     feed->setSize({kContentSize, kContentSize});
-    auto sprite = std::make_shared<PhSpriteComponent2d>();
+    auto sprite = std::make_shared<PhSpriteLayerComponent>();
     sprite->setTexture(PhRef<PhTextureResource>(_cameraTexture));
     feed->addComponent(std::move(sprite));
-    feed->addComponent(std::make_shared<PhRendererComponent2d>());
+    feed->addComponent(std::make_shared<PhRendererLayerComponent>());
 
-    auto *wall = _wall->getRootNode()->addChild(std::make_unique<PhNode2d>("Wall"));
+    auto *wall =
+        _wall->getRootLayer()->addChild(std::make_unique<PhLayer>("Wall"));
     wall->setSize({kContentSize * 2, kContentSize});
-    auto wallCanvas = std::make_shared<PhCanvasComponent2d>();
+    auto wallCanvas = std::make_shared<PhCanvasLayerComponent>();
     _wallCanvas = wallCanvas.get();
     wall->addComponent(std::move(wallCanvas));
     // Canvas space is centred on the canvas, so the two tiles sit half a
     // tile either side of it.
     for (float x : {-kContentSize / 2.0f, kContentSize / 2.0f}) {
-      auto *tile = wall->addChild(std::make_unique<PhNode2d>("Tile"));
+      auto *tile = wall->addChild(std::make_unique<PhLayer>("Tile"));
       tile->setSize({kContentSize, kContentSize});
       tile->setPosition({x, 0.0f});
-      auto source = std::make_shared<PhCanvasSourceComponent2d>();
+      auto source = std::make_shared<PhCanvasSourceLayerComponent>();
       source->setSourceCanvas("Content");
       tile->addComponent(std::move(source));
-      tile->addComponent(std::make_shared<PhRendererComponent2d>());
+      tile->addComponent(std::make_shared<PhRendererLayerComponent>());
     }
 
     ASSERT_TRUE(_scenes->registerScene(kWallPath, _wall));

@@ -1,21 +1,21 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhCommandServer.hpp>
-#include <PhComponent2d.hpp>
 #include <PhComponentClipboard.hpp>
 #include <PhComponentEdits.hpp>
 #include <PhComponentValuesCommand.hpp>
+#include <PhLayer.hpp>
+#include <PhLayerComponent.hpp>
 #include <PhLightComponent3d.hpp>
 #include <PhMoveComponentCommand.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPropertyClipboard.hpp>
 #include <PhPropertyEditSession.hpp>
 #include <PhRemoveComponentCommand.hpp>
-#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneEdits.hpp>
-#include <PhSwitcherComponent2d.hpp>
+#include <PhSwitcherLayerComponent.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 #include <vector>
@@ -47,7 +47,7 @@ struct Lights {
   }
 };
 
-class Probe2d : public PhComponent2d {
+class Probe2d : public PhLayerComponent {
 public:
   std::vector<bool> activity;
   void onActiveInHierarchyChanged(bool active) override {
@@ -149,7 +149,8 @@ TEST(PhComponentEditsTest, PastingAsNewMakesAnotherOne) {
   ASSERT_NE(light, nullptr);
   EXPECT_FLOAT_EQ(light->getIntensity(), 9.0f);
   EXPECT_NE(light->getId(), from.lights[0]->getId());
-  EXPECT_EQ(phPasteComponent2d(copy), nullptr) << "a 3D copy is not a 2D one";
+  EXPECT_EQ(phPasteLayerComponent(copy), nullptr)
+      << "a 3D copy is not a 2D one";
 }
 
 TEST(PhComponentEditsTest, AComponentCopyIsNotANodeCopy) {
@@ -161,8 +162,8 @@ TEST(PhComponentEditsTest, AComponentCopyIsNotANodeCopy) {
 }
 
 TEST(PhComponentEditsTest, ADisabled2dComponentStopsTakingPart) {
-  PhScene2d scene;
-  PhNode2d *node = scene.getRootNode()->createChild("Node");
+  PhSceneComposite scene;
+  PhLayer *node = scene.getRootLayer()->createChild("Node");
   auto first = std::make_shared<Probe2d>();
   auto second = std::make_shared<Probe2d>();
   node->addComponent(first);
@@ -183,12 +184,12 @@ TEST(PhComponentEditsTest, ADisabled2dComponentStopsTakingPart) {
 }
 
 TEST(PhComponentEditsTest, ADisabledSwitcherShowsEveryChild) {
-  PhScene2d scene;
-  PhNode2d *node = scene.getRootNode()->createChild("Switcher");
-  auto switcher = std::make_shared<PhSwitcherComponent2d>();
+  PhSceneComposite scene;
+  PhLayer *node = scene.getRootLayer()->createChild("Switcher");
+  auto switcher = std::make_shared<PhSwitcherLayerComponent>();
   node->addComponent(switcher);
-  PhNode2d *a = node->createChild("A");
-  PhNode2d *b = node->createChild("B");
+  PhLayer *a = node->createChild("A");
+  PhLayer *b = node->createChild("B");
   switcher->setIndex(0);
   ASSERT_TRUE(a->isShown());
   ASSERT_FALSE(b->isShown());
@@ -338,8 +339,8 @@ TEST(PhComponentEditsTest, ATransformLockCoversTheTransformOnly) {
   EXPECT_TRUE(t.node->isPropertyLocked("transformLocked"));
   EXPECT_FALSE(t.node->isPropertyLocked("locked"));
 
-  PhScene2d scene2d;
-  PhNode2d *layer = scene2d.getRootNode()->createChild("Layer");
+  PhSceneComposite sceneComposite;
+  PhLayer *layer = sceneComposite.getRootLayer()->createChild("Layer");
   layer->setTransformLocked(true);
   EXPECT_TRUE(layer->isPropertyLocked("size"));
   EXPECT_FALSE(layer->isPropertyLocked("tag"));

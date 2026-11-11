@@ -1,13 +1,13 @@
-#include "PhCanvasComponent2d.hpp"
+#include "PhCanvasLayerComponent.hpp"
 #include "PhEngine.hpp"
-#include "PhNode2d.hpp"
+#include "PhLayer.hpp"
 #include "PhOutputBindings.hpp"
-#include "PhOutputComponent2d.hpp"
+#include "PhOutputLayerComponent.hpp"
 #include "PhOutputResource.hpp"
 #include "PhOutputServer.hpp"
 #include "PhOutputTarget.hpp"
 #include "PhResourceServer.hpp"
-#include "PhScene2d.hpp"
+#include "PhSceneComposite.hpp"
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
 #include "PhSettingsServer.hpp"
@@ -54,8 +54,8 @@ public:
     if (gStub)
       gStub->closeCount++;
   }
-  void present(PhLayerCompositor &,
-               const std::vector<PhCompositeLayer> &) override {
+  void present(PhOutputCompositor &,
+               const std::vector<PhOutputFeed> &) override {
     _delivered = true;
     if (!gStub)
       return;
@@ -172,8 +172,8 @@ protected:
     return device;
   }
 
-  std::shared_ptr<PhScene2d> openScene(const std::string &path) {
-    auto scene = std::make_shared<PhScene2d>();
+  std::shared_ptr<PhSceneComposite> openScene(const std::string &path) {
+    auto scene = std::make_shared<PhSceneComposite>();
     EXPECT_TRUE(_scenes->registerScene(path, scene));
     _opened.push_back(path);
     return scene;
@@ -184,18 +184,19 @@ protected:
     std::erase(_opened, path);
   }
 
-  PhNode2d *addCanvas(PhScene2d &scene, const std::string &name) {
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode2d>(name));
+  PhLayer *addCanvas(PhSceneComposite &scene, const std::string &name) {
+    auto *node =
+        scene.getRootLayer()->addChild(std::make_unique<PhLayer>(name));
     node->setSize({1920.0f, 1080.0f});
-    node->addComponent(std::make_shared<PhCanvasComponent2d>());
+    node->addComponent(std::make_shared<PhCanvasLayerComponent>());
     return node;
   }
 
   // An output on an existing node -- a canvas, unless the test is about what
   // happens without one.
-  PhOutputComponent2d *addOutputTo(PhNode2d &node,
-                                   std::shared_ptr<PhOutputResource> device) {
-    auto output = std::make_shared<PhOutputComponent2d>();
+  PhOutputLayerComponent *
+  addOutputTo(PhLayer &node, std::shared_ptr<PhOutputResource> device) {
+    auto output = std::make_shared<PhOutputLayerComponent>();
     output->setTarget(std::move(device));
     // Switched on explicitly: an output arrives off, because adding one is the
     // first act of rigging it and nothing should reach a wall before it has
@@ -207,8 +208,9 @@ protected:
   }
 
   // A canvas sent out through `device`: the whole of rigging one.
-  PhOutputComponent2d *addOutput(PhScene2d &scene, const std::string &name,
-                                 std::shared_ptr<PhOutputResource> device) {
+  PhOutputLayerComponent *addOutput(PhSceneComposite &scene,
+                                    const std::string &name,
+                                    std::shared_ptr<PhOutputResource> device) {
     return addOutputTo(*addCanvas(scene, name), std::move(device));
   }
 
@@ -296,7 +298,8 @@ TEST_F(PhOutputSceneTest, OneCanvasGoesOutThroughSeveralDevices) {
 // nothing to send -- and nothing to crash over either.
 TEST_F(PhOutputSceneTest, AnOutputWithoutACanvasSendsNothing) {
   auto scene = openScene(kShow);
-  auto *node = scene->getRootNode()->addChild(std::make_unique<PhNode2d>("Loose"));
+  auto *node =
+      scene->getRootLayer()->addChild(std::make_unique<PhLayer>("Loose"));
   addOutputTo(*node, addDevice("Projector L"));
   publish(kShow);
 
@@ -304,7 +307,7 @@ TEST_F(PhOutputSceneTest, AnOutputWithoutACanvasSendsNothing) {
   EXPECT_EQ(_outputs->outputCount(), 0u);
   EXPECT_EQ(_stub.openCount, 0);
 
-  node->addComponent(std::make_shared<PhCanvasComponent2d>());
+  node->addComponent(std::make_shared<PhCanvasLayerComponent>());
   publish(kShow);
   _outputs->syncOutputs();
   EXPECT_EQ(_outputs->outputCount(), 1u) << "and goes out once it has one";
@@ -332,7 +335,7 @@ TEST_F(PhOutputSceneTest, AnOutputPointedAtNothingSendsNothing) {
 TEST_F(PhOutputSceneTest, ANewOutputSendsNothingUntilSwitchedOn) {
   auto scene = openScene(kShow);
   auto *node = addCanvas(*scene, "Screen");
-  auto output = std::make_shared<PhOutputComponent2d>();
+  auto output = std::make_shared<PhOutputLayerComponent>();
   output->setTarget(PhRef<PhOutputResource>(addDevice("Projector L")));
   auto *raw = output.get();
   node->addComponent(std::move(output));

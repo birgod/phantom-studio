@@ -10,7 +10,7 @@
 
 // The CPU form of the colour correction: the arithmetic the shader repeats,
 // and the reading of a table file. What the GPU makes of the same settings is
-// PhColorAdjust2dRenderTest's business.
+// PhLayerColorAdjustRenderTest's business.
 namespace {
 
 constexpr float kExact = 1e-5f;

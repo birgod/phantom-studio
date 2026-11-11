@@ -1,7 +1,7 @@
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
 #include <PhCameraComponent3d.hpp>
-#include <PhCanvasComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhFilePath.hpp>
@@ -10,10 +10,10 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
+#include <PhLayer.hpp>
 #include <PhMaterial3dPreview.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshRendererComponent3d.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPbrMaterial3dResource.hpp>
 #include <PhPreviewProvider.hpp>
@@ -21,10 +21,10 @@
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhRenderTextureResource.hpp>
 #include <PhResourceServer.hpp>
-#include <PhScene2d.hpp>
-#include <PhScene2dArchive.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
+#include <PhSceneComposite.hpp>
+#include <PhSceneCompositeArchive.hpp>
 #include <PhSceneContainer3dResource.hpp>
 #include <PhToolCatalog.hpp>
 #include <chrono>
@@ -464,30 +464,31 @@ TEST(PhPreviewScene, RendersSavedScene) {
 
 // GPU smoke test: saves a 2D scene with a colored canvas and renders its
 // thumbnail. Skips when no GPU/display.
-TEST(PhPreviewScene2d, RendersSavedScene) {
+TEST(PhPreviewSceneComposite, RendersSavedScene) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
-  const auto dir = fs::temp_directory_path() / "ph_thumbnail_scene2d_test";
+  const auto dir =
+      fs::temp_directory_path() / "ph_thumbnail_sceneComposite_test";
   fs::remove_all(dir);
   fs::create_directories(dir);
   PhFilePath::setCacheRoot(dir / "cache");
 
   const fs::path scenePath = dir / "test2d.scene";
   {
-    PhScene2d scene;
-    auto canvasNodeOwned = std::make_unique<PhNode2d>("Canvas");
+    PhSceneComposite scene;
+    auto canvasNodeOwned = std::make_unique<PhLayer>("Canvas");
     auto *canvasNode = canvasNodeOwned.get();
     canvasNode->setSize({1920.0f, 1080.0f});
-    canvasNode->addComponent(std::make_shared<PhCanvasComponent2d>());
-    scene.getRootNode()->addChild(std::move(canvasNodeOwned));
-    ASSERT_TRUE(
-        PhScene2dArchive::saveToFile(scene, PhFilePath::toUtf8(scenePath)));
+    canvasNode->addComponent(std::make_shared<PhCanvasLayerComponent>());
+    scene.getRootLayer()->addChild(std::move(canvasNodeOwned));
+    ASSERT_TRUE(PhSceneCompositeArchive::saveToFile(
+        scene, PhFilePath::toUtf8(scenePath)));
   }
 
   PhAsset asset;
-  asset.id = "thumbnail-scene2d-test-asset";
-  asset.typeName = "Scene2d";
+  asset.id = "thumbnail-sceneComposite-test-asset";
+  asset.typeName = "SceneComposite";
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 

@@ -1,4 +1,4 @@
-#include <PhCanvasComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhGpuCommandBuffer.hpp>
@@ -6,10 +6,10 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
-#include <PhNode2d.hpp>
-#include <PhRendererComponent2d.hpp>
-#include <PhScene2d.hpp>
-#include <PhSwitcherComponent2d.hpp>
+#include <PhLayer.hpp>
+#include <PhRendererLayerComponent.hpp>
+#include <PhSceneComposite.hpp>
+#include <PhSwitcherLayerComponent.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -41,22 +41,22 @@ protected:
 bool PhSwitcherRender::_engineReady = false;
 
 struct SwitcherFixture {
-  PhScene2d scene;
-  PhCanvasComponent2d *canvas = nullptr;
-  PhSwitcherComponent2d *switcher = nullptr;
+  PhSceneComposite scene;
+  PhCanvasLayerComponent *canvas = nullptr;
+  PhSwitcherLayerComponent *switcher = nullptr;
 
   SwitcherFixture(const PhColor &background, const PhColor &a,
                   const PhColor &b) {
-    auto *canvasNode = scene.getRootNode()->createChild("Canvas");
-    canvasNode->setSize({float(kSize), float(kSize)});
-    auto canvasComp = std::make_shared<PhCanvasComponent2d>();
+    auto *canvasLayer = scene.getRootLayer()->createChild("Canvas");
+    canvasLayer->setSize({float(kSize), float(kSize)});
+    auto canvasComp = std::make_shared<PhCanvasLayerComponent>();
     canvasComp->setBackgroundColor(background);
     canvas = canvasComp.get();
-    canvasNode->addComponent(std::move(canvasComp));
+    canvasLayer->addComponent(std::move(canvasComp));
 
-    auto *switcherNode = canvasNode->createChild("Switcher");
+    auto *switcherNode = canvasLayer->createChild("Switcher");
     switcherNode->setSize({float(kSize), float(kSize)});
-    auto switcherComp = std::make_shared<PhSwitcherComponent2d>();
+    auto switcherComp = std::make_shared<PhSwitcherLayerComponent>();
     switcherComp->setEasing(PhTweenEasing::Linear);
     switcherComp->setDuration(1.0);
     switcher = switcherComp.get();
@@ -69,10 +69,10 @@ struct SwitcherFixture {
 
   // Untextured: the renderer draws its white fallback times the tint, so the
   // colour read back is the one authored here.
-  static void addLayer(PhNode2d *parent, const char *name, const PhColor &c) {
+  static void addLayer(PhLayer *parent, const char *name, const PhColor &c) {
     auto *node = parent->createChild(name);
     node->setSize({float(kSize), float(kSize)});
-    auto renderer = std::make_shared<PhRendererComponent2d>();
+    auto renderer = std::make_shared<PhRendererLayerComponent>();
     renderer->setTint(c);
     node->addComponent(std::move(renderer));
   }

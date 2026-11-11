@@ -1,6 +1,6 @@
 #include "PhCreateNodeCommand.hpp"
 
-#include "PhNode2d.hpp"
+#include "PhLayer.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 
@@ -12,10 +12,10 @@ PH_REGISTRATION {
       .params({"parent", "name", "insertIndex"})
       .defaults({static_cast<size_t>(SIZE_MAX)});
 
-  PhType<PhCreateNodeCommand<PhNode2d>>("CreateNode2dCommand")
+  PhType<PhCreateNodeCommand<PhLayer>>("CreateLayerCommand")
       .module("Operation")
       .base_class<PhCommand>()
-      .constructor<PhNode2d *, std::string, size_t>()
+      .constructor<PhLayer *, std::string, size_t>()
       .params({"parent", "name", "insertIndex"})
       .defaults({static_cast<size_t>(SIZE_MAX)});
 }

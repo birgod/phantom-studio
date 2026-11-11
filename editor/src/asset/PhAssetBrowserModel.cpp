@@ -56,17 +56,17 @@ QString assetColor(const char *token) {
 
 QString displayTypeName(QString typeName) {
   // What kind of scene this is, before the suffix rules below get to it: they
-  // chop a trailing "2d" / "3d", which for Scene2d and Scene3d is the entire
-  // difference between them -- the New menu offered two entries both reading
-  // "Scene". Taken from the type's own PhMeta::SceneKind, so a scene kind a
-  // plugin adds names itself.
+  // chop a trailing "2d" / "3d", which for SceneComposite and Scene3d is the
+  // entire difference between them -- the New menu offered two entries both
+  // reading "Scene". Taken from the type's own PhMeta::SceneKind, so a scene
+  // kind a plugin adds names itself.
   const QString sceneKind = QString::fromStdString(
       PhAssetTypes::describe(typeName.toStdString()).sceneKind);
 
   typeName = phReflectedTypeName(typeName);
 
   for (const QString &suffix :
-       {QStringLiteral("Resource"), QStringLiteral("Component2d"),
+       {QStringLiteral("Resource"), QStringLiteral("LayerComponent"),
         QStringLiteral("Component3d"), QStringLiteral("Component"),
         QStringLiteral("2d"), QStringLiteral("3d")}) {
     if (typeName.endsWith(suffix)) {
@@ -92,9 +92,12 @@ QString displayTypeName(QString typeName) {
   if (out.isEmpty())
     out = typeName;
 
-  // GraphScene already says "Graph"; only a kind the words lost is put back.
-  if (!sceneKind.isEmpty() && !out.contains(sceneKind))
-    out = QStringLiteral("%1 %2").arg(sceneKind, out);
+  // The kind leads: "3D Scene" (whose "3d" the suffix rule ate), "Graph Scene",
+  // "Composite Scene" (whose name puts it last).
+  if (!sceneKind.isEmpty()) {
+    out.remove(sceneKind);
+    out = QStringLiteral("%1 %2").arg(sceneKind, out.simplified());
+  }
   return out;
 }
 
@@ -1611,7 +1614,8 @@ QString PhAssetBrowserModel::pasteDirFor(const QString &destPath) const {
 bool PhAssetBrowserModel::canPaste(const QString &destPath) const {
   const QMimeData *data = clipboardData();
   return _as && data &&
-         (data->hasFormat(kAssetPathsMime) || !localFileUrls(*data).isEmpty()) &&
+         (data->hasFormat(kAssetPathsMime) ||
+          !localFileUrls(*data).isEmpty()) &&
          !pasteDirFor(destPath).isEmpty();
 }
 
@@ -1660,16 +1664,17 @@ void PhAssetBrowserModel::pasteFromClipboard(const QString &destPath) {
       continue;
     }
     // Always straight under `dir`, spelled the way the tree spells it.
-    const QString target =
-        QDir(dir).filePath(QFileInfo(QString::fromStdString(landed)).fileName());
+    const QString target = QDir(dir).filePath(
+        QFileInfo(QString::fromStdString(landed)).fileName());
     pasted << target;
     if (target != source)
       for (const QString &asset : assets)
         moved.push_back({asset, target + asset.mid(source.size())});
   }
   if (!failed.isEmpty())
-    emit importFailed((cut ? tr("Failed to move: %1") : tr("Failed to paste: %1"))
-                          .arg(failed.join(", ")));
+    emit importFailed(
+        (cut ? tr("Failed to move: %1") : tr("Failed to paste: %1"))
+            .arg(failed.join(", ")));
   // What was cut is where it was cut from no more; pasting it again would
   // find nothing.
   if (cut && !pasted.isEmpty())
@@ -1754,11 +1759,11 @@ void PhAssetBrowserModel::addCreateAssetActions(QMenu *parent,
   // Preferred category order first; unknown categories alphabetically, then the
   // "Other" catch-all last.
   static const QStringList kOrder = {
-      QStringLiteral("Scene"),     QStringLiteral("Geometry"),
-      QStringLiteral("Material"),  QStringLiteral("Texture"),
-      QStringLiteral("Text"),      QStringLiteral("Animation"),
-      QStringLiteral("Physics"),   QStringLiteral("Media"),
-      QStringLiteral("AI"),        QStringLiteral("Script")};
+      QStringLiteral("Scene"),    QStringLiteral("Geometry"),
+      QStringLiteral("Material"), QStringLiteral("Texture"),
+      QStringLiteral("Text"),     QStringLiteral("Animation"),
+      QStringLiteral("Physics"),  QStringLiteral("Media"),
+      QStringLiteral("AI"),       QStringLiteral("Script")};
   QStringList categories = kOrder;
   QStringList extras;
   for (const QString &c : byCategory.keys())

@@ -1,5 +1,5 @@
 #include "PhMoveComponentCommand.hpp"
-#include "PhNode2d.hpp"
+#include "PhLayer.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 
@@ -10,9 +10,9 @@ PH_REGISTRATION {
       .constructor<PhNode3d *, size_t, size_t>()
       .params({"node", "from", "to"});
 
-  PhType<PhMoveComponentCommand<PhNode2d>>("MoveComponent2dCommand")
+  PhType<PhMoveComponentCommand<PhLayer>>("MoveLayerComponentCommand")
       .module("Operation")
       .base_class<PhCommand>()
-      .constructor<PhNode2d *, size_t, size_t>()
-      .params({"node", "from", "to"});
+      .constructor<PhLayer *, size_t, size_t>()
+      .params({"layer", "from", "to"});
 }

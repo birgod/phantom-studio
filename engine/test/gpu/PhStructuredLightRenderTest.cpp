@@ -1,4 +1,4 @@
-#include <PhCanvasComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhFitWarpToScanCommand.hpp>
@@ -9,13 +9,13 @@
 #include <PhGrayCode.hpp>
 #include <PhImage.hpp>
 #include <PhImageTextureResource.hpp>
-#include <PhNode2d.hpp>
-#include <PhRendererComponent2d.hpp>
-#include <PhScene2d.hpp>
-#include <PhSpriteComponent2d.hpp>
+#include <PhLayer.hpp>
+#include <PhRendererLayerComponent.hpp>
+#include <PhSceneComposite.hpp>
+#include <PhSpriteLayerComponent.hpp>
 #include <PhStructuredLightResource.hpp>
 #include <PhTestPatternResource.hpp>
-#include <PhWarpComponent2d.hpp>
+#include <PhWarpLayerComponent.hpp>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -52,27 +52,28 @@ protected:
 bool PhStructuredLightRender::_engineReady = false;
 
 struct Canvas {
-  PhScene2d scene;
-  PhCanvasComponent2d *canvas = nullptr;
-  PhNode2d *layer = nullptr;
-  PhSpriteComponent2d *sprite = nullptr;
+  PhSceneComposite scene;
+  PhCanvasLayerComponent *canvas = nullptr;
+  PhLayer *layer = nullptr;
+  PhSpriteLayerComponent *sprite = nullptr;
 
   explicit Canvas(std::shared_ptr<PhTextureResource> texture) {
     const PhVector2f size{static_cast<float>(kWidth),
                           static_cast<float>(kHeight)};
-    auto *canvasNode = scene.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
-    canvasNode->setSize(size);
-    auto canvasComponent = std::make_shared<PhCanvasComponent2d>();
+    auto *canvasLayer =
+        scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+    canvasLayer->setSize(size);
+    auto canvasComponent = std::make_shared<PhCanvasLayerComponent>();
     canvasComponent->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     canvas = canvasComponent.get();
-    canvasNode->addComponent(std::move(canvasComponent));
-    layer = canvasNode->addChild(std::make_unique<PhNode2d>("Layer"));
+    canvasLayer->addComponent(std::move(canvasComponent));
+    layer = canvasLayer->addChild(std::make_unique<PhLayer>("Layer"));
     layer->setSize(size);
-    auto spriteComponent = std::make_shared<PhSpriteComponent2d>();
+    auto spriteComponent = std::make_shared<PhSpriteLayerComponent>();
     sprite = spriteComponent.get();
     spriteComponent->setTexture(PhRef<PhTextureResource>(texture));
     layer->addComponent(std::move(spriteComponent));
-    layer->addComponent(std::make_shared<PhRendererComponent2d>());
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
     scene.load(); // what runs updateContent, as a runtime has it
   }
 
@@ -194,7 +195,7 @@ TEST_F(PhStructuredLightRender, AFittedWarpLooksSquareFromTheCamera) {
   texture->update();
 
   Canvas canvas(texture);
-  auto warp = std::make_shared<PhWarpComponent2d>();
+  auto warp = std::make_shared<PhWarpLayerComponent>();
   auto *warpComponent = warp.get();
   canvas.layer->addComponent(std::move(warp));
   warpComponent->setStructuredLight(PhRef<PhStructuredLightResource>(scanner));

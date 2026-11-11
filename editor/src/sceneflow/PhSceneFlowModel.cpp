@@ -14,8 +14,8 @@ QString typeLabel(PhScene::SceneType type) {
   switch (type) {
   case PhScene::SceneType::Scene3D:
     return QStringLiteral("3D");
-  case PhScene::SceneType::Scene2D:
-    return QStringLiteral("2D");
+  case PhScene::SceneType::SceneComposite:
+    return QStringLiteral("Composite");
   case PhScene::SceneType::SceneGraph:
     return QStringLiteral("Graph");
   default:
@@ -75,8 +75,8 @@ void PhSceneFlowModel::refresh() {
 
   std::map<std::string, QString> names;
   for (const auto &scene : scenes)
-    names[scene.id] = QString::fromStdString(
-        scene.name.empty() ? scene.id : scene.name);
+    names[scene.id] =
+        QString::fromStdString(scene.name.empty() ? scene.id : scene.name);
   const auto nameOf = [&](const std::string &id) {
     auto it = names.find(id);
     return it != names.end() ? it->second : QString::fromStdString(id);
@@ -128,9 +128,8 @@ void PhSceneFlowModel::refresh() {
             canvas = QString::fromStdString(entry->name);
       outputRows.append(QVariantMap{
           {"label", nameOf(stats.sceneId) + " / " + canvas},
-          {"origin", stats.originSceneId.empty()
-                         ? QString()
-                         : nameOf(stats.originSceneId)},
+          {"origin", stats.originSceneId.empty() ? QString()
+                                                 : nameOf(stats.originSceneId)},
           {"framesShown", static_cast<qulonglong>(stats.framesShown)},
           {"latencyAvg", stats.latencyAvgMs},
           {"latencyMax", stats.latencyMaxMs},

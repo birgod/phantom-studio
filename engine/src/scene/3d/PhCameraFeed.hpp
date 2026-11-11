@@ -25,11 +25,12 @@ struct PH_API PhCameraFeedSource {
 /**
  * @brief A 3D camera's picture, asked for from outside its scene
  *
- * A 2D layer showing a 3D camera (PhCamera3dSourceComponent2d) cannot draw the
- * 3D scene itself: that scene belongs to another runtime, on another thread.
- * So the layer asks for a feed -- this camera of this scene, at this size --
- * and the 3D scene's runtime draws every feed asked of it in its offscreen
- * pass, into the feed's own render texture, which the layer then shows.
+ * A 2D layer showing a 3D camera (PhCamera3dSourceLayerComponent) cannot draw
+ * the 3D scene itself: that scene belongs to another runtime, on another
+ * thread. So the layer asks for a feed -- this camera of this scene, at this
+ * size -- and the 3D scene's runtime draws every feed asked of it in its
+ * offscreen pass, into the feed's own render texture, which the layer then
+ * shows.
  *
  * A render texture asset does the same job and still has its own: a 3D
  * material can sample one, and one texture can be shown in many places. A feed

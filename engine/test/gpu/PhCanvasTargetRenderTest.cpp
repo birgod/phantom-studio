@@ -1,4 +1,4 @@
-#include <PhCanvasComponent2d.hpp>
+#include <PhCanvasLayerComponent.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
 #include <PhGpuCommandBuffer.hpp>
@@ -6,11 +6,11 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
+#include <PhLayer.hpp>
 #include <PhMeshRendererComponent3d.hpp>
-#include <PhNode2d.hpp>
 #include <PhRenderTextureResource.hpp>
-#include <PhRendererComponent2d.hpp>
-#include <PhScene2d.hpp>
+#include <PhRendererLayerComponent.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
@@ -32,9 +32,9 @@ class PhCanvasTargetRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   PhSceneServer *_scenes = nullptr;
-  std::shared_ptr<PhScene2d> _scene;
-  PhNode2d *_canvasNode = nullptr;
-  PhCanvasComponent2d *_canvas = nullptr;
+  std::shared_ptr<PhSceneComposite> _scene;
+  PhLayer *_canvasNode = nullptr;
+  PhCanvasLayerComponent *_canvas = nullptr;
   std::shared_ptr<PhRenderTextureResource> _target;
 
   static void SetUpTestSuite() {
@@ -50,21 +50,22 @@ protected:
       GTEST_SKIP() << "engine init failed (no display/GPU)";
     _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
-    _scene = std::make_shared<PhScene2d>();
+    _scene = std::make_shared<PhSceneComposite>();
 
-    _canvasNode = _scene->getRootNode()->addChild(std::make_unique<PhNode2d>("Main"));
+    _canvasNode =
+        _scene->getRootLayer()->addChild(std::make_unique<PhLayer>("Main"));
     _canvasNode->setSize(
         {static_cast<float>(kSize), static_cast<float>(kSize)});
-    auto canvas = std::make_shared<PhCanvasComponent2d>();
+    auto canvas = std::make_shared<PhCanvasLayerComponent>();
     _canvas = canvas.get();
     _canvasNode->addComponent(std::move(canvas));
 
     // Half the canvas, off-centre, so the picture is not the same upside
     // down: an orientation the copy got wrong has to show.
-    auto *fill = _canvasNode->addChild(std::make_unique<PhNode2d>("Fill"));
+    auto *fill = _canvasNode->addChild(std::make_unique<PhLayer>("Fill"));
     fill->setSize({static_cast<float>(kSize), static_cast<float>(kSize) / 2});
     fill->setPosition({0.0f, static_cast<float>(kSize) / 4});
-    auto renderer = std::make_shared<PhRendererComponent2d>();
+    auto renderer = std::make_shared<PhRendererLayerComponent>();
     renderer->setTint(kFill);
     fill->addComponent(std::move(renderer));
 

@@ -222,7 +222,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Scene")
       .begin_enum<PhScene::SceneType>("SceneType")
       .value("Scene3D", PhScene::SceneType::Scene3D)
-      .value("Scene2D", PhScene::SceneType::Scene2D)
+      .value("SceneComposite", PhScene::SceneType::SceneComposite)
       .value("SceneGraph", PhScene::SceneType::SceneGraph)
       .value("Custom", PhScene::SceneType::Custom)
       .end_enum()

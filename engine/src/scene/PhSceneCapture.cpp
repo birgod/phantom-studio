@@ -1,23 +1,23 @@
 #include "PhSceneCapture.hpp"
 #include "PhCameraComponent3d.hpp"
-#include "PhCanvasComponent2d.hpp"
+#include "PhCanvasLayerComponent.hpp"
 #include "PhEngine.hpp"
 #include "PhEnvironmentMap.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
 #include "PhGpuTexture.hpp"
-#include "PhNode2d.hpp"
+#include "PhLayer.hpp"
 #include "PhNode3d.hpp"
 #include "PhObjectRegistry.hpp"
 #include "PhPanoramicCameraComponent3d.hpp"
 #include "PhPostProcessChain.hpp"
 #include "PhProjectorComponent3d.hpp"
 #include "PhReflection.hpp"
-#include "PhScene2d.hpp"
-#include "PhScene2dRenderer.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dRenderer.hpp"
+#include "PhSceneComposite.hpp"
+#include "PhSceneCompositeRenderer.hpp"
 #include "PhSceneRuntime.hpp"
 #include <algorithm>
 #include <cmath>
@@ -183,9 +183,9 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
   return result;
 }
 
-PhSceneCaptureResult captureCanvas(PhScene2d &scene, PhNode2d &node) {
+PhSceneCaptureResult captureCanvas(PhSceneComposite &scene, PhLayer &node) {
   PhSceneCaptureResult result;
-  auto *canvas = node.getComponent<PhCanvasComponent2d>();
+  auto *canvas = node.getComponent<PhCanvasLayerComponent>();
   if (!canvas) {
     result.error = node.getId() + " is not a canvas";
     return result;
@@ -222,14 +222,14 @@ PhSceneCaptureResult captureCanvas(PhScene2d &scene, PhNode2d &node) {
   return result;
 }
 
-PhSceneCaptureResult capture2d(PhScene2d &scene,
+PhSceneCaptureResult capture2d(PhSceneComposite &scene,
                                const PhSceneCaptureRequest &request) {
   // Canvases draw once per epoch; a new one makes this picture current even
   // when no viewport has drawn them this step (headless, say).
   scene.beginRenderEpoch();
   if (!request.viewId.empty()) {
     auto *node =
-        dynamic_cast<PhNode2d *>(PhObjectRegistry::resolve(request.viewId));
+        dynamic_cast<PhLayer *>(PhObjectRegistry::resolve(request.viewId));
     if (!node) {
       PhSceneCaptureResult result;
       result.error = request.viewId + " is not a node of a 2D scene";
@@ -264,7 +264,7 @@ PhSceneCaptureResult capture2d(PhScene2d &scene,
 
   const auto [width, height] =
       sizeFor(region.width() / region.height(), request.size);
-  PhScene2dRenderer renderer;
+  PhSceneCompositeRenderer renderer;
   renderer.setSize(width, height);
   renderer.setClearColor(scene.getClearColor());
   renderer.setPipelinedReadback(false);
@@ -293,8 +293,8 @@ PhSceneCapture::capture(PhScene &scene, const PhSceneCaptureRequest &request,
                         const std::vector<PhSceneRenderRequest> &editorViews) {
   if (auto *scene3d = dynamic_cast<PhScene3d *>(&scene))
     return capture3d(*scene3d, request, editorViews);
-  if (auto *scene2d = dynamic_cast<PhScene2d *>(&scene))
-    return capture2d(*scene2d, request);
+  if (auto *sceneComposite = dynamic_cast<PhSceneComposite *>(&scene))
+    return capture2d(*sceneComposite, request);
   PhSceneCaptureResult result;
   result.error = "only 3D and 2D scenes have a picture; a graph's state is in "
                  "SceneServer.getObjectDirectory, and what flows through a "

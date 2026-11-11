@@ -5,15 +5,15 @@
 
 #include "../audio/PhFakeAudioBackend.hpp"
 #include <PhAudioBuffer.hpp>
-#include <PhAudioInputComponent2d.hpp>
+#include <PhAudioInputLayerComponent.hpp>
 #include <PhAudioMixSettings.hpp>
 #include <PhAudioOutputLink.hpp>
 #include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
+#include <PhLayer.hpp>
 #include <PhMicrophoneResource.hpp>
-#include <PhNode2d.hpp>
 #include <PhResourceClaim.hpp>
-#include <PhScene2d.hpp>
+#include <PhSceneComposite.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 #include <vector>
@@ -107,10 +107,10 @@ TEST_F(PhAudioInputTest, AMicrophoneAssetIsTheChannelsItNames) {
 TEST_F(PhAudioInputTest, AnInputComponentIsHeardOnceUnmuted) {
   mic->setChannel(2);
 
-  PhScene2d scene;
-  PhNode2d *node = scene.createNode("Vocal");
-  auto component = std::make_shared<PhAudioInputComponent2d>();
-  PhAudioInputComponent2d *input = component.get();
+  PhSceneComposite scene;
+  PhLayer *node = scene.createLayer("Vocal");
+  auto component = std::make_shared<PhAudioInputLayerComponent>();
+  PhAudioInputLayerComponent *input = component.get();
   node->addComponent(std::move(component));
   input->setInput(PhRef<PhMicrophoneResource>(mic));
   EXPECT_TRUE(input->getMute())
@@ -147,10 +147,10 @@ TEST_F(PhAudioInputTest, AnInputComponentIsHeardOnceUnmuted) {
 }
 
 TEST_F(PhAudioInputTest, AnInputGoesToTheBusItNames) {
-  PhScene2d scene;
-  PhNode2d *node = scene.createNode("Vocal");
-  auto component = std::make_shared<PhAudioInputComponent2d>();
-  PhAudioInputComponent2d *input = component.get();
+  PhSceneComposite scene;
+  PhLayer *node = scene.createLayer("Vocal");
+  auto component = std::make_shared<PhAudioInputLayerComponent>();
+  PhAudioInputLayerComponent *input = component.get();
   node->addComponent(std::move(component));
   input->setInput(PhRef<PhMicrophoneResource>(mic));
   input->setMute(false);

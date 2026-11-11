@@ -1,5 +1,4 @@
 #include "PhPreviewServer.hpp"
-#include "PhLensPreviewProvider.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhAssetTypeDesc.hpp"
@@ -10,13 +9,14 @@
 #include "PhImage.hpp"
 #include "PhImageOps.hpp"
 #include "PhImagePreviewProvider.hpp"
+#include "PhLensPreviewProvider.hpp"
 #include "PhMaterialPreviewProvider.hpp"
 #include "PhMediaPreviewProvider.hpp"
 #include "PhMediaTexturePreviewProvider.hpp"
 #include "PhPreviewProvider.hpp"
 #include "PhReflection.hpp"
-#include "PhScene2dPreviewProvider.hpp"
 #include "PhScene3dPreviewProvider.hpp"
+#include "PhSceneCompositePreviewProvider.hpp"
 #include "PhScenePreviewProvider.hpp"
 #include "PhSubResourcePreviewProvider.hpp"
 #include "PhThread.hpp"
@@ -177,7 +177,8 @@ bool PhPreviewServer::initialize() {
                    std::make_shared<PhMaterialPreviewProvider>());
   registerProvider("LensResource", std::make_shared<PhLensPreviewProvider>());
   registerProvider("Scene3d", std::make_shared<PhScenePreviewProvider>());
-  registerProvider("Scene2d", std::make_shared<PhScene2dPreviewProvider>());
+  registerProvider("SceneComposite",
+                   std::make_shared<PhSceneCompositePreviewProvider>());
   return true;
 }
 

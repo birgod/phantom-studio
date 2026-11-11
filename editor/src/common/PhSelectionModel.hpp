@@ -26,7 +26,7 @@ class PH_EDITOR_API PhSelectionModel : public QObject {
   Q_OBJECT
 
 public:
-  enum class Kind { None, Scene, Node3d, Node2d, GraphNode };
+  enum class Kind { None, Scene, Node3d, Layer, GraphNode };
   Q_ENUM(Kind)
 
   struct Selection {

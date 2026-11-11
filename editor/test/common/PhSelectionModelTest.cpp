@@ -116,18 +116,18 @@ TEST(PhSelectionModel, PicksOfAnotherSceneOrKindReplaceTheSet) {
 TEST(PhSelectionModel, EmptyPicksSelectTheSceneOnlyWhenReplacing) {
   PhSelectionModel model;
   const Ids a{"a"};
-  model.pick(Kind::Node2d, "s", a, PhSelectOp::Replace);
+  model.pick(Kind::Layer, "s", a, PhSelectOp::Replace);
 
-  model.pick(Kind::Node2d, "s", {}, PhSelectOp::Add);
-  EXPECT_EQ(model.kind(), Kind::Node2d);
+  model.pick(Kind::Layer, "s", {}, PhSelectOp::Add);
+  EXPECT_EQ(model.kind(), Kind::Layer);
 
   // Ctrl+clicking the last object away is a click on empty space.
-  model.pick(Kind::Node2d, "s", a, PhSelectOp::Toggle);
+  model.pick(Kind::Layer, "s", a, PhSelectOp::Toggle);
   EXPECT_EQ(model.kind(), Kind::Scene);
   EXPECT_EQ(model.sceneId(), "s");
 
-  model.pick(Kind::Node2d, "s", a, PhSelectOp::Replace);
-  model.pick(Kind::Node2d, "s", {}, PhSelectOp::Replace);
+  model.pick(Kind::Layer, "s", a, PhSelectOp::Replace);
+  model.pick(Kind::Layer, "s", {}, PhSelectOp::Replace);
   EXPECT_EQ(model.kind(), Kind::Scene);
 }
 

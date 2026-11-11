@@ -13,7 +13,7 @@ class PhTransport;
 /**
  * @brief A sound that is heard from where its node is
  *
- * The 3D counterpart of PhAudioPlayerComponent2d: the same player, the same
+ * The 3D counterpart of PhAudioPlayerLayerComponent: the same player, the same
  * transport, with the voice routed through a spatialiser before it reaches the
  * mixer. Direction and distance are worked out here, on the scene's thread,
  * and published as four numbers -- nothing about a node ever reaches the audio

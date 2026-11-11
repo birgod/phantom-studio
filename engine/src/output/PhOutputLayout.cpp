@@ -2,12 +2,12 @@
 #include "PhReflection.hpp"
 
 PH_REGISTRATION {
-  PhEnum<PhLayerSignal>("LayerSignal")
+  PhEnum<PhOutputSignal>("OutputSignal")
       .module("Output")
-      .value("Picture", PhLayerSignal::Picture)
-      .value("Fill", PhLayerSignal::Fill)
-      .value("UnshapedFill", PhLayerSignal::UnshapedFill)
-      .value("Key", PhLayerSignal::Key);
+      .value("Picture", PhOutputSignal::Picture)
+      .value("Fill", PhOutputSignal::Fill)
+      .value("UnshapedFill", PhOutputSignal::UnshapedFill)
+      .value("Key", PhOutputSignal::Key);
 
   PhType<PhOutputLayout>("OutputLayout")
       .module("Output")

@@ -92,9 +92,8 @@ void PhSyphonOutputTarget::close() {
   _impl->releaseSurface();
 }
 
-void PhSyphonOutputTarget::present(
-    PhLayerCompositor &compositor,
-    const std::vector<PhCompositeLayer> &layers) {
+void PhSyphonOutputTarget::present(PhOutputCompositor &compositor,
+                                   const std::vector<PhOutputFeed> &layers) {
   std::lock_guard presentLock(_impl->presentMutex);
   if (!_impl->server)
     return;
@@ -106,10 +105,10 @@ void PhSyphonOutputTarget::present(
   @autoreleasepool {
     // The surface clients are told to read: the one there is, or a new one at
     // this size, retained for us either way.
-    IOSurfaceRef surface = [_impl->server
-        newSurfaceForWidth:static_cast<size_t>(_impl->width)
-                    height:static_cast<size_t>(_impl->height)
-                   options:nil];
+    IOSurfaceRef surface =
+        [_impl->server newSurfaceForWidth:static_cast<size_t>(_impl->width)
+                                   height:static_cast<size_t>(_impl->height)
+                                  options:nil];
     if (!surface)
       return;
     if (surface == _impl->surface) {

@@ -604,8 +604,8 @@ void PhSceneView::mouseReleaseEvent(QMouseEvent *e) {
   // go, so the menu takes the pointer.
   if (e->button() == Qt::RightButton && _rightPressPos) {
     const QPointF travel = e->position() - *std::exchange(_rightPressPos, {});
-    if (qAbs(travel.x()) + qAbs(travel.y()) <= kClickTravel &&
-        hasScene() && presetKind())
+    if (qAbs(travel.x()) + qAbs(travel.y()) <= kClickTravel && hasScene() &&
+        presetKind())
       pickForContextMenu(e->position());
   }
 }
@@ -618,7 +618,7 @@ void PhSceneView::showContextMenu(const QPointF &at,
   const std::string sceneId = baseSceneId();
   const auto selectionKind = *kind == PhSceneKind::Scene3d
                                  ? PhSelectionModel::Kind::Node3d
-                                 : PhSelectionModel::Kind::Node2d;
+                                 : PhSelectionModel::Kind::Layer;
 
   // What was clicked is what the menu is about: selected, unless it is one of
   // the selection already, which then stays whole (as in the outliner).
@@ -644,8 +644,8 @@ void PhSceneView::showContextMenu(const QPointF &at,
                       });
   if (!target.id.empty())
     phFillAddObjectMenu(
-        menu->addMenu(tr("Add Child to \"%1\"")
-                          .arg(QString::fromStdString(target.name))),
+        menu->addMenu(
+            tr("Add Child to \"%1\"").arg(QString::fromStdString(target.name))),
         *kind, [view, at, parentId = target.id](const QString &presetId) {
           if (view)
             view->addObjectAt(presetId, at, parentId);
@@ -653,7 +653,8 @@ void PhSceneView::showContextMenu(const QPointF &at,
 
   // The edits the view's keys make (ViewportEditKeys), with their keys.
   menu->addSeparator();
-  auto edit = [&](const QString &label, bool enabled, void (PhSceneView::*run)()) {
+  auto edit = [&](const QString &label, bool enabled,
+                  void (PhSceneView::*run)()) {
     QAction *action = menu->addAction(label, menu, [view, run] {
       if (view)
         (view->*run)();
@@ -664,8 +665,7 @@ void PhSceneView::showContextMenu(const QPointF &at,
   edit(tr("Copy\tCtrl+C"), hasSelection, &PhSceneView::copySelection);
   edit(tr("Paste\tCtrl+V"), edits.canPaste(sceneId),
        &PhSceneView::pasteBesideSelection);
-  edit(tr("Duplicate\tCtrl+D"), hasSelection,
-       &PhSceneView::duplicateSelection);
+  edit(tr("Duplicate\tCtrl+D"), hasSelection, &PhSceneView::duplicateSelection);
   menu->addSeparator();
   edit(tr("Delete\tDel"), hasSelection, &PhSceneView::deleteSelection);
   menu->addSeparator();

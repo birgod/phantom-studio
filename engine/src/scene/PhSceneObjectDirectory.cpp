@@ -3,7 +3,6 @@
 #include "PhPhysicsServer.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
 
-#include "PhComponent2d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhContainerInfo.hpp"
 #include "PhGraphInterfaceNode.hpp"
@@ -11,15 +10,16 @@
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
 #include "PhGroupNode.hpp"
-#include "PhNode2d.hpp"
+#include "PhLayer.hpp"
+#include "PhLayerComponent.hpp"
 #include "PhNode3d.hpp"
 #include "PhObject.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
 #include "PhResource.hpp"
 #include "PhScene.hpp"
-#include "PhScene2d.hpp"
 #include "PhScene3d.hpp"
+#include "PhSceneComposite.hpp"
 #include "PhScriptHost.hpp"
 #include "PhScriptSource.hpp"
 #include "PhTypeInfo.hpp"
@@ -237,10 +237,17 @@ template <typename Node> int siblingIndexOf(const Node *node) {
   return it == children.end() ? -1 : static_cast<int>(it - children.begin());
 }
 
+const PhNode3d *ownerOf(const PhComponent3d *component) {
+  return component->getNode();
+}
+const PhLayer *ownerOf(const PhLayerComponent *component) {
+  return component->getLayer();
+}
+
 template <typename Component> int componentIndexOf(const Component *component) {
-  if (!component || !component->getNode())
+  if (!component || !ownerOf(component))
     return -1;
-  auto components = component->getNode()->getAllComponents();
+  auto components = ownerOf(component)->getAllComponents();
   const auto it = std::find(components.begin(), components.end(), component);
   return it == components.end() ? -1
                                 : static_cast<int>(it - components.begin());
@@ -318,15 +325,15 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.tag = node->getTag();
     entry.siblingIndex = siblingIndexOf(node);
     entry.hiddenInHierarchy = node->hasFlag(PhNodeFlag::HiddenInHierarchy);
-  } else if (auto *node = dynamic_cast<const PhNode2d *>(&object)) {
-    entry.objectKind = PhSceneObjectKind::Node2d;
+  } else if (auto *node = dynamic_cast<const PhLayer *>(&object)) {
+    entry.objectKind = PhSceneObjectKind::Layer;
     entry.transformLocked = node->isTransformLocked();
     if (auto *parent = node->getParent())
       entry.parentId = parent->getId();
     entry.active = node->isActive();
     entry.tag = node->getTag();
     entry.siblingIndex = siblingIndexOf(node);
-    entry.hiddenInHierarchy = node->hasFlag(PhNode2dFlag::HiddenInHierarchy);
+    entry.hiddenInHierarchy = node->hasFlag(PhLayerFlag::HiddenInHierarchy);
   } else if (auto *component = dynamic_cast<const PhComponent3d *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Component3d;
     if (auto *node = component->getNode())
@@ -334,9 +341,10 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.active = component->isEnabled();
     entry.siblingIndex = componentIndexOf(component);
     entry.hiddenInHierarchy = component->hasFlag(PhComponentFlag::EditorOnly);
-  } else if (auto *component = dynamic_cast<const PhComponent2d *>(&object)) {
-    entry.objectKind = PhSceneObjectKind::Component2d;
-    if (auto *node = component->getNode())
+  } else if (auto *component =
+                 dynamic_cast<const PhLayerComponent *>(&object)) {
+    entry.objectKind = PhSceneObjectKind::LayerComponent;
+    if (auto *node = component->getLayer())
       entry.parentId = node->getId();
     entry.active = component->isEnabled();
     entry.siblingIndex = componentIndexOf(component);
@@ -366,10 +374,11 @@ PhSceneObjectDirectory buildSceneObjectDirectory(const PhScene &scene) {
       scene3d && scene3d->getRootNode()) {
     directory.rootObjectId = scene3d->getRootNode()->getId();
     directory.rootObjectKind = PhSceneObjectKind::Node3d;
-  } else if (auto *scene2d = dynamic_cast<const PhScene2d *>(&scene);
-             scene2d && scene2d->getRootNode()) {
-    directory.rootObjectId = scene2d->getRootNode()->getId();
-    directory.rootObjectKind = PhSceneObjectKind::Node2d;
+  } else if (auto *sceneComposite =
+                 dynamic_cast<const PhSceneComposite *>(&scene);
+             sceneComposite && sceneComposite->getRootLayer()) {
+    directory.rootObjectId = sceneComposite->getRootLayer()->getId();
+    directory.rootObjectKind = PhSceneObjectKind::Layer;
   } else if (dynamic_cast<const PhGraphScene *>(&scene)) {
     directory.rootObjectKind = PhSceneObjectKind::GraphNode;
   }

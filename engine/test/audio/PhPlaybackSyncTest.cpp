@@ -7,23 +7,23 @@
 #include <PhAudioClip.hpp>
 #include <PhAudioClipResource.hpp>
 #include <PhAudioPlayer.hpp>
-#include <PhAudioPlayerComponent2d.hpp>
+#include <PhAudioPlayerLayerComponent.hpp>
 #include <PhAudioPlayerNode.hpp>
 #include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
 #include <PhGraphPort.hpp>
 #include <PhGraphScene.hpp>
 #include <PhImage.hpp>
+#include <PhLayer.hpp>
 #include <PhManualTriggerNode.hpp>
 #include <PhMediaPlayer.hpp>
 #include <PhMediaTextureResource.hpp>
 #include <PhMovieResource.hpp>
-#include <PhNode2d.hpp>
 #include <PhNullAudioBackend.hpp>
-#include <PhScene2d.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
-#include <PhTimelineComponent2d.hpp>
+#include <PhTimelineLayerComponent.hpp>
 #include <PhTransportNode.hpp>
 #include <chrono>
 #include <cmath>
@@ -185,22 +185,22 @@ TEST_F(PhPlaybackSyncTest, AClipStartsFromThePositionItIsGiven) {
 // players. Each player would start on its own at scene start; the timeline
 // takes them over and starts both on one sample of the mix clock.
 TEST_F(PhPlaybackSyncTest, ATimelineStartsItsClipsOnOneSample) {
-  PhScene2d scene;
+  PhSceneComposite scene;
   PhTimeline timeline;
   auto &track = timeline.addTrack(PhTimelineTrackKind::Audio);
   for (const char *name : {"A", "B"}) {
-    PhNode2d *node = scene.createNode(name);
-    auto player = std::make_shared<PhAudioPlayerComponent2d>();
+    PhLayer *node = scene.createLayer(name);
+    auto player = std::make_shared<PhAudioPlayerLayerComponent>();
     player->setClip(rampClip(rate));
     node->addComponent(player);
     PhTimelineClip clip;
     clip.reference = node->getId();
     track.clips.push_back(clip);
   }
-  auto timelineComponent = std::make_shared<PhTimelineComponent2d>();
-  PhTimelineComponent2d *conductor = timelineComponent.get();
+  auto timelineComponent = std::make_shared<PhTimelineLayerComponent>();
+  PhTimelineLayerComponent *conductor = timelineComponent.get();
   conductor->setTimeline(timeline);
-  scene.createNode("Timeline")->addComponent(timelineComponent);
+  scene.createLayer("Timeline")->addComponent(timelineComponent);
 
   scene.load();
   scene.start();
@@ -225,11 +225,11 @@ TEST_F(PhPlaybackSyncTest, ATimelineStartsItsClipsOnOneSample) {
 // that opens on its first frame -- joins where its clip has got to, on the
 // same sample as the ones that were there from the start.
 TEST_F(PhPlaybackSyncTest, APlayerThatTurnsUpLateJoinsInStep) {
-  PhScene2d scene;
+  PhSceneComposite scene;
   PhTimeline timeline;
   auto &track = timeline.addTrack(PhTimelineTrackKind::Audio);
-  PhNode2d *early = scene.createNode("Early");
-  auto earlyPlayer = std::make_shared<PhAudioPlayerComponent2d>();
+  PhLayer *early = scene.createLayer("Early");
+  auto earlyPlayer = std::make_shared<PhAudioPlayerLayerComponent>();
   earlyPlayer->setClip(rampClip(rate));
   earlyPlayer->setPlayOnStart(false);
   early->addComponent(earlyPlayer);
@@ -238,9 +238,9 @@ TEST_F(PhPlaybackSyncTest, APlayerThatTurnsUpLateJoinsInStep) {
     clip.reference = reference;
     track.clips.push_back(clip);
   }
-  auto conductor = std::make_shared<PhTimelineComponent2d>();
+  auto conductor = std::make_shared<PhTimelineLayerComponent>();
   conductor->setTimeline(timeline);
-  scene.createNode("Timeline")->addComponent(conductor);
+  scene.createLayer("Timeline")->addComponent(conductor);
 
   scene.load();
   scene.start();
@@ -250,9 +250,9 @@ TEST_F(PhPlaybackSyncTest, APlayerThatTurnsUpLateJoinsInStep) {
   }
   ASSERT_TRUE(conductor->playing());
 
-  PhNode2d *late = scene.createNode("Late");
+  PhLayer *late = scene.createLayer("Late");
   late->setId("late");
-  auto latePlayer = std::make_shared<PhAudioPlayerComponent2d>();
+  auto latePlayer = std::make_shared<PhAudioPlayerLayerComponent>();
   latePlayer->setClip(rampClip(rate));
   latePlayer->setPlayOnStart(false);
   late->addComponent(latePlayer);
@@ -279,22 +279,22 @@ TEST_F(PhPlaybackSyncTest, APlayerThatTurnsUpLateJoinsInStep) {
 // sample. Until then the timeline holds its players, though each would start
 // on its own when the scene does.
 TEST_F(PhPlaybackSyncTest, AGraphTransportStartsATimelineInAnotherScene) {
-  auto show = std::make_shared<PhScene2d>();
+  auto show = std::make_shared<PhSceneComposite>();
   PhTimeline timeline;
   auto &track = timeline.addTrack(PhTimelineTrackKind::Audio);
   for (const char *name : {"A", "B"}) {
-    PhNode2d *node = show->createNode(name);
-    auto player = std::make_shared<PhAudioPlayerComponent2d>();
+    PhLayer *node = show->createLayer(name);
+    auto player = std::make_shared<PhAudioPlayerLayerComponent>();
     player->setClip(rampClip(rate));
     node->addComponent(player);
     PhTimelineClip clip;
     clip.reference = node->getId();
     track.clips.push_back(clip);
   }
-  auto conductor = std::make_shared<PhTimelineComponent2d>();
+  auto conductor = std::make_shared<PhTimelineLayerComponent>();
   conductor->setTimeline(timeline);
   conductor->setAutoPlay(false);
-  PhNode2d *timelineNode = show->createNode("Timeline");
+  PhLayer *timelineNode = show->createLayer("Timeline");
   timelineNode->addComponent(conductor);
 
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();

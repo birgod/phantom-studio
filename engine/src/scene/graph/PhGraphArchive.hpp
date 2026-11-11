@@ -9,9 +9,10 @@ class PhGraphScene;
 class PhGraphNode;
 class PhAssetServer;
 
-// Reflection-driven (de)serialization of node graphs. Mirrors PhScene2dArchive:
-// per-type data via reflection, graph structure (ports + connections) walked
-// explicitly. A single node (with its ports) doubles as the prefab unit.
+// Reflection-driven (de)serialization of node graphs. Mirrors
+// PhSceneCompositeArchive: per-type data via reflection, graph structure (ports
+// + connections) walked explicitly. A single node (with its ports) doubles as
+// the prefab unit.
 class PH_API PhGraphArchive {
 public:
   static PhArchive saveNode(const PhGraphNode &node);

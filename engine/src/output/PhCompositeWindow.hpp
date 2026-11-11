@@ -40,8 +40,8 @@ public:
   void close() override;
   bool closeRequested() const override;
   uint32_t windowId() const override;
-  void present(PhLayerCompositor &compositor,
-               const std::vector<PhCompositeLayer> &layers) override;
+  void present(PhOutputCompositor &compositor,
+               const std::vector<PhOutputFeed> &layers) override;
   bool lastPresentDelivered() const override;
   std::shared_ptr<PhDisplayClock> displayClock() const override;
   std::string describe() const override;

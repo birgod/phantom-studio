@@ -10,7 +10,7 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
-#include <PhLayerCompositor.hpp>
+#include <PhOutputCompositor.hpp>
 #include <PhSensors.hpp>
 #include <chrono>
 #include <gtest/gtest.h>
@@ -137,8 +137,8 @@ TEST_F(PhantomNDITest, SenderAppearsOnTheNetworkAndCarriesFrames) {
   auto source = makeSource(*device, 320, 180, 30, 200, 90);
   ASSERT_NE(source, nullptr);
 
-  PhLayerCompositor compositor;
-  PhCompositeLayer layer;
+  PhOutputCompositor compositor;
+  PhOutputFeed layer;
   layer.texture = source.get();
 
   // The readback is pipelined, so the first present only primes it.
@@ -199,8 +199,8 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   auto source = makeSource(*device, 320, 180, 20, 130, 210);
   ASSERT_NE(source, nullptr);
 
-  PhLayerCompositor compositor;
-  PhCompositeLayer layer;
+  PhOutputCompositor compositor;
+  PhOutputFeed layer;
   layer.texture = source.get();
   // Prime the pipelined readback so the sender has something to advertise
   // before the receiver goes looking.
@@ -278,8 +278,8 @@ TEST_F(PhantomNDITest, TheTimecodeRidesTheStream) {
   ASSERT_TRUE(target.open());
   auto source = makeSource(*device, 160, 90, 40, 80, 120);
   ASSERT_NE(source, nullptr);
-  PhLayerCompositor compositor;
-  PhCompositeLayer layer;
+  PhOutputCompositor compositor;
+  PhOutputFeed layer;
   layer.texture = source.get();
 
   std::shared_ptr<PhNdiReceiver> receiver;

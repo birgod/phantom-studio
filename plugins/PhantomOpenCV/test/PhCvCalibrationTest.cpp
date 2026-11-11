@@ -15,6 +15,7 @@
 #include <PhGraphPort.hpp>
 #include <PhHandEyeCalibratorResource.hpp>
 #include <PhImage.hpp>
+#include <PhLayer.hpp>
 #include <PhLensCalibratorResource.hpp>
 #include <PhLensResource.hpp>
 #include <PhLensTable.hpp>
@@ -24,7 +25,6 @@
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
 #include <PhMultiCameraCalibratorResource.hpp>
-#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPanoramicCameraComponent3d.hpp>
 #include <PhPlaceFromCalibratorCommands.hpp>
@@ -38,9 +38,9 @@
 #include <PhProjectorComponent3d.hpp>
 #include <PhRange.hpp>
 #include <PhReflectionArchive.hpp>
-#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dRenderer.hpp>
+#include <PhSceneComposite.hpp>
 #include <PhSensor.hpp>
 #include <PhSensorComponent3d.hpp>
 #include <PhSensors.hpp>
@@ -51,7 +51,7 @@
 #include <PhTransform.hpp>
 #include <PhUndistort.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
-#include <PhWarpComponent2d.hpp>
+#include <PhWarpLayerComponent.hpp>
 #include <PhZoomSweepCalibratorResource.hpp>
 #include <chrono>
 #include <cmath>
@@ -2842,13 +2842,13 @@ TEST_F(PhCvCalibrationRender, AWarpIsFittedToAModelsTexture) {
   const auto points = rig.scanner->getSurfacePoints();
   ASSERT_GT(points.size() / 4, 2000u);
 
-  PhScene2d mapping;
+  PhSceneComposite mapping;
   auto *canvas =
-      mapping.getRootNode()->addChild(std::make_unique<PhNode2d>("Canvas"));
+      mapping.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   canvas->setSize(PhVector2f(1280.0f, 800.0f));
-  auto *layer = canvas->addChild(std::make_unique<PhNode2d>("Layer"));
+  auto *layer = canvas->addChild(std::make_unique<PhLayer>("Layer"));
   layer->setSize(PhVector2f(1280.0f, 800.0f));
-  auto warp = std::make_shared<PhWarpComponent2d>();
+  auto warp = std::make_shared<PhWarpLayerComponent>();
   auto *warpComponent = warp.get();
   layer->addComponent(std::move(warp));
   warpComponent->setStructuredLight(

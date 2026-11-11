@@ -8,7 +8,7 @@
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhImage.hpp>
-#include <PhLayerCompositor.hpp>
+#include <PhOutputCompositor.hpp>
 #include <SpoutDX.h>
 #include <algorithm>
 #include <chrono>
@@ -76,7 +76,8 @@ std::unique_ptr<PhGpuTexture> makeSource(PhGpuDevice &device, uint8_t r,
 }
 
 // The centre pixel of a Direct3D 11 texture, as stored (BGRA for BGRA8).
-std::vector<uint8_t> centrePixel(ID3D11Device *device, ID3D11Texture2D *texture) {
+std::vector<uint8_t> centrePixel(ID3D11Device *device,
+                                 ID3D11Texture2D *texture) {
   D3D11_TEXTURE2D_DESC desc;
   texture->GetDesc(&desc);
   desc.Usage = D3D11_USAGE_STAGING;
@@ -106,8 +107,8 @@ TEST_F(PhantomSpoutTest, OutputIsReceivedByAnotherSpoutReceiver) {
 
   PhSpoutOutputTarget target("PhantomSpoutTest Out", kWidth, kHeight);
   ASSERT_TRUE(target.open());
-  PhLayerCompositor compositor;
-  PhCompositeLayer layer;
+  PhOutputCompositor compositor;
+  PhOutputFeed layer;
   layer.texture = source.get();
 
   // The other application: SpoutDX on a device of its own.

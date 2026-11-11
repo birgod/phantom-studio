@@ -9,7 +9,7 @@
 #include <vector>
 
 class PhCommandServer;
-class PhNode2d;
+class PhLayer;
 class PhNode3d;
 
 // Edits on a set of a scene's objects by id -- the nodes of a 2D or 3D scene,
@@ -68,7 +68,7 @@ PH_API std::string phInsertDroppedNode3d(PhScene &scene,
 // holds yet. A name already numbered is numbered again, not twice.
 PH_API std::string phUniqueChildName(const PhNode3d *parent,
                                      const std::string &name);
-PH_API std::string phUniqueChildName(const PhNode2d *parent,
+PH_API std::string phUniqueChildName(const PhLayer *parent,
                                      const std::string &name);
 
 // The node `id` hangs under; empty at the top level (or for no node).

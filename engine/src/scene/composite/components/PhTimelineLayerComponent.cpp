@@ -1,0 +1,165 @@
+#include "PhTimelineLayerComponent.hpp"
+#include "PhAudioServer.hpp"
+#include "PhDeviceResource.hpp"
+#include "PhEngine.hpp"
+#include "PhLayer.hpp"
+#include "PhReflection.hpp"
+#include "PhScene.hpp"
+#include "PhTimecodeChase.hpp"
+#include "PhTimelineResource.hpp"
+#include <algorithm>
+
+PhTimelineLayerComponent::PhTimelineLayerComponent() { setName("Timeline"); }
+
+PhTimelineLayerComponent::~PhTimelineLayerComponent() = default;
+
+PhScene *PhTimelineLayerComponent::scene() const {
+  PhLayer *node = getLayer();
+  return node ? node->getScene() : nullptr;
+}
+
+PhRef<PhTimelineResource> PhTimelineLayerComponent::timelineResource() const {
+  return _timelineRef.shared();
+}
+
+void PhTimelineLayerComponent::setTimelineResource(
+    PhRef<PhTimelineResource> resource) {
+  if (_timelineRef.shared() == resource.shared())
+    return;
+  _timelineRef = resource.shared();
+  syncTimelineOverride();
+  notifyPropertyChanged("timelineResource");
+}
+
+void PhTimelineLayerComponent::syncTimelineOverride() {
+  if (auto *resource = _timelineRef.get()) {
+    if (!resource->isLoaded())
+      resource->load();
+    _player.setTimelineOverride(&resource->timeline());
+  } else {
+    _player.setTimelineOverride(nullptr);
+  }
+}
+
+PhRef<PhDeviceResource> PhTimelineLayerComponent::chaseDevice() const {
+  return _chaseDevice.shared();
+}
+
+void PhTimelineLayerComponent::setChaseDevice(PhRef<PhDeviceResource> device) {
+  if (_chaseDevice.shared() == device.shared())
+    return;
+  _chaseDevice = device.shared();
+  applyChase();
+  notifyPropertyChanged("chaseDevice");
+}
+
+void PhTimelineLayerComponent::setChaseOffset(const std::string &offset) {
+  if (_chaseOffset == offset)
+    return;
+  _chaseOffset = offset;
+  notifyPropertyChanged("chaseOffset");
+}
+
+void PhTimelineLayerComponent::setChaseTolerance(double seconds) {
+  seconds = std::clamp(seconds, 0.001, 10.0);
+  if (_chaseTolerance == seconds)
+    return;
+  _chaseTolerance = seconds;
+  applyChase();
+  notifyPropertyChanged("chaseTolerance");
+}
+
+void PhTimelineLayerComponent::applyChase() {
+  if (!_chaseDevice.get()) {
+    _player.setChase(nullptr);
+    return;
+  }
+  // The component owns the player, so it outlives the call.
+  _player.setChase(
+      [this] { return phTimecodeChase(_chaseDevice.get(), _chaseOffset); },
+      _chaseTolerance);
+}
+
+std::string PhTimelineLayerComponent::lastMarker() const {
+  const uint64_t count = _player.markerSequence();
+  const auto markers = _player.markersSince(count > 0 ? count - 1 : 0);
+  return markers.empty() ? std::string() : markers.back().name;
+}
+
+void PhTimelineLayerComponent::evaluateNow() {
+  if (auto *s = scene())
+    _player.evaluate(s);
+}
+
+void PhTimelineLayerComponent::onStart() {
+  syncTimelineOverride();
+  // The mix clock, so the players it starts are started on their own clock.
+  if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+    _player.setClock([audio] { return audio->mixTime(); });
+  applyChase();
+  if (_autoPlay && !_player.chasing())
+    _player.play();
+}
+
+void PhTimelineLayerComponent::onStop() { _player.stop(); }
+
+void PhTimelineLayerComponent::onUpdate(double deltaTime) {
+  auto *s = scene();
+  if (!s)
+    return;
+  _player.advance(deltaTime);
+  _player.evaluate(s);
+}
+
+PH_REGISTRATION {
+  PhType<PhTimelineLayerComponent>("TimelineLayerComponent")
+      .module("SceneComposite")
+      .constructor<>()
+      .base_class<PhLayerComponent>()
+      .type_meta(PhMeta::NodePreset, "Timeline")
+      .type_meta(PhMeta::PresetCategory, "Composite")
+      .property("timelineResource", &PhTimelineLayerComponent::timelineResource,
+                &PhTimelineLayerComponent::setTimelineResource)
+      .property("timeline", &PhTimelineLayerComponent::getTimeline,
+                &PhTimelineLayerComponent::setTimeline)
+      .property("autoPlay", &PhTimelineLayerComponent::autoPlay,
+                &PhTimelineLayerComponent::setAutoPlay)
+      .property("loop", &PhTimelineLayerComponent::loop,
+                &PhTimelineLayerComponent::setLoop)
+      .property("speed", &PhTimelineLayerComponent::speed,
+                &PhTimelineLayerComponent::setSpeed)
+      .readonly_property("playing", &PhTimelineLayerComponent::playing)
+      .property("chaseDevice", &PhTimelineLayerComponent::chaseDevice,
+                &PhTimelineLayerComponent::setChaseDevice)
+      .meta(PhMeta::Description,
+            "A timecode device to follow (an LTC Reader): the timeline plays, "
+            "parks and locates with its code instead of its own play and "
+            "stop.")
+      .property(
+          "chaseOffset",
+          [](const PhTimelineLayerComponent &c) { return c.chaseOffset(); },
+          [](PhTimelineLayerComponent &c, const std::string &v) {
+            c.setChaseOffset(v);
+          })
+      .meta(PhMeta::Description,
+            "The timecode at the timeline's beginning, \"01:00:00:00\".")
+      .property("chaseTolerance", &PhTimelineLayerComponent::chaseTolerance,
+                &PhTimelineLayerComponent::setChaseTolerance)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Max, 10.0)
+      .meta(PhMeta::Description,
+            "Seconds the timeline may be off the code before it is put back "
+            "where the code is.")
+      .readonly_property("chaseStatus", &PhTimelineLayerComponent::chaseStatus)
+      .meta(PhMeta::Transient, true)
+      .readonly_property("lastMarker", &PhTimelineLayerComponent::lastMarker)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description, "The last marker the playhead played through.")
+      .readonly_property("markerCount", &PhTimelineLayerComponent::markerCount)
+      .meta(PhMeta::Transient, true)
+      .method("play", &PhTimelineLayerComponent::play)
+      .method("pause", &PhTimelineLayerComponent::pause)
+      .method("stop", &PhTimelineLayerComponent::stop)
+      .method("cue", &PhTimelineLayerComponent::cue)
+      .params({"time"});
+}

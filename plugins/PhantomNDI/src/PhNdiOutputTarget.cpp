@@ -2,18 +2,18 @@
 #include "PhNdiRuntime.hpp" // pulls in the SDK headers with their prerequisites
 #include <PhAudioBus.hpp>
 #include <PhEngine.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhGpuDevice.hpp>
 #include <PhGpuServer.hpp>
 #include <PhGpuTexture.hpp>
 #include <PhLog.hpp>
-#include <PhFrameStamp.hpp>
 #include <PhOutputSender.hpp>
 #include <PhSensors.hpp>
 #include <algorithm>
 #include <atomic>
-#include <mutex>
 #include <cmath>
+#include <mutex>
 #include <vector>
 
 namespace {
@@ -241,8 +241,8 @@ void PhNdiOutputTarget::setAudioTap(PhAudioTap *tap) {
   _impl->thread.withSenderParked([this, tap] { _impl->tap = tap; });
 }
 
-void PhNdiOutputTarget::present(PhLayerCompositor &compositor,
-                                const std::vector<PhCompositeLayer> &layers) {
+void PhNdiOutputTarget::present(PhOutputCompositor &compositor,
+                                const std::vector<PhOutputFeed> &layers) {
   if (!_impl->sender)
     return;
   auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();

@@ -368,7 +368,7 @@ Rectangle {
                 // inspected (not a node / object / resource inside it).
                 PhPlaybackBar {
                     visible: propertyModel.hasScene && !propertyModel.hasObject &&
-                             !propertyModel.hasNode && !propertyModel.hasNode2d &&
+                             !propertyModel.hasNode && !propertyModel.hasLayer &&
                              !propertyModel.hasResource
                     running: propertyModel.sceneRunning
                     paused: propertyModel.scenePaused
@@ -469,7 +469,7 @@ Rectangle {
             // Scene-level properties belong to the scene itself: only show them
             // when nothing more specific (node / object / resource) is selected.
             model: (propertyModel.hasScene && !propertyModel.hasObject &&
-                    !propertyModel.hasNode && !propertyModel.hasNode2d &&
+                    !propertyModel.hasNode && !propertyModel.hasLayer &&
                     !propertyModel.hasResource)
                    ? propertyModel.sceneProperties : []
             delegate: PropertyField {
@@ -724,7 +724,7 @@ Rectangle {
 
         // Transform: a card like the components below, so the values line up.
         PropertyCard {
-            visible: propertyModel.hasNode2d
+            visible: propertyModel.hasLayer
             title: "Transform"; cardKey: "Transform"
             hasMenu: true
             onMenuRequested: propertyModel.showTransformMenu(true)
@@ -806,14 +806,14 @@ Rectangle {
             }
         }
 
-        Rectangle { visible: propertyModel.hasNode2d; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
+        Rectangle { visible: propertyModel.hasLayer; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
             Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                    leftPadding: 8; text: "Components"; color: theme.color.section.title
                    font.pixelSize: theme.font.size.normal; font.bold: true } }
 
         // With several selected, only the components every one of them has.
         PhLabel {
-            visible: propertyModel.hasNode2d && propertyModel.hiddenComponentCount > 0
+            visible: propertyModel.hasLayer && propertyModel.hiddenComponentCount > 0
             Layout.fillWidth: true; leftPadding: 8; rightPadding: 8
             wrapMode: Text.WordWrap; color: theme.color.textMuted
             font.pixelSize: theme.font.size.small
@@ -824,7 +824,7 @@ Rectangle {
 
         Repeater {
             id: components2dRepeater
-            model: propertyModel.hasNode2d ? propertyModel.components2d : []
+            model: propertyModel.hasLayer ? propertyModel.components2d : []
             delegate: PropertyCard {
                 id: comp2dDelegate
                 title: modelData.type ?? ""
@@ -837,8 +837,8 @@ Rectangle {
                 readonly property bool editable: !propertyModel.headerLocked && !cardLocked
                 dropAbove: root.dropMarkAbove(true, compIndex)
                 dropBelow: root.dropMarkBelow(true, components2dRepeater, compIndex)
-                onEnabledToggled: on => propertyModel.setComponent2dProperty(compIndex, "enabled", on)
-                onLockToggled: propertyModel.setComponent2dProperty(compIndex, "locked", !cardLocked)
+                onEnabledToggled: on => propertyModel.setLayerComponentProperty(compIndex, "enabled", on)
+                onLockToggled: propertyModel.setLayerComponentProperty(compIndex, "locked", !cardLocked)
                 onMenuRequested: propertyModel.showComponentMenu(compIndex, true)
                 dragBounds: root
                 dragDescriptor: propertyModel.componentDrag(compIndex, true)
@@ -866,7 +866,7 @@ Rectangle {
                             text: qsTr("Edit")
                             font.pixelSize: theme.font.size.tiny
                             implicitHeight: 18
-                            onClicked: propertyModel.editComponent2dScript(
+                            onClicked: propertyModel.editLayerComponentScript(
                                            comp2dDelegate.compIndex)
                         }
                         PhToolButton {
@@ -876,7 +876,7 @@ Rectangle {
                             font.pixelSize: theme.font.size.tiny
                             implicitHeight: 18
                             enabled: comp2dDelegate.editable
-                            onClicked: propertyModel.reassignComponent2dScript(
+                            onClicked: propertyModel.reassignLayerComponentScript(
                                            comp2dDelegate.compIndex)
                         }
                         PhToolButton {
@@ -884,7 +884,7 @@ Rectangle {
                             font.pixelSize: theme.font.size.tiny
                             implicitHeight: 18
                             enabled: comp2dDelegate.editable
-                            onClicked: propertyModel.removeComponent2dScript(
+                            onClicked: propertyModel.removeLayerComponentScript(
                                            comp2dDelegate.compIndex)
                         }
                     }
@@ -898,7 +898,7 @@ Rectangle {
                             labelColumn: root.labels
                             revisionKey: propertyModel.revision
                             objectKey: propertyModel.nodeKey2d
-                            commit: (n, v) => propertyModel.setComponent2dProperty(comp2dDelegate.compIndex, n, v)
+                            commit: (n, v) => propertyModel.setLayerComponentProperty(comp2dDelegate.compIndex, n, v)
                             refCandidatesFor: t => propertyModel.getRefCandidates(t)
                             commitRef: (n, id) => propertyModel.setRefProperty2d(comp2dDelegate.compIndex, n, id)
                             commitRefAsset: (n, p) => propertyModel.setRefPropertyFromAsset2d(comp2dDelegate.compIndex, n, p)
@@ -911,7 +911,7 @@ Rectangle {
         }
 
         PhButton {
-            visible: propertyModel.hasNode2d; text: "Add Component"
+            visible: propertyModel.hasLayer; text: "Add Component"
             enabled: !propertyModel.headerLocked
             Layout.fillWidth: true; font.pixelSize: theme.font.size.tiny; implicitHeight: 22
             onClicked: propertyModel.showAddComponentMenu2d()

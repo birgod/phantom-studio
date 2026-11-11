@@ -1,6 +1,6 @@
 #include "PhDeleteNodeCommand.hpp"
 
-#include "PhNode2d.hpp"
+#include "PhLayer.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 
@@ -11,9 +11,9 @@ PH_REGISTRATION {
       .constructor<PhNode3d *>()
       .params({"node"});
 
-  PhType<PhDeleteNodeCommand<PhNode2d>>("DeleteNode2dCommand")
+  PhType<PhDeleteNodeCommand<PhLayer>>("DeleteLayerCommand")
       .module("Operation")
       .base_class<PhCommand>()
-      .constructor<PhNode2d *>()
-      .params({"node"});
+      .constructor<PhLayer *>()
+      .params({"layer"});
 }
