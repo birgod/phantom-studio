@@ -527,8 +527,8 @@ std::vector<std::string> phSelectableSceneObjects(PhScene &scene) {
           !node->isLockedInHierarchy())
         ids.push_back(node->getId());
     } else if (auto *node2d = dynamic_cast<PhLayer *>(object)) {
-      if (!node2d->hasFlag(PhLayerFlag::NotSelectable) &&
-          !node2d->hasFlag(PhLayerFlag::HiddenInHierarchy) &&
+      if (!node2d->hasFlag(PhNodeFlag::NotSelectable) &&
+          !node2d->hasFlag(PhNodeFlag::HiddenInHierarchy) &&
           !node2d->isLockedInHierarchy())
         ids.push_back(node2d->getId());
     } else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object)) {

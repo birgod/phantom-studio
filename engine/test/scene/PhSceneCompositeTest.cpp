@@ -1180,7 +1180,7 @@ TEST(PhSceneCompositeTest, AnEditorOnlyNodeIsDrawnByTheEditorAlone) {
   auto *layer = layerOwned.get();
   auto previewOwned = std::make_unique<PhLayer>("Preview");
   auto *preview = previewOwned.get();
-  preview->setFlag(PhLayerFlag::EditorOnly);
+  preview->setFlag(PhNodeFlag::EditorOnly);
   auto *item = preview->addChild(std::make_unique<PhLayer>("Item"));
   canvas.addChild(std::move(layerOwned));
   canvas.addChild(std::move(previewOwned));

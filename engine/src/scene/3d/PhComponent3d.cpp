@@ -5,10 +5,6 @@
 #include <array>
 #include <limits>
 
-struct PhComponent3d::Impl {
-  PhNode3d *node = nullptr;
-  uint32_t flags = 0;
-};
 
 namespace {
 
@@ -121,58 +117,29 @@ bool PhRectPickContext::mayOverlap(const PhAABB &box) const {
          lo.y() <= max.y();
 }
 
-PhComponent3d::PhComponent3d() : _impl(std::make_unique<Impl>()) {}
+PhComponent3d::PhComponent3d() = default;
+PhComponent3d::~PhComponent3d() = default;
 
-PhComponent3d::~PhComponent3d() {
-  if (_impl->node) {
-    _impl->node->removeComponent(this);
-  }
+PhNode3d *PhComponent3d::getNode() const {
+  return static_cast<PhNode3d *>(ownerNode());
 }
 
-PhNode3d *PhComponent3d::getNode() const { return _impl->node; }
-
-void PhComponent3d::setNode(PhNode3d *node) {
-  if (_impl->node == node) {
-    return;
-  }
-  _impl->node = node;
-  // Its node's scene's, as the node is; kept when it leaves.
-  if (PhScene *scene = node ? node->getScene() : nullptr)
-    setAffinity(scene);
-  notifyPropertyChanged("node");
-}
-
-bool PhComponent3d::isLockedInHierarchy() const {
-  if (isLocked())
-    return true;
-  return _impl->node && _impl->node->isLockedInHierarchy();
-}
-
-void PhComponent3d::setFlag(PhComponentFlag flag, bool enabled) {
-  if (enabled)
-    _impl->flags |= static_cast<uint32_t>(flag);
-  else
-    _impl->flags &= ~static_cast<uint32_t>(flag);
-}
-
-bool PhComponent3d::hasFlag(PhComponentFlag flag) const {
-  return _impl->flags & static_cast<uint32_t>(flag);
-}
+void PhComponent3d::onOwnerChanged() { notifyPropertyChanged("node"); }
 
 PhTransformf &PhComponent3d::transform() {
   static thread_local PhTransformf dummy;
-  if (!_impl->node) {
+  auto *node = getNode();
+  if (!node)
     return dummy;
-  }
-  return _impl->node->transform();
+  return node->transform();
 }
 
 const PhTransformf &PhComponent3d::transform() const {
   static thread_local PhTransformf dummy;
-  if (!_impl->node) {
+  auto *node = getNode();
+  if (!node)
     return dummy;
-  }
-  return _impl->node->transform();
+  return node->transform();
 }
 
 PH_REGISTRATION {
@@ -187,7 +154,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Script")
       .type_meta(PhMeta::PresetCategory, "3D")
       .scriptable()
-      .base_class<PhSceneObject>()
+      .base_class<PhNodeComponent>()
       .readonly_property("node", &PhComponent3d::getNode)
       .method("getNode", &PhComponent3d::getNode);
 }

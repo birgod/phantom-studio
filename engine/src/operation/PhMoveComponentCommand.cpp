@@ -1,5 +1,7 @@
 #include "PhMoveComponentCommand.hpp"
+#include "PhComponent3d.hpp"
 #include "PhLayer.hpp"
+#include "PhLayerComponent.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 

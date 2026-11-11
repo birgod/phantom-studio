@@ -2,34 +2,19 @@
 
 #include "PhApi.hpp"
 #include "PhMatrix.hpp"
-#include "PhSceneObject.hpp"
+#include "PhNodeComponent.hpp"
 #include "PhVector.hpp"
 #include <memory>
 
 class PhLayer;
 class PhGpuCommandBuffer;
 
-class PH_API PhLayerComponent : public PhSceneObject {
-private:
-  struct Impl;
-  std::unique_ptr<Impl> _impl;
-
+class PH_API PhLayerComponent : public PhNodeComponent {
 public:
   PhLayerComponent();
   ~PhLayerComponent() override;
 
-  PhLayerComponent(const PhLayerComponent &) = delete;
-  PhLayerComponent &operator=(const PhLayerComponent &) = delete;
-  PhLayerComponent(PhLayerComponent &&) = delete;
-  PhLayerComponent &operator=(PhLayerComponent &&) = delete;
-
   PhLayer *getLayer() const;
-  virtual void setLayer(PhLayer *node);
-
-  bool isLockedInHierarchy() const override;
-
-  void setFlag(PhComponentFlag flag, bool enabled = true);
-  bool hasFlag(PhComponentFlag flag) const;
 
   // Drawable components (sprite, text, ...) override these. The scene drives
   // every component through this interface, so it needs no per-type knowledge.
@@ -53,14 +38,6 @@ public:
 
   // --- Children -------------------------------------------------------------
 
-  // Whether `child` of this component's node takes part in the scene. A
-  // switcher shows one child of many; everything else shows all of them. A
-  // child that is not shown is inactive in hierarchy -- not drawn, not
-  // updated, its content paused -- exactly as if its own `active` were off.
-  //
-  // Whoever changes the answer calls PhLayer::refreshActivity() on the node.
-  virtual bool showsChild(const PhLayer & /*child*/) const { return true; }
-
   // Whether this component draws its node's children itself right now, into a
   // pass of its own. Whatever draws the node then stops there rather than
   // descending (a canvas does the same for a canvas inside it).
@@ -70,20 +47,6 @@ public:
   // components of every node about to be drawn, before that pass opens -- a
   // render pass cannot be opened inside another.
   virtual void renderOffscreen2d(PhGpuCommandBuffer & /*cb*/) {}
-
-  // --- Activity -------------------------------------------------------------
-
-  // The component started or stopped taking part in the scene: its node's
-  // `active`, an ancestor's, a switcher choosing another child, or its own
-  // `enabled`. Content with a clock of its own (a movie) pauses here rather
-  // than playing on unseen. A component is told only of changes; until then
-  // it may assume it is active.
-  virtual void onActiveInHierarchyChanged(bool /*active*/) {}
-
-  // Whether this component takes part: enabled, and its node is active in
-  // hierarchy as last told (`nodeActive`). Tells onActiveInHierarchyChanged
-  // when the answer changes. Driven by the node and by `enabled`.
-  void noteActivity(bool nodeActive);
 
   // Start over: whatever this plays over time goes back to its beginning.
   // Asked by whoever shows it anew -- a switcher selecting a branch.
@@ -97,7 +60,4 @@ public:
   // author, a drag, or a restored scene -- is never overwritten, so this can
   // be opinionated without being in the way.
   virtual PhVector2f preferredLayerSize() const { return {0.0f, 0.0f}; }
-
-protected:
-  void onEnabledChanged(bool enabled) override;
 };

@@ -60,7 +60,8 @@ public:
   // The layers inside are the size of what they switch between.
   PhVector2f preferredLayerSize() const override;
 
-  bool showsChild(const PhLayer &child) const override;
+  bool choosesChildren() const override { return true; }
+  bool showsChild(const PhSceneNode &child) const override;
   bool drawsChildren() const override;
   void renderOffscreen2d(PhGpuCommandBuffer &cb) override;
   void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;

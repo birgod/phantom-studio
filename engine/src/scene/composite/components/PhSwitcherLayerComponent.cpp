@@ -19,7 +19,7 @@ std::vector<PhLayer *> choicesOf(const PhLayer *node) {
   if (!node)
     return out;
   for (auto *child : node->getChildren())
-    if (child && !child->hasFlag(PhLayerFlag::EditorOnly))
+    if (child && !child->hasFlag(PhNodeFlag::EditorOnly))
       out.push_back(child);
   return out;
 }
@@ -140,8 +140,8 @@ PhVector2f PhSwitcherLayerComponent::preferredLayerSize() const {
   return parent ? parent->size() : PhVector2f{0.0f, 0.0f};
 }
 
-bool PhSwitcherLayerComponent::showsChild(const PhLayer &child) const {
-  if (child.hasFlag(PhLayerFlag::EditorOnly))
+bool PhSwitcherLayerComponent::showsChild(const PhSceneNode &child) const {
+  if (child.hasFlag(PhNodeFlag::EditorOnly))
     return true;
   if (&child == selectedChild())
     return true;

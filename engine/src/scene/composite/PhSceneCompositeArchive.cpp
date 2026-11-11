@@ -66,7 +66,7 @@ PhArchive saveLayerImpl(const PhLayer &node, const PhArchiveRefResolver &refs) {
 
   PhArchive children = PhArchive::array();
   for (auto *child : node.getChildren())
-    if (child && !child->hasFlag(PhLayerFlag::NotSerializable))
+    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
       children.push(saveLayerImpl(*child, refs));
   n["children"] = std::move(children);
 
@@ -153,7 +153,7 @@ PhArchive PhSceneCompositeArchive::saveScene(const PhSceneComposite &scene) {
 
   PhArchive nodes = PhArchive::array();
   for (auto *child : scene.getRootLayer()->getChildren())
-    if (child && !child->hasFlag(PhLayerFlag::NotSerializable))
+    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
       nodes.push(saveLayerImpl(*child, refs));
   root["nodes"] = std::move(nodes);
   return root;

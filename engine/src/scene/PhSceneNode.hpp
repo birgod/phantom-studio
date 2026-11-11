@@ -1,0 +1,319 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhNodeComponent.hpp"
+#include "PhSceneObject.hpp"
+#include "PhVariant.hpp"
+#include <concepts>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <typeindex>
+#include <vector>
+
+class PhScene;
+
+enum class PhNodeFlag : uint32_t {
+  EditorOnly = 1u << 0,
+  HiddenInHierarchy = 1u << 1,
+  NotSerializable = 1u << 2,
+  NotSelectable = 1u << 3,
+};
+
+/**
+ * @brief What every kind of node shares: a tree, components, a lifecycle
+ *
+ * A node is owned by its parent (a scene owns its root). Ownership comes in
+ * and goes out as a std::unique_ptr; everything else is borrowed. Components
+ * are shared: the reflection that makes them by name hands out shared_ptr.
+ *
+ * Written once for every kind (PhNode3d, PhLayer, PhNode2d). A kind adds its
+ * transform and what it alone does, and gets the typed half of this --
+ * getParent() returning its own type, components of its own base -- from
+ * PhSceneNodeOf. What differs between kinds is asked through the protected
+ * hooks.
+ */
+class PH_API PhSceneNode : public PhSceneObject {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+  static void releaseLifecycleFor(PhSceneNode &child, const PhSceneNode *parent);
+  static void syncLifecycleTo(PhSceneNode &child, const PhSceneNode *parent);
+  void refreshChildren();
+
+protected:
+  PhSceneNode();
+
+  // --- What a kind answers ------------------------------------------------
+
+  // Whether `component` is one of this kind's (a 3D component on a 3D node).
+  virtual bool acceptsComponent(const PhNodeComponent &component) const = 0;
+  // A new component of this kind made by name, or null.
+  virtual std::shared_ptr<PhNodeComponent>
+  makeComponent(const std::string &typeName) const = 0;
+  // Whether `name` (the part before any '.') is one the transform lock covers.
+  virtual bool coversTransformProperty(std::string_view name) const = 0;
+  // The node was put under another parent, or taken out (parent null).
+  virtual void onParentChanged() {}
+  // A component was added (it is already in the list and loaded as needed).
+  virtual void onComponentAdded(PhNodeComponent & /*component*/) {}
+
+  void adoptChildNode(std::unique_ptr<PhSceneNode> child, size_t index);
+  // The components of exactly `type`, in node order; null when none.
+  const std::vector<PhNodeComponent *> *
+  componentsOfExactType(std::type_index type) const;
+
+public:
+  ~PhSceneNode() override;
+
+  PhSceneNode(const PhSceneNode &) = delete;
+  PhSceneNode &operator=(const PhSceneNode &) = delete;
+  PhSceneNode(PhSceneNode &&) = delete;
+  PhSceneNode &operator=(PhSceneNode &&) = delete;
+
+  // --- Tree ---------------------------------------------------------------
+
+  PhSceneNode *parentNode() const;
+  PhSceneNode *childNode(size_t index) const;
+  size_t getChildCount() const;
+  std::vector<PhSceneNode *> childNodes() const;
+  // Moves this node, already in a tree, under `parent` at `index` (past the
+  // end appends). Ownership stays in the tree, so a move within one scene
+  // keeps the node loaded and started.
+  void moveNodeTo(PhSceneNode &parent, size_t index = SIZE_MAX);
+  // Detaches `child` and hands its ownership back; null when it is not one of
+  // this node's children.
+  std::unique_ptr<PhSceneNode> takeChildNode(PhSceneNode *child);
+  PhSceneNode *findChildNode(const std::string &name,
+                             bool recursive = false) const;
+  // The node `path` names below this one: child names joined by '/'
+  // ("Armature/Hips/Spine"); empty is this node. Where siblings share a name,
+  // the first. Null when there is no such node.
+  PhSceneNode *findNodeByPath(const std::string &path) const;
+
+  // --- Components ---------------------------------------------------------
+
+  // Name of the component already here that a new one of `typeName` would
+  // conflict with, or empty when it may be added. See PhComponentRules.hpp.
+  std::string componentConflict(const std::string &typeName) const;
+  std::string componentConflict(const PhNodeComponent &component) const;
+  // At `index` among the components (past the end appends). Ignored when it
+  // is not this kind's or conflicts with one already here.
+  void insertNodeComponent(std::shared_ptr<PhNodeComponent> component,
+                           size_t index);
+  // Puts a component already here at `index` (clamped), without detaching it:
+  // its lifecycle is untouched. Order is what the scene is saved and driven in.
+  bool moveComponent(PhNodeComponent *component, size_t index);
+  // Where `component` sits among the components, or SIZE_MAX.
+  size_t getComponentIndex(const PhNodeComponent *component) const;
+  // Made by name, with the companions its type declares
+  // (type_meta("companionComponents", "TypeA,TypeB")).
+  PhNodeComponent *createNodeComponent(const std::string &typeName);
+  PhNodeComponent *createNodeComponentWithProperties(
+      const std::string &typeName,
+      const std::map<std::string, PhVariant> &properties);
+  void removeComponent(PhNodeComponent *component);
+  std::shared_ptr<PhNodeComponent> detachNodeComponent(PhNodeComponent *component);
+  std::shared_ptr<PhNodeComponent> nodeComponentShared(size_t index) const;
+  size_t getComponentCount() const;
+  std::vector<PhNodeComponent *> nodeComponents() const;
+  PhNodeComponent *findNodeComponent(const std::string &typeName) const;
+  std::vector<PhNodeComponent *>
+  findNodeComponents(const std::string &typeName) const;
+  PhNodeComponent *findNodeComponentInChildren(const std::string &typeName) const;
+  PhNodeComponent *findNodeComponentInParent(const std::string &typeName) const;
+
+  // --- Lifecycle ----------------------------------------------------------
+
+  void load() override;
+  void unload() override;
+  void start() override;
+  void stop() override;
+  void update(double deltaTime) override;
+  bool onEvent(const PhEvent &event) override;
+
+  // --- Activity -----------------------------------------------------------
+
+  void setActive(bool active);
+  bool isActive() const;
+  // Its own `active`, and every component of the parent that chooses children
+  // shows it.
+  bool isShown() const;
+  // Shown, and so is every ancestor.
+  bool isActiveInHierarchy() const;
+  // Tells the components of this node and every node under it when whether
+  // they take part changed. Called by whatever changes the answer.
+  void refreshActivity();
+
+  // --- Locks, tag, flags --------------------------------------------------
+
+  bool isLockedInHierarchy() const override;
+  // Transform lock: the transform (the property panel's Transform card) takes
+  // no edits from the editor, while the components still do. Inside the
+  // node's own lock, which holds the transform too. Not inherited: a child's
+  // transform is its own.
+  bool isTransformLocked() const;
+  void setTransformLocked(bool locked);
+  // Either lock holds the transform: what a gizmo asks before moving it.
+  bool isTransformLockedInHierarchy() const;
+  bool isPropertyLocked(std::string_view name) const override;
+
+  void setTag(const std::string &tag);
+  const std::string &getTag() const;
+  void setFlags(uint32_t flags);
+  uint32_t getFlags() const;
+  void setFlag(PhNodeFlag flag, bool enabled = true);
+  bool hasFlag(PhNodeFlag flag) const;
+
+  PhScene *getScene() const;
+  void setScene(PhScene *scene);
+};
+
+/**
+ * @brief The typed half of a kind of node
+ *
+ * `Self` is the kind (PhNode3d), `Component` its component base
+ * (PhComponent3d). Everything here is PhSceneNode's, said in those types, so
+ * a kind writes none of it. What it still writes is the two hooks that need
+ * its component base complete (acceptsComponent, makeComponent), in its own
+ * source file, so its header can keep the component base declared only.
+ */
+template <class Self, class Component>
+class PhSceneNodeOf : public PhSceneNode {
+public:
+  using ComponentType = Component;
+
+  Self *getParent() const { return static_cast<Self *>(parentNode()); }
+  Self *getChild(size_t index) const {
+    return static_cast<Self *>(childNode(index));
+  }
+  std::vector<Self *> getChildren() const {
+    std::vector<Self *> children;
+    children.reserve(getChildCount());
+    for (size_t i = 0; i < getChildCount(); ++i)
+      children.push_back(getChild(i));
+    return children;
+  }
+  // Takes `child` and hands it back borrowed. Past the end appends.
+  template <std::derived_from<Self> T> T *addChild(std::unique_ptr<T> child) {
+    return insertChild(std::move(child), SIZE_MAX);
+  }
+  template <std::derived_from<Self> T>
+  T *insertChild(std::unique_ptr<T> child, size_t index) {
+    T *added = child.get();
+    adoptChildNode(std::move(child), index);
+    return added;
+  }
+  void moveTo(Self &parent, size_t index = SIZE_MAX) {
+    moveNodeTo(parent, index);
+  }
+  std::unique_ptr<Self> takeChild(Self *child) {
+    return std::unique_ptr<Self>(
+        static_cast<Self *>(takeChildNode(child).release()));
+  }
+  Self *findChild(const std::string &name, bool recursive = false) const {
+    return static_cast<Self *>(findChildNode(name, recursive));
+  }
+  Self *findByPath(const std::string &path) const {
+    return static_cast<Self *>(findNodeByPath(path));
+  }
+
+  // Ignores `component` when it conflicts with one already on the node.
+  void addComponent(std::shared_ptr<Component> component) {
+    insertNodeComponent(std::move(component), SIZE_MAX);
+  }
+  void insertComponent(std::shared_ptr<Component> component, size_t index) {
+    insertNodeComponent(std::move(component), index);
+  }
+  Component *createComponent(const std::string &typeName) {
+    return static_cast<Component *>(createNodeComponent(typeName));
+  }
+  Component *createComponentWithProperties(
+      const std::string &typeName,
+      const std::map<std::string, PhVariant> &properties) {
+    return static_cast<Component *>(
+        createNodeComponentWithProperties(typeName, properties));
+  }
+  std::shared_ptr<Component> detachComponent(Component *component) {
+    return std::static_pointer_cast<Component>(detachNodeComponent(component));
+  }
+  std::shared_ptr<Component> getComponentShared(size_t index) const {
+    return std::static_pointer_cast<Component>(nodeComponentShared(index));
+  }
+  std::vector<Component *> getAllComponents() const {
+    std::vector<Component *> components;
+    components.reserve(getComponentCount());
+    for (auto *component : nodeComponents())
+      components.push_back(static_cast<Component *>(component));
+    return components;
+  }
+  Component *findComponent(const std::string &typeName) const {
+    return static_cast<Component *>(findNodeComponent(typeName));
+  }
+  std::vector<Component *> findComponents(const std::string &typeName) const {
+    std::vector<Component *> found;
+    for (auto *component : findNodeComponents(typeName))
+      found.push_back(static_cast<Component *>(component));
+    return found;
+  }
+  Component *findComponentInChildren(const std::string &typeName) const {
+    return static_cast<Component *>(findNodeComponentInChildren(typeName));
+  }
+  Component *findComponentInParent(const std::string &typeName) const {
+    return static_cast<Component *>(findNodeComponentInParent(typeName));
+  }
+
+  template <typename T> T *getComponent() const {
+    if (const auto *exact = componentsOfExactType(typeid(T));
+        exact && !exact->empty())
+      return dynamic_cast<T *>(exact->front());
+    for (auto *component : nodeComponents())
+      if (auto *derived = dynamic_cast<T *>(component))
+        return derived;
+    return nullptr;
+  }
+  // The first enabled component that is a T: what a lookup among siblings
+  // that a switched-off component must not answer asks.
+  template <typename T> T *getEnabledComponent() const {
+    for (auto *component : nodeComponents())
+      if (auto *derived = dynamic_cast<T *>(component);
+          derived && component->isEnabled())
+        return derived;
+    return nullptr;
+  }
+  template <typename T> std::vector<T *> getComponents() const {
+    std::vector<T *> result;
+    if (const auto *exact = componentsOfExactType(typeid(T))) {
+      result.reserve(exact->size());
+      for (auto *component : *exact)
+        result.push_back(dynamic_cast<T *>(component));
+      return result;
+    }
+    for (auto *component : nodeComponents())
+      if (auto *derived = dynamic_cast<T *>(component))
+        result.push_back(derived);
+    return result;
+  }
+  template <typename T> T *getComponentInChildren() const {
+    if (auto *component = getComponent<T>())
+      return component;
+    for (size_t i = 0; i < getChildCount(); ++i)
+      if (auto *component = getChild(i)->template getComponentInChildren<T>())
+        return component;
+    return nullptr;
+  }
+  template <typename T> T *getComponentInParent() const {
+    for (Self *current = getParent(); current; current = current->getParent())
+      if (auto *component = current->template getComponent<T>())
+        return component;
+    return nullptr;
+  }
+};
+
+// A component made by reflected type name, or null: what a kind's
+// makeComponent hands out after checking it is one of its own.
+PH_API std::shared_ptr<PhNodeComponent>
+phMakeNodeComponent(const std::string &typeName);

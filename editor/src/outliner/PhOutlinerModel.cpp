@@ -194,7 +194,7 @@ bool runtimeVisibleNode(const PhNode3d *node) {
 }
 
 bool runtimeVisibleNode(const PhLayer *node) {
-  return node && !node->hasFlag(PhLayerFlag::HiddenInHierarchy);
+  return node && !node->hasFlag(PhNodeFlag::HiddenInHierarchy);
 }
 
 template <typename NodeT>

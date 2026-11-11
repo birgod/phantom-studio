@@ -395,7 +395,7 @@ void PhSceneComposite::collectRenderLayers(PhLayer *parent,
     auto *c = parent->getChild(i);
     if (!c || !c->isShown())
       continue;
-    if (!c->hasFlag(PhLayerFlag::HiddenInHierarchy))
+    if (!c->hasFlag(PhNodeFlag::HiddenInHierarchy))
       out.push_back(c);
     collectRenderLayers(c, out);
   }

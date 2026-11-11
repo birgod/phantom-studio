@@ -6,7 +6,7 @@
 #include "PhGpuTexture.hpp"
 #include "PhLighting3d.hpp"
 #include "PhMatrix.hpp"
-#include "PhSceneObject.hpp"
+#include "PhNodeComponent.hpp"
 #include "PhShadingMode.hpp"
 #include "PhTransform.hpp"
 #include "PhVector.hpp"
@@ -176,10 +176,9 @@ struct PH_API PhRectPickContext {
   bool mayOverlap(const PhAABB &box) const;
 };
 
-class PH_API PhComponent3d : public PhSceneObject {
-private:
-  struct Impl;
-  std::unique_ptr<Impl> _impl;
+class PH_API PhComponent3d : public PhNodeComponent {
+protected:
+  void onOwnerChanged() override;
 
 public:
   PhComponent3d();
@@ -191,12 +190,6 @@ public:
   PhComponent3d &operator=(PhComponent3d &&) = delete;
 
   PhNode3d *getNode() const;
-  void setNode(PhNode3d *node);
-
-  bool isLockedInHierarchy() const override;
-
-  void setFlag(PhComponentFlag flag, bool enabled = true);
-  bool hasFlag(PhComponentFlag flag) const;
 
   PhTransformf &transform();
   const PhTransformf &transform() const;

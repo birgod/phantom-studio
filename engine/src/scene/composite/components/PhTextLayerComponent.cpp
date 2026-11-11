@@ -10,6 +10,7 @@
 #include <limits>
 
 struct PhTextLayerComponent::Impl {
+  PhLayer *connectedLayer = nullptr; // whose size changes are listened to
   std::string text;
   int fontSize = 32;
   PhTextAlign align = PhTextAlign::Left;
@@ -32,14 +33,13 @@ PhTextLayerComponent::PhTextLayerComponent()
     : _impl(std::make_unique<Impl>()) {}
 PhTextLayerComponent::~PhTextLayerComponent() = default;
 
-void PhTextLayerComponent::setLayer(PhLayer *node) {
-  if (getLayer() == node)
-    return;
-  if (auto *oldNode = getLayer(); oldNode && _impl->nodeSizeConnection != 0)
+void PhTextLayerComponent::onOwnerChanged() {
+  if (auto *oldNode = _impl->connectedLayer;
+      oldNode && _impl->nodeSizeConnection != 0)
     oldNode->disconnectPropertyChanged(_impl->nodeSizeConnection);
   _impl->nodeSizeConnection = 0;
-
-  PhLayerComponent::setLayer(node);
+  _impl->connectedLayer = getLayer();
+  auto *node = _impl->connectedLayer;
   if (!node)
     return;
 

@@ -593,6 +593,15 @@ public:
     return lastPropertyScope();
   }
 
+  // An inherited getter: a base's member, read off a T. What a kind of node
+  // gets from PhSceneNodeOf is registered on the kind, typed as the kind.
+  template <typename Base, typename PropType>
+    requires(std::is_base_of_v<Base, T> && !std::is_same_v<Base, T>)
+  PropertyScope readonly_property(std::string_view name,
+                                  PropType (Base::*getter)() const) {
+    return readonly_property(name, static_cast<PropType (T::*)() const>(getter));
+  }
+
   // property(getter_fn, setter_fn) — lambda-based getter + setter
   template <typename GetFn, typename SetFn>
     requires(!std::is_member_function_pointer_v<std::decay_t<GetFn>> &&
@@ -767,6 +776,20 @@ public:
 
     _typeInfo->addMethod(std::move(methodInfo));
     return lastCallableScope();
+  }
+
+  // An inherited member function, called on a T (see readonly_property).
+  template <typename Base, typename RetType, typename... Args>
+    requires(std::is_base_of_v<Base, T> && !std::is_same_v<Base, T>)
+  CallableScope method(std::string_view name,
+                       RetType (Base::*methodPtr)(Args...)) {
+    return method(name, static_cast<RetType (T::*)(Args...)>(methodPtr));
+  }
+  template <typename Base, typename RetType, typename... Args>
+    requires(std::is_base_of_v<Base, T> && !std::is_same_v<Base, T>)
+  CallableScope method(std::string_view name,
+                       RetType (Base::*methodPtr)(Args...) const) {
+    return method(name, static_cast<RetType (T::*)(Args...) const>(methodPtr));
   }
 
   // static_method() — free function

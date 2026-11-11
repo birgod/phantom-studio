@@ -184,7 +184,19 @@ TEST(PhScriptStubTest, ModulesAreSubmodulesJustLikeAtRuntime) {
   EXPECT_TRUE(contains(scene3d, "class PhScene3d"));
   // A base from another module is named, not redeclared, and imported without
   // `as` so it does not become a second place to import PhScene from.
-  EXPECT_TRUE(contains(scene3d, "from PhantomEngine.Scene import PhScene"));
+  const auto importLine = [&](const std::string &module) {
+    const std::string head = "from " + module + " import ";
+    const size_t at = scene3d.find(head);
+    return at == std::string::npos
+               ? std::string()
+               : scene3d.substr(at + head.size(),
+                                scene3d.find('\n', at) - at - head.size());
+  };
+  const std::string fromScene = importLine("PhantomEngine.Scene");
+  EXPECT_TRUE(fromScene == "PhScene" || fromScene.starts_with("PhScene, ") ||
+              fromScene.ends_with(", PhScene") ||
+              fromScene.find(", PhScene, ") != std::string::npos)
+      << fromScene;
   EXPECT_FALSE(contains(scene3d, "as PhScene"));
   EXPECT_FALSE(contains(scene3d, "class PhScene:"));
 

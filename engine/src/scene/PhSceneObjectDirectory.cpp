@@ -22,44 +22,79 @@
 #include "PhSceneComposite.hpp"
 #include "PhScriptHost.hpp"
 #include "PhScriptSource.hpp"
+#include "PhSceneNode.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
 #include <optional>
 
 namespace {
-std::vector<std::string> editablePropertyNames(const PhObject &object) {
-  std::vector<std::string> out;
+// The properties an object's row shows: its type's own, then -- for a node or
+// a component -- those every node (PhSceneNode) or every component
+// (PhNodeComponent) has, which its type inherits rather than declares. `fn`
+// gets each with the object pointer its getter takes.
+template <class Fn> void forEachRowProperty(const PhObject &object, Fn &&fn) {
   auto *type = object.getTypeInfo();
   if (!type)
-    return out;
+    return;
+  void *self = const_cast<PhObject *>(&object);
+  for (size_t i = 0; i < type->getPropertyCount(); ++i)
+    fn(*type->getPropertyAt(i), self);
 
-  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
-    auto *property = type->getPropertyAt(i);
-    const std::string name = property->getName();
-    if (property->isReadOnly() || name == "id" || name == "runtimeId")
-      continue;
-    out.push_back(name);
+  static PhTypeInfo *const shared[] = {PhTypeRegistry::getType<PhSceneNode>(),
+                                       PhTypeRegistry::getType<PhNodeComponent>()};
+  // The kinds in between (Node3d for a scripted node) and the shared base,
+  // nearest first, each once.
+  std::vector<PhTypeInfo *> bases;
+  std::vector<PhTypeInfo *> pending{type};
+  while (!pending.empty()) {
+    PhTypeInfo *at = pending.back();
+    pending.pop_back();
+    for (const auto &base : at->getBaseClasses()) {
+      PhTypeInfo *baseType = base.getType();
+      if (!baseType || std::ranges::find(bases, baseType) != bases.end())
+        continue;
+      const bool sharedKind = std::ranges::any_of(shared, [&](PhTypeInfo *s) {
+        return s && (baseType == s || baseType->isDerivedFrom(s));
+      });
+      if (!sharedKind)
+        continue;
+      bases.push_back(baseType);
+      pending.push_back(baseType);
+    }
   }
+  for (PhTypeInfo *base : bases) {
+    void *basePtr = type->castTo(self, base);
+    if (!basePtr)
+      continue;
+    for (size_t i = 0; i < base->getPropertyCount(); ++i)
+      fn(*base->getPropertyAt(i), basePtr);
+  }
+}
+
+std::vector<std::string> editablePropertyNames(const PhObject &object) {
+  std::vector<std::string> out;
+  forEachRowProperty(object, [&](const PhPropertyInfo &property, void *) {
+    const std::string name = property.getName();
+    if (property.isReadOnly() || name == "id" || name == "runtimeId" ||
+        std::ranges::find(out, name) != out.end())
+      return;
+    out.push_back(name);
+  });
   return out;
 }
 
 std::unordered_map<std::string, PhVariant>
 mirroredPropertyValues(const PhObject &object) {
   std::unordered_map<std::string, PhVariant> out;
-  auto *type = object.getTypeInfo();
-  if (!type)
-    return out;
-
-  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
-    auto *property = type->getPropertyAt(i);
-    const std::string name = property->getName();
-    if (name.empty() || name == "id" || name == "runtimeId")
-      continue;
-    PhVariant value = property->getValue(const_cast<PhObject *>(&object));
+  forEachRowProperty(object, [&](const PhPropertyInfo &property, void *at) {
+    const std::string name = property.getName();
+    if (name.empty() || name == "id" || name == "runtimeId" || out.contains(name))
+      return;
+    PhVariant value = property.getValue(at);
     if (value.isValid())
       out.emplace(name, std::move(value));
-  }
+  });
   return out;
 }
 
@@ -333,7 +368,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.active = node->isActive();
     entry.tag = node->getTag();
     entry.siblingIndex = siblingIndexOf(node);
-    entry.hiddenInHierarchy = node->hasFlag(PhLayerFlag::HiddenInHierarchy);
+    entry.hiddenInHierarchy = node->hasFlag(PhNodeFlag::HiddenInHierarchy);
   } else if (auto *component = dynamic_cast<const PhComponent3d *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Component3d;
     if (auto *node = component->getNode())

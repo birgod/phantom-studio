@@ -35,7 +35,6 @@ public:
   PhTextLayerComponent(const PhTextLayerComponent &) = delete;
   PhTextLayerComponent &operator=(const PhTextLayerComponent &) = delete;
 
-  void setLayer(PhLayer *node) override;
 
   void setText(const std::string &text);
   const std::string &getText() const;
@@ -66,6 +65,9 @@ public:
 
   void onUpdateContent() override;
   void onLoad() override;
+
+protected:
+  void onOwnerChanged() override;
 
 private:
   bool updateLayout();

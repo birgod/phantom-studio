@@ -25,7 +25,7 @@ bool drawsOwnChildren(const PhLayer &node) {
 namespace {
 
 void collectSubtree(PhLayer *node, std::vector<PhLayer *> &out) {
-  if (!node->hasFlag(PhLayerFlag::HiddenInHierarchy))
+  if (!node->hasFlag(PhNodeFlag::HiddenInHierarchy))
     out.push_back(node);
   if (!drawsOwnChildren(*node))
     phCollectDrawLayers(node, out);
@@ -36,7 +36,7 @@ void collectSubtree(PhLayer *node, std::vector<PhLayer *> &out) {
 void phCollectDrawLayerSubtree(PhLayer *node, std::vector<PhLayer *> &out) {
   if (!node || !node->isShown() ||
       node->getComponent<PhCanvasLayerComponent>() ||
-      node->hasFlag(PhLayerFlag::EditorOnly))
+      node->hasFlag(PhNodeFlag::EditorOnly))
     return;
   collectSubtree(node, out);
 }
@@ -44,7 +44,7 @@ void phCollectDrawLayerSubtree(PhLayer *node, std::vector<PhLayer *> &out) {
 void phCollectEditorOnlyDrawLayers(PhLayer *root, std::vector<PhLayer *> &out) {
   if (!root || !root->isShown())
     return;
-  if (root->hasFlag(PhLayerFlag::EditorOnly)) {
+  if (root->hasFlag(PhNodeFlag::EditorOnly)) {
     collectSubtree(root, out);
     return;
   }

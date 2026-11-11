@@ -41,10 +41,10 @@ constexpr qreal kDropStepPx = 24.0;
 // of the outliner, the file and the modified check, and never picked.
 constexpr const char *kDropPreviewName = "DropPreview";
 constexpr uint32_t kDropPreviewFlags =
-    static_cast<uint32_t>(PhLayerFlag::EditorOnly) |
-    static_cast<uint32_t>(PhLayerFlag::HiddenInHierarchy) |
-    static_cast<uint32_t>(PhLayerFlag::NotSerializable) |
-    static_cast<uint32_t>(PhLayerFlag::NotSelectable);
+    static_cast<uint32_t>(PhNodeFlag::EditorOnly) |
+    static_cast<uint32_t>(PhNodeFlag::HiddenInHierarchy) |
+    static_cast<uint32_t>(PhNodeFlag::NotSerializable) |
+    static_cast<uint32_t>(PhNodeFlag::NotSelectable);
 
 // What a node dropped at world point `w` goes under: a canvas at the scene
 // root; other content into the canvas in front under the point (the last one
@@ -525,7 +525,7 @@ void PhSceneCompositeView::onHoverMoved(float x, float y) {
     if (!overlayBusy)
       hit = sceneComposite.pickLayer(
           sceneComposite.viewportToWorld(x, y),
-          static_cast<uint32_t>(PhLayerFlag::NotSelectable));
+          static_cast<uint32_t>(PhNodeFlag::NotSelectable));
     if (hit && hit->getId() == selectedId)
       hit = nullptr;
     if (hit != sceneComposite.getHoverLayer())
@@ -572,7 +572,7 @@ void PhSceneCompositeView::onAfterMousePress(const PhMouseButtonEvent &event,
           PhLayer *hit = sceneComposite.pickLayer(
               sceneComposite.viewportToWorld(static_cast<float>(pressPos.x()),
                                              static_cast<float>(pressPos.y())),
-              static_cast<uint32_t>(PhLayerFlag::NotSelectable));
+              static_cast<uint32_t>(PhNodeFlag::NotSelectable));
           if (!hit || !view)
             return;
           QMetaObject::invokeMethod(
@@ -599,7 +599,7 @@ void PhSceneCompositeView::onAfterMousePress(const PhMouseButtonEvent &event,
       PhLayer *hit = sceneComposite.pickLayer(
           sceneComposite.viewportToWorld(static_cast<float>(pressPos.x()),
                                          static_cast<float>(pressPos.y())),
-          static_cast<uint32_t>(PhLayerFlag::NotSelectable));
+          static_cast<uint32_t>(PhNodeFlag::NotSelectable));
       const std::string hitId = hit ? hit->getId() : std::string{};
       const bool canvas = hit && hit->getComponent<PhCanvasLayerComponent>();
       if (view && selection)
@@ -712,7 +712,7 @@ void PhSceneCompositeView::onMarqueeFinished(const QRectF &rect,
                                             static_cast<float>(rect.top())),
              sceneComposite.viewportToWorld(static_cast<float>(rect.right()),
                                             static_cast<float>(rect.bottom())),
-             static_cast<uint32_t>(PhLayerFlag::NotSelectable)))
+             static_cast<uint32_t>(PhNodeFlag::NotSelectable)))
       hitIds.push_back(node->getId());
     if (view && selection)
       QMetaObject::invokeMethod(
@@ -945,7 +945,7 @@ void PhSceneCompositeView::pickForContextMenu(const QPointF &at) {
       if (PhLayer *hit = sceneComposite.pickLayer(
               sceneComposite.viewportToWorld(static_cast<float>(at.x()),
                                              static_cast<float>(at.y())),
-              static_cast<uint32_t>(PhLayerFlag::NotSelectable)))
+              static_cast<uint32_t>(PhNodeFlag::NotSelectable)))
         target = {hit->getId(), hit->getName()};
     }
     if (view)

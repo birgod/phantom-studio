@@ -246,8 +246,8 @@ bool isEditorObject(PhObject *obj) {
     return n3->hasFlag(PhNodeFlag::EditorOnly) ||
            n3->hasFlag(PhNodeFlag::HiddenInHierarchy);
   if (auto *n2 = dynamic_cast<PhLayer *>(obj))
-    return n2->hasFlag(PhLayerFlag::EditorOnly) ||
-           n2->hasFlag(PhLayerFlag::HiddenInHierarchy);
+    return n2->hasFlag(PhNodeFlag::EditorOnly) ||
+           n2->hasFlag(PhNodeFlag::HiddenInHierarchy);
   if (auto *c3 = dynamic_cast<PhComponent3d *>(obj))
     return c3->hasFlag(PhComponentFlag::EditorOnly) || !c3->getNode() ||
            isEditorObject(c3->getNode());
