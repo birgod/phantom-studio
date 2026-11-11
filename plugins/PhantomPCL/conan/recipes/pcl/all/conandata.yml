@@ -1,0 +1,10 @@
+sources:
+  "1.15.1":
+    # The release's own source archive (GitHub publishes its sha256).
+    url: https://github.com/PointCloudLibrary/pcl/releases/download/pcl-1.15.1/source.tar.gz
+    sha256: f187b2646422ae6fb6daf7eec2d62c538ae7fe626397ed649c0e9b5a5b862b5a
+patches:
+  "1.15.1":
+    - patch_file: "patches/1.15.1-0001-use-conan-packages.patch"
+      patch_description: "Find the dependencies as Conan's packages; OpenNI without libusb is not found"
+      patch_type: "conan"

@@ -1,0 +1,94 @@
+diff -ru a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt	2026-11-11 17:20:24.215003729 +0900
++++ b/CMakeLists.txt	2026-11-11 17:20:24.220125795 +0900
+@@ -309,7 +309,7 @@
+ option(WITH_OPENMP "Build with parallelization using OpenMP" TRUE)
+ option(USE_HOMEBREW_FALLBACK "(macOS-only) also look in 'brew --prefix' for libraries (e.g. OpenMP)" TRUE)
+ if(WITH_OPENMP)
+-  find_package(OpenMP COMPONENTS C CXX)
++  find_package(OpenMP REQUIRED COMPONENTS C CXX)
+   if(APPLE AND NOT OpenMP_FOUND)
+     if(USE_HOMEBREW_FALLBACK)
+       # libomp 15.0+ from brew is keg-only, so have to search in other locations.
+@@ -346,13 +346,16 @@
+ find_package(Threads REQUIRED)
+ 
+ # Eigen3 (required)
+-find_package(Eigen3 3.3 REQUIRED NO_MODULE)
++find_package(EIGEN REQUIRED CONFIG)
++# Compatibility: set variables that PCL expects when using Conan's EIGEN package
++set(EIGEN3_FOUND ${EIGEN_FOUND})
++set(Eigen3_FOUND ${EIGEN_FOUND})
+ if(NOT EIGEN3_FOUND AND Eigen3_FOUND)
+     set(EIGEN3_FOUND ${Eigen3_FOUND})
+ endif()
+ 
+ # FLANN
+-find_package(FLANN 1.9.1)
++find_package(FLANN CONFIG)
+ if(NOT FLANN_FOUND)
+   message(WARNING "Flann was not found, so many PCL modules will not be built!")
+ else()
+@@ -387,7 +390,7 @@
+ # LibPNG
+ option(WITH_PNG "PNG file support" TRUE)
+ if(WITH_PNG)
+-  find_package(PNG)
++  find_package(PNG REQUIRED CONFIG)
+   if(PNG_FOUND)
+     set(HAVE_PNG ON)
+   endif()
+@@ -396,7 +399,7 @@
+ # Qhull
+ option(WITH_QHULL "Include convex-hull operations" TRUE)
+ if(WITH_QHULL)
+-  find_package(Qhull)
++  find_package(QHULL REQUIRED CONFIG)
+   if(NOT (${QHULL_LIBRARY_TYPE} MATCHES ${PCL_QHULL_REQUIRED_TYPE}) AND NOT (${PCL_QHULL_REQUIRED_TYPE} MATCHES "DONTCARE"))
+     message(FATAL_ERROR "Qhull was selected with ${PCL_QHULL_REQUIRED_TYPE} but found as ${QHULL_LIBRARY_TYPE}")
+   endif()
+@@ -431,7 +434,7 @@
+ #Find PCAP
+ option(WITH_PCAP "pcap file capabilities in Velodyne HDL driver" TRUE)
+ if(WITH_PCAP)
+-  find_package(Pcap)
++  find_package(PCAP REQUIRED CONFIG)
+ endif()
+ 
+ # OpenGL and GLUT
+b のみに存在: CMakeLists.txt.orig
+diff -ru a/cmake/Modules/FindOpenNI.cmake b/cmake/Modules/FindOpenNI.cmake
+--- a/cmake/Modules/FindOpenNI.cmake	2026-11-11 17:20:24.216650218 +0900
++++ b/cmake/Modules/FindOpenNI.cmake	2026-11-11 17:20:24.221314002 +0900
+@@ -48,7 +48,12 @@
+ 
+   # Libraries
+   if(NOT WIN32)
+-    find_package(libusb REQUIRED)
++    find_package(libusb QUIET)
++    if (NOT libusb_FOUND)
++      message(WARNING "Found OpenNI library, but required libusb is not available")
++      set(OPENNI_FOUND FALSE)
++      return()
++    endif()
+     set(OPENNI_LIBRARIES ${OPENNI_LIBRARY} libusb::libusb)
+   else()
+     set(OPENNI_LIBRARIES ${OPENNI_LIBRARY})
+b/cmake/Modules のみに存在: FindOpenNI.cmake.orig
+diff -ru a/cmake/Modules/FindOpenNI2.cmake b/cmake/Modules/FindOpenNI2.cmake
+--- a/cmake/Modules/FindOpenNI2.cmake	2026-11-11 17:20:24.216667712 +0900
++++ b/cmake/Modules/FindOpenNI2.cmake	2026-11-11 17:20:24.221353654 +0900
+@@ -42,7 +42,12 @@
+ 
+   # Libraries
+   if(NOT WIN32)
+-    find_package(libusb REQUIRED)
++    find_package(libusb QUIET)
++    if (NOT libusb_FOUND)
++      message(WARNING "Found OpenNI2 library, but required libusb is not available")
++      set(OPENNI2_FOUND FALSE)
++      return()
++    endif()
+     set(OPENNI2_LIBRARIES ${OPENNI2_LIBRARY} libusb::libusb)
+   else()
+     set(OPENNI2_LIBRARIES ${OPENNI2_LIBRARY})

@@ -6,7 +6,9 @@ class PhantomPCLConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
     def requirements(self):
-        self.requires("pcl/1.14.1")
+        # The plugin's own recipe (conan/recipes/pcl): conan-center's stops at
+        # 1.14.1.
+        self.requires("pcl/1.15.1")
         # The engine's Eigen, not the 3.4 PCL's recipe asks for. Eigen is
         # header-only, so two versions in one module are two definitions of
         # the same inline functions, and the linker keeps one of each: a cloud

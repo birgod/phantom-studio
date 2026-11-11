@@ -5,10 +5,7 @@ project(PhantomPCL)
 ph_plugin_begin(PCL)
 
 if(PH_USE_CONAN)
-    ph_conan_install(
-        CONFIGS
-            "tools.cmake.cmaketoolchain:extra_variables={\"WITH_RSSDK\":\"OFF\",\"WITH_RSSDK2\":\"OFF\"}"
-    )
+    ph_conan_install()
 endif()
 
 find_package(PCL CONFIG REQUIRED COMPONENTS common io octree filters search
