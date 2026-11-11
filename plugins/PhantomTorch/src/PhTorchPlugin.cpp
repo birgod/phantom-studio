@@ -30,7 +30,8 @@ void PhTorchPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhTorchPlugin>("TorchPlugin").module("Torch")
+  PhType<PhTorchPlugin>("TorchPlugin")
+      .module("Torch")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

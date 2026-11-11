@@ -3,6 +3,8 @@
 #include <PhTensor.hpp>
 #include <cstring>
 #include <optional>
+#include <torch/cuda.h>
+#include <torch/mps.h>
 #include <torch/script.h>
 
 namespace {
@@ -47,11 +49,36 @@ c10::ScalarType toScalar(PhTensorDType t) {
   }
 }
 
-// PhTensor -> at::Tensor (owning copy, so the model may keep/modify it freely).
-at::Tensor toTorch(PhTensor &t) {
+// PhTensor -> at::Tensor on the model's device (an owning copy, so the model
+// may keep or modify it freely).
+at::Tensor toTorch(PhTensor &t, const torch::Device &device) {
   std::vector<int64_t> sizes(t.shape().begin(), t.shape().end());
   auto options = torch::TensorOptions().dtype(toScalar(t.dtype()));
-  return torch::from_blob(t.data(), sizes, options).clone();
+  at::Tensor tensor = torch::from_blob(t.data(), sizes, options);
+  return device.is_cpu() ? tensor.clone() : tensor.to(device);
+}
+
+// Where a model asked for `device` runs; nothing when it cannot run there.
+// Auto takes the GPU when the build has one that works, else the CPU. A ROCm
+// libtorch answers as CUDA (HIP keeps the CUDA API).
+std::optional<torch::Device> resolveDevice(PhMlDevice device) {
+  switch (device) {
+  case PhMlDevice::Auto:
+    return torch::cuda::is_available() ? torch::Device(torch::kCUDA)
+                                       : torch::Device(torch::kCPU);
+  case PhMlDevice::Cpu:
+    return torch::Device(torch::kCPU);
+  case PhMlDevice::Cuda:
+    if (torch::cuda::is_available())
+      return torch::Device(torch::kCUDA);
+    return std::nullopt;
+  case PhMlDevice::Metal:
+    if (torch::mps::is_available())
+      return torch::Device(torch::kMPS);
+    return std::nullopt;
+  default:
+    return std::nullopt;
+  }
 }
 
 std::shared_ptr<PhTensor> fromTorch(const at::Tensor &tensor) {
@@ -84,6 +111,7 @@ void collectOutputs(const c10::IValue &value, PhTensorMap &out, int &index) {
 
 struct PhTorchSession::Impl {
   std::optional<torch::jit::Module> module;
+  torch::Device device = torch::kCPU;
   std::vector<std::string> inputNames;
   std::vector<PhTensorSpec> inputSpecs;
 };
@@ -91,14 +119,21 @@ struct PhTorchSession::Impl {
 PhTorchSession::PhTorchSession(const PhModelDesc &desc)
     : _impl(std::make_unique<Impl>()) {
   try {
-    torch::jit::Module module = torch::jit::load(desc.path);
+    const auto device = resolveDevice(desc.device);
+    if (!device) {
+      PH_LOG_ERROR("Torch cannot run {} on {}: this libtorch or machine has no "
+                   "such device",
+                   desc.path, phMlDeviceName(desc.device));
+      return;
+    }
+    _impl->device = *device;
+    torch::jit::Module module = torch::jit::load(desc.path, *device);
     module.eval();
 
     // Forward-argument names become input specs (shape/dtype are dynamic in
     // TorchScript). The leading "self" argument is the module itself.
     try {
-      const auto &schema =
-          module.get_method("forward").function().getSchema();
+      const auto &schema = module.get_method("forward").function().getSchema();
       for (const auto &arg : schema.arguments()) {
         if (arg.name() == "self")
           continue;
@@ -118,6 +153,14 @@ PhTorchSession::PhTorchSession(const PhModelDesc &desc)
 }
 
 PhTorchSession::~PhTorchSession() = default;
+
+bool PhTorchSession::deviceAvailable(PhMlDevice device) {
+  try {
+    return resolveDevice(device).has_value();
+  } catch (const std::exception &) {
+    return false;
+  }
+}
 
 bool PhTorchSession::isValid() const { return _impl->module.has_value(); }
 
@@ -141,14 +184,14 @@ PhTensorMap PhTorchSession::run(const PhTensorMap &inputs) {
           PH_LOG_ERROR("Torch run missing input tensor: {}", name);
           return {};
         }
-        ivalues.push_back(toTorch(*it->second));
+        ivalues.push_back(toTorch(*it->second, _impl->device));
       }
     } else {
       // No schema names: feed tensors in map (key) order.
       for (const auto &[name, tensor] : inputs) {
         if (!tensor)
           return {};
-        ivalues.push_back(toTorch(*tensor));
+        ivalues.push_back(toTorch(*tensor, _impl->device));
       }
     }
 

@@ -6,3 +6,7 @@ PhTorchBackend::createSession(const PhModelDesc &desc) {
   auto session = std::make_unique<PhTorchSession>(desc);
   return session->isValid() ? std::move(session) : nullptr;
 }
+
+bool PhTorchBackend::supportsDevice(PhMlDevice device) const {
+  return PhTorchSession::deviceAvailable(device);
+}

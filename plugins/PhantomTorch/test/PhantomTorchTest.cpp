@@ -1,12 +1,29 @@
 #include "PhTorchBackend.hpp"
 #include <PhMlBackend.hpp>
 #include <PhTensor.hpp>
-#include <cstdlib>
+#include <filesystem>
 #include <gtest/gtest.h>
+#include <random>
+#include <torch/script.h>
 
-// Real inference is covered manually with a TorchScript file (no .pt asset is
-// shipped). Here we cover backend metadata and graceful failure on a missing
-// model so a bad path never crashes the graph.
+namespace {
+
+// A TorchScript `y = x * 3`, scripted and saved by libtorch itself, so the
+// test needs no shipped .pt and no Python.
+std::string writeTimesThreeModel() {
+  const auto path = std::filesystem::temp_directory_path() /
+                    ("phantom-torch-times-three-" +
+                     std::to_string(std::random_device{}()) + ".pt");
+  torch::jit::Module module("TimesThree");
+  module.define(R"(
+def forward(self, x):
+    return x * 3
+)");
+  module.save(path.string());
+  return path.string();
+}
+
+} // namespace
 
 TEST(PhTorchBackendTest, Metadata) {
   PhTorchBackend backend;
@@ -25,13 +42,9 @@ TEST(PhTorchBackendTest, MissingModelYieldsNoSession) {
   EXPECT_EQ(backend.createSession(desc), nullptr);
 }
 
-// End-to-end inference against a real TorchScript module. Set
-// PH_TORCH_TEST_MODEL to a scripted `y = x * 3` model (single tensor in/out,
-// shape [1,4]); skipped when unset so CI stays green without a shipped asset.
+// End-to-end inference against a real TorchScript module.
 TEST(PhTorchBackendTest, RealModelInference) {
-  const char *path = std::getenv("PH_TORCH_TEST_MODEL");
-  if (!path || *path == '\0')
-    GTEST_SKIP() << "PH_TORCH_TEST_MODEL not set";
+  const std::string path = writeTimesThreeModel();
 
   PhTorchBackend backend;
   PhModelDesc desc;
@@ -52,4 +65,20 @@ TEST(PhTorchBackendTest, RealModelInference) {
   const float *y = outputs["output0"]->floatData();
   EXPECT_FLOAT_EQ(y[0], 3.0f);
   EXPECT_FLOAT_EQ(y[3], 12.0f);
+  std::filesystem::remove(path);
+}
+
+// A device the build or machine does not have is refused, not run elsewhere.
+TEST(PhTorchBackendTest, AnAbsentDeviceIsRefused) {
+  if (PhTorchBackend().supportsDevice(PhMlDevice::Cuda))
+    GTEST_SKIP() << "this libtorch has a GPU to run on";
+  const std::string path = writeTimesThreeModel();
+  PhTorchBackend backend;
+  PhModelDesc desc;
+  desc.path = path;
+  desc.device = PhMlDevice::Cuda;
+  EXPECT_EQ(backend.createSession(desc), nullptr);
+  desc.device = PhMlDevice::Auto;
+  EXPECT_NE(backend.createSession(desc), nullptr);
+  std::filesystem::remove(path);
 }

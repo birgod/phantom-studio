@@ -4,8 +4,8 @@
 #include <PhPlugin.hpp>
 #include <memory>
 
-// PhantomTorch: registers the LibTorch backend (name "torch") with PhMlServer so
-// graph inference nodes and model resources can run TorchScript models. The
+// PhantomTorch: registers the LibTorch backend (name "torch") with PhMlServer
+// so graph inference nodes and model resources can run TorchScript models. The
 // libtorch SDK is confined to this plugin (no vendor dep in Core).
 class PhTorchPlugin : public PhPlugin, public PhObject {
 private:

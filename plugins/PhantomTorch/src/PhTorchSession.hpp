@@ -16,6 +16,10 @@ private:
 
 public:
   explicit PhTorchSession(const PhModelDesc &desc);
+
+  // Whether this libtorch can run on the device here and now (Cuda: a CUDA or
+  // ROCm build with a GPU it can use; Metal: MPS). Auto and Cpu always can.
+  static bool deviceAvailable(PhMlDevice device);
   ~PhTorchSession() override;
 
   bool isValid() const override;
