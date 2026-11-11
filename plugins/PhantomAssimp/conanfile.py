@@ -40,7 +40,7 @@ class PhantomAssimpConan(ConanFile):
     }
 
     def requirements(self):
-        self.requires("assimp/6.0.5")
+        self.requires("assimp/6.0.6")
 
     def generate(self):
         CMakeDeps(self).generate()
