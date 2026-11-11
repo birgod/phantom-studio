@@ -4,13 +4,14 @@
 #include "PhShapeEditLayerComponent.hpp"
 #include <memory>
 
-class PhCroppable2d;
+class PhCroppableLayer;
 class PhGpuCommandBuffer;
 class PhTextureProvider2d;
 
-// The viewport's crop tool: crops the picture of a sibling PhCroppable2d source
-// the way a slide editor does. The node is the crop window; the whole picture
-// is shown faintly around it, and the window's eight handles move its edges.
+// The viewport's crop tool: crops the picture of a sibling PhCroppableLayer
+// source the way a slide editor does. The node is the crop window; the whole
+// picture is shown faintly around it, and the window's eight handles move its
+// edges.
 //
 // **The picture stays where it is on screen.** Moving an edge trims the picture
 // and moves and resizes the node to match, so what is left keeps its place and
@@ -57,6 +58,6 @@ private:
   // The source being cropped and the component that holds it (the same
   // object, as the two interfaces it is reached through), or null.
   PhLayerComponent *targetComponent() const;
-  PhCroppable2d *croppable() const;
+  PhCroppableLayer *croppable() const;
   PhTextureProvider2d *textureProvider() const;
 };

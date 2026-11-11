@@ -1,6 +1,7 @@
 #include "PhCropEditLayerComponent.hpp"
 #include "PhByteArray.hpp"
 #include "PhCommandServer.hpp"
+#include "PhCroppableLayer.hpp"
 #include "PhEngine.hpp"
 #include "PhGpuBuffer.hpp"
 #include "PhGpuCommandBuffer.hpp"
@@ -17,7 +18,6 @@
 #include "PhReflectionArchive.hpp"
 #include "PhSceneComposite.hpp"
 #include "PhSetPropertyCommand.hpp"
-#include "PhTextureCrop2d.hpp"
 #include "PhTextureProvider2d.hpp"
 #include "PhTextureResource.hpp"
 #include <algorithm>
@@ -306,12 +306,12 @@ PhLayerComponent *PhCropEditLayerComponent::targetComponent() const {
   for (auto *component : node->getAllComponents())
     if (component->isEnabled() &&
         dynamic_cast<PhTextureProvider2d *>(component))
-      return dynamic_cast<PhCroppable2d *>(component) ? component : nullptr;
+      return dynamic_cast<PhCroppableLayer *>(component) ? component : nullptr;
   return nullptr;
 }
 
-PhCroppable2d *PhCropEditLayerComponent::croppable() const {
-  return dynamic_cast<PhCroppable2d *>(targetComponent());
+PhCroppableLayer *PhCropEditLayerComponent::croppable() const {
+  return dynamic_cast<PhCroppableLayer *>(targetComponent());
 }
 
 PhTextureProvider2d *PhCropEditLayerComponent::textureProvider() const {

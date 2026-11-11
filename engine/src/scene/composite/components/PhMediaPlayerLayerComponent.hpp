@@ -1,9 +1,9 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhCroppableLayer.hpp"
 #include "PhLayerComponent.hpp"
 #include "PhRef.hpp"
-#include "PhTextureCrop2d.hpp"
 #include "PhTextureProvider2d.hpp"
 #include "PhTransportProvider.hpp"
 #include <memory>
@@ -28,7 +28,7 @@ class PhTransport;
  */
 class PH_API PhMediaPlayerLayerComponent : public PhLayerComponent,
                                            public PhTextureProvider2d,
-                                           public PhCroppable2d,
+                                           public PhCroppableLayer,
                                            public PhTransportProvider {
 private:
   struct Impl;

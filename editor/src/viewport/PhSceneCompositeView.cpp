@@ -4,6 +4,7 @@
 #include <PhCanvasLayerComponent.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponentRules.hpp>
+#include <PhCroppableLayer.hpp>
 #include <PhDropServer.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
@@ -15,7 +16,6 @@
 #include <PhSceneEdits.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhShapeProvider2d.hpp>
-#include <PhTextureCrop2d.hpp>
 #include <QCoreApplication>
 #include <QImage>
 #include <QMouseEvent>
@@ -763,7 +763,7 @@ void PhSceneCompositeView::onObjectDirectoryChanged(
              _selectedObjectId, PhSceneObjectKind::LayerComponent)) {
       PhTypeInfo *type = PhTypeRegistry::getTypeByName(component->typeName);
       editable = editable || !phEditComponentFor(type).empty();
-      croppable = croppable || phIsCroppable2d(type);
+      croppable = croppable || phIsCroppableLayer(type);
     }
   }
   setSelectionEditable(editable);

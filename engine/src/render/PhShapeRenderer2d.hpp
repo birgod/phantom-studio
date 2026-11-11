@@ -1,0 +1,72 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhGpuTexture.hpp"
+#include "PhMaterial2d.hpp"
+#include "PhMatrix.hpp"
+#include "PhRect.hpp"
+#include <cstdint>
+#include <memory>
+#include <optional>
+
+class PhGpuCommandBuffer;
+class PhGpuSampler;
+class PhShape2d;
+
+// One 2D draw, said in full: no node, no siblings to ask. Whoever owns the
+// thing being drawn gathers this -- a layer from its components, a sprite from
+// itself -- and the renderer only draws it.
+struct PhShapeDraw2d {
+  const PhShape2d *shape = nullptr;
+  const PhMaterial2d *material = nullptr;
+  PhMatrix4f mvp = PhMatrix4f::Identity();
+
+  // The picture a textured material samples. Without one the material gets a
+  // white texel, so a tint alone still draws.
+  PhGpuTexture *texture = nullptr;
+  PhGpuSampler *sampler = nullptr;
+  // Applied to a PosUV shape's UVs: flipped first, then squeezed into `source`
+  // (a crop names part of the picture, and a flip mirrors that part).
+  bool flipHorizontal = false;
+  bool flipVertical = false;
+  PhRectf source{0.0f, 0.0f, 1.0f, 1.0f};
+
+  // The authored blend. A material that only works one way overrides it
+  // (PhMaterial2d::requiredBlendMode).
+  PhBlendMode2d blend = PhBlendMode2d::Normal;
+  PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
+  float opacity = 1.0f;
+
+  // The pass being drawn into. No sample count is the GPU server's MSAA.
+  PhGpuTextureFormat colorFormat = PhGpuTextureFormat::RGBA8;
+  std::optional<PhGpuSampleCount> sampleCount;
+};
+
+/**
+ * @brief Draws 2D shapes with 2D materials inside an open render pass
+ *
+ * Caches a pipeline per (shader × vertex layout × blend × target) and the
+ * geometry of the last shape it drew. One per drawer: the geometry buffers are
+ * reused from draw to draw, so two drawers sharing one would re-upload each
+ * other's shapes every frame.
+ */
+class PH_API PhShapeRenderer2d {
+public:
+  PhShapeRenderer2d();
+  ~PhShapeRenderer2d();
+
+  PhShapeRenderer2d(const PhShapeRenderer2d &) = delete;
+  PhShapeRenderer2d &operator=(const PhShapeRenderer2d &) = delete;
+
+  // False when nothing was drawn: no device, an empty shape, a pipeline that
+  // would not build, or a lookup table the material needs not uploaded yet.
+  bool draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &draw);
+
+  // Drops every GPU object (pipelines, buffers, the white texel).
+  void release();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

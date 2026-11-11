@@ -13,7 +13,7 @@ enum class PhVertexLayout2d {
 };
 
 /**
- * @brief Geometry drawn by PhRendererLayerComponent
+ * @brief Geometry drawn by PhShapeRenderer2d
  *
  * Interleaved float vertices in `layout` plus indices. Shape providers (warp /
  * mask) build these; the default is a unit rect. The renderer keys its pipeline

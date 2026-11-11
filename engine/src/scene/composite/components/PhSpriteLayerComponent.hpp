@@ -1,9 +1,9 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhCroppableLayer.hpp"
 #include "PhLayerComponent.hpp"
 #include "PhRef.hpp"
-#include "PhTextureCrop2d.hpp"
 #include "PhTextureProvider2d.hpp"
 #include <memory>
 
@@ -19,7 +19,7 @@ class PhTextureResource;
  */
 class PH_API PhSpriteLayerComponent : public PhLayerComponent,
                                       public PhTextureProvider2d,
-                                      public PhCroppable2d {
+                                      public PhCroppableLayer {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

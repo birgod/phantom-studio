@@ -554,7 +554,7 @@ PhVectorShape2d::buildDistanceField(int maxResolution) const {
 
 PH_REGISTRATION {
   PhType<PhVectorShape2d>("VectorShape2d")
-      .module("SceneComposite")
+      .module("Render")
       .constructor<>()
       .property(
           "interpolation",

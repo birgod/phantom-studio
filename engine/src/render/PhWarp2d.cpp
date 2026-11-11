@@ -186,14 +186,14 @@ PhWarpMesh PhWarp2d::buildMesh() const {
 
 PH_REGISTRATION {
   PhEnum<PhWarpMode>("WarpMode")
-      .module("SceneComposite")
+      .module("Render")
       .value("Keystone", PhWarpMode::Keystone)
       .value("Warp", PhWarpMode::Warp);
 }
 
 PH_REGISTRATION {
   PhType<PhWarp2d>("Warp2d")
-      .module("SceneComposite")
+      .module("Render")
       .constructor<>()
       .property(
           "mode", [](const PhWarp2d &w) { return static_cast<int>(w.mode()); },
