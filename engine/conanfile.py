@@ -24,7 +24,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("fontconfig/2.18.3")
         self.requires("spdlog/1.17.0")
         self.requires("mbedtls/4.2.0")
-        self.requires("cpp-httplib/0.65.0")
+        self.requires("cpp-httplib/0.66.0")
         self.requires("miniaudio/0.11.26")
         self.requires("ufbx/0.23.1")
         self.requires("libtess2/cci.20251015")
