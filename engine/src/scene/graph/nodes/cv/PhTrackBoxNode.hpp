@@ -32,6 +32,8 @@ public:
   void setModel(PhRef<PhResource> model);
   PhRef<PhResource> getSecondModel() const;
   void setSecondModel(PhRef<PhResource> model);
+  PhRef<PhResource> getThirdModel() const;
+  void setThirdModel(PhRef<PhResource> model);
   float getMinScore() const;
   void setMinScore(float score);
   int getRow() const;
@@ -41,6 +43,7 @@ public:
 
   bool methodNeedsModel() const;
   bool methodNeedsSecondModel() const;
+  bool methodNeedsThirdModel() const;
   bool methodScores() const;
   std::string methodChoices() const;
   std::string modelChoices() const;

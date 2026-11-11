@@ -48,7 +48,7 @@ bool pulsed(PhGraphPort *port, uint64_t &kept) {
 
 struct PhTrackBoxNode::Impl {
   std::string method;
-  PhRef<PhResource> model, secondModel;
+  PhRef<PhResource> model, secondModel, thirdModel;
   float minScore = 0.3f;
   int row = 0;
   bool autoStart = true;
@@ -134,6 +134,16 @@ void PhTrackBoxNode::setSecondModel(PhRef<PhResource> model) {
   notifyPropertyChanged("secondModel");
 }
 
+PhRef<PhResource> PhTrackBoxNode::getThirdModel() const {
+  return _impl->thirdModel;
+}
+void PhTrackBoxNode::setThirdModel(PhRef<PhResource> model) {
+  if (_impl->thirdModel.shared() == model.shared())
+    return;
+  _impl->thirdModel = std::move(model);
+  notifyPropertyChanged("thirdModel");
+}
+
 bool PhTrackBoxNode::methodNeedsModel() const {
   const auto method = methodOf(_impl->method);
   return method && !method->models.empty();
@@ -141,6 +151,10 @@ bool PhTrackBoxNode::methodNeedsModel() const {
 bool PhTrackBoxNode::methodNeedsSecondModel() const {
   const auto method = methodOf(_impl->method);
   return method && method->models.size() >= 2;
+}
+bool PhTrackBoxNode::methodNeedsThirdModel() const {
+  const auto method = methodOf(_impl->method);
+  return method && method->models.size() >= 3;
 }
 bool PhTrackBoxNode::methodScores() const {
   const auto method = methodOf(_impl->method);
@@ -216,7 +230,8 @@ bool PhTrackBoxNode::prepareJob() {
       _impl->method.empty() && server ? server->defaultMethod() : _impl->method;
   _impl->jobKey.modelFiles = {
       PhOpticalFlowResource::modelFileOf(_impl->model.get()),
-      PhOpticalFlowResource::modelFileOf(_impl->secondModel.get())};
+      PhOpticalFlowResource::modelFileOf(_impl->secondModel.get()),
+      PhOpticalFlowResource::modelFileOf(_impl->thirdModel.get())};
   _impl->jobMinScore = _impl->minScore;
   return true;
 }
@@ -333,14 +348,19 @@ PH_REGISTRATION {
       .meta("options_method", "methodChoices")
       .meta(PhMeta::Description,
             "How the box is followed: OpenCV CSRT (sure, slower), OpenCV KCF "
-            "(quick), OpenCV MIL, or a network -- OpenCV ViT (one model, "
-            "object_tracking_vittrack_*.onnx) or OpenCV Nano (two: "
-            "nanotrack_backbone and nanotrack_head). Default: the first that "
-            "needs no model.")
+            "(quick), OpenCV MOSSE (quickest), OpenCV MedianFlow (says lost "
+            "well), OpenCV TLD (finds it again), OpenCV MIL, OpenCV Boosting, "
+            "or a network -- OpenCV ViT (one model, "
+            "object_tracking_vittrack_*.onnx), OpenCV Nano (two: "
+            "nanotrack_backbone and nanotrack_head) or OpenCV DaSiamRPN "
+            "(three). Default: the first that needs no model.")
       .readonly_property("methodNeedsModel", &PhTrackBoxNode::methodNeedsModel)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("methodNeedsSecondModel",
                          &PhTrackBoxNode::methodNeedsSecondModel)
+      .meta(PhMeta::EditorVisible, false)
+      .readonly_property("methodNeedsThirdModel",
+                         &PhTrackBoxNode::methodNeedsThirdModel)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("methodScores", &PhTrackBoxNode::methodScores)
       .meta(PhMeta::EditorVisible, false)
@@ -349,13 +369,22 @@ PH_REGISTRATION {
       .meta("options_method", "modelChoices")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description,
-            "The network (.onnx): ViT's model, or Nano's backbone.")
+            "The network (.onnx): ViT's model, Nano's backbone, or "
+            "DaSiamRPN's model.")
       .property("secondModel", &PhTrackBoxNode::getSecondModel,
                 &PhTrackBoxNode::setSecondModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "modelChoices")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsSecondModel")
-      .meta(PhMeta::Description, "Nano's head (nanotrack_head_*.onnx).")
+      .meta(PhMeta::Description,
+            "Nano's head (nanotrack_head_*.onnx), or DaSiamRPN's "
+            "kernel_cls1.")
+      .property("thirdModel", &PhTrackBoxNode::getThirdModel,
+                &PhTrackBoxNode::setThirdModel)
+      .meta(PhMeta::NoClaim, true)
+      .meta("options_method", "modelChoices")
+      .meta(PhMeta::EditorVisibleWhen, "methodNeedsThirdModel")
+      .meta(PhMeta::Description, "DaSiamRPN's kernel_r1.")
       .property("minScore", &PhTrackBoxNode::getMinScore,
                 &PhTrackBoxNode::setMinScore)
       .meta(PhMeta::Min, 0.0)

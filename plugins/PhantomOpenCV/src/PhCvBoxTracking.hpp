@@ -15,6 +15,8 @@ inline constexpr const char *kPhCvBoxProvider = "opencv";
 //                object_tracking_vittrack_*.onnx): sure, says how sure
 //   OpenCV Nano  NanoTrack (video, dnn; nanotrack_backbone_sim.onnx and
 //                nanotrack_head_sim.onnx): quickest of the networks
-// GOTURN went with OpenCV 5 (Caffe with it); DaSiamRPN, three models and
-// older than ViT and Nano, is left out.
+//   OpenCV DaSiamRPN  (video, dnn; dasiamrpn_model.onnx,
+//                dasiamrpn_kernel_cls1.onnx, dasiamrpn_kernel_r1.onnx)
+//   OpenCV MOSSE, MedianFlow, TLD, Boosting  contrib tracking's legacy API
+// GOTURN went with OpenCV 5 (Caffe with it).
 std::shared_ptr<PhBoxTrackingProvider> phCreateCvBoxProvider();
