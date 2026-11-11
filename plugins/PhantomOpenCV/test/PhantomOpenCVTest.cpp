@@ -9,7 +9,8 @@
 #include <array>
 #include <gtest/gtest.h>
 #include <memory>
-#include <opencv2/calib3d.hpp>
+#include <opencv2/calib.hpp>
+#include <opencv2/geometry.hpp>
 #include <vector>
 
 namespace {

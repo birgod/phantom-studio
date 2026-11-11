@@ -62,7 +62,8 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
-#include <opencv2/calib3d.hpp>
+#include <opencv2/calib.hpp>
+#include <opencv2/geometry.hpp>
 #include <opencv2/imgproc.hpp>
 #include <random>
 #include <thread>
