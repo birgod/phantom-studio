@@ -1,12 +1,37 @@
 #include "PhOnnxBackend.hpp"
 #include <PhMlBackend.hpp>
 #include <PhTensor.hpp>
-#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
+#include <random>
 
-// Real inference is covered manually with a model file (no .onnx asset is
-// shipped for the test). Here we cover backend metadata and graceful failure on
-// a missing model so a bad path never crashes the graph.
+namespace {
+
+// y = x * 3 (input "x", output "y", float [1,4], opset 13), as the onnx
+// package serialises it -- so the test needs no shipped .onnx and no Python.
+const unsigned char kTimesThree[] = {
+    0x08, 0x07, 0x12, 0x00, 0x3a, 0x5c, 0x0a, 0x12, 0x0a, 0x01, 0x78, 0x0a,
+    0x05, 0x74, 0x68, 0x72, 0x65, 0x65, 0x12, 0x01, 0x79, 0x22, 0x03, 0x4d,
+    0x75, 0x6c, 0x12, 0x0b, 0x74, 0x69, 0x6d, 0x65, 0x73, 0x5f, 0x74, 0x68,
+    0x72, 0x65, 0x65, 0x2a, 0x0f, 0x10, 0x01, 0x22, 0x04, 0x00, 0x00, 0x40,
+    0x40, 0x42, 0x05, 0x74, 0x68, 0x72, 0x65, 0x65, 0x5a, 0x13, 0x0a, 0x01,
+    0x78, 0x12, 0x0e, 0x0a, 0x0c, 0x08, 0x01, 0x12, 0x08, 0x0a, 0x02, 0x08,
+    0x01, 0x0a, 0x02, 0x08, 0x04, 0x62, 0x13, 0x0a, 0x01, 0x79, 0x12, 0x0e,
+    0x0a, 0x0c, 0x08, 0x01, 0x12, 0x08, 0x0a, 0x02, 0x08, 0x01, 0x0a, 0x02,
+    0x08, 0x04, 0x42, 0x04, 0x0a, 0x00, 0x10, 0x0d,
+};
+
+std::string writeTimesThreeModel() {
+  const auto path = std::filesystem::temp_directory_path() /
+                    ("phantom-onnx-times-three-" +
+                     std::to_string(std::random_device{}()) + ".onnx");
+  std::ofstream(path, std::ios::binary)
+      .write(reinterpret_cast<const char *>(kTimesThree), sizeof(kTimesThree));
+  return path.string();
+}
+
+} // namespace
 
 TEST(PhOnnxBackendTest, Metadata) {
   PhOnnxBackend backend;
@@ -25,13 +50,9 @@ TEST(PhOnnxBackendTest, MissingModelYieldsNoSession) {
   EXPECT_EQ(session, nullptr);
 }
 
-// End-to-end inference against a real model. Set PH_ONNX_TEST_MODEL to a
-// y = x * 3 model (input "x" / output "y", shape [1,4]); skipped when unset so
-// CI stays green without a shipped asset.
+// End-to-end inference against a real model.
 TEST(PhOnnxBackendTest, RealModelInference) {
-  const char *path = std::getenv("PH_ONNX_TEST_MODEL");
-  if (!path || *path == '\0')
-    GTEST_SKIP() << "PH_ONNX_TEST_MODEL not set";
+  const std::string path = writeTimesThreeModel();
 
   PhOnnxBackend backend;
   PhModelDesc desc;
@@ -59,4 +80,20 @@ TEST(PhOnnxBackendTest, RealModelInference) {
   EXPECT_FLOAT_EQ(y[1], 6.0f);
   EXPECT_FLOAT_EQ(y[2], 9.0f);
   EXPECT_FLOAT_EQ(y[3], 12.0f);
+  std::filesystem::remove(path);
+}
+
+// A device the build does not have is refused, not run elsewhere; Auto runs.
+TEST(PhOnnxBackendTest, AnAbsentDeviceIsRefused) {
+  if (PhOnnxBackend().supportsDevice(PhMlDevice::Cuda))
+    GTEST_SKIP() << "this ONNX Runtime has the CUDA provider";
+  const std::string path = writeTimesThreeModel();
+  PhOnnxBackend backend;
+  PhModelDesc desc;
+  desc.path = path;
+  desc.device = PhMlDevice::Cuda;
+  EXPECT_EQ(backend.createSession(desc), nullptr);
+  desc.device = PhMlDevice::Auto;
+  EXPECT_NE(backend.createSession(desc), nullptr);
+  std::filesystem::remove(path);
 }

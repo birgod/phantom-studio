@@ -13,6 +13,11 @@ private:
 
 public:
   explicit PhOnnxSession(const PhModelDesc &desc);
+
+  // Whether this build has the device's execution provider (Cuda: a GPU
+  // archive; Metal: CoreML on macOS). It may still not run there: the CUDA
+  // provider needs CUDA and cuDNN installed, which only a session finds out.
+  static bool deviceAvailable(PhMlDevice device);
   ~PhOnnxSession() override;
 
   bool isValid() const override;

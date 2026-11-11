@@ -1,6 +1,8 @@
 #include "PhOnnxSession.hpp"
+#include <PhFilePath.hpp>
 #include <PhLog.hpp>
 #include <PhTensor.hpp>
+#include <algorithm>
 #include <cstring>
 #include <onnxruntime_cxx_api.h>
 
@@ -54,6 +56,65 @@ ONNXTensorElementDataType toOnnx(PhTensorDType dt) {
   }
 }
 
+// The execution provider a device runs on. Cpu and Auto have none of their
+// own (Auto adds CUDA when it can, see addProvider).
+const char *providerOf(PhMlDevice device) {
+  switch (device) {
+  case PhMlDevice::Cuda:
+    return "CUDAExecutionProvider";
+  case PhMlDevice::Metal:
+    return "CoreMLExecutionProvider";
+  case PhMlDevice::DirectML:
+    return "DmlExecutionProvider";
+  default:
+    return nullptr;
+  }
+}
+
+bool providerBuiltIn(const char *provider) {
+  const auto providers = Ort::GetAvailableProviders();
+  return std::find(providers.begin(), providers.end(), provider) !=
+         providers.end();
+}
+
+// Puts the device's provider ahead of the CPU, which always stays as the
+// fallback for operators the provider does not have. False when the device
+// was asked for and cannot be had. A GPU archive has the CUDA provider built
+// in, but opens CUDA and cuDNN only here: without them Auto stays on the CPU.
+bool addProvider(Ort::SessionOptions &options, PhMlDevice device,
+                 const std::string &path) {
+  const bool automatic = device == PhMlDevice::Auto;
+  if (automatic)
+    device = PhMlDevice::Cuda;
+  const char *provider = providerOf(device);
+  if (!provider)
+    return true;
+  if (!providerBuiltIn(provider)) {
+    if (automatic)
+      return true;
+    PH_LOG_ERROR("ONNX Runtime cannot run {} on {}: this build has no {}", path,
+                 phMlDeviceName(device), provider);
+    return false;
+  }
+  try {
+    if (device == PhMlDevice::Cuda)
+      options.AppendExecutionProvider_CUDA(OrtCUDAProviderOptions{});
+    else if (device == PhMlDevice::Metal)
+      options.AppendExecutionProvider("CoreML", {});
+    else
+      options.AppendExecutionProvider("DML", {});
+    return true;
+  } catch (const Ort::Exception &e) {
+    if (automatic) {
+      PH_LOG_WARN("ONNX Runtime runs {} on the CPU: {}", path, e.what());
+      return true;
+    }
+    PH_LOG_ERROR("ONNX Runtime cannot run {} on {}: {}", path,
+                 phMlDeviceName(device), e.what());
+    return false;
+  }
+}
+
 std::shared_ptr<PhTensor> tensorFromValue(const Ort::Value &value) {
   auto info = value.GetTensorTypeAndShapeInfo();
   std::vector<int64_t> shape = info.GetShape();
@@ -98,8 +159,12 @@ PhOnnxSession::PhOnnxSession(const PhModelDesc &desc)
       options.AddConfigEntry("session.intra_op.allow_spinning", v->c_str());
       options.AddConfigEntry("session.inter_op.allow_spinning", v->c_str());
     }
+    if (!addProvider(options, desc.device, desc.path))
+      return;
+    // ORTCHAR_T is wchar_t on Windows: the path goes through the native one.
+    const auto path = PhFilePath::fromUtf8(desc.path);
     _impl->session =
-        std::make_unique<Ort::Session>(ortEnv(), desc.path.c_str(), options);
+        std::make_unique<Ort::Session>(ortEnv(), path.c_str(), options);
 
     Ort::AllocatorWithDefaultOptions alloc;
     const size_t nIn = _impl->session->GetInputCount();
@@ -128,6 +193,17 @@ PhOnnxSession::PhOnnxSession(const PhModelDesc &desc)
 }
 
 PhOnnxSession::~PhOnnxSession() = default;
+
+bool PhOnnxSession::deviceAvailable(PhMlDevice device) {
+  if (device == PhMlDevice::Auto || device == PhMlDevice::Cpu)
+    return true;
+  const char *provider = providerOf(device);
+  try {
+    return provider && providerBuiltIn(provider);
+  } catch (const Ort::Exception &) {
+    return false;
+  }
+}
 
 bool PhOnnxSession::isValid() const { return _impl->session != nullptr; }
 
