@@ -13,7 +13,9 @@
 #include <typeindex>
 #include <vector>
 
+class PhArchive;
 class PhScene;
+struct PhArchiveRefResolver;
 
 enum class PhNodeFlag : uint32_t {
   EditorOnly = 1u << 0,
@@ -40,7 +42,8 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
-  static void releaseLifecycleFor(PhSceneNode &child, const PhSceneNode *parent);
+  static void releaseLifecycleFor(PhSceneNode &child,
+                                  const PhSceneNode *parent);
   static void syncLifecycleTo(PhSceneNode &child, const PhSceneNode *parent);
   void refreshChildren();
 
@@ -49,8 +52,10 @@ protected:
 
   // --- What a kind answers ------------------------------------------------
 
-  // Whether `component` is one of this kind's (a 3D component on a 3D node).
+  // Whether `component` is one of this kind's (a 3D component on a 3D node),
+  // and `child` a node of this kind.
   virtual bool acceptsComponent(const PhNodeComponent &component) const = 0;
+  virtual bool acceptsChild(const PhSceneNode &child) const = 0;
   // A new component of this kind made by name, or null.
   virtual std::shared_ptr<PhNodeComponent>
   makeComponent(const std::string &typeName) const = 0;
@@ -61,6 +66,14 @@ protected:
   // A component was added (it is already in the list and loaded as needed).
   virtual void onComponentAdded(PhNodeComponent & /*component*/) {}
 
+public:
+  // What a save writes in place of the node's own reflected values, written
+  // over `node` after them (a 3D node posed by something running writes the
+  // pose it is saved at). Nothing for most kinds.
+  virtual void writeSavedState(PhArchive & /*node*/,
+                               const PhArchiveRefResolver & /*refs*/) const {}
+
+protected:
   void adoptChildNode(std::unique_ptr<PhSceneNode> child, size_t index);
   // The components of exactly `type`, in node order; null when none.
   const std::vector<PhNodeComponent *> *
@@ -77,6 +90,11 @@ public:
   // --- Tree ---------------------------------------------------------------
 
   PhSceneNode *parentNode() const;
+  // Takes `child` (a node of this kind) at `index` and hands it back borrowed;
+  // null, and `child` destroyed, when it is of another kind. The typed
+  // addChild / insertChild say the same where the kind is known.
+  PhSceneNode *insertChildNode(std::unique_ptr<PhSceneNode> child,
+                               size_t index = SIZE_MAX);
   PhSceneNode *childNode(size_t index) const;
   size_t getChildCount() const;
   std::vector<PhSceneNode *> childNodes() const;
@@ -116,14 +134,16 @@ public:
       const std::string &typeName,
       const std::map<std::string, PhVariant> &properties);
   void removeComponent(PhNodeComponent *component);
-  std::shared_ptr<PhNodeComponent> detachNodeComponent(PhNodeComponent *component);
+  std::shared_ptr<PhNodeComponent>
+  detachNodeComponent(PhNodeComponent *component);
   std::shared_ptr<PhNodeComponent> nodeComponentShared(size_t index) const;
   size_t getComponentCount() const;
   std::vector<PhNodeComponent *> nodeComponents() const;
   PhNodeComponent *findNodeComponent(const std::string &typeName) const;
   std::vector<PhNodeComponent *>
   findNodeComponents(const std::string &typeName) const;
-  PhNodeComponent *findNodeComponentInChildren(const std::string &typeName) const;
+  PhNodeComponent *
+  findNodeComponentInChildren(const std::string &typeName) const;
   PhNodeComponent *findNodeComponentInParent(const std::string &typeName) const;
 
   // --- Lifecycle ----------------------------------------------------------

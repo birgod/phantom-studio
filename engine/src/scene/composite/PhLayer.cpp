@@ -29,6 +29,10 @@ bool PhLayer::acceptsComponent(const PhNodeComponent &component) const {
   return dynamic_cast<const PhLayerComponent *>(&component) != nullptr;
 }
 
+bool PhLayer::acceptsChild(const PhSceneNode &child) const {
+  return dynamic_cast<const PhLayer *>(&child) != nullptr;
+}
+
 std::shared_ptr<PhNodeComponent>
 PhLayer::makeComponent(const std::string &typeName) const {
   auto made = phMakeNodeComponent(typeName);

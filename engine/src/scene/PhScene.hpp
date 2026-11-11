@@ -7,14 +7,17 @@
 #include "PhObject.hpp"
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 class PhGpuCommandBuffer;
 
 class PH_API PhScene : public PhObject {
 public:
-  enum class SceneType { Scene3D, SceneComposite, SceneGraph, Custom };
+  enum class SceneType { Scene3D, Scene2D, SceneComposite, SceneGraph, Custom };
   enum class SceneState { Stopped, Running, Paused };
 
 private:
@@ -88,6 +91,20 @@ public:
   // compared by to tell whether it still holds what its file does. Null for a
   // scene type with no file.
   virtual PhArchive saveArchive() const;
+
+  // Where a play session starts from, so stopping can put it back: the scene
+  // as it was, with the live objects behind its references in `refs` (an
+  // in-process round trip reconnects through them). None for a scene whose
+  // play keeps what it changed -- a show goes on where it is.
+  virtual std::optional<PhArchive> savePlayBaseline(
+      std::unordered_map<std::string, PhVariant> & /*refs*/) const {
+    return std::nullopt;
+  }
+  // Puts `baseline` back in place, keeping every object that is still there
+  // (selection, references and editor state stay valid).
+  virtual void restorePlayBaseline(
+      const PhArchive & /*baseline*/,
+      const std::unordered_map<std::string, PhVariant> & /*refs*/) {}
   virtual bool loadFromFile(const std::string &path);
 
   bool isRunning() const;

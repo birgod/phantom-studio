@@ -25,6 +25,7 @@
 #include "PhScene3d.hpp"
 #include "PhSceneContainer3dResource.hpp"
 #include "PhSceneIdRemap.hpp"
+#include "PhSceneNodeArchive.hpp"
 #include "PhSkin3dResource.hpp"
 #include "PhSkinComponent3d.hpp"
 #include "PhTransform.hpp"
@@ -38,244 +39,29 @@
 
 namespace {
 
-// Bridge object references <-> stable ids using the resource/asset servers.
-// `capture` records every reference written (in-process round trips reconnect
-// through it); `lookup` is consulted before the servers when restoring.
 PhArchiveRefResolver makeResolver(PhResourceServer *rs, PhAssetServer *as,
                                   PhArchiveRefTable *capture = nullptr,
                                   const PhArchiveRefTable *lookup = nullptr) {
-  PhArchiveRefResolver r;
-  r.idOf = [capture, next = std::make_shared<uint64_t>(0)](
-               const PhVariant &v) -> std::string {
-    // A PhRef getter yields a raw-pointer variant (getObjectRef() reads only
-    // shared/weak holders), so fall back to the raw pointer -- otherwise an
-    // object reference serializes as an empty id and is silently lost on load.
-    auto sp = v.getObjectRef();
-    PhObject *obj =
-        sp ? static_cast<PhObject *>(sp.get())
-           : (v.isRawRef() ? static_cast<PhObject *>(v.getRawPtr()) : nullptr);
-    if (!obj)
-      return {};
-    std::string id = obj->getId();
-    if (!capture) {
-      // Persisting a reference to an object with no id writes a key nothing can
-      // resolve, so the reference is silently gone on load. Importers that
-      // generate resources in memory (MJCF -> meshes/materials) hit this.
-      if (id.empty())
-        PH_LOG_WARN("PhScene3dArchive: reference to an object without an id is "
-                    "not restorable from a saved scene");
-      return id;
-    }
-    // An unidentified object (an importer's generated material, say) has no key
-    // to write. For an in-process round trip a synthetic one is enough, since
-    // the table -- not a server lookup -- is what reconnects it. Such keys are
-    // meaningless on disk, which is why they are minted only while capturing.
-    if (id.empty())
-      id = "__live_" + std::to_string((*next)++);
-    capture->insert_or_assign(id, v);
-    return id;
-  };
-  r.resolve = [rs, as, lookup](const std::string &id,
-                               PhTypeInfo *type) -> PhVariant {
-    if (id.empty())
-      return {};
+  return PhSceneNodeArchive::resolver(rs, as, capture, lookup);
+}
 
-    const std::type_info *want = type ? &type->getTypeInfo() : &typeid(void);
-
-    // A remembered instance wins: it is the object the archive was made from,
-    // and it may never have been published to the servers at all. Re-tag it to
-    // the requested type -- the table holds the concrete type, while the
-    // property may be declared in terms of a base.
-    if (lookup)
-      if (auto it = lookup->find(id); it != lookup->end()) {
-        if (auto sp = it->second.getObjectRef())
-          return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(sp),
-                                          want);
-        return it->second;
-      }
-    PhResourceServer *res =
-        rs ? rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
-    PhAssetServer *assets =
-        as ? as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    // A resource already loaded comes from its server, owned: whoever holds
-    // the reference keeps it alive, and a weak pointer made from it lives as
-    // long as it does. Resources are in the object registry too, so asking it
-    // first handed them out unowned -- a webcam another asset had opened
-    // reached its Media Player as a pointer whose weak half was born expired,
-    // and no picture ever came.
-    if (res)
-      if (auto obj = res->getById(id))
-        return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
-                                        want);
-    // An intra-scene reference (a coupling -> joint, a joint -> body) targets a
-    // live scene object, not a resource: registered by id, owned by the scene.
-    if (PhObject *live = PhObjectRegistry::resolve(id))
-      return PhVariant::fromSharedPtr(
-          std::shared_ptr<void>(std::shared_ptr<void>{}, live), want);
-    if (!res)
-      return {};
-
-    // Generic id resolution. A container's subresources (id "<owner>#<local>")
-    // are published into the ResourceServer when their owner asset is opened,
-    // so the only special handling is knowing which asset to open on a cache
-    // miss — the owner is the id up to '#'.
-    auto obj = res->getById(id);
-    if (!obj && assets) {
-      assets->openAssetById(PhSubAsset::ownerOf(id));
-      obj = res->getById(id);
-    }
-    if (!obj)
-      return {};
-    return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj), want);
-  };
-  // Deferral: a reference to an object that is not built yet (a root joint
-  // coupling naming joints on deep descendant bodies) resolves to nothing on
-  // the first pass. Record it and retry once the whole scene exists, when the
-  // target is registered.
-  r.deferredFixups = std::make_shared<std::vector<std::function<void()>>>();
-  r.deferReference = [resolve = r.resolve, fixups = r.deferredFixups](
-                         void *obj, PhPropertyInfo *prop, const std::string &id,
-                         PhTypeInfo *type) {
-    fixups->push_back([resolve, obj, prop, id, type] {
-      PhVariant resolved = resolve(id, type);
-      if (resolved.isValid())
-        prop->setValue(obj, resolved);
-    });
-  };
-  return r;
+std::unique_ptr<PhSceneNode> makeNode3d() {
+  return std::make_unique<PhNode3d>();
 }
 
 PhArchive saveNodeImpl(const PhNode3d &node, const PhArchiveRefResolver &refs) {
-  PhTypeInfo *nodeType = node.getTypeInfo();
-  if (!nodeType)
-    nodeType = PhTypeRegistry::getType<PhNode3d>();
-
-  PhArchive n =
-      PhReflectionArchive::save(const_cast<PhNode3d *>(&node), nodeType, &refs);
-  if (const PhTransformf *pose = node.savedPose()) {
-    PhNode3d posed;
-    posed.transform() = *pose;
-    PhArchive written = PhReflectionArchive::save(
-        &posed, PhTypeRegistry::getType<PhNode3d>(), &refs);
-    n["position"] = written["position"];
-    n["rotation"] = written["rotation"];
-  }
-
-  PhArchive comps = PhArchive::array();
-  for (auto *c : node.getAllComponents()) {
-    if (c->hasFlag(PhComponentFlag::EditorOnly))
-      continue;
-    if (PhTypeInfo *ct = c->getTypeInfo())
-      comps.push(PhReflectionArchive::save(c, ct, &refs));
-  }
-  n["components"] = std::move(comps);
-
-  PhArchive children = PhArchive::array();
-  for (auto *child : node.getChildren())
-    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
-      children.push(saveNodeImpl(*child, refs));
-  n["children"] = std::move(children);
-
-  return n;
+  return PhSceneNodeArchive::saveNode(node, refs);
 }
 
 std::unique_ptr<PhNode3d> createNodeImpl(const PhArchive &node,
                                          const PhArchiveRefResolver &refs) {
-  auto n = std::make_unique<PhNode3d>();
-  PhReflectionArchive::load(n.get(), PhTypeRegistry::getType<PhNode3d>(), node,
-                            &refs);
-
-  if (const PhArchive *comps = node.find("components");
-      comps && comps->isArray())
-    for (const auto &elem : comps->elements()) {
-      PhVariant cv = PhReflectionArchive::create(elem, &refs);
-      if (auto sp = cv.getObjectRef())
-        n->addComponent(std::static_pointer_cast<PhComponent3d>(sp));
-    }
-
-  if (const PhArchive *ch = node.find("children"); ch && ch->isArray())
-    for (const auto &elem : ch->elements())
-      if (auto child = createNodeImpl(elem, refs))
-        n->addChild(std::move(child));
-
-  return n;
+  return std::unique_ptr<PhNode3d>(static_cast<PhNode3d *>(
+      PhSceneNodeArchive::createNode(node, refs, makeNode3d).release()));
 }
 
-std::string archivedId(const PhArchive &node) {
-  const PhArchive *id = node.find("id");
-  return id ? id->asString() : std::string();
-}
-
-void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,
-                     const PhArchiveRefResolver &refs);
-
-// Diffs the serializable children of `parent` against the archive array by
-// object id. Sibling order is intentionally not restored: only the editor
-// reorders siblings, and it does so outside of a play session.
 void restoreChildrenImpl(PhNode3d &parent, const PhArchive *children,
                          const PhArchiveRefResolver &refs) {
-  std::map<std::string, PhNode3d *> existing;
-  for (auto *child : parent.getChildren())
-    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
-      existing[child->getId()] = child;
-
-  if (children && children->isArray())
-    for (const auto &elem : children->elements()) {
-      auto it = existing.find(archivedId(elem));
-      if (it != existing.end()) {
-        restoreNodeImpl(*it->second, elem, refs);
-        existing.erase(it);
-      } else {
-        // Joining the tree loads and starts it as far as its parent is.
-        parent.addChild(createNodeImpl(elem, refs));
-      }
-    }
-
-  for (auto &[id, stale] : existing)
-    parent.takeChild(stale);
-}
-
-void restoreNodeImpl(PhNode3d &node, const PhArchive &archive,
-                     const PhArchiveRefResolver &refs) {
-  PhTypeInfo *nodeType = node.getTypeInfo();
-  if (!nodeType)
-    nodeType = PhTypeRegistry::getType<PhNode3d>();
-  PhReflectionArchive::load(&node, nodeType, archive, &refs);
-
-  // Only components the archive could have represented are candidates for
-  // removal. Editor-only ones and those of unregistered types are skipped on
-  // save, so treating them as "missing from the archive" would delete them.
-  std::map<std::string, PhComponent3d *> existing;
-  for (auto *c : node.getAllComponents())
-    if (c && !c->hasFlag(PhComponentFlag::EditorOnly) && c->getTypeInfo())
-      existing[c->getId()] = c;
-
-  if (const PhArchive *comps = archive.find("components");
-      comps && comps->isArray())
-    for (const auto &elem : comps->elements()) {
-      PhComponent3d *reused = nullptr;
-      if (auto it = existing.find(archivedId(elem)); it != existing.end()) {
-        PhTypeInfo *ct = it->second->getTypeInfo();
-        const PhArchive *type = elem.find("__type");
-        // An id can outlive its type when a component is swapped out; reuse the
-        // live instance only while the type still agrees.
-        if (ct && type && ct->getName() == type->asString()) {
-          reused = it->second;
-          PhReflectionArchive::load(reused, ct, elem, &refs);
-          existing.erase(it);
-        }
-      }
-      if (!reused) {
-        PhVariant cv = PhReflectionArchive::create(elem, &refs);
-        if (auto sp = cv.getObjectRef())
-          node.addComponent(std::static_pointer_cast<PhComponent3d>(sp));
-      }
-    }
-
-  for (auto &[id, stale] : existing)
-    node.removeComponent(stale);
-
-  restoreChildrenImpl(node, archive.find("children"), refs);
+  PhSceneNodeArchive::restoreChildren(parent, children, refs, makeNode3d);
 }
 
 } // namespace

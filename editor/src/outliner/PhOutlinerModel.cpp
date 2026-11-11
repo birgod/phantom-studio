@@ -89,6 +89,8 @@ QString sceneTypeName(PhScene::SceneType type) {
   switch (type) {
   case PhScene::SceneType::Scene3D:
     return "3D";
+  case PhScene::SceneType::Scene2D:
+    return "2D";
   case PhScene::SceneType::SceneComposite:
     return "Composite";
   case PhScene::SceneType::SceneGraph:

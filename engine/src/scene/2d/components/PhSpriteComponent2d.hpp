@@ -1,0 +1,53 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhComponent2d.hpp"
+#include "PhRef.hpp"
+#include "PhVector.hpp"
+#include <memory>
+
+class PhTextureResource;
+
+/**
+ * @brief A picture placed in a 2D scene
+ *
+ * As large as its texture's pixels over `pixelsPerUnit` (100 pixels is one
+ * world unit), placed by its node with `pivot` (0..1 across the picture, from
+ * the bottom-left) on the node's origin. Nothing is drawn until the texture
+ * has a picture.
+ */
+class PH_API PhSpriteComponent2d : public PhComponent2d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhSpriteComponent2d();
+  ~PhSpriteComponent2d() override;
+
+  void setTexture(PhRef<PhTextureResource> texture);
+  PhRef<PhTextureResource> getTexture() const;
+  PhColor getColor() const;
+  void setColor(const PhColor &color);
+  bool getFlipX() const;
+  void setFlipX(bool flip);
+  bool getFlipY() const;
+  void setFlipY(bool flip);
+  float getPixelsPerUnit() const;
+  void setPixelsPerUnit(float pixelsPerUnit);
+  PhVector2f getPivot() const;
+  void setPivot(const PhVector2f &pivot);
+  int getSortingOrder() const;
+  void setSortingOrder(int order);
+
+  // How large it is in world units (zero while there is no picture).
+  PhVector2f size() const;
+
+  void draw2d(const PhDraw2dContext &context) override;
+  int sortingOrder() const override { return getSortingOrder(); }
+  std::optional<PhRectf> localBounds() const override;
+  bool hasLiveContent() const override;
+  void onUpdateContent() override;
+  void onStop() override;
+};

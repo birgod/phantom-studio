@@ -1,0 +1,452 @@
+#include "PhScene2d.hpp"
+#include "PhCameraComponent2d.hpp"
+#include "PhComponent2d.hpp"
+#include "PhComponentCatalog.hpp"
+#include "PhNode2d.hpp"
+#include "PhPrimitiveBatch.hpp"
+#include "PhReflection.hpp"
+#include "PhScene2dArchive.hpp"
+#include <algorithm>
+#include <cmath>
+#include <functional>
+
+namespace {
+const PhColor kSelectionColor(1.0f, 0.6f, 0.1f, 1.0f);
+constexpr float kOutlineWidth = 1.5f;
+
+// What is drawn, with its place in the tree: the drawing order is sorting
+// order first and the tree's second.
+struct Drawable {
+  PhComponent2d *component;
+  int order;
+  size_t index;
+};
+
+// Every enabled component of every active node under `node`, in tree order.
+// A node not active in hierarchy is not drawn, picked or updated, nor is
+// anything under it.
+void collect(PhNode2d *node, std::vector<PhComponent2d *> &out) {
+  if (!node || !node->isShown())
+    return;
+  for (auto *component : node->getAllComponents())
+    if (component && component->isEnabled())
+      out.push_back(component);
+  for (auto *child : node->getChildren())
+    collect(child, out);
+}
+
+std::vector<Drawable> drawablesUnder(PhNode2d *root) {
+  std::vector<PhComponent2d *> components;
+  collect(root, components);
+  std::vector<Drawable> drawables;
+  drawables.reserve(components.size());
+  for (size_t i = 0; i < components.size(); ++i)
+    drawables.push_back({components[i], components[i]->sortingOrder(), i});
+  std::ranges::stable_sort(drawables, {}, &Drawable::order);
+  return drawables;
+}
+
+PhRectf worldRect(const PhMatrix4f &world, const PhRectf &local) {
+  auto at = [&](float x, float y) -> PhVector2f {
+    return {world(0, 0) * x + world(0, 1) * y + world(0, 3),
+            world(1, 0) * x + world(1, 1) * y + world(1, 3)};
+  };
+  const PhVector2f lo = local.min(), hi = local.max();
+  PhRectf bounds(at(lo.x(), lo.y()), PhVector2f(0.0f, 0.0f));
+  bounds.expand(at(hi.x(), lo.y()));
+  bounds.expand(at(hi.x(), hi.y()));
+  bounds.expand(at(lo.x(), hi.y()));
+  return bounds;
+}
+} // namespace
+
+struct PhScene2d::Impl {
+  std::unique_ptr<PhNode2d> root;
+  std::vector<std::unique_ptr<PhNode2d>> pendingDestroy;
+
+  int viewportWidth = 800;
+  int viewportHeight = 600;
+  PhVector2f viewCenter{0.0f, 0.0f};
+  float viewScale = 100.0f;
+};
+
+PhScene2d::PhScene2d()
+    : PhScene(SceneType::Scene2D), _impl(std::make_unique<Impl>()) {
+  _impl->root = std::make_unique<PhNode2d>("Root");
+  _impl->root->setScene(this);
+}
+
+PhScene2d::~PhScene2d() {
+  if (getSceneState() != SceneState::Stopped)
+    stop();
+  if (isLoaded())
+    unload();
+}
+
+PhNode2d *PhScene2d::getRootNode() { return _impl->root.get(); }
+const PhNode2d *PhScene2d::getRootNode() const { return _impl->root.get(); }
+
+PhNode2d *PhScene2d::createNode(const std::string &name) {
+  return _impl->root->createChild(name);
+}
+
+PhNode2d *
+PhScene2d::createNodeWithComponent(const std::string &componentTypeName,
+                                   const std::string &name) {
+  return createNodeWithComponentProperties(componentTypeName, {}, name);
+}
+
+PhNode2d *PhScene2d::createNodeWithComponentProperties(
+    const std::string &componentTypeName,
+    const std::map<std::string, PhVariant> &properties,
+    const std::string &name) {
+  auto description = describeComponentType(componentTypeName);
+  if (description.empty())
+    return nullptr;
+  std::string nodeName = name;
+  if (nodeName.empty())
+    nodeName = description["displayName"].toString();
+  if (nodeName.empty())
+    nodeName = componentTypeName;
+  auto *node = createNode(nodeName);
+  if (!node->createComponentWithProperties(componentTypeName, properties)) {
+    removeNodeSafe(node);
+    return nullptr;
+  }
+  return node;
+}
+
+std::vector<std::string> PhScene2d::getComponentTypeNames() const {
+  return phComponentTypeNames("Component2d");
+}
+
+std::vector<PhVariant> PhScene2d::getComponentTypeCatalog() const {
+  return phComponentTypeCatalog("Component2d");
+}
+
+std::map<std::string, PhVariant>
+PhScene2d::describeComponentType(const std::string &typeName) const {
+  return phDescribeComponentType("Component2d", typeName);
+}
+
+std::vector<PhCameraComponent2d *> PhScene2d::getCameras() const {
+  std::vector<PhComponent2d *> components;
+  collect(_impl->root.get(), components);
+  std::vector<PhCameraComponent2d *> cameras;
+  for (auto *component : components)
+    if (auto *camera = dynamic_cast<PhCameraComponent2d *>(component))
+      cameras.push_back(camera);
+  return cameras;
+}
+
+// --- Drawing ----------------------------------------------------------------
+
+void PhScene2d::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
+                     PhGpuTextureFormat colorFormat,
+                     PhGpuSampleCount sampleCount, bool editor) const {
+  const PhDraw2dContext context{cb, viewProjection, colorFormat, sampleCount,
+                                editor};
+  for (const Drawable &drawable : drawablesUnder(_impl->root.get()))
+    drawable.component->draw2d(context);
+}
+
+void PhScene2d::drawGizmos(PhPrimitiveBatch &batch,
+                           const PhMatrix4f &viewProjection,
+                           float worldPerPixel,
+                           std::span<PhNode2d *const> selected) const {
+  std::vector<PhComponent2d *> components;
+  collect(_impl->root.get(), components);
+  for (auto *component : components) {
+    const bool isSelected =
+        std::ranges::find(selected, component->getNode()) != selected.end();
+    component->drawGizmo({batch, viewProjection, worldPerPixel, isSelected});
+  }
+  for (const PhNode2d *node : selected) {
+    if (!node || !node->isActiveInHierarchy())
+      continue;
+    const PhMatrix4f world = node->getWorldMatrix();
+    for (auto *component : node->getAllComponents()) {
+      const auto local =
+          component->isEnabled() ? component->localBounds() : std::nullopt;
+      if (!local)
+        continue;
+      auto at = [&](float x, float y) -> PhVector3f {
+        return {world(0, 0) * x + world(0, 1) * y + world(0, 3),
+                world(1, 0) * x + world(1, 1) * y + world(1, 3), 0.0f};
+      };
+      const PhVector2f lo = local->min(), hi = local->max();
+      const PhVector3f corners[4] = {at(lo.x(), lo.y()), at(hi.x(), lo.y()),
+                                     at(hi.x(), hi.y()), at(lo.x(), hi.y())};
+      batch.addPolyline(corners, 4, kOutlineWidth, kSelectionColor, true);
+    }
+  }
+}
+
+// --- The editor's view ------------------------------------------------------
+
+void PhScene2d::setViewportSize(int width, int height) {
+  _impl->viewportWidth = std::max(width, 1);
+  _impl->viewportHeight = std::max(height, 1);
+}
+int PhScene2d::getViewportWidth() const { return _impl->viewportWidth; }
+int PhScene2d::getViewportHeight() const { return _impl->viewportHeight; }
+PhVector2f PhScene2d::getViewCenter() const { return _impl->viewCenter; }
+void PhScene2d::setViewCenter(const PhVector2f &center) {
+  _impl->viewCenter = center;
+}
+float PhScene2d::getViewScale() const { return _impl->viewScale; }
+void PhScene2d::setViewScale(float scale) {
+  _impl->viewScale = std::clamp(scale, 1e-3f, 1e6f);
+}
+
+PhMatrix4f PhScene2d::editorViewProjection() const {
+  const float halfWidth =
+      static_cast<float>(_impl->viewportWidth) * 0.5f / _impl->viewScale;
+  const float halfHeight =
+      static_cast<float>(_impl->viewportHeight) * 0.5f / _impl->viewScale;
+  PhMatrix4f m = PhMatrix4f::Identity();
+  m(0, 0) = 1.0f / halfWidth;
+  m(1, 1) = 1.0f / halfHeight;
+  m(2, 2) = 0.0f;
+  m(0, 3) = -_impl->viewCenter.x() / halfWidth;
+  m(1, 3) = -_impl->viewCenter.y() / halfHeight;
+  return m;
+}
+
+PhVector2f PhScene2d::viewportToWorld(float x, float y) const {
+  return {_impl->viewCenter.x() +
+              (x - static_cast<float>(_impl->viewportWidth) * 0.5f) /
+                  _impl->viewScale,
+          _impl->viewCenter.y() -
+              (y - static_cast<float>(_impl->viewportHeight) * 0.5f) /
+                  _impl->viewScale};
+}
+
+void PhScene2d::fitView(float coverage) {
+  std::optional<PhRectf> all;
+  auto include = [&](const PhRectf &rect) {
+    if (!all)
+      all = rect;
+    else {
+      all->expand(rect.min());
+      all->expand(rect.max());
+    }
+  };
+  std::function<void(PhNode2d *)> walk = [&](PhNode2d *node) {
+    if (auto bounds = worldBounds(*node))
+      include(*bounds);
+    for (auto *child : node->getChildren())
+      walk(child);
+  };
+  for (auto *child : _impl->root->getChildren())
+    walk(child);
+  for (auto *camera : getCameras()) {
+    const auto res = camera->getResolution();
+    include(
+        PhRectf(camera->pixelToWorld({0.0f, 0.0f}), PhVector2f(0.0f, 0.0f)));
+    all->expand(camera->pixelToWorld(
+        {static_cast<float>(res.x()), static_cast<float>(res.y())}));
+  }
+  if (!all || all->width() <= 0.0f || all->height() <= 0.0f)
+    return;
+  _impl->viewCenter = all->center();
+  _impl->viewScale =
+      std::min(static_cast<float>(_impl->viewportWidth) / all->width(),
+               static_cast<float>(_impl->viewportHeight) / all->height()) *
+      coverage;
+}
+
+// --- Picking ----------------------------------------------------------------
+
+std::optional<PhRectf> PhScene2d::worldBounds(const PhNode2d &node) {
+  std::optional<PhRectf> bounds;
+  const PhMatrix4f world = node.getWorldMatrix();
+  for (auto *component : node.getAllComponents()) {
+    if (!component || !component->isEnabled())
+      continue;
+    if (auto local = component->localBounds()) {
+      const PhRectf rect = worldRect(world, *local);
+      if (!bounds)
+        bounds = rect;
+      else {
+        bounds->expand(rect.min());
+        bounds->expand(rect.max());
+      }
+    }
+  }
+  return bounds;
+}
+
+PhNode2d *PhScene2d::pickNode(const PhVector2f &world,
+                              uint32_t excludeFlags) const {
+  const auto drawables = drawablesUnder(_impl->root.get());
+  // Front-most first: the reverse of the drawing order.
+  for (auto it = drawables.rbegin(); it != drawables.rend(); ++it) {
+    PhNode2d *node = it->component->getNode();
+    if (!node || (node->getFlags() & excludeFlags))
+      continue;
+    const auto local = it->component->localBounds();
+    if (local && local->contains(node->worldToLocal(world)))
+      return node;
+  }
+  return nullptr;
+}
+
+std::vector<PhNode2d *>
+PhScene2d::pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
+                           uint32_t excludeFlags) const {
+  PhRectf area(corner0, PhVector2f(0.0f, 0.0f));
+  area.expand(corner1);
+  std::vector<PhNode2d *> picked;
+  std::function<void(PhNode2d *)> walk = [&](PhNode2d *node) {
+    if (!node->isShown())
+      return;
+    if (!(node->getFlags() & excludeFlags))
+      if (auto bounds = worldBounds(*node); bounds && bounds->intersects(area))
+        picked.push_back(node);
+    for (auto *child : node->getChildren())
+      walk(child);
+  };
+  for (auto *child : _impl->root->getChildren())
+    walk(child);
+  return picked;
+}
+
+// --- Scene ------------------------------------------------------------------
+
+void PhScene2d::updateContent() {
+  std::vector<PhComponent2d *> components;
+  collect(_impl->root.get(), components);
+  for (auto *component : components)
+    component->updateContent();
+}
+
+bool PhScene2d::hasLiveContent() const {
+  std::vector<PhComponent2d *> components;
+  collect(_impl->root.get(), components);
+  return std::ranges::any_of(components,
+                             [](auto *c) { return c->hasLiveContent(); });
+}
+
+bool PhScene2d::saveToFile(const std::string &path) const {
+  return PhScene2dArchive::saveToFile(*this, path);
+}
+
+PhArchive PhScene2d::saveArchive() const {
+  return PhScene2dArchive::saveScene(*this);
+}
+
+bool PhScene2d::loadFromFile(const std::string &path) {
+  return PhScene2dArchive::loadFromFile(*this, path);
+}
+
+std::optional<PhArchive> PhScene2d::savePlayBaseline(
+    std::unordered_map<std::string, PhVariant> &refs) const {
+  return PhScene2dArchive::saveScene(*this, &refs);
+}
+
+void PhScene2d::restorePlayBaseline(
+    const PhArchive &baseline,
+    const std::unordered_map<std::string, PhVariant> &refs) {
+  PhScene2dArchive::restoreScene(*this, baseline, &refs);
+}
+
+void PhScene2d::removeNodeSafe(PhNode2d *node) {
+  if (!node)
+    return;
+  // A node with no parent is the root, which the scene keeps.
+  if (auto *parent = node->getParent())
+    _impl->pendingDestroy.push_back(parent->takeChild(node));
+}
+
+void PhScene2d::flushPendingDeletions() {
+  std::function<void(PhNode2d *)> invalidate = [&](PhNode2d *node) {
+    node->invalidateRefs();
+    for (auto *c : node->getAllComponents())
+      c->invalidateRefs();
+    for (auto *child : node->getChildren())
+      invalidate(child);
+  };
+  for (auto &node : _impl->pendingDestroy)
+    invalidate(node.get());
+  _impl->pendingDestroy.clear();
+}
+
+std::vector<PhObject *> PhScene2d::collectObjects() const {
+  std::vector<PhObject *> out;
+  std::function<void(PhNode2d *)> walk = [&](PhNode2d *node) {
+    out.push_back(node);
+    for (auto *c : node->getAllComponents())
+      out.push_back(c);
+    for (auto *child : node->getChildren())
+      walk(child);
+  };
+  for (auto *child : _impl->root->getChildren())
+    walk(child);
+  return out;
+}
+
+void PhScene2d::onSceneLoad() { _impl->root->load(); }
+void PhScene2d::onSceneUnload() { _impl->root->unload(); }
+void PhScene2d::onSceneStart() { _impl->root->start(); }
+void PhScene2d::onSceneStop() { _impl->root->stop(); }
+void PhScene2d::onSceneUpdate(double deltaTime) {
+  _impl->root->update(deltaTime);
+}
+
+void PhScene2d::onSceneEvent(const PhEvent &event) {
+  if (auto *resize = std::get_if<PhViewportResizeEvent>(&event))
+    setViewportSize(static_cast<int>(resize->width),
+                    static_cast<int>(resize->height));
+  _impl->root->onEvent(event);
+}
+
+PH_REGISTRATION {
+  PhType<PhScene2d>("Scene2d")
+      .module("Scene2d")
+      .constructor<>()
+      .base_class<PhScene>()
+      .type_meta(PhMeta::SceneKind, "2D")
+      .type_meta(PhMeta::AssetIcon, "square-rotated")
+      .type_meta(PhMeta::AssetColor, "#c586c0")
+      .readonly_property("rootNode",
+                         [](const PhScene2d &s) {
+                           return const_cast<PhNode2d *>(s.getRootNode());
+                         })
+      .readonly_property("componentTypeNames",
+                         &PhScene2d::getComponentTypeNames)
+      .readonly_property("componentTypeCatalog",
+                         &PhScene2d::getComponentTypeCatalog)
+      .readonly_property("cameras", &PhScene2d::getCameras)
+      // Where the editor is looking: the editor's, not the scene's. Saved, a
+      // pan would be an edit.
+      .property("viewCenter", &PhScene2d::getViewCenter,
+                &PhScene2d::setViewCenter)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .property("viewScale", &PhScene2d::getViewScale, &PhScene2d::setViewScale)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .method("getRootNode",
+              static_cast<PhNode2d *(PhScene2d::*)()>(&PhScene2d::getRootNode))
+      .method("createNode", &PhScene2d::createNode)
+      .params({"name"})
+      .defaults({"Node"})
+      .method("createNodeWithComponent", &PhScene2d::createNodeWithComponent)
+      .params({"componentTypeName", "name"})
+      .defaults({std::string()})
+      .method("createNodeWithComponentProperties",
+              &PhScene2d::createNodeWithComponentProperties)
+      .params({"componentTypeName", "properties", "name"})
+      .defaults({std::string()})
+      .method("getComponentTypeNames", &PhScene2d::getComponentTypeNames)
+      .method("getComponentTypeCatalog", &PhScene2d::getComponentTypeCatalog)
+      .method("describeComponentType", &PhScene2d::describeComponentType)
+      .params({"typeName"})
+      .method("getCameras", &PhScene2d::getCameras)
+      .method("fitView", &PhScene2d::fitView)
+      .params({"coverage"})
+      .defaults({0.9f})
+      .method("setViewportSize", &PhScene2d::setViewportSize)
+      .params({"width", "height"});
+}

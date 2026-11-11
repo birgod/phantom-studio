@@ -203,6 +203,11 @@ public:
 
   bool saveToFile(const std::string &path) const override;
   PhArchive saveArchive() const override;
+  std::optional<PhArchive> savePlayBaseline(
+      std::unordered_map<std::string, PhVariant> &refs) const override;
+  void restorePlayBaseline(
+      const PhArchive &baseline,
+      const std::unordered_map<std::string, PhVariant> &refs) override;
   bool loadFromFile(const std::string &path) override;
 
   // Register a component to receive events before the normal tree traversal.

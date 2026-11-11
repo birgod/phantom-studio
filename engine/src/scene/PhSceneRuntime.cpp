@@ -1,4 +1,5 @@
 #include "PhSceneRuntime.hpp"
+#include "PhCameraComponent2d.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhCameraFeed.hpp"
 #include "PhCanvasLayerComponent.hpp"
@@ -16,6 +17,7 @@
 #include "PhImage.hpp"
 #include "PhLayer.hpp"
 #include "PhLog.hpp"
+#include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPanoramicCameraComponent3d.hpp"
 #include "PhPhysicsServer.hpp"
@@ -24,6 +26,8 @@
 #include "PhProjectorComponent3d.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhScene.hpp"
+#include "PhScene2d.hpp"
+#include "PhScene2dRenderer.hpp"
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhScene3dRenderer.hpp"
@@ -90,7 +94,8 @@ private:
 
 struct RuntimeViewportRenderState {
   PhSceneRenderRequest request;
-  PhSceneCompositeRenderer renderer2d;
+  PhSceneCompositeRenderer rendererComposite;
+  PhScene2dRenderer renderer2d;
   PhScene3dRenderer renderer3d;
   std::shared_ptr<const PhSceneRenderFrame> latestFrame;
   std::shared_ptr<const PhSceneRenderGpuFrame> latestGpuFrame;
@@ -533,22 +538,19 @@ bool PhSceneRuntime::postControl(Control control) {
   return true;
 }
 
-// Play-session baseline. Only 3D scenes simulate today; 2D and graph scenes
-// keep their state until they grow a comparable in-place restore.
+// Play-session baseline: the scene says whether it has one (PhScene).
 void PhSceneRuntime::capturePlayBaseline() {
-  _impl->playBaseline.reset();
   _impl->playBaselineRefs.clear();
-  if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get()))
-    _impl->playBaseline =
-        PhScene3dArchive::saveScene(*scene3d, &_impl->playBaselineRefs);
+  _impl->playBaseline =
+      _impl->scene ? _impl->scene->savePlayBaseline(_impl->playBaselineRefs)
+                   : std::nullopt;
 }
 
 void PhSceneRuntime::restorePlayBaseline() {
   if (!_impl->playBaseline)
     return;
-  if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get()))
-    PhScene3dArchive::restoreScene(*scene3d, *_impl->playBaseline,
-                                   &_impl->playBaselineRefs);
+  _impl->scene->restorePlayBaseline(*_impl->playBaseline,
+                                    _impl->playBaselineRefs);
   _impl->playBaseline.reset();
   _impl->playBaselineRefs.clear();
 }
@@ -1494,13 +1496,16 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // again.
     const int64_t collectStartNs = PhFrameStamp::now();
     const bool readbackCollected =
-        !canvasOutput && (state.renderer2d.collectReadback() ||
+        !canvasOutput && (state.rendererComposite.collectReadback() ||
+                          state.renderer2d.collectReadback() ||
                           state.renderer3d.collectReadback());
     const int64_t collectNs = PhFrameStamp::now() - collectStartNs;
     if (readbackCollected) {
-      const PhImage *collected = state.renderer2d.image();
+      const PhImage *collected = state.rendererComposite.image();
       if (dynamic_cast<PhScene3d *>(_impl->scene.get()))
         collected = state.renderer3d.image();
+      else if (dynamic_cast<PhScene2d *>(_impl->scene.get()))
+        collected = state.renderer2d.image();
       if (collected) {
         auto frame = makeFrame(state.renderingRequest,
                                state.renderingRequest.eye.enabled
@@ -1533,7 +1538,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // new selection) would look unrendered until its read-back arrived, and be
     // drawn again on every step in between.
     if (!canvasOutput && !sceneMaybeDirty && !state.previewOwed &&
-        (state.renderer2d.hasPendingReadback() ||
+        (state.rendererComposite.hasPendingReadback() ||
+         state.renderer2d.hasPendingReadback() ||
          state.renderer3d.hasPendingReadback()) &&
         sameRenderOutput(state.renderingRequest, request))
       continue;
@@ -1652,6 +1658,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           state.previewOwed = true;
           continue;
         }
+        state.rendererComposite.setSharedTarget(sharedTarget);
         state.renderer2d.setSharedTarget(sharedTarget);
         state.renderer3d.setSharedTarget(sharedTarget);
       }
@@ -1688,13 +1695,37 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
             if (auto *node = findSceneObjectById<PhLayer>(*sceneComposite, id))
               selectedNodes.push_back(node);
 
-          state.renderer2d.setSize(request.width, request.height);
-          state.renderer2d.setClearColor(sceneComposite->getClearColor());
-          state.renderer2d.setPipelinedReadback(pipelineReadback);
-          if (state.renderer2d.render(*sceneComposite, selectedNodes)) {
+          state.rendererComposite.setSize(request.width, request.height);
+          state.rendererComposite.setClearColor(
+              sceneComposite->getClearColor());
+          state.rendererComposite.setPipelinedReadback(pipelineReadback);
+          if (state.rendererComposite.render(*sceneComposite, selectedNodes)) {
             rendered = true;
-            image = state.renderer2d.image();
+            image = state.rendererComposite.image();
           }
+        }
+      } else if (auto *scene2d =
+                     dynamic_cast<PhScene2d *>(_impl->scene.get())) {
+        // A camera's picture when the request names one and is not the
+        // editor's view; the editor's own view (with its gizmos) otherwise.
+        auto *camera = request.cameraId.empty()
+                           ? nullptr
+                           : findSceneObjectById<PhCameraComponent2d>(
+                                 *scene2d, request.cameraId);
+        std::vector<PhNode2d *> selectedNodes;
+        for (const auto &id : request.selectedObjectIds)
+          if (auto *node = findSceneObjectById<PhNode2d>(*scene2d, id))
+            selectedNodes.push_back(node);
+        state.renderer2d.setSize(request.width, request.height);
+        state.renderer2d.setClearColor(request.clearColor);
+        state.renderer2d.setPipelinedReadback(pipelineReadback);
+        const bool ok =
+            camera && !request.editorView
+                ? state.renderer2d.render(*scene2d, *camera)
+                : state.renderer2d.renderEditor(*scene2d, selectedNodes);
+        if (ok) {
+          rendered = true;
+          image = state.renderer2d.image();
         }
       } else if (auto *scene3d =
                      dynamic_cast<PhScene3d *>(_impl->scene.get())) {
@@ -1764,7 +1795,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       // has to make up for.
       if (rendered && (!pipelineReadback || request.eye.enabled))
         publishSharedPicture(state, /*wait=*/true);
-    } else if (!canvasOutput && (state.renderer2d.readbackSkipped() ||
+    } else if (!canvasOutput && (state.rendererComposite.readbackSkipped() ||
+                                 state.renderer2d.readbackSkipped() ||
                                  state.renderer3d.readbackSkipped())) {
       // A read-back dropped because the previous one was still in flight: this
       // render's picture will never arrive, so render again on a later step

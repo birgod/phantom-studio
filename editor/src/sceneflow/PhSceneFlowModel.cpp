@@ -14,6 +14,8 @@ QString typeLabel(PhScene::SceneType type) {
   switch (type) {
   case PhScene::SceneType::Scene3D:
     return QStringLiteral("3D");
+  case PhScene::SceneType::Scene2D:
+    return QStringLiteral("2D");
   case PhScene::SceneType::SceneComposite:
     return QStringLiteral("Composite");
   case PhScene::SceneType::SceneGraph:

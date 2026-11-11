@@ -13,6 +13,7 @@
 #include "PhShape2d.hpp"
 #include "PhTextureResource.hpp"
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 
@@ -20,15 +21,26 @@ namespace {
 struct VertUniform {
   float mvp[16];
 };
-} // namespace
 
-struct PhShapeRenderer2d::Impl {
+// Every drawer builds the same few pipelines, so they are shared by the
+// process: a scene of a thousand sprites holds one per shader, not a thousand.
+// A GPU object holds its device weakly, so these may outlive it.
+struct PipelineCache {
   struct Pipeline {
     std::unique_ptr<PhGpuShader> shader;
     std::shared_ptr<PhGpuPipeline> pipeline;
   };
+  std::mutex mutex;
   std::unordered_map<std::string, Pipeline> pipelines;
+};
 
+PipelineCache &pipelineCache() {
+  static PipelineCache cache;
+  return cache;
+}
+} // namespace
+
+struct PhShapeRenderer2d::Impl {
   // Geometry of the last shape drawn, re-uploaded when it or its UV rewrite
   // changes.
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
@@ -71,7 +83,9 @@ PhGpuPipeline *PhShapeRenderer2d::Impl::ensurePipeline(
   std::string key = std::string(mat.shaderKey()) + layoutTag + blendTag + "/" +
                     std::to_string(static_cast<int>(colorFormat)) + "x" +
                     std::to_string(static_cast<int>(sampleCount));
-  if (auto it = pipelines.find(key); it != pipelines.end())
+  auto &cache = pipelineCache();
+  std::lock_guard lock(cache.mutex);
+  if (auto it = cache.pipelines.find(key); it != cache.pipelines.end())
     return it->second.pipeline.get();
 
   auto *device = gs->getDevice();
@@ -151,11 +165,11 @@ PhGpuPipeline *PhShapeRenderer2d::Impl::ensurePipeline(
   if (!pipeline->create())
     return nullptr;
 
-  Pipeline entry;
+  PipelineCache::Pipeline entry;
   entry.shader = std::move(shader);
   entry.pipeline = std::move(pipeline);
   auto *raw = entry.pipeline.get();
-  pipelines.emplace(std::move(key), std::move(entry));
+  cache.pipelines.emplace(std::move(key), std::move(entry));
   return raw;
 }
 
@@ -319,7 +333,6 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
 }
 
 void PhShapeRenderer2d::release() {
-  _impl->pipelines.clear();
   _impl->vertexBuffer.reset();
   _impl->indexBuffer.reset();
   _impl->vertexCapacity = 0;

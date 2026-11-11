@@ -18,6 +18,7 @@ private:
 
 protected:
   bool acceptsComponent(const PhNodeComponent &component) const override;
+  bool acceptsChild(const PhSceneNode &child) const override;
   std::shared_ptr<PhNodeComponent>
   makeComponent(const std::string &typeName) const override;
   bool coversTransformProperty(std::string_view name) const override {
@@ -29,6 +30,10 @@ public:
   PhNode3d();
   explicit PhNode3d(const std::string &name);
   ~PhNode3d() override;
+
+  // The saved pose in place of the live one (see savedPose).
+  void writeSavedState(PhArchive &node,
+                       const PhArchiveRefResolver &refs) const override;
 
   PhTransformf &transform();
   const PhTransformf &transform() const;

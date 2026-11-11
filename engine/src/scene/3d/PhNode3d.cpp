@@ -2,6 +2,7 @@
 #include "PhComponent3d.hpp"
 #include "PhObject.hpp"
 #include "PhReflection.hpp"
+#include "PhReflectionArchive.hpp"
 #include <optional>
 #include <string_view>
 
@@ -32,6 +33,10 @@ PhNode3d::~PhNode3d() {
 
 bool PhNode3d::acceptsComponent(const PhNodeComponent &component) const {
   return dynamic_cast<const PhComponent3d *>(&component) != nullptr;
+}
+
+bool PhNode3d::acceptsChild(const PhSceneNode &child) const {
+  return dynamic_cast<const PhNode3d *>(&child) != nullptr;
 }
 
 std::shared_ptr<PhNodeComponent>
@@ -72,6 +77,19 @@ void PhNode3d::dropSavedPose() {
     _impl->savedPose.reset();
     _impl->savedPoseHeld = false;
   }
+}
+
+void PhNode3d::writeSavedState(PhArchive &node,
+                               const PhArchiveRefResolver &refs) const {
+  const PhTransformf *pose = savedPose();
+  if (!pose)
+    return;
+  PhNode3d posed;
+  posed.transform() = *pose;
+  PhArchive written = PhReflectionArchive::save(
+      &posed, PhTypeRegistry::getType<PhNode3d>(), &refs);
+  node["position"] = written["position"];
+  node["rotation"] = written["rotation"];
 }
 
 PhNode3d *PhNode3d::createChild(const std::string &name) {
@@ -208,4 +226,3 @@ PH_REGISTRATION {
       .meta(PhMeta::ReturnsTypeNamedBy, "Component3d")
       .method("getAllComponents", &PhNode3d::getAllComponents);
 }
-

@@ -10,6 +10,7 @@
 #include "PhResourceServer.hpp"
 #include "PhSceneComposite.hpp"
 #include "PhSceneIdRemap.hpp"
+#include "PhSceneNodeArchive.hpp"
 #include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -19,80 +20,19 @@
 namespace {
 
 PhArchiveRefResolver makeResolver(PhAssetServer *as) {
-  PhArchiveRefResolver r;
-  r.idOf = [](const PhVariant &v) -> std::string {
-    if (auto sp = v.getObjectRef())
-      return std::static_pointer_cast<PhObject>(sp)->getId();
-    return {};
-  };
-  r.resolve = [as](const std::string &id, PhTypeInfo *type) -> PhVariant {
-    if (id.empty())
-      return {};
-    auto *res = PhEngine::getInstance().getSubsystem<PhResourceServer>();
-    PhAssetServer *assets =
-        as ? as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    if (!res)
-      return {};
-    auto obj = res->getById(id);
-    if (!obj && assets) {
-      assets->openAssetById(id);
-      obj = res->getById(id);
-    }
-    if (!obj)
-      return {};
-    return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
-                                    type ? &type->getTypeInfo()
-                                         : &typeid(void));
-  };
-  return r;
+  return PhSceneNodeArchive::resolver(nullptr, as);
 }
 
+std::unique_ptr<PhSceneNode> makeLayer() { return std::make_unique<PhLayer>(); }
+
 PhArchive saveLayerImpl(const PhLayer &node, const PhArchiveRefResolver &refs) {
-  PhTypeInfo *nodeType = node.getTypeInfo();
-  if (!nodeType)
-    nodeType = PhTypeRegistry::getType<PhLayer>();
-
-  PhArchive n =
-      PhReflectionArchive::save(const_cast<PhLayer *>(&node), nodeType, &refs);
-
-  PhArchive comps = PhArchive::array();
-  for (auto *c : node.getAllComponents()) {
-    if (c->hasFlag(PhComponentFlag::EditorOnly))
-      continue;
-    if (PhTypeInfo *ct = c->getTypeInfo())
-      comps.push(PhReflectionArchive::save(c, ct, &refs));
-  }
-  n["components"] = std::move(comps);
-
-  PhArchive children = PhArchive::array();
-  for (auto *child : node.getChildren())
-    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
-      children.push(saveLayerImpl(*child, refs));
-  n["children"] = std::move(children);
-
-  return n;
+  return PhSceneNodeArchive::saveNode(node, refs);
 }
 
 std::unique_ptr<PhLayer> createLayerImpl(const PhArchive &node,
                                          const PhArchiveRefResolver &refs) {
-  auto n = std::make_unique<PhLayer>();
-  PhReflectionArchive::load(n.get(), PhTypeRegistry::getType<PhLayer>(), node,
-                            &refs);
-
-  if (const PhArchive *comps = node.find("components");
-      comps && comps->isArray())
-    for (const auto &elem : comps->elements()) {
-      PhVariant cv = PhReflectionArchive::create(elem, &refs);
-      if (auto sp = cv.getObjectRef())
-        n->addComponent(std::static_pointer_cast<PhLayerComponent>(sp));
-    }
-
-  if (const PhArchive *ch = node.find("children"); ch && ch->isArray())
-    for (const auto &elem : ch->elements())
-      if (auto child = createLayerImpl(elem, refs))
-        n->addChild(std::move(child));
-
-  return n;
+  return std::unique_ptr<PhLayer>(static_cast<PhLayer *>(
+      PhSceneNodeArchive::createNode(node, refs, makeLayer).release()));
 }
 
 } // namespace
@@ -103,14 +43,20 @@ PhArchive PhSceneCompositeArchive::saveLayer(const PhLayer &node) {
 
 std::unique_ptr<PhLayer>
 PhSceneCompositeArchive::createLayer(const PhArchive &node) {
-  return createLayerImpl(node, makeResolver(nullptr));
+  PhArchiveRefResolver refs = makeResolver(nullptr);
+  auto layer = createLayerImpl(node, refs);
+  refs.runDeferred();
+  return layer;
 }
 
 std::unique_ptr<PhLayer>
 PhSceneCompositeArchive::instantiateLayer(const PhArchive &node) {
   PhArchive fresh = node;
   PhSceneIdRemap::freshen(fresh);
-  return createLayerImpl(fresh, makeResolver(nullptr));
+  PhArchiveRefResolver refs = makeResolver(nullptr);
+  auto layer = createLayerImpl(fresh, refs);
+  refs.runDeferred();
+  return layer;
 }
 
 PhArchive
@@ -143,41 +89,17 @@ PhSceneCompositeArchive::instantiateComponent(const PhArchive &component) {
 }
 
 PhArchive PhSceneCompositeArchive::saveScene(const PhSceneComposite &scene) {
-  PhArchiveRefResolver refs = makeResolver(nullptr);
-  PhArchive root = PhReflectionArchive::save(
-      const_cast<PhSceneComposite *>(&scene),
-      PhTypeRegistry::getType<PhSceneComposite>(), &refs);
-  // A scene is named by its asset's file (PhSceneServer); a copy here would
-  // only go stale when the file is renamed.
-  root.remove("name");
-
-  PhArchive nodes = PhArchive::array();
-  for (auto *child : scene.getRootLayer()->getChildren())
-    if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
-      nodes.push(saveLayerImpl(*child, refs));
-  root["nodes"] = std::move(nodes);
-  return root;
+  return PhSceneNodeArchive::saveScene(
+      scene, PhTypeRegistry::getType<PhSceneComposite>(),
+      *scene.getRootLayer());
 }
 
 bool PhSceneCompositeArchive::loadScene(PhSceneComposite &scene,
                                         const PhArchive &node,
                                         PhAssetServer *as) {
-  if (!node.isObject())
-    return false;
-  PhArchiveRefResolver refs = makeResolver(as);
-  PhReflectionArchive::load(&scene, PhTypeRegistry::getType<PhSceneComposite>(),
-                            node, &refs);
-
-  auto *root = scene.getRootLayer();
-  while (root->getChildCount() > 0)
-    root->takeChild(root->getChild(0));
-
-  if (const PhArchive *nodes = node.find("nodes"); nodes && nodes->isArray())
-    for (const auto &elem : nodes->elements())
-      if (auto child = createLayerImpl(elem, refs))
-        root->addChild(std::move(child));
-
-  return true;
+  return PhSceneNodeArchive::loadScene(
+      scene, PhTypeRegistry::getType<PhSceneComposite>(), *scene.getRootLayer(),
+      node, makeLayer, nullptr, as);
 }
 
 namespace {

@@ -1,0 +1,69 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhGpuTexture.hpp"
+#include "PhMatrix.hpp"
+#include "PhNodeComponent.hpp"
+#include "PhRect.hpp"
+#include <optional>
+
+class PhNode2d;
+class PhGpuCommandBuffer;
+class PhPrimitiveBatch;
+
+// One pass of a 2D scene into a picture: what every drawable is handed.
+struct PhDraw2dContext {
+  PhGpuCommandBuffer &commandBuffer;
+  // World -> clip of the camera (or the editor's view) drawing.
+  PhMatrix4f viewProjection;
+  // The pass being drawn into, which every pipeline has to be built for.
+  PhGpuTextureFormat colorFormat = PhGpuTextureFormat::RGBA8;
+  PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
+  // The editor's view rather than a camera's picture.
+  bool editor = false;
+};
+
+// What the editor draws over a view, in world units: lines and outlines a
+// component adds to one shared batch.
+struct PhGizmo2dContext {
+  PhPrimitiveBatch &batch;
+  PhMatrix4f viewProjection;
+  // How long one screen pixel is in world units: what keeps a gizmo the same
+  // size on screen at every zoom.
+  float worldPerPixel = 1.0f;
+  bool selected = false;
+};
+
+/**
+ * @brief A component of a 2D scene
+ *
+ * The scene draws every enabled component of every active node, in sorting
+ * order and then tree order (a later sibling draws over an earlier one), so a
+ * drawable writes draw2d() and nothing else.
+ */
+class PH_API PhComponent2d : public PhNodeComponent {
+protected:
+  void onOwnerChanged() override;
+
+public:
+  PhComponent2d();
+  ~PhComponent2d() override;
+
+  PhNode2d *getNode() const;
+
+  // Drawables override this; it runs inside an open render pass.
+  virtual void draw2d(const PhDraw2dContext & /*context*/) {}
+  // Lower draws first. Equal orders keep the tree's order.
+  virtual int sortingOrder() const { return 0; }
+
+  // What this component covers in its node's own frame, for picking and the
+  // editor's outline. None for what has no extent (a camera, a script).
+  virtual std::optional<PhRectf> localBounds() const { return std::nullopt; }
+
+  // Editor-only lines over the view (a camera's frame).
+  virtual void drawGizmo(const PhGizmo2dContext & /*context*/) {}
+
+  // Whether what this draws changes on its own (a movie, a camera), so a view
+  // of the scene keeps redrawing while it is stopped.
+  virtual bool hasLiveContent() const { return false; }
+};

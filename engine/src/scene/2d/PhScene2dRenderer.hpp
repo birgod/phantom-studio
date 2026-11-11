@@ -1,0 +1,53 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhColor.hpp"
+#include "PhImage.hpp"
+#include <memory>
+#include <span>
+
+class PhCameraComponent2d;
+class PhGpuTexture;
+class PhNode2d;
+class PhScene2d;
+
+/**
+ * @brief Draws a 2D scene into a picture: a camera's, or the editor's view
+ *
+ * The same shape as the other scenes' view renderers: a size, a clear colour,
+ * a picture that is read back (or drawn into a shared texture instead), so a
+ * runtime treats them alike.
+ */
+class PH_API PhScene2dRenderer {
+public:
+  PhScene2dRenderer();
+  ~PhScene2dRenderer();
+
+  PhScene2dRenderer(const PhScene2dRenderer &) = delete;
+  PhScene2dRenderer &operator=(const PhScene2dRenderer &) = delete;
+
+  void setSize(int width, int height);
+  int width() const;
+  int height() const;
+  bool isReady() const;
+  void setClearColor(const PhColor &color);
+
+  void setPipelinedReadback(bool on);
+  bool collectReadback();
+  bool readbackSkipped() const;
+  bool hasPendingReadback() const;
+  // Draw into `target` (a texture the view brought) instead of reading back.
+  void setSharedTarget(PhGpuTexture *target);
+
+  // What `camera` sees, cleared to its background.
+  bool render(PhScene2d &scene, PhCameraComponent2d &camera);
+  // The editor's view (PhScene2d::editorViewProjection), with the gizmos and
+  // the outline of what is selected.
+  bool renderEditor(PhScene2d &scene, std::span<PhNode2d *const> selected = {});
+
+  const PhImage *image() const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

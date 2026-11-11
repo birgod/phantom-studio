@@ -30,6 +30,7 @@ private:
 
 protected:
   bool acceptsComponent(const PhNodeComponent &component) const override;
+  bool acceptsChild(const PhSceneNode &child) const override;
   std::shared_ptr<PhNodeComponent>
   makeComponent(const std::string &typeName) const override;
   bool coversTransformProperty(std::string_view name) const override {

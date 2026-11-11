@@ -46,9 +46,9 @@ struct PhShapeDraw2d {
 /**
  * @brief Draws 2D shapes with 2D materials inside an open render pass
  *
- * Caches a pipeline per (shader × vertex layout × blend × target) and the
- * geometry of the last shape it drew. One per drawer: the geometry buffers are
- * reused from draw to draw, so two drawers sharing one would re-upload each
+ * Pipelines -- one per (shader × vertex layout × blend × target) -- are shared
+ * by every drawer in the process. The geometry of the last shape drawn is this
+ * drawer's own: one per drawer, since two sharing one would re-upload each
  * other's shapes every frame.
  */
 class PH_API PhShapeRenderer2d {
@@ -63,7 +63,7 @@ public:
   // would not build, or a lookup table the material needs not uploaded yet.
   bool draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &draw);
 
-  // Drops every GPU object (pipelines, buffers, the white texel).
+  // Drops this drawer's GPU objects (its geometry, the white texel).
   void release();
 
 private:

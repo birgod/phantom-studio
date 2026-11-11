@@ -320,3 +320,15 @@ set_target_properties(PhObjectAffinityTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhObjectAffinityTest)
+
+add_executable(PhScene2dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScene2dTest.cpp)
+
+target_link_libraries(PhScene2dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhScene2dTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhScene2dTest)

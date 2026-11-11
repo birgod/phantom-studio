@@ -142,6 +142,19 @@ void PhSceneNode::refreshChildren() {
 
 PhSceneNode *PhSceneNode::parentNode() const { return _impl->parent; }
 
+PhSceneNode *PhSceneNode::insertChildNode(std::unique_ptr<PhSceneNode> child,
+                                          size_t index) {
+  if (!child)
+    return nullptr;
+  if (!acceptsChild(*child)) {
+    PH_LOG_WARN("'{}' takes no {} as a child", getName(), child->getTypeName());
+    return nullptr;
+  }
+  PhSceneNode *raw = child.get();
+  adoptChildNode(std::move(child), index);
+  return raw->parentNode() == this ? raw : nullptr;
+}
+
 void PhSceneNode::adoptChildNode(std::unique_ptr<PhSceneNode> child,
                                  size_t index) {
   if (!child)
@@ -297,8 +310,8 @@ PhSceneNode::componentConflict(const PhNodeComponent &component) const {
   return phComponentConflict(component.getTypeInfo(), present);
 }
 
-void PhSceneNode::insertNodeComponent(std::shared_ptr<PhNodeComponent> component,
-                                      size_t index) {
+void PhSceneNode::insertNodeComponent(
+    std::shared_ptr<PhNodeComponent> component, size_t index) {
   if (!component)
     return;
   if (!acceptsComponent(*component)) {
@@ -362,8 +375,7 @@ PhNodeComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
       if (!companionType)
         continue;
       const bool present = std::ranges::any_of(
-          _impl->components,
-          [companionType](const auto &c) {
+          _impl->components, [companionType](const auto &c) {
             return c->getTypeInfo() == companionType;
           });
       if (!present)
@@ -713,7 +725,9 @@ PH_REGISTRATION {
           [](PhSceneNode &n, const std::string &v) { n.setTag(v); })
       .property(
           "flags",
-          [](const PhSceneNode &n) { return static_cast<int32_t>(n.getFlags()); },
+          [](const PhSceneNode &n) {
+            return static_cast<int32_t>(n.getFlags());
+          },
           [](PhSceneNode &n, int32_t v) {
             n.setFlags(static_cast<uint32_t>(v));
           })
