@@ -6,6 +6,8 @@
 #include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 // Things being followed across a plane, each keeping its id for as long as it
@@ -34,6 +36,13 @@ struct PhTrackedObject {
   // something, or just gone.
   bool seen = true;
   float age = 0.0f; // seconds since it was first seen
+  // The tracking zone it is in (PhTrackingZone::number), 0 for none; where in
+  // it, 0 to 1 each way (PhTrackingZone's spot); for how long it has been in
+  // there without leaving, and whether that is the zone's dwell time or more.
+  int zone = 0;
+  PhVector2f spot = PhVector2f(0.0f, 0.0f);
+  float dwell = 0.0f;
+  bool dwelling = false;
 };
 
 struct PhObjectFrame {
@@ -45,5 +54,11 @@ struct PhObjectFrame {
 // The objects, as points in the sensor's frame.
 PH_API std::shared_ptr<PhPointCloud>
 phSensorPoints(const PhObjectFrame &frame, const PhSensorViewParams &params);
+
+// One of an object's values by the name a format gives it: id x y z vx vz
+// width depth height radius (half the larger of width and depth) motion seen
+// age zone u v dwell dwelling. Nothing for another name.
+PH_API std::optional<double> phTrackedObjectValue(const PhTrackedObject &object,
+                                                  std::string_view name);
 
 using PhObjectSensor = PhSensorOf<PhObjectFrame>;

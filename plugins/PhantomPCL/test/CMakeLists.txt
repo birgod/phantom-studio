@@ -9,6 +9,8 @@ add_executable(PhantomPCLTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclSupervoxelNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclMinCutNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclParticleTrackerNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclRegistration.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclAlignNode.cpp
 )
 
 target_include_directories(PhantomPCLTest PRIVATE

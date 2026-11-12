@@ -153,3 +153,15 @@ set_target_properties(PhOscTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhOscTest)
+
+add_executable(PhBinaryFormatTest ${CMAKE_CURRENT_SOURCE_DIR}/PhBinaryFormatTest.cpp)
+
+target_link_libraries(PhBinaryFormatTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhBinaryFormatTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhBinaryFormatTest)

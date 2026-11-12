@@ -1,6 +1,8 @@
 #include <PhCommand.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent3d.hpp>
+#include <PhDeviceResource.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhEngine.hpp>
 #include <PhEventQueue.hpp>
 #include <PhEventServer.hpp>
@@ -13,9 +15,11 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhSensors.hpp>
 #include <PhTransform.hpp>
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <gtest/gtest.h>
@@ -1480,4 +1484,115 @@ TEST(PhSceneServerOwnership, CarriesACallToTheThreadThatOwnsTheObject) {
 
   runtime->setThreaded(false);
   server.unregisterScene("scenes/affinity.scene");
+}
+
+// ============================================================================
+// A tracker's samples step a scene
+// ============================================================================
+
+namespace {
+
+class StepTracker : public PhDeviceResource {
+public:
+  std::shared_ptr<PhPoseSensor> pose =
+      std::make_shared<PhPoseSensor>("Pose", 64);
+  StepTracker() { setSensors({pose}); }
+  void offer(std::vector<std::shared_ptr<PhSensor>> sensors) {
+    setSensors(std::move(sensors));
+  }
+  void sample() {
+    PhPoseFrame frame;
+    frame.stamp.hostTimeNs = PhFrameStamp::now();
+    pose->publish(frame);
+  }
+};
+
+// Counts the scene's steps: the content pass runs once in each.
+class StepCounter : public PhComponent3d {
+public:
+  std::atomic<int> steps{0};
+  void lateUpdateContent() override { ++steps; }
+};
+
+// Steps taken while `samples` arrive `periodMs` apart.
+int stepsWhile(const std::shared_ptr<PhScene3d> &scene, StepCounter *counter,
+               StepTracker &tracker, int samples, int periodMs) {
+  PhSceneRuntime runtime(scene);
+  runtime.setThreaded(true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const int before = counter->steps;
+  for (int i = 0; i < samples; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(periodMs));
+    tracker.sample();
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(periodMs / 2));
+  const int stepped = counter->steps - before;
+  runtime.setThreaded(false);
+  return stepped;
+}
+
+} // namespace
+
+TEST(PhSceneRuntimeStepTest, ATrackersSamplesStepTheScene) {
+  auto scene = std::make_shared<PhScene3d>();
+  scene->setFrameRate(PhFrameRate::Fps_24);
+  auto counting = std::make_shared<StepCounter>();
+  StepCounter *counter = counting.get();
+  scene->createNode("Counter")->addComponent(counting);
+  auto tracker = std::make_shared<StepTracker>();
+  scene->setStepDevice(PhRef<PhDeviceResource>(tracker));
+  scene->load();
+  EXPECT_TRUE(tracker->isEnabled()) << "held open while the scene is";
+  EXPECT_TRUE(scene->hasStepSource());
+
+  // 40 samples at 100 Hz, four times the scene's own rate.
+  const int stepped = stepsWhile(scene, counter, *tracker, 40, 10);
+  EXPECT_GE(stepped, 36);
+  EXPECT_LE(stepped, 44);
+
+  scene->unload();
+  EXPECT_FALSE(tracker->isEnabled());
+}
+
+TEST(PhSceneRuntimeStepTest, WithoutOneTheSceneKeepsItsOwnRate) {
+  auto scene = std::make_shared<PhScene3d>();
+  scene->setFrameRate(PhFrameRate::Fps_24);
+  auto counting = std::make_shared<StepCounter>();
+  StepCounter *counter = counting.get();
+  scene->createNode("Counter")->addComponent(counting);
+  StepTracker tracker;
+  scene->load();
+  // 0.4 s: about ten steps at 24 fps, not forty.
+  const int stepped = stepsWhile(scene, counter, tracker, 40, 10);
+  EXPECT_GE(stepped, 6);
+  EXPECT_LE(stepped, 14);
+  scene->unload();
+}
+
+TEST(PhSceneRuntimeStepTest, AQuietTrackerLeavesTheSceneToItsOwnClock) {
+  auto scene = std::make_shared<PhScene3d>();
+  scene->setFrameRate(PhFrameRate::Fps_24);
+  auto counting = std::make_shared<StepCounter>();
+  StepCounter *counter = counting.get();
+  scene->createNode("Counter")->addComponent(counting);
+  auto tracker = std::make_shared<StepTracker>();
+  scene->setStepDevice(PhRef<PhDeviceResource>(tracker));
+  scene->load();
+  // No sample for 0.6 s: the scene does not wait for one.
+  const int stepped = stepsWhile(scene, counter, *tracker, 1, 600);
+  EXPECT_GE(stepped, 6);
+  scene->unload();
+}
+
+TEST(PhSceneRuntimeStepTest, TheStepSensorChoosesAmongTheDevicesSensors) {
+  auto scene = std::make_shared<PhScene3d>();
+  auto tracker = std::make_shared<StepTracker>();
+  auto other = std::make_shared<PhPoseSensor>("Other", 8);
+  tracker->offer({tracker->pose, other});
+  scene->setStepDevice(PhRef<PhDeviceResource>(tracker));
+  EXPECT_EQ(scene->getStepSensorChoices(), "Pose/Pose\nPose/Other");
+  tracker->sample();
+  EXPECT_EQ(scene->stepSourceCount(), 1u);
+  scene->setStepSensor("Pose/Other");
+  EXPECT_EQ(scene->stepSourceCount(), 0u);
 }

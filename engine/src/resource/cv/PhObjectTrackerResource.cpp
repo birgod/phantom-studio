@@ -7,6 +7,7 @@
 #include "PhSensor.hpp"
 #include "PhSensors.hpp"
 #include "PhThread.hpp"
+#include "PhTrackingZoneResource.hpp"
 #include "PhVideoFramePool.hpp"
 #include <algorithm>
 #include <atomic>
@@ -52,6 +53,7 @@ struct PhObjectTrackerResource::Impl {
   std::vector<bool> flipped;
   PhVector2f areaMin = PhVector2f(0.0f, 0.0f);
   PhVector2f areaMax = PhVector2f(0.0f, 0.0f);
+  std::vector<std::shared_ptr<PhTrackingZoneResource>> zones;
   float groupDistance = 0.2f;
   int fewestPoints = 3;
   float largestObject = 0.0f;
@@ -92,6 +94,7 @@ struct PhObjectTrackerResource::Impl {
   void run(std::stop_token stop) {
     PhThread::setCurrentThreadName("ObjectTracker");
     PhObjectTracker tracker;
+    PhZoneDwell dwell;
     PhVideoFramePool pool;
     std::vector<uint64_t> seenClock;
     std::vector<std::vector<std::vector<float>>> scansLearned;
@@ -111,6 +114,7 @@ struct PhObjectTrackerResource::Impl {
       std::vector<bool> flips;
       std::vector<float> backgrounds;
       PhVector2f low, high;
+      std::vector<PhTrackingZone> zoneList;
       float distance, biggest, margin;
       int fewest;
       {
@@ -123,6 +127,9 @@ struct PhObjectTrackerResource::Impl {
         backgrounds = background;
         low = areaMin;
         high = areaMax;
+        for (const auto &zone : zones)
+          if (zone)
+            zoneList.push_back(zone->getZone());
         distance = groupDistance;
         fewest = fewestPoints;
         biggest = largestObject;
@@ -219,7 +226,9 @@ struct PhObjectTrackerResource::Impl {
           if (limited && (point.x() < std::min(low.x(), high.x()) ||
                           point.x() > std::max(low.x(), high.x()) ||
                           point.y() < std::min(low.y(), high.y()) ||
-                          point.y() > std::max(low.y(), high.y()))) {
+                          point.y() > std::max(low.y(), high.y())) ||
+              !phZonesKeep(zoneList, PhVector3f(point.x(), 0.0f, point.y()),
+                           false)) {
             dropped.push_back(point);
             continue;
           }
@@ -241,6 +250,7 @@ struct PhObjectTrackerResource::Impl {
       frame.stamp.sequence = sequence;
       frame.stamp.hostTimeNs = now;
       frame.objects = tracked;
+      dwell.update(frame.objects, zoneList, dt);
       objects->publish(frame);
 
       // What is left of the scans, in a scanner's frame as this kind has it: x
@@ -264,8 +274,8 @@ struct PhObjectTrackerResource::Impl {
 
       if (secondsSince(lastMap) >= kBetweenMaps) {
         lastMap = Clock::now();
-        publishMap(pool, frame, points, dropped, sourceOfPoint, placed, low,
-                   high, limited, sequence);
+        publishMap(pool, frame, points, dropped, sourceOfPoint, placed,
+                   zoneList, low, high, limited, sequence);
       }
       owner->setStreaming(alive > 0);
 
@@ -291,7 +301,8 @@ struct PhObjectTrackerResource::Impl {
                   const std::vector<PhVector2f> &points,
                   const std::vector<PhVector2f> &dropped,
                   const std::vector<int> &sourceOfPoint,
-                  const std::vector<PhVector3f> &placed, PhVector2f low,
+                  const std::vector<PhVector3f> &placed,
+                  std::span<const PhTrackingZone> zoneList, PhVector2f low,
                   PhVector2f high, bool limited, uint64_t sequence) {
     auto image = pool.acquireImage(kMapSize, kMapSize, PhPixelFormat::RGBA8);
     if (!image)
@@ -317,6 +328,13 @@ struct PhObjectTrackerResource::Impl {
     }
     PhObjectMap painter(*image, low, high);
     painter.grid();
+    for (const PhTrackingZone &zone : zoneList) {
+      const auto outline = phZoneOutline(zone);
+      const bool in = zone.use == PhZoneUse::Include;
+      for (size_t i = 1; i < outline.size(); ++i)
+        painter.line(outline[i - 1], outline[i], in ? 70 : 190, in ? 170 : 70,
+                     in ? 90 : 70);
+    }
     for (const PhVector2f &point : dropped)
       painter.dot(point, 0, 70, 74, 84);
     for (size_t p = 0; p < points.size(); ++p) {
@@ -417,6 +435,9 @@ PH_TRACKER_VALUE(PhVector2f, AreaMin, const PhVector2f &, areaMin, "areaMin",
                  given)
 PH_TRACKER_VALUE(PhVector2f, AreaMax, const PhVector2f &, areaMax, "areaMax",
                  given)
+PH_TRACKER_VALUE(std::vector<std::shared_ptr<PhTrackingZoneResource>>, Zones,
+                 const std::vector<std::shared_ptr<PhTrackingZoneResource>> &,
+                 zones, "zones", given)
 PH_TRACKER_VALUE(float, GroupDistance, float, groupDistance, "groupDistance",
                  std::max(given, 0.001f))
 PH_TRACKER_VALUE(int, FewestPoints, int, fewestPoints, "fewestPoints",
@@ -517,6 +538,12 @@ PH_REGISTRATION {
             "everywhere.")
       .PH_TRACKER_PROPERTY("areaMax", AreaMax)
       .meta(PhMeta::Description, "x and z of the other corner.")
+      .PH_TRACKER_PROPERTY("zones", Zones)
+      .meta(PhMeta::RefElement, "TrackingZoneResource")
+      .meta(PhMeta::Description,
+            "Boxes and rings within the area, on the plane: where to look and "
+            "where not to, and the places an object is said to be in (its "
+            "zone, how long it has been there).")
       .PH_TRACKER_PROPERTY("groupDistance", GroupDistance)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::Step, 0.01f)

@@ -124,6 +124,86 @@ Rectangle {
                       : "Generating…"
                 color: theme.color.textDisabled; font.pixelSize: theme.font.size.normal
             }
+            // A Paint Mask takes strokes: drag to paint white, with Shift
+            // black. The stroke is drawn here as it goes and painted into the
+            // picture when the button is let go, as one edit.
+            Item {
+                id: painter
+                anchors.fill: parent
+                visible: propertyModel.previewPaintable
+                property var points: []
+                property bool black: false
+                property real aspect: 1.0
+                // The brush across, as a part of the picture's width.
+                property real brush: 0.05
+
+                // Where the picture sits: fitted and centred, as it is drawn.
+                function pictureRect() {
+                    const a = aspect > 0 ? aspect : 1.0
+                    const w = Math.min(width, height * a)
+                    const h = w / a
+                    return Qt.rect((width - w) / 2, (height - h) / 2, w, h)
+                }
+                function toPicture(x, y) {
+                    const r = pictureRect()
+                    return Qt.point(Math.max(0, Math.min(1, (x - r.x) / r.width)),
+                                    Math.max(0, Math.min(1, (y - r.y) / r.height)))
+                }
+
+                Canvas {
+                    id: strokeCanvas
+                    anchors.fill: parent
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        const pts = painter.points
+                        if (pts.length === 0)
+                            return
+                        const r = painter.pictureRect()
+                        ctx.strokeStyle = painter.black ? "rgba(0,0,0,0.75)" : "rgba(255,255,255,0.75)"
+                        ctx.lineCap = "round"
+                        ctx.lineJoin = "round"
+                        // The brush's own size, at the picture's scale.
+                        ctx.lineWidth = Math.max(1, painter.brush * r.width)
+                        ctx.beginPath()
+                        ctx.moveTo(r.x + pts[0].x * r.width, r.y + pts[0].y * r.height)
+                        for (let i = 1; i < pts.length; ++i)
+                            ctx.lineTo(r.x + pts[i].x * r.width, r.y + pts[i].y * r.height)
+                        if (pts.length === 1)
+                            ctx.lineTo(r.x + pts[0].x * r.width + 0.01, r.y + pts[0].y * r.height)
+                        ctx.stroke()
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.CrossCursor
+                    onPressed: (m) => {
+                        painter.aspect = propertyModel.paintAspect()
+                        painter.black = (m.modifiers & Qt.ShiftModifier) !== 0
+                        painter.brush = propertyModel.paintBrushFraction()
+                        painter.points = [painter.toPicture(m.x, m.y)]
+                        strokeCanvas.requestPaint()
+                    }
+                    onPositionChanged: (m) => {
+                        if (!pressed)
+                            return
+                        const pts = painter.points
+                        pts.push(painter.toPicture(m.x, m.y))
+                        painter.points = pts
+                        strokeCanvas.requestPaint()
+                    }
+                    onReleased: {
+                        propertyModel.paintStroke(painter.points, painter.black)
+                        painter.points = []
+                        strokeCanvas.requestPaint()
+                    }
+                    onCanceled: {
+                        painter.points = []
+                        strokeCanvas.requestPaint()
+                    }
+                }
+            }
         }
     }
 

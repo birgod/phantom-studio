@@ -1010,10 +1010,10 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
   // The requests for a step this loop has taken one for (see below).
   uint64_t requestsSeen = 0;
   int64_t requestSeenNs = 0;
-  // The plate's frames this loop has taken a step for (see below).
-  uint64_t plateSeen = 0;
-  int64_t plateSeenNs = 0;
-  bool steppedByPlate = false;
+  // The step source's arrivals this loop has taken a step for (see below).
+  uint64_t arrivalsSeen = 0;
+  int64_t arrivalSeenNs = 0;
+  bool steppedByArrival = false;
   // The loop does not start the scene: play state is driven by Control entries
   // (start/stop/pause/resume) so an opened scene renders while still Stopped.
   refreshLifecycleSnapshot();
@@ -1082,7 +1082,8 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
     // jittering about that moment it takes the same one twice and then skips
     // one, and the picture stutters against the CG. Stepping as each arrives
     // has no such moment. A plate that stops is not waited for: the scene goes
-    // back to its own rate until it returns.
+    // back to its own rate until it returns. A tracker's samples step a scene
+    // the same way (PhScene::hasStepSource).
     if (_impl->stepsOnRequest.load()) {
       constexpr int64_t kRequestsStalledNs = 250'000'000;
       bool asked = false;
@@ -1107,25 +1108,25 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       }
     }
 
-    if (_impl->scene->hasPlate()) {
-      constexpr int64_t kPlateStalledNs = 250'000'000;
+    if (_impl->scene->hasStepSource()) {
+      constexpr int64_t kArrivalsStalledNs = 250'000'000;
       for (;;) {
-        const uint64_t count = _impl->scene->plateFrameCount();
+        const uint64_t count = _impl->scene->stepSourceCount();
         const int64_t nowNs = PhFrameStamp::now();
-        if (count != plateSeen) {
-          plateSeen = count;
-          plateSeenNs = nowNs;
-          steppedByPlate = true;
+        if (count != arrivalsSeen) {
+          arrivalsSeen = count;
+          arrivalSeenNs = nowNs;
+          steppedByArrival = true;
           break;
         }
         if (stopToken.stop_requested() ||
-            nowNs - plateSeenNs > kPlateStalledNs) {
-          steppedByPlate = false;
+            nowNs - arrivalSeenNs > kArrivalsStalledNs) {
+          steppedByArrival = false;
           break;
         }
         sleepUntil(SDL_GetPerformanceCounter() + frequency / 2000);
       }
-      if (steppedByPlate) {
+      if (steppedByArrival) {
         frameDue = 0;
         _impl->countFrame(now);
         continue;

@@ -160,6 +160,8 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   // panel's own (PhLiveTextureFeed), for a PhLiveTexture to show. While its
   // `sharing` is false, previewSource carries the pixels instead.
   Q_PROPERTY(QObject *previewTextureFeed READ previewTextureFeed CONSTANT)
+  // A Paint Mask: its preview takes strokes.
+  Q_PROPERTY(bool previewPaintable READ previewPaintable NOTIFY previewChanged)
   Q_PROPERTY(bool previewExpanded READ previewExpanded WRITE setPreviewExpanded
                  NOTIFY previewExpandedChanged)
   // What a "material" preview is shown on (PhMaterialPreviewShape by name),
@@ -211,6 +213,14 @@ public:
   // rest.
   QVariantList resourceActions() const;
   Q_INVOKABLE void runResourceAction(const QString &method);
+  bool previewPaintable() const;
+  // The painted picture's width over its height, for where a stroke lands.
+  Q_INVOKABLE double paintAspect() const;
+  // The brush across, as a part of the picture's width.
+  Q_INVOKABLE double paintBrushFraction() const;
+  // A stroke through `points` (0 to 1 across and down the picture), white or
+  // black: one edit of the picture, undone as one.
+  Q_INVOKABLE void paintStroke(const QVariantList &points, bool black);
   quintptr resourceKey() const;
   bool hasScriptResource() const;
   QString scriptRunStatus() const { return _scriptRunStatus; }

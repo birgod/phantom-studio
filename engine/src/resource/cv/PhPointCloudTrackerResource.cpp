@@ -8,6 +8,7 @@
 #include "PhSensor.hpp"
 #include "PhSensors.hpp"
 #include "PhThread.hpp"
+#include "PhTrackingZoneResource.hpp"
 #include "PhVideoFramePool.hpp"
 #include <algorithm>
 #include <atomic>
@@ -137,6 +138,8 @@ struct PhPointCloudTrackerResource::Impl {
   float highest = 2.5f;
   PhVector2f areaMin = PhVector2f(0.0f, 0.0f);
   PhVector2f areaMax = PhVector2f(0.0f, 0.0f);
+  std::vector<std::shared_ptr<PhTrackingZoneResource>> zones;
+  PhTrackingMapView mapView = PhTrackingMapView::Top;
   float cellSize = 0.03f;
   int fewestPoints = 3;
   float groupDistance = 0.08f;
@@ -226,6 +229,7 @@ struct PhPointCloudTrackerResource::Impl {
   void run(std::stop_token stop) {
     PhThread::setCurrentThreadName("CloudTracker");
     PhObjectTracker tracker;
+    PhZoneDwell dwell;
     PhVideoFramePool pool;
     PhFloorBackground knownBackground;
     std::vector<float> loadedBackground;
@@ -246,6 +250,8 @@ struct PhPointCloudTrackerResource::Impl {
       std::vector<std::shared_ptr<PhSensor>> sensors;
       std::vector<PhVector3f> placed, turned;
       PhVector2f low, high;
+      std::vector<PhTrackingZone> zoneList;
+      PhTrackingMapView mapShows;
       float bottom, top, cell, distance, smallest, biggest, margin;
       int fewest, every;
       {
@@ -256,6 +262,10 @@ struct PhPointCloudTrackerResource::Impl {
         turned = rotations;
         low = areaMin;
         high = areaMax;
+        for (const auto &zone : zones)
+          if (zone)
+            zoneList.push_back(zone->getZone());
+        mapShows = mapView;
         bottom = lowest;
         top = highest;
         cell = cellSize;
@@ -376,7 +386,7 @@ struct PhPointCloudTrackerResource::Impl {
           }
           if (learning)
             learningGrid.add(p);
-          if (knownBackground.covers(p, margin)) {
+          if (!phZonesKeep(zoneList, p) || knownBackground.covers(p, margin)) {
             if (shown)
               around.push_back(flat);
             return;
@@ -429,6 +439,7 @@ struct PhPointCloudTrackerResource::Impl {
       frame.stamp.sequence = sequence;
       frame.stamp.hostTimeNs = now;
       frame.objects = tracked;
+      dwell.update(frame.objects, zoneList, dt);
       objects->publish(frame);
 
       // What stood over the floor, each in the colour of what it was taken
@@ -481,9 +492,19 @@ struct PhPointCloudTrackerResource::Impl {
           seenHigh = PhVector2f(std::max(seenHigh.x(), at.x),
                                 std::max(seenHigh.y(), at.z));
         }
-        publishMap(pool, frame, idOfKept, placed, turned, sensors.size(),
-                   seenLow - PhVector2f(0.25f, 0.25f),
-                   seenHigh + PhVector2f(0.25f, 0.25f), sequence);
+        const PhTrackingZone *ring = nullptr;
+        if (mapShows == PhTrackingMapView::Around)
+          for (const PhTrackingZone &zone : zoneList)
+            if (zone.shape == PhZoneShape::Cylinder) {
+              ring = &zone;
+              break;
+            }
+        if (ring)
+          publishAround(pool, frame, idOfKept, *ring, sequence);
+        else
+          publishMap(pool, frame, idOfKept, placed, turned, sensors.size(),
+                     zoneList, seenLow - PhVector2f(0.25f, 0.25f),
+                     seenHigh + PhVector2f(0.25f, 0.25f), sequence);
       }
       owner->setStreaming(alive > 0);
 
@@ -509,12 +530,21 @@ struct PhPointCloudTrackerResource::Impl {
                   const std::vector<int> &idOfKept,
                   const std::vector<PhVector3f> &placed,
                   const std::vector<PhVector3f> &turned, size_t count,
-                  PhVector2f low, PhVector2f high, uint64_t sequence) {
+                  std::span<const PhTrackingZone> zoneList, PhVector2f low,
+                  PhVector2f high, uint64_t sequence) {
     auto image = pool.acquireImage(kMapSize, kMapSize, PhPixelFormat::RGBA8);
     if (!image)
       return;
     PhObjectMap painter(*image, low, high);
     painter.grid();
+    // Where to look in green, where not to in red.
+    for (const PhTrackingZone &zone : zoneList) {
+      const auto outline = phZoneOutline(zone);
+      const bool in = zone.use == PhZoneUse::Include;
+      for (size_t i = 1; i < outline.size(); ++i)
+        painter.line(outline[i - 1], outline[i], in ? 70 : 190, in ? 170 : 70,
+                     in ? 90 : 70);
+    }
     for (const PhVector2f &point : around)
       painter.dot(point, 0, 60, 64, 74);
     for (size_t p = 0; p < kept.size(); ++p) {
@@ -549,6 +579,59 @@ struct PhPointCloudTrackerResource::Impl {
                    PhVector2f(at.x() + object.velocity.x(),
                               at.y() + object.velocity.z()),
                    rgb[0], rgb[1], rgb[2]);
+    }
+    PhCameraFrame picture;
+    picture.stamp.sequence = sequence;
+    picture.stamp.hostTimeNs = frame.stamp.hostTimeNs;
+    picture.image = std::move(image);
+    map->publish(std::move(picture));
+  }
+
+  // A ring zone laid flat: round it across (metres along its outside), up it
+  // upwards. What is in it, and each object in it as a line from the floor to
+  // its top.
+  void publishAround(PhVideoFramePool &pool, const PhObjectFrame &frame,
+                     const std::vector<int> &idOfKept,
+                     const PhTrackingZone &ring, uint64_t sequence) {
+    auto image = pool.acquireImage(kMapSize, kMapSize, PhPixelFormat::RGBA8);
+    if (!image)
+      return;
+    float span = std::fmod(ring.toAngle - ring.fromAngle, 360.0f);
+    if (span <= 0.0f)
+      span += 360.0f;
+    const float round =
+        std::max(ring.radius * span * std::numbers::pi_v<float> / 180.0f,
+                 0.1f);
+    const float bottom = ring.position.y();
+    const float top = bottom + std::max(ring.height, 0.1f);
+    PhObjectMap painter(*image, PhVector2f(-0.1f, bottom - 0.1f),
+                        PhVector2f(round + 0.1f, top + 0.1f));
+    painter.grid();
+    const auto at = [&](const PhVector3f &p) {
+      return PhVector2f(phZoneSpot(ring, p).x() * round, p.y());
+    };
+    painter.line(PhVector2f(0.0f, bottom), PhVector2f(round, bottom), 70, 170,
+                 90);
+    painter.line(PhVector2f(0.0f, top), PhVector2f(round, top), 70, 170, 90);
+    for (size_t p = 0; p < kept.size(); ++p) {
+      if (!phZoneHolds(ring, kept[p]))
+        continue;
+      uint8_t rgb[3] = {130, 130, 130};
+      if (idOfKept[p] > 0)
+        phObjectColour(idOfKept[p], rgb);
+      painter.dot(at(kept[p]), 0, rgb[0], rgb[1], rgb[2]);
+    }
+    for (const PhTrackedObject &object : frame.objects) {
+      if (object.zone != ring.number)
+        continue;
+      uint8_t rgb[3];
+      phObjectColour(object.id, rgb);
+      const float x = object.spot.x() * round;
+      painter.line(PhVector2f(x, bottom),
+                   PhVector2f(x, bottom + std::max(object.height, 0.05f)),
+                   rgb[0], rgb[1], rgb[2]);
+      painter.dot(PhVector2f(x, bottom), object.dwelling ? 6 : 3, rgb[0],
+                  rgb[1], rgb[2]);
     }
     PhCameraFrame picture;
     picture.stamp.sequence = sequence;
@@ -656,6 +739,12 @@ PH_CLOUD_TRACKER_VALUE(PhVector2f, AreaMin, const PhVector2f &, areaMin,
                        "areaMin", given)
 PH_CLOUD_TRACKER_VALUE(PhVector2f, AreaMax, const PhVector2f &, areaMax,
                        "areaMax", given)
+PH_CLOUD_TRACKER_VALUE(std::vector<std::shared_ptr<PhTrackingZoneResource>>,
+                       Zones,
+                       const std::vector<std::shared_ptr<PhTrackingZoneResource>> &,
+                       zones, "zones", given)
+PH_CLOUD_TRACKER_VALUE(PhTrackingMapView, MapView, PhTrackingMapView, mapView,
+                       "mapView", given)
 PH_CLOUD_TRACKER_VALUE(float, CellSize, float, cellSize, "cellSize",
                        std::max(given, 0.005f))
 PH_CLOUD_TRACKER_VALUE(int, FewestPoints, int, fewestPoints, "fewestPoints",
@@ -733,6 +822,11 @@ void PhPointCloudTrackerResource::onDisable() {
            &PhPointCloudTrackerResource::set##Name)
 
 PH_REGISTRATION {
+  PhEnum<PhTrackingMapView>("TrackingMapView")
+      .module("Resource")
+      .value("Top", PhTrackingMapView::Top)
+      .value("Around", PhTrackingMapView::Around);
+
   PhType<PhPointCloudTrackerResource>("PointCloudTrackerResource")
       .module("Resource")
       .constructor<>()
@@ -789,6 +883,16 @@ PH_REGISTRATION {
             "everywhere.")
       .PH_CLOUD_TRACKER_PROPERTY("areaMax", AreaMax)
       .meta(PhMeta::Description, "x and z of the other corner.")
+      .PH_CLOUD_TRACKER_PROPERTY("zones", Zones)
+      .meta(PhMeta::RefElement, "TrackingZoneResource")
+      .meta(PhMeta::Description,
+            "Boxes and rings within the area: where to look and where not to, "
+            "and the places an object is said to be in (its zone, how long it "
+            "has been there). The first that holds an object is its zone.")
+      .PH_CLOUD_TRACKER_PROPERTY("mapView", MapView)
+      .meta(PhMeta::Description,
+            "The Map from above, or the first ring zone laid flat: round it "
+            "across and up it upwards.")
       .PH_CLOUD_TRACKER_PROPERTY("cellSize", CellSize)
       .meta(PhMeta::Min, 0.005f)
       .meta(PhMeta::Step, 0.01f)

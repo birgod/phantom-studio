@@ -1,4 +1,5 @@
 #include "PhObjectTracking.hpp"
+#include "PhDummyObjectsResource.hpp"
 #include "PhEngine.hpp"
 #include "PhFrameStamp.hpp"
 #include "PhGraphPort.hpp"
@@ -7,12 +8,17 @@
 #include "PhObjectOscSendNode.hpp"
 #include "PhObjectSensorNode.hpp"
 #include "PhObjectTrackerResource.hpp"
+#include "PhObjectsFilterNode.hpp"
 #include "PhOneEuroFilter.hpp"
 #include "PhOneEuroNode.hpp"
 #include "PhOsc.hpp"
+#include "PhPaintMaskResource.hpp"
 #include "PhReflectionArchive.hpp"
 #include "PhTensor.hpp"
+#include "PhTrackObjectsNode.hpp"
+#include "PhTrackingZoneResource.hpp"
 #include "PhUdpSocket.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -20,6 +26,7 @@
 #include <map>
 #include <numbers>
 #include <random>
+#include <set>
 #include <thread>
 
 // A room made up for the purpose: circles for people, lines for walls, and a
@@ -879,7 +886,7 @@ TEST_F(PhObjectNodes, AnObjectSensorSaysWhoIsThereAndWhoCameAndWent) {
   EXPECT_DOUBLE_EQ(node.findOutput("count")->value().toReal(), 2.0);
   const auto rows = node.findOutput("objects")->value().getAs<PhTensor>();
   ASSERT_TRUE(rows);
-  EXPECT_EQ(rows->shape(), (std::vector<int64_t>{2, 9}));
+  EXPECT_EQ(rows->shape(), (std::vector<int64_t>{2, 14}));
   const float *values = rows->floatData();
   EXPECT_FLOAT_EQ(values[0], 7.0f);
   EXPECT_FLOAT_EQ(values[1], 7.0f);
@@ -890,7 +897,7 @@ TEST_F(PhObjectNodes, AnObjectSensorSaysWhoIsThereAndWhoCameAndWent) {
   EXPECT_FLOAT_EQ(values[6], 0.2f);
   EXPECT_FLOAT_EQ(values[7], 1.0f);
   EXPECT_FLOAT_EQ(values[8], 0.7f);
-  EXPECT_FLOAT_EQ(values[9], 9.0f);
+  EXPECT_FLOAT_EQ(values[14], 9.0f) << "the second row";
   EXPECT_TRUE(node.findOutput("frame")->value().getAs<PhObjectFrame>());
   EXPECT_DOUBLE_EQ(node.findOutput("id")->value().toReal(), 7.0);
 
@@ -1044,4 +1051,562 @@ TEST(PhOneEuroNodeTest, ANumberAndAVectorBothComeThrough) {
   EXPECT_GT(second->x(), 1.0f);
   EXPECT_LT(second->x(), 1.5f);
   EXPECT_FLOAT_EQ(second->y(), 2.0f);
+}
+
+// ── Zones ──────────────────────────────────────────────────────────────────
+
+namespace {
+
+PhTrackingZone boxAt(float x, float z, float width, float depth,
+                     float yaw = 0.0f) {
+  PhTrackingZone zone;
+  zone.position = PhVector3f(x, 0.0f, z);
+  zone.size = PhVector3f(width, 2.0f, depth);
+  zone.yaw = yaw;
+  return zone;
+}
+
+PhTrackingZone ringAt(float x, float z, float radius, float inner,
+                      float from = 0.0f, float to = 0.0f) {
+  PhTrackingZone zone;
+  zone.shape = PhZoneShape::Cylinder;
+  zone.position = PhVector3f(x, 0.0f, z);
+  zone.radius = radius;
+  zone.innerRadius = inner;
+  zone.height = 2.0f;
+  zone.fromAngle = from;
+  zone.toAngle = to;
+  return zone;
+}
+
+} // namespace
+
+TEST(PhTrackingZone, ABoxHoldsWhatIsInItTurnedAsItIs) {
+  const PhTrackingZone box = boxAt(1.0f, 2.0f, 2.0f, 1.0f);
+  EXPECT_TRUE(phZoneHolds(box, PhVector3f(1.9f, 1.0f, 2.4f)));
+  EXPECT_FALSE(phZoneHolds(box, PhVector3f(2.1f, 1.0f, 2.0f)));
+  EXPECT_FALSE(phZoneHolds(box, PhVector3f(1.0f, 2.5f, 2.0f))) << "above it";
+  EXPECT_TRUE(phZoneHolds(box, PhVector3f(1.0f, 2.5f, 2.0f), false))
+      << "on the plane alone";
+  // Turned a quarter: its width now lies along z.
+  const PhTrackingZone turned = boxAt(1.0f, 2.0f, 2.0f, 1.0f, 90.0f);
+  EXPECT_TRUE(phZoneHolds(turned, PhVector3f(1.0f, 1.0f, 2.9f)));
+  EXPECT_FALSE(phZoneHolds(turned, PhVector3f(1.9f, 1.0f, 2.0f)));
+  // Its spot: across its width, then its depth.
+  const PhVector2f spot = phZoneSpot(box, PhVector3f(1.5f, 0.0f, 2.25f));
+  EXPECT_NEAR(spot.x(), 0.75f, 1e-5f);
+  EXPECT_NEAR(spot.y(), 0.75f, 1e-5f);
+  // Turned, +x of the plane is where its depth runs out: yaw takes its +z
+  // towards +x.
+  const PhVector2f turnedSpot =
+      phZoneSpot(turned, PhVector3f(1.25f, 0.0f, 2.0f));
+  EXPECT_NEAR(turnedSpot.x(), 0.5f, 1e-5f);
+  EXPECT_NEAR(turnedSpot.y(), 0.75f, 1e-5f);
+}
+
+TEST(PhTrackingZone, ARingGoesRoundAPillar) {
+  // A pillar 0.4 m across, people within a metre of it, on its +x half only
+  // (round from 0 to 180 degrees: from +z through +x to -z).
+  const PhTrackingZone ring = ringAt(0.0f, 0.0f, 1.2f, 0.25f, 0.0f, 180.0f);
+  EXPECT_FALSE(phZoneHolds(ring, PhVector3f(0.1f, 1.0f, 0.0f)))
+      << "the pillar itself";
+  EXPECT_TRUE(phZoneHolds(ring, PhVector3f(0.8f, 1.0f, 0.0f)));
+  EXPECT_FALSE(phZoneHolds(ring, PhVector3f(-0.8f, 1.0f, 0.0f)))
+      << "round the other side";
+  EXPECT_FALSE(phZoneHolds(ring, PhVector3f(1.5f, 1.0f, 0.0f)));
+  // Round: +z is 0, +x a half of 180 degrees, -z all of it.
+  EXPECT_NEAR(phZoneSpot(ring, PhVector3f(0.0f, 0.0f, 0.8f)).x(), 0.0f, 1e-4f);
+  EXPECT_NEAR(phZoneSpot(ring, PhVector3f(0.8f, 0.0f, 0.0f)).x(), 0.5f, 1e-4f);
+  EXPECT_NEAR(phZoneSpot(ring, PhVector3f(0.0f, 0.0f, -0.8f)).x(), 1.0f, 1e-4f);
+  // Out: from the pillar to the edge.
+  EXPECT_NEAR(phZoneSpot(ring, PhVector3f(0.725f, 0.0f, 0.0f)).y(), 0.5f,
+              1e-4f);
+  // All the way round, either end the same.
+  const PhTrackingZone whole = ringAt(0.0f, 0.0f, 1.2f, 0.0f, 90.0f, 90.0f);
+  EXPECT_TRUE(phZoneHolds(whole, PhVector3f(-0.8f, 1.0f, 0.0f)));
+  EXPECT_NEAR(phZoneSpot(whole, PhVector3f(0.0f, 0.0f, -0.8f)).x(), 0.25f,
+              1e-4f);
+}
+
+TEST(PhTrackingZone, ExcludedIsLeftOutAndIncludedIsAllThereIs) {
+  PhTrackingZone in = boxAt(0.0f, 0.0f, 4.0f, 4.0f);
+  PhTrackingZone out = boxAt(1.0f, 1.0f, 1.0f, 1.0f);
+  out.use = PhZoneUse::Exclude;
+  const std::vector<PhTrackingZone> zones{in, out};
+  EXPECT_TRUE(phZonesKeep(zones, PhVector3f(-1.0f, 1.0f, -1.0f)));
+  EXPECT_FALSE(phZonesKeep(zones, PhVector3f(1.0f, 1.0f, 1.0f)));
+  EXPECT_FALSE(phZonesKeep(zones, PhVector3f(3.0f, 1.0f, 0.0f)));
+  // Excluding alone leaves the rest.
+  const std::vector<PhTrackingZone> only{out};
+  EXPECT_TRUE(phZonesKeep(only, PhVector3f(3.0f, 1.0f, 0.0f)));
+  EXPECT_TRUE(phZonesKeep({}, PhVector3f(3.0f, 1.0f, 0.0f)));
+}
+
+TEST(PhTrackingZone, DwellCountsOnlyWhileInOneZone) {
+  PhTrackingZone a = boxAt(0.0f, 0.0f, 1.0f, 1.0f);
+  a.number = 4;
+  a.dwellTime = 1.0f;
+  PhTrackingZone b = boxAt(3.0f, 0.0f, 1.0f, 1.0f);
+  b.number = 5;
+  const std::vector<PhTrackingZone> zones{a, b};
+  PhZoneDwell dwell;
+  std::vector<PhTrackedObject> objects(1);
+  objects[0].id = 1;
+  for (int i = 0; i < 9; ++i)
+    dwell.update(objects, zones, 0.1f);
+  EXPECT_EQ(objects[0].zone, 4);
+  EXPECT_NEAR(objects[0].dwell, 0.8f, 1e-4f) << "the first step starts it";
+  EXPECT_FALSE(objects[0].dwelling);
+  dwell.update(objects, zones, 0.1f);
+  dwell.update(objects, zones, 0.1f);
+  EXPECT_TRUE(objects[0].dwelling);
+  // Into the other zone: it starts again.
+  objects[0].position = PhVector3f(3.0f, 0.0f, 0.0f);
+  dwell.update(objects, zones, 0.1f);
+  EXPECT_EQ(objects[0].zone, 5);
+  EXPECT_FLOAT_EQ(objects[0].dwell, 0.0f);
+  EXPECT_FALSE(objects[0].dwelling) << "the other has no dwell time";
+  // Out of both.
+  objects[0].position = PhVector3f(10.0f, 0.0f, 0.0f);
+  dwell.update(objects, zones, 0.1f);
+  EXPECT_EQ(objects[0].zone, 0);
+}
+
+TEST(PhObjectTrackerAsset, AZoneLeavesOutAndSaysWhereOneStands) {
+  auto device = std::make_shared<FakeScanner>();
+  // Two people; one stands where a door swings.
+  const Room room{{{1.0f, 3.0f}, {-1.0f, 2.0f}}, {}};
+  Scanning scanning(device, {}, [&] { return room; });
+  auto door = std::make_shared<PhTrackingZoneResource>();
+  door->setUse(PhZoneUse::Exclude);
+  door->setPosition(PhVector3f(-1.0f, 0.0f, 2.0f));
+  door->setSize(PhVector3f(1.0f, 2.0f, 1.0f));
+  auto counter = std::make_shared<PhTrackingZoneResource>();
+  counter->setNumber(3);
+  counter->setPosition(PhVector3f(1.0f, 0.0f, 3.0f));
+  counter->setSize(PhVector3f(1.5f, 2.0f, 1.5f));
+  counter->setDwellTime(0.3f);
+  PhObjectTrackerResource tracker;
+  tracker.setSources({device});
+  tracker.setZones({door, counter});
+  tracker.enable();
+  ASSERT_TRUE(waitFor([&] {
+    const auto frame = objectsOf(tracker)->latest();
+    return frame && frame->objects.size() == 1 && frame->objects[0].dwelling;
+  })) << tracker.getStatus();
+  const PhTrackedObject seen = objectsOf(tracker)->latest()->objects[0];
+  EXPECT_EQ(seen.zone, 3);
+  EXPECT_NEAR(seen.position.x(), 1.0f, 0.15f);
+  EXPECT_GT(seen.dwell, 0.3f);
+  // The middle of the counter's zone, give or take the side it is seen from.
+  EXPECT_NEAR(seen.spot.x(), 0.5f, 0.1f);
+  EXPECT_NEAR(seen.spot.y(), 0.5f, 0.15f);
+  tracker.disable();
+}
+
+TEST(PhTrackingZoneAsset, ItsSettingsSurviveAnAsset) {
+  PhTrackingZoneResource zone;
+  zone.setNumber(7);
+  zone.setShape(PhZoneShape::Cylinder);
+  zone.setUse(PhZoneUse::Exclude);
+  zone.setRadius(1.5f);
+  zone.setInnerRadius(0.3f);
+  zone.setFromAngle(-45.0f);
+  zone.setToAngle(45.0f);
+  zone.setDwellTime(2.0f);
+  PhTrackingZoneResource loaded;
+  ASSERT_TRUE(PhReflectionArchive::load(
+      &loaded, loaded.getTypeInfo(),
+      PhReflectionArchive::save(&zone, zone.getTypeInfo())));
+  const PhTrackingZone back = loaded.getZone();
+  EXPECT_EQ(back.number, 7);
+  EXPECT_EQ(back.shape, PhZoneShape::Cylinder);
+  EXPECT_EQ(back.use, PhZoneUse::Exclude);
+  EXPECT_FLOAT_EQ(back.radius, 1.5f);
+  EXPECT_FLOAT_EQ(back.innerRadius, 0.3f);
+  EXPECT_FLOAT_EQ(back.fromAngle, -45.0f);
+  EXPECT_FLOAT_EQ(back.toAngle, 45.0f);
+  EXPECT_FLOAT_EQ(back.dwellTime, 2.0f);
+}
+
+TEST_F(PhObjectNodes, AnObjectSensorSaysWhoBeganToDwell) {
+  PhObjectSensorNode node;
+  node.setDevice(PhRef<PhDeviceResource>(tracker));
+  const auto send = [&](bool dwelling) {
+    PhObjectFrame frame;
+    frame.stamp.hostTimeNs = PhFrameStamp::now();
+    PhTrackedObject object;
+    object.id = 5;
+    object.zone = 2;
+    object.spot = PhVector2f(0.25f, 0.75f);
+    object.dwell = dwelling ? 3.0f : 1.0f;
+    object.dwelling = dwelling;
+    frame.objects.push_back(object);
+    objectsOf(*tracker)->publish(std::move(frame));
+  };
+  send(false);
+  node.process(); // appeared
+  const auto dwelled = node.findOutput("dwelled")->revision();
+  send(true);
+  node.process();
+  EXPECT_NE(node.findOutput("dwelled")->revision(), dwelled);
+  EXPECT_DOUBLE_EQ(node.findOutput("id")->value().toReal(), 5.0);
+  EXPECT_DOUBLE_EQ(node.findOutput("zone")->value().toReal(), 2.0);
+  const float *row =
+      node.findOutput("objects")->value().getAs<PhTensor>()->floatData();
+  EXPECT_FLOAT_EQ(row[9], 2.0f);
+  EXPECT_FLOAT_EQ(row[10], 0.25f);
+  EXPECT_FLOAT_EQ(row[11], 0.75f);
+  EXPECT_FLOAT_EQ(row[12], 3.0f);
+  EXPECT_FLOAT_EQ(row[13], 1.0f);
+  // Still dwelling: not told again.
+  const auto once = node.findOutput("dwelled")->revision();
+  send(true);
+  node.process();
+  EXPECT_EQ(node.findOutput("dwelled")->revision(), once);
+}
+
+// ── Boxes from a picture ───────────────────────────────────────────────────
+
+TEST(PhTrackObjectsNode, KeepsEachBoxsIdAsTheyCross) {
+  PhTrackObjectsNode node;
+  node.setAppearTime(0.0f);
+  const auto boxes = [](float ax, float bx) {
+    // Two 40-pixel boxes on a line, a above b by 10 pixels.
+    const std::vector<float> rows{ax, 100.0f, 40.0f, 40.0f,
+                                  bx, 110.0f, 40.0f, 40.0f};
+    return PhVariant(PhTensor::fromFloats({2, 4}, rows.data()));
+  };
+  std::map<int, float> startedAt;
+  for (int step = 0; step <= 40; ++step) {
+    // a goes right and b left, 15 pixels a step each: they pass each other.
+    node.findInput("boxes")->setValue(
+        boxes(50.0f + 15.0f * step, 650.0f - 15.0f * step));
+    node.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    // A new thing counts once it is found a second time.
+    if (step == 0)
+      continue;
+    const auto rows = node.findOutput("objects")->value().getAs<PhTensor>();
+    ASSERT_TRUE(rows);
+    ASSERT_EQ(rows->dim(0), 2);
+    for (int i = 0; i < 2; ++i) {
+      const float *r = rows->floatData() + i * rows->dim(1);
+      const int id = static_cast<int>(r[0]);
+      if (step == 1)
+        startedAt[id] = r[1];
+      // The one that started on the left is still the one going right.
+      const bool fromLeft = startedAt.at(id) < 300.0f;
+      EXPECT_EQ(r[3] >= 0.0f || step < 4, fromLeft || step < 4)
+          << "step " << step << " id " << id;
+      const float expected =
+          fromLeft ? 70.0f + 15.0f * step : 670.0f - 15.0f * step;
+      // Where it was found, give or take what the follower smooths.
+      EXPECT_NEAR(r[1], expected, step < 4 ? 20.0f : 6.0f)
+          << "step " << step << " id " << id;
+    }
+  }
+  ASSERT_EQ(startedAt.size(), 2u);
+  // As an Objects frame too, for Object OSC Send.
+  const auto frame = node.findOutput("frame")->value().getAs<PhObjectFrame>();
+  ASSERT_TRUE(frame);
+  EXPECT_EQ(frame->objects.size(), 2u);
+}
+
+TEST(PhTrackObjectsNode, SaysWhoCameAndWent) {
+  PhTrackObjectsNode node;
+  node.setAppearTime(0.0f);
+  node.setLostTime(0.05f);
+  const std::vector<float> one{10.0f, 10.0f, 20.0f, 20.0f};
+  const auto appeared = node.findOutput("appeared")->revision();
+  for (int i = 0; i < 2; ++i) {
+    node.findInput("boxes")->setValue(
+        PhVariant(PhTensor::fromFloats({1, 4}, one.data())));
+    node.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_NE(node.findOutput("appeared")->revision(), appeared);
+  const double id = node.findOutput("id")->value().toReal();
+  const auto disappeared = node.findOutput("disappeared")->revision();
+  for (int i = 0; i < 10; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    node.findInput("boxes")->setValue(PhVariant());
+    node.process();
+  }
+  EXPECT_NE(node.findOutput("disappeared")->revision(), disappeared);
+  EXPECT_DOUBLE_EQ(node.findOutput("id")->value().toReal(), id);
+  EXPECT_DOUBLE_EQ(node.findOutput("count")->value().toReal(), 0.0);
+}
+
+// ── Made-up objects ────────────────────────────────────────────────────────
+
+TEST(PhDummyObjects, WalkInTheAreaComeAndGoAndHoldWhereTheyAreTold) {
+  PhDummyObjectsResource dummy;
+  dummy.setWanderers(3);
+  dummy.setSpeed(2.0f);
+  dummy.setLifetime(0.3f);
+  dummy.setAreaMin(PhVector2f(-1.0f, 0.0f));
+  dummy.setAreaMax(PhVector2f(1.0f, 2.0f));
+  dummy.setFixed({PhVector2f(0.5f, 1.5f)});
+  dummy.setRate(60.0f);
+  auto counter = std::make_shared<PhTrackingZoneResource>();
+  counter->setNumber(9);
+  counter->setPosition(PhVector3f(0.5f, 0.0f, 1.5f));
+  counter->setSize(PhVector3f(0.2f, 2.0f, 0.2f));
+  counter->setDwellTime(0.2f);
+  dummy.setZones({counter});
+  dummy.enable();
+  auto sensor = dummy.find<PhObjectSensor>("Objects");
+  ASSERT_TRUE(sensor);
+  std::set<int> ids;
+  ASSERT_TRUE(waitFor([&] {
+    const auto frame = sensor->latest();
+    if (!frame)
+      return false;
+    for (const PhTrackedObject &object : frame->objects) {
+      ids.insert(object.id);
+      // Never out of the area.
+      EXPECT_GE(object.position.x(), -1.0f - 1e-4f);
+      EXPECT_LE(object.position.x(), 1.0f + 1e-4f);
+      EXPECT_GE(object.position.z(), -1e-4f);
+      EXPECT_LE(object.position.z(), 2.0f + 1e-4f);
+    }
+    // The three first and some who came after them, and the held one.
+    return ids.size() >= 7;
+  }));
+  EXPECT_TRUE(ids.contains(1));
+  EXPECT_TRUE(dummy.isStreaming());
+  // The held one is in the counter's zone and stays.
+  ASSERT_TRUE(waitFor([&] {
+    const auto frame = sensor->latest();
+    return frame && std::ranges::any_of(frame->objects, [](const auto &o) {
+             return o.id == 1 && o.zone == 9 && o.dwelling;
+           });
+  }));
+  // Moved by hand: it goes there, with the same id.
+  dummy.setFixed({PhVector2f(-0.5f, 0.5f)});
+  ASSERT_TRUE(waitFor([&] {
+    const auto frame = sensor->latest();
+    return frame && std::ranges::any_of(frame->objects, [](const auto &o) {
+             return o.id == 1 && std::abs(o.position.x() + 0.5f) < 1e-4f &&
+                    o.zone == 0;
+           });
+  }));
+  dummy.disable();
+  EXPECT_FALSE(dummy.isStreaming());
+}
+
+TEST(PhDummyObjects, TheSameSeedWalksTheSameWay) {
+  const auto firstPlaces = [](int seed) {
+    PhDummyObjectsResource dummy;
+    dummy.setWanderers(2);
+    dummy.setSeed(seed);
+    // One frame a second: the first stays long enough to be read.
+    dummy.setRate(1.0f);
+    dummy.enable();
+    auto sensor = dummy.find<PhObjectSensor>("Objects");
+    EXPECT_TRUE(waitFor([&] { return sensor->frameCount() > 0; }));
+    // Where they start: before any time has passed to walk.
+    const auto frame = sensor->latest();
+    dummy.disable();
+    std::vector<float> places;
+    for (const auto &o : frame->objects)
+      places.insert(places.end(), {o.position.x(), o.position.z()});
+    return places;
+  };
+  EXPECT_EQ(firstPlaces(5), firstPlaces(5));
+  EXPECT_NE(firstPlaces(5), firstPlaces(6));
+}
+
+// ── Painted by hand ────────────────────────────────────────────────────────
+
+TEST(PhPaintMask, AStrokePaintsWhereItGoesAndIsKeptInThePicture) {
+  PhPaintMaskResource mask;
+  mask.setWidth(100);
+  mask.setHeight(50);
+  mask.fillBlack();
+  EXPECT_FLOAT_EQ(mask.valueAt(PhVector2f(0.5f, 0.5f)), 0.0f);
+  mask.setBrushSize(10.0f);
+  mask.setBrushSoftness(0.0f);
+  // Across the middle, left to right, not yet applied.
+  const std::string painted =
+      mask.paintedWith({PhVector2f(0.1f, 0.5f), PhVector2f(0.9f, 0.5f)}, false);
+  EXPECT_FLOAT_EQ(mask.valueAt(PhVector2f(0.5f, 0.5f)), 0.0f)
+      << "it only says what the picture would be";
+  mask.setPicture(painted);
+  EXPECT_FLOAT_EQ(mask.valueAt(PhVector2f(0.5f, 0.5f)), 1.0f);
+  EXPECT_FLOAT_EQ(mask.valueAt(PhVector2f(0.5f, 0.1f)), 0.0f) << "above it";
+  EXPECT_FLOAT_EQ(mask.valueAt(PhVector2f(0.97f, 0.5f)), 0.0f)
+      << "past its end";
+  // Black over the white: the eraser.
+  mask.setPicture(mask.paintedWith({PhVector2f(0.5f, 0.5f)}, true));
+  EXPECT_FLOAT_EQ(mask.valueAt(PhVector2f(0.5f, 0.5f)), 0.0f);
+  EXPECT_FLOAT_EQ(mask.valueAt(PhVector2f(0.3f, 0.5f)), 1.0f);
+
+  // The picture is what is saved, and it says its size.
+  PhPaintMaskResource loaded;
+  ASSERT_TRUE(PhReflectionArchive::load(
+      &loaded, loaded.getTypeInfo(),
+      PhReflectionArchive::save(&mask, mask.getTypeInfo())));
+  EXPECT_EQ(loaded.getWidth(), 100);
+  EXPECT_EQ(loaded.getHeight(), 50);
+  EXPECT_FLOAT_EQ(loaded.valueAt(PhVector2f(0.3f, 0.5f)), 1.0f);
+  const auto image = loaded.acquireImage();
+  ASSERT_TRUE(image);
+  EXPECT_EQ(image->width(), 100);
+}
+
+TEST(PhPaintMask, ASoftBrushFadesToItsEdge) {
+  PhPaintMaskResource mask;
+  mask.setWidth(64);
+  mask.setHeight(64);
+  mask.fillBlack();
+  mask.setBrushSize(40.0f);
+  mask.setBrushSoftness(1.0f);
+  mask.setPicture(mask.paintedWith({PhVector2f(0.5f, 0.5f)}, false));
+  const float middle = mask.valueAt(PhVector2f(0.5f, 0.5f));
+  const float halfway = mask.valueAt(PhVector2f(0.5f + 10.0f / 64, 0.5f));
+  const float edge = mask.valueAt(PhVector2f(0.5f + 19.0f / 64, 0.5f));
+  EXPECT_GT(middle, 0.95f);
+  EXPECT_GT(halfway, 0.3f);
+  EXPECT_LT(halfway, 0.7f);
+  EXPECT_LT(edge, 0.1f);
+}
+
+TEST(PhTrackingZone, APaintedZoneHoldsOnlyWhereItIsWhite) {
+  // A 4 x 4 m box with only its near-left quarter painted: the picture's
+  // bottom left is the zone's -x, -z corner.
+  auto mask = std::make_shared<PhPaintMaskResource>();
+  mask->setWidth(40);
+  mask->setHeight(40);
+  mask->fillBlack();
+  mask->setBrushSize(16.0f);
+  mask->setBrushSoftness(0.0f);
+  mask->setPicture(mask->paintedWith({PhVector2f(0.25f, 0.75f)}, false));
+  PhTrackingZoneResource zone;
+  zone.setSize(PhVector3f(4.0f, 2.0f, 4.0f));
+  zone.setMask(PhRef<PhPaintMaskResource>(mask));
+  const PhTrackingZone painted = zone.getZone();
+  ASSERT_TRUE(painted.mask);
+  EXPECT_TRUE(phZoneHolds(painted, PhVector3f(-1.0f, 1.0f, -1.0f)));
+  EXPECT_FALSE(phZoneHolds(painted, PhVector3f(1.0f, 1.0f, -1.0f)));
+  EXPECT_FALSE(phZoneHolds(painted, PhVector3f(-1.0f, 1.0f, 1.0f)));
+  // As it is painted now: more paint, more zone.
+  mask->setPicture(mask->paintedWith({PhVector2f(0.75f, 0.25f)}, false));
+  EXPECT_TRUE(phZoneHolds(zone.getZone(), PhVector3f(1.0f, 1.0f, 1.0f)));
+}
+
+namespace {
+
+std::shared_ptr<PhObjectFrame> crowd(int64_t timeNs) {
+  auto frame = std::make_shared<PhObjectFrame>();
+  frame->stamp.hostTimeNs = timeNs;
+  const auto add = [&](int id, float x, float z, float age, bool seen) {
+    PhTrackedObject object;
+    object.id = id;
+    object.position = PhVector3f(x, 0.0f, z);
+    object.velocity = PhVector3f(2.0f, 0.0f, -1.0f);
+    object.width = 0.5f;
+    object.depth = 1.0f;
+    object.age = age;
+    object.seen = seen;
+    frame->objects.push_back(object);
+  };
+  add(1, 1.0f, 1.0f, 5.0f, true);  // in the area
+  add(2, 3.0f, 2.0f, 0.1f, true);  // in it, just come
+  add(3, 9.0f, 1.0f, 8.0f, true);  // outside
+  add(4, 2.0f, 3.0f, 2.0f, false); // in it, hidden
+  return frame;
+}
+
+std::vector<int> idsOf(const PhObjectsFilterNode &node) {
+  std::vector<int> ids;
+  if (const auto frame =
+          node.findOutput("frame")->value().getAs<PhObjectFrame>())
+    for (const PhTrackedObject &object : frame->objects)
+      ids.push_back(object.id);
+  return ids;
+}
+
+} // namespace
+
+TEST(PhObjectsFilterNode, KeepsWhatIsInTheAreaOldEnoughAndSeen) {
+  PhObjectsFilterNode node;
+  node.onStart();
+  node.findInput("frame")->setValue(PhVariant(crowd(1)));
+  node.process();
+  EXPECT_EQ(idsOf(node), (std::vector<int>{1, 2, 3, 4})); // as it came
+
+  node.setUseArea(true);
+  node.setAreaMin(PhVector2f(0.0f, 0.0f));
+  node.setAreaMax(PhVector2f(4.0f, 4.0f));
+  node.process();
+  EXPECT_EQ(idsOf(node), (std::vector<int>{1, 2, 4}));
+  node.setMinAge(0.5f);
+  node.process();
+  EXPECT_EQ(idsOf(node), (std::vector<int>{1, 4}));
+  node.setOnlySeen(true);
+  node.process();
+  EXPECT_EQ(idsOf(node), (std::vector<int>{1}));
+  EXPECT_EQ(node.findOutput("count")->value().toDouble(), 1.0);
+}
+
+TEST(PhObjectsFilterNode, TheOldestWhenThereAreTooMany) {
+  PhObjectsFilterNode node;
+  node.setMaxObjects(2);
+  node.onStart();
+  node.findInput("frame")->setValue(PhVariant(crowd(1)));
+  node.process();
+  EXPECT_EQ(idsOf(node), (std::vector<int>{3, 1}));
+}
+
+TEST(PhObjectsFilterNode, NormalisesToTheArea) {
+  PhObjectsFilterNode node;
+  node.setUseArea(true);
+  node.setNormalized(true);
+  node.setAreaMin(PhVector2f(4.0f, 0.0f)); // corners either way round
+  node.setAreaMax(PhVector2f(0.0f, 8.0f));
+  node.onStart();
+  node.findInput("frame")->setValue(PhVariant(crowd(1)));
+  node.process();
+  const auto frame = node.findOutput("frame")->value().getAs<PhObjectFrame>();
+  ASSERT_TRUE(frame);
+  ASSERT_EQ(frame->objects.size(), 3u);
+  const PhTrackedObject &first = frame->objects[0];
+  EXPECT_FLOAT_EQ(first.position.x(), 0.25f);
+  EXPECT_FLOAT_EQ(first.position.z(), 0.125f);
+  EXPECT_FLOAT_EQ(first.velocity.x(), 0.5f);
+  EXPECT_FLOAT_EQ(first.velocity.z(), -0.125f);
+  EXPECT_FLOAT_EQ(first.width, 0.125f);
+  EXPECT_FLOAT_EQ(first.depth, 0.125f);
+}
+
+TEST(PhObjectsFilterNode, ZonesSayWhereAndForHowLong) {
+  // A counter at x 0..2 holds; a door at x 2.5..3.5 is left out.
+  auto counter = std::make_shared<PhTrackingZoneResource>();
+  counter->setNumber(7);
+  counter->setPosition(PhVector3f(1.0f, 0.0f, 1.0f));
+  counter->setSize(PhVector3f(2.0f, 2.0f, 2.0f));
+  counter->setDwellTime(1.0f);
+  auto door = std::make_shared<PhTrackingZoneResource>();
+  door->setUse(PhZoneUse::Exclude);
+  door->setPosition(PhVector3f(3.0f, 0.0f, 2.0f));
+  door->setSize(PhVector3f(1.0f, 2.0f, 4.0f));
+  PhObjectsFilterNode node;
+  node.setZones({counter, door});
+  node.onStart();
+  int64_t now = 1'000'000'000;
+  for (int step = 0; step < 4; ++step) {
+    node.findInput("frame")->setValue(PhVariant(crowd(now)));
+    node.process();
+    now += 400'000'000;
+  }
+  const auto frame = node.findOutput("frame")->value().getAs<PhObjectFrame>();
+  ASSERT_TRUE(frame);
+  // Only the one at the counter: 2 and 3 are in no Include zone, 4 neither.
+  ASSERT_EQ(frame->objects.size(), 1u);
+  EXPECT_EQ(frame->objects[0].id, 1);
+  EXPECT_EQ(frame->objects[0].zone, 7);
+  EXPECT_NEAR(frame->objects[0].dwell, 1.2f, 1e-4f);
+  EXPECT_TRUE(frame->objects[0].dwelling);
 }

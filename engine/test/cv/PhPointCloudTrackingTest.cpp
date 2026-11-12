@@ -3,6 +3,7 @@
 #include "PhImage.hpp"
 #include "PhObjectTracking.hpp"
 #include "PhPointCloudTrackerResource.hpp"
+#include "PhTrackingZoneResource.hpp"
 #include "PhRange.hpp"
 #include "PhReflectionArchive.hpp"
 #include <chrono>
@@ -739,4 +740,50 @@ TEST(PhPointCloudTrackerAsset, ItsSettingsSurviveAnAsset) {
   EXPECT_FLOAT_EQ(loaded.getLostTime(), 1.2f);
   EXPECT_FLOAT_EQ(loaded.getBackgroundMargin(), 0.05f);
   EXPECT_EQ(loaded.getBackground(), tracker.getBackground());
+}
+
+TEST(PhPointCloudTrackerAsset, ZonesLeaveOutAndSayWhereThingsAre) {
+  auto device = std::make_shared<FakeDepthCamera>();
+  World world;
+  world.boxes = {boxAt(0.9f, 1.2f, 0.25f, 0.3f), boxAt(1.4f, 1.5f, 0.2f, 0.5f)};
+  const Camera camera = aCamera();
+  Sending sending([&] { device->depth->publish(depthFrameOf(world, camera)); });
+
+  // The low box stands where something is always moving: left out.
+  auto fan = std::make_shared<PhTrackingZoneResource>();
+  fan->setUse(PhZoneUse::Exclude);
+  fan->setPosition(PhVector3f(0.9f, 0.0f, 1.2f));
+  fan->setSize(PhVector3f(0.5f, 1.0f, 0.5f));
+  // A ring round where the tall one stands, for whoever comes close.
+  auto ring = std::make_shared<PhTrackingZoneResource>();
+  ring->setNumber(2);
+  ring->setShape(PhZoneShape::Cylinder);
+  ring->setPosition(PhVector3f(1.4f, 0.0f, 1.2f));
+  ring->setRadius(0.6f);
+  ring->setHeight(1.0f);
+  ring->setDwellTime(0.2f);
+
+  PhPointCloudTrackerResource tracker;
+  tracker.setSources({device});
+  placeAt(tracker, camera.place);
+  tracker.setZones({fan, ring});
+  tracker.setMapView(PhTrackingMapView::Around);
+  tracker.enable();
+  ASSERT_TRUE(waitFor([&] {
+    const auto objects = objectsOf(tracker);
+    return objects.size() == 1 && objects[0].dwelling;
+  })) << tracker.getStatus();
+  const PhTrackedObject object = objectsOf(tracker)[0];
+  EXPECT_NEAR(object.position.x(), 1.4f, 0.06f);
+  EXPECT_EQ(object.zone, 2);
+  // It stands 0.3 m along the ring's +z from its middle: 0 degrees round, a
+  // half of the way out.
+  EXPECT_NEAR(object.spot.y(), 0.5f, 0.12f);
+  EXPECT_TRUE(object.spot.x() < 0.05f || object.spot.x() > 0.95f)
+      << object.spot.x();
+  // The ring laid flat comes out as the Map.
+  auto map = tracker.find<PhCameraSensor>("Map");
+  ASSERT_TRUE(map);
+  EXPECT_TRUE(waitFor([&] { return map->frameCount() > 0; }));
+  tracker.disable();
 }

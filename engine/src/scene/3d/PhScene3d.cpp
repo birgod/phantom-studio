@@ -1,6 +1,7 @@
 #include "PhScene3d.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhCameraControllerComponent3d.hpp"
+#include "PhDeviceResource.hpp"
 #include "PhComponent3d.hpp"
 #include "PhComponentCatalog.hpp"
 #include "PhEvent.hpp"
@@ -128,6 +129,7 @@ PhScene3d::describeComponentType(const std::string &typeName) const {
 
 void PhScene3d::onSceneLoad() {
   _impl->plate.setActive(true);
+  _impl->stepDevice.setActive(true);
   if (_impl->rootNode)
     _impl->rootNode->load();
 }
@@ -135,6 +137,7 @@ void PhScene3d::onSceneUnload() {
   if (_impl->rootNode)
     _impl->rootNode->unload();
   _impl->plate.setActive(false);
+  _impl->stepDevice.setActive(false);
   _impl->plateFrame.reset();
   _impl->plateCount = 0;
 }
@@ -244,6 +247,59 @@ bool PhScene3d::hasPlate() const {
 
 uint64_t PhScene3d::plateFrameCount() const {
   return _impl->plate.frameCount();
+}
+
+PhRef<PhDeviceResource> PhScene3d::getStepDevice() const {
+  return _impl->stepDevice.shared();
+}
+
+void PhScene3d::setStepDevice(PhRef<PhDeviceResource> device) {
+  std::shared_ptr<PhDeviceResource> held = device.shared();
+  if (_impl->stepDevice.shared() == held)
+    return;
+  _impl->stepDevice.set(std::move(held));
+  notifyPropertyChanged("stepDevice");
+}
+
+const std::string &PhScene3d::getStepSensor() const {
+  return _impl->stepSensor;
+}
+
+void PhScene3d::setStepSensor(const std::string &sensor) {
+  if (_impl->stepSensor == sensor)
+    return;
+  _impl->stepSensor = sensor;
+  notifyPropertyChanged("stepSensor");
+}
+
+std::string PhScene3d::getStepSensorChoices() const {
+  std::string choices;
+  if (const PhDeviceResource *device = _impl->stepDevice.get())
+    for (const std::string &name : device->getSensorNames())
+      choices += (choices.empty() ? "" : "\n") + name;
+  return choices;
+}
+
+bool PhScene3d::hasStepDevice() const {
+  return static_cast<bool>(_impl->stepDevice);
+}
+
+bool PhScene3d::hasStepSource() const {
+  return hasPlate() || hasStepDevice();
+}
+
+uint64_t PhScene3d::stepSourceCount() const {
+  if (hasPlate())
+    return plateFrameCount();
+  const PhDeviceResource *device = _impl->stepDevice.get();
+  if (!device)
+    return 0;
+  // Looked up each time: a device's sensors change with its settings.
+  for (const auto &sensor : device->getSensors())
+    if (sensor && (_impl->stepSensor.empty() ||
+                   sensor->kind() + "/" + sensor->name() == _impl->stepSensor))
+      return sensor->frameCount();
+  return 0;
 }
 
 namespace {
@@ -660,6 +716,24 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "
             "picture.")
+      .property("stepDevice", &PhScene3d::getStepDevice,
+                &PhScene3d::setStepDevice)
+      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::Description,
+            "A device whose sensor steps the scene: one step for each of its "
+            "samples, so the picture follows a tracker sample by sample "
+            "rather than beating against it. A plate steps it instead.")
+      .method("getStepSensorChoices", &PhScene3d::getStepSensorChoices)
+      .meta(PhMeta::ReadOnly, true)
+      .readonly_property("hasStepDevice", &PhScene3d::hasStepDevice)
+      .meta(PhMeta::EditorVisible, false)
+      .property(
+          "stepSensor", [](const PhScene3d &s) { return s.getStepSensor(); },
+          [](PhScene3d &s, const std::string &v) { s.setStepSensor(v); })
+      .meta("options_method", "getStepSensorChoices")
+      .meta(PhMeta::EditorVisibleWhen, "hasStepDevice")
+      .meta(PhMeta::Description,
+            "Which of the device's sensors, as Kind/Name. Empty is its first.")
       .property(
           "clearColor", [](const PhScene3d &s) { return s.getClearColor(); },
           [](PhScene3d &s, const PhColor &v) { s.setClearColor(v); })

@@ -93,11 +93,12 @@ public:
   // types walk their own objects. See PhSceneObject::updateContent.
   virtual void updateContent() {}
 
-  // A scene that draws for a live picture is stepped by that picture rather
-  // than by a clock (PhScene3d::getPlate): whether it has one, and the count
-  // that rises with each of its frames. Asked between steps.
-  virtual bool hasPlate() const { return false; }
-  virtual uint64_t plateFrameCount() const { return 0; }
+  // A scene stepped by what arrives rather than by a clock: the live picture
+  // it draws for (PhScene3d::getPlate), or a tracker's samples
+  // (PhScene3d::getStepDevice). Whether it has one, and the count that rises
+  // with each arrival. Asked between steps.
+  virtual bool hasStepSource() const { return false; }
+  virtual uint64_t stepSourceCount() const { return 0; }
 
   // Pictures that leave the scene without a view onto it: what its cameras
   // draw into render textures, and the feeds other scenes ask of them

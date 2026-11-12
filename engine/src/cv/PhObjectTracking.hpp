@@ -6,6 +6,7 @@
 #include "PhTrackedObjects.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -155,6 +156,77 @@ PH_API std::vector<PhPointGroup>
 phGroupCells(const PhFloorGrid &grid, float distance, int fewest,
              std::unordered_map<int64_t, int> *groupOfCell = nullptr);
 
+// ── Zones ──────────────────────────────────────────────────────────────────
+// Parts of the plane (or the floor's space) that mean something: where to look,
+// where not to (a door, a moving fan, a plinth), and numbered places a content
+// wants told about -- who is in front of which screen, who has stood at the
+// counter for three seconds.
+
+class PhImage;
+
+enum class PhZoneShape : uint8_t { Box, Cylinder };
+// Include: what is tracked is within one (when there is any); Exclude: what is
+// in one is left out. Only Include zones are said to hold an object.
+enum class PhZoneUse : uint8_t { Include, Exclude };
+
+struct PhTrackingZone {
+  int number = 1;
+  PhZoneShape shape = PhZoneShape::Box;
+  PhZoneUse use = PhZoneUse::Include;
+  // Its middle on the floor, and its bottom: (x, bottom, z).
+  PhVector3f position = PhVector3f(0.0f, 0.0f, 0.0f);
+  // Degrees about y: 0 has its depth along +z, and yaw turns that towards +x.
+  float yaw = 0.0f;
+  // Box: across x, up and across z (its own axes).
+  PhVector3f size = PhVector3f(2.0f, 2.5f, 2.0f);
+  // Cylinder: a ring from innerRadius to radius, height high, from fromAngle to
+  // toAngle degrees round (0 along its +z, towards +x; the same at both ends is
+  // all the way round). A pillar with a screen round it is a ring.
+  float radius = 1.0f;
+  float innerRadius = 0.0f;
+  float height = 2.5f;
+  float fromAngle = 0.0f;
+  float toAngle = 0.0f;
+  // Seconds in it before an object is dwelling there. 0: never.
+  float dwellTime = 0.0f;
+  // A picture laid over it (its spot: across, then along, with the picture's
+  // top at the far end): only where it is bright holds. A shape drawn by hand.
+  std::shared_ptr<const PhImage> mask;
+};
+
+// Whether `point` (floor axes) is in `zone`. `withHeight` false asks of the
+// plane alone, for a scan across it.
+PH_API bool phZoneHolds(const PhTrackingZone &zone, const PhVector3f &point,
+                        bool withHeight = true);
+// Whether `point` is kept: in no Exclude zone, and in an Include zone if there
+// is any.
+PH_API bool phZonesKeep(std::span<const PhTrackingZone> zones,
+                        const PhVector3f &point, bool withHeight = true);
+// Where in `zone` a point is, 0 to 1 each way: a box across its width and its
+// depth; a ring round from fromAngle to toAngle, and out from innerRadius to
+// radius.
+PH_API PhVector2f phZoneSpot(const PhTrackingZone &zone,
+                             const PhVector3f &point);
+// A zone's corners on the plane, for drawing it.
+PH_API std::vector<PhVector2f> phZoneOutline(const PhTrackingZone &zone);
+
+// Says which Include zone each object is in (where it stands on the plane, the
+// first zone in the list that holds it) and how long it has been there. Kept by
+// id from one update to the next. Not thread safe.
+class PH_API PhZoneDwell {
+public:
+  void update(std::vector<PhTrackedObject> &objects,
+              std::span<const PhTrackingZone> zones, float dt);
+  void reset() { _in.clear(); }
+
+private:
+  struct In {
+    int zone = 0;
+    float dwell = 0.0f;
+  };
+  std::unordered_map<int, In> _in;
+};
+
 struct PhObjectTrackerOptions {
   // Metres from where something was expected that a group can still be it.
   float trackDistance = 0.6f;
@@ -171,6 +243,9 @@ struct PhObjectTrackerOptions {
   // smaller second is steadier and slower to follow.
   float measurementNoise = 0.05f;
   float manoeuvre = 3.0f;
+  // How fast something new may already be going: the spread of its first
+  // speed (metres a second; pixels a second for boxes from a picture).
+  float fastestSpeed = 2.0f;
 };
 
 // Follows groups from one moment to the next. Not thread safe: one stream, one

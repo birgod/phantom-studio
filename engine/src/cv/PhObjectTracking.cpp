@@ -1,6 +1,7 @@
 #include "PhObjectTracking.hpp"
 #include "PhAssignment.hpp"
 #include "PhCalibrationSolve.hpp"
+#include "PhImage.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -292,10 +293,11 @@ PhObjectTracker::update(std::span<const PhPointGroup> groups, float dt) {
       continue;
     Track track;
     track.id = _nextId++;
-    const auto start = [r](Axis &axis, float position) {
+    const float q = options.fastestSpeed * options.fastestSpeed;
+    const auto start = [r, q](Axis &axis, float position) {
       axis.position = position;
       axis.p00 = r;
-      axis.p11 = 4.0f;
+      axis.p11 = q;
     };
     start(track.x, groups[g].centre.x());
     start(track.z, groups[g].centre.y());
@@ -577,4 +579,176 @@ phGroupCells(const PhFloorGrid &grid, float distance, int fewest,
   if (groupOfCell)
     *groupOfCell = std::move(label);
   return groups;
+}
+
+// ── Zones ──────────────────────────────────────────────────────────────────
+
+namespace {
+
+constexpr float kZoneDegree = 3.14159265358979323846f / 180.0f;
+
+// A point in the zone's own axes on the plane: x across, z along its depth.
+PhVector2f zoneLocal(const PhTrackingZone &zone, const PhVector3f &point) {
+  const float yaw = zone.yaw * kZoneDegree;
+  const float dx = point.x() - zone.position.x();
+  const float dz = point.z() - zone.position.z();
+  const float s = std::sin(yaw), c = std::cos(yaw);
+  return PhVector2f(dx * c - dz * s, dx * s + dz * c);
+}
+
+// Degrees round from fromAngle, and how far the ring goes.
+void ringAngle(const PhTrackingZone &zone, const PhVector2f &local,
+               float &round, float &span) {
+  span = std::fmod(zone.toAngle - zone.fromAngle, 360.0f);
+  if (span <= 0.0f)
+    span += 360.0f;
+  const float angle = std::atan2(local.x(), local.y()) / kZoneDegree;
+  round = std::fmod(angle - zone.fromAngle, 360.0f);
+  if (round < 0.0f)
+    round += 360.0f;
+}
+
+} // namespace
+
+namespace {
+
+// Whether the zone's picture is bright at `spot`; true with none.
+bool maskHolds(const PhTrackingZone &zone, const PhVector2f &spot) {
+  const PhImage *mask = zone.mask.get();
+  if (!mask || mask->width() <= 0 || mask->height() <= 0 ||
+      mask->format() != PhPixelFormat::RGBA8)
+    return true;
+  const int x = std::clamp(static_cast<int>(spot.x() * mask->width()), 0,
+                           mask->width() - 1);
+  // The picture's top is the far end.
+  const int y = std::clamp(
+      static_cast<int>((1.0f - spot.y()) * mask->height()), 0,
+      mask->height() - 1);
+  return mask->data()[(static_cast<size_t>(y) * mask->width() + x) * 4] >= 128;
+}
+
+} // namespace
+
+bool phZoneHolds(const PhTrackingZone &zone, const PhVector3f &point,
+                 bool withHeight) {
+  const float top =
+      zone.shape == PhZoneShape::Box ? zone.size.y() : zone.height;
+  if (withHeight &&
+      (point.y() < zone.position.y() || point.y() > zone.position.y() + top))
+    return false;
+  const PhVector2f local = zoneLocal(zone, point);
+  if (zone.shape == PhZoneShape::Box) {
+    if (std::abs(local.x()) > 0.5f * zone.size.x() ||
+        std::abs(local.y()) > 0.5f * zone.size.z())
+      return false;
+  } else {
+    const float out = local.norm();
+    if (out > zone.radius || out < zone.innerRadius)
+      return false;
+    float round, span;
+    ringAngle(zone, local, round, span);
+    if (round > span)
+      return false;
+  }
+  return !zone.mask || maskHolds(zone, phZoneSpot(zone, point));
+}
+
+bool phZonesKeep(std::span<const PhTrackingZone> zones,
+                 const PhVector3f &point, bool withHeight) {
+  bool anyInclude = false;
+  bool included = false;
+  for (const PhTrackingZone &zone : zones) {
+    const bool holds = phZoneHolds(zone, point, withHeight);
+    if (zone.use == PhZoneUse::Exclude) {
+      if (holds)
+        return false;
+      continue;
+    }
+    anyInclude = true;
+    included = included || holds;
+  }
+  return !anyInclude || included;
+}
+
+PhVector2f phZoneSpot(const PhTrackingZone &zone, const PhVector3f &point) {
+  const PhVector2f local = zoneLocal(zone, point);
+  if (zone.shape == PhZoneShape::Box) {
+    const float w = zone.size.x(), d = zone.size.z();
+    return PhVector2f(w > 0.0f ? local.x() / w + 0.5f : 0.0f,
+                      d > 0.0f ? local.y() / d + 0.5f : 0.0f);
+  }
+  float round, span;
+  ringAngle(zone, local, round, span);
+  const float across = zone.radius - zone.innerRadius;
+  return PhVector2f(
+      std::clamp(round / span, 0.0f, 1.0f),
+      across > 0.0f
+          ? std::clamp((local.norm() - zone.innerRadius) / across, 0.0f, 1.0f)
+          : 0.0f);
+}
+
+std::vector<PhVector2f> phZoneOutline(const PhTrackingZone &zone) {
+  const float yaw = zone.yaw * kZoneDegree;
+  const float s = std::sin(yaw), c = std::cos(yaw);
+  // Back from the zone's axes to the plane's: the inverse of zoneLocal.
+  const auto world = [&](float x, float z) {
+    return PhVector2f(zone.position.x() + x * c + z * s,
+                      zone.position.z() - x * s + z * c);
+  };
+  std::vector<PhVector2f> outline;
+  if (zone.shape == PhZoneShape::Box) {
+    const float w = 0.5f * zone.size.x(), d = 0.5f * zone.size.z();
+    outline = {world(-w, -d), world(w, -d), world(w, d), world(-w, d),
+               world(-w, -d)};
+    return outline;
+  }
+  float span = std::fmod(zone.toAngle - zone.fromAngle, 360.0f);
+  if (span <= 0.0f)
+    span += 360.0f;
+  constexpr int kSteps = 48;
+  const auto at = [&](float radius, float degrees) {
+    const float a = degrees * kZoneDegree;
+    return world(radius * std::sin(a), radius * std::cos(a));
+  };
+  for (int i = 0; i <= kSteps; ++i)
+    outline.push_back(at(zone.radius, zone.fromAngle + span * i / kSteps));
+  for (int i = kSteps; i >= 0; --i)
+    outline.push_back(
+        at(zone.innerRadius, zone.fromAngle + span * i / kSteps));
+  outline.push_back(outline.front());
+  return outline;
+}
+
+void PhZoneDwell::update(std::vector<PhTrackedObject> &objects,
+                         std::span<const PhTrackingZone> zones, float dt) {
+  std::unordered_map<int, In> now;
+  for (PhTrackedObject &object : objects) {
+    // Where it stands, on the plane: what stands in a zone is in it, however
+    // tall (its points said how high it is).
+    const PhVector3f foot = object.position;
+    const PhTrackingZone *holding = nullptr;
+    for (const PhTrackingZone &zone : zones)
+      if (zone.use == PhZoneUse::Include && phZoneHolds(zone, foot, false)) {
+        holding = &zone;
+        break;
+      }
+    In in;
+    if (holding) {
+      in.zone = holding->number;
+      const auto was = _in.find(object.id);
+      in.dwell = was != _in.end() && was->second.zone == in.zone
+                     ? was->second.dwell + std::max(dt, 0.0f)
+                     : 0.0f;
+      object.spot = phZoneSpot(*holding, foot);
+      object.dwelling =
+          holding->dwellTime > 0.0f && in.dwell >= holding->dwellTime;
+    } else {
+      object.spot = PhVector2f(0.0f, 0.0f);
+      object.dwelling = false;
+    }
+    object.zone = in.zone;
+    object.dwell = in.dwell;
+    now[object.id] = in;
+  }
+  _in = std::move(now);
 }

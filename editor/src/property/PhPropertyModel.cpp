@@ -37,6 +37,7 @@
 #include <PhMediaDecoder.hpp>
 #include <PhMediaPlayback.hpp>
 #include <PhMesh3dResource.hpp>
+#include <PhPaintMaskResource.hpp>
 #include <PhMeta.hpp>
 #include <PhMoveComponentCommand.hpp>
 #include <PhNodeComponent.hpp>
@@ -2707,6 +2708,41 @@ void PhPropertyModel::runResourceAction(const QString &method) {
       PhAssetActions::invoke(action, *_resource);
       return;
     }
+}
+
+bool PhPropertyModel::previewPaintable() const {
+  return std::dynamic_pointer_cast<PhPaintMaskResource>(_resource) != nullptr;
+}
+
+double PhPropertyModel::paintAspect() const {
+  const auto mask = std::dynamic_pointer_cast<PhPaintMaskResource>(_resource);
+  return mask && mask->getHeight() > 0
+             ? static_cast<double>(mask->getWidth()) / mask->getHeight()
+             : 1.0;
+}
+
+double PhPropertyModel::paintBrushFraction() const {
+  const auto mask = std::dynamic_pointer_cast<PhPaintMaskResource>(_resource);
+  return mask && mask->getWidth() > 0
+             ? static_cast<double>(mask->getBrushSize()) / mask->getWidth()
+             : 0.05;
+}
+
+void PhPropertyModel::paintStroke(const QVariantList &points, bool black) {
+  const auto mask = std::dynamic_pointer_cast<PhPaintMaskResource>(_resource);
+  if (!mask || points.isEmpty())
+    return;
+  std::vector<PhVector2f> uv;
+  uv.reserve(static_cast<size_t>(points.size()));
+  for (const QVariant &point : points) {
+    const QPointF p = point.toPointF();
+    uv.emplace_back(static_cast<float>(p.x()), static_cast<float>(p.y()));
+  }
+  // Worked out here, set as an edit: the picture before it is what undo
+  // brings back.
+  applyResourceProperty(_resource.get(), "picture",
+                        PhVariant(mask->paintedWith(uv, black)));
+  refreshFromResourceLocalEdit(false);
 }
 
 quintptr PhPropertyModel::resourceKey() const {

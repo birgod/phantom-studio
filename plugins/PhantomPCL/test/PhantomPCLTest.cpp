@@ -1,5 +1,7 @@
+#include "PhPclAlignNode.hpp"
 #include "PhPclPointCloud.hpp"
 #include "PhPclPointCloudCodec.hpp"
+#include "PhPclRegistration.hpp"
 #include "PhPclRegionGrowingNode.hpp"
 #include "PhPclSegmentation.hpp"
 #include "PhPclVoxelDownsampleNode.hpp"
@@ -14,6 +16,8 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <numeric>
+#include <numbers>
+#include <random>
 
 namespace {
 
@@ -361,10 +365,156 @@ TEST(PhPclNodes, RunOnANewCloudOrNewSettingsAndNotOtherwise) {
 
 TEST(PhPclNodes, EveryKindIsMadeByName) {
   for (const char *name : {"PclRegionGrowingNode", "PclSupervoxelNode",
-                           "PclMinCutNode", "PclParticleTrackerNode"}) {
+                           "PclMinCutNode", "PclParticleTrackerNode",
+                           "PclAlignNode"}) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
     ASSERT_TRUE(type) << name;
     EXPECT_EQ(PhTypeChain::metadataString(type, PhMeta::Category, ""), "CV")
         << name;
   }
 }
+
+// ── Registration ───────────────────────────────────────────────────────────
+
+namespace {
+
+constexpr float kDegree = std::numbers::pi_v<float> / 180.0f;
+
+// A shape with nothing to slide along: a seat, a back, an arm at one side
+// (without it, seat and back are both flat along x, and the shape could slide
+// that way held only by its edges) and one leg, of different sizes.
+// `density` times as many points each way: a scan samples a surface on a grid
+// of its own, never the model's.
+std::vector<PhPointCloud::Point> chair(float density = 1.0f) {
+  const auto steps = [density](int n) {
+    return static_cast<int>(std::lround(n * density));
+  };
+  std::vector<PhPointCloud::Point> points;
+  addPatch(points, PhVector3f(0, 0.4f, 0), PhVector3f(0, 0.25f, 0),
+           PhVector3f(0, 0, 0.35f), steps(16));
+  addPatch(points, PhVector3f(0, 0.4f, 0), PhVector3f(0.4f, 0, 0),
+           PhVector3f(0, 0, 0.35f), steps(24));
+  addPatch(points, PhVector3f(0, 0.4f, 0.35f), PhVector3f(0.4f, 0, 0),
+           PhVector3f(0, 0.45f, 0.05f), steps(24));
+  addPatch(points, PhVector3f(0, 0, 0), PhVector3f(0.04f, 0, 0),
+           PhVector3f(0, 0.4f, 0), steps(12));
+  return points;
+}
+
+PhMatrix4f poseOf(const PhVector3f &position, const PhVector3f &degrees) {
+  PhMatrix4f pose = PhMatrix4f::Identity();
+  pose.toEigen().block<3, 3>(0, 0) =
+      PhQuaternionf::fromEulerYXZ(degrees * kDegree)
+          .toEigen()
+          .toRotationMatrix();
+  pose.toEigen().block<3, 1>(0, 3) = position.toEigen();
+  return pose;
+}
+
+// The shape where `pose` puts it, a little noisy, on a floor, with a ball
+// beside it.
+std::shared_ptr<PhPointCloud> sceneWith(const std::vector<PhPointCloud::Point> &shape,
+                                        const PhMatrix4f &pose,
+                                        uint32_t seed = 3) {
+  std::mt19937 random(seed);
+  std::normal_distribution<float> grain(0.0f, 0.002f);
+  std::vector<PhPointCloud::Point> points;
+  const Eigen::Matrix4f m = pose.toEigen();
+  for (const auto &p : shape) {
+    const Eigen::Vector4f moved = m * Eigen::Vector4f(
+                                          p.position.x(), p.position.y(),
+                                          p.position.z(), 1.0f);
+    points.push_back({PhVector3f(moved.x() + grain(random),
+                                 moved.y() + grain(random),
+                                 moved.z() + grain(random)),
+                      PhColor::White, 0.0f});
+  }
+  addPatch(points, PhVector3f(-1.0f, -0.01f, -1.0f), PhVector3f(3.0f, 0, 0),
+           PhVector3f(0, 0, 3.0f), 60);
+  addBall(points, PhVector3f(1.2f, 0.2f, 0.4f), 0.2f, 14);
+  return cloudOf(points);
+}
+
+float turnBetween(const PhMatrix4f &a, const PhMatrix4f &b) {
+  const Eigen::Matrix3f ra = a.toEigen().block<3, 3>(0, 0);
+  const Eigen::Matrix3f rb = b.toEigen().block<3, 3>(0, 0);
+  return Eigen::AngleAxisf(ra.transpose() * rb).angle() / kDegree;
+}
+
+float moveBetween(const PhMatrix4f &a, const PhMatrix4f &b) {
+  return (a.toEigen().block<3, 1>(0, 3) - b.toEigen().block<3, 1>(0, 3))
+      .norm();
+}
+
+} // namespace
+
+TEST(PhPclAlign, FindsTheShapeFromNearItEachWay) {
+  const auto shape = cloudOf(chair());
+  const PhMatrix4f truth =
+      poseOf(PhVector3f(0.3f, 0.0f, 0.5f), PhVector3f(0.0f, 25.0f, 0.0f));
+  // ⚠️ Sampled on a grid of its own: made from the shape's own points, plain
+  // point to point stops a grid spacing along a flat face (each point lands on
+  // a neighbour and nothing pulls), 1 to 3 cm off however many steps. A scan
+  // never samples a surface on the model's grid.
+  const auto scene = sceneWith(chair(1.37f), truth);
+  // Off by 8 cm and 10 degrees.
+  const PhMatrix4f guess =
+      poseOf(PhVector3f(0.36f, 0.04f, 0.45f), PhVector3f(4.0f, 15.0f, -3.0f));
+  for (const auto method :
+       {PhPcl::AlignMethod::PointToPoint, PhPcl::AlignMethod::PointToPlane,
+        PhPcl::AlignMethod::Generalized}) {
+    PhPcl::AlignSettings settings;
+    settings.method = method;
+    settings.leafSize = 0.01f;
+    settings.maxDistance = 0.15f;
+    settings.iterations = 80;
+    const PhPcl::Alignment found = PhPcl::align(*shape, *scene, guess, settings);
+    const int which = static_cast<int>(method);
+    ASSERT_TRUE(found.converged) << which;
+    EXPECT_LT(moveBetween(found.transform, truth), 0.005f) << which;
+    EXPECT_LT(turnBetween(found.transform, truth), 0.5f) << which;
+    EXPECT_LT(found.error, 0.01) << which;
+  }
+}
+
+TEST(PhPclAlign, AnswersNothingForTooFewPoints) {
+  const auto empty = std::make_shared<PhPointCloud>();
+  const PhPcl::Alignment found = PhPcl::align(
+      *empty, *cloudOf(chair()), PhMatrix4f::Identity(), PhPcl::AlignSettings{});
+  EXPECT_FALSE(found.converged);
+}
+
+TEST(PhPclAlignNode, FollowsTheShapeAsItMoves) {
+  PhPclAlignNode node;
+  node.settings.maxDistance = 0.12f;
+  node.findInput("reference")->setValue(PhVariant(cloudOf(chair())));
+  // The guess: where it starts.
+  node.findInput("position")->setValue(
+      PhVariant(std::make_shared<PhVector3f>(0.02f, 0.0f, 0.02f)));
+  PhMatrix4f truth = PhMatrix4f::Identity();
+  for (int step = 0; step < 15; ++step) {
+    // 2 cm and 3 degrees a step: far more than the guess, little each time.
+    truth = poseOf(PhVector3f(0.02f * step, 0.0f, 0.0f),
+                   PhVector3f(0.0f, 3.0f * step, 0.0f));
+    node.findInput("pointCloud")
+        ->setValue(PhVariant(sceneWith(chair(1.37f), truth, 10 + step)));
+    ASSERT_TRUE(node.prepareJob()) << step;
+    node.runJob();
+    node.publishResult();
+    node.onProcessTick();
+    ASSERT_TRUE(node.findOutput("converged")->value().toBool()) << step;
+  }
+  const auto position = node.findOutput("position")->value().getAs<PhVector3f>();
+  const auto rotation = node.findOutput("rotation")->value().getAs<PhVector3f>();
+  ASSERT_TRUE(position && rotation);
+  EXPECT_NEAR(position->x(), 0.28f, 0.006f);
+  EXPECT_NEAR(rotation->y(), 42.0f, 0.6f);
+  const auto rows = node.findOutput("transform")->value().getAs<PhTensor>();
+  ASSERT_TRUE(rows);
+  EXPECT_EQ(rows->shape(), (std::vector<int64_t>{4, 4}));
+  EXPECT_NEAR(rows->floatData()[3], position->x(), 1e-6f) << "row by row";
+  const auto placed = node.findOutput("pointCloud")->value().getAs<PhPointCloud>();
+  ASSERT_TRUE(placed);
+  EXPECT_EQ(placed->getPointCount(), chair().size());
+}
+

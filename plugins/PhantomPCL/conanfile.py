@@ -91,14 +91,13 @@ class PhantomPCLConan(ConanFile):
         o.fPIC = True
 
         # What the nodes use -- segmentation (region growing, supervoxels,
-        # min-cut) and tracking (particle filter) -- and what those are built
-        # on. UI, GPU and device dependencies stay out.
+        # min-cut), tracking (particle filter) and registration (ICP) -- and
+        # what those are built on. UI, GPU and device dependencies stay out.
         for component in (
             "keypoints",
             "outofcore",
             "people",
             "recognition",
-            "registration",
             "simulation",
             "stereo",
             "surface",
@@ -131,6 +130,7 @@ class PhantomPCLConan(ConanFile):
             "kdtree",
             "ml",
             "octree",
+            "registration",
             "sample_consensus",
             "search",
             "segmentation",

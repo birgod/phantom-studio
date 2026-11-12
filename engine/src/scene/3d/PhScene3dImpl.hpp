@@ -8,6 +8,7 @@
 #include "PhMediaPlayback.hpp"
 #include "PhPanoramaRenderer.hpp"
 #include "PhRef.hpp"
+#include "PhResourceClaim.hpp"
 #include "PhScene3d.hpp"
 #include "PhSkyboxRenderer.hpp"
 #include "PhVector.hpp"
@@ -63,6 +64,9 @@ struct PhScene3d::Impl {
   std::shared_ptr<const PhVideoFrame> plateFrame;
   uint64_t plateCount = 0;
   bool plateLoaded = false;
+  // Held open while the scene is loaded: it steps the scene.
+  PhResourceClaim<PhDeviceResource> stepDevice;
+  std::string stepSensor;
 
   PhEditorOverlayRenderer overlayRenderer;
   PhSkyboxRenderer skyboxRenderer;

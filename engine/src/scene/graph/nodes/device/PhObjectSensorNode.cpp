@@ -13,9 +13,16 @@ struct PhObjectSensorNode::Impl {
   std::shared_ptr<PhTensor> rows;
   std::shared_ptr<PhPointCloud> points;
   std::set<int> known;
-  // Ids that came or went and have not been told yet: a pin holds one at a
-  // time.
-  std::deque<std::pair<int, bool>> news;
+  std::set<int> dwelling;
+  // What came, went or began to dwell and has not been told yet: a pin holds
+  // one at a time.
+  enum class News { Appeared, Disappeared, Dwelled };
+  struct Told {
+    int id = 0;
+    News what = News::Appeared;
+    int zone = 0;
+  };
+  std::deque<Told> news;
 };
 
 namespace {
@@ -40,10 +47,12 @@ PhObjectSensorNode::PhObjectSensorNode()
   addOutput("count", "number");
   addOutput("pointCloud", "pointCloud");
   addOutput("id", "number");
+  addOutput("zone", "number");
   addOutput("timestamp", "number");
   addExecOutput("received");
   addExecOutput("appeared");
   addExecOutput("disappeared");
+  addExecOutput("dwelled");
 }
 
 PhObjectSensorNode::~PhObjectSensorNode() = default;
@@ -54,26 +63,37 @@ void PhObjectSensorNode::process() {
   if (received) {
     _impl->frame = sensor->latest();
     const auto &objects = _impl->frame->objects;
-    constexpr int64_t kColumns = 9;
+    constexpr int64_t kColumns = 14;
     std::vector<float> values;
     values.reserve(objects.size() * kColumns);
     std::set<int> present;
+    std::set<int> dwelling;
+    using News = Impl::News;
     for (const PhTrackedObject &object : objects) {
       present.insert(object.id);
       if (!_impl->known.contains(object.id))
-        _impl->news.emplace_back(object.id, true);
+        _impl->news.push_back({object.id, News::Appeared, object.zone});
+      if (object.dwelling) {
+        dwelling.insert(object.id);
+        if (!_impl->dwelling.contains(object.id))
+          _impl->news.push_back({object.id, News::Dwelled, object.zone});
+      }
       values.insert(values.end(),
                     {static_cast<float>(object.id), object.position.x(),
                      object.position.z(), object.velocity.x(),
                      object.velocity.z(), object.width, object.depth,
-                     static_cast<float>(object.motion), object.height});
+                     static_cast<float>(object.motion), object.height,
+                     static_cast<float>(object.zone), object.spot.x(),
+                     object.spot.y(), object.dwell,
+                     object.dwelling ? 1.0f : 0.0f});
     }
     std::vector<int> gone;
     std::ranges::set_difference(_impl->known, present,
                                 std::back_inserter(gone));
     for (const int id : gone)
-      _impl->news.emplace_back(id, false);
+      _impl->news.push_back({id, News::Disappeared, 0});
     _impl->known = std::move(present);
+    _impl->dwelling = std::move(dwelling);
     _impl->rows = objects.empty()
                       ? nullptr
                       : PhTensor::fromFloats(
@@ -94,10 +114,13 @@ void PhObjectSensorNode::process() {
   if (received)
     trigger("received");
   if (!_impl->news.empty()) {
-    const auto [id, came] = _impl->news.front();
+    const Impl::Told told = _impl->news.front();
     _impl->news.pop_front();
-    findOutput("id")->setValue(static_cast<double>(id));
-    trigger(came ? "appeared" : "disappeared");
+    findOutput("id")->setValue(static_cast<double>(told.id));
+    findOutput("zone")->setValue(static_cast<double>(told.zone));
+    trigger(told.what == Impl::News::Appeared      ? "appeared"
+            : told.what == Impl::News::Disappeared ? "disappeared"
+                                                   : "dwelled");
   }
 }
 

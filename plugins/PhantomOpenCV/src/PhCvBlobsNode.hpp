@@ -1,0 +1,44 @@
+#pragma once
+
+#include <PhGraphNode.hpp>
+#include <memory>
+
+// Bright (or dark) patches in a picture, each with its outline: hands over a
+// table lit from below, people in an infrared camera, a depth mask's shapes.
+// The picture is made black and white at `threshold` (Otsu's own when
+// `automatic`), after a blur of `blur` pixels; `mask`, when given, says where
+// to look -- its bright part.
+//
+// `blobs` is a tensor with a row for each outer outline, the largest first:
+// x, y, width, height (its box, as Detect People and Detect Faces give one, so
+// Track Objects and Track Box take it as it is), then its centre of mass x and
+// y, its area and the radius of the circle round it, in pixels. `image` shows
+// them, `binary` what was found in.
+class PhCvBlobsNode : public PhGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhCvBlobsNode();
+  ~PhCvBlobsNode() override;
+
+  float getThreshold() const;
+  void setThreshold(float threshold);
+  bool getAutomatic() const;
+  void setAutomatic(bool automatic);
+  // Dark patches on a light ground.
+  bool getInvert() const;
+  void setInvert(bool invert);
+  float getBlur() const;
+  void setBlur(float pixels);
+  float getMinArea() const;
+  void setMinArea(float pixels);
+  // 0: no bound.
+  float getMaxArea() const;
+  void setMaxArea(float pixels);
+  int getMaxBlobs() const;
+  void setMaxBlobs(int blobs);
+
+  void process() override;
+};

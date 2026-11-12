@@ -18,6 +18,8 @@
 // overlap their returns come together before anything is grouped, so something
 // seen by two is one thing. With nobody there, Learn Background: what is always
 // there is left out.
+class PhTrackingZoneResource;
+
 class PH_API PhObjectTrackerResource : public PhDeviceResource {
 public:
   struct Impl;
@@ -48,6 +50,10 @@ public:
   void setAreaMin(const PhVector2f &corner);
   PhVector2f getAreaMax() const;
   void setAreaMax(const PhVector2f &corner);
+  // Within the area: where to look and where not to, and the places an object
+  // is said to be in. Asked of the plane alone (a zone's heights do not apply).
+  std::vector<std::shared_ptr<PhTrackingZoneResource>> getZones() const;
+  void setZones(const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones);
 
   float getGroupDistance() const;
   void setGroupDistance(float metres);

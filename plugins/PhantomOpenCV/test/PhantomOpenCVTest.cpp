@@ -1,3 +1,4 @@
+#include "PhCvBlobsNode.hpp"
 #include "PhCvCannyNode.hpp"
 #include "PhCvDepthMaskNode.hpp"
 #include "PhCvGaussianBlurNode.hpp"
@@ -6,6 +7,11 @@
 #include "PhCvThresholdNode.hpp"
 #include <PhGraphPort.hpp>
 #include <PhImage.hpp>
+#include <PhTensor.hpp>
+#include <PhTrackObjectsNode.hpp>
+#include <chrono>
+#include <cmath>
+#include <thread>
 #include <array>
 #include <gtest/gtest.h>
 #include <memory>
@@ -291,4 +297,117 @@ TEST(PhCvNodeTest, DepthMaskKeepsTheBandAndDropsNoReading) {
   out = runNode(node, depth);
   EXPECT_EQ(out->data()[1], 0);
   EXPECT_EQ(out->data()[2], 255);
+}
+
+// ── Blobs ──────────────────────────────────────────────────────────────────
+
+namespace {
+
+// A dark picture with bright discs: (x, y, radius) each.
+std::shared_ptr<PhImage> discs(const std::vector<std::array<float, 3>> &where,
+                               int width = 320, int height = 240) {
+  auto image = std::make_shared<PhImage>(width, height, PhPixelFormat::R8);
+  for (int y = 0; y < height; ++y)
+    for (int x = 0; x < width; ++x) {
+      uint8_t value = 20;
+      for (const auto &d : where)
+        if (std::hypot(x + 0.5f - d[0], y + 0.5f - d[1]) <= d[2])
+          value = 230;
+      image->data()[static_cast<size_t>(y) * width + x] = value;
+    }
+  return image;
+}
+
+} // namespace
+
+TEST(PhCvBlobsNode, FindsEachPatchLargestFirst) {
+  PhCvBlobsNode node;
+  node.setMinArea(20.0f);
+  // Three discs and a speck too small to be anything.
+  node.findInput("image")->setValue(PhVariant(discs(
+      {{60.0f, 60.0f, 12.0f}, {200.0f, 80.0f, 25.0f}, {120.0f, 180.0f, 18.0f},
+       {300.0f, 20.0f, 1.5f}})));
+  node.process();
+  const auto rows = node.findOutput("blobs")->value().getAs<PhTensor>();
+  ASSERT_TRUE(rows);
+  ASSERT_EQ(rows->dim(0), 3);
+  ASSERT_EQ(rows->dim(1), 8);
+  const float *r = rows->floatData();
+  // The largest: x, y, width, height round it, the centre of mass at its
+  // middle, the area a disc's, the circle round it its radius.
+  EXPECT_NEAR(r[0], 175.0f, 1.5f);
+  EXPECT_NEAR(r[1], 55.0f, 1.5f);
+  EXPECT_NEAR(r[2], 50.0f, 2.0f);
+  EXPECT_NEAR(r[3], 50.0f, 2.0f);
+  EXPECT_NEAR(r[4], 200.0f, 0.6f);
+  EXPECT_NEAR(r[5], 80.0f, 0.6f);
+  EXPECT_NEAR(r[6], 3.14159f * 25.0f * 25.0f, 80.0f);
+  EXPECT_NEAR(r[7], 25.0f, 1.5f);
+  EXPECT_NEAR(r[8 + 4], 120.0f, 0.6f) << "then the middle one";
+  EXPECT_NEAR(r[16 + 4], 60.0f, 0.6f);
+  EXPECT_DOUBLE_EQ(node.findOutput("count")->value().toReal(), 3.0);
+  EXPECT_TRUE(node.findOutput("image")->value().getAs<PhImage>());
+  EXPECT_TRUE(node.findOutput("binary")->value().getAs<PhImage>());
+}
+
+TEST(PhCvBlobsNode, TheMaskSaysWhereToLookAndDarkCanBeFound) {
+  PhCvBlobsNode node;
+  node.findInput("image")->setValue(
+      PhVariant(discs({{60.0f, 60.0f, 12.0f}, {200.0f, 80.0f, 25.0f}})));
+  // Only the left half.
+  auto mask = std::make_shared<PhImage>(160, 120, PhPixelFormat::R8);
+  for (int y = 0; y < 120; ++y)
+    for (int x = 0; x < 160; ++x)
+      mask->data()[static_cast<size_t>(y) * 160 + x] = x < 80 ? 255 : 0;
+  node.findInput("mask")->setValue(PhVariant(mask));
+  node.process();
+  auto rows = node.findOutput("blobs")->value().getAs<PhTensor>();
+  ASSERT_TRUE(rows);
+  ASSERT_EQ(rows->dim(0), 1);
+  EXPECT_NEAR(rows->floatData()[4], 60.0f, 0.6f);
+
+  // Dark on light, with the light's own threshold.
+  node.findInput("mask")->setValue(PhVariant());
+  auto light = discs({{100.0f, 100.0f, 30.0f}});
+  for (size_t i = 0; i < static_cast<size_t>(light->width()) * light->height();
+       ++i)
+    light->data()[i] = static_cast<uint8_t>(250 - light->data()[i]);
+  node.findInput("image")->setValue(PhVariant(light));
+  node.setInvert(true);
+  node.setAutomatic(true);
+  node.process();
+  rows = node.findOutput("blobs")->value().getAs<PhTensor>();
+  ASSERT_TRUE(rows);
+  ASSERT_EQ(rows->dim(0), 1);
+  EXPECT_NEAR(rows->floatData()[4], 100.0f, 0.6f);
+}
+
+TEST(PhCvBlobsNode, TrackObjectsFollowsTheBlobs) {
+  PhCvBlobsNode blobs;
+  PhTrackObjectsNode track;
+  track.setAppearTime(0.0f);
+  int first = 0;
+  for (int step = 0; step < 20; ++step) {
+    // One disc moving right 6 pixels a step, one still.
+    blobs.findInput("image")->setValue(PhVariant(
+        discs({{40.0f + 6.0f * step, 60.0f, 10.0f}, {250.0f, 180.0f, 14.0f}})));
+    blobs.process();
+    track.findInput("boxes")->setValue(blobs.findOutput("blobs")->value());
+    track.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (step == 0)
+      continue; // counted from its second sighting
+    const auto rows = track.findOutput("objects")->value().getAs<PhTensor>();
+    ASSERT_TRUE(rows);
+    ASSERT_EQ(rows->dim(0), 2);
+    // The moving one keeps its id.
+    for (int i = 0; i < 2; ++i) {
+      const float *r = rows->floatData() + i * rows->dim(1);
+      if (r[2] < 120.0f) {
+        if (step == 1)
+          first = static_cast<int>(r[0]);
+        EXPECT_EQ(static_cast<int>(r[0]), first) << "step " << step;
+      }
+    }
+  }
 }

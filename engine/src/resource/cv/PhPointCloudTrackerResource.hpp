@@ -21,6 +21,13 @@
 // Highest above the floor is what is looked at; seen from above, it comes
 // together in cells, and the cells that touch are one thing. With nothing
 // there, Learn Background: what is always there is left out.
+class PhTrackingZoneResource;
+
+// What the Map picture shows: the floor from above, or the first ring zone
+// opened out -- round it across, up it upwards, as a round screen would be
+// laid flat.
+enum class PhTrackingMapView { Top, Around };
+
 class PH_API PhPointCloudTrackerResource : public PhDeviceResource {
 public:
   struct Impl;
@@ -59,6 +66,13 @@ public:
   void setAreaMin(const PhVector2f &corner);
   PhVector2f getAreaMax() const;
   void setAreaMax(const PhVector2f &corner);
+  // Where to look within the area and what the places in it are: boxes and
+  // rings that hold what is tracked or leave it out, and that an object is said
+  // to be in (PhTrackedObject::zone, dwell).
+  std::vector<std::shared_ptr<PhTrackingZoneResource>> getZones() const;
+  void setZones(const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones);
+  PhTrackingMapView getMapView() const;
+  void setMapView(PhTrackingMapView view);
 
   float getCellSize() const;
   void setCellSize(float metres);

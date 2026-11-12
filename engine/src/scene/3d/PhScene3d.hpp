@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+class PhDeviceResource;
+
 class PhResource;
 struct PhVideoFrame;
 class PhNode3d;
@@ -194,8 +196,23 @@ public:
   // plate, or before its first frame.
   std::shared_ptr<const PhVideoFrame> plateFrame() const;
   int64_t plateTimeNs() const;
-  bool hasPlate() const override;
-  uint64_t plateFrameCount() const override;
+  bool hasPlate() const;
+  uint64_t plateFrameCount() const;
+
+  // A device whose sensor steps the scene, for one with no plate: a step for
+  // each sample, so what is drawn follows a tracker sample by sample rather
+  // than beating against it (a FreeD head at field rate, a PTZ camera's
+  // reports). The device is held open while the scene is. A plate, when there
+  // is one, steps it instead.
+  PhRef<PhDeviceResource> getStepDevice() const;
+  void setStepDevice(PhRef<PhDeviceResource> device);
+  // Which of its sensors, as "Kind/Name". Empty: its first.
+  const std::string &getStepSensor() const;
+  void setStepSensor(const std::string &sensor);
+  std::string getStepSensorChoices() const;
+  bool hasStepDevice() const;
+  bool hasStepSource() const override;
+  uint64_t stepSourceCount() const override;
 
   bool saveToFile(const std::string &path) const override;
   PhArchive saveArchive() const override;
