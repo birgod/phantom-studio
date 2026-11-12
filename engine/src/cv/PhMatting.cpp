@@ -53,13 +53,21 @@ struct Taps {
     for (int o = 0; o < to; ++o) {
       first[o] = static_cast<int>(index.size());
       if (step > 1.0) {
+        // ⚠️ Each source pixel by how much of it the footprint covers: with
+        // whole pixels only, a 3.5 times shrink averaged 3 here and 4 there,
+        // and a small thing's score moved by a tenth against OpenCV's
+        // INTER_AREA.
+        const double begin = o * step, end = (o + 1) * step;
         const int a =
-            std::clamp(static_cast<int>(std::floor(o * step)), 0, from - 1);
-        const int b = std::clamp(static_cast<int>(std::floor((o + 1) * step)),
-                                 a + 1, from);
+            std::clamp(static_cast<int>(std::floor(begin)), 0, from - 1);
+        const int b = std::clamp(static_cast<int>(std::ceil(end)), a + 1, from);
         for (int i = a; i < b; ++i) {
+          const double covered =
+              std::min<double>(i + 1, end) - std::max<double>(i, begin);
+          if (covered <= 1e-9)
+            continue;
           index.push_back(i);
-          weight.push_back(1.0f / static_cast<float>(b - a));
+          weight.push_back(static_cast<float>(covered / step));
         }
       } else {
         const double x = std::clamp((o + 0.5) * step - 0.5, 0.0,

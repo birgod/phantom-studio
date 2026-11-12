@@ -15,10 +15,10 @@ class PhModelResource;
  *
  * Asks the scene for its own camera's picture (a PhCameraFeed, drawn by the
  * scene's runtime like any other feed), reads it back on a worker thread and
- * runs a YOLOX detector on it (PhObjectDetector: Megvii's raw export). What it
- * finds is a property of the component, in the camera's pixels -- what the
- * camera's pixelToWorld turns into the world -- and the editor draws it over
- * the scene.
+ * runs a detector on it (PhObjectDetector: YOLOX's raw export or the RT-DETR
+ * family's). What it finds is a property of the component, in the camera's
+ * pixels -- what the camera's pixelToWorld turns into the world -- and the
+ * editor draws it over the scene.
  *
  * Runs whether or not the scene plays: an environment is edited while it is
  * watched. Only a new picture is looked at again, and the scene is only drawn

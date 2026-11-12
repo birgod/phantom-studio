@@ -2,6 +2,7 @@
 #include "PhImage.hpp"
 #include "PhImageOps.hpp"
 #include "PhLog.hpp"
+#include "PhMatting.hpp"
 #include "PhMlBackend.hpp"
 #include "PhReflection.hpp"
 #include "PhTensor.hpp"
@@ -48,6 +49,24 @@ int64_t anchorCount(int width, int height) {
   for (const int stride : kStrides)
     count += static_cast<int64_t>(width / stride) * (height / stride);
   return count;
+}
+
+// One integer of an integer tensor, whichever width the export chose.
+int64_t integerAt(const PhTensor &t, int64_t i) {
+  switch (t.dtype()) {
+  case PhTensorDType::Int64:
+    return reinterpret_cast<const int64_t *>(t.data())[i];
+  case PhTensorDType::Int32:
+    return reinterpret_cast<const int32_t *>(t.data())[i];
+  case PhTensorDType::Float32:
+    return static_cast<int64_t>(t.floatData()[i]);
+  default:
+    return -1;
+  }
+}
+
+bool isInteger(PhTensorDType dtype) {
+  return dtype == PhTensorDType::Int64 || dtype == PhTensorDType::Int32;
 }
 
 } // namespace
@@ -180,14 +199,121 @@ std::vector<PhDetection> phDecodeYolox(const PhTensor &output, int inputWidth,
   return kept;
 }
 
+std::vector<PhDetection> phDecodeDetr(const PhTensor &labels,
+                                      const PhTensor &boxes,
+                                      const PhTensor &scores, float minScore) {
+  std::vector<PhDetection> found;
+  const float *b = boxes.floatData();
+  const float *s = scores.floatData();
+  if (!b || !s || boxes.rank() != 3 || boxes.dim(2) != 4 ||
+      scores.rank() != 2 || labels.rank() != 2)
+    return found;
+  // The first picture of the batch: the only one given.
+  const int64_t count = boxes.dim(1);
+  if (scores.dim(1) != count || labels.dim(1) != count)
+    return found;
+  for (int64_t q = 0; q < count; ++q) {
+    if (s[q] < minScore)
+      continue;
+    const float *box = b + q * 4;
+    found.push_back({box[0], box[1], box[2] - box[0], box[3] - box[1],
+                     static_cast<int>(integerAt(labels, q)), s[q]});
+  }
+  // Sorted already by the export's top-k; said here rather than trusted.
+  std::ranges::stable_sort(found, std::greater{}, &PhDetection::score);
+  return found;
+}
+
 struct PhObjectDetector::Impl {
   std::unique_ptr<PhMlSession> session;
+  PhDetectorKind kind = PhDetectorKind::Unknown;
   std::string inputName;
   std::string outputName;
   int size = 0;
   int classes = 0;
   std::string problem;
+  // A DETR's.
+  int width = 0, height = 0;
+  std::string sizesName;
+  PhTensorDType sizesType = PhTensorDType::Int64;
+  std::string labelsName, boxesName, scoresName;
+
+  bool readYolox(const std::vector<PhTensorSpec> &inputs,
+                 const std::vector<PhTensorSpec> &outputs);
+  bool readDetr(const std::vector<PhTensorSpec> &inputs,
+                const std::vector<PhTensorSpec> &outputs);
 };
+
+// One square picture in, the raw head out.
+bool PhObjectDetector::Impl::readYolox(
+    const std::vector<PhTensorSpec> &inputs,
+    const std::vector<PhTensorSpec> &outputs) {
+  if (inputs.size() != 1 || outputs.size() != 1)
+    return false;
+  const auto &in = inputs.front().shape;
+  const auto &out = outputs.front().shape;
+  if (in.size() != 4 || in[1] != 3 || in[2] <= 0 || in[2] != in[3]) {
+    problem = "Not a YOLOX detector: the picture should be [1, 3, S, S] (a "
+              "fixed square).";
+    return false;
+  }
+  const int square = static_cast<int>(in[2]);
+  if (out.size() != 3 || out[2] < 6 || out[1] != anchorCount(square, square)) {
+    problem = "Not Megvii's raw YOLOX output: it should be [1, " +
+              std::to_string(anchorCount(square, square)) +
+              ", 5 + classes]. A model exported with the boxes decoded or with "
+              "NMS in it (mmdeploy's dets / labels) is read by Detect People.";
+    return false;
+  }
+  kind = PhDetectorKind::Yolox;
+  inputName = inputs.front().name;
+  outputName = outputs.front().name;
+  size = width = height = square;
+  classes = static_cast<int>(out[2] - 5);
+  return true;
+}
+
+// A picture and the sizes to scale to in; labels, boxes and scores out. Told
+// by shape and type, so a renamed export reads the same.
+bool PhObjectDetector::Impl::readDetr(
+    const std::vector<PhTensorSpec> &inputs,
+    const std::vector<PhTensorSpec> &outputs) {
+  if (inputs.size() != 2 || outputs.size() != 3)
+    return false;
+  const PhTensorSpec *picture = nullptr, *sizes = nullptr;
+  for (const auto &spec : inputs)
+    if (spec.shape.size() == 4 && spec.shape[1] == 3 &&
+        spec.dtype == PhTensorDType::Float32)
+      picture = &spec;
+    else if (spec.shape.size() == 2 && spec.shape[1] == 2)
+      sizes = &spec;
+  const PhTensorSpec *labels = nullptr, *boxes = nullptr, *scores = nullptr;
+  for (const auto &spec : outputs)
+    if (spec.shape.size() == 3 && spec.shape[2] == 4)
+      boxes = &spec;
+    else if (spec.shape.size() == 2 && isInteger(spec.dtype))
+      labels = &spec;
+    else if (spec.shape.size() == 2 && spec.dtype == PhTensorDType::Float32)
+      scores = &spec;
+  if (!picture || !sizes || !labels || !boxes || !scores) {
+    problem = "Not an RT-DETR export: it should take \"images\" [N, 3, H, "
+              "W] and \"orig_target_sizes\" [N, 2], and give \"labels\", "
+              "\"boxes\" [N, Q, 4] and \"scores\".";
+    return false;
+  }
+  kind = PhDetectorKind::Detr;
+  inputName = picture->name;
+  sizesName = sizes->name;
+  sizesType = sizes->dtype;
+  labelsName = labels->name;
+  boxesName = boxes->name;
+  scoresName = scores->name;
+  // An export with a free size is given what they all are trained at.
+  height = picture->shape[2] > 0 ? static_cast<int>(picture->shape[2]) : 640;
+  width = picture->shape[3] > 0 ? static_cast<int>(picture->shape[3]) : 640;
+  size = width;
+  return true;
+}
 
 PhObjectDetector::PhObjectDetector(std::unique_ptr<PhMlSession> session)
     : _impl(std::make_unique<Impl>()) {
@@ -198,36 +324,21 @@ PhObjectDetector::PhObjectDetector(std::unique_ptr<PhMlSession> session)
   }
   const auto inputs = _impl->session->inputSpecs();
   const auto outputs = _impl->session->outputSpecs();
-  if (inputs.size() != 1 || outputs.size() != 1) {
-    _impl->problem = "Not a YOLOX detector: it should take one picture and "
-                     "give one tensor.";
+  if (_impl->readYolox(inputs, outputs) || _impl->readDetr(inputs, outputs))
     return;
-  }
-  const auto &in = inputs.front().shape;
-  const auto &out = outputs.front().shape;
-  if (in.size() != 4 || in[1] != 3 || in[2] <= 0 || in[2] != in[3]) {
-    _impl->problem = "Not a YOLOX detector: the picture should be [1, 3, S, "
-                     "S] (a fixed square).";
-    return;
-  }
-  const int size = static_cast<int>(in[2]);
-  if (out.size() != 3 || out[2] < 6 || out[1] != anchorCount(size, size)) {
+  if (_impl->problem.empty())
     _impl->problem =
-        "Not Megvii's raw YOLOX output: it should be [1, " +
-        std::to_string(anchorCount(size, size)) +
-        ", 5 + classes]. A model exported with the boxes decoded or with "
-        "NMS in it (mmdeploy's dets / labels) is read by Detect People.";
-    return;
-  }
-  _impl->inputName = inputs.front().name;
-  _impl->outputName = outputs.front().name;
-  _impl->size = size;
-  _impl->classes = static_cast<int>(out[2] - 5);
+        "Not a detector it reads: a YOLOX one takes one picture and gives one "
+        "tensor, an RT-DETR export takes the picture and its size and gives "
+        "labels, boxes and scores.";
 }
 
 PhObjectDetector::~PhObjectDetector() = default;
 
-bool PhObjectDetector::isValid() const { return _impl->size > 0; }
+bool PhObjectDetector::isValid() const {
+  return _impl->kind != PhDetectorKind::Unknown;
+}
+PhDetectorKind PhObjectDetector::kind() const { return _impl->kind; }
 const std::string &PhObjectDetector::problem() const { return _impl->problem; }
 int PhObjectDetector::inputSize() const { return _impl->size; }
 int PhObjectDetector::classCount() const { return _impl->classes; }
@@ -252,6 +363,40 @@ std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
       return {};
     rgb = converted.get();
   }
+  if (_impl->kind == PhDetectorKind::Detr) {
+    // Stretched to the model's size as their dataloader resizes it, averaged
+    // when shrinking; the boxes come back in the picture's own pixels.
+    auto input = phMattingInput(*rgb, _impl->width, _impl->height, false,
+                                PhMattingValues::Unit);
+    auto sizes = PhTensor::zeros({1, 2}, _impl->sizesType);
+    if (!input || !sizes)
+      return {};
+    if (_impl->sizesType == PhTensorDType::Int32) {
+      auto *v = reinterpret_cast<int32_t *>(sizes->data());
+      v[0] = rgb->width();
+      v[1] = rgb->height();
+    } else if (_impl->sizesType == PhTensorDType::Float32) {
+      sizes->floatData()[0] = static_cast<float>(rgb->width());
+      sizes->floatData()[1] = static_cast<float>(rgb->height());
+    } else {
+      auto *v = reinterpret_cast<int64_t *>(sizes->data());
+      v[0] = rgb->width();
+      v[1] = rgb->height();
+    }
+    const PhTensorMap out = _impl->session->run(
+        {{_impl->inputName, input}, {_impl->sizesName, sizes}});
+    const auto get = [&](const std::string &name) -> const PhTensor * {
+      const auto it = out.find(name);
+      return it != out.end() && it->second ? it->second.get() : nullptr;
+    };
+    const PhTensor *labels = get(_impl->labelsName);
+    const PhTensor *boxes = get(_impl->boxesName);
+    const PhTensor *scores = get(_impl->scoresName);
+    if (!labels || !boxes || !scores)
+      return {};
+    return phDecodeDetr(*labels, *boxes, *scores, minScore);
+  }
+
   float scale = 1.0f;
   auto input = phDetectorInput(*rgb, _impl->size, scale);
   if (!input)

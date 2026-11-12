@@ -152,7 +152,7 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
             modelResource->openWorkerSession());
     }
     if (!detector) {
-      idle("Choose a YOLOX model (.onnx, Megvii's export).");
+      idle("Choose a detector model (.onnx: YOLOX or RT-DETR).");
       continue;
     }
     if (!detector->isValid()) {
@@ -333,7 +333,7 @@ void PhObjectDetectorComponent2d::onUpdateContent() {
       notifyPropertyChanged("summary");
     }
     const std::string why = !camera ? "Needs a camera on this node."
-                                    : "Choose a YOLOX model (.onnx).";
+                                    : "Choose a detector model (.onnx).";
     if (_impl->status != why) {
       _impl->status = why;
       notifyPropertyChanged("status");
@@ -410,28 +410,31 @@ PH_REGISTRATION {
       .type_meta(PhMeta::RequiresComponents, "CameraComponent2d")
       .type_meta(PhMeta::Description,
                  "Finds things in what the camera on this node sees, with a "
-                 "YOLOX model")
+                 "YOLOX or RT-DETR model")
       .property("model", &PhObjectDetectorComponent2d::getModel,
                 &PhObjectDetectorComponent2d::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
-            "A YOLOX detector as Megvii's repository exports it (.onnx: "
-            "\"images\" [1, 3, S, S] in, the raw [1, N, 85] head out)")
+            "A detector (.onnx): YOLOX as Megvii's repository exports it "
+            "(the raw [1, N, 85] head), or the RT-DETR family (RT-DETRv2 / "
+            "v4, D-FINE, DEIM) as their export_onnx.py exports it (labels, "
+            "boxes, scores)")
       .property("minScore", &PhObjectDetectorComponent2d::getMinScore,
                 &PhObjectDetectorComponent2d::setMinScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
-            "How sure it must be (objectness times the class's score)")
+            "How sure it must be (YOLOX: objectness times the class's "
+            "score)")
       .property("overlap", &PhObjectDetectorComponent2d::getOverlap,
                 &PhObjectDetectorComponent2d::setOverlap)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
-            "Boxes of one class overlapping more than this (intersection "
-            "over union) are one thing")
+            "Boxes overlapping more than this (intersection over union) are "
+            "one thing (YOLOX's; a DETR gives one box for one thing)")
       .property("classes", &PhObjectDetectorComponent2d::getClasses,
                 &PhObjectDetectorComponent2d::setClasses)
       .meta(PhMeta::Description,

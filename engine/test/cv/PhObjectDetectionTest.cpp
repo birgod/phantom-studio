@@ -4,6 +4,8 @@
 #include <PhMlServer.hpp>
 #include <PhObjectDetection.hpp>
 #include <PhTensor.hpp>
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -195,5 +197,179 @@ TEST(PhObjectDetection, TheModelFindsWhatTheDemoFound) {
     EXPECT_NEAR(found[i].width, e["width"].get<float>(), 2.0f) << i;
     EXPECT_NEAR(found[i].height, e["height"].get<float>(), 2.0f) << i;
   }
+  PhEngine::getInstance().finalize();
+}
+
+// ---- The RT-DETR family ----
+
+namespace {
+
+// The export's three outputs, Q queries: each (label, x0, y0, x1, y1, score).
+struct DetrOutput {
+  std::shared_ptr<PhTensor> labels, boxes, scores;
+
+  explicit DetrOutput(const std::vector<std::array<float, 6>> &queries) {
+    const auto q = static_cast<int64_t>(queries.size());
+    labels = PhTensor::zeros({1, q}, PhTensorDType::Int64);
+    boxes = PhTensor::zeros({1, q, 4});
+    scores = PhTensor::zeros({1, q});
+    auto *l = reinterpret_cast<int64_t *>(labels->data());
+    for (int64_t i = 0; i < q; ++i) {
+      const auto &e = queries[i];
+      l[i] = static_cast<int64_t>(e[0]);
+      for (int k = 0; k < 4; ++k)
+        boxes->floatData()[i * 4 + k] = e[1 + k];
+      scores->floatData()[i] = e[5];
+    }
+  }
+};
+
+// A DETR export: answers with the outputs given, and keeps what it was given.
+class DetrSession final : public PhMlSession {
+public:
+  explicit DetrSession(DetrOutput output, int width = 640, int height = 640)
+      : _output(std::move(output)), _width(width), _height(height) {}
+  bool isValid() const override { return true; }
+  std::vector<PhTensorSpec> inputSpecs() const override {
+    // As exported: the batch free, the sizes second.
+    return {{"images", {-1, 3, _height, _width}, PhTensorDType::Float32},
+            {"orig_target_sizes", {-1, 2}, PhTensorDType::Int64}};
+  }
+  std::vector<PhTensorSpec> outputSpecs() const override {
+    return {{"labels", {-1, 300}, PhTensorDType::Int64},
+            {"boxes", {-1, 300, 4}, PhTensorDType::Float32},
+            {"scores", {-1, 300}, PhTensorDType::Float32}};
+  }
+  PhTensorMap run(const PhTensorMap &inputs) override {
+    given = inputs;
+    return {{"labels", _output.labels},
+            {"boxes", _output.boxes},
+            {"scores", _output.scores}};
+  }
+
+  PhTensorMap given;
+
+private:
+  DetrOutput _output;
+  int _width, _height;
+};
+
+} // namespace
+
+// The postprocessor's boxes are corners in the picture's pixels; the unsure
+// left out, the surest first.
+TEST(PhObjectDetection, ReadsADetrsQueries) {
+  const DetrOutput out({{0, 10, 20, 110, 220, 0.9f},
+                        {32, 300, 40, 340, 80, 0.95f},
+                        {5, 0, 0, 5, 5, 0.1f}});
+  const auto found = phDecodeDetr(*out.labels, *out.boxes, *out.scores, 0.3f);
+  ASSERT_EQ(found.size(), 2u);
+  EXPECT_EQ(found[0].label, 32);
+  EXPECT_EQ(phCocoLabel(found[0].label), "sports ball");
+  EXPECT_FLOAT_EQ(found[0].score, 0.95f);
+  EXPECT_FLOAT_EQ(found[1].x, 10.0f);
+  EXPECT_FLOAT_EQ(found[1].y, 20.0f);
+  EXPECT_FLOAT_EQ(found[1].width, 100.0f);
+  EXPECT_FLOAT_EQ(found[1].height, 200.0f);
+  // Outputs of another shape are not read.
+  EXPECT_TRUE(
+      phDecodeDetr(*out.labels, *PhTensor::zeros({1, 3, 5}), *out.scores)
+          .empty());
+}
+
+// Told from YOLOX by its inputs and outputs; the picture is stretched to the
+// model's size, RGB 0..1, and the sizes it is given are the picture's, so the
+// boxes come back in its pixels.
+TEST(PhObjectDetection, ADetrIsGivenThePictureStretchedAndItsSize) {
+  auto session =
+      std::make_unique<DetrSession>(DetrOutput({{0, 1, 2, 3, 4, 0.8f}}), 8, 4);
+  auto *seen = session.get();
+  PhObjectDetector detr(std::move(session));
+  ASSERT_TRUE(detr.isValid()) << detr.problem();
+  EXPECT_EQ(detr.kind(), PhDetectorKind::Detr);
+  EXPECT_EQ(detr.classCount(), 0);
+
+  // 16 x 4: twice as wide as the model, as tall; the left half red, the
+  // right blue.
+  PhImage picture(16, 4, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 4; ++y)
+    for (int x = 0; x < 16; ++x)
+      picture.setPixel(x, y,
+                       x < 8 ? PhColor(1.0f, 0.0f, 0.0f, 1.0f)
+                             : PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  const auto found = detr.detect(picture, 0.5f);
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_FLOAT_EQ(found[0].width, 2.0f);
+
+  const auto &images = seen->given.at("images");
+  ASSERT_EQ(images->shape(), (std::vector<int64_t>{1, 3, 4, 8}));
+  const float *p = images->floatData();
+  const auto at = [&](int c, int x, int y) { return p[c * 32 + y * 8 + x]; };
+  EXPECT_NEAR(at(0, 0, 0), 1.0f, 1e-3f); // red on the left
+  EXPECT_NEAR(at(2, 0, 0), 0.0f, 1e-3f);
+  EXPECT_NEAR(at(0, 7, 3), 0.0f, 1e-3f); // blue on the right, unpadded
+  EXPECT_NEAR(at(2, 7, 3), 1.0f, 1e-3f);
+
+  const auto &sizes = seen->given.at("orig_target_sizes");
+  ASSERT_EQ(sizes->dtype(), PhTensorDType::Int64);
+  const auto *v = reinterpret_cast<const int64_t *>(sizes->data());
+  EXPECT_EQ(v[0], 16); // width, then height: what x0 y0 x1 y1 are scaled by
+  EXPECT_EQ(v[1], 4);
+
+  // YOLOX still reads as YOLOX.
+  PhObjectDetector yolox(std::make_unique<ShapedSession>(
+      std::vector<int64_t>{1, 3, 640, 640}, std::vector<int64_t>{1, 8400, 85}));
+  EXPECT_EQ(yolox.kind(), PhDetectorKind::Yolox);
+}
+
+// The official RT-DETRv4 (or D-FINE, DEIM) export on a picture, against the
+// same steps in Python with onnxruntime and OpenCV (detr_ref.py: stretched,
+// INTER_AREA). Set PHANTOM_DETR_MODEL, PHANTOM_DETR_IMAGE and
+// PHANTOM_DETR_REFERENCE (its JSON, detections at least 0.3 sure).
+TEST(PhObjectDetection, ADetrFindsWhatPythonFound) {
+  const auto modelPath = env("PHANTOM_DETR_MODEL");
+  const auto imagePath = env("PHANTOM_DETR_IMAGE");
+  const auto referencePath = env("PHANTOM_DETR_REFERENCE");
+  if (modelPath.empty() || imagePath.empty() || referencePath.empty())
+    GTEST_SKIP() << "PHANTOM_DETR_* are not set";
+  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  auto *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  ASSERT_NE(ml, nullptr);
+  PhModelDesc desc;
+  desc.path = modelPath.string();
+  PhObjectDetector detector(ml->createSession(desc));
+  ASSERT_TRUE(detector.isValid()) << detector.problem();
+  EXPECT_EQ(detector.kind(), PhDetectorKind::Detr);
+
+  PhImage picture(imagePath.string().c_str());
+  ASSERT_TRUE(picture.isValid());
+  const auto found = detector.detect(picture, 0.3f);
+  const auto reference = nlohmann::json::parse(std::ifstream(referencePath));
+  std::vector<PhDetection> expected;
+  for (const auto &e : reference["detections"])
+    expected.push_back({e["x"].get<float>(), e["y"].get<float>(),
+                        e["width"].get<float>(), e["height"].get<float>(),
+                        e["label"].get<int>(), e["score"].get<float>()});
+  ASSERT_FALSE(expected.empty());
+
+  // Each sure one of either side is on the other: the same class, nearly the
+  // same box and score. The resampling differs a little from OpenCV's, so
+  // those near the threshold may fall either way.
+  const auto matches = [](const std::vector<PhDetection> &of,
+                          const PhDetection &d) {
+    return std::ranges::any_of(of, [&](const PhDetection &o) {
+      return o.label == d.label && phDetectionOverlap(o, d) > 0.9f &&
+             std::abs(o.score - d.score) < 0.05f;
+    });
+  };
+  for (const auto &e : expected)
+    if (e.score >= 0.4f)
+      EXPECT_TRUE(matches(found, e)) << phCocoLabel(e.label) << " " << e.score
+                                     << " at " << e.x << ", " << e.y;
+  for (const auto &f : found)
+    if (f.score >= 0.4f)
+      EXPECT_TRUE(matches(expected, f))
+          << phCocoLabel(f.label) << " " << f.score << " at " << f.x << ", "
+          << f.y;
   PhEngine::getInstance().finalize();
 }
