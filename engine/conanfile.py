@@ -29,8 +29,6 @@ class PhantomEngineConan(ConanFile):
         self.requires("ufbx/0.23.1")
         self.requires("libtess2/cci.20251015")
         self.requires("meshoptimizer/1.3")
-        # Sensor recordings. mcap is headers only and its implementation is
-        # compiled here, so the compressors it calls are ours to name.
         self.requires("mcap/2.1.3")
         self.requires("zstd/1.5.7")
         self.requires("lz4/1.10.0")
