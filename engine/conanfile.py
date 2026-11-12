@@ -29,7 +29,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("ufbx/0.23.1")
         self.requires("libtess2/cci.20251015")
         self.requires("meshoptimizer/1.3")
-        self.requires("mcap/2.1.3")
+        self.requires("mcap/2.2.0")
         self.requires("zstd/1.5.7")
         self.requires("lz4/1.11.1")
         if not self.options.use_system_sdl:
