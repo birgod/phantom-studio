@@ -1,11 +1,18 @@
 #include "PhScene2d.hpp"
 #include "PhCameraComponent2d.hpp"
+#include "PhCameraFeed.hpp"
 #include "PhComponent2d.hpp"
 #include "PhComponentCatalog.hpp"
+#include "PhEngine.hpp"
+#include "PhGpuCommandBuffer.hpp"
+#include "PhGpuDevice.hpp"
+#include "PhGpuServer.hpp"
 #include "PhNode2d.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
+#include "PhRenderTextureResource.hpp"
 #include "PhScene2dArchive.hpp"
+#include "PhSceneObjectDirectory.hpp"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -68,6 +75,48 @@ struct PhScene2d::Impl {
   int viewportHeight = 600;
   PhVector2f viewCenter{0.0f, 0.0f};
   float viewScale = 100.0f;
+
+  uint64_t renderEpoch = 0;
+  uint64_t offscreenEpoch = 0;
+  // What a feed is drawn into before it is resolved into its texture, one per
+  // size and format in use; the feed's own texture is single-sampled.
+  struct Multisampled {
+    int width = 0;
+    int height = 0;
+    PhGpuTextureFormat format = PhGpuTextureFormat::RGBA8;
+    PhGpuSampleCount samples = PhGpuSampleCount::Count1;
+    std::unique_ptr<PhGpuTexture> texture;
+    bool used = false;
+  };
+  std::vector<Multisampled> multisampled;
+
+  PhGpuTexture *multisampledFor(int width, int height,
+                                PhGpuTextureFormat format,
+                                PhGpuSampleCount samples) {
+    for (auto &entry : multisampled)
+      if (entry.width == width && entry.height == height &&
+          entry.format == format && entry.samples == samples) {
+        entry.used = true;
+        return entry.texture.get();
+      }
+    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    if (!gs || !gs->getDevice())
+      return nullptr;
+    auto texture = gs->getDevice()->newTexture();
+    if (!texture)
+      return nullptr;
+    texture->setType(PhGpuTextureType::Texture2D);
+    texture->setFormat(format);
+    texture->setUsage(PhGpuTextureUsage::ColorTarget);
+    texture->setSize(width, height);
+    texture->setMipLevels(1);
+    texture->setSampleCount(samples);
+    if (!texture->create())
+      return nullptr;
+    multisampled.push_back(
+        {width, height, format, samples, std::move(texture), true});
+    return multisampled.back().texture.get();
+  }
 };
 
 PhScene2d::PhScene2d()
@@ -310,6 +359,110 @@ PhScene2d::pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
   for (auto *child : _impl->root->getChildren())
     walk(child);
   return picked;
+}
+
+// --- Pictures leaving the scene --------------------------------------------
+
+void PhScene2d::beginRenderEpoch() { ++_impl->renderEpoch; }
+
+bool PhScene2d::claimOffscreenFrame() {
+  if (_impl->renderEpoch == 0)
+    return true;
+  if (_impl->offscreenEpoch == _impl->renderEpoch)
+    return false;
+  _impl->offscreenEpoch = _impl->renderEpoch;
+  return true;
+}
+
+bool PhScene2d::hasOffscreenCameras() {
+  return !PhCameraFeed::forScene(getId()).empty();
+}
+
+bool PhScene2d::offscreenTargetsStale() {
+  // A feed is never rebuilt -- another size is another feed -- so it is only
+  // owed a frame when it never had one.
+  return std::ranges::any_of(
+      PhCameraFeed::forScene(getId()),
+      [](const auto &feed) { return !feed->hasFrame(); });
+}
+
+void PhScene2d::renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) {
+  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  const PhGpuSampleCount wanted =
+      gs ? gs->getMsaaSampleCount() : PhGpuSampleCount::Count1;
+  for (auto &entry : _impl->multisampled)
+    entry.used = false;
+
+  for (const auto &feed : PhCameraFeed::forScene(getId())) {
+    auto *camera =
+        dynamic_cast<PhCameraComponent2d *>(findObjectById(feed->cameraId()));
+    PhNode2d *node = camera ? camera->getNode() : nullptr;
+    if (!camera || !camera->isEnabled() || !node || !node->isShown())
+      continue;
+    PhRenderTextureResource &texture = feed->texture();
+    texture.syncTargets();
+    PhGpuTexture *target = texture.getColorTarget();
+    if (!target || !target->isValid())
+      continue;
+    const int width = static_cast<int>(target->width());
+    const int height = static_cast<int>(target->height());
+    const PhGpuTextureFormat format = target->format();
+    PhGpuTexture *msaa =
+        wanted == PhGpuSampleCount::Count1
+            ? nullptr
+            : _impl->multisampledFor(width, height, format, wanted);
+
+    PhGpuColorTargetInfo color;
+    if (msaa) {
+      color.texture = msaa;
+      color.resolveTexture = target;
+    } else {
+      color.texture = target;
+    }
+    // The camera's background: transparent, and the layers beneath a
+    // composite showing it show through.
+    color.clearColor = camera->getBackgroundColor();
+    color.clear = true;
+    color.store = true;
+    if (!commandBuffer.beginRenderPass(&color, 1, nullptr))
+      continue;
+    commandBuffer.setViewport(
+        {0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)});
+    commandBuffer.setScissor({0, 0, width, height});
+    // Of the feed's shape: a layer filled by the camera asks for its own.
+    draw(commandBuffer,
+         camera->getViewProjectionMatrix(static_cast<float>(width) /
+                                         static_cast<float>(height)),
+         format, msaa ? wanted : PhGpuSampleCount::Count1, false);
+    commandBuffer.endRenderPass();
+    texture.generateMipmaps(commandBuffer);
+    feed->markFrame();
+  }
+
+  std::erase_if(_impl->multisampled,
+                [](const auto &entry) { return !entry.used; });
+}
+
+std::vector<PhCameraFeedSource>
+PhScene2d::feedCameras(const PhSceneObjectDirectory &directory) const {
+  const std::string &sceneName = getName();
+  std::vector<PhCameraFeedSource> cameras;
+  for (const auto &entry : directory.objects) {
+    if (entry.typeName != "CameraComponent2d")
+      continue;
+    auto *camera =
+        dynamic_cast<PhCameraComponent2d *>(findObjectById(entry.id));
+    if (!camera)
+      continue;
+    const auto *node = directory.findObject(entry.parentId);
+    const std::string &name =
+        node && !node->name.empty() ? node->name : entry.name;
+    const PhVector2i resolution = camera->getResolution();
+    cameras.push_back({entry.id, getId(),
+                       sceneName.empty() ? name : sceneName + " / " + name,
+                       entry.parentId, resolution.x(), resolution.y()});
+  }
+  return cameras;
 }
 
 // --- Scene ------------------------------------------------------------------

@@ -109,7 +109,8 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
     if (!scene.directory)
       continue;
     for (const auto &entry : scene.directory->objects) {
-      if (entry.typeName == "CameraComponent3d") {
+      if (entry.typeName == "CameraComponent3d" ||
+          entry.typeName == "CameraComponent2d") {
         const auto *node = scene.directory->findObject(entry.parentId);
         const std::string &name =
             node && !node->name.empty() ? node->name : entry.name;
@@ -134,7 +135,7 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
       continue;
     for (const auto &entry : scene.directory->objects) {
       // A layer showing a camera.
-      if (entry.typeName == "Camera3dSourceLayerComponent")
+      if (entry.typeName == "CameraSourceLayerComponent")
         if (auto it = entry.propertyValues.find("sourceCamera");
             it != entry.propertyValues.end() && it->second.isString())
           if (auto camera = cameras.find(it->second.toString());

@@ -409,17 +409,17 @@ set_target_properties(PhVideoWallPipelineRenderTest PROPERTIES
 
 ph_gtest_discover_tests(PhVideoWallPipelineRenderTest PROPERTIES RUN_SERIAL TRUE)
 
-add_executable(PhCamera3dSourceRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCamera3dSourceRenderTest.cpp)
+add_executable(PhCameraSourceRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCameraSourceRenderTest.cpp)
 
-target_link_libraries(PhCamera3dSourceRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhCameraSourceRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-set_target_properties(PhCamera3dSourceRenderTest PROPERTIES
+set_target_properties(PhCameraSourceRenderTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhCamera3dSourceRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhCameraSourceRenderTest PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(PhSceneDependencyRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneDependencyRenderTest.cpp)
 
@@ -608,3 +608,15 @@ set_target_properties(PhScene2dRenderTest PROPERTIES
 
 # Holds its own GPU device, like the projector render tests.
 ph_gtest_discover_tests(PhScene2dRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhObjectDetectorRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhObjectDetectorRenderTest.cpp)
+
+target_link_libraries(PhObjectDetectorRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhObjectDetectorRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhObjectDetectorRenderTest PROPERTIES RUN_SERIAL TRUE)

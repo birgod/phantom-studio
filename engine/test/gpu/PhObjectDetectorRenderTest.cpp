@@ -1,0 +1,332 @@
+#include <PhCameraComponent2d.hpp>
+#include <PhEngine.hpp>
+#include <PhGpuServer.hpp>
+#include <PhImage.hpp>
+#include <PhImageOps.hpp>
+#include <PhImageTextureResource.hpp>
+#include <PhMlBackend.hpp>
+#include <PhMlServer.hpp>
+#include <PhModelResource.hpp>
+#include <PhNode2d.hpp>
+#include <PhObjectDetectorComponent2d.hpp>
+#include <PhScene2d.hpp>
+#include <PhSceneRuntime.hpp>
+#include <PhSceneServer.hpp>
+#include <PhSpriteComponent2d.hpp>
+#include <PhTensor.hpp>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <functional>
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <thread>
+
+// A detector on a 2D scene's camera: the scene's runtime draws the camera's
+// picture, the component reads it back and runs the model, and what it finds
+// lands where the camera sees it. The model is a stand-in that finds what is
+// red, as YOLOX would say it.
+namespace {
+
+constexpr const char *kScenePath = "scenes/detect.scene";
+constexpr int kSide = 64;
+constexpr int kAnchors = 8 * 8 + 4 * 4 + 2 * 2;
+
+// Finds the red in its picture and says it as the raw head says a person: one
+// anchor of the coarsest grid, the box in its cells.
+class RedSession final : public PhMlSession {
+public:
+  explicit RedSession(std::atomic<int> &runs) : _runs(runs) {}
+  bool isValid() const override { return true; }
+  std::vector<PhTensorSpec> inputSpecs() const override {
+    return {{"images", {1, 3, kSide, kSide}, PhTensorDType::Float32}};
+  }
+  std::vector<PhTensorSpec> outputSpecs() const override {
+    return {{"output", {1, kAnchors, 85}, PhTensorDType::Float32}};
+  }
+  PhTensorMap run(const PhTensorMap &inputs) override {
+    ++_runs;
+    const float *p = inputs.at("images")->floatData();
+    const size_t plane = static_cast<size_t>(kSide) * kSide;
+    int x0 = kSide, y0 = kSide, x1 = -1, y1 = -1;
+    for (int y = 0; y < kSide; ++y)
+      for (int x = 0; x < kSide; ++x) {
+        const size_t i = static_cast<size_t>(y) * kSide + x;
+        // BGR: red is the third plane.
+        if (p[2 * plane + i] > 200.0f && p[plane + i] < 60.0f && p[i] < 60.0f) {
+          x0 = std::min(x0, x);
+          y0 = std::min(y0, y);
+          x1 = std::max(x1, x + 1);
+          y1 = std::max(y1, y + 1);
+        }
+      }
+    auto head = PhTensor::zeros({1, kAnchors, 85});
+    if (x1 > x0) {
+      const float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+      const int gx = static_cast<int>(cx / 32), gy = static_cast<int>(cy / 32);
+      float *r = head->floatData() + (64 + 16 + gy * 2 + gx) * 85;
+      r[0] = cx / 32 - gx;
+      r[1] = cy / 32 - gy;
+      r[2] = std::log((x1 - x0) / 32.0f);
+      r[3] = std::log((y1 - y0) / 32.0f);
+      r[4] = 0.9f;
+      r[5] = 0.9f;
+    }
+    return {{"output", head}};
+  }
+
+private:
+  std::atomic<int> &_runs;
+};
+
+class RedBackend final : public PhMlBackend {
+public:
+  std::atomic<int> runs{0};
+  std::string name() const override { return "fakeyolox"; }
+  std::vector<std::string> supportedExtensions() const override {
+    return {".fakeyolox"};
+  }
+  std::unique_ptr<PhMlSession> createSession(const PhModelDesc &) override {
+    return std::make_unique<RedSession>(runs);
+  }
+};
+
+class PhObjectDetectorRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+  PhSceneServer *_scenes = nullptr;
+  PhMlServer *_ml = nullptr;
+  std::shared_ptr<RedBackend> _backend;
+  std::shared_ptr<PhScene2d> _scene;
+  PhCameraComponent2d *_camera = nullptr;
+  PhNode2d *_card = nullptr;
+  PhObjectDetectorComponent2d *_detector = nullptr;
+  std::shared_ptr<PhImageTextureResource> _red;
+  std::shared_ptr<PhModelResource> _model;
+
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::getInstance().finalize();
+  }
+
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    if (!gs || !gs->getDevice())
+      GTEST_SKIP() << "no GPU";
+    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    _ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+    ASSERT_TRUE(_scenes && _ml);
+    _backend = std::make_shared<RedBackend>();
+    _ml->registerBackend(_backend);
+    build();
+  }
+
+  void TearDown() override {
+    if (!_engineReady || !_scenes)
+      return;
+    _scenes->unregisterScene(kScenePath);
+    _scene.reset();
+    _ml->unregisterBackend("fakeyolox");
+  }
+
+  // A camera seeing [-1, 1] both ways in 64 pixels, and a red half-unit card
+  // at (0.5, 0.5): pixels 40..56 across, 8..24 down.
+  void build() {
+    _scene = std::make_shared<PhScene2d>();
+    auto *cameraNode = _scene->createNode("Camera");
+    auto camera = std::make_shared<PhCameraComponent2d>();
+    camera->setSize(1.0f);
+    camera->setResolution({kSide, kSide});
+    camera->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    _camera = camera.get();
+    cameraNode->addComponent(std::move(camera));
+
+    PhImage image(8, 8, PhPixelFormat::RGBA8);
+    for (int y = 0; y < 8; ++y)
+      for (int x = 0; x < 8; ++x)
+        image.setPixel(x, y, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+    _red = std::make_shared<PhImageTextureResource>();
+    _red->pushImage(std::make_shared<PhImage>(std::move(image)));
+    _red->update();
+    _card = _scene->createNode("Card");
+    _card->setPosition({0.5f, 0.5f});
+    auto sprite = std::make_shared<PhSpriteComponent2d>();
+    sprite->setPixelsPerUnit(16.0f);
+    sprite->setTexture(PhRef<PhTextureResource>(_red));
+    _card->addComponent(std::move(sprite));
+
+    _model = std::make_shared<PhModelResource>();
+    _model->loadSource("red.fakeyolox");
+    auto detector = std::make_shared<PhObjectDetectorComponent2d>();
+    detector->setModel(PhRef<PhModelResource>(_model));
+    _detector = detector.get();
+    cameraNode->addComponent(std::move(detector));
+
+    ASSERT_TRUE(_scenes->registerScene(kScenePath, _scene));
+    ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kScenePath)));
+  }
+
+  std::shared_ptr<PhSceneRuntime> runtime() {
+    return _scenes->getRuntimeForSceneId(_scenes->getSceneId(kScenePath));
+  }
+
+  void steps(int count) {
+    for (int i = 0; i < count; ++i) {
+      runtime()->update();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  }
+
+  // Steps the scene until `done`, a few seconds at most.
+  bool stepUntil(const std::function<bool()> &done) {
+    auto rt = runtime();
+    if (!rt)
+      return false;
+    const auto until =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < until) {
+      rt->update();
+      if (done())
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+  }
+
+  void edit(const std::function<void()> &change) {
+    auto rt = runtime();
+    ASSERT_NE(rt, nullptr);
+    ASSERT_TRUE(rt->runTaskSync([&](PhScene &) { change(); }));
+  }
+
+  PhVector2f centreInWorld(const PhDetection &d) const {
+    return _camera->pixelToWorld({d.x + d.width * 0.5f, d.y + d.height * 0.5f});
+  }
+};
+
+bool PhObjectDetectorRender::_engineReady = false;
+
+} // namespace
+
+// What the camera sees is found, in its pixels, and its pixelToWorld puts it
+// where the card is; the card moved is found where it went.
+TEST_F(PhObjectDetectorRender, FindsWhatTheCameraSeesWhereItIs) {
+  ASSERT_TRUE(stepUntil([&] { return _detector->getCount() > 0; }))
+      << _detector->getStatus();
+  auto found = _detector->detections();
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_EQ(found[0].label, 0);
+  EXPECT_NEAR(found[0].score, 0.81f, 1e-4f);
+  EXPECT_NEAR(found[0].x, 40.0f, 1.5f);
+  EXPECT_NEAR(found[0].y, 8.0f, 1.5f);
+  EXPECT_NEAR(found[0].width, 16.0f, 2.0f);
+  EXPECT_NEAR(found[0].height, 16.0f, 2.0f);
+  EXPECT_NEAR(centreInWorld(found[0]).x(), 0.5f, 0.05f);
+  EXPECT_NEAR(centreInWorld(found[0]).y(), 0.5f, 0.05f);
+  EXPECT_EQ(_detector->getSummary(), "person 0.81");
+
+  edit([&] { _card->setPosition({-0.5f, -0.25f}); });
+  ASSERT_TRUE(stepUntil([&] {
+    const auto now = _detector->detections();
+    return now.size() == 1 && centreInWorld(now[0]).x() < 0.0f;
+  }));
+  found = _detector->detections();
+  EXPECT_NEAR(centreInWorld(found[0]).x(), -0.5f, 0.05f);
+  EXPECT_NEAR(centreInWorld(found[0]).y(), -0.25f, 0.05f);
+}
+
+// A scene holding still is not looked at again: only a new picture is.
+TEST_F(PhObjectDetectorRender, AStillSceneIsNotLookedAtAgain) {
+  ASSERT_TRUE(stepUntil([&] { return _detector->getFramesDetected() > 0; }));
+  // Whatever was on its way settles.
+  steps(40);
+  const int runs = _backend->runs.load();
+  steps(40);
+  EXPECT_EQ(_backend->runs.load(), runs);
+
+  edit([&] { _card->setPosition({0.0f, 0.0f}); });
+  EXPECT_TRUE(stepUntil([&] { return _backend->runs.load() > runs; }));
+}
+
+// The classes asked for are kept, the others not; with nothing to look with,
+// it says what it needs.
+TEST_F(PhObjectDetectorRender, KeepsOnlyTheClassesAskedFor) {
+  edit([&] { _detector->setClasses("car, dog"); });
+  ASSERT_TRUE(stepUntil([&] { return _detector->getFramesDetected() > 0; }));
+  EXPECT_EQ(_detector->getCount(), 0);
+
+  edit([&] {
+    _detector->setClasses(" Person ");
+    _card->setPosition({0.25f, 0.0f});
+  });
+  EXPECT_TRUE(stepUntil([&] { return _detector->getCount() == 1; }));
+
+  edit([&] { _detector->setModel({}); });
+  steps(2);
+  EXPECT_EQ(_detector->getCount(), 0);
+  EXPECT_NE(_detector->getStatus().find("model"), std::string::npos);
+}
+
+// Megvii's yolox_s.onnx through the whole path -- the scene's runtime drawing
+// a picture through a camera, the read-back, the model -- against the demo's
+// steps in Python on the picture itself (yolox_ref.py). The picture fills the
+// camera pixel for pixel. Set PHANTOM_YOLOX_MODEL, PHANTOM_YOLOX_IMAGE and
+// PHANTOM_YOLOX_REFERENCE.
+TEST_F(PhObjectDetectorRender, TheModelFindsInTheCameraWhatTheDemoFound) {
+  const char *model = std::getenv("PHANTOM_YOLOX_MODEL");
+  const char *picturePath = std::getenv("PHANTOM_YOLOX_IMAGE");
+  const char *referencePath = std::getenv("PHANTOM_YOLOX_REFERENCE");
+  if (!model || !picturePath || !referencePath)
+    GTEST_SKIP() << "PHANTOM_YOLOX_* are not set";
+  PhImage picture(picturePath);
+  ASSERT_TRUE(picture.isValid());
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setMinFilter(PhTextureFilter::Nearest);
+  texture->setMagFilter(PhTextureFilter::Nearest);
+  // Grey or not, as the GPU shows it.
+  texture->pushImage(PhImageOps::convert(picture, PhPixelFormat::RGBA8));
+  {
+    // Uploaded while the detector reads its camera back on its own thread:
+    // under the lock every GPU submission takes.
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    texture->update();
+  }
+  auto real = std::make_shared<PhModelResource>();
+  real->loadSource(model);
+  edit([&] {
+    _camera->setResolution({picture.width(), picture.height()});
+    _card->setPosition({0.0f, 0.0f});
+    auto *sprite = _card->getComponent<PhSpriteComponent2d>();
+    sprite->setTexture(PhRef<PhTextureResource>(texture));
+    // Two units high, as the camera sees.
+    sprite->setPixelsPerUnit(picture.height() / 2.0f);
+    _detector->setModel(PhRef<PhModelResource>(real));
+  });
+  ASSERT_TRUE(stepUntil([&] {
+    return _detector->getCount() > 0 &&
+           _detector->detections().front().width > 20.0f;
+  })) << _detector->getStatus();
+  // The red stand-in may have answered first; the real one's answer settles.
+  steps(40);
+
+  const auto found = _detector->detections();
+  const auto reference = nlohmann::json::parse(std::ifstream(referencePath));
+  const auto &expected = reference["detections"];
+  ASSERT_EQ(found.size(), expected.size()) << _detector->getSummary();
+  for (size_t i = 0; i < found.size(); ++i) {
+    const auto &e = expected[i];
+    EXPECT_EQ(found[i].label, e["label"].get<int>()) << i;
+    EXPECT_NEAR(found[i].score, e["score"].get<float>(), 0.03f) << i;
+    EXPECT_NEAR(found[i].x, e["x"].get<float>(), 3.0f) << i;
+    EXPECT_NEAR(found[i].y, e["y"].get<float>(), 3.0f) << i;
+    EXPECT_NEAR(found[i].width, e["width"].get<float>(), 3.0f) << i;
+    EXPECT_NEAR(found[i].height, e["height"].get<float>(), 3.0f) << i;
+  }
+}

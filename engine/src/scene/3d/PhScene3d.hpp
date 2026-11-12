@@ -140,25 +140,18 @@ public:
   // its own passes, so it must run outside any.
   void renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer);
 
-  // Offscreen cameras -- a camera with a target texture, a panoramic one --
-  // draw once per runtime step, like a 2D canvas's master: the viewport, an
-  // output and the runtime's own pass for a scene nobody is looking at would
-  // otherwise each draw them again. beginRenderEpoch() starts a step;
-  // claimOffscreenFrame() is true for the first caller in it, which then draws
-  // them. A scene no runtime drives (a preview, a test) never starts an epoch,
-  // and every caller draws.
-  void beginRenderEpoch();
-  bool claimOffscreenFrame();
-  // Whether there is any such camera at all.
-  bool hasOffscreenCameras();
-  // Whether a texture one draws into was rebuilt (resized, reformatted) since
-  // it was last drawn into, and so is empty: a scene that is holding still
-  // still owes it a frame. Applies pending texture settings to find out, so
-  // call it under the GPU render lock.
-  bool offscreenTargetsStale();
-  // The whole offscreen pass for a scene nothing else is rendering this step:
-  // the maps and environment the cameras are lit by, then the cameras.
-  void renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer);
+  // Offscreen cameras: a camera with a target texture, a panoramic one, the
+  // feeds asked of them (PhScene::beginRenderEpoch). The pass lights them with
+  // the maps and environment of the runtime's mode -- they are part of the
+  // show, not of the editor.
+  void beginRenderEpoch() override;
+  bool claimOffscreenFrame() override;
+  bool hasOffscreenCameras() override;
+  bool offscreenTargetsStale() override;
+  void renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) override;
+  // Cameras and projectors, at their resolution.
+  std::vector<PhCameraFeedSource>
+  feedCameras(const PhSceneObjectDirectory &directory) const override;
 
   // Draw every feed asked of this scene's cameras from outside it
   // (PhCameraFeed). Opens its own passes, so it must run outside any.

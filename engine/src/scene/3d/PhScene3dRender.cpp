@@ -19,6 +19,7 @@
 #include "PhScene3d.hpp"
 #include "PhScene3dImpl.hpp"
 #include "PhSceneBoard.hpp"
+#include "PhSceneObjectDirectory.hpp"
 #include "PhTransformGizmoComponent3d.hpp"
 #include "PhVideoFrame.hpp"
 #include <algorithm>
@@ -702,6 +703,34 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
 
   return _impl->panorama.composite(commandBuffer, target, camera.getLayout(),
                                    camera.getBackgroundColor());
+}
+
+std::vector<PhCameraFeedSource>
+PhScene3d::feedCameras(const PhSceneObjectDirectory &directory) const {
+  const std::string &sceneName = getName();
+  std::vector<PhCameraFeedSource> cameras;
+  for (const auto &entry : directory.objects) {
+    // By name first: finding an object walks the tree.
+    if (entry.typeName != "CameraComponent3d" &&
+        entry.typeName != "ProjectorComponent3d")
+      continue;
+    PhVector2i resolution(0, 0);
+    PhObject *object = findObjectById(entry.id);
+    if (auto *camera = dynamic_cast<PhCameraComponent3d *>(object))
+      resolution = camera->getResolution();
+    else if (auto *projector = dynamic_cast<PhProjectorComponent3d *>(object))
+      resolution = projector->getResolution();
+    else
+      continue;
+    // A component is known by the node it is on.
+    const auto *node = directory.findObject(entry.parentId);
+    const std::string &name =
+        node && !node->name.empty() ? node->name : entry.name;
+    cameras.push_back({entry.id, getId(),
+                       sceneName.empty() ? name : sceneName + " / " + name,
+                       entry.parentId, resolution.x(), resolution.y()});
+  }
+  return cameras;
 }
 
 void PhScene3d::beginRenderEpoch() { ++_impl->renderEpoch; }

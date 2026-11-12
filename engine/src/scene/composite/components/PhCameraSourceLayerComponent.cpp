@@ -1,4 +1,4 @@
-#include "PhCamera3dSourceLayerComponent.hpp"
+#include "PhCameraSourceLayerComponent.hpp"
 #include "PhCameraFeed.hpp"
 #include "PhComponentRules.hpp"
 #include "PhLayer.hpp"
@@ -31,14 +31,14 @@ PhVector2f layerPixels(PhLayer &node) {
 }
 
 // The picture to ask for, before rounding. Fill's is of the layer's shape --
-// the 3D scene crops the frame to it -- and Fit's and Stretch's of the
+// the camera's scene crops the frame to it -- and Fit's and Stretch's of the
 // frame's, so that they are the whole frame.
 PhVector2f
 pictureSize(PhVector2f layer, PhVector2f camera,
-            PhCamera3dSourceLayerComponent::FitMode fit,
-            PhCamera3dSourceLayerComponent::ResolutionMode resolution) {
-  using FitMode = PhCamera3dSourceLayerComponent::FitMode;
-  using ResolutionMode = PhCamera3dSourceLayerComponent::ResolutionMode;
+            PhCameraSourceLayerComponent::FitMode fit,
+            PhCameraSourceLayerComponent::ResolutionMode resolution) {
+  using FitMode = PhCameraSourceLayerComponent::FitMode;
+  using ResolutionMode = PhCameraSourceLayerComponent::ResolutionMode;
   if (!(layer.x() > 0.0f && layer.y() > 0.0f))
     return {0.0f, 0.0f};
   // A camera not published yet is taken to be the layer, until it is.
@@ -86,7 +86,7 @@ bool feedMatches(const PhCameraFeed *feed, const std::string &sceneId,
 
 } // namespace
 
-struct PhCamera3dSourceLayerComponent::Impl {
+struct PhCameraSourceLayerComponent::Impl {
   std::string sourceCamera;
   FitMode fitMode = FitMode::Fill;
   ResolutionMode resolutionMode = ResolutionMode::Camera;
@@ -97,12 +97,12 @@ struct PhCamera3dSourceLayerComponent::Impl {
   std::shared_ptr<PhCameraFeed> pending;
 };
 
-PhCamera3dSourceLayerComponent::PhCamera3dSourceLayerComponent()
+PhCameraSourceLayerComponent::PhCameraSourceLayerComponent()
     : _impl(std::make_unique<Impl>()) {}
 
-PhCamera3dSourceLayerComponent::~PhCamera3dSourceLayerComponent() = default;
+PhCameraSourceLayerComponent::~PhCameraSourceLayerComponent() = default;
 
-void PhCamera3dSourceLayerComponent::setSourceCamera(
+void PhCameraSourceLayerComponent::setSourceCamera(
     const std::string &cameraId) {
   if (_impl->sourceCamera == cameraId)
     return;
@@ -110,45 +110,45 @@ void PhCamera3dSourceLayerComponent::setSourceCamera(
   notifyPropertyChanged("sourceCamera");
 }
 
-const std::string &PhCamera3dSourceLayerComponent::getSourceCamera() const {
+const std::string &PhCameraSourceLayerComponent::getSourceCamera() const {
   return _impl->sourceCamera;
 }
 
-std::string PhCamera3dSourceLayerComponent::getSourceCameraOptions() const {
+std::string PhCameraSourceLayerComponent::getSourceCameraOptions() const {
   // The leading blank is the empty id, meaning "nothing selected".
   std::string options;
-  // As the 3D scenes last published them -- not asked of the scene server,
+  // As the scenes last published them -- not asked of the scene server,
   // which this can be called under (see PhCameraFeed::publishCameras).
   for (const auto &camera : PhCameraFeed::availableCameras())
     options += "\n" + camera.cameraId + "\t" + camera.label;
   return options;
 }
 
-void PhCamera3dSourceLayerComponent::setFitMode(FitMode mode) {
+void PhCameraSourceLayerComponent::setFitMode(FitMode mode) {
   if (_impl->fitMode == mode)
     return;
   _impl->fitMode = mode;
   notifyPropertyChanged("fitMode");
 }
 
-PhCamera3dSourceLayerComponent::FitMode
-PhCamera3dSourceLayerComponent::getFitMode() const {
+PhCameraSourceLayerComponent::FitMode
+PhCameraSourceLayerComponent::getFitMode() const {
   return _impl->fitMode;
 }
 
-void PhCamera3dSourceLayerComponent::setResolutionMode(ResolutionMode mode) {
+void PhCameraSourceLayerComponent::setResolutionMode(ResolutionMode mode) {
   if (_impl->resolutionMode == mode)
     return;
   _impl->resolutionMode = mode;
   notifyPropertyChanged("resolutionMode");
 }
 
-PhCamera3dSourceLayerComponent::ResolutionMode
-PhCamera3dSourceLayerComponent::getResolutionMode() const {
+PhCameraSourceLayerComponent::ResolutionMode
+PhCameraSourceLayerComponent::getResolutionMode() const {
   return _impl->resolutionMode;
 }
 
-int PhCamera3dSourceLayerComponent::pictureWidth() const {
+int PhCameraSourceLayerComponent::pictureWidth() const {
   auto *node = getLayer();
   if (!node)
     return 0;
@@ -158,7 +158,7 @@ int PhCamera3dSourceLayerComponent::pictureWidth() const {
                          .x());
 }
 
-int PhCamera3dSourceLayerComponent::pictureHeight() const {
+int PhCameraSourceLayerComponent::pictureHeight() const {
   auto *node = getLayer();
   if (!node)
     return 0;
@@ -168,12 +168,12 @@ int PhCamera3dSourceLayerComponent::pictureHeight() const {
                          .y());
 }
 
-PhTextureResource *PhCamera3dSourceLayerComponent::texture() const {
+PhTextureResource *PhCameraSourceLayerComponent::texture() const {
   const auto &feed = _impl->feed;
   return feed && feed->hasFrame() ? &feed->texture() : nullptr;
 }
 
-PhRectf PhCamera3dSourceLayerComponent::contentRect() const {
+PhRectf PhCameraSourceLayerComponent::contentRect() const {
   const PhRectf whole(0.0f, 0.0f, 1.0f, 1.0f);
   auto *node = getLayer();
   if (!node || _impl->fitMode != FitMode::Fit)
@@ -197,11 +197,11 @@ PhRectf PhCamera3dSourceLayerComponent::contentRect() const {
   return {0.0f, (1.0f - height) * 0.5f, 1.0f, height};
 }
 
-bool PhCamera3dSourceLayerComponent::hasLiveContent() const {
+bool PhCameraSourceLayerComponent::hasLiveContent() const {
   return !_impl->sourceCamera.empty();
 }
 
-void PhCamera3dSourceLayerComponent::onUpdateContent() {
+void PhCameraSourceLayerComponent::onUpdateContent() {
   // Asked every step: the scene may close, or open only now. The id is the
   // camera's or the node it is on -- a node dragged from an outliner.
   const auto camera = PhCameraFeed::findCamera(_impl->sourceCamera);
@@ -229,59 +229,56 @@ void PhCamera3dSourceLayerComponent::onUpdateContent() {
   }
 }
 
-void PhCamera3dSourceLayerComponent::onUnload() {
+void PhCameraSourceLayerComponent::onUnload() {
   _impl->feed.reset();
   _impl->pending.reset();
 }
 
 PH_REGISTRATION {
-  PhType<PhCamera3dSourceLayerComponent>("Camera3dSourceLayerComponent")
+  PhType<PhCameraSourceLayerComponent>("CameraSourceLayerComponent")
       .module("SceneComposite")
       .constructor<>()
       .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Camera 3D")
+      .type_meta(PhMeta::NodePreset, "Camera")
       .type_meta(PhMeta::PresetCategory, "Composite")
       .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
       .method("getSourceCameraOptions",
-              &PhCamera3dSourceLayerComponent::getSourceCameraOptions)
-      .property("sourceCamera",
-                &PhCamera3dSourceLayerComponent::getSourceCamera,
-                &PhCamera3dSourceLayerComponent::setSourceCamera)
+              &PhCameraSourceLayerComponent::getSourceCameraOptions)
+      .property("sourceCamera", &PhCameraSourceLayerComponent::getSourceCamera,
+                &PhCameraSourceLayerComponent::setSourceCamera)
       // An object reference, picked from the cameras the options method
       // lists; a camera node dropped from another scene's outliner fits too.
       .meta(PhMeta::Ref, "object")
       .meta("options_method", "getSourceCameraOptions")
-      .begin_enum<PhCamera3dSourceLayerComponent::FitMode>(
-          "Camera3dSourceFitMode")
-      .value("Fill", PhCamera3dSourceLayerComponent::FitMode::Fill)
-      .value("Fit", PhCamera3dSourceLayerComponent::FitMode::Fit)
-      .value("Stretch", PhCamera3dSourceLayerComponent::FitMode::Stretch)
+      .begin_enum<PhCameraSourceLayerComponent::FitMode>("CameraSourceFitMode")
+      .value("Fill", PhCameraSourceLayerComponent::FitMode::Fill)
+      .value("Fit", PhCameraSourceLayerComponent::FitMode::Fit)
+      .value("Stretch", PhCameraSourceLayerComponent::FitMode::Stretch)
       .end_enum()
       .property(
           "fitMode",
-          [](const PhCamera3dSourceLayerComponent &c) {
+          [](const PhCameraSourceLayerComponent &c) {
             return static_cast<int>(c.getFitMode());
           },
-          [](PhCamera3dSourceLayerComponent &c, int v) {
-            c.setFitMode(
-                static_cast<PhCamera3dSourceLayerComponent::FitMode>(v));
+          [](PhCameraSourceLayerComponent &c, int v) {
+            c.setFitMode(static_cast<PhCameraSourceLayerComponent::FitMode>(v));
           })
-      .meta(PhMeta::Enum, "Camera3dSourceFitMode")
-      .begin_enum<PhCamera3dSourceLayerComponent::ResolutionMode>(
-          "Camera3dSourceResolutionMode")
-      .value("Camera", PhCamera3dSourceLayerComponent::ResolutionMode::Camera)
-      .value("Layer", PhCamera3dSourceLayerComponent::ResolutionMode::Layer)
+      .meta(PhMeta::Enum, "CameraSourceFitMode")
+      .begin_enum<PhCameraSourceLayerComponent::ResolutionMode>(
+          "CameraSourceResolutionMode")
+      .value("Camera", PhCameraSourceLayerComponent::ResolutionMode::Camera)
+      .value("Layer", PhCameraSourceLayerComponent::ResolutionMode::Layer)
       .end_enum()
       .property(
           "resolutionMode",
-          [](const PhCamera3dSourceLayerComponent &c) {
+          [](const PhCameraSourceLayerComponent &c) {
             return static_cast<int>(c.getResolutionMode());
           },
-          [](PhCamera3dSourceLayerComponent &c, int v) {
+          [](PhCameraSourceLayerComponent &c, int v) {
             c.setResolutionMode(
-                static_cast<PhCamera3dSourceLayerComponent::ResolutionMode>(v));
+                static_cast<PhCameraSourceLayerComponent::ResolutionMode>(v));
           })
-      .meta(PhMeta::Enum, "Camera3dSourceResolutionMode");
+      .meta(PhMeta::Enum, "CameraSourceResolutionMode");
 }

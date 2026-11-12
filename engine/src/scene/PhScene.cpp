@@ -1,4 +1,5 @@
 #include "PhScene.hpp"
+#include "PhCameraFeed.hpp"
 #include "PhGpuCommandBuffer.hpp"
 #include "PhReflection.hpp"
 #include "PhSceneSettings.hpp"
@@ -186,6 +187,11 @@ bool PhScene::dispatchEvent(const PhEventEnvelope &event) {
 void PhScene::flushPendingDeletions() {}
 
 std::vector<PhObject *> PhScene::collectObjects() const { return {}; }
+
+std::vector<PhCameraFeedSource>
+PhScene::feedCameras(const PhSceneObjectDirectory &) const {
+  return {};
+}
 
 PhObject *PhScene::findObjectById(std::string_view id) const {
   if (id.empty())

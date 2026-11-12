@@ -32,6 +32,9 @@ struct PipelineCache {
   };
   std::mutex mutex;
   std::unordered_map<std::string, Pipeline> pipelines;
+  // The server the cache empties itself for when its device goes: a later
+  // device (the engine initialized again) registers again.
+  PhGpuServer *teardownServer = nullptr;
 };
 
 PipelineCache &pipelineCache() {
@@ -87,6 +90,16 @@ PhGpuPipeline *PhShapeRenderer2d::Impl::ensurePipeline(
   std::lock_guard lock(cache.mutex);
   if (auto it = cache.pipelines.find(key); it != cache.pipelines.end())
     return it->second.pipeline.get();
+  // Emptied while the device can still destroy what it holds.
+  if (cache.teardownServer != gs) {
+    cache.teardownServer = gs;
+    gs->addDeviceTeardownHandler([] {
+      auto &cache = pipelineCache();
+      std::lock_guard lock(cache.mutex);
+      cache.pipelines.clear();
+      cache.teardownServer = nullptr;
+    });
+  }
 
   auto *device = gs->getDevice();
 

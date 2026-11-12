@@ -1,5 +1,5 @@
 #include "PhPlateSourceLayerComponent.hpp"
-#include "PhCamera3dSourceLayerComponent.hpp"
+#include "PhCameraSourceLayerComponent.hpp"
 #include "PhComponentRules.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhImageTextureResource.hpp"
@@ -14,10 +14,10 @@
 
 namespace {
 
-PhCamera3dSourceLayerComponent *firstCameraLayer(const PhLayer *node) {
+PhCameraSourceLayerComponent *firstCameraLayer(const PhLayer *node) {
   if (!node)
     return nullptr;
-  if (auto *layer = node->getEnabledComponent<PhCamera3dSourceLayerComponent>())
+  if (auto *layer = node->getEnabledComponent<PhCameraSourceLayerComponent>())
     return layer;
   for (const auto *child : node->getChildren())
     if (auto *layer = firstCameraLayer(child))
@@ -28,7 +28,7 @@ PhCamera3dSourceLayerComponent *firstCameraLayer(const PhLayer *node) {
 void collectLayerOptions(const PhLayer *node, std::string &options) {
   if (!node)
     return;
-  if (node->getComponent<PhCamera3dSourceLayerComponent>())
+  if (node->getComponent<PhCameraSourceLayerComponent>())
     options += "\n" + node->getId() + "\t" + node->getName();
   for (const auto *child : node->getChildren())
     collectLayerOptions(child, options);
@@ -51,14 +51,14 @@ struct PhPlateSourceLayerComponent::Impl {
     status = std::move(text);
   }
 
-  PhCamera3dSourceLayerComponent *layerFor(PhLayer *node) const {
+  PhCameraSourceLayerComponent *layerFor(PhLayer *node) const {
     if (cameraLayer.empty())
       return firstCameraLayer(PhSceneComposite::enclosingCanvas(node));
     auto *object = PhObjectRegistry::resolve(cameraLayer);
-    if (auto *layer = dynamic_cast<PhCamera3dSourceLayerComponent *>(object))
+    if (auto *layer = dynamic_cast<PhCameraSourceLayerComponent *>(object))
       return layer;
     auto *named = dynamic_cast<PhLayer *>(object);
-    return named ? named->getEnabledComponent<PhCamera3dSourceLayerComponent>()
+    return named ? named->getEnabledComponent<PhCameraSourceLayerComponent>()
                  : nullptr;
   }
 };
@@ -108,7 +108,7 @@ void PhPlateSourceLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &) {
   Impl &impl = *_impl;
   auto *layer = impl.layerFor(getLayer());
   if (!layer)
-    return impl.report("No Camera 3D layer in this canvas.");
+    return impl.report("No Camera Source layer in this canvas.");
   auto *picture = layer->texture();
   auto *gpu = picture ? picture->getGpuTexture() : nullptr;
   if (!gpu)
@@ -155,10 +155,11 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::Ref, "object")
       .meta("options_method", "getCameraLayerOptions")
-      .meta(PhMeta::Description,
-            "The Camera 3D layer whose picture this goes behind: this shows "
-            "the very frame of the camera's scene's Plate that picture was "
-            "drawn for. Empty is the first in this canvas.")
+      .meta(
+          PhMeta::Description,
+          "The Camera Source layer whose picture this goes behind: this shows "
+          "the very frame of the camera's scene's Plate that picture was "
+          "drawn for. Empty is the first in this canvas.")
       .readonly_property("shownSequence",
                          &PhPlateSourceLayerComponent::getShownSequence)
       .meta(PhMeta::Transient, true)

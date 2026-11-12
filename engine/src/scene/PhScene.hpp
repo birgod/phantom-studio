@@ -15,6 +15,8 @@
 
 class PhGpuCommandBuffer;
 class PhSceneNode;
+struct PhCameraFeedSource;
+struct PhSceneObjectDirectory;
 
 class PH_API PhScene : public PhObject {
 public:
@@ -95,6 +97,28 @@ public:
   // that rises with each of its frames. Asked between steps.
   virtual bool hasPlate() const { return false; }
   virtual uint64_t plateFrameCount() const { return 0; }
+
+  // Pictures that leave the scene without a view onto it: what its cameras
+  // draw into render textures, and the feeds other scenes ask of them
+  // (PhCameraFeed). They draw once per runtime step -- the viewport, an output
+  // and the runtime's own pass would otherwise each draw them again.
+  // beginRenderEpoch() starts a step; claimOffscreenFrame() is true for the
+  // first caller in it, which then draws them. A scene no runtime drives (a
+  // preview, a test) never starts an epoch, and every caller draws.
+  virtual void beginRenderEpoch() {}
+  virtual bool claimOffscreenFrame() { return true; }
+  // Whether there is anything of the kind at all.
+  virtual bool hasOffscreenCameras() { return false; }
+  // Whether a texture one draws into was rebuilt or never drawn, and so is
+  // owed a frame by a scene that is holding still. Call under the GPU render
+  // lock.
+  virtual bool offscreenTargetsStale() { return false; }
+  // The whole offscreen pass. Opens its own render passes.
+  virtual void renderOffscreenCameras(PhGpuCommandBuffer & /*commandBuffer*/) {}
+  // The cameras other scenes can ask a feed of, from the directory just built
+  // of this scene (PhCameraFeed::publishCameras). Called on its runtime.
+  virtual std::vector<PhCameraFeedSource>
+  feedCameras(const PhSceneObjectDirectory &directory) const;
 
   // The scene's contents to and from its file. Each scene type writes its own
   // archive; the base has none.

@@ -72,6 +72,18 @@ public:
                   float worldPerPixel,
                   std::span<PhNode2d *const> selected) const;
 
+  // --- Pictures leaving the scene ------------------------------------------
+
+  // The feeds other scenes ask of its cameras (PhCameraFeed), drawn once per
+  // runtime step (PhScene::beginRenderEpoch).
+  void beginRenderEpoch() override;
+  bool claimOffscreenFrame() override;
+  bool hasOffscreenCameras() override;
+  bool offscreenTargetsStale() override;
+  void renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) override;
+  std::vector<PhCameraFeedSource>
+  feedCameras(const PhSceneObjectDirectory &directory) const override;
+
   // --- The editor's view (not part of the scene) ---------------------------
 
   void setViewportSize(int width, int height);

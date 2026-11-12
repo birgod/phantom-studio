@@ -92,6 +92,21 @@ PhMatrix4f PhCameraComponent2d::getViewProjectionMatrix() const {
   return getProjectionMatrix() * getViewMatrix();
 }
 
+PhMatrix4f
+PhCameraComponent2d::getViewProjectionMatrix(float pictureAspect) const {
+  const float own = aspect();
+  if (!(pictureAspect > 0.0f) || !(own > 0.0f))
+    return getViewProjectionMatrix();
+  PhMatrix4f projection = getProjectionMatrix();
+  // Wider than the frame: all of its width, less of its height; narrower:
+  // the other way round.
+  if (pictureAspect > own)
+    projection(1, 1) *= pictureAspect / own;
+  else
+    projection(0, 0) *= own / pictureAspect;
+  return projection * getViewMatrix();
+}
+
 PhVector2f PhCameraComponent2d::worldToPixel(const PhVector2f &world) const {
   const PhVector4f clip = PhVector4f(
       getViewProjectionMatrix() * PhVector4f(world.x(), world.y(), 0.0f, 1.0f));

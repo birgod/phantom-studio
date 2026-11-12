@@ -1,5 +1,5 @@
-#include <PhCamera3dSourceLayerComponent.hpp>
 #include <PhCameraComponent3d.hpp>
+#include <PhCameraSourceLayerComponent.hpp>
 #include <PhCanvasLayerComponent.hpp>
 #include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
@@ -151,7 +151,7 @@ protected:
   std::vector<std::shared_ptr<void>> _keep;
   PhCameraComponent3d *_camera = nullptr;
   PhTrackedPoseComponent3d *_tracked = nullptr;
-  PhCamera3dSourceLayerComponent *_layer = nullptr;
+  PhCameraSourceLayerComponent *_layer = nullptr;
   PhPlateSourceLayerComponent *_plateLayer = nullptr;
   PhCanvasLayerComponent *_canvas = nullptr;
 
@@ -216,7 +216,7 @@ protected:
     plateNode->addComponent(std::make_shared<PhRendererLayerComponent>());
     auto *layerNode = canvasNode->addChild(std::make_unique<PhLayer>("CG"));
     layerNode->setSize({static_cast<float>(kWidth), kHeight});
-    auto layer = std::make_shared<PhCamera3dSourceLayerComponent>();
+    auto layer = std::make_shared<PhCameraSourceLayerComponent>();
     _layer = layer.get();
     layerNode->addComponent(std::move(layer));
     layerNode->addComponent(std::make_shared<PhRendererLayerComponent>());

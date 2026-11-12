@@ -9,18 +9,17 @@
 class PhCameraFeed;
 
 /**
- * @brief A layer that shows a camera of a 3D scene
+ * @brief A layer that shows a camera of another scene: 3D or 2D
  *
- * The 3D scene is another scene, on another runtime, so the layer does not
- * draw it: it asks that scene for a feed (PhCameraFeed) of the camera and
+ * The camera's scene is another scene, on another runtime, so the layer does
+ * not draw it: it asks that scene for a feed (PhCameraFeed) of the camera and
  * shows what comes back.
  *
- * The camera has a resolution of its own (PhCameraComponent3d::getResolution)
- * and the layer never changes it: one camera can be shown in many places. What
- * the layer decides is how that frame meets its own shape (FitMode) and how
- * many pixels the picture is drawn with (ResolutionMode). Whatever it
- * decides, the picture is only ever the camera's frame or the middle of it --
- * never more than the camera sees.
+ * The camera has a resolution of its own and the layer never changes it: one
+ * camera can be shown in many places. What the layer decides is how that
+ * frame meets its own shape (FitMode) and how many pixels the picture is drawn
+ * with (ResolutionMode). Whatever it decides, the picture is only ever the
+ * camera's frame or the middle of it -- never more than the camera sees.
  *
  * What a render texture asset does, without the asset: nothing to create,
  * nothing to size, nothing to wire on two sides. The asset still has its own
@@ -29,13 +28,13 @@ class PhCameraFeed;
  *
  * The camera is the whole reference. Its id is unique across scenes, so the
  * scene it is in is found from it rather than chosen first -- one choice, from
- * every camera of every open 3D scene.
+ * every camera of every open scene.
  *
- * Nothing is shown while the 3D scene is not loaded: it is only ever drawn by
- * its own runtime, and an unloaded scene has none.
+ * Nothing is shown while the camera's scene is not loaded: it is only ever
+ * drawn by its own runtime, and an unloaded scene has none.
  */
-class PH_API PhCamera3dSourceLayerComponent : public PhLayerComponent,
-                                              public PhTextureProvider2d {
+class PH_API PhCameraSourceLayerComponent : public PhLayerComponent,
+                                            public PhTextureProvider2d {
 public:
   // How the camera's frame meets a layer of another shape.
   //
@@ -58,20 +57,20 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhCamera3dSourceLayerComponent();
-  ~PhCamera3dSourceLayerComponent() override;
+  PhCameraSourceLayerComponent();
+  ~PhCameraSourceLayerComponent() override;
 
-  PhCamera3dSourceLayerComponent(const PhCamera3dSourceLayerComponent &) =
-      delete;
-  PhCamera3dSourceLayerComponent &
-  operator=(const PhCamera3dSourceLayerComponent &) = delete;
+  PhCameraSourceLayerComponent(const PhCameraSourceLayerComponent &) = delete;
+  PhCameraSourceLayerComponent &
+  operator=(const PhCameraSourceLayerComponent &) = delete;
 
-  // The PhCameraComponent3d to show, by id.
+  // The camera to show, by id (PhCameraComponent3d, PhProjectorComponent3d,
+  // PhCameraComponent2d), or the node it is on.
   void setSourceCamera(const std::string &cameraId);
   const std::string &getSourceCamera() const;
 
   // Dropdown choices, "id\tscene / camera" per line: every camera of every
-  // open 3D scene.
+  // open scene.
   std::string getSourceCameraOptions() const;
 
   void setFitMode(FitMode mode);
@@ -89,7 +88,7 @@ public:
   // Fit's letterbox: the frame's shape, centred in the layer.
   PhRectf contentRect() const override;
 
-  // The picture changes on the 3D scene's clock, not this one's.
+  // The picture changes on the camera scene's clock, not this one's.
   bool hasLiveContent() const override;
   void onUpdateContent() override;
   void onUnload() override;

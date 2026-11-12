@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhDepthCamera.hpp"
 #include "PhMlTypes.hpp"
+#include "PhObjectDetection.hpp"
 #include "PhSensor.hpp"
 #include <memory>
 #include <optional>
@@ -53,9 +54,8 @@ constexpr float kPhKeypointEdgeMargin = 0.015f;
 PH_API void phDropKeypointsAtEdge(std::span<PhKeypoint2d> keypoints, int width,
                                   int height);
 
-// The detector's input for an RGB8 picture, and the scale it was shrunk by.
-PH_API std::shared_ptr<PhTensor> phDetectorInput(const PhImage &rgb, int size,
-                                                 float &scale);
+// The detector's input: phDetectorInput (PhObjectDetection), the same square
+// as Megvii's YOLOX.
 // People found, most certain first, in the picture's pixels.
 PH_API std::vector<PhPersonBox> phDetectorPeople(const PhTensorMap &outputs,
                                                  float scale,

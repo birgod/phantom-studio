@@ -92,7 +92,7 @@ public:
   // Render epoch: bumped once per runtime step. Canvases render their master
   // texture at most once per epoch so multiple consumers in a step (editor
   // compositor + window output) share one render instead of re-rendering it.
-  void beginRenderEpoch();
+  void beginRenderEpoch() override;
   uint64_t renderEpoch() const;
 
   // Draw every canvas into its master in getCanvasRenderOrder() -- otherwise a

@@ -41,6 +41,9 @@ public:
   PhMatrix4f getViewMatrix() const;
   PhMatrix4f getProjectionMatrix() const;
   PhMatrix4f getViewProjectionMatrix() const;
+  // For a picture of another shape: the middle of the frame, cut to that
+  // shape -- never more than the camera sees (a layer showing it filled).
+  PhMatrix4f getViewProjectionMatrix(float pictureAspect) const;
 
   // Between the world and the picture's pixels.
   PhVector2f worldToPixel(const PhVector2f &world) const;

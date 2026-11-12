@@ -254,40 +254,6 @@ std::pair<int, int> phPictureInputSize(const std::vector<int64_t> &shape) {
   return {0, 0};
 }
 
-std::shared_ptr<PhTensor> phDetectorInput(const PhImage &rgb, int size,
-                                          float &scale) {
-  Pixels in;
-  if (!in.open(rgb) || size <= 0)
-    return nullptr;
-  scale = std::min(static_cast<float>(size) / in.height,
-                   static_cast<float>(size) / in.width);
-  const int w = std::max(1, static_cast<int>(in.width * scale));
-  const int h = std::max(1, static_cast<int>(in.height * scale));
-  // Each axis is scaled by its own whole-pixel size, as a resize to (w, h)
-  // does.
-  const float sx = static_cast<float>(in.width) / w;
-  const float sy = static_cast<float>(in.height) / h;
-  auto tensor = PhTensor::zeros({1, 3, size, size});
-  float *out = tensor->floatData();
-  const size_t plane = static_cast<size_t>(size) * size;
-  std::fill(out, out + 3 * plane, 114.0f);
-  for (int y = 0; y < h; ++y)
-    for (int x = 0; x < w; ++x) {
-      float rgbValue[3];
-      // Clamped at the edge, as a resize samples it.
-      in.sample(std::clamp((x + 0.5f) * sx - 0.5f, 0.0f, in.width - 1.0f),
-                std::clamp((y + 0.5f) * sy - 0.5f, 0.0f, in.height - 1.0f),
-                0.0f, rgbValue);
-      const size_t i = static_cast<size_t>(y) * size + x;
-      // BGR, as the detector was trained.
-      out[i] = rgbValue[2];
-      out[plane + i] = rgbValue[1];
-      out[2 * plane + i] = rgbValue[0];
-    }
-  tensor->setLayout(PhTensorLayout::NCHW);
-  return tensor;
-}
-
 std::vector<PhPersonBox> phDetectorPeople(const PhTensorMap &outputs,
                                           float scale, float threshold) {
   std::vector<PhPersonBox> people;

@@ -1,5 +1,5 @@
-#include <PhCamera3dSourceLayerComponent.hpp>
 #include <PhCameraComponent3d.hpp>
+#include <PhCameraSourceLayerComponent.hpp>
 #include <PhCanvasLayerComponent.hpp>
 #include <PhColor.hpp>
 #include <PhDisplayClock.hpp>
@@ -96,7 +96,7 @@ protected:
   std::shared_ptr<PhSceneComposite> _show;
   PhLayer *_canvasNode = nullptr;
   PhCanvasLayerComponent *_canvas = nullptr;
-  PhCamera3dSourceLayerComponent *_layer = nullptr;
+  PhCameraSourceLayerComponent *_layer = nullptr;
 
   static void SetUpTestSuite() {
     _engineReady = PhEngine::getInstance().initialize();
@@ -146,7 +146,7 @@ protected:
     auto *layerNode =
         _canvasNode->addChild(std::make_unique<PhLayer>("Camera"));
     layerNode->setSize({32.0f, 32.0f});
-    auto layer = std::make_shared<PhCamera3dSourceLayerComponent>();
+    auto layer = std::make_shared<PhCameraSourceLayerComponent>();
     _layer = layer.get();
     layerNode->addComponent(std::move(layer));
     layerNode->addComponent(std::make_shared<PhRendererLayerComponent>());
@@ -339,7 +339,7 @@ TEST_F(PhSceneDependencyRender, TwoPicturesFromOneSceneAreWaitedForOnce) {
   edit(*show(), [&] {
     auto *node = _canvasNode->addChild(std::make_unique<PhLayer>("Wide"));
     node->setSize({32.0f, 32.0f});
-    auto layer = std::make_shared<PhCamera3dSourceLayerComponent>();
+    auto layer = std::make_shared<PhCameraSourceLayerComponent>();
     layer->setSourceCamera(wide->getId());
     node->addComponent(std::move(layer));
     node->addComponent(std::make_shared<PhRendererLayerComponent>());

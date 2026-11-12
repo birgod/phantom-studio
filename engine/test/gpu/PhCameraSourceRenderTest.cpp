@@ -1,6 +1,7 @@
-#include <PhCamera3dSourceLayerComponent.hpp>
+#include <PhCameraComponent2d.hpp>
 #include <PhCameraComponent3d.hpp>
 #include <PhCameraFeed.hpp>
+#include <PhCameraSourceLayerComponent.hpp>
 #include <PhCanvasLayerComponent.hpp>
 #include <PhColor.hpp>
 #include <PhEngine.hpp>
@@ -15,15 +16,18 @@
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
 #include <PhMeshRendererComponent3d.hpp>
+#include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhPrimitiveMesh3d.hpp>
 #include <PhProjectorComponent3d.hpp>
 #include <PhRenderTextureResource.hpp>
 #include <PhRendererLayerComponent.hpp>
+#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhSpriteComponent2d.hpp>
 #include <PhUnlitMaterial3dResource.hpp>
 #include <functional>
 #include <gtest/gtest.h>
@@ -37,6 +41,7 @@ namespace {
 
 constexpr const char *kStudioPath = "scenes/studio.scene";
 constexpr const char *kShowPath = "scenes/show.scene";
+constexpr const char *kBoardPath = "scenes/board.scene";
 // The layer twice as wide as tall and the camera square, so a picture of
 // either shape, or a stretched one, is not the same picture.
 constexpr int kLayerWidth = 48;
@@ -44,7 +49,7 @@ constexpr int kLayerHeight = 24;
 constexpr int kCameraSide = 32;
 constexpr PhColor kRed{1.0f, 0.0f, 0.0f, 1.0f};
 
-class PhCamera3dSourceRender : public ::testing::Test {
+class PhCameraSourceRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   PhSceneServer *_scenes = nullptr;
@@ -56,7 +61,7 @@ protected:
   std::shared_ptr<PhSceneComposite> _show;
   PhCanvasLayerComponent *_canvas = nullptr;
   PhLayer *_canvasNode = nullptr;
-  PhCamera3dSourceLayerComponent *_layer = nullptr;
+  PhCameraSourceLayerComponent *_layer = nullptr;
 
   static void SetUpTestSuite() {
     _engineReady = PhEngine::getInstance().initialize();
@@ -80,6 +85,7 @@ protected:
       return;
     _scenes->unregisterScene(kShowPath);
     _scenes->unregisterScene(kStudioPath);
+    _scenes->unregisterScene(kBoardPath);
     _show.reset();
     _studio.reset();
   }
@@ -137,10 +143,10 @@ protected:
     ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kShowPath)));
   }
 
-  PhCamera3dSourceLayerComponent *addLayer(PhLayer *parent) {
+  PhCameraSourceLayerComponent *addLayer(PhLayer *parent) {
     auto *node = parent->addChild(std::make_unique<PhLayer>("Camera"));
     node->setSize({kLayerWidth, kLayerHeight});
-    auto layer = std::make_shared<PhCamera3dSourceLayerComponent>();
+    auto layer = std::make_shared<PhCameraSourceLayerComponent>();
     auto *raw = layer.get();
     node->addComponent(std::move(layer));
     node->addComponent(std::make_shared<PhRendererLayerComponent>());
@@ -148,7 +154,7 @@ protected:
   }
 
   // The camera is the whole reference: its scene is found from it.
-  void point(PhCamera3dSourceLayerComponent *layer) {
+  void point(PhCameraSourceLayerComponent *layer) {
     layer->setSourceCamera(_camera->getId());
   }
 
@@ -168,6 +174,9 @@ protected:
     ASSERT_NE(studio, nullptr);
     ASSERT_NE(show, nullptr);
     studio->update();
+    if (auto board =
+            _scenes->getRuntimeForSceneId(_scenes->getSceneId(kBoardPath)))
+      board->update();
     show->update();
 
     auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
@@ -185,7 +194,7 @@ protected:
 
   // What the layer shows, or null before it shows anything.
   static std::shared_ptr<const PhImage>
-  pictureOf(const PhCamera3dSourceLayerComponent *layer) {
+  pictureOf(const PhCameraSourceLayerComponent *layer) {
     auto *texture = layer->texture();
     return texture ? texture->acquireImage() : nullptr;
   }
@@ -224,14 +233,14 @@ protected:
   }
 };
 
-bool PhCamera3dSourceRender::_engineReady = false;
+bool PhCameraSourceRender::_engineReady = false;
 
 } // namespace
 
 // The camera's picture, at the camera's resolution and cropped to the layer's
 // shape, the right way up -- on the layer and on the canvas that carries it --
 // with nothing rendering the 3D scene but its own runtime.
-TEST_F(PhCamera3dSourceRender, TheLayerShowsTheCameraAtItsOwnResolution) {
+TEST_F(PhCameraSourceRender, TheLayerShowsTheCameraAtItsOwnResolution) {
   point(_layer);
   frames(4);
 
@@ -260,7 +269,7 @@ TEST_F(PhCamera3dSourceRender, TheLayerShowsTheCameraAtItsOwnResolution) {
 // The camera's node names it as well as the camera does: what dragging the
 // camera from the other scene's outliner, or a remote tool that has the node,
 // gives the layer.
-TEST_F(PhCamera3dSourceRender, TheCamerasNodeNamesItToo) {
+TEST_F(PhCameraSourceRender, TheCamerasNodeNamesItToo) {
   _layer->setSourceCamera(_camera->getNode()->getId());
   frames(4);
 
@@ -276,7 +285,7 @@ TEST_F(PhCamera3dSourceRender, TheCamerasNodeNamesItToo) {
 // ⚠️ Where the camera sees nothing, the layer is transparent: it is one layer
 // among others on the canvas, as a render texture shown by a sprite is. The
 // studio is cleared to opaque black, and that must not come with it.
-TEST_F(PhCamera3dSourceRender, WhereTheCameraSeesNothingTheLayerIsClear) {
+TEST_F(PhCameraSourceRender, WhereTheCameraSeesNothingTheLayerIsClear) {
   point(_layer);
   frames(4);
 
@@ -295,12 +304,11 @@ TEST_F(PhCamera3dSourceRender, WhereTheCameraSeesNothingTheLayerIsClear) {
 // with is how much of the pixel the ball covers, never its colour: a layer
 // is composited with straight alpha, so an edge darkened towards the
 // transparent black around it shows as a black rim over whatever is beneath.
-TEST_F(PhCamera3dSourceRender,
-       TheBallsEdgeIsNotDarkenedByTheEmptinessAroundIt) {
+TEST_F(PhCameraSourceRender, TheBallsEdgeIsNotDarkenedByTheEmptinessAroundIt) {
   point(_layer);
   // Drawn at the layer's size, for enough of an edge to look at.
   _layer->setResolutionMode(
-      PhCamera3dSourceLayerComponent::ResolutionMode::Layer);
+      PhCameraSourceLayerComponent::ResolutionMode::Layer);
   _layer->getLayer()->setSize({kLayerWidth * 4, kLayerHeight * 4});
   frames(4);
 
@@ -336,11 +344,11 @@ TEST_F(PhCamera3dSourceRender,
 // the scene pass is single-sampled and nothing smooths the picture after it,
 // so every pixel is all ball or none of it. FXAA smooths the finished picture;
 // MSAA samples the edge's coverage. Either leaves partly covered pixels.
-TEST_F(PhCamera3dSourceRender, TheCamerasAntiAliasingDecidesTheEdge) {
+TEST_F(PhCameraSourceRender, TheCamerasAntiAliasingDecidesTheEdge) {
   using AntiAliasing = PhCameraComponent3d::AntiAliasing;
   point(_layer);
   _layer->setResolutionMode(
-      PhCamera3dSourceLayerComponent::ResolutionMode::Layer);
+      PhCameraSourceLayerComponent::ResolutionMode::Layer);
   _layer->getLayer()->setSize({kLayerWidth * 4, kLayerHeight * 4});
   frames(4);
   if (!_layer->texture())
@@ -377,10 +385,10 @@ TEST_F(PhCamera3dSourceRender, TheCamerasAntiAliasingDecidesTheEdge) {
 // ⚠️ MSAA resolves the premultiplied scene colour, so an edge pixel is part
 // ball and part nothing -- never part black. Averaged straight, the transparent
 // black around the ball would darken its rim over whatever is beneath.
-TEST_F(PhCamera3dSourceRender, AnMsaaEdgeIsNotDarkenedByTheEmptinessAroundIt) {
+TEST_F(PhCameraSourceRender, AnMsaaEdgeIsNotDarkenedByTheEmptinessAroundIt) {
   point(_layer);
   _layer->setResolutionMode(
-      PhCamera3dSourceLayerComponent::ResolutionMode::Layer);
+      PhCameraSourceLayerComponent::ResolutionMode::Layer);
   _layer->getLayer()->setSize({kLayerWidth * 4, kLayerHeight * 4});
   editStudio([&] {
     _camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::MSAA4x);
@@ -416,10 +424,10 @@ TEST_F(PhCamera3dSourceRender, AnMsaaEdgeIsNotDarkenedByTheEmptinessAroundIt) {
 // ⚠️ The layer's shape is not written back to the camera: the camera may be
 // shown somewhere else at another one, and changing it every frame would be a
 // property change every frame.
-TEST_F(PhCamera3dSourceRender, TheCameraKeepsItsOwnResolution) {
+TEST_F(PhCameraSourceRender, TheCameraKeepsItsOwnResolution) {
   point(_layer);
   _layer->setResolutionMode(
-      PhCamera3dSourceLayerComponent::ResolutionMode::Layer);
+      PhCameraSourceLayerComponent::ResolutionMode::Layer);
   frames(4);
   EXPECT_EQ(_camera->getResolution(), PhVector2i(kCameraSide, kCameraSide));
   EXPECT_FLOAT_EQ(_camera->getAspectRatio(), 1.0f);
@@ -427,7 +435,7 @@ TEST_F(PhCamera3dSourceRender, TheCameraKeepsItsOwnResolution) {
 
 // At the camera's resolution, the layer's size is only how large the picture
 // is shown: the picture follows the camera instead.
-TEST_F(PhCamera3dSourceRender, AtTheCamerasResolutionThePictureFollowsIt) {
+TEST_F(PhCameraSourceRender, AtTheCamerasResolutionThePictureFollowsIt) {
   point(_layer);
   frames(4);
   if (!pictureOf(_layer))
@@ -452,7 +460,7 @@ TEST_F(PhCamera3dSourceRender, AtTheCamerasResolutionThePictureFollowsIt) {
 
 // Fill crops the frame to the layer; Fit shows the whole frame and leaves the
 // rest of the layer empty, so what is beneath shows there.
-TEST_F(PhCamera3dSourceRender, FitShowsTheWholeFrameBetweenEmptyBars) {
+TEST_F(PhCameraSourceRender, FitShowsTheWholeFrameBetweenEmptyBars) {
   point(_layer);
   fillTheFrame();
   frames(4);
@@ -464,7 +472,7 @@ TEST_F(PhCamera3dSourceRender, FitShowsTheWholeFrameBetweenEmptyBars) {
   const int middle = kLayerHeight / 2;
   EXPECT_GT(canvas.getPixel(2, middle).r, 0.5f) << "Fill left the side empty";
 
-  _layer->setFitMode(PhCamera3dSourceLayerComponent::FitMode::Fit);
+  _layer->setFitMode(PhCameraSourceLayerComponent::FitMode::Fit);
   frames(4);
   auto picture = pictureOf(_layer);
   ASSERT_TRUE(picture);
@@ -485,10 +493,10 @@ TEST_F(PhCamera3dSourceRender, FitShowsTheWholeFrameBetweenEmptyBars) {
 }
 
 // Stretch shows the whole frame over the whole layer.
-TEST_F(PhCamera3dSourceRender, StretchShowsTheWholeFrameOverTheWholeLayer) {
+TEST_F(PhCameraSourceRender, StretchShowsTheWholeFrameOverTheWholeLayer) {
   point(_layer);
   fillTheFrame();
-  _layer->setFitMode(PhCamera3dSourceLayerComponent::FitMode::Stretch);
+  _layer->setFitMode(PhCameraSourceLayerComponent::FitMode::Stretch);
   frames(4);
   auto picture = pictureOf(_layer);
   if (!picture)
@@ -504,27 +512,27 @@ TEST_F(PhCamera3dSourceRender, StretchShowsTheWholeFrameOverTheWholeLayer) {
 }
 
 // At the layer's resolution, each fit asks for the pixels it covers.
-TEST_F(PhCamera3dSourceRender,
+TEST_F(PhCameraSourceRender,
        AtTheLayersResolutionEachFitIsSizedToWhatItCovers) {
   point(_layer);
   _layer->setResolutionMode(
-      PhCamera3dSourceLayerComponent::ResolutionMode::Layer);
+      PhCameraSourceLayerComponent::ResolutionMode::Layer);
   EXPECT_EQ(_layer->pictureWidth(), kLayerWidth);
   EXPECT_EQ(_layer->pictureHeight(), kLayerHeight);
 
-  _layer->setFitMode(PhCamera3dSourceLayerComponent::FitMode::Fit);
+  _layer->setFitMode(PhCameraSourceLayerComponent::FitMode::Fit);
   EXPECT_EQ(_layer->pictureWidth(), kLayerHeight) << "not the letterbox";
   EXPECT_EQ(_layer->pictureHeight(), kLayerHeight);
 
   // As many pixels as the layer, in the frame's shape.
-  _layer->setFitMode(PhCamera3dSourceLayerComponent::FitMode::Stretch);
+  _layer->setFitMode(PhCameraSourceLayerComponent::FitMode::Stretch);
   EXPECT_EQ(_layer->pictureWidth(), _layer->pictureHeight());
   EXPECT_NEAR(_layer->pictureWidth() * _layer->pictureHeight(),
               kLayerWidth * kLayerHeight, kLayerWidth);
 }
 
 // Two layers of one size on one camera are one picture, drawn once.
-TEST_F(PhCamera3dSourceRender, LayersOfOneSizeShareOneFeed) {
+TEST_F(PhCameraSourceRender, LayersOfOneSizeShareOneFeed) {
   point(_layer);
   point(addLayer(_canvasNode));
   frames(3);
@@ -533,10 +541,10 @@ TEST_F(PhCamera3dSourceRender, LayersOfOneSizeShareOneFeed) {
 
 // At the layer's resolution, a layer that grows asks for a new picture at the
 // new size, and the old one goes once nothing shows it.
-TEST_F(PhCamera3dSourceRender, AResizedLayerGetsAPictureOfItsNewSize) {
+TEST_F(PhCameraSourceRender, AResizedLayerGetsAPictureOfItsNewSize) {
   point(_layer);
   _layer->setResolutionMode(
-      PhCamera3dSourceLayerComponent::ResolutionMode::Layer);
+      PhCameraSourceLayerComponent::ResolutionMode::Layer);
   frames(4);
   if (!_layer->texture())
     GTEST_SKIP() << "offscreen render unavailable";
@@ -555,7 +563,7 @@ TEST_F(PhCamera3dSourceRender, AResizedLayerGetsAPictureOfItsNewSize) {
 // ⚠️ One dropdown, filled before anything is chosen: every camera of every
 // open 3D scene, stored by id and shown as "scene / camera". A choice that
 // waited on another one first left the camera row an empty text box.
-TEST_F(PhCamera3dSourceRender, EveryCameraIsOfferedBeforeAnythingIsChosen) {
+TEST_F(PhCameraSourceRender, EveryCameraIsOfferedBeforeAnythingIsChosen) {
   frames(1); // the studio publishes its objects as it steps
   const std::string options = _layer->getSourceCameraOptions();
   EXPECT_NE(options.find(_camera->getId() + "\tStudio / Stage Cam"),
@@ -564,14 +572,14 @@ TEST_F(PhCamera3dSourceRender, EveryCameraIsOfferedBeforeAnythingIsChosen) {
 }
 
 // A camera no open scene has shows nothing, rather than something stale.
-TEST_F(PhCamera3dSourceRender, AnUnknownCameraShowsNothing) {
+TEST_F(PhCameraSourceRender, AnUnknownCameraShowsNothing) {
   _layer->setSourceCamera("not-a-camera");
   frames(3);
   EXPECT_EQ(_layer->texture(), nullptr);
 }
 
 // Choosing another camera moves the layer to it.
-TEST_F(PhCamera3dSourceRender, AnotherCameraIsAnotherPicture) {
+TEST_F(PhCameraSourceRender, AnotherCameraIsAnotherPicture) {
   point(_layer);
   frames(4);
   if (!_layer->texture())
@@ -604,7 +612,7 @@ TEST_F(PhCamera3dSourceRender, AnotherCameraIsAnotherPicture) {
 // What is sent to a projector: the scene from where it stands, through its
 // lens, shift and all. A ball placed by that lens has to come out at that
 // pixel.
-TEST_F(PhCamera3dSourceRender, ALayerShowsWhatAProjectorWouldThrow) {
+TEST_F(PhCameraSourceRender, ALayerShowsWhatAProjectorWouldThrow) {
   PhProjectorComponent3d *projector = nullptr;
   PhCameraIntrinsics lens;
   lens.width = kLayerWidth;
@@ -657,7 +665,7 @@ TEST_F(PhCamera3dSourceRender, ALayerShowsWhatAProjectorWouldThrow) {
 
 // A projector in a scene is a preview of the real one. The picture sent to the
 // real one must not have the preview in it, or what it throws lights itself.
-TEST_F(PhCamera3dSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
+TEST_F(PhCameraSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
   PhProjectorComponent3d *projector = nullptr;
   editStudio([&] {
     auto ball = std::make_shared<PhMesh3dResource>(
@@ -731,4 +739,69 @@ TEST_F(PhCamera3dSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
   EXPECT_NEAR(with.r, without.r, 0.02f);
   EXPECT_NEAR(with.g, without.g, 0.02f);
   EXPECT_NEAR(with.b, without.b, 0.02f);
+}
+
+// A 2D scene's camera is shown the same way: its own runtime draws the feed,
+// cropped to the layer's shape as a 3D camera's is.
+TEST_F(PhCameraSourceRender, ALayerShowsA2dCamera) {
+  // Sees [-1, 1] both ways, square; a red unit square over the upper middle
+  // (x in [-0.5, 0.5], y in [0, 1]) on black.
+  auto board = std::make_shared<PhScene2d>();
+  board->setName("Board");
+  auto *cameraNode = board->createNode("Board Cam");
+  auto camera = std::make_shared<PhCameraComponent2d>();
+  camera->setSize(1.0f);
+  camera->setResolution({kCameraSide, kCameraSide});
+  camera->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  auto *camera2d = camera.get();
+  cameraNode->addComponent(std::move(camera));
+
+  PhImage image(8, 8, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 8; ++y)
+    for (int x = 0; x < 8; ++x)
+      image.setPixel(x, y, kRed);
+  auto red = std::make_shared<PhImageTextureResource>();
+  red->pushImage(std::make_shared<PhImage>(std::move(image)));
+  red->update();
+  _keepAlive.push_back(red);
+  auto *spriteNode = board->createNode("Card");
+  spriteNode->setPosition({0.0f, 0.5f});
+  auto sprite = std::make_shared<PhSpriteComponent2d>();
+  sprite->setPixelsPerUnit(8.0f);
+  sprite->setTexture(PhRef<PhTextureResource>(red));
+  spriteNode->addComponent(std::move(sprite));
+
+  ASSERT_TRUE(_scenes->registerScene(kBoardPath, board));
+  ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kBoardPath)));
+
+  // Offered with the 3D ones, and by its node too.
+  const auto offered = PhCameraFeed::findCamera(cameraNode->getId());
+  ASSERT_TRUE(offered);
+  EXPECT_EQ(offered->cameraId, camera2d->getId());
+  EXPECT_EQ(offered->label, "Board / Board Cam");
+  EXPECT_EQ(offered->width, kCameraSide);
+
+  _layer->setSourceCamera(cameraNode->getId());
+  frames(4);
+  auto picture = pictureOf(_layer);
+  if (!picture)
+    GTEST_SKIP() << "offscreen render unavailable";
+  // The camera's width and the middle half of its height (a 2:1 layer).
+  ASSERT_EQ(picture->width(), kCameraSide);
+  ASSERT_EQ(picture->height(), kCameraSide / 2);
+  // The crop shows y in [-0.5, 0.5]: the card is the whole upper half, and
+  // its top row too -- uncropped, y = 0.75 would be above the card.
+  const int mid = kCameraSide / 2;
+  EXPECT_GT(picture->getPixel(mid, 1).r, 0.5f) << "not cropped to the layer";
+  EXPECT_GT(picture->getPixel(mid, kCameraSide / 8).r, 0.5f);
+  EXPECT_LT(picture->getPixel(mid, kCameraSide * 3 / 8).r, 0.1f)
+      << "the lower half is not empty";
+  EXPECT_LT(picture->getPixel(2, kCameraSide / 8).r, 0.1f)
+      << "the card is wider than a unit";
+
+  PhImage canvas;
+  ASSERT_TRUE(canvasImage(canvas));
+  EXPECT_GT(canvas.getPixel(kLayerWidth / 2, kLayerHeight / 4).r, 0.5f)
+      << "the canvas shows the picture upside down";
+  EXPECT_LT(canvas.getPixel(kLayerWidth / 2, kLayerHeight * 3 / 4).r, 0.1f);
 }

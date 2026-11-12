@@ -1,5 +1,5 @@
-#include <PhCamera3dSourceLayerComponent.hpp>
 #include <PhCameraComponent3d.hpp>
+#include <PhCameraSourceLayerComponent.hpp>
 #include <PhCanvasLayerComponent.hpp>
 #include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
@@ -260,7 +260,7 @@ protected:
   void cgLayer(PhLayer *under) {
     auto *node = under->addChild(std::make_unique<PhLayer>("CG"));
     node->setSize({static_cast<float>(kWidth), kHeight});
-    auto layer = std::make_shared<PhCamera3dSourceLayerComponent>();
+    auto layer = std::make_shared<PhCameraSourceLayerComponent>();
     layer->setSourceCamera(_camera->getId());
     node->addComponent(std::move(layer));
     node->addComponent(std::make_shared<PhRendererLayerComponent>());

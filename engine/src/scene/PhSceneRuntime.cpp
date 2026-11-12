@@ -449,7 +449,7 @@ struct PhSceneRuntime::Impl {
   // refresh it was given when a display paced it, when it began otherwise:
   // what the display's next one is counted from (PhDisplayClock::nextStep).
   int64_t displayStepNs = 0;
-  // Likewise for a 3D scene's offscreen cameras.
+  // Likewise for a scene's offscreen cameras.
   bool offscreenCamerasDrawn = false;
 
   // Where each of the last steps' GPU work ends, oldest first: what a step
@@ -1337,11 +1337,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // New render epoch: scene state is now fixed for this step, so each canvas
   // renders its master once and the requests below (viewport + outputs) share
   // it instead of re-rendering.
-  if (auto *sceneComposite =
-          dynamic_cast<PhSceneComposite *>(_impl->scene.get()))
-    sceneComposite->beginRenderEpoch();
-  else if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get()))
-    scene3d->beginRenderEpoch();
+  _impl->scene->beginRenderEpoch();
 
   // What leaves the scene -- its outputs, its render textures, the feeds of
   // its cameras -- is drawn before the editor's views of it, and other scenes
@@ -1384,20 +1380,19 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           }
     }
 
-    // The same for a 3D camera drawing into a render texture, or a feed: a 2D
-    // scene or a material showing it does not open a viewport onto this
+    // The same for a camera drawing into a render texture, or a feed: a
+    // composite or a material showing it does not open a viewport onto this
     // scene. Skipped when the scene holds still -- unless a texture was
     // rebuilt and is empty.
-    if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
-        scene3d && scene3d->hasOffscreenCameras()) {
+    if (_impl->scene->hasOffscreenCameras()) {
       std::lock_guard gpuLock(gpuRenderMutex());
       const bool owed = sceneMaybeDirty || !_impl->offscreenCamerasDrawn ||
-                        scene3d->offscreenTargetsStale();
-      if (owed && scene3d->claimOffscreenFrame())
+                        _impl->scene->offscreenTargetsStale();
+      if (owed && _impl->scene->claimOffscreenFrame())
         if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
           if (auto *device = gs->getDevice())
             if (auto cb = device->acquireCommandBuffer()) {
-              scene3d->renderOffscreenCameras(*cb);
+              _impl->scene->renderOffscreenCameras(*cb);
               cb->submit(/*waitForIdle=*/false);
               _impl->offscreenCamerasDrawn = true;
             }
@@ -2372,32 +2367,10 @@ void PhSceneRuntime::publishObjectDirectory() {
   auto directory = std::make_shared<PhSceneObjectDirectory>(
       buildSceneObjectDirectory(*_impl->scene));
 
-  // A 3D scene's cameras, for layers in other scenes to choose from (see
+  // The scene's cameras, for layers in other scenes to choose from (see
   // PhCameraFeed::publishCameras for why they are not read from here).
-  if (dynamic_cast<PhScene3d *>(_impl->scene.get())) {
-    const std::string &sceneName = _impl->scene->getName();
-    std::vector<PhCameraFeedSource> cameras;
-    for (const auto &entry : directory->objects) {
-      if (entry.typeName != "CameraComponent3d" &&
-          entry.typeName != "ProjectorComponent3d")
-        continue;
-      // A component is known by the node it is on.
-      const auto *node = directory->findObject(entry.parentId);
-      const std::string &name =
-          node && !node->name.empty() ? node->name : entry.name;
-      PhVector2i resolution(0, 0);
-      if (auto *camera =
-              findSceneObjectById<PhCameraComponent3d>(*_impl->scene, entry.id))
-        resolution = camera->getResolution();
-      else if (auto *projector = findSceneObjectById<PhProjectorComponent3d>(
-                   *_impl->scene, entry.id))
-        resolution = projector->getResolution();
-      cameras.push_back({entry.id, _impl->scene->getId(),
-                         sceneName.empty() ? name : sceneName + " / " + name,
-                         entry.parentId, resolution.x(), resolution.y()});
-    }
-    PhCameraFeed::publishCameras(_impl->scene->getId(), std::move(cameras));
-  }
+  PhCameraFeed::publishCameras(_impl->scene->getId(),
+                               _impl->scene->feedCameras(*directory));
 
   // What every scene's dependencies are worked out from (PhSceneBoard).
   PhSceneBoard::publishScene({_impl->scene->getId(), _impl->scene->getName(),

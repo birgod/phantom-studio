@@ -15,7 +15,7 @@ class PhDisplayClock;
 // How one scene uses another's pictures.
 enum class PhSceneDependencyKind {
   // A layer showing a camera of the other scene
-  // (PhCamera3dSourceLayerComponent).
+  // (PhCameraSourceLayerComponent).
   CameraFeed,
   // A render texture the other scene draws into and this one shows.
   RenderTexture,

@@ -6,17 +6,17 @@
 #include <memory>
 #include <string>
 
-class PhCamera3dSourceLayerComponent;
+class PhCameraSourceLayerComponent;
 
 // The live frame a 3D camera's picture was drawn for, behind that picture: the
 // layer broadcast AR puts under its CG.
 //
 // It shows no source of its own. The 3D scene takes a step for each frame of
 // its plate (PhScene3d::getPlate) and the picture it draws carries that frame
-// (PhFrameStamp::plate), so this asks a Camera 3D layer of the same canvas what
-// it is showing and shows the frame that came with it. So the two cannot part:
-// a CG picture that runs late brings its frame late with it, and however the
-// scenes' steps fall, what goes out is the frame the tracker was read for.
+// (PhFrameStamp::plate), so this asks a Camera Source layer of the same canvas
+// what it is showing and shows the frame that came with it. So the two cannot
+// part: a CG picture that runs late brings its frame late with it, and however
+// the scenes' steps fall, what goes out is the frame the tracker was read for.
 //
 // ⚠️ Read as the canvas is recorded, not in the content pass: the other scene
 // can publish a new picture in between, and that picture would be drawn over
@@ -36,7 +36,7 @@ public:
   PhPlateSourceLayerComponent &
   operator=(const PhPlateSourceLayerComponent &) = delete;
 
-  // The Camera 3D layer whose frames to show: the layer's node or its
+  // The Camera Source layer whose frames to show: the layer's node or its
   // component. Empty: the first in this canvas.
   const std::string &getCameraLayer() const;
   void setCameraLayer(const std::string &id);

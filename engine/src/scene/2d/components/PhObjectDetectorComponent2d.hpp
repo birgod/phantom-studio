@@ -1,0 +1,62 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhComponent2d.hpp"
+#include "PhObjectDetection.hpp"
+#include "PhRef.hpp"
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhModelResource;
+
+/**
+ * @brief Finds things in what the camera on its node sees
+ *
+ * Asks the scene for its own camera's picture (a PhCameraFeed, drawn by the
+ * scene's runtime like any other feed), reads it back on a worker thread and
+ * runs a YOLOX detector on it (PhObjectDetector: Megvii's raw export). What it
+ * finds is a property of the component, in the camera's pixels -- what the
+ * camera's pixelToWorld turns into the world -- and the editor draws it over
+ * the scene.
+ *
+ * Runs whether or not the scene plays: an environment is edited while it is
+ * watched. Only a new picture is looked at again, and the scene is only drawn
+ * again for an answer (hasLiveContent): a scene holding still costs nothing.
+ */
+class PH_API PhObjectDetectorComponent2d : public PhComponent2d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhObjectDetectorComponent2d();
+  ~PhObjectDetectorComponent2d() override;
+
+  PhRef<PhModelResource> getModel() const;
+  void setModel(PhRef<PhModelResource> model);
+  float getMinScore() const;
+  void setMinScore(float score);
+  float getOverlap() const;
+  void setOverlap(float overlap);
+  // Class names to keep, comma-separated ("person, car"); empty keeps all.
+  const std::string &getClasses() const;
+  void setClasses(const std::string &classes);
+  bool getShowBoxes() const;
+  void setShowBoxes(bool show);
+
+  // What was found in the last picture looked at, most certain first.
+  std::vector<PhDetection> detections() const;
+  int getCount() const;
+  // "person 0.92, cup 0.61": the found, for a panel.
+  std::string getSummary() const;
+  const std::string &getStatus() const;
+  // How many pictures it has looked at: a test or a script waiting for the
+  // next answer.
+  int getFramesDetected() const;
+
+  bool hasLiveContent() const override;
+  void onUpdateContent() override;
+  void onUnload() override;
+  void drawGizmo(const PhGizmo2dContext &context) override;
+};

@@ -41,7 +41,7 @@ struct PhCameraFeed::Impl {
   int width = 0;
   int height = 0;
   std::shared_ptr<PhRenderTextureResource> texture;
-  std::atomic<bool> hasFrame{false};
+  std::atomic<uint64_t> frames{0};
 };
 
 PhCameraFeed::PhCameraFeed(std::string sceneId, std::string cameraId, int width,
@@ -69,8 +69,9 @@ PhRenderTextureResource &PhCameraFeed::texture() const {
   return *_impl->texture;
 }
 
-bool PhCameraFeed::hasFrame() const { return _impl->hasFrame.load(); }
-void PhCameraFeed::markFrame() { _impl->hasFrame.store(true); }
+bool PhCameraFeed::hasFrame() const { return _impl->frames.load() > 0; }
+void PhCameraFeed::markFrame() { ++_impl->frames; }
+uint64_t PhCameraFeed::frameCount() const { return _impl->frames.load(); }
 
 std::shared_ptr<PhCameraFeed> PhCameraFeed::acquire(const std::string &sceneId,
                                                     const std::string &cameraId,
