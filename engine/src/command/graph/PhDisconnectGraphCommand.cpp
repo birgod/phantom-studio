@@ -6,7 +6,8 @@
 
 PH_REGISTRATION {
   PhType<PhDisconnectGraphCommand>("DisconnectGraphCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Graph")
       .base_class<PhCommand>()
       .constructor<PhGraphScene *, PhGraphConnection *, std::string>()
       .params({"graph", "connection", "groupId"})

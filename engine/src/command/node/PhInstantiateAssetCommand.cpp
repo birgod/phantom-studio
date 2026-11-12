@@ -61,7 +61,8 @@ PhNode3d *PhInstantiateAsset3dCommand::instantiatedNode() const {
 
 PH_REGISTRATION {
   PhType<PhInstantiateAsset3dCommand>("InstantiateAsset3dCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Node")
       .base_class<PhCommand>()
       .constructor<PhNode3d *, std::string>()
       .params({"parent", "asset"})

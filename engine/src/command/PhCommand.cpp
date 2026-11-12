@@ -5,4 +5,4 @@
 // how to take it back. They are reflected so the whole set can be listed and
 // run by name -- by the editor, by a script, by an agent -- which is why a new
 // command needs no tool and no central list, only its own registration.
-PH_REGISTRATION { PhType<PhCommand>("Command").module("Operation"); }
+PH_REGISTRATION { PhType<PhCommand>("Command").module("Command"); }

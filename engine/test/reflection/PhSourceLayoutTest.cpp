@@ -1,9 +1,10 @@
 // Source-tree layout invariants.
 //
-// Graph nodes and physics components are filed into folders that mirror a
-// taxonomy reflection already carries, so the folder is not a second, parallel
-// classification that can drift from the one the node-creation menu shows.
-// Adding a node means declaring its category; the folder follows from it.
+// Graph nodes, commands and physics components are filed into folders that
+// mirror a taxonomy reflection already carries, so the folder is not a second,
+// parallel classification that can drift from the one the node-creation menu
+// shows. Adding a node means declaring its category; the folder follows from
+// it.
 //
 // This reads the source tree rather than the built library: the fact under test
 // is where a file sits, which reflection cannot see.
@@ -45,6 +46,32 @@ std::string declaredCategory(const fs::path &cpp) {
   std::transform(category.begin(), category.end(), category.begin(),
                  [](unsigned char c) { return std::tolower(c); });
   return category;
+}
+
+// Every category a file declares, lowercased, in declaration order -- a file
+// may register several types.
+std::vector<std::string> declaredCategories(const fs::path &cpp) {
+  std::ifstream in(cpp);
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  static const std::regex re(R"RX(PhMeta::Category,\s*"([^"]+)")RX");
+  std::vector<std::string> categories;
+  for (auto it = std::sregex_iterator(text.begin(), text.end(), re);
+       it != std::sregex_iterator(); ++it) {
+    std::string category = (*it)[1].str();
+    std::transform(category.begin(), category.end(), category.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+    categories.push_back(category);
+  }
+  return categories;
+}
+
+// Whether a file registers a reflected type.
+bool registersAType(const fs::path &cpp) {
+  std::ifstream in(cpp);
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  return text.find("PhType<") != std::string::npos;
 }
 
 // Every module a file declares, in declaration order.
@@ -222,6 +249,63 @@ TEST(PhSourceLayoutTest, GraphNodesSitInTheirCategoryFolder) {
              s += n + "\n  ";
            return s;
          }();
+}
+
+// Commands follow the graph nodes' rule: a command declares its category and
+// sits in the folder of that name under command/. The root of command/ holds
+// what every command needs (the base, groups, the server, making one by name),
+// so a categorised command there has not been filed at all.
+//
+// Commands that are deliberately not reflected (they take ownership or a
+// function, which a by-name call cannot hand over) carry no category to check;
+// their folder is by convention.
+TEST(PhSourceLayoutTest, CommandsSitInTheirCategoryFolder) {
+  const fs::path commandDir = fs::path(PH_ENGINE_SOURCE_DIR) / "command";
+  ASSERT_TRUE(fs::is_directory(commandDir)) << commandDir;
+
+  std::vector<std::string> misfiled;
+  std::vector<std::string> uncategorised;
+  size_t checked = 0;
+
+  for (const auto &entry : fs::recursive_directory_iterator(commandDir)) {
+    if (!entry.is_regular_file() || entry.path().extension() != ".cpp" ||
+        !registersAType(entry.path()))
+      continue;
+    const std::string name = entry.path().filename().string();
+    const bool atRoot = entry.path().parent_path() == commandDir;
+    const std::string folder = entry.path().parent_path().filename().string();
+    const auto categories = declaredCategories(entry.path());
+
+    if (atRoot) {
+      if (!categories.empty())
+        misfiled.push_back(name + ": in command/, declares \"" +
+                           categories.front() + "\"");
+      continue;
+    }
+    ++checked;
+    if (categories.empty()) {
+      uncategorised.push_back(name);
+      continue;
+    }
+    for (const auto &category : categories)
+      if (category != folder)
+        misfiled.push_back(name + ": in " + folder + "/, declares \"" +
+                           category + "\"");
+  }
+
+  const auto lines = [](const std::vector<std::string> &names) {
+    std::string s;
+    for (const auto &n : names)
+      s += n + "\n  ";
+    return s;
+  };
+  EXPECT_GT(checked, 0u) << "no commands found -- did the tree move?";
+  EXPECT_TRUE(uncategorised.empty())
+      << "commands without PhMeta::Category (the folder follows from it):\n  "
+      << lines(uncategorised);
+  EXPECT_TRUE(misfiled.empty())
+      << "commands whose folder disagrees with their declared category:\n  "
+      << lines(misfiled);
 }
 
 // The physics components were split out of components/ because they form the

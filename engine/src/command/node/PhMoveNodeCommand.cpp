@@ -63,7 +63,8 @@ void PhMoveNodeCommand::undo() {
 
 PH_REGISTRATION {
   PhType<PhMoveNodeCommand>("MoveNodeCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Node")
       .base_class<PhCommand>()
       .constructor<PhSceneNode *, PhSceneNode *, size_t>()
       .params({"node", "newParent", "newIndex"});

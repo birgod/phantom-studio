@@ -55,7 +55,8 @@ void PhPropertyPinCommand::undo() {
 
 PH_REGISTRATION {
   PhType<PhPropertyPinCommand>("PropertyPinCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Graph")
       .base_class<PhCommand>()
       .constructor<PhGraphNode *, std::string, bool>()
       .params({"node", "property", "exposed"})

@@ -22,7 +22,8 @@ void PhMoveComponentCommand::undo() {
 
 PH_REGISTRATION {
   PhType<PhMoveComponentCommand>("MoveComponentCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Component")
       .base_class<PhCommand>()
       .constructor<PhSceneNode *, size_t, size_t>()
       .params({"node", "from", "to"});

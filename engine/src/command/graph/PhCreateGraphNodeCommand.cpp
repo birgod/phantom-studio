@@ -4,7 +4,8 @@
 
 PH_REGISTRATION {
   PhType<PhCreateGraphNodeCommand>("CreateGraphNodeCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Graph")
       .base_class<PhCommand>()
       .constructor<PhGraphScene *, std::string, float, float, std::string>()
       .params({"graph", "nodeType", "x", "y", "groupId"})

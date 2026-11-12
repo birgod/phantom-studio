@@ -121,13 +121,15 @@ PhPasteComponentValuesCommand::PhPasteComponentValuesCommand(
 
 PH_REGISTRATION {
   PhType<PhResetComponentCommand>("ResetComponentCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Component")
       .base_class<PhCommand>()
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhPasteComponentValuesCommand>("PasteComponentValuesCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Component")
       .base_class<PhCommand>()
       .constructor<PhObject *, std::string>()
       .params({"component", "copy"});

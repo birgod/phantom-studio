@@ -132,21 +132,24 @@ void PhCreateFullBodyTargetsCommand::undo() {
 
 PH_REGISTRATION {
   PhType<PhCreateFullBodyTargetsCommand>("CreateFullBodyTargetsCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Kinematics")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Create Targets"))
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhCreateIkTargetCommand>("CreateIkTargetCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Kinematics")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Create IK Target"))
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhCreatePoleTargetCommand>("CreatePoleTargetCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Kinematics")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Create Pole Target"))
       .constructor<PhObject *>()

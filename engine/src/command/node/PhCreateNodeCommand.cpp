@@ -31,7 +31,8 @@ void PhCreateNodeCommand::undo() {
 
 PH_REGISTRATION {
   PhType<PhCreateNodeCommand>("CreateNodeCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Node")
       .base_class<PhCommand>()
       .constructor<PhSceneNode *, std::string, size_t>()
       .params({"parent", "name", "insertIndex"})

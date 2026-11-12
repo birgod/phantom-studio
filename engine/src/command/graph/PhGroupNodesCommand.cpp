@@ -5,7 +5,8 @@
 
 PH_REGISTRATION {
   PhType<PhGroupNodesCommand>("GroupNodesCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Graph")
       .base_class<PhCommand>()
       .constructor<PhGraphScene *, std::string, std::vector<std::string>,
                    std::string>()

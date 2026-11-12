@@ -6,7 +6,8 @@
 
 PH_REGISTRATION {
   PhType<PhConnectGraphCommand>("ConnectGraphCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Graph")
       .base_class<PhCommand>()
       .constructor<PhGraphScene *, PhGraphPort *, PhGraphPort *, std::string>()
       .params({"graph", "from", "to", "groupId"})

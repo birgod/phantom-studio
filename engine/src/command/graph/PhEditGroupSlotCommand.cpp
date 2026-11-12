@@ -6,7 +6,8 @@
 
 PH_REGISTRATION {
   PhType<PhEditGroupSlotCommand>("EditGroupSlotCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Graph")
       .base_class<PhCommand>()
       .constructor<PhGraphScene *, std::string, std::string, std::string,
                    std::string, PhGraphPortKind>()

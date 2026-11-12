@@ -6,7 +6,8 @@
 
 PH_REGISTRATION {
   PhType<PhRemoveGraphNodeCommand>("RemoveGraphNodeCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Graph")
       .base_class<PhCommand>()
       .constructor<PhGraphScene *, PhGraphNode *, std::string>()
       .params({"graph", "node", "groupId"})

@@ -168,7 +168,8 @@ void PhPlaceFromPointsCommand::undo() {
 
 PH_REGISTRATION {
   PhType<PhPlaceFromPointsCommand>("PlaceFromPointsCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Place From Points"))
       .constructor<PhObject *>()

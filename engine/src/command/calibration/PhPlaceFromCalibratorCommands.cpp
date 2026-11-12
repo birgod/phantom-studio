@@ -396,46 +396,53 @@ bool PhPlaceScannerFromCalibratorCommand::work(PhObject &component,
 
 PH_REGISTRATION {
   PhType<PhPlaceFromCalibratorCommand>("PlaceFromCalibratorCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>();
 
   PhType<PhPlaceProjectorFromScanCommand>("PlaceProjectorFromScanCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place From Scan"))
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhBakeScanToUvCommand>("BakeScanToUvCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Bake Scan To UV"))
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhApplyProjectorCalibrationCommand>("ApplyProjectorCalibrationCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Apply Calibration"))
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhPlaceCameraOnCarrierCommand>("PlaceCameraOnCarrierCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place On Carrier"))
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhPlaceCameraFromPairCommand>("PlaceCameraFromPairCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place From Pair"))
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhPlaceCameraFromGroupCommand>("PlaceCameraFromGroupCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place From Multi-Camera"))
       .constructor<PhObject *>()
@@ -443,7 +450,8 @@ PH_REGISTRATION {
 
   PhType<PhPlaceScannerFromCalibratorCommand>(
       "PlaceScannerFromCalibratorCommand")
-      .module("Operation")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place From Camera"))
       .constructor<PhObject *>()
