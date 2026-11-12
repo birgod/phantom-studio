@@ -1,0 +1,10 @@
+[plugin]
+id = "PanasonicPTZ"
+name = "Panasonic PTZ"
+version = "0.1.0"
+module = "PanasonicPTZ"
+api = "1"
+author = "Phantom Studio contributors"
+description = "Panasonic's PTZ cameras (AW-HE / AW-UE series) over their HTTP control interface: where the head points and its lens as a device, and pan, tilt, zoom and focus to command."
+category = "Hardware"
+default_enabled = true

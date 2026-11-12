@@ -1,0 +1,10 @@
+[plugin]
+id = "VISCA"
+name = "VISCA"
+version = "0.1.0"
+module = "VISCA"
+api = "1"
+author = "Phantom Studio contributors"
+description = "PTZ cameras that speak VISCA (Sony BRC / SRG / FR7, and the many heads that copy it) over IP or a serial line: where the head points and its lens as a device, and pan, tilt, zoom and focus to command."
+category = "Hardware"
+default_enabled = true

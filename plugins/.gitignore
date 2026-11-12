@@ -72,6 +72,8 @@
 !PhantomOrbbec/**
 !PhantomOuster/
 !PhantomOuster/**
+!PhantomPanasonicPTZ/
+!PhantomPanasonicPTZ/**
 !PhantomPcap/
 !PhantomPcap/**
 !PhantomPCL/
@@ -102,6 +104,8 @@
 !PhantomSyphon/**
 !PhantomTorch/
 !PhantomTorch/**
+!PhantomVISCA/
+!PhantomVISCA/**
 !PhantomVMC/
 !PhantomVMC/**
 !PhantomVOICEVOX/
