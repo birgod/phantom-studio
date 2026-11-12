@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <typeindex>
 #include <vector>
 
@@ -258,49 +259,68 @@ public:
     return static_cast<Self *>(findNodeByPath(path));
   }
 
+  // Everything that converts to or from Component is a member template whose
+  // C is always Component (std::type_identity_t keeps it from being deduced).
+  // A kind is PH_API, and MSVC instantiates every plain member of an exported
+  // class's base at the end of each translation unit that sees the kind, also
+  // one that never includes the component base -- where the cast cannot
+  // compile (C2440). A member template is instantiated only where it is used.
+  // Reflection takes these as &Kind::createComponent<>.
+
   // Ignores `component` when it conflicts with one already on the node.
-  void addComponent(std::shared_ptr<Component> component) {
+  template <class C = Component>
+  void addComponent(std::shared_ptr<std::type_identity_t<C>> component) {
     insertNodeComponent(std::move(component), SIZE_MAX);
   }
-  void insertComponent(std::shared_ptr<Component> component, size_t index) {
+  template <class C = Component>
+  void insertComponent(std::shared_ptr<std::type_identity_t<C>> component,
+                       size_t index) {
     insertNodeComponent(std::move(component), index);
   }
-  Component *createComponent(const std::string &typeName) {
-    return static_cast<Component *>(createNodeComponent(typeName));
+  template <class C = Component>
+  C *createComponent(const std::string &typeName) {
+    return static_cast<C *>(createNodeComponent(typeName));
   }
-  Component *createComponentWithProperties(
+  template <class C = Component>
+  C *createComponentWithProperties(
       const std::string &typeName,
       const std::map<std::string, PhVariant> &properties) {
-    return static_cast<Component *>(
+    return static_cast<C *>(
         createNodeComponentWithProperties(typeName, properties));
   }
-  std::shared_ptr<Component> detachComponent(Component *component) {
-    return std::static_pointer_cast<Component>(detachNodeComponent(component));
+  template <class C = Component>
+  std::shared_ptr<C> detachComponent(std::type_identity_t<C> *component) {
+    return std::static_pointer_cast<C>(detachNodeComponent(component));
   }
-  std::shared_ptr<Component> getComponentShared(size_t index) const {
-    return std::static_pointer_cast<Component>(nodeComponentShared(index));
+  template <class C = Component>
+  std::shared_ptr<C> getComponentShared(size_t index) const {
+    return std::static_pointer_cast<C>(nodeComponentShared(index));
   }
-  std::vector<Component *> getAllComponents() const {
-    std::vector<Component *> components;
+  template <class C = Component> std::vector<C *> getAllComponents() const {
+    std::vector<C *> components;
     components.reserve(getComponentCount());
     for (auto *component : nodeComponents())
-      components.push_back(static_cast<Component *>(component));
+      components.push_back(static_cast<C *>(component));
     return components;
   }
-  Component *findComponent(const std::string &typeName) const {
-    return static_cast<Component *>(findNodeComponent(typeName));
+  template <class C = Component>
+  C *findComponent(const std::string &typeName) const {
+    return static_cast<C *>(findNodeComponent(typeName));
   }
-  std::vector<Component *> findComponents(const std::string &typeName) const {
-    std::vector<Component *> found;
+  template <class C = Component>
+  std::vector<C *> findComponents(const std::string &typeName) const {
+    std::vector<C *> found;
     for (auto *component : findNodeComponents(typeName))
-      found.push_back(static_cast<Component *>(component));
+      found.push_back(static_cast<C *>(component));
     return found;
   }
-  Component *findComponentInChildren(const std::string &typeName) const {
-    return static_cast<Component *>(findNodeComponentInChildren(typeName));
+  template <class C = Component>
+  C *findComponentInChildren(const std::string &typeName) const {
+    return static_cast<C *>(findNodeComponentInChildren(typeName));
   }
-  Component *findComponentInParent(const std::string &typeName) const {
-    return static_cast<Component *>(findNodeComponentInParent(typeName));
+  template <class C = Component>
+  C *findComponentInParent(const std::string &typeName) const {
+    return static_cast<C *>(findNodeComponentInParent(typeName));
   }
 
   template <typename T> T *getComponent() const {
