@@ -45,3 +45,15 @@ set_target_properties(PhDisplayTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhDisplayTest)
+
+add_executable(PhSharedMemoryTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSharedMemoryTest.cpp)
+
+target_link_libraries(PhSharedMemoryTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSharedMemoryTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSharedMemoryTest)
