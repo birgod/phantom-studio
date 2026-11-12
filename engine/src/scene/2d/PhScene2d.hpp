@@ -41,6 +41,8 @@ public:
 
   PhNode2d *getRootNode();
   const PhNode2d *getRootNode() const;
+  PhSceneNode *getRootSceneNode() const override;
+  void placeNewNode(PhSceneNode &parent, PhSceneNode &node) const override;
   PhNode2d *createNode(const std::string &name = "Node");
   PhNode2d *createNodeWithComponent(const std::string &componentTypeName,
                                     const std::string &name = "");
@@ -110,6 +112,9 @@ public:
   void restorePlayBaseline(
       const PhArchive &baseline,
       const std::unordered_map<std::string, PhVariant> &refs) override;
+
+  // The editor's view events, through the tree; whether something took it.
+  bool dispatchEvent(const PhEvent &event) override;
 
   void removeNodeSafe(PhNode2d *node);
   void flushPendingDeletions() override;

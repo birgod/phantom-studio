@@ -1,4 +1,6 @@
 #include "PhCallableInfo.hpp"
+#include "PhTypeChain.hpp"
+#include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
 #include <utility>
@@ -96,9 +98,44 @@ void PhCallableInfo::setDefaultArguments(const std::vector<PhVariant> &args) {
 
 bool PhCallableInfo::acceptsArgument(const PhVariant &value,
                                      const std::type_info &parameter) {
-  if (value.canConvertTo(parameter))
+  if (value.canConvertTo(parameter) || upcastArgument(value, parameter))
     return true;
   // An enum arrives as the number behind it: PhVariant has no enum of its own,
   // and a caller that wrote a name had it resolved before the call.
   return value.isNumeric() && PhTypeRegistry::getEnumInfo(&parameter);
+}
+
+std::optional<PhVariant>
+PhCallableInfo::upcastArgument(const PhVariant &value,
+                               const std::type_info &parameter) {
+  if ((!value.isRawRef() && !value.isObjectRef()) ||
+      value.getTypeInfo() == parameter)
+    return std::nullopt;
+  PhTypeInfo *from = PhTypeRegistry::getType(&value.getTypeInfo());
+  PhTypeInfo *to = PhTypeRegistry::getType(&parameter);
+  if (!from || !to || from == to || !from->isDerivedFrom(to))
+    return std::nullopt;
+  if (value.isObjectRef()) {
+    auto shared = value.getObjectRef();
+    void *base = PhTypeChain::upcast(from, to, shared.get());
+    if (!base)
+      return std::nullopt;
+    return PhVariant::fromSharedPtr(std::shared_ptr<void>(shared, base),
+                                    &parameter);
+  }
+  void *base = PhTypeChain::upcast(from, to, value.getRawPtr());
+  if (!base)
+    return std::nullopt;
+  return PhVariant::fromRawPtr(base, &parameter, false);
+}
+
+std::vector<PhVariant> PhCallableInfo::adaptArguments(
+    std::span<const PhVariant> args,
+    const std::vector<const std::type_info *> &parameters) {
+  std::vector<PhVariant> adapted(args.begin(), args.end());
+  for (size_t i = 0; i < adapted.size() && i < parameters.size(); ++i)
+    if (parameters[i] && !adapted[i].canConvertTo(*parameters[i]))
+      if (auto up = upcastArgument(adapted[i], *parameters[i]))
+        adapted[i] = std::move(*up);
+  return adapted;
 }

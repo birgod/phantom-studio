@@ -113,6 +113,17 @@ inline constexpr std::string_view PresetCompanions = "presetCompanions";
 inline constexpr std::string_view CompanionComponents = "companionComponents";
 inline constexpr std::string_view RequiresFeature = "requiresFeature";
 inline constexpr std::string_view Priority = "priority";
+// Type-level, on a node type: the reflected base its components derive from
+// ("Component3d"). What the editor reads to tell, without the node, which
+// components a node of the kind takes -- Add Component, paste.
+inline constexpr std::string_view ComponentBase = "componentBase";
+// Type-level, on a node type: its Transform card's rows, space-separated
+// property names in order ("position eulerAngles scale"). The rows are drawn
+// like any reflected row; the transform lock covers them.
+inline constexpr std::string_view TransformProperties = "transformProperties";
+// Property-level, on a transform property: the Transform card's Reset leaves
+// it as it is (a layer's size). Copy and Paste still carry it.
+inline constexpr std::string_view KeptOnReset = "keptOnReset";
 
 // --- Component composition --------------------------------------------------
 // At most one component of this exact type per node.

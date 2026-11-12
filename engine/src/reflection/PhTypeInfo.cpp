@@ -314,7 +314,8 @@ PhCreateResult PhTypeInfo::tryCreateImpl(std::span<const PhVariant> args) {
                     getName(), args.size()));
   }
 
-  std::vector<PhVariant> finalArgs(args.begin(), args.end());
+  std::vector<PhVariant> finalArgs =
+      PhCallableInfo::adaptArguments(args, ctor->getParameterTypes());
   if (args.size() < ctor->getParameterCount()) {
     size_t missingArgs = ctor->getParameterCount() - args.size();
     finalArgs.insert(finalArgs.end(),

@@ -620,6 +620,34 @@ std::vector<PhObject *> PhSceneComposite::collectObjects() const {
   return out;
 }
 
+// A new layer goes to the middle of the view, unless it stays on its parent:
+// a layer that took its parent's size covers it where it is, and a parent the
+// view is not looking at keeps the layer at its own middle.
+void PhSceneComposite::placeNewNode(PhSceneNode &parent,
+                                    PhSceneNode &node) const {
+  auto *to = dynamic_cast<PhLayer *>(&parent);
+  auto *placed = dynamic_cast<PhLayer *>(&node);
+  const int width = getViewportWidth();
+  const int height = getViewportHeight();
+  if (!to || !placed || width <= 0 || height <= 0)
+    return;
+  const bool nested = to != getRootLayer();
+  if (nested && placed->size() == to->size())
+    return;
+  const PhVector2f center = viewportToWorld(width * 0.5f, height * 0.5f);
+  if (nested && !to->containsPoint(center))
+    return;
+  const PhMatrix4f inverse = to->getWorldMatrix().inverse();
+  placed->setPosition(
+      {inverse(0, 0) * center.x() + inverse(0, 1) * center.y() + inverse(0, 3),
+       inverse(1, 0) * center.x() + inverse(1, 1) * center.y() +
+           inverse(1, 3)});
+}
+
+PhSceneNode *PhSceneComposite::getRootSceneNode() const {
+  return const_cast<PhSceneComposite *>(this)->getRootLayer();
+}
+
 PH_REGISTRATION {
   PhType<PhSceneComposite>("SceneComposite")
       .module("SceneComposite")

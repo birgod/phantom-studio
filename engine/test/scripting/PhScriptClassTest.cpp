@@ -968,14 +968,14 @@ TEST_F(PhScriptClassTest, DroppingASingleClassScriptMakesThatComponent) {
   payload.typeName = "ScriptResource";
   payload.objectId = script->getId();
 
-  EXPECT_TRUE(drops->canAccept(PhDropTarget::Component3d, payload));
+  EXPECT_TRUE(drops->canAccept(PhDropTarget::Component, payload));
 
-  PhDropOutcome outcome = drops->resolve(PhDropTarget::Component3d, payload);
-  ASSERT_TRUE(outcome.component3d);
-  EXPECT_EQ(outcome.component3d->getName(), "Spinner");
+  PhDropOutcome outcome = drops->resolve(PhDropTarget::Component, payload);
+  ASSERT_TRUE(outcome.component);
+  EXPECT_EQ(outcome.component->getName(), "Spinner");
 
   // An ordinary component carrying a script, not a class made for the purpose.
-  PhScriptHost *host = outcome.component3d->scriptHost();
+  PhScriptHost *host = outcome.component->scriptHost();
   ASSERT_NE(host, nullptr);
   EXPECT_EQ(host->scriptClass(), "Spinner");
   EXPECT_EQ(host->scriptAsset().get(), script.get());
@@ -1003,15 +1003,14 @@ TEST_F(PhScriptClassTest, DroppingAMultiClassScriptNeedsAChoice) {
   payload.objectId = script->getId();
 
   // Ambiguous: nothing is produced rather than an arbitrary class.
-  PhDropOutcome ambiguous = drops->resolve(PhDropTarget::Component3d, payload);
-  EXPECT_FALSE(ambiguous.component3d);
+  PhDropOutcome ambiguous = drops->resolve(PhDropTarget::Component, payload);
+  EXPECT_FALSE(ambiguous.component);
 
   PhDropSlot slot;
   slot.scriptClassName = "Follower";
-  PhDropOutcome chosen =
-      drops->resolve(PhDropTarget::Component3d, payload, slot);
-  ASSERT_TRUE(chosen.component3d);
-  EXPECT_EQ(chosen.component3d->getName(), "Follower");
+  PhDropOutcome chosen = drops->resolve(PhDropTarget::Component, payload, slot);
+  ASSERT_TRUE(chosen.component);
+  EXPECT_EQ(chosen.component->getName(), "Follower");
 
   resources->destroy("drop-multi-class");
 }
@@ -1032,9 +1031,12 @@ TEST_F(PhScriptClassTest, DroppingOntoA2dNodeMakesA2dComponent) {
   payload.typeName = "ScriptResource";
   payload.objectId = script->getId();
 
-  PhDropOutcome outcome = drops->resolve(PhDropTarget::LayerComponent, payload);
-  ASSERT_TRUE(outcome.component2d);
-  EXPECT_EQ(outcome.component2d->getName(), "Mover");
+  PhDropSlot layerSlot;
+  layerSlot.componentBase = "LayerComponent";
+  PhDropOutcome outcome =
+      drops->resolve(PhDropTarget::Component, payload, layerSlot);
+  ASSERT_TRUE(dynamic_cast<PhLayerComponent *>(outcome.component.get()));
+  EXPECT_EQ(outcome.component->getName(), "Mover");
 
   PhScriptType::undefine("Mover");
   resources->destroy("drop-2d-class");
@@ -1471,10 +1473,10 @@ TEST_F(PhScriptClassTest, AScriptThatDoesNotCompileStillAttaches) {
   payload.objectId = script->getId();
 
   const PhDropOutcome outcome =
-      drops->resolve(PhDropTarget::Component3d, payload, {});
-  ASSERT_NE(outcome.component3d, nullptr) << "the drop was refused";
+      drops->resolve(PhDropTarget::Component, payload, {});
+  ASSERT_NE(outcome.component, nullptr) << "the drop was refused";
 
-  auto *component = dynamic_cast<PhComponent3d *>(outcome.component3d.get());
+  auto *component = dynamic_cast<PhComponent3d *>(outcome.component.get());
   ASSERT_NE(component, nullptr);
   EXPECT_EQ(component->ensureScriptHost().scriptAsset().shared(), script);
   EXPECT_TRUE(component->ensureScriptHost().scriptMissing());

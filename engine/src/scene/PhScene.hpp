@@ -14,6 +14,7 @@
 #include <vector>
 
 class PhGpuCommandBuffer;
+class PhSceneNode;
 
 class PH_API PhScene : public PhObject {
 public:
@@ -63,6 +64,17 @@ public:
   // Flat list of addressable objects in the scene (nodes, components, ...),
   // used by editors to offer targets for cross-scene references. Default empty.
   virtual std::vector<PhObject *> collectObjects() const;
+  // The root of the scene's node tree, for scenes that have one (3D,
+  // Composite, 2D); null for one that does not (a graph).
+  virtual PhSceneNode *getRootSceneNode() const { return nullptr; }
+  // Where a node the editor adds under `parent` goes: what the editor's view
+  // looks at (a 3D camera's pivot, the middle of a 2D view). Called once the
+  // node is in the tree. Nothing by default.
+  virtual void placeNewNode(PhSceneNode & /*parent*/,
+                            PhSceneNode & /*node*/) const {}
+  // Where among its siblings a node the editor adds goes; past the end
+  // appends (in front of everything in a 2D tree, drawn in order).
+  virtual size_t newNodeIndex() const { return SIZE_MAX; }
   PhObject *findObjectById(std::string_view id) const;
   PhObject *findObjectByIdString(const std::string &id) const;
 

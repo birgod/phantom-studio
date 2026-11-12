@@ -616,9 +616,7 @@ void PhSceneView::showContextMenu(const QPointF &at,
   if (!kind)
     return;
   const std::string sceneId = baseSceneId();
-  const auto selectionKind = *kind == PhSceneKind::Scene3d
-                                 ? PhSelectionModel::Kind::Node3d
-                                 : PhSelectionModel::Kind::Layer;
+  const auto selectionKind = PhSelectionModel::Kind::Node;
 
   // What was clicked is what the menu is about: selected, unless it is one of
   // the selection already, which then stays whole (as in the outliner).

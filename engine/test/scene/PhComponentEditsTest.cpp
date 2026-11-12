@@ -59,8 +59,7 @@ public:
 
 TEST(PhComponentEditsTest, MovingReordersInOneStepAndUndoes) {
   Lights t;
-  t.commands.execute(
-      std::make_unique<PhMoveComponentCommand<PhNode3d>>(t.node, 0, 2));
+  t.commands.execute(std::make_unique<PhMoveComponentCommand>(t.node, 0, 2));
   EXPECT_EQ(t.order(), (std::vector<float>{2, 3, 1}));
   EXPECT_EQ(t.node->getComponentIndex(t.lights[0]), 2u);
   EXPECT_EQ(t.lights[0]->getNode(), t.node) << "never detached";
@@ -74,8 +73,7 @@ TEST(PhComponentEditsTest, MovingReordersInOneStepAndUndoes) {
 
 TEST(PhComponentEditsTest, UndoingARemovalPutsItBackWhereItWas) {
   Lights t;
-  t.commands.execute(
-      std::make_unique<PhRemoveComponentCommand<PhNode3d>>(t.node, 1));
+  t.commands.execute(std::make_unique<PhRemoveComponentCommand>(t.node, 1));
   EXPECT_EQ(t.order(), (std::vector<float>{1, 3}));
   t.commands.undo();
   EXPECT_EQ(t.order(), (std::vector<float>{1, 2, 3}));
@@ -144,13 +142,15 @@ TEST(PhComponentEditsTest, PastingAsNewMakesAnotherOne) {
   from.lights[0]->setIntensity(9.0f);
   const std::string copy = phCopyComponent(*from.lights[0]);
 
-  auto pasted = phPasteComponent3d(copy);
+  auto pasted = phPasteComponent(copy);
   auto *light = dynamic_cast<PhLightComponent3d *>(pasted.get());
   ASSERT_NE(light, nullptr);
   EXPECT_FLOAT_EQ(light->getIntensity(), 9.0f);
   EXPECT_NE(light->getId(), from.lights[0]->getId());
-  EXPECT_EQ(phPasteLayerComponent(copy), nullptr)
-      << "a 3D copy is not a 2D one";
+  EXPECT_EQ(phReadCopiedComponent(copy)->kind, "Component3d");
+  PhLayer layer("Layer");
+  EXPECT_FALSE(layer.acceptsComponent(*pasted))
+      << "a 3D component does not go on a layer";
 }
 
 TEST(PhComponentEditsTest, AComponentCopyIsNotANodeCopy) {

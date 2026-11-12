@@ -10,9 +10,9 @@
 
 class PhNode3d;
 class PhLayer;
-class PhComponent3d;
-class PhLayerComponent;
+class PhNodeComponent;
 class PhGraphNode;
+class PhSceneNode;
 class PhResource;
 class PhAssetServer;
 class PhResourceServer;
@@ -39,16 +39,15 @@ struct PhDropPayload {
 // Where a payload is being dropped. Adding a destination is adding an enum
 // value plus a handler -- no new public method, which is why the graph scene
 // fits without growing the API.
-// Component3d / LayerComponent land *on an existing node* rather than making a
-// new one: dropping a script onto a node is how a script class becomes a
-// component.
+// Component lands *on an existing node* rather than making a new one:
+// dropping a script onto a node is how a script class becomes a component.
 enum class PhDropTarget {
   Scene3d,
   SceneComposite,
+  Scene2d,
   SceneGraph,
   PropertySlot,
-  Component3d,
-  LayerComponent
+  Component
 };
 
 // Destination detail. Only the fields its target uses are read.
@@ -56,7 +55,10 @@ struct PhDropSlot {
   // PropertySlot: reflected type the slot accepts. A payload resolving to
   // something else is rejected.
   std::string acceptedTypeName;
-  // Component3d / LayerComponent: which class in a multi-class script to
+  // Component: the component base the node takes (its PhMeta::ComponentBase,
+  // "Component3d"), which the script's object is made as.
+  std::string componentBase;
+  // Component: which class in a multi-class script to
   // attach. Empty means the script's only class, and a drop of a script with
   // several is rejected rather than guessed at -- the editor asks first.
   std::string scriptClassName;
@@ -72,10 +74,11 @@ struct PH_API PhDropOutcome {
   std::unique_ptr<PhNode3d> node3d;
   std::unique_ptr<PhLayer> node2d;
   std::shared_ptr<PhGraphNode> graphNode;
+  // Scene2d: a node of the 2D scene (a texture becomes a sprite).
+  std::unique_ptr<PhSceneNode> node;
   std::shared_ptr<PhResource> resource;
   // Components come out shared: that is how nodes take ownership of them.
-  std::shared_ptr<PhComponent3d> component3d;
-  std::shared_ptr<PhLayerComponent> component2d;
+  std::shared_ptr<PhNodeComponent> component;
 
   PhDropOutcome();
   PhDropOutcome(PhDropOutcome &&) noexcept;
@@ -83,8 +86,7 @@ struct PH_API PhDropOutcome {
   ~PhDropOutcome();
 
   explicit operator bool() const {
-    return node3d || node2d || graphNode || resource || component3d ||
-           component2d;
+    return node3d || node2d || graphNode || resource || component || node;
   }
 };
 

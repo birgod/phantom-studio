@@ -20,7 +20,10 @@
 #include "PhMeshComponent3d.hpp"
 #include "PhMeshRendererComponent3d.hpp"
 #include "PhMovieResource.hpp"
+#include "PhNode2d.hpp"
 #include "PhNode3d.hpp"
+#include "PhNodeComponent.hpp"
+#include "PhObjectPreset.hpp"
 #include "PhPbrMaterial3dResource.hpp"
 #include "PhRef.hpp"
 #include "PhRenderTextureResource.hpp"
@@ -32,6 +35,7 @@
 #include "PhScriptHost.hpp"
 #include "PhScriptResource.hpp"
 #include "PhScriptingServer.hpp"
+#include "PhSpriteComponent2d.hpp"
 #include "PhSpriteLayerComponent.hpp"
 #include "PhTextureResource.hpp"
 #include "PhTypeChain.hpp"
@@ -342,8 +346,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     return outcome;
   }
 
-  case PhDropTarget::Component3d:
-  case PhDropTarget::LayerComponent: {
+  case PhDropTarget::Component: {
     auto script = scriptFromPayload(*this, payload);
     if (!script)
       return outcome;
@@ -365,15 +368,12 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
       object.setName(name);
     };
 
-    if (target == PhDropTarget::Component3d) {
-      auto component = std::make_shared<PhComponent3d>();
-      attach(*component);
-      outcome.component3d = std::move(component);
-    } else {
-      auto component = std::make_shared<PhLayerComponent>();
-      attach(*component);
-      outcome.component2d = std::move(component);
-    }
+    auto component = phCreateComponentInstance<PhNodeComponent>(
+        slot.componentBase.empty() ? "Component3d" : slot.componentBase);
+    if (!component)
+      return outcome;
+    attach(*component);
+    outcome.component = std::move(component);
     return outcome;
   }
 
@@ -391,6 +391,23 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     if (node && slot.hasPosition)
       node->setPosition(slot.position);
     outcome.node2d = std::move(node);
+    return outcome;
+  }
+
+  case PhDropTarget::Scene2d: {
+    // A texture becomes a sprite showing it, named after its file.
+    auto texture =
+        std::dynamic_pointer_cast<PhTextureResource>(resolveResource(payload));
+    if (!texture)
+      return outcome;
+    auto node = std::make_unique<PhNode2d>(
+        payload.path.empty() ? texture->getName() : stemOf(payload.path));
+    auto sprite = std::make_shared<PhSpriteComponent2d>();
+    sprite->setTexture(PhRef<PhTextureResource>(std::move(texture)));
+    node->addComponent(std::move(sprite));
+    if (slot.hasPosition)
+      node->setPosition(slot.position);
+    outcome.node = std::move(node);
     return outcome;
   }
 
@@ -482,8 +499,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
   case PhDropTarget::SceneGraph:
     return _impl->factoriesGraph.find(payload.typeName) != nullptr;
 
-  case PhDropTarget::Component3d:
-  case PhDropTarget::LayerComponent:
+  case PhDropTarget::Component:
     // Answered from the declared type alone: compiling the script to count its
     // classes is resolve()'s job, not the hover feedback's.
     return PhTypeChain::derivesFrom(payload.typeName, "ScriptResource");
@@ -493,6 +509,9 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
            _impl->factories2d.find(payload.typeName) != nullptr ||
            PhTypeChain::derivesFrom(payload.typeName, "TextureResource") ||
            PhMediaPlayback::isSourceType(payload.typeName);
+
+  case PhDropTarget::Scene2d:
+    return PhTypeChain::derivesFrom(payload.typeName, "TextureResource");
 
   case PhDropTarget::Scene3d:
     return endsWith(payload.path, ".prefab") ||

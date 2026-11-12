@@ -3,7 +3,6 @@
 #include "PhEditorApi.hpp"
 #include "PhSelectionModel.hpp"
 #include <PhDropServer.hpp>
-#include <PhLayer.hpp>
 #include <PhPropertyEditSession.hpp>
 #include <PhQuaternion.hpp>
 #include <PhRef.hpp>
@@ -22,7 +21,8 @@
 #include <optional>
 #include <string>
 
-class PhNode3d;
+class PhNodeComponent;
+class PhSceneNode;
 class PhResource;
 class PhScene;
 class PhSceneRuntime;
@@ -51,50 +51,12 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(quintptr nodeKey READ nodeKey NOTIFY nodeChanged)
   Q_PROPERTY(qulonglong revision READ revision NOTIFY revisionChanged)
 
-  Q_PROPERTY(float posX READ posX WRITE setPosX NOTIFY nodeChanged)
-  Q_PROPERTY(float posY READ posY WRITE setPosY NOTIFY nodeChanged)
-  Q_PROPERTY(float posZ READ posZ WRITE setPosZ NOTIFY nodeChanged)
-
-  Q_PROPERTY(float scaleX READ scaleX WRITE setScaleX NOTIFY nodeChanged)
-  Q_PROPERTY(float scaleY READ scaleY WRITE setScaleY NOTIFY nodeChanged)
-  Q_PROPERTY(float scaleZ READ scaleZ WRITE setScaleZ NOTIFY nodeChanged)
-
-  Q_PROPERTY(float rotX READ rotX WRITE setRotX NOTIFY nodeChanged)
-  Q_PROPERTY(float rotY READ rotY WRITE setRotY NOTIFY nodeChanged)
-  Q_PROPERTY(float rotZ READ rotZ WRITE setRotZ NOTIFY nodeChanged)
-
-  Q_PROPERTY(QVariantList components READ components NOTIFY nodeChanged)
-  Q_PROPERTY(QStringList componentTypes READ componentTypes CONSTANT)
-
-  Q_PROPERTY(QVariantMap positionMeta READ positionMeta CONSTANT)
-  Q_PROPERTY(QVariantMap rotationMeta READ rotationMeta CONSTANT)
-  Q_PROPERTY(QVariantMap scaleMeta READ scaleMeta CONSTANT)
-
+  // A node of any kind (a 3D node, a layer, a 2D node): its Transform card's
+  // rows (PhMeta::TransformProperties, drawn like any reflected row) and its
+  // components.
   Q_PROPERTY(bool hasNode READ hasNode NOTIFY nodeChanged)
-
-  // ── 2D node properties ───────────────────────────────────────────────────
-  Q_PROPERTY(bool hasLayer READ hasLayer NOTIFY node2dChanged)
-  Q_PROPERTY(QString name2d READ name2d NOTIFY node2dChanged)
-  Q_PROPERTY(bool active2d READ active2d NOTIFY node2dChanged)
-  Q_PROPERTY(QString tag2d READ tag2d NOTIFY node2dChanged)
-  Q_PROPERTY(quintptr nodeKey2d READ nodeKey2d NOTIFY node2dChanged)
-
-  Q_PROPERTY(float posX2d READ posX2d WRITE setPosX2d NOTIFY node2dChanged)
-  Q_PROPERTY(float posY2d READ posY2d WRITE setPosY2d NOTIFY node2dChanged)
-  Q_PROPERTY(float rot2d READ rot2d WRITE setRot2d NOTIFY node2dChanged)
-  Q_PROPERTY(
-      float scaleX2d READ scaleX2d WRITE setScaleX2d NOTIFY node2dChanged)
-  Q_PROPERTY(
-      float scaleY2d READ scaleY2d WRITE setScaleY2d NOTIFY node2dChanged)
-  Q_PROPERTY(float sizeW READ sizeW WRITE setSizeW NOTIFY node2dChanged)
-  Q_PROPERTY(float sizeH READ sizeH WRITE setSizeH NOTIFY node2dChanged)
-  Q_PROPERTY(float pivotX READ pivotX WRITE setPivotX NOTIFY node2dChanged)
-  Q_PROPERTY(float pivotY READ pivotY WRITE setPivotY NOTIFY node2dChanged)
-  Q_PROPERTY(
-      float opacity2d READ opacity2d WRITE setOpacity2d NOTIFY node2dChanged)
-
-  Q_PROPERTY(QVariantList components2d READ components2d NOTIFY node2dChanged)
-  Q_PROPERTY(QStringList componentTypes2d READ componentTypes2d CONSTANT)
+  Q_PROPERTY(QVariantList transformRows READ transformRows NOTIFY nodeChanged)
+  Q_PROPERTY(QVariantList components READ components NOTIFY nodeChanged)
 
   Q_PROPERTY(bool hasResource READ hasResource NOTIFY resourceChanged)
   Q_PROPERTY(QString resourceName READ resourceName NOTIFY resourceChanged)
@@ -155,11 +117,9 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   // active one; 0 when it shows something else (an asset).
   Q_PROPERTY(
       int selectionCount READ selectionCount NOTIFY selectionCountChanged)
-  // Over a multi-selection: the transform channels whose value differs among
-  // the selected objects ("posX", "rotY", "sizeW", ...: true), and how many of
-  // the panel's components are left out for not being on every one of them.
-  // Reflected rows say the same with their own "mixed".
-  Q_PROPERTY(QVariantMap mixed READ mixed NOTIFY mixedChanged)
+  // Over a multi-selection: how many of the panel's components are left out
+  // for not being on every one of them. Rows say what differs with their own
+  // "mixed" (and "mixedChannels" for a vector).
   Q_PROPERTY(
       int hiddenComponentCount READ hiddenComponentCount NOTIFY mixedChanged)
   Q_PROPERTY(QString headerIcon READ headerIcon NOTIFY headerChanged)
@@ -239,10 +199,6 @@ public:
   qulonglong revision() const { return _revision; }
   bool hasNode() const { return !_nodeId.empty(); }
 
-  void setLayerId(const std::string &sceneId, const std::string &nodeId);
-  bool hasLayer() const { return !_node2dId.empty(); }
-  quintptr nodeKey2d() const;
-
   void setSelection(const PhSelectionModel::Selection &selection);
 
   void setResource(std::shared_ptr<PhResource> resource);
@@ -313,35 +269,6 @@ public:
   Q_INVOKABLE void pauseScene(); // toggles pause/resume while running
   Q_INVOKABLE void stepScene();
 
-  QString name2d() const;
-  bool active2d() const;
-  QString tag2d() const;
-
-  float posX2d() const;
-  void setPosX2d(float v);
-  float posY2d() const;
-  void setPosY2d(float v);
-  float rot2d() const;
-  void setRot2d(float v);
-  float scaleX2d() const;
-  void setScaleX2d(float v);
-  float scaleY2d() const;
-  void setScaleY2d(float v);
-  float sizeW() const;
-  void setSizeW(float v);
-  float sizeH() const;
-  void setSizeH(float v);
-  float pivotX() const;
-  void setPivotX(float v);
-  float pivotY() const;
-  void setPivotY(float v);
-  float opacity2d() const;
-  void setOpacity2d(float v);
-
-  QVariantList components2d() const;
-  QStringList componentTypes2d() const;
-  Q_INVOKABLE void addLayerComponent(const QString &typeName);
-
   // Dropping a script asset onto the component list attaches it, the same way
   // dropping it onto the node's outliner row does.
   Q_INVOKABLE bool canDropComponent(const QString &descriptor) const;
@@ -350,48 +277,19 @@ public:
   // just made rather than dragged, and everything after that is identical.
   bool attachScriptAsset(const QString &assetPath);
   Q_INVOKABLE void showAddComponentMenu();
-  Q_INVOKABLE void showAddComponentMenu2d();
-  Q_INVOKABLE void removeLayerComponentAt(int index);
-  Q_INVOKABLE void setLayerComponentProperty(int componentIndex,
-                                             const QString &name,
-                                             const QVariant &value);
 
   QString name() const;
   bool active() const;
   QString tag() const;
 
-  float posX() const;
-  void setPosX(float v);
-  float posY() const;
-  void setPosY(float v);
-  float posZ() const;
-  void setPosZ(float v);
-
-  float scaleX() const;
-  void setScaleX(float v);
-  float scaleY() const;
-  void setScaleY(float v);
-  float scaleZ() const;
-  void setScaleZ(float v);
-
-  float rotX() const;
-  void setRotX(float v);
-  float rotY() const;
-  void setRotY(float v);
-  float rotZ() const;
-  void setRotZ(float v);
-
-  // A relative edit (phRelativeChange) of one transform channel -- named as
-  // mixed() names it: "posX", "rotY", "sizeW", "opacity2d", ... -- applied to
-  // each selected node's own value.
-  Q_INVOKABLE void adjustTransform(const QString &channel,
-                                   const QVariant &edit);
-
-  QVariantMap positionMeta() const;
-  QVariantMap rotationMeta() const;
-  QVariantMap scaleMeta() const;
+  // A Transform card row, on the panel's node and every other selected one,
+  // each from its own value: a vector edit names the channels it changes.
+  Q_INVOKABLE void setTransformProperty(const QString &name,
+                                        const QVariant &value);
+  QVariantList transformRows() const;
 
   QVariantList components() const;
+  // The components the panel's node can take (its PhMeta::ComponentBase's).
   QStringList componentTypes() const;
 
   Q_INVOKABLE void setResourceFromAssetPath(const QString &assetPath);
@@ -405,11 +303,6 @@ public:
   Q_INVOKABLE void setRefPropertyFromAsset(int componentIndex,
                                            const QString &propName,
                                            const QString &assetPath);
-  Q_INVOKABLE void setRefProperty2d(int componentIndex, const QString &propName,
-                                    const QString &objectId);
-  Q_INVOKABLE void setRefPropertyFromAsset2d(int componentIndex,
-                                             const QString &propName,
-                                             const QString &assetPath);
   Q_INVOKABLE void setComponentProperty(int componentIndex, const QString &name,
                                         const QVariant &value);
 
@@ -464,58 +357,54 @@ public:
   // Add a component carrying a script written on the object itself, from the
   // language's own template. The other route -- a script asset -- is the same
   // menu one entry up.
-  Q_INVOKABLE bool addEmbeddedScriptComponent(const QString &language,
-                                              bool is2d = false);
+  Q_INVOKABLE bool addEmbeddedScriptComponent(const QString &language);
 
   Q_INVOKABLE void editComponentScript(int index);
   Q_INVOKABLE void removeComponentScript(int index);
-  Q_INVOKABLE void editLayerComponentScript(int index);
-  Q_INVOKABLE void removeLayerComponentScript(int index);
   // Point the slot at another script, keeping the values authored against the
   // old one. What a missing script needs: removing and re-adding loses them.
   Q_INVOKABLE void reassignComponentScript(int index);
-  Q_INVOKABLE void reassignLayerComponentScript(int index);
 
   // ── Component cards ──────────────────────────────────────────────────────
   // `index` is the component's place on the active node, as the card's
-  // modelData.index says; `is2d` which list it is in. The card's own switches
+  // modelData.index says. The card's own switches
   // (enabled, locked) are plain property edits: setComponentProperty.
   //
   // The card's menu: Reset, Move Up / Down, Copy, Paste As New, Paste Values,
   // Duplicate, Remove, Collapse / Expand All.
-  Q_INVOKABLE void showComponentMenu(int index, bool is2d);
+  Q_INVOKABLE void showComponentMenu(int index);
   // Back to a new component's values, here and on the same type of every other
   // selected node. One step to undo.
-  Q_INVOKABLE void resetComponent(int index, bool is2d);
-  Q_INVOKABLE void copyComponent(int index, bool is2d);
+  Q_INVOKABLE void resetComponent(int index);
+  Q_INVOKABLE void copyComponent(int index);
   // What the clipboard holds, as a new component on every selected node.
-  Q_INVOKABLE void pasteComponentAsNew(bool is2d);
+  Q_INVOKABLE void pasteComponentAsNew();
   // The clipboard's values onto this component and its counterparts.
-  Q_INVOKABLE void pasteComponentValues(int index, bool is2d);
+  Q_INVOKABLE void pasteComponentValues(int index);
   // A command the component's type offers (PhMeta::ComponentCommands), built
   // from it alone, here and on the same type of every other selected node.
-  void setComponentCommand(int index, bool is2d, const std::string &command);
+  void setComponentCommand(int index, const std::string &command);
   // A copy right after it, on the active node.
-  Q_INVOKABLE void duplicateComponent(int index, bool is2d);
+  Q_INVOKABLE void duplicateComponent(int index);
   // Reorders the active node: the component at `index` goes in front of the
   // one at `before`, or last when `before` is negative. Dragging a card.
-  Q_INVOKABLE void moveComponent(int index, int before, bool is2d);
+  Q_INVOKABLE void moveComponent(int index, int before);
   // One card up (-1) or down (+1), past components the panel does not show.
-  Q_INVOKABLE void moveComponentBy(int index, int step, bool is2d);
+  Q_INVOKABLE void moveComponentBy(int index, int step);
   // The drag descriptor a card's header carries out of the panel: the
   // component as an object (PhDragItem), which the outliner takes as "move it
   // onto this node" and a reference field as the object itself.
-  Q_INVOKABLE QString componentDrag(int index, bool is2d) const;
+  Q_INVOKABLE QString componentDrag(int index) const;
 
-  // The transform card's menu: Reset (position, rotation, scale), Copy
-  // Transform, Paste Transform -- the latter two on the selection.
-  Q_INVOKABLE void showTransformMenu(bool is2d);
+  // The transform card's menu: Reset, Copy Transform, Paste Transform -- on
+  // the selection. What it covers is what the transform lock covers.
+  Q_INVOKABLE void showTransformMenu();
   // A row's menu, from a right-click on its label: Reset to Default, Copy
   // Value, Paste Value -- and for a graph node, Drive From a Pin / Remove the
   // Pin. `target` says whose row it is: "node" (a transform
   // row), "component" (the card at `index`), "object" (a graph node) or
   // "resource". `editable` is false for a row that cannot be written.
-  Q_INVOKABLE void showPropertyMenu(const QString &target, int index, bool is2d,
+  Q_INVOKABLE void showPropertyMenu(const QString &target, int index,
                                     const QString &name, bool editable);
 
   Q_INVOKABLE void runScriptResource();
@@ -526,7 +415,6 @@ public:
   // ── Unified identity header ──────────────────────────────────────────────
   bool hasHeader() const;
   int selectionCount() const { return _selectionCount; }
-  QVariantMap mixed() const { return _mixed; }
   int hiddenComponentCount() const { return _hiddenComponentCount; }
   QString headerIcon() const;
   QString headerColor() const;
@@ -611,7 +499,6 @@ public:
 signals:
   void nodeChanged();
   void revisionChanged();
-  void node2dChanged();
   void resourceChanged();
   void scriptRunResultChanged();
   void sceneChanged();
@@ -642,15 +529,13 @@ private:
   // The rest of the shared selection: objects of the panel's object's kind in
   // its scene, which edits reach as well.
   std::vector<std::string> _selectionOthers;
-  QVariantMap _mixed;
   int _hiddenComponentCount = 0;
   // Compare the panel's node with the rest of the selection (from `directory`,
   // or the live scene when there is none): mark what differs and keep only
   // the components every one of them has.
-  void mergeSelection3d(const PhSceneObjectDirectory *directory);
-  void mergeSelection2d(const PhSceneObjectDirectory *directory);
-  void setMixed(QVariantMap mixed, int hiddenComponents);
-  std::array<std::string, 3> activeIds() const;
+  void mergeSelection(const PhSceneObjectDirectory *directory);
+  void setHiddenComponentCount(int hidden);
+  std::array<std::string, 2> activeIds() const;
   void refreshSelectionSnapshots();
   // Both script-attach routes go through these: resolve a payload into a
   // component, asking which class when the script has several and nothing has
@@ -661,7 +546,7 @@ private:
   bool addScriptComponents(
       std::vector<std::pair<PhDropPayload, PhDropSlot>> scripts);
 
-  enum class HeaderKind { None, Node3d, Layer, Object, Resource, Scene };
+  enum class HeaderKind { None, Node, Object, Resource, Scene };
   HeaderKind headerKind() const;
   // The editable object behind the header (node/object), or null for
   // scene/resource. setHeaderName/Active/Tag route a reflected write to it and
@@ -681,16 +566,11 @@ private:
   // pending state resolves deterministically, regardless of directory-publish
   // timing.
   void confirmHeaderLockFromRuntime();
-  void refreshFromLayerChange(uint64_t revision);
-  void refreshFromLocalEdit2d();
   void refreshFromResourceChange(uint64_t revision);
   void refreshFromResourceLocalEdit(bool queueRuntimeUpdate = true);
   void scheduleResourceRefresh(uint64_t revision);
   void queueResourceRuntimeUpdate(PhResource *resource);
-  void refreshRotCache() const;
-  void refreshComponentSnapshots(bool emitChanged);
-  void refreshComponentSnapshot(bool emitChanged);
-  void refreshLayerComponentSnapshot(bool emitChanged);
+  void refreshNodeSnapshot(bool emitChanged);
 
   // While an edit gesture is live (slider drag / typing in a component field),
   // these swallow the model-rebuild signals. nodeChanged reassigns the
@@ -699,10 +579,9 @@ private:
   // handle sticks and the value stops following). The final endEdit() refresh
   // re-syncs the whole panel once, after _editGestureActive is cleared.
   // Take the script off an object, whichever kind of component row asked.
-  void removeObjectScript(const QString &objectId, bool is2d);
-  void reassignObjectScript(const QString &objectId, bool is2d);
+  void removeObjectScript(const QString &objectId);
+  void reassignObjectScript(const QString &objectId);
   void emitNodeChanged();
-  void emitLayerChanged();
   void emitObjectChanged();
   void emitResourceChanged();
   void emitSceneChanged();
@@ -748,16 +627,6 @@ private:
   void postEdit(const std::shared_ptr<PhSceneRuntime> &runtime,
                 uint64_t sessionId, EditTarget target, EditMaker make,
                 bool toSelection = true);
-  // A transform property of the panel's node and every other selected node,
-  // each from its own current value: changing one channel leaves the others
-  // of every node where they were. `valueFor(node, active)` runs on the
-  // runtime thread.
-  void applyTransform(const std::string &activeId, std::string name,
-                      std::function<PhVariant(PhObject *, bool)> valueFor,
-                      std::function<void()> refresh);
-  // One Euler angle (0 = X) of the panel's node and every other selected node,
-  // in degrees.
-  void applyEulerChange(int axis, std::function<float(float)> change);
   uint64_t editSessionIdFor(const std::string &sceneId) const;
   void finishEdit(bool refreshAfterCommit);
   bool hasSceneId(const std::string &sceneId) const;
@@ -768,10 +637,8 @@ private:
   template <class T>
   T *resolveSceneObjectById(const std::string &sceneId,
                             const std::string &id) const;
-  PhNode3d *resolveNode3dById(const std::string &sceneId,
-                              const std::string &nodeId) const;
-  PhLayer *resolveLayerById(const std::string &sceneId,
-                            const std::string &nodeId) const;
+  PhSceneNode *resolveNodeById(const std::string &sceneId,
+                               const std::string &nodeId) const;
   PhObject *resolveObjectById(const std::string &sceneId,
                               const std::string &objectId) const;
   std::shared_ptr<PhSceneRuntime>
@@ -785,40 +652,29 @@ private:
   // conflict with, or that lacks what it requires, or that is locked, is left
   // out. Removing takes the active node's component at `index` and, from the
   // others, their first of the same type.
-  template <class NodeT, class ComponentT>
   bool addToSelection(
-      const std::string &activeId,
-      const std::vector<std::function<std::shared_ptr<ComponentT>()>> &makers,
-      std::function<void()> refresh);
-  template <class NodeT>
-  void removeFromSelection(const std::string &activeId, int index,
-                           std::function<void()> refresh);
+      const std::vector<std::function<std::shared_ptr<PhNodeComponent>()>>
+          &makers);
+  void removeFromSelection(int index);
   // The component values commands (reset, paste values) on the active node's
   // component at `index` and its counterparts, as one step to undo.
-  template <class NodeT>
   void setComponentValues(
       int index, std::function<std::unique_ptr<PhCommand>(PhObject *)> make);
-  template <class NodeT> void moveComponentOnNode(int index, int to, int step);
-  template <class NodeT> void duplicateComponentOnNode(int index);
-  // The active node's id and refresh for one list.
-  const std::string &componentNodeId(bool is2d) const {
-    return is2d ? _node2dId : _nodeId;
-  }
-  void refreshComponents(bool is2d);
+  void moveComponentOnNode(int index, int to, int step);
+  void refreshComponents();
   // Whose row a row menu acts on, resolved on the runtime thread; null for a
   // resource, which lives here.
   std::function<PhObject *(PhScene &)> rowTarget(const QString &target,
-                                                 int index, bool is2d) const;
+                                                 int index) const;
   // The row's value, read where it lives (Copy Value).
-  std::string copyRowValue(const QString &target, int index, bool is2d,
+  std::string copyRowValue(const QString &target, int index,
                            const std::string &name);
   // A value for the row of each selected object, from its own object.
-  void setRowValue(const QString &target, int index, bool is2d,
-                   const std::string &name,
+  void setRowValue(const QString &target, int index, const std::string &name,
                    std::function<PhVariant(PhObject &)> valueFor);
   // Several properties of the selected nodes, as one step named `label`.
   void setNodeValues(
-      bool is2d, std::string label,
+      std::string label,
       std::function<std::vector<std::pair<std::string, PhVariant>>(PhObject &)>
           valuesFor);
   void refreshAfterRuntimePropertyEdit(
@@ -894,11 +750,11 @@ private:
   bool _mediaThumbnailStored = false;
   QTimer *_mediaTimer = nullptr;
   std::string _nodeId;
-  std::string _node2dId;
   std::string _objectId;
   std::string _sceneId;
   QString _nodeNameSnapshot;
   QString _nodeTagSnapshot;
+  QString _nodeTypeNameSnapshot; // the node's reflected type ("Node3d")
   bool _nodeActiveSnapshot = false;
   bool _nodeLockedSnapshot = false;     // effective
   bool _nodeSelfLockedSnapshot = false; // own flag
@@ -906,23 +762,7 @@ private:
   // Locked value the user just requested; holds until the (lagging) directory
   // snapshot confirms it, so an in-flight stale read can't revert the toggle.
   std::optional<bool> _nodeLockPending;
-  PhVector3f _nodePositionSnapshot = PhVector3f(0.0f, 0.0f, 0.0f);
-  PhVector3f _nodeScaleSnapshot = PhVector3f(1.0f, 1.0f, 1.0f);
-  PhQuaternionf _nodeRotationSnapshot = PhQuaternionf::Identity();
-  PhVector3f _nodeEulerHintSnapshot = PhVector3f::Zero();
-  QString _node2dNameSnapshot;
-  QString _node2dTagSnapshot;
-  bool _node2dActiveSnapshot = false;
-  bool _node2dLockedSnapshot = false;
-  bool _node2dSelfLockedSnapshot = false;
-  bool _node2dTransformLockedSnapshot = false;
-  std::optional<bool> _node2dLockPending;
-  PhVector2f _node2dPositionSnapshot = PhVector2f(0.0f, 0.0f);
-  float _node2dRotationSnapshot = 0.0f;
-  PhVector2f _node2dScaleSnapshot = PhVector2f(1.0f, 1.0f);
-  PhVector2f _node2dSizeSnapshot = PhVector2f(0.0f, 0.0f);
-  PhVector2f _node2dPivotSnapshot = PhVector2f(0.5f, 0.5f);
-  float _node2dOpacitySnapshot = 1.0f;
+  QVariantList _transformRowsSnapshot;
   QString _objectNameSnapshot;
   QString _objectTypeNameSnapshot;
   bool _objectLockedSnapshot = false;
@@ -941,7 +781,6 @@ private:
   bool _scenePausedSnapshot = false;
   QVariantList _scenePropertiesSnapshot;
   QVariantList _componentsSnapshot;
-  QVariantList _components2dSnapshot;
   uint64_t _resourcePropertyChangeConnectionId = 0;
   uint64_t _revision = 0;
   uint64_t _pendingRevision = 0;
@@ -952,13 +791,4 @@ private:
   PhResourceServer *_rs = nullptr;
   PhCommandServer *_cs = nullptr;
   size_t _historyCallbackId = 0;
-
-  // The Euler angles shown for the panel's node, in degrees (see
-  // PhQuaternionf::toEulerYXZ). Remade whenever the node is read anew, from
-  // its rotation and its hint (PhNode3d::eulerHint): a rotation has more than
-  // one Euler triple, and the hint says which one was typed.
-  mutable float _cachedRotX = 0.0f;
-  mutable float _cachedRotY = 0.0f;
-  mutable float _cachedRotZ = 0.0f;
-  mutable bool _rotCacheValid = false;
 };

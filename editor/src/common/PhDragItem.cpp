@@ -81,6 +81,8 @@ std::optional<PhDropTarget> PhDragItem::sceneTarget(PhScene::SceneType type) {
     return PhDropTarget::SceneComposite;
   case PhScene::SceneType::Scene3D:
     return PhDropTarget::Scene3d;
+  case PhScene::SceneType::Scene2D:
+    return PhDropTarget::Scene2d;
   case PhScene::SceneType::SceneGraph:
     return PhDropTarget::SceneGraph;
   case PhScene::SceneType::Custom:

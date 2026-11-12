@@ -17,7 +17,7 @@
 class PH_API PhInstantiateAsset3dCommand : public PhCommand {
   PhRef<PhNode3d> _parent;
   std::string _asset;
-  std::unique_ptr<PhInsertNodeCommand<PhNode3d>> _insert;
+  std::unique_ptr<PhInsertNodeCommand> _insert;
   std::string _label;
 
 public:

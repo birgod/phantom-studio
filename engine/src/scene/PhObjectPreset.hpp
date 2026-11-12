@@ -9,11 +9,10 @@
 #include <string>
 #include <vector>
 
-class PhNode3d;
-class PhLayer;
+class PhSceneNode;
 
 // Which scene a preset can be created in.
-enum class PhSceneKind { Scene3d, SceneComposite, Graph };
+enum class PhSceneKind { Scene3d, SceneComposite, Scene2d, Graph };
 
 // One entry in the "what can I add here?" catalog, whatever it is made of.
 //
@@ -54,14 +53,20 @@ public:
 };
 
 // What choosing a component preset makes, wherever it is chosen (the
-// outliner, a viewport): a node named after the preset carrying the component
-// and the companions it brings (type_meta "companionComponents" and
-// "presetCompanions"), not yet in any scene. Null when `componentType` names
-// no constructible component of that dimension.
-PH_API std::unique_ptr<PhNode3d>
-phMakePresetNode3d(const std::string &componentType);
-PH_API std::unique_ptr<PhLayer>
-phMakePresetLayer(const std::string &componentType);
+// outliner, a viewport): `node` -- a new one of the scene's kind -- named after
+// the preset, carrying the component and the companions it brings (type_meta
+// "companionComponents" and "presetCompanions"). False when `componentType`
+// names no constructible component of that kind.
+PH_API bool phFillPresetNode(PhSceneNode &node,
+                             const std::string &componentType);
+
+template <typename NodeT>
+std::unique_ptr<NodeT> phMakePresetNode(const std::string &componentType) {
+  auto node = std::make_unique<NodeT>();
+  if (!phFillPresetNode(*node, componentType))
+    return nullptr;
+  return node;
+}
 
 // Instantiate a reflected component by type name and return it as the requested
 // component base pointer (adjusting for the base-class offset, across any

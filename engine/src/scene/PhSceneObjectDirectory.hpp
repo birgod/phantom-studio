@@ -82,10 +82,10 @@ struct PH_API PhSceneObjectDirectoryEntry {
 
 struct PH_API PhSceneObjectKind {
   static constexpr std::string_view Object = "object";
-  static constexpr std::string_view Node3d = "node3d";
-  static constexpr std::string_view Layer = "layer";
-  static constexpr std::string_view Component3d = "component3d";
-  static constexpr std::string_view LayerComponent = "layerComponent";
+  // A node of any kind (PhSceneNode: a 3D node, a layer, a 2D node) and a
+  // component on one. Which kind is the scene's: one scene holds one kind.
+  static constexpr std::string_view Node = "node";
+  static constexpr std::string_view Component = "component";
   static constexpr std::string_view GraphNode = "graphNode";
 };
 

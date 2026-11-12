@@ -1428,13 +1428,13 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   }
 
   EXPECT_EQ(directory.rootObjectId, scene.getRootNode()->getId());
-  EXPECT_EQ(directory.rootObjectKind, PhSceneObjectKind::Node3d);
+  EXPECT_EQ(directory.rootObjectKind, PhSceneObjectKind::Node);
 
   ASSERT_NE(entry, nullptr);
   EXPECT_EQ(directory.findObject(node->getId()), entry);
   EXPECT_EQ(directory.findObject("missing"), nullptr);
   EXPECT_EQ(entry->name, "DirectoryNode");
-  EXPECT_EQ(entry->objectKind, PhSceneObjectKind::Node3d);
+  EXPECT_EQ(entry->objectKind, PhSceneObjectKind::Node);
   EXPECT_EQ(entry->typeName, "Node3d");
   EXPECT_EQ(entry->parentId, scene.getRootNode()->getId());
   EXPECT_EQ(entry->siblingIndex, 0);
@@ -1456,36 +1456,36 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   EXPECT_TRUE(childEntry->hiddenInHierarchy);
 
   ASSERT_NE(visibleComponentEntry, nullptr);
-  EXPECT_EQ(visibleComponentEntry->objectKind, PhSceneObjectKind::Component3d);
+  EXPECT_EQ(visibleComponentEntry->objectKind, PhSceneObjectKind::Component);
   EXPECT_EQ(visibleComponentEntry->parentId, node->getId());
   EXPECT_EQ(visibleComponentEntry->siblingIndex, 0);
   EXPECT_FALSE(visibleComponentEntry->active);
   EXPECT_FALSE(visibleComponentEntry->hiddenInHierarchy);
 
   ASSERT_NE(editorComponentEntry, nullptr);
-  EXPECT_EQ(editorComponentEntry->objectKind, PhSceneObjectKind::Component3d);
+  EXPECT_EQ(editorComponentEntry->objectKind, PhSceneObjectKind::Component);
   EXPECT_EQ(editorComponentEntry->parentId, node->getId());
   EXPECT_EQ(editorComponentEntry->siblingIndex, 1);
   EXPECT_TRUE(editorComponentEntry->active);
   EXPECT_TRUE(editorComponentEntry->hiddenInHierarchy);
 
   const auto rootChildren = directory.childObjects(scene.getRootNode()->getId(),
-                                                   PhSceneObjectKind::Node3d);
+                                                   PhSceneObjectKind::Node);
   ASSERT_EQ(rootChildren.size(), 1u);
   EXPECT_EQ(rootChildren.front(), entry);
   EXPECT_TRUE(
-      directory.childObjects(node->getId(), PhSceneObjectKind::Node3d).empty());
+      directory.childObjects(node->getId(), PhSceneObjectKind::Node).empty());
   const auto allNodeChildren =
-      directory.childObjects(node->getId(), PhSceneObjectKind::Node3d, true);
+      directory.childObjects(node->getId(), PhSceneObjectKind::Node, true);
   ASSERT_EQ(allNodeChildren.size(), 1u);
   EXPECT_EQ(allNodeChildren.front(), childEntry);
 
   const auto visibleComponents =
-      directory.childObjects(node->getId(), PhSceneObjectKind::Component3d);
+      directory.childObjects(node->getId(), PhSceneObjectKind::Component);
   ASSERT_EQ(visibleComponents.size(), 1u);
   EXPECT_EQ(visibleComponents.front(), visibleComponentEntry);
-  const auto allComponents = directory.childObjects(
-      node->getId(), PhSceneObjectKind::Component3d, true);
+  const auto allComponents =
+      directory.childObjects(node->getId(), PhSceneObjectKind::Component, true);
   ASSERT_EQ(allComponents.size(), 2u);
   EXPECT_EQ(allComponents[0], visibleComponentEntry);
   EXPECT_EQ(allComponents[1], editorComponentEntry);

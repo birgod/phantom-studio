@@ -1,13 +1,19 @@
 #include <PhCameraComponent2d.hpp>
 #include <PhComponent2d.hpp>
+#include <PhCreateNodeCommand.hpp>
+#include <PhDeleteNodeCommand.hpp>
 #include <PhLayer.hpp>
 #include <PhLayerComponent.hpp>
+#include <PhMoveGizmoComponent2d.hpp>
+#include <PhMoveNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
+#include <PhScene3d.hpp>
 #include <PhSpriteComponent2d.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhViewControllerComponent2d.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -187,4 +193,138 @@ TEST(PhScene2dTest, TheEditorsViewMapsItsPixelsToTheWorld) {
   const PhVector2f ndc = transformPoint(vp, -2.0f, 4.0f);
   EXPECT_NEAR(ndc.x(), -1.0f, 1e-5f);
   EXPECT_NEAR(ndc.y(), 1.0f, 1e-5f);
+}
+
+namespace {
+PhMouseButtonEvent leftButton(PhMouseButtonEvent::Action action, float x,
+                              float y) {
+  return {PhMouseButtonEvent::Button::Left, action, x, y, PhModNone};
+}
+} // namespace
+
+// The move gizmo carries the whole selection by the world-space drag, each
+// node in its own parent's frame; an arrow keeps the drag on its axis.
+TEST(PhScene2dTest, TheMoveGizmoMovesTheSelection) {
+  PhScene2d scene;
+  scene.setViewportSize(200, 100);
+  scene.setViewScale(50.0f);
+  PhNode2d *a = scene.createNode("A");
+  a->setPosition({1.0f, 0.0f});
+  PhNode2d *parent = scene.createNode("Parent");
+  parent->setPosition({-2.0f, 0.0f});
+  parent->setScale({2.0f, 2.0f});
+  PhNode2d *b = parent->createChild("B");
+  b->setPosition({0.5f, 0.25f});
+  auto gizmo = std::make_shared<PhMoveGizmoComponent2d>();
+  gizmo->setSelection({a->getId(), b->getId()});
+  a->addComponent(gizmo);
+
+  // A's origin is pixel (150, 50): the square between the arrows.
+  EXPECT_EQ(gizmo->handleAt(150.0f, 50.0f), PhMoveGizmo2dHandle::Free);
+  EXPECT_EQ(gizmo->handleAt(190.0f, 50.0f), PhMoveGizmo2dHandle::X);
+  EXPECT_EQ(gizmo->handleAt(150.0f, 10.0f), PhMoveGizmo2dHandle::Y);
+  EXPECT_EQ(gizmo->handleAt(20.0f, 90.0f), PhMoveGizmo2dHandle::None);
+
+  EXPECT_TRUE(scene.dispatchEvent(
+      leftButton(PhMouseButtonEvent::Action::Press, 150.0f, 50.0f)));
+  EXPECT_TRUE(gizmo->isDragging());
+  scene.dispatchEvent(PhMouseMoveEvent{175.0f, 25.0f, 25.0f, -25.0f});
+  scene.dispatchEvent(
+      leftButton(PhMouseButtonEvent::Action::Release, 175.0f, 25.0f));
+  EXPECT_FALSE(gizmo->isDragging());
+  EXPECT_NEAR(a->position().x(), 1.5f, 1e-4f);
+  EXPECT_NEAR(a->position().y(), 0.5f, 1e-4f);
+  // Half a unit in the world is a quarter in its scaled parent.
+  EXPECT_NEAR(b->position().x(), 0.75f, 1e-4f);
+  EXPECT_NEAR(b->position().y(), 0.5f, 1e-4f);
+
+  // Along X only, wherever the cursor goes.
+  const PhVector2f at = a->position();
+  scene.dispatchEvent(
+      leftButton(PhMouseButtonEvent::Action::Press, 175.0f + 40.0f, 25.0f));
+  EXPECT_EQ(gizmo->pressedHandle(), PhMoveGizmo2dHandle::X);
+  scene.dispatchEvent(PhMouseMoveEvent{225.0f, 60.0f, 10.0f, 35.0f});
+  scene.dispatchEvent(
+      leftButton(PhMouseButtonEvent::Action::Release, 225.0f, 60.0f));
+  EXPECT_NEAR(a->position().x(), at.x() + 0.2f, 1e-4f);
+  EXPECT_NEAR(a->position().y(), at.y(), 1e-4f);
+
+  // A locked transform does not move.
+  a->setTransformLocked(true);
+  EXPECT_EQ(gizmo->handleAt(200.0f, 25.0f), PhMoveGizmo2dHandle::None);
+}
+
+// The wheel zooms about the cursor: the world point under it stays there.
+TEST(PhScene2dTest, TheViewZoomsAboutTheCursor) {
+  PhScene2d scene;
+  scene.setViewportSize(200, 100);
+  scene.setViewScale(100.0f);
+  auto controller = std::make_shared<PhViewControllerComponent2d>();
+  scene.getRootNode()->addComponent(controller);
+
+  scene.dispatchEvent(PhMouseMoveEvent{150.0f, 50.0f, 0.0f, 0.0f});
+  const PhVector2f under = scene.viewportToWorld(150.0f, 50.0f);
+  PhMouseScrollEvent scroll;
+  scroll.dy = 1.0f;
+  EXPECT_TRUE(scene.dispatchEvent(scroll));
+  EXPECT_GT(scene.getViewScale(), 100.0f);
+  const PhVector2f after = scene.viewportToWorld(150.0f, 50.0f);
+  EXPECT_NEAR(after.x(), under.x(), 1e-4f);
+  EXPECT_NEAR(after.y(), under.y(), 1e-4f);
+
+  // A grab: what was under the cursor follows it one to one.
+  controller->beginGesture();
+  controller->panBy(50.0f, 0.0f);
+  const PhVector2f grabbed = scene.viewportToWorld(200.0f, 50.0f);
+  EXPECT_NEAR(grabbed.x(), after.x(), 1e-4f);
+}
+
+// The node commands take a node of any kind: what they make is the parent's
+// kind, and a 3D node keeps where it is in the world when it moves.
+TEST(PhScene2dTest, TheNodeCommandsTakeEveryKind) {
+  PhScene2d scene;
+  PhCreateNodeCommand create(scene.getRootNode(), "Made");
+  create.execute();
+  ASSERT_NE(create.createdNode(), nullptr);
+  EXPECT_NE(dynamic_cast<PhNode2d *>(create.createdNode()), nullptr);
+  EXPECT_EQ(scene.getRootNode()->getChildCount(), 1u);
+
+  PhDeleteNodeCommand remove(create.createdNode());
+  remove.execute();
+  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+  remove.undo();
+  EXPECT_EQ(scene.getRootNode()->getChildCount(), 1u);
+  create.undo();
+  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+
+  PhScene3d scene3d;
+  PhNode3d *from = scene3d.createNode("From");
+  PhNode3d *to = scene3d.createNode("To");
+  to->transform().setPosition({5.0f, 0.0f, 0.0f});
+  PhNode3d *child = from->createChild("Child");
+  child->transform().setPosition({1.0f, 2.0f, 3.0f});
+  PhMoveNodeCommand move(child, to, 0);
+  move.execute();
+  EXPECT_EQ(child->getParent(), to);
+  EXPECT_TRUE(child->transform().position().isApprox(
+      PhVector3f(-4.0f, 2.0f, 3.0f), 1e-5f))
+      << "the same place in the world";
+  move.undo();
+  EXPECT_EQ(child->getParent(), from);
+  EXPECT_TRUE(
+      child->transform().position().isApprox(PhVector3f(1.0f, 2.0f, 3.0f)));
+}
+
+// A 3D node's rotation as the editor shows it: the angles it was typed as,
+// written back as a rotation and the hint that keeps them.
+TEST(PhScene2dTest, EulerAnglesStayAsTyped) {
+  PhNode3d node("Node");
+  node.setEulerAngles({0.0f, 270.0f, 0.0f});
+  EXPECT_TRUE(node.eulerAngles().isApprox(PhVector3f(0.0f, 270.0f, 0.0f)));
+  EXPECT_TRUE(node.transform().rotation().isApprox(
+      PhQuaternionf(PhVector3f::UnitY(), 1.5f * 3.14159265f), 1e-5f));
+  // A rotation set otherwise shows as the triple nearest the hint.
+  node.transform().setRotation(PhQuaternionf::Identity());
+  EXPECT_TRUE(node.eulerAngles().isApprox(PhVector3f(0.0f, 360.0f, 0.0f)) ||
+              node.eulerAngles().isZero(1e-4f));
 }

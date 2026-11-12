@@ -22,6 +22,10 @@ bool PhNode2d::acceptsComponent(const PhNodeComponent &component) const {
   return dynamic_cast<const PhComponent2d *>(&component) != nullptr;
 }
 
+std::unique_ptr<PhSceneNode> PhNode2d::makeNode(const std::string &name) const {
+  return std::make_unique<PhNode2d>(name);
+}
+
 bool PhNode2d::acceptsChild(const PhSceneNode &child) const {
   return dynamic_cast<const PhNode2d *>(&child) != nullptr;
 }
@@ -104,12 +108,16 @@ PH_REGISTRATION {
       .constructor<const std::string &>()
       .base_class<PhSceneNode>()
       .scriptable()
+      .type_meta(PhMeta::ComponentBase, "Component2d")
+      .type_meta(PhMeta::TransformProperties, "position rotation scale")
       .property(
           "position", [](const PhNode2d &n) { return n.position(); },
           [](PhNode2d &n, const PhVector2f &v) { n.setPosition(v); })
       .property(
           "rotation", [](const PhNode2d &n) { return n.rotation(); },
           [](PhNode2d &n, float v) { n.setRotation(v); })
+      .meta(PhMeta::Decimals, 2)
+      .meta(PhMeta::Step, 1.0)
       .meta(PhMeta::Description, "Degrees, counter-clockwise")
       .property(
           "scale", [](const PhNode2d &n) { return n.scale(); },

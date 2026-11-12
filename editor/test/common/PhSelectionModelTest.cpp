@@ -100,11 +100,11 @@ TEST(PhSelectionSet, ARemapKeepsTheSelectionUnderNewNames) {
 TEST(PhSelectionModel, PicksOfAnotherSceneOrKindReplaceTheSet) {
   PhSelectionModel model;
   const Ids a{"a"}, b{"b"}, g{"g"};
-  model.pick(Kind::Node3d, "s1", a, PhSelectOp::Replace);
-  model.pick(Kind::Node3d, "s1", b, PhSelectOp::Toggle);
+  model.pick(Kind::Node, "s1", a, PhSelectOp::Replace);
+  model.pick(Kind::Node, "s1", b, PhSelectOp::Toggle);
   EXPECT_EQ(model.current().objectIds(), (Ids{"a", "b"}));
 
-  model.pick(Kind::Node3d, "s2", a, PhSelectOp::Toggle);
+  model.pick(Kind::Node, "s2", a, PhSelectOp::Toggle);
   EXPECT_EQ(model.sceneId(), "s2");
   EXPECT_EQ(model.current().objectIds(), Ids{"a"});
 
@@ -116,33 +116,33 @@ TEST(PhSelectionModel, PicksOfAnotherSceneOrKindReplaceTheSet) {
 TEST(PhSelectionModel, EmptyPicksSelectTheSceneOnlyWhenReplacing) {
   PhSelectionModel model;
   const Ids a{"a"};
-  model.pick(Kind::Layer, "s", a, PhSelectOp::Replace);
+  model.pick(Kind::Node, "s", a, PhSelectOp::Replace);
 
-  model.pick(Kind::Layer, "s", {}, PhSelectOp::Add);
-  EXPECT_EQ(model.kind(), Kind::Layer);
+  model.pick(Kind::Node, "s", {}, PhSelectOp::Add);
+  EXPECT_EQ(model.kind(), Kind::Node);
 
   // Ctrl+clicking the last object away is a click on empty space.
-  model.pick(Kind::Layer, "s", a, PhSelectOp::Toggle);
+  model.pick(Kind::Node, "s", a, PhSelectOp::Toggle);
   EXPECT_EQ(model.kind(), Kind::Scene);
   EXPECT_EQ(model.sceneId(), "s");
 
-  model.pick(Kind::Layer, "s", a, PhSelectOp::Replace);
-  model.pick(Kind::Layer, "s", {}, PhSelectOp::Replace);
+  model.pick(Kind::Node, "s", a, PhSelectOp::Replace);
+  model.pick(Kind::Node, "s", {}, PhSelectOp::Replace);
   EXPECT_EQ(model.kind(), Kind::Scene);
 }
 
 TEST(PhSelectionModel, MovingOnlyTheAnchorIsNotAChange) {
   PhSelectionModel model;
   const Ids a{"a"}, b{"b"};
-  model.pick(Kind::Node3d, "s", a, PhSelectOp::Replace);
-  model.pick(Kind::Node3d, "s", b, PhSelectOp::Add);
+  model.pick(Kind::Node, "s", a, PhSelectOp::Replace);
+  model.pick(Kind::Node, "s", b, PhSelectOp::Add);
 
   int changes = 0;
   QObject::connect(&model, &PhSelectionModel::changed, [&] { ++changes; });
   // Re-adding the active object changes nothing but the anchor.
-  model.pick(Kind::Node3d, "s", b, PhSelectOp::Add);
+  model.pick(Kind::Node, "s", b, PhSelectOp::Add);
   EXPECT_EQ(changes, 0);
-  model.pick(Kind::Node3d, "s", a, PhSelectOp::Add);
+  model.pick(Kind::Node, "s", a, PhSelectOp::Add);
   EXPECT_EQ(changes, 1);
   EXPECT_EQ(model.activeId(), "a");
 }
@@ -151,8 +151,8 @@ TEST(PhSelectionModel, ARangeUsesTheAnchorOfTheLastClick) {
   PhSelectionModel model;
   const Ids b{"b"};
   const Ids order{"a", "b", "c", "d"};
-  model.pick(Kind::Node3d, "s", b, PhSelectOp::Replace);
-  model.pickRange(Kind::Node3d, "s", "d", order, false);
+  model.pick(Kind::Node, "s", b, PhSelectOp::Replace);
+  model.pickRange(Kind::Node, "s", "d", order, false);
   EXPECT_EQ(model.current().objectIds(), (Ids{"b", "c", "d"}));
   EXPECT_EQ(model.activeId(), "d");
 }

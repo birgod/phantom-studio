@@ -29,6 +29,10 @@ bool PhLayer::acceptsComponent(const PhNodeComponent &component) const {
   return dynamic_cast<const PhLayerComponent *>(&component) != nullptr;
 }
 
+std::unique_ptr<PhSceneNode> PhLayer::makeNode(const std::string &name) const {
+  return std::make_unique<PhLayer>(name);
+}
+
 bool PhLayer::acceptsChild(const PhSceneNode &child) const {
   return dynamic_cast<const PhLayer *>(&child) != nullptr;
 }
@@ -202,24 +206,39 @@ PH_REGISTRATION {
       .constructor<const std::string &>()
       .base_class<PhSceneNode>()
       .scriptable()
+      .type_meta(PhMeta::ComponentBase, "LayerComponent")
+      .type_meta(PhMeta::TransformProperties,
+                 "position rotation scale size pivot opacity")
       .property(
           "position", [](const PhLayer &n) { return n.position(); },
           [](PhLayer &n, const PhVector2f &v) { n.setPosition(v); })
+      .meta(PhMeta::Decimals, 1)
+      .meta(PhMeta::Step, 1.0)
       .property(
           "rotation", [](const PhLayer &n) { return n.rotation(); },
           [](PhLayer &n, float v) { n.setRotation(v); })
+      .meta(PhMeta::Decimals, 2)
+      .meta(PhMeta::Step, 1.0)
       .property(
           "scale", [](const PhLayer &n) { return n.scale(); },
           [](PhLayer &n, const PhVector2f &v) { n.setScale(v); })
       .property(
           "size", [](const PhLayer &n) { return n.size(); },
           [](PhLayer &n, const PhVector2f &v) { n.setSize(v); })
+      .meta(PhMeta::Decimals, 1)
+      .meta(PhMeta::Step, 1.0)
+      // A new layer's size is nobody's choice: going back to it would shrink
+      // what the layer shows to a default square.
+      .meta(PhMeta::KeptOnReset, true)
       .property(
           "pivot", [](const PhLayer &n) { return n.pivot(); },
           [](PhLayer &n, const PhVector2f &v) { n.setPivot(v); })
       .property(
           "opacity", [](const PhLayer &n) { return n.opacity(); },
           [](PhLayer &n, float v) { n.setOpacity(v); })
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .readonly_property("parent", &PhLayer::getParent)
       .readonly_property("children", &PhLayer::getChildren)
       .readonly_property("components", &PhLayer::getAllComponents)

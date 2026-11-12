@@ -102,10 +102,8 @@ std::string selectionKey(const PhSelectionModel::Selection &selection) {
 }
 
 std::optional<PhSelectionModel::Kind> selectionKind(std::string_view kind) {
-  if (kind == PhSceneObjectKind::Node3d)
-    return PhSelectionModel::Kind::Node3d;
-  if (kind == PhSceneObjectKind::Layer)
-    return PhSelectionModel::Kind::Layer;
+  if (kind == PhSceneObjectKind::Node)
+    return PhSelectionModel::Kind::Node;
   if (kind == PhSceneObjectKind::GraphNode)
     return PhSelectionModel::Kind::GraphNode;
   return std::nullopt;

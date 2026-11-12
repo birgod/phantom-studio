@@ -50,9 +50,9 @@ public:
   // The host owns that panel; this is how anything else asks.
   virtual void revealAsset(const QString &assetPath) = 0;
   // Select a scene node and bring it into view, as an outliner double-click
-  // does. `is3d` says which kind of node it is.
-  virtual void revealSceneNode(const QString &nodeId, const QString &sceneId,
-                               bool is3d) = 0;
+  // does.
+  virtual void revealSceneNode(const QString &nodeId,
+                               const QString &sceneId) = 0;
 };
 
 // Editor-side counterpart of PhEngine: the GUI hub, extension registry, and

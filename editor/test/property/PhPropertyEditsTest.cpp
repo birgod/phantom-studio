@@ -195,6 +195,22 @@ protected:
   std::unique_ptr<PhComponent3d> component;
 };
 
+QVariantMap rowNamed(const QVariantList &rows, const QString &name);
+
+// A Transform card row of the panel's node: its value, and which of its
+// channels the selection disagrees on.
+QVariantMap transformValue(const PhPropertyModel &model, const QString &name) {
+  return rowNamed(model.transformRows(), name).value("value").toMap();
+}
+bool channelMixed(const PhPropertyModel &model, const QString &name,
+                  const QString &channel) {
+  return rowNamed(model.transformRows(), name)
+      .value("mixedChannels")
+      .toMap()
+      .value(channel)
+      .toBool();
+}
+
 QVariantMap rowNamed(const QVariantList &rows, const QString &name) {
   for (const QVariant &row : rows)
     if (row.toMap().value("name").toString() == name)
@@ -595,10 +611,10 @@ TEST_F(PhPropertyEditsTest,
   runtime->setThreaded(true);
 
   PhPropertyModel model;
-  model.setLayerId(scene->getId(), node->getId());
+  model.setNodeId(scene->getId(), node->getId());
 
   const auto warpRows = [&model] {
-    const QVariantList components = model.components2d();
+    const QVariantList components = model.components();
     return components.isEmpty()
                ? QVariantList()
                : components.front().toMap()["properties"].toList();
@@ -610,8 +626,8 @@ TEST_F(PhPropertyEditsTest,
   // One gesture, as the panel makes it: begin, commit, end.
   scene->delayNextDirectoryPublish();
   model.beginEdit();
-  model.setLayerComponentProperty(0, "warpMode",
-                                  QVariant(static_cast<int>(PhWarpMode::Warp)));
+  model.setComponentProperty(0, "warpMode",
+                             QVariant(static_cast<int>(PhWarpMode::Warp)));
   model.endEdit();
 
   // No second interaction: the refresh the gesture itself queued has to be the
@@ -648,10 +664,10 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
   runtime->setThreaded(true);
 
   PhPropertyModel model;
-  model.setLayerId(scene->getId(), node->getId());
+  model.setNodeId(scene->getId(), node->getId());
 
   const auto warpRows = [&model] {
-    const QVariantList components = model.components2d();
+    const QVariantList components = model.components();
     return components.isEmpty()
                ? QVariantList()
                : components.front().toMap()["properties"].toList();
@@ -661,8 +677,8 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
   // The sequence a dropdown used to produce: begin, commit, and no end,
   // because the field still had focus.
   model.beginEdit();
-  model.setLayerComponentProperty(0, "warpMode",
-                                  QVariant(static_cast<int>(PhWarpMode::Warp)));
+  model.setComponentProperty(0, "warpMode",
+                             QVariant(static_cast<int>(PhWarpMode::Warp)));
 
   // The edit reaches the scene either way -- this is what the viewport draws.
   PhWarpMode liveMode = PhWarpMode::Keystone;
@@ -876,26 +892,27 @@ TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
   ASSERT_NE(runtime, nullptr);
 
   PhSelectionModel selection;
-  selection.pick(PhSelectionModel::Kind::Layer, scene->getId(),
+  selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
                  std::vector<std::string>{b->getId(), a->getId()},
                  PhSelectOp::Replace);
   ASSERT_EQ(selection.current().activeId(), a->getId());
   PhPropertyModel model;
   model.setSelection(selection.current());
 
-  EXPECT_TRUE(model.mixed().value("posX2d").toBool());
-  EXPECT_FALSE(model.mixed().value("posY2d").toBool());
-  EXPECT_FLOAT_EQ(model.posX2d(), 10.0f) << "the active one's value";
-  ASSERT_EQ(model.components2d().size(), 1) << "the canvas is only on A";
+  EXPECT_TRUE(channelMixed(model, "position", "x"));
+  EXPECT_FALSE(channelMixed(model, "position", "y"));
+  EXPECT_FLOAT_EQ(transformValue(model, "position").value("x").toFloat(), 10.0f)
+      << "the active one's value";
+  ASSERT_EQ(model.components().size(), 1) << "the canvas is only on A";
   EXPECT_EQ(model.hiddenComponentCount(), 1);
   const QVariantMap warpMode = rowNamed(
-      model.components2d().front().toMap()["properties"].toList(), "warpMode");
+      model.components().front().toMap()["properties"].toList(), "warpMode");
   EXPECT_TRUE(warpMode.value("mixed").toBool());
 
   // One channel: each keeps its own other one.
-  model.setPosY2d(7.0f);
-  model.setLayerComponentProperty(0, "warpMode",
-                                  QVariant(static_cast<int>(PhWarpMode::Warp)));
+  model.setTransformProperty("position", QVariantMap{{"y", 7.0}});
+  model.setComponentProperty(0, "warpMode",
+                             QVariant(static_cast<int>(PhWarpMode::Warp)));
   runtime->flush();
   EXPECT_EQ(a->position(), PhVector2f(10.0f, 7.0f));
   EXPECT_EQ(b->position(), PhVector2f(20.0f, 7.0f));
@@ -903,11 +920,12 @@ TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
             PhWarpMode::Warp);
 
   // Alone again, nothing is mixed.
-  selection.pick(PhSelectionModel::Kind::Layer, scene->getId(),
+  selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
                  std::vector<std::string>{a->getId()}, PhSelectOp::Replace);
   model.setSelection(selection.current());
-  EXPECT_TRUE(model.mixed().isEmpty());
-  EXPECT_EQ(model.components2d().size(), 2);
+  EXPECT_FALSE(
+      rowNamed(model.transformRows(), "position").value("mixed").toBool());
+  EXPECT_EQ(model.components().size(), 2);
 
   scenes->unregisterScene(sceneName);
 }
@@ -927,19 +945,18 @@ TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
   ASSERT_NE(runtime, nullptr);
 
   PhSelectionModel selection;
-  selection.pick(PhSelectionModel::Kind::Node3d, scene->getId(),
+  selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
                  std::vector<std::string>{b->getId(), a->getId()},
                  PhSelectOp::Replace);
   PhPropertyModel model;
   model.setSelection(selection.current());
 
-  const QVariantMap mixed = model.mixed();
-  EXPECT_FALSE(mixed.value("posX").toBool());
-  EXPECT_TRUE(mixed.value("posY").toBool());
-  EXPECT_TRUE(mixed.value("rotY").toBool());
-  EXPECT_FALSE(mixed.value("rotX").toBool());
+  EXPECT_FALSE(channelMixed(model, "position", "x"));
+  EXPECT_TRUE(channelMixed(model, "position", "y"));
+  EXPECT_TRUE(channelMixed(model, "eulerAngles", "y"));
+  EXPECT_FALSE(channelMixed(model, "eulerAngles", "x"));
 
-  model.setPosX(9.0f);
+  model.setTransformProperty("position", QVariantMap{{"x", 9.0}});
   runtime->flush();
   EXPECT_EQ(a->transform().position(), PhVector3f(9.0f, 2.0f, 3.0f));
   EXPECT_EQ(b->transform().position(), PhVector3f(9.0f, 5.0f, 3.0f));
@@ -967,15 +984,19 @@ TEST_F(PhPropertyEditsTest, RotationAnglesStayAsTyped) {
   PhSelectionModel selection;
   PhPropertyModel model;
   auto select = [&](PhNode3d *node) {
-    selection.pick(PhSelectionModel::Kind::Node3d, scene->getId(),
+    selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
                    std::vector<std::string>{node->getId()},
                    PhSelectOp::Replace);
     model.setSelection(selection.current());
   };
   auto expectShown = [&](float x, float y, float z) {
-    EXPECT_NEAR(model.rotX(), x, 1e-3f);
-    EXPECT_NEAR(model.rotY(), y, 1e-3f);
-    EXPECT_NEAR(model.rotZ(), z, 1e-3f);
+    const QVariantMap shown = transformValue(model, "eulerAngles");
+    EXPECT_NEAR(shown.value("x").toFloat(), x, 1e-3f);
+    EXPECT_NEAR(shown.value("y").toFloat(), y, 1e-3f);
+    EXPECT_NEAR(shown.value("z").toFloat(), z, 1e-3f);
+  };
+  auto turn = [&](const char *axis, float degrees) {
+    model.setTransformProperty("eulerAngles", QVariantMap{{axis, degrees}});
   };
 
   // Never edited here: read from the rotation alone.
@@ -984,7 +1005,7 @@ TEST_F(PhPropertyEditsTest, RotationAnglesStayAsTyped) {
 
   for (const float y : {90.0f, 180.0f, 270.0f}) {
     select(a);
-    model.setRotY(y);
+    turn("y", y);
     runtime->flush();
     EXPECT_TRUE(a->transform().rotation().isApprox(
         PhQuaternionf(PhVector3f::UnitY(), y * std::numbers::pi_v<float> / 180),
@@ -997,7 +1018,7 @@ TEST_F(PhPropertyEditsTest, RotationAnglesStayAsTyped) {
   }
 
   // Another channel after: Y keeps its 270, not a 180-off equivalent.
-  model.setRotX(30.0f);
+  turn("x", 30.0f);
   runtime->flush();
   select(b);
   select(a);
@@ -1022,15 +1043,15 @@ TEST_F(PhPropertyEditsTest, UndoingARotationTakesItsAnglesBack) {
   ASSERT_NE(commands, nullptr);
 
   PhSelectionModel selection;
-  selection.pick(PhSelectionModel::Kind::Node3d, scene->getId(),
+  selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
                  std::vector<std::string>{a->getId()}, PhSelectOp::Replace);
   PhPropertyModel model;
   model.setCommandServer(commands);
   model.setSelection(selection.current());
 
-  model.setRotY(180.0f);
+  model.setTransformProperty("eulerAngles", QVariantMap{{"y", 180.0}});
   runtime->flush();
-  model.setRotY(270.0f);
+  model.setTransformProperty("eulerAngles", QVariantMap{{"y", 270.0}});
   runtime->flush();
   EXPECT_EQ(a->eulerHint(), PhVector3f(0.0f, 270.0f, 0.0f));
 
@@ -1064,7 +1085,7 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
   ASSERT_NE(commands, nullptr);
 
   PhSelectionModel selection;
-  selection.pick(PhSelectionModel::Kind::Layer, scene->getId(),
+  selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
                  std::vector<std::string>{a->getId(), c->getId(), b->getId()},
                  PhSelectOp::Replace);
   ASSERT_EQ(selection.current().activeId(), b->getId());
@@ -1078,7 +1099,7 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
       n += dynamic_cast<PhGuideLayerComponent *>(component) != nullptr;
     return n;
   };
-  model.addLayerComponent("GuideLayerComponent");
+  model.addComponent("GuideLayerComponent");
   runtime->flush();
   EXPECT_EQ(guides(a), 1u) << "it already had the one it may have";
   EXPECT_EQ(guides(b), 1u);
@@ -1091,7 +1112,7 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
   ASSERT_EQ(guides(b), 1u);
 
   // B's guide, and A's of the same type with it.
-  model.removeLayerComponentAt(0);
+  model.removeComponentAt(0);
   runtime->flush();
   EXPECT_EQ(guides(a), 0u);
   EXPECT_EQ(guides(b), 0u);

@@ -1,4 +1,6 @@
 #include "PhComponentCatalog.hpp"
+#include "PhBaseClassInfo.hpp"
+#include "PhMeta.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -112,4 +114,52 @@ std::vector<PhVariant> phComponentTypeCatalog(const std::string &baseName) {
           std::move(description)));
   }
   return catalog;
+}
+
+namespace {
+// The first type in `type`'s chain (itself first) that says `key`.
+std::string inheritedMeta(const PhTypeInfo *type, std::string_view key) {
+  if (!type)
+    return {};
+  if (std::string value = type->metaString(key); !value.empty())
+    return value;
+  for (const auto &base : type->getBaseClasses())
+    if (std::string value = inheritedMeta(base.getType(), key); !value.empty())
+      return value;
+  return {};
+}
+} // namespace
+
+std::string phNodeComponentBase(const PhTypeInfo *nodeType) {
+  return inheritedMeta(nodeType, PhMeta::ComponentBase);
+}
+
+std::string phComponentFamily(const PhTypeInfo *componentType) {
+  if (!componentType)
+    return {};
+  for (const auto &base : componentType->getBaseClasses()) {
+    const PhTypeInfo *parent = base.getType();
+    if (!parent)
+      continue;
+    if (parent->getName() == "NodeComponent")
+      return componentType->getName();
+    if (std::string family = phComponentFamily(parent); !family.empty())
+      return family;
+  }
+  return {};
+}
+
+std::vector<std::string> phNodeTransformProperties(const PhTypeInfo *nodeType) {
+  std::vector<std::string> names;
+  const std::string list = inheritedMeta(nodeType, PhMeta::TransformProperties);
+  size_t start = 0;
+  while (start < list.size()) {
+    size_t end = list.find(' ', start);
+    if (end == std::string::npos)
+      end = list.size();
+    if (end > start)
+      names.push_back(list.substr(start, end - start));
+    start = end + 1;
+  }
+  return names;
 }

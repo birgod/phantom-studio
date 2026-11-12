@@ -93,7 +93,7 @@ protected:
 
   void select(PhNode3d *node) {
     PhSelectionModel selection;
-    selection.pick(PhSelectionModel::Kind::Node3d, scene->getId(),
+    selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
                    std::vector<std::string>{node->getId()},
                    PhSelectOp::Replace);
     model.setSelection(selection.current());

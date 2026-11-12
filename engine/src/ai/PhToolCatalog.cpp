@@ -524,9 +524,9 @@ void PhToolCatalog::installCommandTools() {
        "engine_list_types { base: \"Command\" } and read their arguments with "
        "engine_describe_type; objects are named by id. Params: { type: "
        "<command type>, args?: [], kwargs?: {} }. Creating a node is "
-       "CreateNode3dCommand { parent, name }, adding a component "
-       "AddComponent3dCommand { node, componentType }, deleting "
-       "DeleteNode3dCommand { node }.",
+       "CreateNodeCommand { parent, name }, adding a component "
+       "AddComponentCommand { node, componentType }, deleting "
+       "DeleteNodeCommand { node }.",
        [] {
          Json schema = objectSchema({"type"});
          schema["properties"]["args"] = {{"type", "array"}};

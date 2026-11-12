@@ -111,7 +111,7 @@ TEST(PhSubsystemTool, UndoesThroughTheCommandServer) {
   const std::string rootId = f.scene->getRootNode()->getId();
 
   f.catalog.call("command_execute",
-                 {{"type", "CreateNode3dCommand"},
+                 {{"type", "CreateNodeCommand"},
                   {"kwargs", {{"parent", rootId}, {"name", "Temporary"}}}});
   ASSERT_EQ(f.scene->getRootNode()->getChildren().size(), 1u);
 
@@ -223,7 +223,7 @@ TEST(PhSubsystemTool, ReadsASceneTreeWithItsGraphPorts) {
   SubsystemToolFixture f;
   const std::string rootId = f.scene->getRootNode()->getId();
   f.catalog.call("command_execute",
-                 {{"type", "CreateNode3dCommand"},
+                 {{"type", "CreateNodeCommand"},
                   {"kwargs", {{"parent", rootId}, {"name", "Listed"}}}});
 
   const Json tree =
@@ -233,7 +233,7 @@ TEST(PhSubsystemTool, ReadsASceneTreeWithItsGraphPorts) {
   for (const auto &object : tree["objects"])
     if (object["name"] == "Listed") {
       listed = true;
-      EXPECT_EQ(object["kind"], "node3d");
+      EXPECT_EQ(object["kind"], "node");
       EXPECT_EQ(object["parentId"], rootId);
       EXPECT_TRUE(object["properties"].contains("position")) << object.dump();
     }

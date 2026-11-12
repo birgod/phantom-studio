@@ -50,12 +50,29 @@ private:
 protected:
   PhSceneNode();
 
+public:
   // --- What a kind answers ------------------------------------------------
 
   // Whether `component` is one of this kind's (a 3D component on a 3D node),
   // and `child` a node of this kind.
   virtual bool acceptsComponent(const PhNodeComponent &component) const = 0;
   virtual bool acceptsChild(const PhSceneNode &child) const = 0;
+  // A new, empty node of this kind (what a "Create Node" makes under it).
+  virtual std::unique_ptr<PhSceneNode>
+  makeNode(const std::string &name) const = 0;
+  // Moves this node under `parent`, keeping where it is in the world when the
+  // kind can say so (a 3D node rebases its transform). Plain moveNodeTo by
+  // default.
+  virtual void moveKeepingPlace(PhSceneNode &parent, size_t index) {
+    moveNodeTo(parent, index);
+  }
+  // Whether the transform lock covers `name` (what the Transform card edits,
+  // and what is saved for it).
+  bool coversTransform(std::string_view name) const {
+    return coversTransformProperty(name);
+  }
+
+protected:
   // A new component of this kind made by name, or null.
   virtual std::shared_ptr<PhNodeComponent>
   makeComponent(const std::string &typeName) const = 0;

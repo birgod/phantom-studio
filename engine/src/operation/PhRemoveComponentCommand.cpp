@@ -1,21 +1,34 @@
 #include "PhRemoveComponentCommand.hpp"
-
-#include "PhComponent3d.hpp"
-#include "PhLayer.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhNode3d.hpp"
+#include "PhNodeComponent.hpp"
 #include "PhReflection.hpp"
+#include "PhSceneNode.hpp"
+
+PhRemoveComponentCommand::PhRemoveComponentCommand(PhSceneNode *node,
+                                                   size_t componentIndex)
+    : _nodeRef(node), _index(componentIndex) {
+  if (node && componentIndex < node->getComponentCount())
+    _component = node->nodeComponentShared(componentIndex);
+}
+
+void PhRemoveComponentCommand::execute() {
+  auto *node = _nodeRef.get();
+  if (!node || !_component)
+    return;
+  // The command keeps _component alive, so plain removal is safe.
+  node->removeComponent(_component.get());
+}
+
+void PhRemoveComponentCommand::undo() {
+  auto *node = _nodeRef.get();
+  if (!node || !_component)
+    return;
+  node->insertNodeComponent(_component, _index);
+}
 
 PH_REGISTRATION {
-  PhType<PhRemoveComponentCommand<PhNode3d>>("RemoveComponent3dCommand")
+  PhType<PhRemoveComponentCommand>("RemoveComponentCommand")
       .module("Operation")
       .base_class<PhCommand>()
-      .constructor<PhNode3d *, size_t>()
+      .constructor<PhSceneNode *, size_t>()
       .params({"node", "componentIndex"});
-
-  PhType<PhRemoveComponentCommand<PhLayer>>("RemoveLayerComponentCommand")
-      .module("Operation")
-      .base_class<PhCommand>()
-      .constructor<PhLayer *, size_t>()
-      .params({"layer", "componentIndex"});
 }

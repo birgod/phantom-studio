@@ -79,14 +79,14 @@ TEST(PhCommandTool, CreatesAndUndoesThroughTheCommandItNames) {
 
   f.catalog.call(
       "command_execute",
-      {{"type", "CreateNode3dCommand"},
+      {{"type", "CreateNodeCommand"},
        {"kwargs", {{"parent", {{"$ref", rootId}}}, {"name", "Made"}}}});
 
   PhNode3d *made = f.childNamed("Made");
   ASSERT_NE(made, nullptr);
 
   f.catalog.call("command_execute",
-                 {{"type", "AddComponent3dCommand"},
+                 {{"type", "AddComponentCommand"},
                   {"kwargs",
                    {{"node", made->getId()}, // a plain id works too
                     {"componentType", "LightComponent3d"}}}});
@@ -165,12 +165,12 @@ TEST(PhCommandTool, RefusesWhatIsNotACommandOrWillNotBuild) {
                std::runtime_error);
   // A command whose arguments do not add up.
   EXPECT_THROW(
-      f.catalog.call("command_execute", {{"type", "CreateNode3dCommand"},
+      f.catalog.call("command_execute", {{"type", "CreateNodeCommand"},
                                          {"kwargs", {{"parent", rootId}}}}),
       std::runtime_error);
   EXPECT_THROW(
       f.catalog.call("command_execute",
-                     {{"type", "CreateNode3dCommand"},
+                     {{"type", "CreateNodeCommand"},
                       {"kwargs", {{"parent", "no-such-id"}, {"name", "X"}}}}),
       std::runtime_error);
   EXPECT_EQ(f.childNamed("X"), nullptr);

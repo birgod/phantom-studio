@@ -12,7 +12,7 @@
 //   "graph" -> offset (canvas pan) + zoom (node-graph world scale)
 struct PhSceneViewState {
   std::string scene; // asset path
-  std::string kind;  // "3d" | "composite" | "graph"
+  std::string kind;  // "3d" | "composite" | "2d" | "graph"
   std::array<float, 3> position{{0.0f, 0.0f, 0.0f}};
   std::array<float, 3> target{{0.0f, 0.0f, 0.0f}};
   std::array<float, 2> offset{{0.0f, 0.0f}};

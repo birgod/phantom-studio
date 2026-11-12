@@ -32,7 +32,7 @@ void PhCameraPreview::clearScene() { setSceneId({}); }
 void PhCameraPreview::reflectSelection(
     const PhSelectionModel::Selection &selection) {
   std::string nodeId;
-  if (selection.kind == PhSelectionModel::Kind::Node3d &&
+  if (selection.kind == PhSelectionModel::Kind::Node &&
       selection.isForSceneId(baseSceneId()))
     nodeId = selection.activeId();
   if (nodeId == _selectedNodeId)

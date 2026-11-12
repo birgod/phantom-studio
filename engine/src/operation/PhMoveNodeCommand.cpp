@@ -1,19 +1,70 @@
 #include "PhMoveNodeCommand.hpp"
-
-#include "PhLayer.hpp"
-#include "PhNode3d.hpp"
+#include "PhPropertyInfo.hpp"
 #include "PhReflection.hpp"
+#include "PhSceneNode.hpp"
+#include "PhTypeInfo.hpp"
+
+namespace {
+PhVariant getProp(PhSceneNode *n, std::string_view name) {
+  if (auto *t = n->getTypeInfo()) {
+    void *o = n;
+    if (auto *p = t->findProperty(name, o, &o))
+      return p->getValue(o);
+  }
+  return {};
+}
+
+void setProp(PhSceneNode *n, std::string_view name, const PhVariant &v) {
+  if (!v.isValid())
+    return;
+  if (auto *t = n->getTypeInfo()) {
+    void *o = n;
+    if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
+      p->setValue(o, v);
+  }
+}
+} // namespace
+
+PhMoveNodeCommand::PhMoveNodeCommand(PhSceneNode *node, PhSceneNode *newParent,
+                                     size_t newIndex)
+    : _nodeRef(node), _newParentRef(newParent), _newIndex(newIndex) {
+  if (!node)
+    return;
+  if (auto *oldParent = node->parentNode()) {
+    _oldParentRef = PhRef<PhSceneNode>(oldParent);
+    for (size_t i = 0; i < oldParent->getChildCount(); ++i)
+      if (oldParent->childNode(i) == node) {
+        _oldIndex = i;
+        break;
+      }
+  }
+  _oldPos = getProp(node, "position");
+  _oldRot = getProp(node, "rotation");
+  _oldScale = getProp(node, "scale");
+}
+
+void PhMoveNodeCommand::execute() {
+  auto *node = _nodeRef.get();
+  auto *newParent = _newParentRef.get();
+  if (node && newParent)
+    node->moveKeepingPlace(*newParent, _newIndex);
+}
+
+void PhMoveNodeCommand::undo() {
+  auto *node = _nodeRef.get();
+  auto *oldParent = _oldParentRef.get();
+  if (!node || !oldParent)
+    return;
+  node->moveNodeTo(*oldParent, _oldIndex);
+  setProp(node, "position", _oldPos);
+  setProp(node, "rotation", _oldRot);
+  setProp(node, "scale", _oldScale);
+}
 
 PH_REGISTRATION {
-  PhType<PhMoveNodeCommand<PhNode3d>>("MoveNode3dCommand")
+  PhType<PhMoveNodeCommand>("MoveNodeCommand")
       .module("Operation")
       .base_class<PhCommand>()
-      .constructor<PhNode3d *, PhNode3d *, size_t>()
+      .constructor<PhSceneNode *, PhSceneNode *, size_t>()
       .params({"node", "newParent", "newIndex"});
-
-  PhType<PhMoveNodeCommand<PhLayer>>("MoveLayerCommand")
-      .module("Operation")
-      .base_class<PhCommand>()
-      .constructor<PhLayer *, PhLayer *, size_t>()
-      .params({"layer", "newParent", "newIndex"});
 }

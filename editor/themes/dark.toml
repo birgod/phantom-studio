@@ -238,6 +238,7 @@ channels = ["#e2564d", "#66bb6a", "#5a9fd4", "#e6c84f"]
 [color.sceneType]
 scene3d = "$blue"
 sceneComposite = "$teal"
+scene2d = "$amber"
 graph = "$purple"
 unknown = "$gray75"
 

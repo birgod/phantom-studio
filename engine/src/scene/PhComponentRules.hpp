@@ -59,7 +59,11 @@ PH_API std::string
 phComponentMissingRequirement(const PhTypeInfo *candidate,
                               const std::vector<const PhTypeInfo *> &present);
 
+class PhSceneNode;
+
 // The component types currently on `node`, for phComponentConflict.
+PH_API std::vector<const PhTypeInfo *>
+phPresentComponentTypes(const PhSceneNode &node);
 template <typename NodeT>
 std::vector<const PhTypeInfo *> phPresentComponentTypes(const NodeT &node) {
   std::vector<const PhTypeInfo *> present;

@@ -1,48 +1,33 @@
 #pragma once
 
+#include "PhApi.hpp"
 #include "PhCommand.hpp"
 #include "PhRef.hpp"
 #include <cstddef>
 #include <memory>
 #include <string>
 
-// Creates a new node under a parent as one undoable step. Templated on the
-// node type so 2D and 3D share a single implementation.
-template <typename NodeT> class PhCreateNodeCommand : public PhCommand {
-  PhRef<NodeT> _parentRef;
+class PhSceneNode;
+
+// Creates a new node -- of the parent's kind -- under a parent as one undoable
+// step.
+class PH_API PhCreateNodeCommand : public PhCommand {
+  PhRef<PhSceneNode> _parentRef;
   std::string _nodeName;
   size_t _insertIndex;
-  std::unique_ptr<NodeT> _node; // non-null when the command owns the node
-  PhRef<NodeT> _nodeRef;        // valid while the node is alive
+  std::unique_ptr<PhSceneNode> _node; // non-null when the command owns it
+  PhRef<PhSceneNode> _nodeRef;        // valid while the node is alive
 
 public:
-  PhCreateNodeCommand(NodeT *parent, std::string name,
-                      size_t insertIndex = SIZE_MAX)
-      : _parentRef(parent), _nodeName(std::move(name)),
-        _insertIndex(insertIndex) {}
+  PhCreateNodeCommand(PhSceneNode *parent, std::string name,
+                      size_t insertIndex = SIZE_MAX);
+  ~PhCreateNodeCommand() override;
 
-  void execute() override {
-    auto *parent = _parentRef.get();
-    if (!parent)
-      return;
-    if (!_node) {
-      _node = std::make_unique<NodeT>(_nodeName);
-      _nodeRef = _node.get();
-    }
-    parent->insertChild(std::move(_node), _insertIndex);
-  }
-
-  void undo() override {
-    auto *node = _nodeRef.get();
-    auto *parent = node ? node->getParent() : nullptr;
-    if (!node || !parent)
-      return;
-    _node = parent->takeChild(node); // command takes ownership back
-  }
-
+  void execute() override;
+  void undo() override;
   std::string getName() const override {
     return _nodeName.empty() ? "Add Node" : "Add " + _nodeName;
   }
 
-  NodeT *createdNode() const { return _nodeRef.get(); }
+  PhSceneNode *createdNode() const { return _nodeRef.get(); }
 };

@@ -73,7 +73,8 @@ public:
   };
   Q_ENUM(SceneFilter)
 
-  enum class ItemKind { Scene, Node3d, Layer, GraphNode };
+  // A node is one of any kind (3D, layer, 2D): the scene says which.
+  enum class ItemKind { Scene, Node, GraphNode };
 
   explicit PhOutlinerModel(QObject *parent = nullptr);
 
@@ -359,16 +360,13 @@ private:
                                const std::string &parentId, ItemKind kind);
   std::string sceneIdForName(const QString &name) const;
 
-  // Every node the outliner makes goes in through these: one step to undo,
-  // named apart from its siblings, placed where the view looks.
-  QModelIndex insertNode3d(const std::string &sceneId,
-                           const std::string &parentId,
-                           std::unique_ptr<PhNode3d> node,
-                           const std::string &label);
-  QModelIndex insertLayer(const std::string &sceneId,
-                          const std::string &parentId,
-                          std::unique_ptr<PhLayer> node,
-                          const std::string &label);
+  // Every node the outliner makes goes in through this: a new node of the
+  // scene's kind (carrying `preset`'s component when one is named, else
+  // called `name`), one step to undo, named apart from its siblings, placed
+  // where the view looks (PhScene::placeNewNode).
+  QModelIndex insertNode(const std::string &sceneId,
+                         const std::string &parentId, const std::string &preset,
+                         const std::string &name, const std::string &label);
   void beginNaming(const QString &objectId);
 
   std::function<std::vector<std::string>()> _sceneOrderProvider;

@@ -40,6 +40,10 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo);
 // Kept as a separate overload so tests and non-QML consumers can verify that
 // threaded and live inspection make the same visibility decisions.
 QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry);
+// The rows `typeInfo` itself declares, read from `entry` (a base of the
+// entry's type: the rows a node's kind declares for a scripted subclass).
+QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
+                                      PhTypeInfo *typeInfo);
 
 // A graph node's rows: its own class, then each node class it derives from,
 // down to GraphNode, whose position, width and execution policy the canvas

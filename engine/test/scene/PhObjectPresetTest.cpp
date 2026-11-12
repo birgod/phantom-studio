@@ -137,22 +137,22 @@ TEST(PhObjectPresetTest, RegisteredPresetOverridesTheDerivedOne) {
 // What a preset makes is one node, named after it, carrying the component and
 // the companions it declares -- the same from the outliner as from a viewport.
 TEST(PhObjectPresetTest, APresetMakesItsNodeWithItsCompanions) {
-  auto mesh = phMakePresetNode3d("MeshComponent3d");
+  auto mesh = phMakePresetNode<PhNode3d>("MeshComponent3d");
   ASSERT_NE(mesh, nullptr);
   EXPECT_EQ(mesh->getName(), "Mesh");
   EXPECT_NE(mesh->getComponent<PhMeshComponent3d>(), nullptr);
   EXPECT_NE(mesh->getComponent<PhMeshRendererComponent3d>(), nullptr)
       << "companionComponents: drawable as made";
 
-  auto sprite = phMakePresetLayer("SpriteLayerComponent");
+  auto sprite = phMakePresetNode<PhLayer>("SpriteLayerComponent");
   ASSERT_NE(sprite, nullptr);
   EXPECT_EQ(sprite->getName(), "Sprite");
   EXPECT_NE(sprite->getComponent<PhSpriteLayerComponent>(), nullptr);
   EXPECT_NE(sprite->getComponent<PhRendererLayerComponent>(), nullptr)
       << "presetCompanions";
 
-  EXPECT_EQ(phMakePresetNode3d("NoSuchComponent"), nullptr);
-  EXPECT_EQ(phMakePresetLayer("MeshComponent3d"), nullptr)
+  EXPECT_EQ(phMakePresetNode<PhNode3d>("NoSuchComponent"), nullptr);
+  EXPECT_EQ(phMakePresetNode<PhLayer>("MeshComponent3d"), nullptr)
       << "a 3D component makes no 2D node";
 }
 

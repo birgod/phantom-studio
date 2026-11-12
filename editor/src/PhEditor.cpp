@@ -469,19 +469,13 @@ bool PhEditor::revealSceneObject(const QString &objectId) {
     const auto *entry = directory ? directory->findObject(id) : nullptr;
     if (!entry)
       continue;
-    const bool component =
-        entry->objectKind == PhSceneObjectKind::Component3d ||
-        entry->objectKind == PhSceneObjectKind::LayerComponent;
+    const bool component = entry->objectKind == PhSceneObjectKind::Component;
     const auto *node =
         component ? directory->findObject(entry->parentId) : entry;
-    if (!node)
-      return false;
-    if (node->objectKind != PhSceneObjectKind::Node3d &&
-        node->objectKind != PhSceneObjectKind::Layer)
+    if (!node || node->objectKind != PhSceneObjectKind::Node)
       return false;
     _host->revealSceneNode(QString::fromStdString(node->id),
-                           QString::fromStdString(info.id),
-                           node->objectKind == PhSceneObjectKind::Node3d);
+                           QString::fromStdString(info.id));
     return true;
   }
   return false;

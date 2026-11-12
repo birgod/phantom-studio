@@ -1,33 +1,23 @@
 #include "PhComponentClipboard.hpp"
-#include "PhComponent3d.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhScene3dArchive.hpp"
-#include "PhSceneCompositeArchive.hpp"
-#include "PhSceneObjectDirectory.hpp"
+#include "PhComponentCatalog.hpp"
+#include "PhNodeComponent.hpp"
+#include "PhSceneNodeArchive.hpp"
 
 namespace {
 constexpr const char *kKindKey = "phantomComponentKind";
 constexpr const char *kComponentKey = "component";
 } // namespace
 
-std::string phCopyComponent(const PhSceneObject &component) {
-  PhArchive values;
-  std::string_view kind;
-  if (auto *c3 = dynamic_cast<const PhComponent3d *>(&component)) {
-    if (c3->hasFlag(PhComponentFlag::EditorOnly))
-      return {};
-    values = PhScene3dArchive::saveComponent(*c3);
-    kind = PhSceneObjectKind::Component3d;
-  } else if (auto *c2 = dynamic_cast<const PhLayerComponent *>(&component)) {
-    if (c2->hasFlag(PhComponentFlag::EditorOnly))
-      return {};
-    values = PhSceneCompositeArchive::saveComponent(*c2);
-    kind = PhSceneObjectKind::LayerComponent;
-  }
-  if (!values.isObject())
+std::string phCopyComponent(const PhSceneObject &object) {
+  auto *component = dynamic_cast<const PhNodeComponent *>(&object);
+  if (!component || component->hasFlag(PhComponentFlag::EditorOnly))
+    return {};
+  const std::string kind = phComponentFamily(component->getTypeInfo());
+  PhArchive values = PhSceneNodeArchive::saveComponent(*component);
+  if (kind.empty() || !values.isObject())
     return {};
   PhArchive doc = PhArchive::object();
-  doc[kKindKey] = PhArchive(std::string(kind));
+  doc[kKindKey] = PhArchive(kind);
   doc[kComponentKey] = std::move(values);
   return doc.dump(PhArchive::Format::TOML);
 }
@@ -49,16 +39,8 @@ std::optional<PhCopiedComponent> phReadCopiedComponent(std::string_view text) {
   return PhCopiedComponent{kind->asString(), type->asString(), *values};
 }
 
-std::shared_ptr<PhComponent3d> phPasteComponent3d(std::string_view text) {
+std::shared_ptr<PhNodeComponent> phPasteComponent(std::string_view text) {
   auto copy = phReadCopiedComponent(text);
-  if (!copy || copy->kind != PhSceneObjectKind::Component3d)
-    return nullptr;
-  return PhScene3dArchive::instantiateComponent(copy->values);
-}
-
-std::shared_ptr<PhLayerComponent> phPasteLayerComponent(std::string_view text) {
-  auto copy = phReadCopiedComponent(text);
-  if (!copy || copy->kind != PhSceneObjectKind::LayerComponent)
-    return nullptr;
-  return PhSceneCompositeArchive::instantiateComponent(copy->values);
+  return copy ? PhSceneNodeArchive::instantiateComponent(copy->values)
+              : nullptr;
 }

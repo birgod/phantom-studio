@@ -1,29 +1,36 @@
 #include "PhComponentEdits.hpp"
 #include "PhAddComponentCommand.hpp"
 #include "PhCommandServer.hpp"
-#include "PhComponent3d.hpp"
 #include "PhComponentClipboard.hpp"
 #include "PhComponentRules.hpp"
-#include "PhLayer.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhNode3d.hpp"
+#include "PhNodeComponent.hpp"
 #include "PhRemoveComponentCommand.hpp"
 #include "PhScene.hpp"
+#include "PhSceneNode.hpp"
 #include "PhTypeInfo.hpp"
 #include <memory>
+#include <optional>
 
 namespace {
 
-template <typename NodeT> struct Drop {
-  using ComponentT = typename NodeT::ComponentType;
-  ComponentT *component = nullptr;
-  NodeT *source = nullptr;
-  NodeT *target = nullptr;
+struct Drop {
+  PhNodeComponent *component = nullptr;
+  PhSceneNode *source = nullptr;
+  PhSceneNode *target = nullptr;
 };
 
-template <typename NodeT>
-std::string refusal(const Drop<NodeT> &drop, bool copy) {
+std::vector<const PhTypeInfo *> presentTypes(const PhSceneNode &node) {
+  std::vector<const PhTypeInfo *> present;
+  for (auto *component : node.nodeComponents())
+    if (component)
+      present.push_back(component->getTypeInfo());
+  return present;
+}
+
+std::string refusal(const Drop &drop, bool copy) {
   auto *component = drop.component;
+  if (!drop.target->acceptsComponent(*component))
+    return "A component goes onto a node of its own kind";
   if (component->hasFlag(PhComponentFlag::EditorOnly))
     return "The editor's own components stay where they are";
   if (!copy && drop.source == drop.target)
@@ -36,67 +43,54 @@ std::string refusal(const Drop<NodeT> &drop, bool copy) {
       !conflict.empty())
     return "The node already has a " + conflict;
   if (const std::string missing = phComponentMissingRequirement(
-          component->getTypeInfo(), phPresentComponentTypes(*drop.target));
+          component->getTypeInfo(), presentTypes(*drop.target));
       !missing.empty())
     return "It needs a " + missing + " on the node";
   return {};
 }
 
-template <typename NodeT>
-std::string drop(PhCommandServer *commands, const Drop<NodeT> &drop,
-                 bool copy) {
-  using ComponentT = typename NodeT::ComponentType;
-  std::shared_ptr<ComponentT> moved;
+std::string drop(PhCommandServer *commands, const Drop &drop, bool copy) {
+  std::shared_ptr<PhNodeComponent> moved;
   if (copy) {
-    const std::string text = phCopyComponent(*drop.component);
-    if constexpr (std::is_same_v<NodeT, PhLayer>)
-      moved = phPasteLayerComponent(text);
-    else
-      moved = phPasteComponent3d(text);
+    moved = phPasteComponent(phCopyComponent(*drop.component));
     if (!moved)
       return {};
   } else {
     const size_t index = drop.source->getComponentIndex(drop.component);
-    moved = drop.source->getComponentShared(index);
+    moved = drop.source->nodeComponentShared(index);
     PhCommandGroupScope group(commands, 2, "Move Component");
     if (commands) {
-      commands->execute(std::make_unique<PhRemoveComponentCommand<NodeT>>(
-          drop.source, index));
       commands->execute(
-          std::make_unique<PhAddComponentCommand<NodeT>>(drop.target, moved));
+          std::make_unique<PhRemoveComponentCommand>(drop.source, index));
+      commands->execute(
+          std::make_unique<PhAddComponentCommand>(drop.target, moved));
     } else {
       drop.source->removeComponent(moved.get());
-      drop.target->addComponent(moved);
+      drop.target->insertNodeComponent(moved, SIZE_MAX);
     }
     return moved->getId();
   }
   if (commands)
     commands->execute(
-        std::make_unique<PhAddComponentCommand<NodeT>>(drop.target, moved));
+        std::make_unique<PhAddComponentCommand>(drop.target, moved));
   else
-    drop.target->addComponent(moved);
+    drop.target->insertNodeComponent(moved, SIZE_MAX);
   return moved->getId();
 }
 
-// Either kind, or the reason it is neither.
-template <typename Fn>
-std::string withDrop(PhScene &scene, const std::string &componentId,
-                     const std::string &nodeId, Fn &&fn, std::string *refused) {
-  PhObject *component = scene.findObjectByIdString(componentId);
-  PhObject *node = scene.findObjectByIdString(nodeId);
-  if (auto *c3 = dynamic_cast<PhComponent3d *>(component)) {
-    auto *target = dynamic_cast<PhNode3d *>(node);
-    if (target && c3->getNode())
-      return fn(Drop<PhNode3d>{c3, c3->getNode(), target});
-  } else if (auto *c2 = dynamic_cast<PhLayerComponent *>(component)) {
-    auto *target = dynamic_cast<PhLayer *>(node);
-    if (target && c2->getLayer())
-      return fn(Drop<PhLayer>{c2, c2->getLayer(), target});
-  }
+// The drop, or the reason there is none.
+std::optional<Drop> findDrop(PhScene &scene, const std::string &componentId,
+                             const std::string &nodeId, std::string *refused) {
+  auto *component =
+      dynamic_cast<PhNodeComponent *>(scene.findObjectByIdString(componentId));
+  auto *target =
+      dynamic_cast<PhSceneNode *>(scene.findObjectByIdString(nodeId));
+  if (component && target && component->ownerNode())
+    return Drop{component, component->ownerNode(), target};
   if (refused)
     *refused = component ? "A component goes onto a node of its own kind"
                          : "No such component";
-  return {};
+  return std::nullopt;
 }
 
 } // namespace
@@ -105,21 +99,15 @@ std::string phComponentDropRefusal(PhScene &scene,
                                    const std::string &componentId,
                                    const std::string &nodeId, bool copy) {
   std::string refused;
-  std::string answer = withDrop(
-      scene, componentId, nodeId,
-      [copy](const auto &d) { return refusal(d, copy); }, &refused);
-  return refused.empty() ? answer : refused;
+  auto found = findDrop(scene, componentId, nodeId, &refused);
+  return found ? refusal(*found, copy) : refused;
 }
 
 std::string phDropComponentOnNode(PhScene &scene, PhCommandServer *commands,
                                   const std::string &componentId,
                                   const std::string &nodeId, bool copy) {
-  return withDrop(
-      scene, componentId, nodeId,
-      [commands, copy](const auto &d) -> std::string {
-        if (!refusal(d, copy).empty())
-          return {};
-        return drop(commands, d, copy);
-      },
-      nullptr);
+  auto found = findDrop(scene, componentId, nodeId, nullptr);
+  if (!found || !refusal(*found, copy).empty())
+    return {};
+  return drop(commands, *found, copy);
 }

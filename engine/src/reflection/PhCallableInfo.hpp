@@ -1,5 +1,8 @@
 #pragma once
 
+#include <optional>
+#include <span>
+
 #include "PhApi.hpp"
 #include "PhMetadataHolder.hpp"
 #include "PhParameterInfo.hpp"
@@ -42,6 +45,15 @@ public:
   // other.
   static bool acceptsArgument(const PhVariant &value,
                               const std::type_info &parameter);
+  // An object of a type derived from `parameter`'s, as the base it is passed
+  // as (a PhNode3d where a PhSceneNode is taken): the pointer adjusted along
+  // the reflected chain. None when no upcast is needed or possible.
+  static std::optional<PhVariant>
+  upcastArgument(const PhVariant &value, const std::type_info &parameter);
+  // `args` with each derived object upcast to its parameter's type.
+  static std::vector<PhVariant>
+  adaptArguments(std::span<const PhVariant> args,
+                 const std::vector<const std::type_info *> &parameters);
 
 private:
   struct Impl;

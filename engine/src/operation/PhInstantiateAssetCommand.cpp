@@ -41,7 +41,7 @@ void PhInstantiateAsset3dCommand::execute() {
     return;
   }
   _label = "Add " + outcome.node3d->getName();
-  _insert = std::make_unique<PhInsertNodeCommand<PhNode3d>>(
+  _insert = std::make_unique<PhInsertNodeCommand>(
       parent, std::move(outcome.node3d), _label);
   _insert->execute();
 }
@@ -56,7 +56,7 @@ std::string PhInstantiateAsset3dCommand::getName() const {
 }
 
 PhNode3d *PhInstantiateAsset3dCommand::instantiatedNode() const {
-  return _insert ? _insert->insertedNode() : nullptr;
+  return _insert ? static_cast<PhNode3d *>(_insert->insertedNode()) : nullptr;
 }
 
 PH_REGISTRATION {

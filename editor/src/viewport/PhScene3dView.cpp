@@ -112,8 +112,8 @@ bool isMaterialDrag(const QString &descriptor) {
   const auto items = PhDragItem::parseAll(descriptor);
   // An empty type passes a slot's check unseen; a material says what it is.
   return items.size() == 1 && !items.front().typeName.isEmpty() &&
-         drops->canAccept(PhDropTarget::PropertySlot,
-                          items.front().toPayload(), materialSlot());
+         drops->canAccept(PhDropTarget::PropertySlot, items.front().toPayload(),
+                          materialSlot());
 }
 
 std::shared_ptr<PhMaterial3dResource> materialOf(const QString &descriptor) {
@@ -452,7 +452,7 @@ void PhScene3dView::setSelectedNodeId(std::string objectId) {
 
 void PhScene3dView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
-  const bool ours = selection.kind == PhSelectionModel::Kind::Node3d &&
+  const bool ours = selection.kind == PhSelectionModel::Kind::Node &&
                     selection.isForSceneId(baseSceneId());
   _selectedObjectIds =
       ours ? selection.objectIds() : std::vector<std::string>{};
@@ -519,8 +519,9 @@ void PhScene3dView::addObjectAt(const QString &presetId, const QPointF &at,
                                 const std::string &parentId) {
   if (!_hasScene3d || _cameraNodeId.empty())
     return;
-  auto node = presetId.isEmpty() ? std::make_unique<PhNode3d>("Node")
-                                 : phMakePresetNode3d(presetId.toStdString());
+  auto node = presetId.isEmpty()
+                  ? std::make_unique<PhNode3d>("Node")
+                  : phMakePresetNode<PhNode3d>(presetId.toStdString());
   if (!node)
     return;
   auto made = std::make_shared<std::vector<std::unique_ptr<PhNode3d>>>();
@@ -544,12 +545,13 @@ void PhScene3dView::pickForContextMenu(const QPointF &at) {
     ContextTarget target;
     if (scene.getSceneType() == PhScene::SceneType::Scene3D) {
       auto *cameraNode = findNode3dById(&scene, cameraNodeId);
-      auto *camera = cameraNode ? cameraNode->getComponent<PhCameraComponent3d>()
-                                : nullptr;
+      auto *camera = cameraNode
+                         ? cameraNode->getComponent<PhCameraComponent3d>()
+                         : nullptr;
       if (camera)
         if (PhNode3d *hit = static_cast<PhScene3d &>(scene).pickNode(
-                static_cast<float>(at.x()), static_cast<float>(at.y()),
-                *camera, viewportWidth, viewportHeight,
+                static_cast<float>(at.x()), static_cast<float>(at.y()), *camera,
+                viewportWidth, viewportHeight,
                 static_cast<uint32_t>(PhNodeFlag::NotSelectable)))
           target = {hit->getId(), hit->getName()};
     }
@@ -621,7 +623,7 @@ void PhScene3dView::insertAt(
         if (!view || view->baseSceneId() != sceneId || insertedIds->empty())
           return;
         if (selection)
-          selection->pick(PhSelectionModel::Kind::Node3d, sceneId, *insertedIds,
+          selection->pick(PhSelectionModel::Kind::Node, sceneId, *insertedIds,
                           PhSelectOp::Replace);
         view->update();
       });
@@ -642,8 +644,7 @@ void PhScene3dView::dropMaterial(std::shared_ptr<MaterialDrag> drag,
         drag->finished = true;
         if (scene.getSceneType() != PhScene::SceneType::Scene3D)
           return;
-        const auto hit =
-            aimMaterial(static_cast<PhScene3d &>(scene), aim, at);
+        const auto hit = aimMaterial(static_cast<PhScene3d &>(scene), aim, at);
         auto *renderer =
             hit.node ? hit.node->getComponent<PhMeshRendererComponent3d>()
                      : nullptr;
@@ -1060,7 +1061,7 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
               return;
             // Ctrl adds or removes what is under the cursor; a plain click
             // makes it the selection, or the scene on empty space.
-            selection->pick(PhSelectionModel::Kind::Node3d, sceneId, hitIds,
+            selection->pick(PhSelectionModel::Kind::Node, sceneId, hitIds,
                             toggle ? PhSelectOp::Toggle : PhSelectOp::Replace);
           },
           Qt::QueuedConnection);
@@ -1100,7 +1101,7 @@ void PhScene3dView::onMarqueeFinished(const QRectF &rect, uint32_t modifiers) {
           [view, selection, sceneId, hitIds, add] {
             if (!view || view->baseSceneId() != sceneId || !selection)
               return;
-            selection->pick(PhSelectionModel::Kind::Node3d, sceneId, hitIds,
+            selection->pick(PhSelectionModel::Kind::Node, sceneId, hitIds,
                             add ? PhSelectOp::Add : PhSelectOp::Replace);
           },
           Qt::QueuedConnection);

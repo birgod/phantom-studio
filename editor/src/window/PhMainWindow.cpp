@@ -20,6 +20,7 @@
 #include "PhOutlinerModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
+#include "PhScene2dView.hpp"
 #include "PhScene3dView.hpp"
 #include "PhSceneCompositeView.hpp"
 #include "PhSceneView.hpp"
@@ -49,6 +50,7 @@
 #include <PhPreviewServer.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhResourceServer.hpp>
+#include <PhScene2d.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
@@ -611,7 +613,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhAssetBrowserModel::renameByPath);
   connect(_outlinerModel, &PhOutlinerModel::requestMoveScene, this,
           &PhMainWindow::moveSceneInOrder);
-  connect(_propertyModel, &PhPropertyModel::node2dChanged, this, [this]() {
+  connect(_propertyModel, &PhPropertyModel::nodeChanged, this, [this]() {
     if (_activeView)
       _activeView->update();
   });
@@ -624,8 +626,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Inspector edits (lock/active/name/...) must mirror into the Outliner, and
   // Outliner edits back into the Inspector, so both views of one object agree.
   for (auto sig :
-       {&PhPropertyModel::nodeChanged, &PhPropertyModel::node2dChanged,
-        &PhPropertyModel::objectChanged})
+       {&PhPropertyModel::nodeChanged, &PhPropertyModel::objectChanged})
     connect(_propertyModel, sig, this,
             [this]() { _outlinerModel->refreshData(); });
   connect(_outlinerModel, &PhOutlinerModel::objectEdited, this,
@@ -1262,6 +1263,63 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     return;
   }
 
+  // --- Scene2d path ---
+  if (opened.sceneType == PhScene::SceneType::Scene2D) {
+    const auto *saved = savedViewFor(assetPath);
+    if (saved && saved->kind == "2d")
+      sceneRuntime->runTaskSync([saved](PhScene &taskScene) {
+        // Before the view first lays out: it only fits a view nobody moved.
+        auto &scene = static_cast<PhScene2d &>(taskScene);
+        scene.setViewCenter({saved->offset[0], saved->offset[1]});
+        scene.setViewScale(saved->zoom);
+      });
+    applySceneThreadingPolicy(sceneRuntime);
+    if (opened.autoStart)
+      sceneRuntime->start();
+
+    auto *qw = createQuickWidget();
+    qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
+    qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
+    DockPanel *panel =
+        createScenePanel(panelId, sceneName, "square-rotated", qw);
+
+    SceneEntry entry;
+    entry.sceneId = sceneId;
+    entry.sceneType = opened.sceneType;
+    entry.panel = panel;
+    _sceneEntries.emplace(assetPath, std::move(entry));
+    noteSceneOpened(assetPath);
+
+    auto applyScene = [this, qw, sceneId, assetPath]() {
+      if (auto *root = qw->rootObject())
+        if (auto *view = root->findChild<PhScene2dView *>()) {
+          view->setRuntime(runtimeForPath(assetPath));
+          view->setSceneId(sceneId);
+          view->setSelectionModel(_selection);
+          connect(view, &PhScene2dView::viewChanged, this,
+                  &PhMainWindow::schedulePersist);
+          if (auto it = _sceneEntries.find(assetPath);
+              it != _sceneEntries.end()) {
+            it->second.view = view;
+            if (!_activeView)
+              _activeView = view;
+          }
+        }
+    };
+    if (qw->rootObject())
+      applyScene();
+    else
+      connect(qw, &QQuickWidget::statusChanged, this,
+              [applyScene](QQuickWidget::Status s) {
+                if (s == QQuickWidget::Ready)
+                  applyScene();
+              });
+
+    showDocumentPanel(panel);
+    persistOpenScenes();
+    return;
+  }
+
   // --- Graph scene path ---
   if (opened.sceneType == PhScene::SceneType::SceneGraph) {
     applySceneThreadingPolicy(sceneRuntime);
@@ -1552,12 +1610,11 @@ void PhMainWindow::closeSceneByPath(const QString &assetPath) {
 }
 
 void PhMainWindow::revealSceneNode(const QString &nodeId,
-                                   const QString &sceneId, bool is3d) {
+                                   const QString &sceneId) {
   if (!_selection || nodeId.isEmpty())
     return;
-  _selection->requestFocus(is3d ? PhSelectionModel::Kind::Node3d
-                                : PhSelectionModel::Kind::Layer,
-                           nodeId.toStdString(), sceneId.toStdString());
+  _selection->requestFocus(PhSelectionModel::Kind::Node, nodeId.toStdString(),
+                           sceneId.toStdString());
 }
 
 void PhMainWindow::revealAsset(const QString &assetPath) {
@@ -2514,6 +2571,16 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
       state.offset = {static_cast<float>(offset.x()),
                       static_cast<float>(offset.y())};
       state.zoom = v->viewZoom();
+      valid = true;
+    }
+    break;
+  case PhScene::SceneType::Scene2D:
+    if (auto *v = qobject_cast<PhScene2dView *>(entry.view)) {
+      state.kind = "2d";
+      const QPointF center = v->viewCenter();
+      state.offset = {static_cast<float>(center.x()),
+                      static_cast<float>(center.y())};
+      state.zoom = v->viewScale();
       valid = true;
     }
     break;

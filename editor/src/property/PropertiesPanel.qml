@@ -30,7 +30,7 @@ Rectangle {
                                            : propertyModel.runScriptResource(),
         editBegin: () => propertyModel.beginEdit(),
         editEnd: () => propertyModel.endEdit(),
-        rowMenu: (n, editable) => propertyModel.showPropertyMenu("resource", -1, false, n, editable)
+        rowMenu: (n, editable) => propertyModel.showPropertyMenu("resource", -1, n, editable)
     })
     function humanizeName(s) { return naming.humanize(s) }
     // A value on one row: a reply from a model is paragraphs.
@@ -237,13 +237,12 @@ Rectangle {
         }
     }
 
-    // A card being dragged by its header: which list, which component, and
-    // the component it would go in front of (-1: last; -2: nowhere yet).
-    property bool dragIs2d: false
+    // A card being dragged by its header: which component, and the component
+    // it would go in front of (-1: last; -2: nowhere yet).
     property int dragFrom: -1
     property int dropBefore: -2
-    function dragOver(repeater, is2d, from, y) {
-        dragIs2d = is2d; dragFrom = from
+    function dragOver(repeater, from, y) {
+        dragFrom = from
         for (var i = 0; i < repeater.count; ++i) {
             var item = repeater.itemAt(i)
             if (item && y < item.y + item.height / 2) {
@@ -255,16 +254,15 @@ Rectangle {
     }
     function dropCard() {
         if (dragFrom >= 0 && dropBefore !== -2 && dropBefore !== dragFrom)
-            propertyModel.moveComponent(dragFrom, dropBefore, dragIs2d)
+            propertyModel.moveComponent(dragFrom, dropBefore)
         dragFrom = -1; dropBefore = -2
     }
     function cancelCardDrag() { dragFrom = -1; dropBefore = -2 }
-    function dropMarkAbove(is2d, index) {
-        return dragFrom >= 0 && dragIs2d === is2d && dropBefore === index
-               && index !== dragFrom
+    function dropMarkAbove(index) {
+        return dragFrom >= 0 && dropBefore === index && index !== dragFrom
     }
-    function dropMarkBelow(is2d, repeater, index) {
-        if (dragFrom < 0 || dragIs2d !== is2d || dropBefore !== -1)
+    function dropMarkBelow(repeater, index) {
+        if (dragFrom < 0 || dropBefore !== -1)
             return false
         var last = repeater.itemAt(repeater.count - 1)
         return !!last && last.compIndex === index && index !== dragFrom
@@ -368,7 +366,7 @@ Rectangle {
                 // inspected (not a node / object / resource inside it).
                 PhPlaybackBar {
                     visible: propertyModel.hasScene && !propertyModel.hasObject &&
-                             !propertyModel.hasNode && !propertyModel.hasLayer &&
+                             !propertyModel.hasNode &&
                              !propertyModel.hasResource
                     running: propertyModel.sceneRunning
                     paused: propertyModel.scenePaused
@@ -469,7 +467,7 @@ Rectangle {
             // Scene-level properties belong to the scene itself: only show them
             // when nothing more specific (node / object / resource) is selected.
             model: (propertyModel.hasScene && !propertyModel.hasObject &&
-                    !propertyModel.hasNode && !propertyModel.hasLayer &&
+                    !propertyModel.hasNode &&
                     !propertyModel.hasResource)
                    ? propertyModel.sceneProperties : []
             delegate: PropertyField {
@@ -585,7 +583,7 @@ Rectangle {
                 commitListElementKey: (n, i, k) => propertyModel.setObjectListElementKey(n, i, k)
                 commitListAppend: (n) => propertyModel.appendObjectListElement(n)
                 commitListRemove: (n, i) => propertyModel.removeObjectListElementAt(n, i)
-                rowMenu: (n, editable) => propertyModel.showPropertyMenu("object", -1, false, n, editable)
+                rowMenu: (n, editable) => propertyModel.showPropertyMenu("object", -1, n, editable)
                 editBegin: () => propertyModel.beginEdit()
                 editEnd: () => propertyModel.endEdit()
             }
@@ -720,266 +718,35 @@ Rectangle {
             }
         }
 
-        // ── 2D Node ──────────────────────────────────────────────────────
+        // ── Node (3D, layer, 2D) ─────────────────────────────────────────
 
         // Transform: a card like the components below, so the values line up.
-        PropertyCard {
-            visible: propertyModel.hasLayer
-            title: "Transform"; cardKey: "Transform"
-            hasMenu: true
-            onMenuRequested: propertyModel.showTransformMenu(true)
-            hasLock: true
-            lockToolTip: "Lock the transform (the components stay editable)"
-            cardLocked: propertyModel.headerTransformLocked
-            onLockToggled: propertyModel.headerTransformLocked = !propertyModel.headerTransformLocked
-
-            PhVec2Field {
-                enabled: root.transformEditable
-                label: "Position"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "position", root.transformEditable); decimals: 1; step: 1.0
-                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-                vx: propertyModel.posX2d; vy: propertyModel.posY2d
-                mixedX: !!propertyModel.mixed.posX2d; mixedY: !!propertyModel.mixed.posY2d
-                onXCommit: v => propertyModel.posX2d = v
-                onYCommit: v => propertyModel.posY2d = v
-                onRelativeCommit: (key, e) => propertyModel.adjustTransform(key === "x" ? "posX2d" : "posY2d", e)
-                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-            }
-            PhFloatField {
-                enabled: root.transformEditable
-                label: "Rotation"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "rotation", root.transformEditable); decimals: 2; step: 1.0
-                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-                value: propertyModel.rot2d
-                mixed: !!propertyModel.mixed.rot2d
-                onCommit: v => propertyModel.rot2d = v
-                onCommitRelative: e => propertyModel.adjustTransform("rot2d", e)
-                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-            }
-            PhVec2Field {
-                enabled: root.transformEditable
-                label: "Scale"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "scale", root.transformEditable); decimals: 3; step: 0.01
-                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-                vx: propertyModel.scaleX2d; vy: propertyModel.scaleY2d
-                mixedX: !!propertyModel.mixed.scaleX2d; mixedY: !!propertyModel.mixed.scaleY2d
-                onXCommit: v => propertyModel.scaleX2d = v
-                onYCommit: v => propertyModel.scaleY2d = v
-                onRelativeCommit: (key, e) => propertyModel.adjustTransform(key === "x" ? "scaleX2d" : "scaleY2d", e)
-                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-            }
-            PhVec2Field {
-                enabled: root.transformEditable
-                label: "Size"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "size", root.transformEditable); decimals: 1; step: 1.0
-                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-                vx: propertyModel.sizeW; vy: propertyModel.sizeH
-                mixedX: !!propertyModel.mixed.sizeW; mixedY: !!propertyModel.mixed.sizeH
-                onXCommit: v => propertyModel.sizeW = v
-                onYCommit: v => propertyModel.sizeH = v
-                onRelativeCommit: (key, e) => propertyModel.adjustTransform(key === "x" ? "sizeW" : "sizeH", e)
-                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-            }
-            PhVec2Field {
-                enabled: root.transformEditable
-                label: "Pivot"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "pivot", root.transformEditable); decimals: 3; step: 0.01
-                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-                vx: propertyModel.pivotX; vy: propertyModel.pivotY
-                mixedX: !!propertyModel.mixed.pivotX; mixedY: !!propertyModel.mixed.pivotY
-                onXCommit: v => propertyModel.pivotX = v
-                onYCommit: v => propertyModel.pivotY = v
-                onRelativeCommit: (key, e) => propertyModel.adjustTransform(key === "x" ? "pivotX" : "pivotY", e)
-                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-            }
-            PhFloatField {
-                enabled: root.transformEditable
-                label: "Opacity"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, true, "opacity", root.transformEditable)
-                slider: true; min: 0; max: 1; step: 0.01
-                syncKey: propertyModel.nodeKey2d; forceSyncKey: propertyModel.nodeKey2d
-                value: propertyModel.opacity2d
-                mixed: !!propertyModel.mixed.opacity2d
-                onCommit: v => propertyModel.opacity2d = v
-                onCommitRelative: e => propertyModel.adjustTransform("opacity2d", e)
-                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit()
-            }
-        }
-
-        Rectangle { visible: propertyModel.hasLayer; Layout.fillWidth: true; implicitHeight: 20; color: theme.color.section.background
-            Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                   leftPadding: 8; text: "Components"; color: theme.color.section.title
-                   font.pixelSize: theme.font.size.normal; font.bold: true } }
-
-        // With several selected, only the components every one of them has.
-        PhLabel {
-            visible: propertyModel.hasLayer && propertyModel.hiddenComponentCount > 0
-            Layout.fillWidth: true; leftPadding: 8; rightPadding: 8
-            wrapMode: Text.WordWrap; color: theme.color.textMuted
-            font.pixelSize: theme.font.size.small
-            text: propertyModel.hiddenComponentCount === 1
-                  ? "1 component is not on every selected object"
-                  : propertyModel.hiddenComponentCount + " components are not on every selected object"
-        }
-
-        Repeater {
-            id: components2dRepeater
-            model: propertyModel.hasLayer ? propertyModel.components2d : []
-            delegate: PropertyCard {
-                id: comp2dDelegate
-                title: modelData.type ?? ""
-                toolTip: modelData.description ?? ""
-                cardKey: modelData.typeName ?? ""
-                isComponent: true
-                cardEnabled: modelData.enabled !== false
-                cardLocked: modelData.locked === true
-                readonly property int compIndex: modelData.index
-                readonly property bool editable: !propertyModel.headerLocked && !cardLocked
-                dropAbove: root.dropMarkAbove(true, compIndex)
-                dropBelow: root.dropMarkBelow(true, components2dRepeater, compIndex)
-                onEnabledToggled: on => propertyModel.setLayerComponentProperty(compIndex, "enabled", on)
-                onLockToggled: propertyModel.setLayerComponentProperty(compIndex, "locked", !cardLocked)
-                onMenuRequested: propertyModel.showComponentMenu(compIndex, true)
-                dragBounds: root
-                dragDescriptor: propertyModel.componentDrag(compIndex, true)
-                onDragMoved: y => root.dragOver(components2dRepeater, true, compIndex, y)
-                onDropped: root.dropCard()
-                onDragCanceled: root.cancelCardDrag()
-
-                    // The script this component runs, as for a 3D one.
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: (modelData.scriptClass ?? "") !== ""
-                        spacing: 6
-                        PhLabel {
-                            text: (modelData.scriptClass ?? "")
-                                  + (modelData.scriptEmbedded === true
-                                     ? qsTr(" (embedded)") : "")
-                            color: modelData.scriptMissing === true
-                                   ? theme.color.error : theme.color.syntax.type
-                            font.pixelSize: theme.font.size.tiny
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                        PhToolButton {
-                            visible: modelData.scriptEmbedded === true
-                            text: qsTr("Edit")
-                            font.pixelSize: theme.font.size.tiny
-                            implicitHeight: 18
-                            onClicked: propertyModel.editLayerComponentScript(
-                                           comp2dDelegate.compIndex)
-                        }
-                        PhToolButton {
-                            // The way back for a script whose file is gone: the
-                            // values authored against it stay on the object.
-                            text: qsTr("Reassign...")
-                            font.pixelSize: theme.font.size.tiny
-                            implicitHeight: 18
-                            enabled: comp2dDelegate.editable
-                            onClicked: propertyModel.reassignLayerComponentScript(
-                                           comp2dDelegate.compIndex)
-                        }
-                        PhToolButton {
-                            text: qsTr("Remove Script")
-                            font.pixelSize: theme.font.size.tiny
-                            implicitHeight: 18
-                            enabled: comp2dDelegate.editable
-                            onClicked: propertyModel.removeLayerComponentScript(
-                                           comp2dDelegate.compIndex)
-                        }
-                    }
-                    PhErrorBanner { Layout.fillWidth: true; text: modelData.error ?? "" }
-
-                    Repeater {
-                        model: modelData.properties ?? []
-                        delegate: PropertyField {
-                            enabled: comp2dDelegate.editable
-                            prop: modelData
-                            labelColumn: root.labels
-                            revisionKey: propertyModel.revision
-                            objectKey: propertyModel.nodeKey2d
-                            commit: (n, v) => propertyModel.setLayerComponentProperty(comp2dDelegate.compIndex, n, v)
-                            refCandidatesFor: t => propertyModel.getRefCandidates(t)
-                            commitRef: (n, id) => propertyModel.setRefProperty2d(comp2dDelegate.compIndex, n, id)
-                            commitRefAsset: (n, p) => propertyModel.setRefPropertyFromAsset2d(comp2dDelegate.compIndex, n, p)
-                            rowMenu: (n, editable) => propertyModel.showPropertyMenu("component", comp2dDelegate.compIndex, true, n, editable)
-                            editBegin: () => propertyModel.beginEdit()
-                            editEnd: () => propertyModel.endEdit()
-                        }
-                    }
-            }
-        }
-
-        PhButton {
-            visible: propertyModel.hasLayer; text: "Add Component"
-            enabled: !propertyModel.headerLocked
-            Layout.fillWidth: true; font.pixelSize: theme.font.size.tiny; implicitHeight: 22
-            onClicked: propertyModel.showAddComponentMenu2d()
-        }
-
-        // ── 3D Node ──────────────────────────────────────────────────────
-
-        // Transform: a card like the components below, so the values line up.
+        // Its rows are the node type's (PhMeta::TransformProperties), drawn like
+        // any reflected row.
         PropertyCard {
             visible: propertyModel.hasNode
             title: "Transform"; cardKey: "Transform"
             hasMenu: true
-            onMenuRequested: propertyModel.showTransformMenu(false)
+            onMenuRequested: propertyModel.showTransformMenu()
             hasLock: true
             lockToolTip: "Lock the transform (the components stay editable)"
             cardLocked: propertyModel.headerTransformLocked
             onLockToggled: propertyModel.headerTransformLocked = !propertyModel.headerTransformLocked
 
-            // Position
-            PhVec3Field {
-                enabled: root.transformEditable
-                label: "Position"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "position", root.transformEditable)
-                decimals: propertyModel.positionMeta.decimals ?? 3
-                step:     propertyModel.positionMeta.step     ?? 0.01
-                syncKey: propertyModel.revision
-                forceSyncKey: propertyModel.nodeKey
-                vx: propertyModel.posX; vy: propertyModel.posY; vz: propertyModel.posZ
-                mixedX: !!propertyModel.mixed.posX; mixedY: !!propertyModel.mixed.posY; mixedZ: !!propertyModel.mixed.posZ
-                onXCommit: v => propertyModel.posX = v
-                onYCommit: v => propertyModel.posY = v
-                onZCommit: v => propertyModel.posZ = v
-                onRelativeCommit: (key, e) => propertyModel.adjustTransform("pos" + key.toUpperCase(), e)
-                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
-
-            // Rotation
-            PhVec3Field {
-                enabled: root.transformEditable
-                label: "Rotation"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "rotation", root.transformEditable)
-                decimals: propertyModel.rotationMeta.decimals ?? 2
-                step:     propertyModel.rotationMeta.step     ?? 0.1
-                syncKey: propertyModel.revision
-                forceSyncKey: propertyModel.nodeKey
-                vx: propertyModel.rotX; vy: propertyModel.rotY; vz: propertyModel.rotZ
-                mixedX: !!propertyModel.mixed.rotX; mixedY: !!propertyModel.mixed.rotY; mixedZ: !!propertyModel.mixed.rotZ
-                onXCommit: v => propertyModel.rotX = v
-                onYCommit: v => propertyModel.rotY = v
-                onZCommit: v => propertyModel.rotZ = v
-                onRelativeCommit: (key, e) => propertyModel.adjustTransform("rot" + key.toUpperCase(), e)
-                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
-
-            // Scale
-            PhVec3Field {
-                enabled: root.transformEditable
-                label: "Scale"; labelColumn: root.labels
-                onLabelMenuRequested: propertyModel.showPropertyMenu("node", -1, false, "scale", root.transformEditable)
-                decimals: propertyModel.scaleMeta.decimals ?? 3
-                step:     propertyModel.scaleMeta.step     ?? 0.01
-                syncKey: propertyModel.revision
-                forceSyncKey: propertyModel.nodeKey
-                vx: propertyModel.scaleX; vy: propertyModel.scaleY; vz: propertyModel.scaleZ
-                mixedX: !!propertyModel.mixed.scaleX; mixedY: !!propertyModel.mixed.scaleY; mixedZ: !!propertyModel.mixed.scaleZ
-                onXCommit: v => propertyModel.scaleX = v
-                onYCommit: v => propertyModel.scaleY = v
-                onZCommit: v => propertyModel.scaleZ = v
-                onRelativeCommit: (key, e) => propertyModel.adjustTransform("scale" + key.toUpperCase(), e)
-                onEditBegin: propertyModel.beginEdit(); onEditEnd: propertyModel.endEdit() }
+            Repeater {
+                model: propertyModel.hasNode ? propertyModel.transformRows : []
+                delegate: PropertyField {
+                    enabled: root.transformEditable
+                    prop: modelData
+                    labelColumn: root.labels
+                    revisionKey: propertyModel.revision
+                    objectKey: propertyModel.nodeKey
+                    commit: (n, v) => propertyModel.setTransformProperty(n, v)
+                    rowMenu: (n, editable) => propertyModel.showPropertyMenu("node", -1, n, editable && root.transformEditable)
+                    editBegin: () => propertyModel.beginEdit()
+                    editEnd: () => propertyModel.endEdit()
+                }
+            }
         }
 
         // Components header
@@ -1013,14 +780,14 @@ Rectangle {
                 cardLocked: modelData.locked === true
                 readonly property int compIndex: modelData.index
                 readonly property bool editable: !propertyModel.headerLocked && !cardLocked
-                dropAbove: root.dropMarkAbove(false, compIndex)
-                dropBelow: root.dropMarkBelow(false, componentsRepeater, compIndex)
+                dropAbove: root.dropMarkAbove(compIndex)
+                dropBelow: root.dropMarkBelow(componentsRepeater, compIndex)
                 onEnabledToggled: on => propertyModel.setComponentProperty(compIndex, "enabled", on)
                 onLockToggled: propertyModel.setComponentProperty(compIndex, "locked", !cardLocked)
-                onMenuRequested: propertyModel.showComponentMenu(compIndex, false)
+                onMenuRequested: propertyModel.showComponentMenu(compIndex)
                 dragBounds: root
-                dragDescriptor: propertyModel.componentDrag(compIndex, false)
-                onDragMoved: y => root.dragOver(componentsRepeater, false, compIndex, y)
+                dragDescriptor: propertyModel.componentDrag(compIndex)
+                onDragMoved: y => root.dragOver(componentsRepeater, compIndex, y)
                 onDropped: root.dropCard()
                 onDragCanceled: root.cancelCardDrag()
                     PhErrorBanner { Layout.fillWidth: true; text: modelData.error ?? "" }
@@ -1091,7 +858,7 @@ Rectangle {
                             commitListElementKey: (n, i, k) => propertyModel.setComponentListElementKey(compDelegate.compIndex, n, i, k)
                             commitListAppend: (n) => propertyModel.appendComponentListElement(compDelegate.compIndex, n)
                             commitListRemove: (n, i) => propertyModel.removeComponentListElementAt(compDelegate.compIndex, n, i)
-                            rowMenu: (n, editable) => propertyModel.showPropertyMenu("component", compDelegate.compIndex, false, n, editable)
+                            rowMenu: (n, editable) => propertyModel.showPropertyMenu("component", compDelegate.compIndex, n, editable)
                             editBegin: () => propertyModel.beginEdit()
                             editEnd: () => propertyModel.endEdit()
                         }

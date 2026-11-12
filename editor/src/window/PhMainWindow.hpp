@@ -78,8 +78,7 @@ public:
   QWidget *hostWindow() override { return this; }
   void realizePanel(const PhPanelDescriptor &desc) override;
   void revealAsset(const QString &assetPath) override;
-  void revealSceneNode(const QString &nodeId, const QString &sceneId,
-                       bool is3d) override;
+  void revealSceneNode(const QString &nodeId, const QString &sceneId) override;
 
 protected:
   void showEvent(QShowEvent *event) override;

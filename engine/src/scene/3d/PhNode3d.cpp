@@ -3,6 +3,8 @@
 #include "PhObject.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionArchive.hpp"
+#include <cmath>
+#include <numbers>
 #include <optional>
 #include <string_view>
 
@@ -37,6 +39,20 @@ bool PhNode3d::acceptsComponent(const PhNodeComponent &component) const {
 
 bool PhNode3d::acceptsChild(const PhSceneNode &child) const {
   return dynamic_cast<const PhNode3d *>(&child) != nullptr;
+}
+
+std::unique_ptr<PhSceneNode> PhNode3d::makeNode(const std::string &name) const {
+  return std::make_unique<PhNode3d>(name);
+}
+
+void PhNode3d::moveKeepingPlace(PhSceneNode &parent, size_t index) {
+  auto *to = dynamic_cast<PhNode3d *>(&parent);
+  if (!to)
+    return;
+  const auto world = _impl->transform.worldMatrix();
+  moveNodeTo(parent, index);
+  _impl->transform.decompose(to->_impl->transform.worldMatrix().inverse() *
+                             world);
 }
 
 std::shared_ptr<PhNodeComponent>
@@ -105,11 +121,66 @@ void PhNode3d::setEulerHint(const PhVector3f &degrees) {
   notifyPropertyChanged("eulerHint");
 }
 
+namespace {
+constexpr float kRad2Deg = 180.0f / std::numbers::pi_v<float>;
+constexpr float kDeg2Rad = std::numbers::pi_v<float> / 180.0f;
+// How closely a rotation must match the hint for the hint to stand: well under
+// what a float round trip through the scene loses, well over anything a user
+// could see.
+constexpr float kHintPrecision = 1e-4f;
+
+PhQuaternionf rotationFromDegrees(const PhVector3f &angles) {
+  return PhQuaternionf::fromEulerYXZ(angles * kDeg2Rad);
+}
+
+float nearestAngle(float angle, float reference) {
+  return angle + std::round((reference - angle) / 360.0f) * 360.0f;
+}
+
+// The triple for `rotation` nearest `reference`: each angle within a turn of
+// it, and of the two triples every rotation has, the closer.
+PhVector3f degreesNearest(const PhQuaternionf &rotation,
+                          const PhVector3f &reference) {
+  const PhVector3f e = rotation.toEulerYXZ() * kRad2Deg;
+  const PhVector3f base(nearestAngle(e.x(), reference.x()),
+                        nearestAngle(e.y(), reference.y()),
+                        nearestAngle(e.z(), reference.z()));
+  // (x, y, z) and (180 - x, y + 180, z + 180) are the same rotation; x is the
+  // middle angle of the YXZ order.
+  const PhVector3f alternate(nearestAngle(180.0f - e.x(), reference.x()),
+                             nearestAngle(e.y() + 180.0f, reference.y()),
+                             nearestAngle(e.z() + 180.0f, reference.z()));
+  return (alternate - reference).squaredNorm() <
+                 (base - reference).squaredNorm()
+             ? alternate
+             : base;
+}
+
+float cleanZero(float value) { return std::abs(value) < 1e-5f ? 0.0f : value; }
+} // namespace
+
+PhVector3f PhNode3d::eulerAngles() const {
+  const PhQuaternionf &rotation = _impl->transform.rotation();
+  const PhVector3f &hint = _impl->eulerHint;
+  // A node never typed into has a zero hint, and so shows the triple nearest
+  // zero -- the plainest one.
+  const PhVector3f shown =
+      rotationFromDegrees(hint).isApprox(rotation, kHintPrecision)
+          ? hint
+          : degreesNearest(rotation, hint);
+  return {cleanZero(shown.x()), cleanZero(shown.y()), cleanZero(shown.z())};
+}
+
+void PhNode3d::setEulerAngles(const PhVector3f &degrees) {
+  _impl->transform.setRotation(rotationFromDegrees(degrees));
+  setEulerHint(degrees);
+}
+
 bool PhNode3d::isTransformProperty(std::string_view name) {
   // "position.x" is the position.
   name = name.substr(0, name.find('.'));
   for (std::string_view transform :
-       {"position", "rotation", "scale", "eulerHint"})
+       {"position", "rotation", "scale", "eulerHint", "eulerAngles"})
     if (name == transform)
       return true;
   return false;
@@ -159,6 +230,8 @@ PH_REGISTRATION {
       .constructor<const std::string &>()
       .base_class<PhSceneNode>()
       .scriptable()
+      .type_meta(PhMeta::ComponentBase, "Component3d")
+      .type_meta(PhMeta::TransformProperties, "position eulerAngles scale")
       .property(
           "position",
           [](const PhNode3d &n) { return n.transform().position(); },
@@ -174,6 +247,14 @@ PH_REGISTRATION {
       .property(
           "scale", [](const PhNode3d &n) { return n.transform().scale(); },
           [](PhNode3d &n, const PhVector3f &v) { n.transform().setScale(v); })
+      .property("eulerAngles", &PhNode3d::eulerAngles,
+                &PhNode3d::setEulerAngles)
+      .meta(PhMeta::Transient, true)
+      .meta("label", "Rotation")
+      .meta(PhMeta::Decimals, 2)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description,
+            "The rotation in degrees, about Y, then X, then Z")
       .property(
           "eulerHint", [](const PhNode3d &n) { return n.eulerHint(); },
           [](PhNode3d &n, const PhVector3f &v) { n.setEulerHint(v); })

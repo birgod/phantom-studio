@@ -69,6 +69,12 @@ RowLayout {
     readonly property bool pRefEditable: commitRef !== null && refCandidatesFor !== null
     // The selected objects disagree on this row; it shows the active one's.
     readonly property bool pMixed: prop.mixed ?? false
+    // A vector's channels that disagree ({"y": true}), when the row says which:
+    // the rest show as they are.
+    readonly property var pMixedChannels: prop.mixedChannels ?? null
+    function channelMixed(key) {
+        return pMixedChannels ? pMixedChannels[key] === true : pMixed
+    }
 
     Layout.fillWidth: true; spacing: 4; Layout.minimumHeight: 24
     visible: pMeta.editorVisible !== false
@@ -625,7 +631,8 @@ RowLayout {
     // the unchanged axes.
     Component { id: vec2Editor
         PhVec2Field {
-            mixed: field.pMixed
+            mixedX: field.channelMixed("x"); mixedY: field.channelMixed("y")
+            decimals: field.pDecimals; step: field.pStep
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0
             onXCommit: nx => field.doCommit({x: nx})
@@ -637,7 +644,9 @@ RowLayout {
 
     Component { id: vec3Editor
         PhVec3Field {
-            mixed: field.pMixed
+            mixedX: field.channelMixed("x"); mixedY: field.channelMixed("y")
+            mixedZ: field.channelMixed("z")
+            decimals: field.pDecimals; step: field.pStep
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             vx: prop.value?.x ?? 0; vy: prop.value?.y ?? 0; vz: prop.value?.z ?? 0
             onXCommit: nx => field.doCommit({x: nx})

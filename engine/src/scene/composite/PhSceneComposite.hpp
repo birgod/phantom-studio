@@ -48,6 +48,8 @@ public:
 
   PhLayer *getRootLayer();
   const PhLayer *getRootLayer() const;
+  PhSceneNode *getRootSceneNode() const override;
+  void placeNewNode(PhSceneNode &parent, PhSceneNode &node) const override;
   PhLayer *createLayer(const std::string &name = "Layer");
   PhLayer *createLayerWithComponent(const std::string &componentTypeName,
                                     const std::string &name = "");

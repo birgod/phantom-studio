@@ -381,7 +381,7 @@ void PhSceneCompositeView::deleteEditSelection() {
 
 void PhSceneCompositeView::reflectSelection(
     const PhSelectionModel::Selection &selection) {
-  const bool ours = selection.kind == PhSelectionModel::Kind::Layer &&
+  const bool ours = selection.kind == PhSelectionModel::Kind::Node &&
                     selection.isForSceneId(baseSceneId());
   _selectedObjectIds =
       ours ? selection.objectIds() : std::vector<std::string>{};
@@ -628,7 +628,7 @@ void PhSceneCompositeView::pressSelect(const QPointF &pressPos, bool toggle,
     return;
   }
   const auto &current = _selection->current();
-  const bool selected = current.kind == PhSelectionModel::Kind::Layer &&
+  const bool selected = current.kind == PhSelectionModel::Kind::Node &&
                         current.isForSceneId(sceneId) &&
                         current.contains(hitId);
   // Empty space or a canvas not yet selected: what is pressed there is the
@@ -637,14 +637,14 @@ void PhSceneCompositeView::pressSelect(const QPointF &pressPos, bool toggle,
     armMarquee(pressPos);
     deferClick(pressPos, hitId, toggle);
   } else if (toggle) {
-    _selection->pick(PhSelectionModel::Kind::Layer, sceneId,
+    _selection->pick(PhSelectionModel::Kind::Node, sceneId,
                      std::span(&hitId, 1), PhSelectOp::Toggle);
   } else if (selected) {
     // Pressing one of the set keeps the set, so it can be dragged as one; a
     // click that does not drag picks that one out of it.
     deferClick(pressPos, hitId, false);
   } else {
-    _selection->pick(PhSelectionModel::Kind::Layer, sceneId,
+    _selection->pick(PhSelectionModel::Kind::Node, sceneId,
                      std::span(&hitId, 1), PhSelectOp::Replace);
   }
 }
@@ -671,7 +671,7 @@ void PhSceneCompositeView::finishClick(const QPointF &releasePos) {
   std::vector<std::string> ids;
   if (!_clickId.empty())
     ids.push_back(_clickId);
-  _selection->pick(PhSelectionModel::Kind::Layer, baseSceneId(), ids,
+  _selection->pick(PhSelectionModel::Kind::Node, baseSceneId(), ids,
                    _clickToggle ? PhSelectOp::Toggle : PhSelectOp::Replace);
 }
 
@@ -720,7 +720,7 @@ void PhSceneCompositeView::onMarqueeFinished(const QRectF &rect,
           [view, selection, sceneId, hitIds, add] {
             if (!view || view->baseSceneId() != sceneId || !selection)
               return;
-            selection->pick(PhSelectionModel::Kind::Layer, sceneId, hitIds,
+            selection->pick(PhSelectionModel::Kind::Node, sceneId, hitIds,
                             add ? PhSelectOp::Add : PhSelectOp::Replace);
           },
           Qt::QueuedConnection);
@@ -760,7 +760,7 @@ void PhSceneCompositeView::onObjectDirectoryChanged(
   bool croppable = false;
   if (!_selectedObjectId.empty()) {
     for (const auto *component : directory.childObjects(
-             _selectedObjectId, PhSceneObjectKind::LayerComponent)) {
+             _selectedObjectId, PhSceneObjectKind::Component)) {
       PhTypeInfo *type = PhTypeRegistry::getTypeByName(component->typeName);
       editable = editable || !phEditComponentFor(type).empty();
       croppable = croppable || phIsCroppableLayer(type);
@@ -925,8 +925,9 @@ void PhSceneCompositeView::addObjectAt(const QString &presetId,
                                        const std::string &parentId) {
   if (!_hasSceneComposite)
     return;
-  auto node = presetId.isEmpty() ? std::make_unique<PhLayer>("Node")
-                                 : phMakePresetLayer(presetId.toStdString());
+  auto node = presetId.isEmpty()
+                  ? std::make_unique<PhLayer>("Node")
+                  : phMakePresetNode<PhLayer>(presetId.toStdString());
   if (!node)
     return;
   auto made = std::make_shared<std::vector<std::unique_ptr<PhLayer>>>();
@@ -1011,7 +1012,7 @@ void PhSceneCompositeView::insertAt(
           insertedIds->push_back(inserted->getId());
           const std::string name = inserted->getName();
           if (cs)
-            cs->execute(std::make_unique<PhInsertNodeCommand<PhLayer>>(
+            cs->execute(std::make_unique<PhInsertNodeCommand>(
                 parent, std::move(nodes[i]), "Add " + name));
           else
             parent->addChild(std::move(nodes[i]));
@@ -1024,7 +1025,7 @@ void PhSceneCompositeView::insertAt(
         if (!view || view->baseSceneId() != sceneId || insertedIds->empty())
           return;
         if (selection)
-          selection->pick(PhSelectionModel::Kind::Layer, sceneId, *insertedIds,
+          selection->pick(PhSelectionModel::Kind::Node, sceneId, *insertedIds,
                           PhSelectOp::Replace);
         else
           view->setSelectedNodeId(insertedIds->front());

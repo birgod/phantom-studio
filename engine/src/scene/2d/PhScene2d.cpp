@@ -394,11 +394,25 @@ void PhScene2d::onSceneUpdate(double deltaTime) {
   _impl->root->update(deltaTime);
 }
 
-void PhScene2d::onSceneEvent(const PhEvent &event) {
+bool PhScene2d::dispatchEvent(const PhEvent &event) {
   if (auto *resize = std::get_if<PhViewportResizeEvent>(&event))
     setViewportSize(static_cast<int>(resize->width),
                     static_cast<int>(resize->height));
-  _impl->root->onEvent(event);
+  return _impl->root->onEvent(event);
+}
+
+void PhScene2d::onSceneEvent(const PhEvent &event) { dispatchEvent(event); }
+
+// A new node goes to the middle of the editor's view, in its parent's frame.
+void PhScene2d::placeNewNode(PhSceneNode &parent, PhSceneNode &node) const {
+  auto *to = dynamic_cast<PhNode2d *>(&parent);
+  auto *placed = dynamic_cast<PhNode2d *>(&node);
+  if (to && placed)
+    placed->setPosition(to->worldToLocal(getViewCenter()));
+}
+
+PhSceneNode *PhScene2d::getRootSceneNode() const {
+  return const_cast<PhScene2d *>(this)->getRootNode();
 }
 
 PH_REGISTRATION {
@@ -408,7 +422,7 @@ PH_REGISTRATION {
       .base_class<PhScene>()
       .type_meta(PhMeta::SceneKind, "2D")
       .type_meta(PhMeta::AssetIcon, "square-rotated")
-      .type_meta(PhMeta::AssetColor, "#c586c0")
+      .type_meta(PhMeta::AssetColor, "#e9c46a")
       .readonly_property("rootNode",
                          [](const PhScene2d &s) {
                            return const_cast<PhNode2d *>(s.getRootNode());

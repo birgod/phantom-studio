@@ -1,19 +1,68 @@
 #include "PhDeleteNodeCommand.hpp"
-
-#include "PhLayer.hpp"
-#include "PhNode3d.hpp"
 #include "PhReflection.hpp"
+#include "PhSceneNode.hpp"
+
+PhDeleteNodeCommand::PhDeleteNodeCommand(PhSceneNode *node) {
+  auto *parent = node ? node->parentNode() : nullptr;
+  if (!parent)
+    return;
+  _parentRef = PhRef<PhSceneNode>(parent);
+  _nodeRef = PhRef<PhSceneNode>(node);
+  for (size_t i = 0; i < parent->getChildCount(); ++i)
+    if (parent->childNode(i) == node) {
+      _childIndex = i;
+      break;
+    }
+}
+
+PhDeleteNodeCommand::~PhDeleteNodeCommand() = default;
+
+// The parent's child of the node's id: what stopping play rebuilt it as.
+PhSceneNode *PhDeleteNodeCommand::rebuiltNode() const {
+  auto *parent = _parentRef.get();
+  for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
+    if (auto *child = parent->childNode(i);
+        child && child->getId() == _nodeRef.getId())
+      return child;
+  return nullptr;
+}
+
+// The node while it is in the scene. Other things than this command delete
+// nodes -- closing the scene, a script -- so it is never held by pointer
+// there. Stopping play rewinds the scene and may rebuild it as a new object
+// under the same id, so that one is looked for under the parent.
+PhSceneNode *PhDeleteNodeCommand::liveNode() const {
+  if (auto *node = _nodeRef.get())
+    return node;
+  return rebuiltNode();
+}
+
+void PhDeleteNodeCommand::execute() {
+  if (_savedNode)
+    return;
+  auto *node = liveNode();
+  auto *parent = node ? node->parentNode() : nullptr;
+  if (!parent)
+    return;
+  _savedNode = parent->takeChildNode(node);
+}
+
+void PhDeleteNodeCommand::undo() {
+  auto *parent = _parentRef.get();
+  if (!_savedNode || !parent)
+    return;
+  // Deleted during play, then play stopped: the rewind already brought it back
+  // as a new object, and a second one under its id is not to be had.
+  if (rebuiltNode())
+    _savedNode.reset();
+  else
+    parent->insertChildNode(std::move(_savedNode), _childIndex);
+}
 
 PH_REGISTRATION {
-  PhType<PhDeleteNodeCommand<PhNode3d>>("DeleteNode3dCommand")
+  PhType<PhDeleteNodeCommand>("DeleteNodeCommand")
       .module("Operation")
       .base_class<PhCommand>()
-      .constructor<PhNode3d *>()
+      .constructor<PhSceneNode *>()
       .params({"node"});
-
-  PhType<PhDeleteNodeCommand<PhLayer>>("DeleteLayerCommand")
-      .module("Operation")
-      .base_class<PhCommand>()
-      .constructor<PhLayer *>()
-      .params({"layer"});
 }

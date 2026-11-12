@@ -90,6 +90,10 @@ PhInvokeResult PhMethodInfo::tryCall(void *object,
     }
   }
 
+  // Derived objects passed as their base: the pointer the method expects.
+  const std::vector<PhVariant> adapted = adaptArguments(args, parameterTypes);
+  args = adapted;
+
   try {
     if (args.size() < parameterCount) {
       std::vector<PhVariant> finalArgs(args.begin(), args.end());

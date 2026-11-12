@@ -16,7 +16,7 @@
 #include <PhAudioPlayer.hpp>
 #include <PhColor.hpp>
 #include <PhCommandServer.hpp>
-#include <PhComponent3d.hpp>
+#include <PhComponentCatalog.hpp>
 #include <PhComponentClipboard.hpp>
 #include <PhComponentRules.hpp>
 #include <PhComponentValuesCommand.hpp>
@@ -29,7 +29,6 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphPort.hpp>
 #include <PhImage.hpp>
-#include <PhLayerComponent.hpp>
 #include <PhLog.hpp>
 #include <PhMaterial3dPreview.hpp>
 #include <PhMaterial3dResource.hpp>
@@ -40,7 +39,7 @@
 #include <PhMesh3dResource.hpp>
 #include <PhMeta.hpp>
 #include <PhMoveComponentCommand.hpp>
-#include <PhNode3d.hpp>
+#include <PhNodeComponent.hpp>
 #include <PhObject.hpp>
 #include <PhObjectPreset.hpp>
 #include <PhObjectRegistry.hpp>
@@ -55,6 +54,7 @@
 #include <PhResourceServer.hpp>
 #include <PhScene.hpp>
 #include <PhScene3dPreview.hpp>
+#include <PhSceneNode.hpp>
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
@@ -197,33 +197,15 @@ std::string scriptValueDisplayText(const PhVariant &value, int depth = 0) {
   return value.toString();
 }
 
-struct Node3dSnapshot {
+struct NodeSnapshot {
   QString name;
   QString tag;
+  QString typeName; // the node's reflected type
   bool active = false;
   bool locked = false;     // effective (self or ancestor)
   bool selfLocked = false; // this node's own lock flag
   bool transformLocked = false;
-  PhVector3f position = PhVector3f(0.0f, 0.0f, 0.0f);
-  PhVector3f scale = PhVector3f(1.0f, 1.0f, 1.0f);
-  PhQuaternionf rotation = PhQuaternionf::Identity();
-  PhVector3f eulerHint = PhVector3f::Zero(); // PhNode3d::eulerHint
-  QVariantList components;
-};
-
-struct LayerSnapshot {
-  QString name;
-  QString tag;
-  bool active = false;
-  bool locked = false;     // effective (self or ancestor)
-  bool selfLocked = false; // this node's own lock flag
-  bool transformLocked = false;
-  PhVector2f position = PhVector2f(0.0f, 0.0f);
-  float rotation = 0.0f;
-  PhVector2f scale = PhVector2f(1.0f, 1.0f);
-  PhVector2f size = PhVector2f(0.0f, 0.0f);
-  PhVector2f pivot = PhVector2f(0.5f, 0.5f);
-  float opacity = 1.0f;
+  QVariantList transformRows;
   QVariantList components;
 };
 
@@ -247,24 +229,14 @@ struct SceneSnapshot {
 };
 
 QVariantList phReflectedProperties(PhObject *object);
-// The Euler angles, in degrees, a node's rotation is shown as given its hint
-// (PhNode3d::eulerHint): the hint while it makes the rotation, else the
-// triple nearest it.
-std::array<float, 3> shownEulerAngles(const PhQuaternionf &rotation,
-                                      const PhVector3f &hint);
-Node3dSnapshot buildNode3dSnapshot(PhNode3d *node);
-std::optional<Node3dSnapshot>
-buildNode3dSnapshot(const PhSceneObjectDirectory &directory,
-                    const std::string &nodeId);
-LayerSnapshot buildLayerSnapshot(PhLayer *node);
-std::optional<LayerSnapshot>
-buildLayerSnapshot(const PhSceneObjectDirectory &directory,
-                   const std::string &nodeId);
+NodeSnapshot buildNodeSnapshot(PhSceneNode *node);
+std::optional<NodeSnapshot>
+buildNodeSnapshot(const PhSceneObjectDirectory &directory,
+                  const std::string &nodeId);
 ObjectSnapshot buildObjectSnapshot(PhObject *object);
 QVariantMap buildObjectPortValues(PhObject *object);
 SceneSnapshot buildSceneSnapshot(PhScene *scene);
-QVariantList buildComponentSnapshot(PhNode3d *node);
-QVariantList buildLayerComponentSnapshot(PhLayer *node);
+QVariantList buildComponentSnapshot(PhSceneNode *node);
 PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
                                     const QVariant &value, PhVariant &out);
 
@@ -352,24 +324,39 @@ bool sameValue(const QVariant &a, const QVariant &b) {
 
 // Marks each of `rows` whose value differs from the row of the same name in
 // any of `others` ("mixed": true). Rows another one lacks are left as they are.
+// A vector's row also says which of its channels differ ("mixedChannels":
+// {"y": true}), so a field shows the rest as they are.
 void markMixedRows(QVariantList &rows,
                    const std::vector<QVariantList> &others) {
   for (QVariant &r : rows) {
     QVariantMap row = r.toMap();
     const QString name = row.value("name").toString();
-    for (const auto &list : others) {
-      bool differs = false;
+    const QVariant value = row.value("value");
+    QVariantMap channels;
+    bool differs = false;
+    for (const auto &list : others)
       for (const QVariant &o : list) {
         const QVariantMap other = o.toMap();
-        if (other.value("name").toString() == name) {
-          differs = !sameValue(other.value("value"), row.value("value"));
+        if (other.value("name").toString() != name)
+          continue;
+        const QVariant theirs = other.value("value");
+        if (sameValue(theirs, value))
           break;
+        differs = true;
+        if (value.typeId() == QMetaType::QVariantMap &&
+            theirs.typeId() == QMetaType::QVariantMap) {
+          const QVariantMap mine = value.toMap();
+          const QVariantMap their = theirs.toMap();
+          for (auto it = mine.begin(); it != mine.end(); ++it)
+            if (!sameValue(it.value(), their.value(it.key())))
+              channels[it.key()] = true;
         }
-      }
-      if (differs) {
-        row["mixed"] = true;
         break;
       }
+    if (differs) {
+      row["mixed"] = true;
+      if (!channels.isEmpty())
+        row["mixedChannels"] = channels;
     }
     r = row;
   }
@@ -453,16 +440,12 @@ std::vector<PhObject *> counterparts(PhScene &scene, PhObject *target,
         return component;
     return nullptr;
   };
-  const bool component3d = dynamic_cast<PhComponent3d *>(target) != nullptr;
-  const bool component2d = dynamic_cast<PhLayerComponent *>(target) != nullptr;
+  const bool component = dynamic_cast<PhNodeComponent *>(target) != nullptr;
   for (const auto &id : others) {
     PhObject *object = findSceneObjectById(scene, id);
-    if (component3d) {
-      auto *node = dynamic_cast<PhNode3d *>(object);
-      object = node ? sameTypeIn(node->getAllComponents()) : nullptr;
-    } else if (component2d) {
-      auto *node = dynamic_cast<PhLayer *>(object);
-      object = node ? sameTypeIn(node->getAllComponents()) : nullptr;
+    if (component) {
+      auto *node = dynamic_cast<PhSceneNode *>(object);
+      object = node ? sameTypeIn(node->nodeComponents()) : nullptr;
     }
     if (!object || object == target)
       continue;
@@ -487,66 +470,6 @@ template <class T> PhVariant phWrap(const T &v) {
     return PhVariant(std::make_shared<T>(v));
   else
     return PhVariant(v);
-}
-
-// How a transform channel changes: to a value, or -- a relative edit -- from
-// each node's own.
-using ChannelChange = std::function<float(float)>;
-
-ChannelChange channelSetTo(float v) {
-  return [v](float) { return v; };
-}
-
-// One channel of a node's vector property changed, the others kept as each
-// node has them (PhPropertyModel::applyTransform).
-template <typename Get>
-std::function<PhVariant(PhObject *, bool)> node3dChannel(Get get, int channel,
-                                                         ChannelChange change) {
-  return [get, channel, change](PhObject *object, bool) -> PhVariant {
-    auto *node = dynamic_cast<PhNode3d *>(object);
-    if (!node)
-      return {};
-    PhVector3f value = (node->transform().*get)();
-    value[channel] = change(value[channel]);
-    return phWrap(value);
-  };
-}
-
-template <typename Get>
-std::function<PhVariant(PhObject *, bool)> node3dChannel(Get get, int channel,
-                                                         float v) {
-  return node3dChannel(get, channel, channelSetTo(v));
-}
-
-template <typename Get>
-std::function<PhVariant(PhObject *, bool)> node2dChannel(Get get, int channel,
-                                                         ChannelChange change) {
-  return [get, channel, change](PhObject *object, bool) -> PhVariant {
-    auto *node = dynamic_cast<PhLayer *>(object);
-    if (!node)
-      return {};
-    PhVector2f value = (node->*get)();
-    value[channel] = change(value[channel]);
-    return phWrap(value);
-  };
-}
-
-template <typename Get>
-std::function<PhVariant(PhObject *, bool)> node2dChannel(Get get, int channel,
-                                                         float v) {
-  return node2dChannel(get, channel, channelSetTo(v));
-}
-
-// A 2D node's scalar property (rotation, opacity) changed from each node's own.
-template <typename Get>
-std::function<PhVariant(PhObject *, bool)> node2dScalar(Get get,
-                                                        ChannelChange change) {
-  return [get, change](PhObject *object, bool) -> PhVariant {
-    auto *node = dynamic_cast<PhLayer *>(object);
-    if (!node)
-      return {};
-    return PhVariant(change((node->*get)()));
-  };
 }
 
 void queueResourceRuntimeUpdate(PhResource *resource,
@@ -588,9 +511,8 @@ PhPropertyModel::PhPropertyModel(QObject *parent)
   // The unified header binds to whatever is selected, so fan every per-kind
   // change signal into a single headerChanged.
   for (auto sig :
-       {&PhPropertyModel::nodeChanged, &PhPropertyModel::node2dChanged,
-        &PhPropertyModel::objectChanged, &PhPropertyModel::resourceChanged,
-        &PhPropertyModel::sceneChanged})
+       {&PhPropertyModel::nodeChanged, &PhPropertyModel::objectChanged,
+        &PhPropertyModel::resourceChanged, &PhPropertyModel::sceneChanged})
     connect(this, sig, this, &PhPropertyModel::headerChanged);
 
   // The preview footer follows whatever the header shows.
@@ -625,11 +547,6 @@ PhPropertyModel::~PhPropertyModel() {
 void PhPropertyModel::emitNodeChanged() {
   if (!_editGestureActive)
     emit nodeChanged();
-}
-
-void PhPropertyModel::emitLayerChanged() {
-  if (!_editGestureActive)
-    emit node2dChanged();
 }
 
 void PhPropertyModel::emitObjectChanged() {
@@ -781,32 +698,6 @@ void PhPropertyModel::postEdit(const std::shared_ptr<PhSceneRuntime> &runtime,
       _cs);
 }
 
-void PhPropertyModel::applyTransform(
-    const std::string &activeId, std::string name,
-    std::function<PhVariant(PhObject *, bool)> valueFor,
-    std::function<void()> refresh) {
-  if (activeId.empty() || !hasSceneId(_sceneId))
-    return;
-  auto runtime = runtimeForSceneId(_sceneId);
-  if (!runtime)
-    return;
-  std::vector<std::string> ids{activeId};
-  ids.insert(ids.end(), _selectionOthers.begin(), _selectionOthers.end());
-  runtime->postPropertyEdits(
-      editSessionIdFor(_sceneId),
-      [ids = std::move(ids), name = std::move(name),
-       valueFor = std::move(valueFor)](PhScene &scene) {
-        std::vector<PhScenePropertyEdit> edits;
-        for (size_t i = 0; i < ids.size(); ++i)
-          if (auto *object = findSceneObjectById(scene, ids[i]))
-            if (PhVariant value = valueFor(object, i == 0); value.isValid())
-              edits.push_back({PhRef<PhObject>(object), name, value});
-        return edits;
-      },
-      _cs);
-  refreshAfterRuntimePropertyEdit(runtime, std::move(refresh));
-}
-
 bool PhPropertyModel::hasSceneId(const std::string &sceneId) const {
   if (sceneId.empty())
     return false;
@@ -831,14 +722,9 @@ T *PhPropertyModel::resolveSceneObjectById(const std::string &sceneId,
   return result;
 }
 
-PhNode3d *PhPropertyModel::resolveNode3dById(const std::string &sceneId,
-                                             const std::string &nodeId) const {
-  return resolveSceneObjectById<PhNode3d>(sceneId, nodeId);
-}
-
-PhLayer *PhPropertyModel::resolveLayerById(const std::string &sceneId,
-                                           const std::string &nodeId) const {
-  return resolveSceneObjectById<PhLayer>(sceneId, nodeId);
+PhSceneNode *PhPropertyModel::resolveNodeById(const std::string &sceneId,
+                                              const std::string &nodeId) const {
+  return resolveSceneObjectById<PhSceneNode>(sceneId, nodeId);
 }
 
 PhObject *
@@ -849,8 +735,6 @@ PhPropertyModel::resolveObjectById(const std::string &sceneId,
 
 std::string PhPropertyModel::sceneIdForCurrentEdit() const {
   if (!_nodeId.empty())
-    return hasSceneId(_sceneId) ? _sceneId : std::string{};
-  if (!_node2dId.empty())
     return hasSceneId(_sceneId) ? _sceneId : std::string{};
   if (!_objectId.empty())
     return hasSceneId(_sceneId) ? _sceneId : std::string{};
@@ -975,7 +859,6 @@ void PhPropertyModel::setCommandServer(PhCommandServer *cs) {
 }
 
 void PhPropertyModel::refreshFromHistory() {
-  _rotCacheValid = false;
   // A command landed (e.g. a value edited on the graph canvas, or undo/redo):
   // refresh the selection so its properties mirror the change. Suppressed
   // mid-gesture — a rebuild would tear down the field being edited.
@@ -983,7 +866,7 @@ void PhPropertyModel::refreshFromHistory() {
     return;
   if (!_objectId.empty())
     refreshObjectSnapshot(true);
-  if (!_nodeId.empty() || !_node2dId.empty())
+  if (!_nodeId.empty())
     refreshSelection();
   // Scene-level properties (e.g. frame rate) edited via undo/redo must re-sync
   // too, so their fields mirror the restored value.
@@ -991,117 +874,55 @@ void PhPropertyModel::refreshFromHistory() {
     refreshSceneSnapshot(true);
 }
 
-void PhPropertyModel::setMixed(QVariantMap mixed, int hiddenComponents) {
-  if (mixed == _mixed && hiddenComponents == _hiddenComponentCount)
+void PhPropertyModel::setHiddenComponentCount(int hidden) {
+  if (hidden == _hiddenComponentCount)
     return;
-  _mixed = std::move(mixed);
-  _hiddenComponentCount = hiddenComponents;
+  _hiddenComponentCount = hidden;
   emit mixedChanged();
 }
 
-void PhPropertyModel::mergeSelection3d(
-    const PhSceneObjectDirectory *directory) {
-  std::vector<Node3dSnapshot> others;
-  for (const auto &id : _selectionOthers) {
-    if (directory) {
-      if (auto snapshot = buildNode3dSnapshot(*directory, id))
-        others.push_back(std::move(*snapshot));
-    } else if (auto *node = resolveNode3dById(_sceneId, id)) {
-      others.push_back(buildNode3dSnapshot(node));
-    }
-  }
-  QVariantMap mixed;
-  const auto euler =
-      shownEulerAngles(_nodeRotationSnapshot, _nodeEulerHintSnapshot);
+void PhPropertyModel::mergeSelection(const PhSceneObjectDirectory *directory) {
+  std::vector<QVariantList> transforms;
   std::vector<QVariantList> components;
-  for (const auto &other : others) {
-    const auto otherEuler = shownEulerAngles(other.rotation, other.eulerHint);
-    const char *axes[] = {"X", "Y", "Z"};
-    for (int i = 0; i < 3; ++i) {
-      const QString axis = axes[i];
-      if (floatsDiffer(_nodePositionSnapshot[i], other.position[i]))
-        mixed["pos" + axis] = true;
-      if (floatsDiffer(_nodeScaleSnapshot[i], other.scale[i]))
-        mixed["scale" + axis] = true;
-      if (floatsDiffer(euler[i], otherEuler[i]))
-        mixed["rot" + axis] = true;
-    }
-    components.push_back(other.components);
-  }
-  const int leftOut =
-      others.empty() ? 0
-                     : keepCommonComponents(_componentsSnapshot, components);
-  setMixed(std::move(mixed), leftOut);
-}
-
-void PhPropertyModel::mergeSelection2d(
-    const PhSceneObjectDirectory *directory) {
-  std::vector<LayerSnapshot> others;
   for (const auto &id : _selectionOthers) {
-    if (directory) {
-      if (auto snapshot = buildLayerSnapshot(*directory, id))
-        others.push_back(std::move(*snapshot));
-    } else if (auto *node = resolveLayerById(_sceneId, id)) {
-      others.push_back(buildLayerSnapshot(node));
-    }
+    std::optional<NodeSnapshot> other;
+    if (directory)
+      other = buildNodeSnapshot(*directory, id);
+    else if (auto *node = resolveNodeById(_sceneId, id))
+      other = buildNodeSnapshot(node);
+    if (!other)
+      continue;
+    transforms.push_back(std::move(other->transformRows));
+    components.push_back(std::move(other->components));
   }
-  QVariantMap mixed;
-  std::vector<QVariantList> components;
-  for (const auto &other : others) {
-    auto mark = [&](const char *key, float a, float b) {
-      if (floatsDiffer(a, b))
-        mixed[key] = true;
-    };
-    mark("posX2d", _node2dPositionSnapshot.x(), other.position.x());
-    mark("posY2d", _node2dPositionSnapshot.y(), other.position.y());
-    mark("rot2d", _node2dRotationSnapshot, other.rotation);
-    mark("scaleX2d", _node2dScaleSnapshot.x(), other.scale.x());
-    mark("scaleY2d", _node2dScaleSnapshot.y(), other.scale.y());
-    mark("sizeW", _node2dSizeSnapshot.x(), other.size.x());
-    mark("sizeH", _node2dSizeSnapshot.y(), other.size.y());
-    mark("pivotX", _node2dPivotSnapshot.x(), other.pivot.x());
-    mark("pivotY", _node2dPivotSnapshot.y(), other.pivot.y());
-    mark("opacity2d", _node2dOpacitySnapshot, other.opacity);
-    components.push_back(other.components);
-  }
-  const int leftOut =
-      others.empty() ? 0
-                     : keepCommonComponents(_components2dSnapshot, components);
-  setMixed(std::move(mixed), leftOut);
+  markMixedRows(_transformRowsSnapshot, transforms);
+  setHiddenComponentCount(
+      components.empty()
+          ? 0
+          : keepCommonComponents(_componentsSnapshot, components));
 }
 
-void PhPropertyModel::refreshComponentSnapshots(bool emitChanged) {
-  refreshComponentSnapshot(emitChanged);
-  refreshLayerComponentSnapshot(emitChanged);
-}
-
-void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
+void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
   if (_nodeId.empty()) {
     _nodeNameSnapshot.clear();
     _nodeTagSnapshot.clear();
+    _nodeTypeNameSnapshot.clear();
     _nodeActiveSnapshot = false;
     _nodeLockedSnapshot = false;
     _nodeSelfLockedSnapshot = false;
     _nodeTransformLockedSnapshot = false;
-    _nodePositionSnapshot = PhVector3f(0.0f, 0.0f, 0.0f);
-    _nodeScaleSnapshot = PhVector3f(1.0f, 1.0f, 1.0f);
-    _nodeRotationSnapshot = PhQuaternionf::Identity();
-    _nodeEulerHintSnapshot = PhVector3f::Zero();
-    _rotCacheValid = false;
-    if (!_componentsSnapshot.isEmpty()) {
-      _componentsSnapshot.clear();
-      if (emitChanged)
-        emitNodeChanged();
-    } else if (emitChanged) {
+    _transformRowsSnapshot.clear();
+    _componentsSnapshot.clear();
+    if (emitChanged)
       emitNodeChanged();
-    }
     return;
   }
 
   const std::string nodeId = _nodeId;
-  auto apply = [this](Node3dSnapshot snapshot) {
+  auto apply = [this](NodeSnapshot snapshot) {
     _nodeNameSnapshot = std::move(snapshot.name);
     _nodeTagSnapshot = std::move(snapshot.tag);
+    _nodeTypeNameSnapshot = std::move(snapshot.typeName);
     _nodeActiveSnapshot = snapshot.active;
     // Keep the optimistic lock value until the directory catches up, so a
     // lagging snapshot can't revert a just-applied toggle.
@@ -1114,11 +935,7 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
     _nodeLockedSnapshot = snapshot.locked;
     _nodeSelfLockedSnapshot = snapshot.selfLocked;
     _nodeTransformLockedSnapshot = snapshot.transformLocked;
-    _nodePositionSnapshot = snapshot.position;
-    _nodeScaleSnapshot = snapshot.scale;
-    _nodeRotationSnapshot = snapshot.rotation;
-    _nodeEulerHintSnapshot = snapshot.eulerHint;
-    _rotCacheValid = false;
+    _transformRowsSnapshot = std::move(snapshot.transformRows);
     _componentsSnapshot = std::move(snapshot.components);
   };
 
@@ -1127,9 +944,9 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
     // Primary source for both threaded and non-threaded runtimes: the published
     // object directory mirror.
     if (auto directory = runtime->latestObjectDirectory()) {
-      if (auto snapshot = buildNode3dSnapshot(*directory, nodeId)) {
+      if (auto snapshot = buildNodeSnapshot(*directory, nodeId)) {
         apply(std::move(*snapshot));
-        mergeSelection3d(directory.get());
+        mergeSelection(directory.get());
         if (emitChanged)
           emitNodeChanged();
         return;
@@ -1137,20 +954,21 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
     }
 
     // Directory has not published this node yet. Threaded runtimes resolve the
-    // component list in a runtime task and refresh asynchronously.
+    // node in a runtime task and refresh asynchronously.
     if (runtime->isThreaded()) {
       QPointer<PhPropertyModel> guard(this);
       runtime->postTask([guard, nodeId](PhScene &runtimeScene) {
-        QVariantList components = buildComponentSnapshot(
-            findSceneNodeById<PhNode3d>(runtimeScene, nodeId));
+        NodeSnapshot snapshot = buildNodeSnapshot(
+            findSceneNodeById<PhSceneNode>(runtimeScene, nodeId));
         if (!guard)
           return;
         QMetaObject::invokeMethod(
             guard,
-            [guard, nodeId, components = std::move(components)]() mutable {
+            [guard, nodeId, snapshot = std::move(snapshot)]() mutable {
               if (!guard || guard->_nodeId != nodeId)
                 return;
-              guard->_componentsSnapshot = std::move(components);
+              guard->_transformRowsSnapshot = std::move(snapshot.transformRows);
+              guard->_componentsSnapshot = std::move(snapshot.components);
               guard->emitNodeChanged();
             },
             Qt::QueuedConnection);
@@ -1160,101 +978,10 @@ void PhPropertyModel::refreshComponentSnapshot(bool emitChanged) {
   }
 
   // Non-threaded fallback: resolve synchronously inside a runtime task.
-  apply(buildNode3dSnapshot(resolveNode3dById(_sceneId, nodeId)));
-  mergeSelection3d(nullptr);
+  apply(buildNodeSnapshot(resolveNodeById(_sceneId, nodeId)));
+  mergeSelection(nullptr);
   if (emitChanged)
     emitNodeChanged();
-}
-
-void PhPropertyModel::refreshLayerComponentSnapshot(bool emitChanged) {
-  if (_node2dId.empty()) {
-    _node2dNameSnapshot.clear();
-    _node2dTagSnapshot.clear();
-    _node2dActiveSnapshot = false;
-    _node2dLockedSnapshot = false;
-    _node2dSelfLockedSnapshot = false;
-    _node2dTransformLockedSnapshot = false;
-    _node2dPositionSnapshot = PhVector2f(0.0f, 0.0f);
-    _node2dRotationSnapshot = 0.0f;
-    _node2dScaleSnapshot = PhVector2f(1.0f, 1.0f);
-    _node2dSizeSnapshot = PhVector2f(0.0f, 0.0f);
-    _node2dPivotSnapshot = PhVector2f(0.5f, 0.5f);
-    _node2dOpacitySnapshot = 1.0f;
-    if (!_components2dSnapshot.isEmpty()) {
-      _components2dSnapshot.clear();
-      if (emitChanged)
-        emitLayerChanged();
-    } else if (emitChanged) {
-      emitLayerChanged();
-    }
-    return;
-  }
-
-  const std::string nodeId = _node2dId;
-  auto apply = [this](LayerSnapshot snapshot) {
-    _node2dNameSnapshot = std::move(snapshot.name);
-    _node2dTagSnapshot = std::move(snapshot.tag);
-    _node2dActiveSnapshot = snapshot.active;
-    if (_node2dLockPending) {
-      if (snapshot.locked == *_node2dLockPending)
-        _node2dLockPending.reset();
-      else
-        snapshot.locked = *_node2dLockPending;
-    }
-    _node2dLockedSnapshot = snapshot.locked;
-    _node2dSelfLockedSnapshot = snapshot.selfLocked;
-    _node2dTransformLockedSnapshot = snapshot.transformLocked;
-    _node2dPositionSnapshot = snapshot.position;
-    _node2dRotationSnapshot = snapshot.rotation;
-    _node2dScaleSnapshot = snapshot.scale;
-    _node2dSizeSnapshot = snapshot.size;
-    _node2dPivotSnapshot = snapshot.pivot;
-    _node2dOpacitySnapshot = snapshot.opacity;
-    _components2dSnapshot = std::move(snapshot.components);
-  };
-
-  auto runtime = runtimeForSceneId(_sceneId);
-  if (runtime) {
-    // Primary source for both threaded and non-threaded runtimes: the published
-    // object directory mirror.
-    if (auto directory = runtime->latestObjectDirectory()) {
-      if (auto snapshot = buildLayerSnapshot(*directory, nodeId)) {
-        apply(std::move(*snapshot));
-        mergeSelection2d(directory.get());
-        if (emitChanged)
-          emitLayerChanged();
-        return;
-      }
-    }
-
-    // Directory has not published this node yet. Threaded runtimes resolve the
-    // component list in a runtime task and refresh asynchronously.
-    if (runtime->isThreaded()) {
-      QPointer<PhPropertyModel> guard(this);
-      runtime->postTask([guard, nodeId](PhScene &runtimeScene) {
-        QVariantList components = buildLayerComponentSnapshot(
-            findSceneNodeById<PhLayer>(runtimeScene, nodeId));
-        if (!guard)
-          return;
-        QMetaObject::invokeMethod(
-            guard,
-            [guard, nodeId, components = std::move(components)]() mutable {
-              if (!guard || guard->_node2dId != nodeId)
-                return;
-              guard->_components2dSnapshot = std::move(components);
-              guard->emitLayerChanged();
-            },
-            Qt::QueuedConnection);
-      });
-      return;
-    }
-  }
-
-  // Non-threaded fallback: resolve synchronously inside a runtime task.
-  apply(buildLayerSnapshot(resolveLayerById(_sceneId, nodeId)));
-  mergeSelection2d(nullptr);
-  if (emitChanged)
-    emitLayerChanged();
 }
 
 void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
@@ -1447,32 +1174,26 @@ void PhPropertyModel::setNodeId(const std::string &sceneId,
   const std::string nextNodeId = !nextSceneId.empty() ? nodeId : std::string{};
   // Clearing an already-clear axis is a no-op: never stomp a sibling inspector
   // that a preceding setX() in the same selection update just set.
-  if (_sceneId == nextSceneId && _nodeId == nextNodeId && _node2dId.empty() &&
-      !_resource && _objectId.empty())
+  if (_sceneId == nextSceneId && _nodeId == nextNodeId && !_resource &&
+      _objectId.empty())
     return;
   finishEdit(false);
   clearResourcePropertyChangeConnection();
-  const bool hadLayer = !_node2dId.empty();
   const bool hadResource = _resource != nullptr;
   const bool hadScene = !_sceneId.empty();
   const bool hadObject = !_objectId.empty();
   _resource.reset();
   _nodeId = nextNodeId;
-  _node2dId.clear();
   _objectId.clear();
   _sceneId = nextSceneId;
-  _rotCacheValid = false;
   _nodeLockPending.reset();
-  _node2dLockPending.reset();
-  auto *node = resolveNode3dById(nextSceneId, nextNodeId);
+  auto *node = resolveNodeById(nextSceneId, nextNodeId);
   _revision = node ? node->getPropertyRevision() : 0;
   _pendingRevision = _revision;
   _resourceRefreshPending = false;
-  refreshComponentSnapshots(false);
+  refreshNodeSnapshot(false);
   refreshObjectSnapshot(false);
   refreshSceneSnapshot(false);
-  if (hadLayer)
-    emit node2dChanged();
   if (hadResource)
     emit resourceChanged();
   if (hadScene)
@@ -1484,22 +1205,6 @@ void PhPropertyModel::setNodeId(const std::string &sceneId,
 }
 
 quintptr PhPropertyModel::nodeKey() const { return objectIdKey(_nodeId); }
-
-void PhPropertyModel::refreshFromLayerChange(uint64_t revision) {
-  _pendingRevision = revision;
-  if (revision <= _revision)
-    return;
-  _revision = revision;
-  refreshLayerComponentSnapshot(false);
-  emitLayerChanged();
-  emitRevisionChanged();
-}
-
-void PhPropertyModel::refreshFromLocalEdit2d() {
-  auto *node = resolveLayerById(_sceneId, _node2dId);
-  const uint64_t objectRevision = node ? node->getPropertyRevision() : 0;
-  refreshFromLayerChange(std::max(_revision + 1, objectRevision));
-}
 
 void PhPropertyModel::clearResourcePropertyChangeConnection() {
   if (_resource && _resourcePropertyChangeConnectionId != 0) {
@@ -1541,13 +1246,13 @@ void PhPropertyModel::refreshFromNodeChange(uint64_t revision) {
     return;
   }
   _revision = revision;
-  refreshComponentSnapshot(false);
+  refreshNodeSnapshot(false);
   emitNodeChanged();
   emitRevisionChanged();
 }
 
 void PhPropertyModel::refreshFromLocalEdit() {
-  auto *node = resolveNode3dById(_sceneId, _nodeId);
+  auto *node = resolveNodeById(_sceneId, _nodeId);
   const uint64_t objectRevision = node ? node->getPropertyRevision() : 0;
   refreshFromNodeChange(std::max(_revision + 1, objectRevision));
 }
@@ -1592,20 +1297,17 @@ void PhPropertyModel::scheduleResourceRefresh(uint64_t revision) {
 void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   setSelectionCount(0);
   if (_resource == resource &&
-      (!resource ||
-       (_nodeId.empty() && _node2dId.empty() && _objectId.empty()))) {
+      (!resource || (_nodeId.empty() && _objectId.empty()))) {
     return;
   }
 
   finishEdit(false);
   clearResourcePropertyChangeConnection();
   const bool hadNode = !_nodeId.empty();
-  const bool hadLayer = !_node2dId.empty();
   const bool hadScene = !_sceneId.empty();
   const bool hadObject = !_objectId.empty();
 
   _nodeId.clear();
-  _node2dId.clear();
   _objectId.clear();
   _sceneId.clear();
   _resourceAssetPath.clear();
@@ -1614,19 +1316,16 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
   _scriptRunOutput.clear();
   _scriptRunValue.clear();
   _scriptRunError.clear();
-  _rotCacheValid = false;
   _revision = _resource ? _resource->getPropertyRevision() : 0;
   _pendingRevision = _revision;
   _resourceRefreshPending = false;
-  refreshComponentSnapshots(false);
+  refreshNodeSnapshot(false);
   refreshObjectSnapshot(false);
   refreshSceneSnapshot(false);
   attachResourcePropertyChangeConnection();
 
   if (hadNode)
     emit nodeChanged();
-  if (hadLayer)
-    emit node2dChanged();
   if (hadScene)
     emit sceneChanged();
   if (hadObject)
@@ -2227,9 +1926,8 @@ void PhPropertyModel::setCardCollapsed(const QString &key, bool collapsed) {
 
 void PhPropertyModel::setAllCardsCollapsed(bool collapsed) {
   QStringList keys{QStringLiteral("Transform")};
-  for (const auto *list : {&_componentsSnapshot, &_components2dSnapshot})
-    for (const QVariant &c : *list)
-      keys.append(c.toMap().value("typeName").toString());
+  for (const QVariant &c : _componentsSnapshot)
+    keys.append(c.toMap().value("typeName").toString());
   for (const QString &key : keys)
     setCardCollapsed(key, collapsed);
 }
@@ -2238,8 +1936,8 @@ void PhPropertyModel::setSceneId(const std::string &sceneId) {
   setSelectionCount(0);
   const std::string nextSceneId =
       !sceneId.empty() && hasSceneId(sceneId) ? sceneId : std::string{};
-  if (_sceneId == nextSceneId && _nodeId.empty() && _node2dId.empty() &&
-      !_resource && _objectId.empty()) {
+  if (_sceneId == nextSceneId && _nodeId.empty() && !_resource &&
+      _objectId.empty()) {
     refreshSceneSnapshot(false);
     emit sceneChanged();
     return;
@@ -2247,24 +1945,18 @@ void PhPropertyModel::setSceneId(const std::string &sceneId) {
   finishEdit(false);
   clearResourcePropertyChangeConnection();
   const bool hadNode = !_nodeId.empty();
-  const bool hadLayer = !_node2dId.empty();
   const bool hadResource = _resource != nullptr;
   const bool hadObject = !_objectId.empty();
   _resource.reset();
   _nodeId.clear();
-  _node2dId.clear();
   _objectId.clear();
   _sceneId = nextSceneId;
-  _rotCacheValid = false;
   _nodeLockPending.reset();
-  _node2dLockPending.reset();
-  refreshComponentSnapshots(false);
+  refreshNodeSnapshot(false);
   refreshObjectSnapshot(false);
   refreshSceneSnapshot(false);
   if (hadNode)
     emit nodeChanged();
-  if (hadLayer)
-    emit node2dChanged();
   if (hadResource)
     emit resourceChanged();
   if (hadObject)
@@ -2287,32 +1979,27 @@ void PhPropertyModel::setObjectId(const std::string &sceneId,
   const std::string nextObjectId =
       !nextSceneId.empty() ? objectId : std::string{};
   if (_sceneId == nextSceneId && _objectId == nextObjectId && _nodeId.empty() &&
-      _node2dId.empty() && !_resource)
+      !_resource)
     return;
   finishEdit(false);
   // Generic object selection is exclusive with every other inspector,
   // including the scene section: a graph node's own properties (inputs /
   // outputs / detail params) stand alone, without the scene playback bar.
   const bool hadNode = !_nodeId.empty();
-  const bool hadLayer = !_node2dId.empty();
   const bool hadResource = _resource != nullptr;
   const bool hadScene = !_sceneId.empty();
   if (hadResource)
     clearResourcePropertyChangeConnection();
   _resource.reset();
   _nodeId.clear();
-  _node2dId.clear();
   _objectId = nextObjectId;
   _sceneId = nextSceneId;
   _nodeLockPending.reset();
-  _node2dLockPending.reset();
-  refreshComponentSnapshots(false);
+  refreshNodeSnapshot(false);
   refreshObjectSnapshot(false);
   refreshSceneSnapshot(false);
   if (hadNode)
     emit nodeChanged();
-  if (hadLayer)
-    emit node2dChanged();
   if (hadResource)
     emit resourceChanged();
   if (hadScene)
@@ -2320,15 +2007,13 @@ void PhPropertyModel::setObjectId(const std::string &sceneId,
   emit objectChanged();
 }
 
-std::array<std::string, 3> PhPropertyModel::activeIds() const {
-  return {_nodeId, _node2dId, _objectId};
+std::array<std::string, 2> PhPropertyModel::activeIds() const {
+  return {_nodeId, _objectId};
 }
 
 void PhPropertyModel::refreshSelectionSnapshots() {
   if (!_nodeId.empty())
-    refreshComponentSnapshot(true);
-  else if (!_node2dId.empty())
-    refreshLayerComponentSnapshot(true);
+    refreshNodeSnapshot(true);
   else if (!_objectId.empty())
     refreshObjectSnapshot(true);
 }
@@ -2350,8 +2035,7 @@ void PhPropertyModel::setSelection(
     ~CountScope() { model->setSelectionCount(count); }
   } countScope{this, static_cast<int>(selection.objectIds().size())};
   std::vector<std::string> others;
-  if (selection.kind == Kind::Node3d || selection.kind == Kind::Layer ||
-      selection.kind == Kind::GraphNode)
+  if (selection.kind == Kind::Node || selection.kind == Kind::GraphNode)
     for (const auto &id : selection.objectIds())
       if (id != selection.activeId())
         others.push_back(id);
@@ -2362,20 +2046,17 @@ void PhPropertyModel::setSelection(
   struct OthersScope {
     PhPropertyModel *model;
     bool othersChanged;
-    std::array<std::string, 3> active;
+    std::array<std::string, 2> active;
     ~OthersScope() {
       if (model->_selectionOthers.empty())
-        model->setMixed({}, 0);
+        model->setHiddenComponentCount(0);
       if (othersChanged && active == model->activeIds())
         model->refreshSelectionSnapshots();
     }
   } othersScope{this, othersChanged, activeIds()};
   switch (selection.kind) {
-  case Kind::Node3d:
+  case Kind::Node:
     setNodeId(selection.sceneId, selection.activeId());
-    return;
-  case Kind::Layer:
-    setLayerId(selection.sceneId, selection.activeId());
     return;
   case Kind::GraphNode:
     setObjectId(selection.sceneId, selection.activeId());
@@ -2393,9 +2074,7 @@ void PhPropertyModel::setSelection(
 
 PhPropertyModel::HeaderKind PhPropertyModel::headerKind() const {
   if (!_nodeId.empty())
-    return HeaderKind::Node3d;
-  if (!_node2dId.empty())
-    return HeaderKind::Layer;
+    return HeaderKind::Node;
   if (!_objectId.empty())
     return HeaderKind::Object;
   if (_resource)
@@ -2409,18 +2088,32 @@ bool PhPropertyModel::hasHeader() const {
   return headerKind() != HeaderKind::None;
 }
 
+namespace {
+std::optional<PhScene::SceneType> sceneTypeOf(const std::string &sceneId) {
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  return scenes ? scenes->getSceneTypeForId(sceneId) : std::nullopt;
+}
+} // namespace
+
 QString PhPropertyModel::headerIcon() const {
   switch (headerKind()) {
-  case HeaderKind::Node3d:
-    return "box";
-  case HeaderKind::Layer:
-    return "rectangle";
+  case HeaderKind::Node:
+    switch (sceneTypeOf(_sceneId).value_or(PhScene::SceneType::Custom)) {
+    case PhScene::SceneType::Scene3D:
+      return "box";
+    case PhScene::SceneType::Scene2D:
+      return "square-rotated";
+    default:
+      return "rectangle";
+    }
   case HeaderKind::Object:
     return "point";
   case HeaderKind::Scene: {
     const QString &t = _sceneTypeSnapshot;
     if (t.contains("3d", Qt::CaseInsensitive))
       return "cube";
+    if (t.contains("2d", Qt::CaseInsensitive))
+      return "square-rotated";
     if (t.contains("Graph", Qt::CaseInsensitive))
       return "binary-tree";
     if (t.contains("Composite", Qt::CaseInsensitive))
@@ -2456,16 +2149,23 @@ static QString sceneTypeColor(const char *token) {
 
 QString PhPropertyModel::headerColor() const {
   switch (headerKind()) {
-  case HeaderKind::Node3d:
-    return sceneTypeColor("scene3d");
-  case HeaderKind::Layer:
-    return sceneTypeColor("sceneComposite");
+  case HeaderKind::Node:
+    switch (sceneTypeOf(_sceneId).value_or(PhScene::SceneType::Custom)) {
+    case PhScene::SceneType::Scene3D:
+      return sceneTypeColor("scene3d");
+    case PhScene::SceneType::Scene2D:
+      return sceneTypeColor("scene2d");
+    default:
+      return sceneTypeColor("sceneComposite");
+    }
   case HeaderKind::Object:
     return sceneTypeColor("graph");
   case HeaderKind::Scene: {
     const QString &t = _sceneTypeSnapshot;
     if (t.contains("3d", Qt::CaseInsensitive))
       return sceneTypeColor("scene3d");
+    if (t.contains("2d", Qt::CaseInsensitive))
+      return sceneTypeColor("scene2d");
     if (t.contains("Graph", Qt::CaseInsensitive))
       return sceneTypeColor("graph");
     if (t.contains("Composite", Qt::CaseInsensitive))
@@ -2481,8 +2181,7 @@ QString PhPropertyModel::headerColor() const {
 
 QString PhPropertyModel::headerSceneName() const {
   switch (headerKind()) {
-  case HeaderKind::Node3d:
-  case HeaderKind::Layer:
+  case HeaderKind::Node:
   case HeaderKind::Object:
     return _sceneNameSnapshot;
   default:
@@ -2493,10 +2192,8 @@ QString PhPropertyModel::headerSceneName() const {
 
 QString PhPropertyModel::headerTypeName() const {
   switch (headerKind()) {
-  case HeaderKind::Node3d:
-    return phStripTypePrefix("Node3d");
-  case HeaderKind::Layer:
-    return phStripTypePrefix("Layer");
+  case HeaderKind::Node:
+    return phStripTypePrefix(_nodeTypeNameSnapshot);
   case HeaderKind::Object:
     return phStripTypePrefix(objectTypeName());
   case HeaderKind::Resource:
@@ -2515,10 +2212,8 @@ QString PhPropertyModel::headerTypeName() const {
 
 QString PhPropertyModel::headerName() const {
   switch (headerKind()) {
-  case HeaderKind::Node3d:
+  case HeaderKind::Node:
     return name();
-  case HeaderKind::Layer:
-    return name2d();
   case HeaderKind::Object:
     return objectRawName();
   case HeaderKind::Resource:
@@ -2534,15 +2229,10 @@ QString PhPropertyModel::headerName() const {
 void PhPropertyModel::applyHeaderProperty(std::string name, PhVariant value,
                                           bool toSelection) {
   switch (headerKind()) {
-  case HeaderKind::Node3d:
+  case HeaderKind::Node:
     applySceneObjectProperty(
         _sceneId, _nodeId, std::move(name), std::move(value),
         [this] { refreshFromLocalEdit(); }, toSelection);
-    break;
-  case HeaderKind::Layer:
-    applySceneObjectProperty(
-        _sceneId, _node2dId, std::move(name), std::move(value),
-        [this] { refreshFromLocalEdit2d(); }, toSelection);
     break;
   case HeaderKind::Object:
     applySceneObjectProperty(
@@ -2590,8 +2280,7 @@ bool PhPropertyModel::headerNameEditable() const {
   if (headerLocked())
     return false;
   switch (headerKind()) {
-  case HeaderKind::Node3d:
-  case HeaderKind::Layer:
+  case HeaderKind::Node:
   case HeaderKind::Object:
     return true;
   case HeaderKind::Resource:
@@ -2605,10 +2294,8 @@ bool PhPropertyModel::headerNameEditable() const {
 
 bool PhPropertyModel::headerLocked() const {
   switch (headerKind()) {
-  case HeaderKind::Node3d:
+  case HeaderKind::Node:
     return !_nodeId.empty() && _nodeLockedSnapshot;
-  case HeaderKind::Layer:
-    return !_node2dId.empty() && _node2dLockedSnapshot;
   case HeaderKind::Object:
     return !_objectId.empty() && _objectLockedSnapshot;
   default:
@@ -2618,40 +2305,28 @@ bool PhPropertyModel::headerLocked() const {
 
 bool PhPropertyModel::headerTransformLocked() const {
   switch (headerKind()) {
-  case HeaderKind::Node3d:
+  case HeaderKind::Node:
     return !_nodeId.empty() && _nodeTransformLockedSnapshot;
-  case HeaderKind::Layer:
-    return !_node2dId.empty() && _node2dTransformLockedSnapshot;
   default:
     return false;
   }
 }
 
 void PhPropertyModel::setHeaderTransformLocked(bool locked) {
-  const auto kind = headerKind();
-  if (kind != HeaderKind::Node3d && kind != HeaderKind::Layer)
+  if (headerKind() != HeaderKind::Node)
     return;
   // Shown at once; the edit's refresh confirms it.
-  (kind == HeaderKind::Node3d ? _nodeTransformLockedSnapshot
-                              : _node2dTransformLockedSnapshot) = locked;
+  _nodeTransformLockedSnapshot = locked;
   emit headerChanged();
   applyHeaderProperty("transformLocked", PhVariant(locked));
 }
 
 bool PhPropertyModel::headerHasActive() const {
-  const auto k = headerKind();
-  return k == HeaderKind::Node3d || k == HeaderKind::Layer;
+  return headerKind() == HeaderKind::Node;
 }
 
 bool PhPropertyModel::headerActive() const {
-  switch (headerKind()) {
-  case HeaderKind::Node3d:
-    return active();
-  case HeaderKind::Layer:
-    return active2d();
-  default:
-    return false;
-  }
+  return headerKind() == HeaderKind::Node && active();
 }
 
 void PhPropertyModel::setHeaderActive(bool active) {
@@ -2660,17 +2335,13 @@ void PhPropertyModel::setHeaderActive(bool active) {
 
 bool PhPropertyModel::headerHasLock() const {
   const auto k = headerKind();
-  return k == HeaderKind::Node3d || k == HeaderKind::Layer ||
-         k == HeaderKind::Object;
+  return k == HeaderKind::Node || k == HeaderKind::Object;
 }
 
 bool PhPropertyModel::headerLockInherited() const {
   switch (headerKind()) {
-  case HeaderKind::Node3d:
+  case HeaderKind::Node:
     return !_nodeId.empty() && _nodeLockedSnapshot && !_nodeSelfLockedSnapshot;
-  case HeaderKind::Layer:
-    return !_node2dId.empty() && _node2dLockedSnapshot &&
-           !_node2dSelfLockedSnapshot;
   case HeaderKind::Object:
     return !_objectId.empty() && _objectLockedSnapshot &&
            !_objectSelfLockedSnapshot;
@@ -2687,13 +2358,9 @@ void PhPropertyModel::setHeaderLocked(bool locked) {
   // value (not the stale snapshot from before the async edit applies). The
   // post-edit refresh confirms it.
   switch (headerKind()) {
-  case HeaderKind::Node3d:
+  case HeaderKind::Node:
     _nodeLockedSnapshot = locked;
     _nodeLockPending = locked;
-    break;
-  case HeaderKind::Layer:
-    _node2dLockedSnapshot = locked;
-    _node2dLockPending = locked;
     break;
   case HeaderKind::Object:
     // Objects read straight from the live scene object (no directory lag), so
@@ -2710,52 +2377,27 @@ void PhPropertyModel::setHeaderLocked(bool locked) {
 }
 
 void PhPropertyModel::confirmHeaderLockFromRuntime() {
-  const HeaderKind kind = headerKind();
-  if (kind != HeaderKind::Node3d && kind != HeaderKind::Layer)
+  if (headerKind() != HeaderKind::Node)
     return;
   auto runtime = runtimeForSceneId(_sceneId);
   if (!runtime)
     return;
-  const bool is3d = kind == HeaderKind::Node3d;
-  const std::string nodeId = is3d ? _nodeId : _node2dId;
+  const std::string nodeId = _nodeId;
   QPointer<PhPropertyModel> guard(this);
-  runtime->postTask([guard, nodeId, is3d](PhScene &scene) {
-    bool effective = false;
-    bool self = false;
-    bool found = false;
-    if (is3d) {
-      if (auto *n = findSceneNodeById<PhNode3d>(scene, nodeId)) {
-        effective = n->isLockedInHierarchy();
-        self = n->isLocked();
-        found = true;
-      }
-    } else {
-      if (auto *n = findSceneNodeById<PhLayer>(scene, nodeId)) {
-        effective = n->isLockedInHierarchy();
-        self = n->isLocked();
-        found = true;
-      }
-    }
-    if (!found || !guard)
+  runtime->postTask([guard, nodeId](PhScene &scene) {
+    auto *node = findSceneNodeById<PhSceneNode>(scene, nodeId);
+    if (!node || !guard)
       return;
+    const bool effective = node->isLockedInHierarchy();
+    const bool self = node->isLocked();
     QMetaObject::invokeMethod(
         guard,
-        [guard, nodeId, is3d, effective, self]() {
-          if (!guard)
+        [guard, nodeId, effective, self]() {
+          if (!guard || guard->_nodeId != nodeId)
             return;
-          if (is3d) {
-            if (guard->_nodeId != nodeId)
-              return;
-            guard->_nodeLockedSnapshot = effective;
-            guard->_nodeSelfLockedSnapshot = self;
-            guard->_nodeLockPending.reset();
-          } else {
-            if (guard->_node2dId != nodeId)
-              return;
-            guard->_node2dLockedSnapshot = effective;
-            guard->_node2dSelfLockedSnapshot = self;
-            guard->_node2dLockPending.reset();
-          }
+          guard->_nodeLockedSnapshot = effective;
+          guard->_nodeSelfLockedSnapshot = self;
+          guard->_nodeLockPending.reset();
           guard->refreshHeader();
         },
         Qt::QueuedConnection);
@@ -2763,19 +2405,11 @@ void PhPropertyModel::confirmHeaderLockFromRuntime() {
 }
 
 bool PhPropertyModel::headerHasTag() const {
-  const auto k = headerKind();
-  return k == HeaderKind::Node3d || k == HeaderKind::Layer;
+  return headerKind() == HeaderKind::Node;
 }
 
 QString PhPropertyModel::headerTag() const {
-  switch (headerKind()) {
-  case HeaderKind::Node3d:
-    return tag();
-  case HeaderKind::Layer:
-    return tag2d();
-  default:
-    return {};
-  }
+  return headerKind() == HeaderKind::Node ? tag() : QString();
 }
 
 void PhPropertyModel::setHeaderTag(const QString &tag) {
@@ -2794,12 +2428,8 @@ void PhPropertyModel::refreshHeader() { emit headerChanged(); }
 
 void PhPropertyModel::refreshSelection() {
   if (!_nodeId.empty()) {
-    refreshComponentSnapshot(false);
+    refreshNodeSnapshot(false);
     emitNodeChanged();
-  }
-  if (!_node2dId.empty()) {
-    refreshLayerComponentSnapshot(false);
-    emitLayerChanged();
   }
   // The published directory lags an external lock change (e.g. from the
   // Outliner) by a frame, so confirm it straight from the live object.
@@ -3178,19 +2808,18 @@ void PhPropertyModel::setResourceListElementKey(const QString &name, int index,
   });
 }
 
-bool PhPropertyModel::addEmbeddedScriptComponent(const QString &language,
-                                                 bool is2d) {
+bool PhPropertyModel::addEmbeddedScriptComponent(const QString &language) {
   auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
   if (!scripting || !hasSceneId(_sceneId))
     return false;
-  const std::string nodeId = is2d ? _node2dId : _nodeId;
-  if (nodeId.empty())
-    return false;
-
+  const std::string nodeId = _nodeId;
   // The class the object will run, from the same template a new script asset
   // starts from -- an embedded script is not a lesser kind of script, it is
   // the same one kept somewhere else.
-  const std::string base = is2d ? "LayerComponent" : "Component3d";
+  const std::string base = phNodeComponentBase(
+      PhTypeRegistry::getTypeByName(_nodeTypeNameSnapshot.toStdString()));
+  if (nodeId.empty() || base.empty())
+    return false;
   const QString name = PhEditor::getInstance().promptText(
       tr("New Embedded Script"), tr("Class name:"),
       QStringLiteral("NewScript"));
@@ -3216,15 +2845,10 @@ bool PhPropertyModel::addEmbeddedScriptComponent(const QString &language,
   QPointer<PhPropertyModel> guard(this);
   postSceneMutationTask(
       _sceneId,
-      [nodeId, is2d, code, languageName, className](PhScene &runtimeScene) {
-        PhSceneObject *object = nullptr;
-        if (is2d) {
-          if (auto *node = findSceneNodeById<PhLayer>(runtimeScene, nodeId))
-            object = node->createComponent("LayerComponent");
-        } else {
-          if (auto *node = findSceneNodeById<PhNode3d>(runtimeScene, nodeId))
-            object = node->createComponent("Component3d");
-        }
+      [nodeId, base, code, languageName, className](PhScene &runtimeScene) {
+        auto *node = findSceneNodeById<PhSceneNode>(runtimeScene, nodeId);
+        PhSceneObject *object =
+            node ? node->createNodeComponent(base) : nullptr;
         if (!object)
           return;
 
@@ -3235,12 +2859,8 @@ bool PhPropertyModel::addEmbeddedScriptComponent(const QString &language,
         host.setScriptCode(code);
         object->reloadScript();
       },
-      [guard, is2d] {
-        if (!guard)
-          return;
-        if (is2d)
-          guard->emitLayerChanged();
-        else
+      [guard] {
+        if (guard)
           guard->emitNodeChanged();
       });
   return true;
@@ -3262,26 +2882,12 @@ void PhPropertyModel::editComponentScript(int index) {
     emit scriptEditRequested(QString::fromStdString(_sceneId), objectId);
 }
 
-void PhPropertyModel::editLayerComponentScript(int index) {
-  const QString objectId = phScriptedObjectId(_components2dSnapshot, index);
-  if (!objectId.isEmpty())
-    emit scriptEditRequested(QString::fromStdString(_sceneId), objectId);
-}
-
 void PhPropertyModel::removeComponentScript(int index) {
-  removeObjectScript(phScriptedObjectId(_componentsSnapshot, index), false);
-}
-
-void PhPropertyModel::removeLayerComponentScript(int index) {
-  removeObjectScript(phScriptedObjectId(_components2dSnapshot, index), true);
+  removeObjectScript(phScriptedObjectId(_componentsSnapshot, index));
 }
 
 void PhPropertyModel::reassignComponentScript(int index) {
-  reassignObjectScript(phScriptedObjectId(_componentsSnapshot, index), false);
-}
-
-void PhPropertyModel::reassignLayerComponentScript(int index) {
-  reassignObjectScript(phScriptedObjectId(_components2dSnapshot, index), true);
+  reassignObjectScript(phScriptedObjectId(_componentsSnapshot, index));
 }
 
 // Point the slot at another script.
@@ -3291,7 +2897,7 @@ void PhPropertyModel::reassignLayerComponentScript(int index) {
 // again. That is the whole point: a script whose file was deleted is repaired
 // here, where removing the component and adding another would take everything
 // the author had set with it.
-void PhPropertyModel::reassignObjectScript(const QString &objectId, bool is2d) {
+void PhPropertyModel::reassignObjectScript(const QString &objectId) {
   auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
   auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
   if (!assets || !scripting || objectId.isEmpty())
@@ -3351,17 +2957,13 @@ void PhPropertyModel::reassignObjectScript(const QString &objectId, bool is2d) {
         host.setScriptClass(className);
         object->reloadScript();
       },
-      [guard, is2d] {
-        if (!guard)
-          return;
-        if (is2d)
-          guard->emitLayerChanged();
-        else
+      [guard] {
+        if (guard)
           guard->emitNodeChanged();
       });
 }
 
-void PhPropertyModel::removeObjectScript(const QString &objectId, bool is2d) {
+void PhPropertyModel::removeObjectScript(const QString &objectId) {
   const std::string id = objectId.toStdString();
   if (id.empty())
     return;
@@ -3378,12 +2980,8 @@ void PhPropertyModel::removeObjectScript(const QString &objectId, bool is2d) {
         object->ensureScriptHost().setScriptSource({});
         object->ensureScriptHost().detachScript();
       },
-      [guard, is2d] {
-        if (!guard)
-          return;
-        if (is2d)
-          guard->emitLayerChanged();
-        else
+      [guard] {
+        if (guard)
           guard->emitNodeChanged();
       });
 }
@@ -3463,253 +3061,26 @@ QString PhPropertyModel::tag() const {
   return !_nodeId.empty() ? _nodeTagSnapshot : QString();
 }
 
-float PhPropertyModel::posX() const {
-  return !_nodeId.empty() ? _nodePositionSnapshot.x() : 0.0f;
-}
-void PhPropertyModel::setPosX(float v) {
-  applyTransform(_nodeId, "position",
-                 node3dChannel(&PhTransformf::position, 0, v),
-                 [this] { refreshFromLocalEdit(); });
-}
-float PhPropertyModel::posY() const {
-  return !_nodeId.empty() ? _nodePositionSnapshot.y() : 0.0f;
-}
-void PhPropertyModel::setPosY(float v) {
-  applyTransform(_nodeId, "position",
-                 node3dChannel(&PhTransformf::position, 1, v),
-                 [this] { refreshFromLocalEdit(); });
-}
-float PhPropertyModel::posZ() const {
-  return !_nodeId.empty() ? _nodePositionSnapshot.z() : 0.0f;
-}
-void PhPropertyModel::setPosZ(float v) {
-  applyTransform(_nodeId, "position",
-                 node3dChannel(&PhTransformf::position, 2, v),
-                 [this] { refreshFromLocalEdit(); });
-}
-
-float PhPropertyModel::scaleX() const {
-  return !_nodeId.empty() ? _nodeScaleSnapshot.x() : 1.0f;
-}
-void PhPropertyModel::setScaleX(float v) {
-  applyTransform(_nodeId, "scale", node3dChannel(&PhTransformf::scale, 0, v),
-                 [this] { refreshFromLocalEdit(); });
-}
-float PhPropertyModel::scaleY() const {
-  return !_nodeId.empty() ? _nodeScaleSnapshot.y() : 1.0f;
-}
-void PhPropertyModel::setScaleY(float v) {
-  applyTransform(_nodeId, "scale", node3dChannel(&PhTransformf::scale, 1, v),
-                 [this] { refreshFromLocalEdit(); });
-}
-float PhPropertyModel::scaleZ() const {
-  return !_nodeId.empty() ? _nodeScaleSnapshot.z() : 1.0f;
-}
-void PhPropertyModel::setScaleZ(float v) {
-  applyTransform(_nodeId, "scale", node3dChannel(&PhTransformf::scale, 2, v),
-                 [this] { refreshFromLocalEdit(); });
-}
-
-namespace {
-constexpr float kRad2Deg = 180.0f / std::numbers::pi_v<float>;
-constexpr float kDeg2Rad = std::numbers::pi_v<float> / 180.0f;
-
-float nearestEulerAngle(float angle, float reference) {
-  return angle + std::round((reference - angle) / 360.0f) * 360.0f;
-}
-
-float cleanDisplayZero(float value) { return fuzzyZero(value) ? 0.0f : value; }
-
-float eulerDistanceSquared(const std::array<float, 3> &a,
-                           const std::array<float, 3> &b) {
-  const float dx = a[0] - b[0];
-  const float dy = a[1] - b[1];
-  const float dz = a[2] - b[2];
-  return dx * dx + dy * dy + dz * dz;
-}
-
-// Degrees as the panel shows them to a rotation, and back.
-PhQuaternionf rotationFromDegrees(const std::array<float, 3> &angles) {
-  return PhQuaternionf::fromEulerYXZ(PhVector3f(
-      angles[0] * kDeg2Rad, angles[1] * kDeg2Rad, angles[2] * kDeg2Rad));
-}
-
-std::array<float, 3> degreesOf(const PhQuaternionf &rotation) {
-  const PhVector3f e = rotation.toEulerYXZ();
-  return {e.x() * kRad2Deg, e.y() * kRad2Deg, e.z() * kRad2Deg};
-}
-
-// How closely a rotation must match a hint for the hint to stand: well under
-// what a float round trip through the scene loses, well over anything a user
-// could see.
-constexpr float kHintPrecision = 1e-4f;
-
-// The triple for `rotation` nearest `reference`: each angle within a turn of
-// it, and of the two triples every rotation has, the closer.
-std::array<float, 3> degreesNearest(const PhQuaternionf &rotation,
-                                    const std::array<float, 3> &reference) {
-  const std::array<float, 3> e = degreesOf(rotation);
-  const std::array<float, 3> base = {
-      nearestEulerAngle(e[0], reference[0]),
-      nearestEulerAngle(e[1], reference[1]),
-      nearestEulerAngle(e[2], reference[2]),
-  };
-  // (x, y, z) and (180 - x, y + 180, z + 180) are the same rotation; x is the
-  // middle angle of the YXZ order.
-  const std::array<float, 3> alternate = {
-      nearestEulerAngle(180.0f - e[0], reference[0]),
-      nearestEulerAngle(e[1] + 180.0f, reference[1]),
-      nearestEulerAngle(e[2] + 180.0f, reference[2]),
-  };
-  return eulerDistanceSquared(alternate, reference) <
-                 eulerDistanceSquared(base, reference)
-             ? alternate
-             : base;
-}
-
-// A node never typed into has a zero hint, and so shows the triple nearest
-// zero -- the plainest one.
-std::array<float, 3> shownEulerAngles(const PhQuaternionf &rotation,
-                                      const PhVector3f &hint) {
-  const std::array<float, 3> h = {hint.x(), hint.y(), hint.z()};
-  if (rotationFromDegrees(h).isApprox(rotation, kHintPrecision))
-    return h;
-  return degreesNearest(rotation, h);
-}
-} // namespace
-
-void PhPropertyModel::refreshRotCache() const {
-  if (_nodeId.empty()) {
-    _cachedRotX = _cachedRotY = _cachedRotZ = 0.0f;
-    _rotCacheValid = false;
-    return;
-  }
-
-  const auto shown =
-      shownEulerAngles(_nodeRotationSnapshot, _nodeEulerHintSnapshot);
-  _cachedRotX = cleanDisplayZero(shown[0]);
-  _cachedRotY = cleanDisplayZero(shown[1]);
-  _cachedRotZ = cleanDisplayZero(shown[2]);
-  _rotCacheValid = true;
-}
-
-float PhPropertyModel::rotX() const {
-  if (_nodeId.empty())
-    return 0.0f;
-  if (!_rotCacheValid)
-    refreshRotCache();
-  return _cachedRotX;
-}
-void PhPropertyModel::applyEulerChange(int axis,
-                                       std::function<float(float)> change) {
+void PhPropertyModel::setTransformProperty(const QString &name,
+                                           const QVariant &value) {
   if (_nodeId.empty() || !hasSceneId(_sceneId))
     return;
   auto runtime = runtimeForSceneId(_sceneId);
   if (!runtime)
     return;
-  if (!_rotCacheValid)
-    refreshRotCache();
-  float *cached[] = {&_cachedRotX, &_cachedRotY, &_cachedRotZ};
-  *cached[axis] = change(*cached[axis]);
-  // The panel's node takes the angles it shows (the field must not jump); the
-  // rest change this angle of the ones they show. Each keeps its angles as its
-  // hint, in the same undo step, so they are what is shown from then on.
-  const std::array<float, 3> activeAngles = {_cachedRotX, _cachedRotY,
-                                             _cachedRotZ};
-  std::vector<std::string> ids{_nodeId};
-  ids.insert(ids.end(), _selectionOthers.begin(), _selectionOthers.end());
-  runtime->postPropertyEdits(
-      editSessionIdFor(_sceneId),
-      [ids = std::move(ids), activeAngles, axis, change](PhScene &scene) {
-        std::vector<PhScenePropertyEdit> edits;
-        for (size_t i = 0; i < ids.size(); ++i) {
-          auto *node =
-              dynamic_cast<PhNode3d *>(findSceneObjectById(scene, ids[i]));
-          if (!node)
-            continue;
-          std::array<float, 3> angles = activeAngles;
-          if (i != 0) {
-            angles = shownEulerAngles(node->transform().rotation(),
-                                      node->eulerHint());
-            angles[axis] = change(angles[axis]);
-          }
-          edits.push_back({PhRef<PhObject>(node), "rotation",
-                           phWrap(rotationFromDegrees(angles))});
-          edits.push_back(
-              {PhRef<PhObject>(node), "eulerHint",
-               phWrap(PhVector3f(angles[0], angles[1], angles[2]))});
-        }
-        return edits;
-      },
-      _cs);
+  const std::string nodeId = _nodeId;
+  postEdit(
+      runtime, editSessionIdFor(_sceneId),
+      [nodeId](PhScene &scene) { return findSceneObjectById(scene, nodeId); },
+      [propertyName = name.toStdString(),
+       value = phPlainQmlValue(value)](PhObject *object) {
+        return phMakeValueEdit(object, propertyName, value);
+      });
   refreshAfterRuntimePropertyEdit(runtime, [this] { refreshFromLocalEdit(); });
 }
 
-void PhPropertyModel::setRotX(float v) { applyEulerChange(0, channelSetTo(v)); }
-float PhPropertyModel::rotY() const {
-  if (_nodeId.empty())
-    return 0.0f;
-  if (!_rotCacheValid)
-    refreshRotCache();
-  return _cachedRotY;
-}
-void PhPropertyModel::setRotY(float v) { applyEulerChange(1, channelSetTo(v)); }
-float PhPropertyModel::rotZ() const {
-  if (_nodeId.empty())
-    return 0.0f;
-  if (!_rotCacheValid)
-    refreshRotCache();
-  return _cachedRotZ;
-}
-void PhPropertyModel::setRotZ(float v) { applyEulerChange(2, channelSetTo(v)); }
-
-void PhPropertyModel::adjustTransform(const QString &channel,
-                                      const QVariant &edit) {
-  auto relative = phRelativeChange(phPlainQmlValue(edit));
-  if (!relative)
-    return;
-  const ChannelChange change = [relative = std::move(*relative)](float v) {
-    return static_cast<float>(relative(v));
-  };
-  const auto refresh3d = [this] { refreshFromLocalEdit(); };
-  const auto refresh2d = [this] { refreshFromLocalEdit2d(); };
-  // Channels by the names PhPropertyModel::mixed() reports them under.
-  if (channel == "posX" || channel == "posY" || channel == "posZ")
-    applyTransform(_nodeId, "position",
-                   node3dChannel(&PhTransformf::position,
-                                 channel.back().unicode() - 'X', change),
-                   refresh3d);
-  else if (channel == "scaleX" || channel == "scaleY" || channel == "scaleZ")
-    applyTransform(_nodeId, "scale",
-                   node3dChannel(&PhTransformf::scale,
-                                 channel.back().unicode() - 'X', change),
-                   refresh3d);
-  else if (channel == "rotX" || channel == "rotY" || channel == "rotZ")
-    applyEulerChange(channel.back().unicode() - 'X', change);
-  else if (channel == "posX2d" || channel == "posY2d")
-    applyTransform(
-        _node2dId, "position",
-        node2dChannel(&PhLayer::position, channel == "posY2d", change),
-        refresh2d);
-  else if (channel == "scaleX2d" || channel == "scaleY2d")
-    applyTransform(
-        _node2dId, "scale",
-        node2dChannel(&PhLayer::scale, channel == "scaleY2d", change),
-        refresh2d);
-  else if (channel == "sizeW" || channel == "sizeH")
-    applyTransform(_node2dId, "size",
-                   node2dChannel(&PhLayer::size, channel == "sizeH", change),
-                   refresh2d);
-  else if (channel == "pivotX" || channel == "pivotY")
-    applyTransform(_node2dId, "pivot",
-                   node2dChannel(&PhLayer::pivot, channel == "pivotY", change),
-                   refresh2d);
-  else if (channel == "rot2d")
-    applyTransform(_node2dId, "rotation",
-                   node2dScalar(&PhLayer::rotation, change), refresh2d);
-  else if (channel == "opacity2d")
-    applyTransform(_node2dId, "opacity",
-                   node2dScalar(&PhLayer::opacity, change), refresh2d);
+QVariantList PhPropertyModel::transformRows() const {
+  return _transformRowsSnapshot;
 }
 
 namespace {
@@ -4014,22 +3385,6 @@ QVariant phVariantToQVariant(const PhVariant &v) {
   default:
     return QVariant();
   }
-}
-
-QVariantMap phTransformPropMeta(const char *propName) {
-  auto *ti = PhTypeRegistry::getType<PhTransformf>();
-  if (!ti)
-    return {{"editorVisible", true}};
-  auto *prop = ti->getProperty(propName);
-  if (!prop)
-    return {{"editorVisible", true}};
-  QVariantMap meta;
-  for (const auto &key : prop->getMetadataKeys())
-    meta[QString::fromStdString(key)] =
-        phVariantToQVariant(prop->getMetadata(key));
-  if (!meta.contains("editorVisible"))
-    meta["editorVisible"] = true;
-  return meta;
 }
 
 QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
@@ -4620,8 +3975,13 @@ QVariantList phResourceProperties(PhResource *resource) {
 
 QVariantList
 phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry) {
+  return phReflectedPropertiesFor(
+      entry, PhTypeRegistry::getTypeByName(entry.typeName));
+}
+
+QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
+                                      PhTypeInfo *typeInfo) {
   QVariantList props;
-  auto *typeInfo = PhTypeRegistry::getTypeByName(entry.typeName);
   if (!typeInfo)
     return props;
 
@@ -4981,13 +4341,11 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
 
 namespace {
 
-PhComponent3d *getComp(PhNode3d *node, int idx) {
-  if (!node)
+PhNodeComponent *componentAt(PhSceneNode *node, int index) {
+  if (!node || index < 0 ||
+      static_cast<size_t>(index) >= node->getComponentCount())
     return nullptr;
-  auto comps = node->getAllComponents();
-  if (idx < 0 || idx >= static_cast<int>(comps.size()))
-    return nullptr;
-  return comps[idx];
+  return node->nodeComponents()[static_cast<size_t>(index)];
 }
 
 // Resolve a property by name on `target` and convert the incoming QVariant to a
@@ -5081,11 +4439,11 @@ void phFillCardState(QVariantMap &m, const std::string &id,
   m["canReset"] = type && type->getConstructorCount() > 0;
 }
 
-QVariantList buildComponentSnapshot(PhNode3d *node) {
+QVariantList buildComponentSnapshot(PhSceneNode *node) {
   if (!node)
     return {};
   QVariantList list;
-  auto comps = node->getAllComponents();
+  auto comps = node->nodeComponents();
   for (int i = 0; i < static_cast<int>(comps.size()); ++i) {
     auto *comp = comps[i];
     if (comp->hasFlag(PhComponentFlag::EditorOnly))
@@ -5114,42 +4472,10 @@ QVariantList buildComponentSnapshot(PhNode3d *node) {
   return list;
 }
 
-QVariantList buildLayerComponentSnapshot(PhLayer *node) {
-  if (!node)
-    return {};
-  QVariantList list;
-  auto comps = node->getAllComponents();
-  for (int i = 0; i < static_cast<int>(comps.size()); ++i) {
-    auto *comp = comps[i];
-    if (comp->hasFlag(PhComponentFlag::EditorOnly))
-      continue;
-    auto *typeInfo = comp->getTypeInfo();
-    QVariantMap m;
-    m["index"] = i;
-    // Raw reflected name alongside the display label: the Add Component menu
-    // keys its conflict check off it (see PhComponentRules.hpp).
-    m["typeName"] =
-        typeInfo ? QString::fromStdString(typeInfo->getName()) : QString();
-    phFillCardState(m, comp->getId(),
-                    typeInfo ? typeInfo->getName() : std::string(),
-                    comp->isEnabled(), comp->isLocked());
-    m["type"] =
-        typeInfo
-            ? phDisplayTypeName(QString::fromStdString(typeInfo->getName()))
-            : QString("Unknown");
-    m["error"] = phObjectError(comp);
-    phFillScriptSlot(m, comp);
-    m["properties"] = QVariant::fromValue(phReflectedProperties(comp));
-
-    list.append(m);
-  }
-  return list;
-}
-
 QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
                                     const std::string &nodeId) {
   QVariantList list;
-  auto entries = directory.childObjects(nodeId, PhSceneObjectKind::Component3d);
+  auto entries = directory.childObjects(nodeId, PhSceneObjectKind::Component);
   for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
     const auto *entry = entries[i];
     if (!entry)
@@ -5173,156 +4499,84 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
   return list;
 }
 
-QVariantList
-buildLayerComponentSnapshot(const PhSceneObjectDirectory &directory,
-                            const std::string &nodeId) {
-  QVariantList list;
-  auto entries =
-      directory.childObjects(nodeId, PhSceneObjectKind::LayerComponent);
-  for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
-    const auto *entry = entries[i];
-    if (!entry)
-      continue;
-
-    QVariantMap m;
-    m["index"] =
-        entry->siblingIndex >= 0 ? entry->siblingIndex : static_cast<int>(i);
-    m["typeName"] = QString::fromStdString(entry->typeName);
-    phFillCardState(m, entry->id, entry->typeName, entry->active,
-                    entry->locked);
-    m["type"] =
-        entry->typeName.empty()
-            ? QString("Unknown")
-            : phDisplayTypeName(QString::fromStdString(entry->typeName));
-    m["error"] = QString::fromStdString(entry->error);
-    phFillScriptSlot(m, *entry);
-    m["properties"] = QVariant::fromValue(phReflectedPropertiesFor(*entry));
-    list.append(m);
+// The Transform card's rows: the properties the node's type names
+// (PhMeta::TransformProperties), in that order, out of `rows` -- the rows of
+// the node's type and the kinds it derives from.
+QVariantList pickTransformRows(const PhTypeInfo *type,
+                               const QVariantList &rows) {
+  QVariantList picked;
+  for (const std::string &name : phNodeTransformProperties(type)) {
+    const QString wanted = QString::fromStdString(name);
+    for (const QVariant &row : rows)
+      if (row.toMap().value("name").toString() == wanted) {
+        picked.append(row);
+        break;
+      }
   }
-  return list;
+  return picked;
 }
 
-Node3dSnapshot buildNode3dSnapshot(PhNode3d *node) {
-  Node3dSnapshot snapshot;
+// The types from `type` down to (not including) the shared node base, each
+// once, for the rows a node's kind declares.
+std::vector<PhTypeInfo *> nodeKindChain(PhTypeInfo *type) {
+  std::vector<PhTypeInfo *> chain;
+  auto *shared = PhTypeRegistry::getType<PhSceneNode>();
+  for (PhTypeInfo *at = type; at && at != shared;) {
+    chain.push_back(at);
+    PhTypeInfo *next = nullptr;
+    for (const auto &base : at->getBaseClasses())
+      if (base.getType() && base.getType()->isDerivedFrom(shared)) {
+        next = base.getType();
+        break;
+      }
+    at = next;
+  }
+  return chain;
+}
+
+NodeSnapshot buildNodeSnapshot(PhSceneNode *node) {
+  NodeSnapshot snapshot;
   if (!node)
     return snapshot;
 
   snapshot.name = QString::fromStdString(node->getName());
   snapshot.tag = QString::fromStdString(node->getTag());
+  auto *type = node->getTypeInfo();
+  snapshot.typeName =
+      type ? QString::fromStdString(type->getName()) : QString("Node");
   snapshot.active = node->isActive();
   snapshot.locked = node->isLockedInHierarchy();
   snapshot.selfLocked = node->isLocked();
   snapshot.transformLocked = node->isTransformLocked();
-  snapshot.position = node->transform().position();
-  snapshot.scale = node->transform().scale();
-  snapshot.rotation = node->transform().rotation();
-  snapshot.eulerHint = node->eulerHint();
+  QVariantList rows;
+  for (PhTypeInfo *kind : nodeKindChain(type))
+    rows.append(phReflectedPropertiesFor(type->castTo(node, kind), kind));
+  snapshot.transformRows = pickTransformRows(type, rows);
   snapshot.components = buildComponentSnapshot(node);
   return snapshot;
 }
 
-const PhVariant *directoryProperty(const PhSceneObjectDirectoryEntry &entry,
-                                   const std::string &name) {
-  auto it = entry.propertyValues.find(name);
-  return it != entry.propertyValues.end() ? &it->second : nullptr;
-}
-
-template <typename T>
-std::optional<T> directoryObjectValue(const PhSceneObjectDirectoryEntry &entry,
-                                      const std::string &name) {
-  auto *value = directoryProperty(entry, name);
-  if (!value || value->getValueType() != PhVariant::ValueType::OBJECT_SHARED ||
-      value->getTypeInfo() != typeid(T))
-    return std::nullopt;
-  auto object = value->getAs<T>();
-  if (!object)
-    return std::nullopt;
-  return *object;
-}
-
-std::optional<float>
-directoryFloatValue(const PhSceneObjectDirectoryEntry &entry,
-                    const std::string &name) {
-  auto *value = directoryProperty(entry, name);
-  if (!value || !value->isValid())
-    return std::nullopt;
-  return static_cast<float>(value->toReal());
-}
-
-std::optional<Node3dSnapshot>
-buildNode3dSnapshot(const PhSceneObjectDirectory &directory,
-                    const std::string &nodeId) {
+std::optional<NodeSnapshot>
+buildNodeSnapshot(const PhSceneObjectDirectory &directory,
+                  const std::string &nodeId) {
   auto *entry = directory.findObject(nodeId);
-  if (!entry || entry->objectKind != PhSceneObjectKind::Node3d)
+  if (!entry || entry->objectKind != PhSceneObjectKind::Node)
     return std::nullopt;
 
-  Node3dSnapshot snapshot;
+  NodeSnapshot snapshot;
   snapshot.name = QString::fromStdString(entry->name);
   snapshot.tag = QString::fromStdString(entry->tag);
+  snapshot.typeName = QString::fromStdString(entry->typeName);
   snapshot.active = entry->active;
   snapshot.locked = entry->lockedInHierarchy;
   snapshot.selfLocked = entry->locked;
   snapshot.transformLocked = entry->transformLocked;
-  if (auto value = directoryObjectValue<PhVector3f>(*entry, "position"))
-    snapshot.position = *value;
-  if (auto value = directoryObjectValue<PhVector3f>(*entry, "scale"))
-    snapshot.scale = *value;
-  if (auto value = directoryObjectValue<PhQuaternionf>(*entry, "rotation"))
-    snapshot.rotation = *value;
-  if (auto value = directoryObjectValue<PhVector3f>(*entry, "eulerHint"))
-    snapshot.eulerHint = *value;
+  auto *type = PhTypeRegistry::getTypeByName(entry->typeName);
+  QVariantList rows;
+  for (PhTypeInfo *kind : nodeKindChain(type))
+    rows.append(phReflectedPropertiesFor(*entry, kind));
+  snapshot.transformRows = pickTransformRows(type, rows);
   snapshot.components = buildComponentSnapshot(directory, nodeId);
-  return snapshot;
-}
-
-LayerSnapshot buildLayerSnapshot(PhLayer *node) {
-  LayerSnapshot snapshot;
-  if (!node)
-    return snapshot;
-
-  snapshot.name = QString::fromStdString(node->getName());
-  snapshot.tag = QString::fromStdString(node->getTag());
-  snapshot.active = node->isActive();
-  snapshot.locked = node->isLockedInHierarchy();
-  snapshot.selfLocked = node->isLocked();
-  snapshot.transformLocked = node->isTransformLocked();
-  snapshot.position = node->position();
-  snapshot.rotation = node->rotation();
-  snapshot.scale = node->scale();
-  snapshot.size = node->size();
-  snapshot.pivot = node->pivot();
-  snapshot.opacity = node->opacity();
-  snapshot.components = buildLayerComponentSnapshot(node);
-  return snapshot;
-}
-
-std::optional<LayerSnapshot>
-buildLayerSnapshot(const PhSceneObjectDirectory &directory,
-                   const std::string &nodeId) {
-  auto *entry = directory.findObject(nodeId);
-  if (!entry || entry->objectKind != PhSceneObjectKind::Layer)
-    return std::nullopt;
-
-  LayerSnapshot snapshot;
-  snapshot.name = QString::fromStdString(entry->name);
-  snapshot.tag = QString::fromStdString(entry->tag);
-  snapshot.active = entry->active;
-  snapshot.locked = entry->lockedInHierarchy;
-  snapshot.selfLocked = entry->locked;
-  snapshot.transformLocked = entry->transformLocked;
-  if (auto value = directoryObjectValue<PhVector2f>(*entry, "position"))
-    snapshot.position = *value;
-  if (auto value = directoryFloatValue(*entry, "rotation"))
-    snapshot.rotation = *value;
-  if (auto value = directoryObjectValue<PhVector2f>(*entry, "scale"))
-    snapshot.scale = *value;
-  if (auto value = directoryObjectValue<PhVector2f>(*entry, "size"))
-    snapshot.size = *value;
-  if (auto value = directoryObjectValue<PhVector2f>(*entry, "pivot"))
-    snapshot.pivot = *value;
-  if (auto value = directoryFloatValue(*entry, "opacity"))
-    snapshot.opacity = *value;
-  snapshot.components = buildLayerComponentSnapshot(directory, nodeId);
   return snapshot;
 }
 
@@ -5451,20 +4705,11 @@ void PhPropertyModel::setSceneProperty(const QString &name,
   }
 }
 
-QVariantMap PhPropertyModel::positionMeta() const {
-  return phTransformPropMeta("position");
-}
-QVariantMap PhPropertyModel::rotationMeta() const {
-  return phTransformPropMeta("rotation");
-}
-QVariantMap PhPropertyModel::scaleMeta() const {
-  return phTransformPropMeta("scale");
-}
-
 QVariantList PhPropertyModel::components() const { return _componentsSnapshot; }
 
 QStringList PhPropertyModel::componentTypes() const {
-  auto *baseType = PhTypeRegistry::getType<PhComponent3d>();
+  auto *baseType = PhTypeRegistry::getTypeByName(phNodeComponentBase(
+      PhTypeRegistry::getTypeByName(_nodeTypeNameSnapshot.toStdString())));
   if (!baseType)
     return {};
   QStringList result;
@@ -5484,7 +4729,7 @@ namespace {
 // "New Embedded Script": the same two questions as a script asset, minus the
 // file. Godot calls these built-in scripts; they are for the logic that belongs
 // to one object and would only clutter the asset tree.
-void phAddEmbeddedScriptEntry(QMenu &menu, bool is2d, PhPropertyModel *model) {
+void phAddEmbeddedScriptEntry(QMenu &menu, PhPropertyModel *model) {
   const auto languages = phScriptLanguageChoices();
   if (languages.isEmpty() || !model)
     return;
@@ -5493,17 +4738,16 @@ void phAddEmbeddedScriptEntry(QMenu &menu, bool is2d, PhPropertyModel *model) {
   if (languages.size() == 1) {
     QObject::connect(menu.addAction(title + QStringLiteral("...")),
                      &QAction::triggered, &menu,
-                     [model, is2d, name = languages.front().first] {
-                       model->addEmbeddedScriptComponent(name, is2d);
+                     [model, name = languages.front().first] {
+                       model->addEmbeddedScriptComponent(name);
                      });
     return;
   }
   QMenu *sub = menu.addMenu(title);
   for (const auto &[label, extension] : languages)
-    QObject::connect(sub->addAction(label + QStringLiteral("...")),
-                     &QAction::triggered, sub, [model, is2d, label] {
-                       model->addEmbeddedScriptComponent(label, is2d);
-                     });
+    QObject::connect(
+        sub->addAction(label + QStringLiteral("...")), &QAction::triggered, sub,
+        [model, label] { model->addEmbeddedScriptComponent(label); });
 }
 
 template <typename AddFn>
@@ -5541,51 +4785,33 @@ void phFillAddComponentMenu(QMenu &menu, const QStringList &types,
 } // namespace
 
 void PhPropertyModel::showAddComponentMenu() {
+  const QString base = QString::fromStdString(phNodeComponentBase(
+      PhTypeRegistry::getTypeByName(_nodeTypeNameSnapshot.toStdString())));
+  if (base.isEmpty())
+    return;
   auto *parentWidget = qobject_cast<QWidget *>(parent());
   QMenu menu(parentWidget);
   menu.setToolTipsVisible(true);
   phFillAddComponentMenu(menu, componentTypes(), _componentsSnapshot,
                          [this](const QString &type) { addComponent(type); });
   phAddNewScriptEntry(
-      menu, tr("New Script"),
-      phScriptBaseChoices(QStringLiteral("Component3d")),
+      menu, tr("New Script"), phScriptBaseChoices(base),
       [this](const PhNewScript &script) {
         attachScriptAsset(script.assetPath);
       },
       [this] { emit assetsChanged(); });
-  phAddEmbeddedScriptEntry(menu, false, this);
+  phAddEmbeddedScriptEntry(menu, this);
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
 }
 
-void PhPropertyModel::showAddComponentMenu2d() {
-  auto *parentWidget = qobject_cast<QWidget *>(parent());
-  QMenu menu(parentWidget);
-  menu.setToolTipsVisible(true);
-  phFillAddComponentMenu(
-      menu, componentTypes2d(), _components2dSnapshot,
-      [this](const QString &type) { addLayerComponent(type); });
-  phAddNewScriptEntry(
-      menu, tr("New Script"),
-      phScriptBaseChoices(QStringLiteral("LayerComponent")),
-      [this](const PhNewScript &script) {
-        attachScriptAsset(script.assetPath);
-      },
-      [this] { emit assetsChanged(); });
-  phAddEmbeddedScriptEntry(menu, true, this);
-  if (!menu.isEmpty())
-    menu.exec(QCursor::pos());
-}
-
-template <class NodeT, class ComponentT>
 bool PhPropertyModel::addToSelection(
-    const std::string &activeId,
-    const std::vector<std::function<std::shared_ptr<ComponentT>()>> &makers,
-    std::function<void()> refresh) {
-  if (activeId.empty() || makers.empty() || !hasSceneId(_sceneId))
+    const std::vector<std::function<std::shared_ptr<PhNodeComponent>()>>
+        &makers) {
+  if (_nodeId.empty() || makers.empty() || !hasSceneId(_sceneId))
     return false;
-  std::vector<std::pair<std::string, std::shared_ptr<ComponentT>>> planned;
-  std::vector<std::string> ids{activeId};
+  std::vector<std::pair<std::string, std::shared_ptr<PhNodeComponent>>> planned;
+  std::vector<std::string> ids{_nodeId};
   ids.insert(ids.end(), _selectionOthers.begin(), _selectionOthers.end());
   for (const auto &id : ids)
     for (const auto &make : makers)
@@ -5601,10 +4827,11 @@ bool PhPropertyModel::addToSelection(
         PhCommandGroupScope group(commandServer, planned.size(),
                                   "Add Component");
         for (const auto &[id, component] : planned) {
-          auto *node = findSceneNodeById<NodeT>(scene, id);
+          auto *node = findSceneNodeById<PhSceneNode>(scene, id);
           // Asked one at a time: an earlier one may be what a later one
           // conflicts with, or what it requires.
           if (!node || node->isLockedInHierarchy() ||
+              !node->acceptsComponent(*component) ||
               !node->componentConflict(*component).empty() ||
               !phComponentMissingRequirement(component->getTypeInfo(),
                                              phPresentComponentTypes(*node))
@@ -5612,43 +4839,39 @@ bool PhPropertyModel::addToSelection(
             continue;
           if (commandServer)
             commandServer->execute(
-                std::make_unique<PhAddComponentCommand<NodeT>>(node,
-                                                               component));
+                std::make_unique<PhAddComponentCommand>(node, component));
           else
-            node->addComponent(component);
+            node->insertNodeComponent(component, SIZE_MAX);
         }
       },
-      std::move(refresh));
+      [this] { refreshFromLocalEdit(); });
   return true;
 }
 
-template <class NodeT>
-void PhPropertyModel::removeFromSelection(const std::string &activeId,
-                                          int index,
-                                          std::function<void()> refresh) {
-  if (activeId.empty() || index < 0 || !hasSceneId(_sceneId))
+void PhPropertyModel::removeFromSelection(int index) {
+  if (_nodeId.empty() || index < 0 || !hasSceneId(_sceneId))
     return;
-  std::vector<std::string> ids{activeId};
+  std::vector<std::string> ids{_nodeId};
   ids.insert(ids.end(), _selectionOthers.begin(), _selectionOthers.end());
   auto *commandServer = _cs;
   const auto componentIndex = static_cast<size_t>(index);
   postSceneMutationTask(
       _sceneId,
       [ids, commandServer, componentIndex](PhScene &scene) {
-        auto *active = findSceneNodeById<NodeT>(scene, ids.front());
-        if (!active || componentIndex >= active->getAllComponents().size())
+        auto *active = findSceneNodeById<PhSceneNode>(scene, ids.front());
+        if (!active || componentIndex >= active->getComponentCount())
           return;
-        auto *removed = active->getAllComponents()[componentIndex];
+        auto *removed = active->nodeComponents()[componentIndex];
         if (removed->isLockedInHierarchy())
           return;
         const PhTypeInfo *type = removed->getTypeInfo();
-        std::vector<std::pair<NodeT *, size_t>> removals{
+        std::vector<std::pair<PhSceneNode *, size_t>> removals{
             {active, componentIndex}};
         for (size_t i = 1; i < ids.size(); ++i) {
-          auto *node = findSceneNodeById<NodeT>(scene, ids[i]);
+          auto *node = findSceneNodeById<PhSceneNode>(scene, ids[i]);
           if (!node || node->isLockedInHierarchy())
             continue;
-          const auto components = node->getAllComponents();
+          const auto components = node->nodeComponents();
           for (size_t c = 0; c < components.size(); ++c)
             if (components[c] && components[c]->getTypeInfo() == type) {
               // A locked one stays, and so does that node's.
@@ -5662,26 +4885,21 @@ void PhPropertyModel::removeFromSelection(const std::string &activeId,
         for (const auto &[node, c] : removals) {
           if (commandServer)
             commandServer->execute(
-                std::make_unique<PhRemoveComponentCommand<NodeT>>(node, c));
+                std::make_unique<PhRemoveComponentCommand>(node, c));
           else
-            node->removeComponent(node->getAllComponents()[c]);
+            node->removeComponent(node->nodeComponents()[c]);
         }
       },
-      std::move(refresh));
+      [this] { refreshFromLocalEdit(); });
 }
 
 void PhPropertyModel::addComponent(const QString &typeName) {
   const std::string type = typeName.toStdString();
-  addToSelection<PhNode3d, PhComponent3d>(
-      _nodeId,
-      {[type] { return phCreateComponentInstance<PhComponent3d>(type); }},
-      [this] { refreshFromLocalEdit(); });
+  addToSelection(
+      {[type] { return phCreateComponentInstance<PhNodeComponent>(type); }});
 }
 
-void PhPropertyModel::removeComponentAt(int idx) {
-  removeFromSelection<PhNode3d>(_nodeId, idx,
-                                [this] { refreshFromLocalEdit(); });
-}
+void PhPropertyModel::removeComponentAt(int idx) { removeFromSelection(idx); }
 
 QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
                              PhAssetServer *as) {
@@ -6024,8 +5242,9 @@ void PhPropertyModel::setComponentRefListElement(int componentIndex,
              index, id = objectId.toStdString()](
                 PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
               return phMakeListStringElementEdit(
-                  getComp(findSceneNodeById<PhNode3d>(runtimeScene, nodeId),
-                          componentIndex),
+                  componentAt(
+                      findSceneNodeById<PhSceneNode>(runtimeScene, nodeId),
+                      componentIndex),
                   propertyName, index, id);
             },
             _cs);
@@ -6051,8 +5270,9 @@ void PhPropertyModel::setComponentRefListElement(int componentIndex,
            resource](
               PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
             return makeRefListElementEdit(
-                getComp(findSceneNodeById<PhNode3d>(runtimeScene, nodeId),
-                        componentIndex),
+                componentAt(
+                    findSceneNodeById<PhSceneNode>(runtimeScene, nodeId),
+                    componentIndex),
                 propertyName, index, resource);
           },
           _cs);
@@ -6081,8 +5301,9 @@ void PhPropertyModel::setComponentRefListElementFromAsset(
            resource](
               PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
             return makeRefListElementEdit(
-                getComp(findSceneNodeById<PhNode3d>(runtimeScene, nodeId),
-                        componentIndex),
+                componentAt(
+                    findSceneNodeById<PhSceneNode>(runtimeScene, nodeId),
+                    componentIndex),
                 propertyName, index, resource);
           },
           _cs);
@@ -6110,9 +5331,9 @@ void PhPropertyModel::applyComponentListEdit(
           0,
           [nodeId, componentIndex,
            make](PhScene &runtimeScene) -> std::optional<PhScenePropertyEdit> {
-            return make(
-                getComp(findSceneNodeById<PhNode3d>(runtimeScene, nodeId),
-                        componentIndex));
+            return make(componentAt(
+                findSceneNodeById<PhSceneNode>(runtimeScene, nodeId),
+                componentIndex));
           },
           _cs);
       refreshAfterRuntimePropertyEdit(runtime,
@@ -6185,8 +5406,8 @@ void PhPropertyModel::setRefProperty(int componentIndex,
       postEdit(
           runtime, 0,
           [nodeId, componentIndex](PhScene &scene) -> PhObject * {
-            return getComp(findSceneNodeById<PhNode3d>(scene, nodeId),
-                           componentIndex);
+            return componentAt(findSceneNodeById<PhSceneNode>(scene, nodeId),
+                               componentIndex);
           },
           [propertyName = propName.toStdString(), resource](PhObject *object) {
             return makeRefPropertyEdit(object, propertyName, resource,
@@ -6214,8 +5435,8 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
       postEdit(
           runtime, 0,
           [nodeId, componentIndex](PhScene &scene) -> PhObject * {
-            return getComp(findSceneNodeById<PhNode3d>(scene, nodeId),
-                           componentIndex);
+            return componentAt(findSceneNodeById<PhSceneNode>(scene, nodeId),
+                               componentIndex);
           },
           [propertyName = propName.toStdString(), resource](PhObject *object) {
             return makeRefPropertyEdit(object, propertyName, resource,
@@ -6223,77 +5444,6 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
           });
       refreshAfterRuntimePropertyEdit(runtime,
                                       [this] { refreshFromLocalEdit(); });
-      return;
-    }
-  }
-}
-
-static PhLayerComponent *getComp2d(PhLayer *node, int idx) {
-  if (!node)
-    return nullptr;
-  auto comps = node->getAllComponents();
-  if (idx < 0 || idx >= static_cast<int>(comps.size()))
-    return nullptr;
-  return comps[idx];
-}
-
-void PhPropertyModel::setRefProperty2d(int componentIndex,
-                                       const QString &propName,
-                                       const QString &objectId) {
-  if (_node2dId.empty())
-    return;
-  if (isObjectRefProperty(_components2dSnapshot, componentIndex, propName)) {
-    setLayerComponentProperty(componentIndex, propName, objectId);
-    return;
-  }
-  auto resource = resolveResourceById(objectId);
-  if (!objectId.isEmpty() && !resource)
-    return;
-
-  if (hasSceneId(_sceneId)) {
-    if (auto runtime = runtimeForSceneId(_sceneId)) {
-      const std::string nodeId = _node2dId;
-      postEdit(
-          runtime, 0,
-          [nodeId, componentIndex](PhScene &scene) -> PhObject * {
-            return getComp2d(findSceneNodeById<PhLayer>(scene, nodeId),
-                             componentIndex);
-          },
-          [propertyName = propName.toStdString(), resource](PhObject *object) {
-            return makeRefPropertyEdit(object, propertyName, resource,
-                                       "refType");
-          });
-      refreshAfterRuntimePropertyEdit(runtime,
-                                      [this] { refreshFromLocalEdit2d(); });
-      return;
-    }
-  }
-}
-
-void PhPropertyModel::setRefPropertyFromAsset2d(int componentIndex,
-                                                const QString &propName,
-                                                const QString &assetPath) {
-  if (_node2dId.empty())
-    return;
-  auto resource = resolveAssetResource(assetPath);
-  if (!resource)
-    return;
-
-  if (hasSceneId(_sceneId)) {
-    if (auto runtime = runtimeForSceneId(_sceneId)) {
-      const std::string nodeId = _node2dId;
-      postEdit(
-          runtime, 0,
-          [nodeId, componentIndex](PhScene &scene) -> PhObject * {
-            return getComp2d(findSceneNodeById<PhLayer>(scene, nodeId),
-                             componentIndex);
-          },
-          [propertyName = propName.toStdString(), resource](PhObject *object) {
-            return makeRefPropertyEdit(object, propertyName, resource,
-                                       "refType");
-          });
-      refreshAfterRuntimePropertyEdit(runtime,
-                                      [this] { refreshFromLocalEdit2d(); });
       return;
     }
   }
@@ -6316,8 +5466,8 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
       postEdit(
           runtime, sessionId,
           [nodeId, componentIndex](PhScene &scene) -> PhObject * {
-            return getComp(findSceneNodeById<PhNode3d>(scene, nodeId),
-                           componentIndex);
+            return componentAt(findSceneNodeById<PhSceneNode>(scene, nodeId),
+                               componentIndex);
           },
           [propertyName = name.toStdString(),
            value = phPlainQmlValue(value)](PhObject *object) {
@@ -6330,156 +5480,6 @@ void PhPropertyModel::setComponentProperty(int componentIndex,
   }
 }
 
-// ──────────────────────────────────────────────────────────────────────────
-// 2D Node support
-// ──────────────────────────────────────────────────────────────────────────
-
-void PhPropertyModel::setLayerId(const std::string &sceneId,
-                                 const std::string &nodeId) {
-  const std::string nextSceneId =
-      !nodeId.empty() && hasSceneId(sceneId) ? sceneId : std::string{};
-  const std::string nextNodeId = !nextSceneId.empty() ? nodeId : std::string{};
-  if (_sceneId == nextSceneId && _node2dId == nextNodeId && _nodeId.empty() &&
-      !_resource && _objectId.empty())
-    return;
-  finishEdit(false);
-  clearResourcePropertyChangeConnection();
-  const bool hadNode = !_nodeId.empty();
-  const bool hadResource = _resource != nullptr;
-  const bool hadScene = !_sceneId.empty();
-  const bool hadObject = !_objectId.empty();
-  _resource.reset();
-  _nodeId.clear();
-  _node2dId = nextNodeId;
-  _objectId.clear();
-  _sceneId = nextSceneId;
-  _rotCacheValid = false;
-  _nodeLockPending.reset();
-  _node2dLockPending.reset();
-  auto *node = resolveLayerById(nextSceneId, nextNodeId);
-  _revision = node ? node->getPropertyRevision() : 0;
-  _pendingRevision = _revision;
-  _resourceRefreshPending = false;
-  refreshComponentSnapshots(false);
-  refreshObjectSnapshot(false);
-  refreshSceneSnapshot(false);
-  if (hadNode)
-    emit nodeChanged();
-  if (hadResource)
-    emit resourceChanged();
-  if (hadScene)
-    emit sceneChanged();
-  if (hadObject)
-    emit objectChanged();
-  emit node2dChanged();
-  emit revisionChanged();
-}
-
-quintptr PhPropertyModel::nodeKey2d() const { return objectIdKey(_node2dId); }
-
-QString PhPropertyModel::name2d() const {
-  return !_node2dId.empty() ? _node2dNameSnapshot : QString();
-}
-
-bool PhPropertyModel::active2d() const {
-  return !_node2dId.empty() ? _node2dActiveSnapshot : false;
-}
-
-QString PhPropertyModel::tag2d() const {
-  return !_node2dId.empty() ? _node2dTagSnapshot : QString();
-}
-
-float PhPropertyModel::posX2d() const {
-  return !_node2dId.empty() ? _node2dPositionSnapshot.x() : 0.0f;
-}
-void PhPropertyModel::setPosX2d(float v) {
-  applyTransform(_node2dId, "position", node2dChannel(&PhLayer::position, 0, v),
-                 [this] { refreshFromLocalEdit2d(); });
-}
-float PhPropertyModel::posY2d() const {
-  return !_node2dId.empty() ? _node2dPositionSnapshot.y() : 0.0f;
-}
-void PhPropertyModel::setPosY2d(float v) {
-  applyTransform(_node2dId, "position", node2dChannel(&PhLayer::position, 1, v),
-                 [this] { refreshFromLocalEdit2d(); });
-}
-float PhPropertyModel::rot2d() const {
-  return !_node2dId.empty() ? _node2dRotationSnapshot : 0.0f;
-}
-void PhPropertyModel::setRot2d(float v) {
-  if (_node2dId.empty() || !hasSceneId(_sceneId))
-    return;
-  applySceneObjectProperty(_sceneId, _node2dId, "rotation", PhVariant(v),
-                           [this] { refreshFromLocalEdit2d(); });
-}
-float PhPropertyModel::scaleX2d() const {
-  return !_node2dId.empty() ? _node2dScaleSnapshot.x() : 1.0f;
-}
-void PhPropertyModel::setScaleX2d(float v) {
-  applyTransform(_node2dId, "scale", node2dChannel(&PhLayer::scale, 0, v),
-                 [this] { refreshFromLocalEdit2d(); });
-}
-float PhPropertyModel::scaleY2d() const {
-  return !_node2dId.empty() ? _node2dScaleSnapshot.y() : 1.0f;
-}
-void PhPropertyModel::setScaleY2d(float v) {
-  applyTransform(_node2dId, "scale", node2dChannel(&PhLayer::scale, 1, v),
-                 [this] { refreshFromLocalEdit2d(); });
-}
-float PhPropertyModel::sizeW() const {
-  return !_node2dId.empty() ? _node2dSizeSnapshot.x() : 0.0f;
-}
-void PhPropertyModel::setSizeW(float v) {
-  applyTransform(_node2dId, "size", node2dChannel(&PhLayer::size, 0, v),
-                 [this] { refreshFromLocalEdit2d(); });
-}
-float PhPropertyModel::sizeH() const {
-  return !_node2dId.empty() ? _node2dSizeSnapshot.y() : 0.0f;
-}
-void PhPropertyModel::setSizeH(float v) {
-  applyTransform(_node2dId, "size", node2dChannel(&PhLayer::size, 1, v),
-                 [this] { refreshFromLocalEdit2d(); });
-}
-float PhPropertyModel::pivotX() const {
-  return !_node2dId.empty() ? _node2dPivotSnapshot.x() : 0.5f;
-}
-void PhPropertyModel::setPivotX(float v) {
-  applyTransform(_node2dId, "pivot", node2dChannel(&PhLayer::pivot, 0, v),
-                 [this] { refreshFromLocalEdit2d(); });
-}
-float PhPropertyModel::pivotY() const {
-  return !_node2dId.empty() ? _node2dPivotSnapshot.y() : 0.5f;
-}
-void PhPropertyModel::setPivotY(float v) {
-  applyTransform(_node2dId, "pivot", node2dChannel(&PhLayer::pivot, 1, v),
-                 [this] { refreshFromLocalEdit2d(); });
-}
-float PhPropertyModel::opacity2d() const {
-  return !_node2dId.empty() ? _node2dOpacitySnapshot : 1.0f;
-}
-void PhPropertyModel::setOpacity2d(float v) {
-  if (_node2dId.empty() || !hasSceneId(_sceneId))
-    return;
-  applySceneObjectProperty(_sceneId, _node2dId, "opacity", PhVariant(v),
-                           [this] { refreshFromLocalEdit2d(); });
-}
-
-QVariantList PhPropertyModel::components2d() const {
-  return _components2dSnapshot;
-}
-
-QStringList PhPropertyModel::componentTypes2d() const {
-  auto *baseType = PhTypeRegistry::getType<PhLayerComponent>();
-  if (!baseType)
-    return {};
-
-  QStringList result;
-  for (auto *t : PhTypeRegistry::getAllDerivedTypes(baseType))
-    if (t->getConstructorCount() > 0 && !t->metaBool(PhMeta::EditorOnly))
-      result << QString::fromStdString(t->getName());
-  return result;
-}
-
 // --- Dropping a script onto the component list -----------------------------
 //
 // The other way round from Add Component: the class comes from the asset the
@@ -6487,20 +5487,28 @@ QStringList PhPropertyModel::componentTypes2d() const {
 // (PhDropServer), exactly as it is for a drop onto an outliner row -- this only
 // knows which node is being looked at.
 
+namespace {
+// Where a script dropped on the panel's node lands: a component of the node's
+// own kind.
+PhDropSlot componentSlotFor(const QString &nodeTypeName) {
+  PhDropSlot slot;
+  slot.componentBase = phNodeComponentBase(
+      PhTypeRegistry::getTypeByName(nodeTypeName.toStdString()));
+  return slot;
+}
+} // namespace
+
 bool PhPropertyModel::canDropComponent(const QString &descriptor) const {
-  // Whichever kind of node the panel is showing; nothing selected takes no
-  // drop at all.
-  if (_nodeId.empty() && _node2dId.empty())
+  // Nothing selected takes no drop at all.
+  if (_nodeId.empty())
     return false;
-  return PhDragItem::canDropAny(descriptor, _nodeId.empty()
-                                                ? PhDropTarget::LayerComponent
-                                                : PhDropTarget::Component3d);
+  return PhDragItem::canDropAny(descriptor, PhDropTarget::Component);
 }
 
 bool PhPropertyModel::dropComponent(const QString &descriptor) {
   std::vector<std::pair<PhDropPayload, PhDropSlot>> scripts;
   for (const PhDragItem &item : PhDragItem::parseAll(descriptor)) {
-    PhDropSlot slot;
+    PhDropSlot slot = componentSlotFor(_nodeTypeNameSnapshot);
     // A dragged class row already names one ("class:Spinner").
     const std::string fragment = item.fragment.toStdString();
     if (fragment.starts_with("class:"))
@@ -6516,7 +5524,7 @@ bool PhPropertyModel::attachScriptAsset(const QString &assetPath) {
   payload.kind = PhDropPayload::Kind::Asset;
   payload.typeName = "ScriptResource";
   payload.path = assetPath.toStdString();
-  PhDropSlot slot;
+  PhDropSlot slot = componentSlotFor(_nodeTypeNameSnapshot);
   if (!resolveScriptSlot(payload, slot))
     return false;
   return addScriptComponents({{payload, slot}});
@@ -6526,12 +5534,9 @@ bool PhPropertyModel::resolveScriptSlot(const PhDropPayload &payload,
                                         PhDropSlot &slot) {
   auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
   auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
-  if (!drops || !scripting || !hasSceneId(_sceneId) ||
-      (_nodeId.empty() && _node2dId.empty()))
+  if (!drops || !scripting || !hasSceneId(_sceneId) || _nodeId.empty())
     return false;
-  const PhDropTarget target = _nodeId.empty() ? PhDropTarget::LayerComponent
-                                              : PhDropTarget::Component3d;
-  if (drops->resolve(target, payload, slot))
+  if (drops->resolve(PhDropTarget::Component, payload, slot))
     return true;
 
   // Ambiguous: several classes and none named. Ask rather than guess.
@@ -6547,7 +5552,8 @@ bool PhPropertyModel::resolveScriptSlot(const PhDropPayload &payload,
   if (!chosen)
     return false;
   slot.scriptClassName = chosen->text().toStdString();
-  return static_cast<bool>(drops->resolve(target, payload, slot));
+  return static_cast<bool>(
+      drops->resolve(PhDropTarget::Component, payload, slot));
 }
 
 bool PhPropertyModel::addScriptComponents(
@@ -6556,68 +5562,12 @@ bool PhPropertyModel::addScriptComponents(
   if (!drops || scripts.empty())
     return false;
   // Each node gets its own instance of each class: resolved once per node.
-  if (_nodeId.empty()) {
-    std::vector<std::function<std::shared_ptr<PhLayerComponent>()>> makers;
-    for (const auto &[payload, slot] : scripts)
-      makers.push_back([drops, payload, slot] {
-        return drops->resolve(PhDropTarget::LayerComponent, payload, slot)
-            .component2d;
-      });
-    return addToSelection<PhLayer, PhLayerComponent>(
-        _node2dId, makers, [this] { refreshFromLocalEdit2d(); });
-  }
-  std::vector<std::function<std::shared_ptr<PhComponent3d>()>> makers;
+  std::vector<std::function<std::shared_ptr<PhNodeComponent>()>> makers;
   for (const auto &[payload, slot] : scripts)
     makers.push_back([drops, payload, slot] {
-      return drops->resolve(PhDropTarget::Component3d, payload, slot)
-          .component3d;
+      return drops->resolve(PhDropTarget::Component, payload, slot).component;
     });
-  return addToSelection<PhNode3d, PhComponent3d>(
-      _nodeId, makers, [this] { refreshFromLocalEdit(); });
-}
-
-void PhPropertyModel::addLayerComponent(const QString &typeName) {
-  const std::string type = typeName.toStdString();
-  addToSelection<PhLayer, PhLayerComponent>(
-      _node2dId,
-      {[type] { return phCreateComponentInstance<PhLayerComponent>(type); }},
-      [this] { refreshFromLocalEdit2d(); });
-}
-
-void PhPropertyModel::removeLayerComponentAt(int idx) {
-  removeFromSelection<PhLayer>(_node2dId, idx,
-                               [this] { refreshFromLocalEdit2d(); });
-}
-
-void PhPropertyModel::setLayerComponentProperty(int componentIndex,
-                                                const QString &name,
-                                                const QVariant &value) {
-  if (_node2dId.empty())
-    return;
-
-  if (hasSceneId(_sceneId)) {
-    if (auto runtime = runtimeForSceneId(_sceneId)) {
-      const std::string nodeId = _node2dId;
-      const std::string sceneId = _sceneId;
-      const uint64_t sessionId =
-          _sceneEditSessionActive && _sceneEditSessionSceneId == sceneId
-              ? _sceneEditSessionId
-              : 0;
-      postEdit(
-          runtime, sessionId,
-          [nodeId, componentIndex](PhScene &scene) -> PhObject * {
-            return getComp2d(findSceneNodeById<PhLayer>(scene, nodeId),
-                             componentIndex);
-          },
-          [propertyName = name.toStdString(),
-           value = phPlainQmlValue(value)](PhObject *object) {
-            return phMakeValueEdit(object, propertyName, value);
-          });
-      refreshAfterRuntimePropertyEdit(runtime,
-                                      [this] { refreshFromLocalEdit2d(); });
-      return;
-    }
-  }
+  return addToSelection(makers);
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -6626,29 +5576,20 @@ void PhPropertyModel::setLayerComponentProperty(int componentIndex,
 
 namespace {
 
-template <class NodeT>
-typename NodeT::ComponentType *componentAt(NodeT *node, int index) {
-  if (!node || index < 0 ||
-      static_cast<size_t>(index) >= node->getComponentCount())
-    return nullptr;
-  return node->getComponentShared(static_cast<size_t>(index)).get();
-}
-
 QString clipboardText() {
   const QClipboard *clipboard = QGuiApplication::clipboard();
   return clipboard ? clipboard->text() : QString();
 }
 
 // The copy text of the component at `index` on `nodeId`, read where it lives.
-template <class NodeT>
 std::string componentCopy(const std::shared_ptr<PhSceneRuntime> &runtime,
                           const std::string &nodeId, int index) {
   std::string text;
   if (runtime)
     runtime->runTaskSync(
         [&text, &nodeId, index](PhScene &scene) {
-          if (auto *component =
-                  componentAt(findSceneNodeById<NodeT>(scene, nodeId), index))
+          if (auto *component = componentAt(
+                  findSceneNodeById<PhSceneNode>(scene, nodeId), index))
             text = phCopyComponent(*component);
         },
         PhSceneRuntime::Publish::WithNextStep);
@@ -6665,18 +5606,11 @@ std::vector<const PhTypeInfo *> presentTypesOf(const QVariantList &cards) {
 
 } // namespace
 
-void PhPropertyModel::refreshComponents(bool is2d) {
-  if (is2d)
-    refreshFromLocalEdit2d();
-  else
-    refreshFromLocalEdit();
-}
+void PhPropertyModel::refreshComponents() { refreshFromLocalEdit(); }
 
-template <class NodeT>
 void PhPropertyModel::setComponentValues(
     int index, std::function<std::unique_ptr<PhCommand>(PhObject *)> make) {
-  constexpr bool is2d = std::is_same_v<NodeT, PhLayer>;
-  const std::string nodeId = componentNodeId(is2d);
+  const std::string nodeId = _nodeId;
   if (nodeId.empty() || !make)
     return;
   auto *commandServer = _cs;
@@ -6685,7 +5619,7 @@ void PhPropertyModel::setComponentValues(
       [nodeId, index, make, others = _selectionOthers,
        commandServer](PhScene &scene) {
         PhObject *active =
-            componentAt(findSceneNodeById<NodeT>(scene, nodeId), index);
+            componentAt(findSceneNodeById<PhSceneNode>(scene, nodeId), index);
         if (!active)
           return;
         std::vector<PhObject *> targets{active};
@@ -6706,99 +5640,74 @@ void PhPropertyModel::setComponentValues(
             command->execute();
         }
       },
-      [this] { refreshComponents(is2d); });
+      [this] { refreshComponents(); });
 }
 
-void PhPropertyModel::resetComponent(int index, bool is2d) {
-  auto make = [](PhObject *component) -> std::unique_ptr<PhCommand> {
-    auto command = std::make_unique<PhResetComponentCommand>(component);
-    if (!command->changesAnything())
-      return nullptr;
-    return command;
-  };
-  if (is2d)
-    setComponentValues<PhLayer>(index, make);
-  else
-    setComponentValues<PhNode3d>(index, make);
+void PhPropertyModel::resetComponent(int index) {
+  setComponentValues(
+      index, [](PhObject *component) -> std::unique_ptr<PhCommand> {
+        auto command = std::make_unique<PhResetComponentCommand>(component);
+        if (!command->changesAnything())
+          return nullptr;
+        return command;
+      });
 }
 
-void PhPropertyModel::setComponentCommand(int index, bool is2d,
+void PhPropertyModel::setComponentCommand(int index,
                                           const std::string &command) {
-  auto make = [command](PhObject *component) -> std::unique_ptr<PhCommand> {
-    std::string why;
-    auto made = phCreateCommand(
-        command, {{"args", nlohmann::json::array({component->getId()})}}, &why);
-    if (!made)
-      PH_LOG_WARN("{}: {}", command, why);
-    return made;
-  };
-  if (is2d)
-    setComponentValues<PhLayer>(index, make);
-  else
-    setComponentValues<PhNode3d>(index, make);
+  setComponentValues(
+      index, [command](PhObject *component) -> std::unique_ptr<PhCommand> {
+        std::string why;
+        auto made = phCreateCommand(
+            command, {{"args", nlohmann::json::array({component->getId()})}},
+            &why);
+        if (!made)
+          PH_LOG_WARN("{}: {}", command, why);
+        return made;
+      });
 }
 
-void PhPropertyModel::pasteComponentValues(int index, bool is2d) {
-  auto make = [copy = clipboardText().toStdString()](
-                  PhObject *component) -> std::unique_ptr<PhCommand> {
-    auto command =
-        std::make_unique<PhPasteComponentValuesCommand>(component, copy);
-    if (!command->changesAnything())
-      return nullptr;
-    return command;
-  };
-  if (is2d)
-    setComponentValues<PhLayer>(index, make);
-  else
-    setComponentValues<PhNode3d>(index, make);
+void PhPropertyModel::pasteComponentValues(int index) {
+  setComponentValues(index,
+                     [copy = clipboardText().toStdString()](
+                         PhObject *component) -> std::unique_ptr<PhCommand> {
+                       auto command =
+                           std::make_unique<PhPasteComponentValuesCommand>(
+                               component, copy);
+                       if (!command->changesAnything())
+                         return nullptr;
+                       return command;
+                     });
 }
 
-void PhPropertyModel::copyComponent(int index, bool is2d) {
+void PhPropertyModel::copyComponent(int index) {
   auto runtime = runtimeForSceneId(_sceneId);
-  const std::string nodeId = componentNodeId(is2d);
-  if (nodeId.empty() || !runtime)
+  if (_nodeId.empty() || !runtime)
     return;
-  const std::string text =
-      is2d ? componentCopy<PhLayer>(runtime, nodeId, index)
-           : componentCopy<PhNode3d>(runtime, nodeId, index);
+  const std::string text = componentCopy(runtime, _nodeId, index);
   if (text.empty())
     return;
   if (QClipboard *clipboard = QGuiApplication::clipboard())
     clipboard->setText(QString::fromStdString(text));
 }
 
-void PhPropertyModel::pasteComponentAsNew(bool is2d) {
+void PhPropertyModel::pasteComponentAsNew() {
   // Made here, one per node: making one may resolve a script (an asset read).
   const std::string text = clipboardText().toStdString();
-  if (is2d)
-    addToSelection<PhLayer, PhLayerComponent>(
-        _node2dId, {[text] { return phPasteLayerComponent(text); }},
-        [this] { refreshFromLocalEdit2d(); });
-  else
-    addToSelection<PhNode3d, PhComponent3d>(
-        _nodeId, {[text] { return phPasteComponent3d(text); }},
-        [this] { refreshFromLocalEdit(); });
+  addToSelection({[text] { return phPasteComponent(text); }});
 }
 
-template <class NodeT>
-void PhPropertyModel::duplicateComponentOnNode(int index) {
-  constexpr bool is2d = std::is_same_v<NodeT, PhLayer>;
-  using ComponentT = typename NodeT::ComponentType;
-  const std::string nodeId = componentNodeId(is2d);
-  const std::string text =
-      componentCopy<NodeT>(runtimeForSceneId(_sceneId), nodeId, index);
-  std::shared_ptr<ComponentT> copy;
-  if constexpr (is2d)
-    copy = phPasteLayerComponent(text);
-  else
-    copy = phPasteComponent3d(text);
+void PhPropertyModel::duplicateComponent(int index) {
+  const std::string nodeId = _nodeId;
+  auto copy = phPasteComponent(
+      componentCopy(runtimeForSceneId(_sceneId), nodeId, index));
   if (!copy)
     return;
   auto *commandServer = _cs;
   postSceneMutationTask(
       _sceneId,
       [nodeId, index, copy, commandServer](PhScene &scene) {
-        auto *node = findSceneNodeById<NodeT>(scene, nodeId);
+        auto *node = findSceneNodeById<PhSceneNode>(scene, nodeId);
         if (!node || node->isLockedInHierarchy() ||
             !node->componentConflict(*copy).empty())
           return;
@@ -6806,35 +5715,26 @@ void PhPropertyModel::duplicateComponentOnNode(int index) {
         const size_t at = static_cast<size_t>(index) + 1;
         if (commandServer)
           commandServer->execute(
-              std::make_unique<PhAddComponentCommand<NodeT>>(node, copy, at));
+              std::make_unique<PhAddComponentCommand>(node, copy, at));
         else
-          node->insertComponent(copy, at);
+          node->insertNodeComponent(copy, at);
       },
-      [this] { refreshComponents(is2d); });
+      [this] { refreshComponents(); });
 }
 
-void PhPropertyModel::duplicateComponent(int index, bool is2d) {
-  if (is2d)
-    duplicateComponentOnNode<PhLayer>(index);
-  else
-    duplicateComponentOnNode<PhNode3d>(index);
-}
-
-template <class NodeT>
 void PhPropertyModel::moveComponentOnNode(int index, int before, int step) {
-  constexpr bool is2d = std::is_same_v<NodeT, PhLayer>;
-  const std::string nodeId = componentNodeId(is2d);
+  const std::string nodeId = _nodeId;
   if (nodeId.empty() || index < 0)
     return;
   auto *commandServer = _cs;
   postSceneMutationTask(
       _sceneId,
       [nodeId, index, before, step, commandServer](PhScene &scene) {
-        auto *node = findSceneNodeById<NodeT>(scene, nodeId);
+        auto *node = findSceneNodeById<PhSceneNode>(scene, nodeId);
         auto *component = componentAt(node, index);
         if (!component || component->isLockedInHierarchy())
           return;
-        const auto all = node->getAllComponents();
+        const auto all = node->nodeComponents();
         const int count = static_cast<int>(all.size());
         auto shown = [&all](int i) {
           return !all[i]->hasFlag(PhComponentFlag::EditorOnly);
@@ -6859,34 +5759,25 @@ void PhPropertyModel::moveComponentOnNode(int index, int before, int step) {
         if (to == index)
           return;
         if (commandServer)
-          commandServer->execute(
-              std::make_unique<PhMoveComponentCommand<NodeT>>(
-                  node, static_cast<size_t>(index), static_cast<size_t>(to)));
+          commandServer->execute(std::make_unique<PhMoveComponentCommand>(
+              node, static_cast<size_t>(index), static_cast<size_t>(to)));
         else
           node->moveComponent(component, static_cast<size_t>(to));
       },
-      [this] { refreshComponents(is2d); });
+      [this] { refreshComponents(); });
 }
 
-void PhPropertyModel::moveComponent(int index, int before, bool is2d) {
-  if (is2d)
-    moveComponentOnNode<PhLayer>(index, before, 0);
-  else
-    moveComponentOnNode<PhNode3d>(index, before, 0);
+void PhPropertyModel::moveComponent(int index, int before) {
+  moveComponentOnNode(index, before, 0);
 }
 
-void PhPropertyModel::moveComponentBy(int index, int step, bool is2d) {
-  if (step == 0)
-    return;
-  if (is2d)
-    moveComponentOnNode<PhLayer>(index, -1, step);
-  else
-    moveComponentOnNode<PhNode3d>(index, -1, step);
+void PhPropertyModel::moveComponentBy(int index, int step) {
+  if (step != 0)
+    moveComponentOnNode(index, -1, step);
 }
 
-void PhPropertyModel::showComponentMenu(int index, bool is2d) {
-  const QVariantList &cards =
-      is2d ? _components2dSnapshot : _componentsSnapshot;
+void PhPropertyModel::showComponentMenu(int index) {
+  const QVariantList &cards = _componentsSnapshot;
   int position = -1;
   for (int i = 0; i < cards.size(); ++i)
     if (cards[i].toMap().value("index").toInt() == index) {
@@ -6901,9 +5792,11 @@ void PhPropertyModel::showComponentMenu(int index, bool is2d) {
   const bool locked = nodeLocked || card.value("locked").toBool();
   const auto present = presentTypesOf(cards);
   const auto copied = phReadCopiedComponent(clipboardText().toStdString());
+  // A copy of a component of this node's kind ("Component3d" onto a 3D node).
   const bool pasteable =
-      copied && copied->kind == (is2d ? PhSceneObjectKind::LayerComponent
-                                      : PhSceneObjectKind::Component3d);
+      copied &&
+      copied->kind == phNodeComponentBase(PhTypeRegistry::getTypeByName(
+                          _nodeTypeNameSnapshot.toStdString()));
   // Unique and exclusive components: a second one would be refused.
   auto conflictWith = [&present](const std::string &type) {
     const std::string conflict =
@@ -6929,7 +5822,7 @@ void PhPropertyModel::showComponentMenu(int index, bool is2d) {
   };
 
   add(tr("Reset"), !locked && card.value("canReset").toBool(),
-      [this, index, is2d] { resetComponent(index, is2d); });
+      [this, index] { resetComponent(index); });
   // What the type says can be done to one of it (PhMeta::ComponentCommands).
   if (const PhTypeInfo *type =
           PhTypeRegistry::getTypeByName(typeName.toStdString());
@@ -6942,29 +5835,26 @@ void PhPropertyModel::showComponentMenu(int index, bool is2d) {
                                     ? commandType->metaString("label")
                                     : command;
       add(QString::fromStdString(label), !locked && commandType,
-          [this, index, is2d, command] {
-            setComponentCommand(index, is2d, command);
-          });
+          [this, index, command] { setComponentCommand(index, command); });
     }
   }
   menu->addSeparator();
   add(tr("Move Up"), !locked && position > 0,
-      [this, index, is2d] { moveComponentBy(index, -1, is2d); });
+      [this, index] { moveComponentBy(index, -1); });
   add(tr("Move Down"), !locked && position < cards.size() - 1,
-      [this, index, is2d] { moveComponentBy(index, 1, is2d); });
+      [this, index] { moveComponentBy(index, 1); });
   menu->addSeparator();
-  add(tr("Copy Component"), true,
-      [this, index, is2d] { copyComponent(index, is2d); });
+  add(tr("Copy Component"), true, [this, index] { copyComponent(index); });
   const QString pasteConflict =
       pasteable ? conflictWith(copied->typeName) : QString();
   add(
       tr("Paste Component As New"),
       !nodeLocked && pasteable && pasteConflict.isEmpty(),
-      [this, is2d] { pasteComponentAsNew(is2d); }, pasteConflict);
+      [this] { pasteComponentAsNew(); }, pasteConflict);
   add(
       tr("Paste Component Values"),
       !locked && pasteable && copied->typeName == typeName.toStdString(),
-      [this, index, is2d] { pasteComponentValues(index, is2d); },
+      [this, index] { pasteComponentValues(index); },
       pasteable && copied->typeName != typeName.toStdString()
           ? tr("The clipboard holds a %1")
                 .arg(
@@ -6973,15 +5863,10 @@ void PhPropertyModel::showComponentMenu(int index, bool is2d) {
   const QString duplicateConflict = conflictWith(typeName.toStdString());
   add(
       tr("Duplicate Component"), !nodeLocked && duplicateConflict.isEmpty(),
-      [this, index, is2d] { duplicateComponent(index, is2d); },
-      duplicateConflict);
+      [this, index] { duplicateComponent(index); }, duplicateConflict);
   menu->addSeparator();
-  add(tr("Remove Component"), !locked, [this, index, is2d] {
-    if (is2d)
-      removeLayerComponentAt(index);
-    else
-      removeComponentAt(index);
-  });
+  add(tr("Remove Component"), !locked,
+      [this, index] { removeComponentAt(index); });
   menu->addSeparator();
   add(tr("Collapse All"), true, [this] { setAllCardsCollapsed(true); });
   add(tr("Expand All"), true, [this] { setAllCardsCollapsed(false); });
@@ -6994,28 +5879,40 @@ void PhPropertyModel::showComponentMenu(int index, bool is2d) {
 
 namespace {
 
-// What the transform card copies, and what its Reset sets back. A 2D node's
-// size is copied but not reset: a new node's size is nobody's choice, and
-// going back to it would shrink what the node shows to a default square.
-const std::vector<std::string> &transformCopied(bool is2d) {
-  static const std::vector<std::string> node3d{"position", "rotation", "scale"};
-  static const std::vector<std::string> node2d{"position", "rotation", "scale",
-                                               "size", "pivot"};
-  return is2d ? node2d : node3d;
+// What the Transform card copies: every saved property the node's transform
+// lock covers (a 3D node's rotation and its Euler hint, a layer's size).
+// Reset leaves out those marked PhMeta::KeptOnReset.
+std::vector<std::string> transformProperties(const PhObject &object,
+                                             bool forReset) {
+  std::vector<std::string> names;
+  auto *node = dynamic_cast<const PhSceneNode *>(&object);
+  auto *type = object.getTypeInfo();
+  if (!node || !type)
+    return names;
+  for (PhTypeInfo *kind : nodeKindChain(type))
+    for (size_t i = 0; i < kind->getPropertyCount(); ++i) {
+      const PhPropertyInfo *property = kind->getPropertyAt(i);
+      const std::string &name = property->getName();
+      if (property->isReadOnly() || property->metaBool(PhMeta::Transient) ||
+          !node->coversTransform(name) ||
+          (forReset && property->metaBool(PhMeta::KeptOnReset)) ||
+          std::ranges::find(names, name) != names.end())
+        continue;
+      names.push_back(name);
+    }
+  return names;
 }
-const std::vector<std::string> &transformReset(bool is2d) {
-  static const std::vector<std::string> node2d{"position", "rotation", "scale",
-                                               "pivot"};
-  return is2d ? node2d : transformCopied(false);
-}
-std::string_view transformKind(bool is2d) {
-  return is2d ? "transform2d" : "transform3d";
+
+// A transform copy pastes only onto a node of the same kind.
+std::string transformKind(const QString &nodeTypeName) {
+  return "transform:" + phNodeComponentBase(PhTypeRegistry::getTypeByName(
+                            nodeTypeName.toStdString()));
 }
 
 } // namespace
 
 std::function<PhObject *(PhScene &)>
-PhPropertyModel::rowTarget(const QString &target, int index, bool is2d) const {
+PhPropertyModel::rowTarget(const QString &target, int index) const {
   if (target == "object") {
     if (_objectId.empty())
       return {};
@@ -7024,18 +5921,11 @@ PhPropertyModel::rowTarget(const QString &target, int index, bool is2d) const {
     };
   }
   const bool component = target == "component";
-  const std::string nodeId = componentNodeId(is2d);
+  const std::string nodeId = _nodeId;
   if (nodeId.empty() || (!component && target != "node"))
     return {};
-  if (is2d)
-    return [nodeId, index, component](PhScene &scene) -> PhObject * {
-      auto *node = findSceneNodeById<PhLayer>(scene, nodeId);
-      if (component)
-        return componentAt(node, index);
-      return node;
-    };
   return [nodeId, index, component](PhScene &scene) -> PhObject * {
-    auto *node = findSceneNodeById<PhNode3d>(scene, nodeId);
+    auto *node = findSceneNodeById<PhSceneNode>(scene, nodeId);
     if (component)
       return componentAt(node, index);
     return node;
@@ -7043,10 +5933,10 @@ PhPropertyModel::rowTarget(const QString &target, int index, bool is2d) const {
 }
 
 std::string PhPropertyModel::copyRowValue(const QString &target, int index,
-                                          bool is2d, const std::string &name) {
+                                          const std::string &name) {
   if (target == "resource")
     return _resource ? phCopyPropertyValue(*_resource, name) : std::string();
-  auto where = rowTarget(target, index, is2d);
+  auto where = rowTarget(target, index);
   auto runtime = runtimeForSceneId(_sceneId);
   std::string text;
   if (where && runtime)
@@ -7060,7 +5950,7 @@ std::string PhPropertyModel::copyRowValue(const QString &target, int index,
 }
 
 void PhPropertyModel::setRowValue(
-    const QString &target, int index, bool is2d, const std::string &name,
+    const QString &target, int index, const std::string &name,
     std::function<PhVariant(PhObject &)> valueFor) {
   auto make =
       [name, valueFor](PhObject *object) -> std::optional<PhScenePropertyEdit> {
@@ -7082,20 +5972,19 @@ void PhPropertyModel::setRowValue(
     applyObjectEdit(make);
     return;
   }
-  auto where = rowTarget(target, index, is2d);
+  auto where = rowTarget(target, index);
   auto runtime = runtimeForSceneId(_sceneId);
   if (!where || !runtime)
     return;
   postEdit(runtime, 0, where, make);
-  refreshAfterRuntimePropertyEdit(runtime,
-                                  [this, is2d] { refreshComponents(is2d); });
+  refreshAfterRuntimePropertyEdit(runtime, [this] { refreshComponents(); });
 }
 
 void PhPropertyModel::setNodeValues(
-    bool is2d, std::string label,
+    std::string label,
     std::function<std::vector<std::pair<std::string, PhVariant>>(PhObject &)>
         valuesFor) {
-  const std::string nodeId = componentNodeId(is2d);
+  const std::string nodeId = _nodeId;
   auto runtime = runtimeForSceneId(_sceneId);
   if (nodeId.empty() || !runtime)
     return;
@@ -7112,13 +6001,11 @@ void PhPropertyModel::setNodeValues(
         return edits;
       },
       _cs, true, std::move(label));
-  refreshAfterRuntimePropertyEdit(runtime,
-                                  [this, is2d] { refreshComponents(is2d); });
+  refreshAfterRuntimePropertyEdit(runtime, [this] { refreshComponents(); });
 }
 
 void PhPropertyModel::showPropertyMenu(const QString &target, int index,
-                                       bool is2d, const QString &name,
-                                       bool editable) {
+                                       const QString &name, bool editable) {
   const std::string property = name.toStdString();
   const std::string clipboard = clipboardText().toStdString();
   auto *menu = new QMenu(qobject_cast<QWidget *>(parent()));
@@ -7130,19 +6017,19 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
     connect(action, &QAction::triggered, this, std::move(act));
   };
   add(tr("Reset to Default"), editable, [=, this] {
-    setRowValue(target, index, is2d, property, [property](PhObject &object) {
+    setRowValue(target, index, property, [property](PhObject &object) {
       return phDefaultPropertyValue(object, property);
     });
   });
   menu->addSeparator();
   add(tr("Copy Value"), true, [=, this] {
-    const std::string text = copyRowValue(target, index, is2d, property);
+    const std::string text = copyRowValue(target, index, property);
     if (QClipboard *board = QGuiApplication::clipboard();
         board && !text.empty())
       board->setText(QString::fromStdString(text));
   });
   add(tr("Paste Value"), editable && !clipboard.empty(), [=, this] {
-    setRowValue(target, index, is2d, property,
+    setRowValue(target, index, property,
                 [property, clipboard](PhObject &object) {
                   return phPastedPropertyValue(object, property, clipboard);
                 });
@@ -7184,9 +6071,10 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
   menu->popup(QCursor::pos());
 }
 
-void PhPropertyModel::showTransformMenu(bool is2d) {
+void PhPropertyModel::showTransformMenu() {
   const bool editable = !headerLocked() && !headerTransformLocked();
   const std::string clipboard = clipboardText().toStdString();
+  const std::string kind = transformKind(_nodeTypeNameSnapshot);
   auto *menu = new QMenu(qobject_cast<QWidget *>(parent()));
   menu->setAttribute(Qt::WA_DeleteOnClose);
   auto add = [this, menu](const QString &text, bool enabled,
@@ -7195,10 +6083,10 @@ void PhPropertyModel::showTransformMenu(bool is2d) {
     action->setEnabled(enabled);
     connect(action, &QAction::triggered, this, std::move(act));
   };
-  add(tr("Reset"), editable, [this, is2d] {
-    setNodeValues(is2d, "Reset Transform", [is2d](PhObject &node) {
+  add(tr("Reset"), editable, [this] {
+    setNodeValues("Reset Transform", [](PhObject &node) {
       std::vector<std::pair<std::string, PhVariant>> values;
-      for (const auto &name : transformReset(is2d))
+      for (const auto &name : transformProperties(node, true))
         if (PhVariant value = phDefaultPropertyValue(node, name);
             value.isValid())
           values.emplace_back(name, std::move(value));
@@ -7206,38 +6094,33 @@ void PhPropertyModel::showTransformMenu(bool is2d) {
     });
   });
   menu->addSeparator();
-  add(tr("Copy Transform"), true, [this, is2d] {
-    const std::string text = [&] {
-      std::string out;
-      auto where = rowTarget("node", -1, is2d);
-      auto runtime = runtimeForSceneId(_sceneId);
-      if (where && runtime)
-        runtime->runTaskSync(
-            [&](PhScene &scene) {
-              if (PhObject *node = where(scene))
-                out = phCopyProperties(*node, transformCopied(is2d),
-                                       transformKind(is2d));
-            },
-            PhSceneRuntime::Publish::WithNextStep);
-      return out;
-    }();
+  add(tr("Copy Transform"), true, [this, kind] {
+    std::string text;
+    auto where = rowTarget("node", -1);
+    auto runtime = runtimeForSceneId(_sceneId);
+    if (where && runtime)
+      runtime->runTaskSync(
+          [&](PhScene &scene) {
+            if (PhObject *node = where(scene))
+              text = phCopyProperties(*node, transformProperties(*node, false),
+                                      kind);
+          },
+          PhSceneRuntime::Publish::WithNextStep);
     if (QClipboard *board = QGuiApplication::clipboard();
         board && !text.empty())
       board->setText(QString::fromStdString(text));
   });
-  add(tr("Paste Transform"),
-      editable && phIsPropertiesCopy(clipboard, transformKind(is2d)),
-      [this, is2d, clipboard] {
-        setNodeValues(
-            is2d, "Paste Transform", [is2d, clipboard](PhObject &node) {
-              return phPastedProperties(node, clipboard, transformKind(is2d));
-            });
+  add(tr("Paste Transform"), editable && phIsPropertiesCopy(clipboard, kind),
+      [this, kind, clipboard] {
+        setNodeValues("Paste Transform", [kind, clipboard](PhObject &node) {
+          return phPastedProperties(node, clipboard, kind);
+        });
       });
   menu->popup(QCursor::pos());
 }
 
-QString PhPropertyModel::componentDrag(int index, bool is2d) const {
-  for (const QVariant &c : is2d ? _components2dSnapshot : _componentsSnapshot) {
+QString PhPropertyModel::componentDrag(int index) const {
+  for (const QVariant &c : _componentsSnapshot) {
     const QVariantMap card = c.toMap();
     if (card.value("index").toInt() != index)
       continue;

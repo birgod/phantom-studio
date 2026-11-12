@@ -51,6 +51,18 @@ PH_API void restoreChildren(PhSceneNode &parent, const PhArchive *children,
                             const PhArchiveRefResolver &refs,
                             const NodeFactory &make);
 
+// A copy of `node`'s subtree under fresh ids, made by `make` (a node of the
+// kind), with its references resolved: what paste and duplicate put in.
+PH_API std::unique_ptr<PhSceneNode> instantiateNode(const PhArchive &node,
+                                                    const NodeFactory &make);
+
+// A node and its subtree as a prefab file (YAML for .prefab / .scene, else by
+// extension), whatever its kind. Reading one back is the kind's: it says which
+// node to make.
+PH_API bool savePrefab(const PhSceneNode &node, const std::string &path);
+// The format a scene or prefab file is read and written in.
+PH_API PhArchive::Format fileFormat(const std::string &path);
+
 // One component on its own, as a node's list holds it: the unit Copy
 // Component carries. instantiateComponent gives it a fresh id; null when the
 // archive names no component type this build knows.

@@ -26,7 +26,9 @@ class PH_EDITOR_API PhSelectionModel : public QObject {
   Q_OBJECT
 
 public:
-  enum class Kind { None, Scene, Node3d, Layer, GraphNode };
+  // A node is one of any kind (a 3D node, a layer, a 2D node): the scene says
+  // which, since a scene holds one kind.
+  enum class Kind { None, Scene, Node, GraphNode };
   Q_ENUM(Kind)
 
   struct Selection {

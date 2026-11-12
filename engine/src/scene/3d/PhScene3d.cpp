@@ -1,5 +1,6 @@
 #include "PhScene3d.hpp"
 #include "PhCameraComponent3d.hpp"
+#include "PhCameraControllerComponent3d.hpp"
 #include "PhComponent3d.hpp"
 #include "PhComponentCatalog.hpp"
 #include "PhEvent.hpp"
@@ -597,6 +598,27 @@ std::vector<PhObject *> PhScene3d::collectObjects() const {
   for (auto *child : getRootNode()->getChildren())
     walk(child);
   return out;
+}
+
+// A new 3D node goes where the view looks: the editor camera's pivot, in its
+// parent's frame. Nowhere else without a view.
+void PhScene3d::placeNewNode(PhSceneNode &parent, PhSceneNode &node) const {
+  auto *to = dynamic_cast<PhNode3d *>(&parent);
+  auto *placed = dynamic_cast<PhNode3d *>(&node);
+  auto *root = _impl->rootNode.get();
+  auto *controller =
+      root ? root->getComponentInChildren<PhCameraControllerComponent3d>()
+           : nullptr;
+  if (!to || !placed || !controller)
+    return;
+  const PhVector3f focus = controller->getTarget();
+  const auto local = to->getWorldMatrix().inverse() *
+                     PhVector4f(focus.x(), focus.y(), focus.z(), 1.0f);
+  placed->transform().setPosition(PhVector3f(local(0), local(1), local(2)));
+}
+
+PhSceneNode *PhScene3d::getRootSceneNode() const {
+  return const_cast<PhScene3d *>(this)->getRootNode();
 }
 
 PH_REGISTRATION {

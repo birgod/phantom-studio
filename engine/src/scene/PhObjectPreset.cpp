@@ -1,8 +1,5 @@
 #include "PhObjectPreset.hpp"
-#include "PhComponent3d.hpp"
-#include "PhLayer.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhNode3d.hpp"
+#include "PhSceneNode.hpp"
 
 #include <algorithm>
 #include <mutex>
@@ -14,7 +11,14 @@ std::mutex g_mutex;
 std::vector<PhObjectPreset> g_registered;
 
 const char *componentBaseFor(PhSceneKind kind) {
-  return kind == PhSceneKind::SceneComposite ? "LayerComponent" : "Component3d";
+  switch (kind) {
+  case PhSceneKind::SceneComposite:
+    return "LayerComponent";
+  case PhSceneKind::Scene2d:
+    return "Component2d";
+  default:
+    return "Component3d";
+  }
 }
 
 // Components tagged type_meta("nodePreset") become "create a node carrying
@@ -91,33 +95,18 @@ std::vector<std::string> presetCompanions(const PhTypeInfo &type) {
 
 } // namespace
 
-std::unique_ptr<PhNode3d> phMakePresetNode3d(const std::string &componentType) {
+bool phFillPresetNode(PhSceneNode &node, const std::string &componentType) {
   const PhTypeInfo *type = PhTypeRegistry::getTypeByName(componentType);
   if (!type)
-    return nullptr;
-  auto node = std::make_unique<PhNode3d>(presetNodeName(*type));
-  // createComponent brings the component's own companions along.
-  if (!node->createComponent(componentType))
-    return nullptr;
+    return false;
+  node.setName(presetNodeName(*type));
+  // createNodeComponent brings the component's own companions along.
+  if (!node.createNodeComponent(componentType))
+    return false;
   for (const auto &companion : presetCompanions(*type))
-    if (!node->findComponent(companion))
-      node->createComponent(companion);
-  return node;
-}
-
-std::unique_ptr<PhLayer> phMakePresetLayer(const std::string &componentType) {
-  const PhTypeInfo *type = PhTypeRegistry::getTypeByName(componentType);
-  if (!type)
-    return nullptr;
-  auto component = phCreateComponentInstance<PhLayerComponent>(componentType);
-  if (!component)
-    return nullptr;
-  auto node = std::make_unique<PhLayer>(presetNodeName(*type));
-  node->addComponent(std::move(component));
-  for (const auto &companion : presetCompanions(*type))
-    if (auto made = phCreateComponentInstance<PhLayerComponent>(companion))
-      node->addComponent(std::move(made));
-  return node;
+    if (!node.findNodeComponent(companion))
+      node.createNodeComponent(companion);
+  return true;
 }
 
 std::vector<PhObjectPreset> PhObjectPresetRegistry::presets(PhSceneKind kind) {

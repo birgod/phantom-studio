@@ -22,9 +22,12 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
-protected:
+public:
   bool acceptsComponent(const PhNodeComponent &component) const override;
   bool acceptsChild(const PhSceneNode &child) const override;
+  std::unique_ptr<PhSceneNode> makeNode(const std::string &name) const override;
+
+protected:
   std::shared_ptr<PhNodeComponent>
   makeComponent(const std::string &typeName) const override;
   bool coversTransformProperty(std::string_view name) const override {

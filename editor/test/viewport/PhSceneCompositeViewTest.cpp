@@ -40,7 +40,7 @@ TEST_P(PhSceneCompositeViewTest, SelectedLayerTracksEditableComponentChanges) {
   view.setSceneId(scene->getId());
   view.setRuntime(runtime);
   view.setSelectionModel(&selection);
-  selection.selectObjectId(PhSelectionModel::Kind::Layer, nodeId,
+  selection.selectObjectId(PhSelectionModel::Kind::Node, nodeId,
                            scene->getId());
   runtime->runTaskSync([](PhScene &) {});
   QCoreApplication::processEvents();
@@ -101,7 +101,7 @@ TEST_P(PhSceneCompositeViewCropTest, CropModeFollowsTheSelectedPicture) {
   view.setSceneId(scene->getId());
   view.setRuntime(runtime);
   view.setSelectionModel(&selection);
-  selection.selectObjectId(PhSelectionModel::Kind::Layer, nodeId,
+  selection.selectObjectId(PhSelectionModel::Kind::Node, nodeId,
                            scene->getId());
   runtime->runTaskSync([](PhScene &) {});
   QCoreApplication::processEvents();

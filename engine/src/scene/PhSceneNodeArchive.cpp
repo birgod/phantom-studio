@@ -1,4 +1,5 @@
 #include "PhSceneNodeArchive.hpp"
+#include "PhArchiveFile.hpp"
 #include "PhAsset.hpp"
 #include "PhAssetServer.hpp"
 #include "PhEngine.hpp"
@@ -260,6 +261,29 @@ void PhSceneNodeArchive::restoreChildren(PhSceneNode &parent,
 
   for (auto &[id, stale] : existing)
     parent.takeChildNode(stale);
+}
+
+std::unique_ptr<PhSceneNode>
+PhSceneNodeArchive::instantiateNode(const PhArchive &node,
+                                    const NodeFactory &make) {
+  PhArchive fresh = node;
+  PhSceneIdRemap::freshen(fresh);
+  PhArchiveRefResolver refs = resolver();
+  auto root = createNode(fresh, refs, make);
+  refs.runDeferred();
+  return root;
+}
+
+PhArchive::Format PhSceneNodeArchive::fileFormat(const std::string &path) {
+  if (path.ends_with(".scene") || path.ends_with(".prefab"))
+    return PhArchive::Format::YAML;
+  return PhArchive::inferFormat(path);
+}
+
+bool PhSceneNodeArchive::savePrefab(const PhSceneNode &node,
+                                    const std::string &path) {
+  return PhArchiveFile::write(path, saveNode(node, resolver()),
+                              fileFormat(path));
 }
 
 PhArchive PhSceneNodeArchive::saveComponent(const PhNodeComponent &component) {

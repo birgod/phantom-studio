@@ -16,9 +16,13 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
-protected:
+public:
   bool acceptsComponent(const PhNodeComponent &component) const override;
   bool acceptsChild(const PhSceneNode &child) const override;
+  std::unique_ptr<PhSceneNode> makeNode(const std::string &name) const override;
+  void moveKeepingPlace(PhSceneNode &parent, size_t index) override;
+
+protected:
   std::shared_ptr<PhNodeComponent>
   makeComponent(const std::string &typeName) const override;
   bool coversTransformProperty(std::string_view name) const override {
@@ -60,6 +64,11 @@ public:
   // the triple nearest it once it does not.
   const PhVector3f &eulerHint() const;
   void setEulerHint(const PhVector3f &degrees);
+  // The rotation as the editor shows it, in degrees: the hint while it still
+  // makes the rotation, else the triple nearest it. Setting it sets the
+  // rotation and keeps the angles as the hint, so what was typed stays shown.
+  PhVector3f eulerAngles() const;
+  void setEulerAngles(const PhVector3f &degrees);
 
   PhNode3d *createChild(const std::string &name = "Node");
 

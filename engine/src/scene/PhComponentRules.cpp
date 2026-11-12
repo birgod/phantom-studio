@@ -1,5 +1,7 @@
 #include "PhComponentRules.hpp"
 #include "PhMeta.hpp"
+#include "PhNodeComponent.hpp"
+#include "PhSceneNode.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include <algorithm>
@@ -75,4 +77,13 @@ phComponentMissingRequirement(const PhTypeInfo *candidate,
       return name;
   }
   return {};
+}
+
+std::vector<const PhTypeInfo *>
+phPresentComponentTypes(const PhSceneNode &node) {
+  std::vector<const PhTypeInfo *> present;
+  for (auto *component : node.nodeComponents())
+    if (component)
+      present.push_back(component->getTypeInfo());
+  return present;
 }

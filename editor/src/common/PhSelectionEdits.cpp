@@ -42,9 +42,9 @@ std::optional<PhSelectionModel::Kind> kindFor(const std::string &sceneId) {
     return std::nullopt;
   switch (*type) {
   case PhScene::SceneType::Scene3D:
-    return PhSelectionModel::Kind::Node3d;
+  case PhScene::SceneType::Scene2D:
   case PhScene::SceneType::SceneComposite:
-    return PhSelectionModel::Kind::Layer;
+    return PhSelectionModel::Kind::Node;
   case PhScene::SceneType::SceneGraph:
     return PhSelectionModel::Kind::GraphNode;
   case PhScene::SceneType::Custom:

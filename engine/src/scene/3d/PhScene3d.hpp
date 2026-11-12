@@ -69,6 +69,9 @@ public:
 
   PhNode3d *getRootNode();
   const PhNode3d *getRootNode() const;
+  PhSceneNode *getRootSceneNode() const override;
+  void placeNewNode(PhSceneNode &parent, PhSceneNode &node) const override;
+  size_t newNodeIndex() const override { return 0; }
   PhNode3d *createNode(const std::string &name = "Node");
   PhNode3d *createNodeWithComponent(const std::string &componentTypeName,
                                     const std::string &name = "");

@@ -487,7 +487,7 @@ TEST(PhPropertyEditSessionTest, AfterApplySurvivesCommittedGestureUndoRedo) {
 
 TEST(PhStructuralCommandTest, CreateNodeUndoRedo) {
   PhNode3d root("Root");
-  PhCreateNodeCommand<PhNode3d> cmd(&root, "Child");
+  PhCreateNodeCommand cmd(&root, "Child");
   cmd.execute();
   EXPECT_EQ(root.getChildCount(), 1u);
   EXPECT_EQ(cmd.createdNode()->getName(), "Child");
@@ -510,7 +510,7 @@ TEST(PhStructuralCommandTest, DeleteNodeRestoresAtIndex) {
   root.addChild(std::move(bOwned));
   root.addChild(std::move(cOwned));
 
-  PhDeleteNodeCommand<PhNode3d> cmd(b);
+  PhDeleteNodeCommand cmd(b);
   cmd.execute();
   EXPECT_EQ(root.getChildCount(), 2u);
 
@@ -525,7 +525,7 @@ TEST(PhStructuralCommandTest, DeleteNodeCommandDoesNotDeleteRestoredNode) {
   auto *node = root.addChild(std::make_unique<CountingNode3d>("Restored"));
 
   {
-    PhDeleteNodeCommand<PhNode3d> cmd(node);
+    PhDeleteNodeCommand cmd(node);
     cmd.execute();
     cmd.undo();
   }
@@ -544,7 +544,7 @@ TEST(PhStructuralCommandTest, DeleteNodeCommandOwnsDeletedNode) {
   auto *node = root.addChild(std::make_unique<CountingNode3d>("Deleted"));
 
   {
-    PhDeleteNodeCommand<PhNode3d> cmd(node);
+    PhDeleteNodeCommand cmd(node);
     cmd.execute();
     EXPECT_EQ(root.getChildCount(), 0u);
   }
@@ -558,7 +558,7 @@ TEST(PhStructuralCommandTest, DeleteNodeRedoSkipsNodeDestroyedElsewhere) {
   PhNode3d root("Root");
   auto *node = root.addChild(std::make_unique<PhNode3d>("Gone"));
 
-  PhDeleteNodeCommand<PhNode3d> cmd(node);
+  PhDeleteNodeCommand cmd(node);
   cmd.execute();
   cmd.undo();
   root.takeChild(node);
@@ -575,7 +575,7 @@ TEST(PhStructuralCommandTest, DeleteNodeRedoFindsNodeRebuiltUnderItsId) {
   auto *node = root.addChild(std::make_unique<PhNode3d>("Rebuilt"));
   const std::string id = node->getId();
 
-  PhDeleteNodeCommand<PhNode3d> cmd(node);
+  PhDeleteNodeCommand cmd(node);
   cmd.execute();
   cmd.undo();
   root.takeChild(node);
@@ -599,7 +599,7 @@ TEST(PhStructuralCommandTest, DeleteNodeUndoKeepsTheRebuiltNode) {
   auto *node = root.addChild(std::make_unique<CountingNode3d>("Played"));
   const std::string id = node->getId();
 
-  PhDeleteNodeCommand<PhNode3d> cmd(node);
+  PhDeleteNodeCommand cmd(node);
   cmd.execute();
   auto rebuiltOwned = std::make_unique<PhNode3d>("Played");
   auto *rebuilt = rebuiltOwned.get();
@@ -622,7 +622,7 @@ TEST(PhStructuralCommandTest, InsertNodeUndoFindsNodeRebuiltUnderItsId) {
   auto *inserted = node.get();
   const std::string id = node->getId();
 
-  PhInsertNodeCommand<PhNode3d> cmd(&root, std::move(node));
+  PhInsertNodeCommand cmd(&root, std::move(node));
   cmd.execute();
   root.takeChild(inserted);
   auto rebuiltOwned = std::make_unique<PhNode3d>("Added");
@@ -645,7 +645,7 @@ TEST(PhStructuralCommandTest, InsertNodeRedoKeepsTheRebuiltNode) {
   auto node = std::make_unique<CountingNode3d>("Added");
   const std::string id = node->getId();
 
-  PhInsertNodeCommand<PhNode3d> cmd(&root, std::move(node));
+  PhInsertNodeCommand cmd(&root, std::move(node));
   cmd.execute();
   cmd.undo();
   auto rebuiltOwned = std::make_unique<PhNode3d>("Added");
@@ -673,7 +673,7 @@ TEST(PhStructuralCommandTest, MoveNodeReparentsAndUndoes) {
   root.addChild(std::move(parentBOwned));
   parentA->addChild(std::move(childOwned));
 
-  PhMoveNodeCommand<PhNode3d> cmd(child, parentB, 0);
+  PhMoveNodeCommand cmd(child, parentB, 0);
   cmd.execute();
   EXPECT_EQ(child->getParent(), parentB);
   cmd.undo();
@@ -683,7 +683,7 @@ TEST(PhStructuralCommandTest, MoveNodeReparentsAndUndoes) {
 TEST(PhStructuralCommandTest, InsertPrebuiltNode) {
   PhNode3d root("Root");
   auto node = std::make_unique<PhNode3d>("Pre");
-  PhInsertNodeCommand<PhNode3d> cmd(&root, std::move(node), "Add");
+  PhInsertNodeCommand cmd(&root, std::move(node), "Add");
   cmd.execute();
   EXPECT_EQ(root.getChildCount(), 1u);
   cmd.undo();
@@ -701,7 +701,7 @@ TEST(PhStructuralCommandTest, AddRemoveComponent3d) {
   PhNode3d node("N");
   auto comp = std::make_shared<DummyComponent3d>();
 
-  PhAddComponentCommand<PhNode3d> add(&node, comp);
+  PhAddComponentCommand add(&node, comp);
   add.execute();
   EXPECT_EQ(node.getAllComponents().size(), 1u);
   add.undo();
@@ -709,17 +709,17 @@ TEST(PhStructuralCommandTest, AddRemoveComponent3d) {
   add.execute();
   EXPECT_EQ(node.getAllComponents().size(), 1u);
 
-  PhRemoveComponentCommand<PhNode3d> rem(&node, 0);
+  PhRemoveComponentCommand rem(&node, 0);
   rem.execute();
   EXPECT_EQ(node.getAllComponents().size(), 0u);
   rem.undo();
   EXPECT_EQ(node.getAllComponents().size(), 1u);
 }
 
-TEST(PhStructuralCommandTest, AddLayerComponentTemplateInstantiates) {
+TEST(PhStructuralCommandTest, AddComponentTakesALayerComponent) {
   PhLayer node("N");
   auto comp = std::make_shared<DummyLayerComponent>();
-  PhAddComponentCommand<PhLayer> add(&node, comp);
+  PhAddComponentCommand add(&node, comp);
   add.execute();
   EXPECT_EQ(node.getAllComponents().size(), 1u);
   add.undo();
