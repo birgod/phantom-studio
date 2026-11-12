@@ -27,17 +27,59 @@ RouteTable &table() {
 
 } // namespace
 
+PhPointerAffine PhPointerAffine::after(const PhPointerAffine &first) const {
+  const float *a = m, *b = first.m;
+  PhPointerAffine out;
+  out.m[0] = a[0] * b[0] + a[1] * b[3];
+  out.m[1] = a[0] * b[1] + a[1] * b[4];
+  out.m[2] = a[0] * b[2] + a[1] * b[5] + a[2];
+  out.m[3] = a[3] * b[0] + a[4] * b[3];
+  out.m[4] = a[3] * b[1] + a[4] * b[4];
+  out.m[5] = a[3] * b[2] + a[4] * b[5] + a[5];
+  return out;
+}
+
+PhPointerAffine PhPointerPicture::layerToTexture() const {
+  // Per axis: across the letterbox, flipped, into the crop.
+  const auto axis = [](float at, float span, bool flip, float from, float width,
+                       float &scale, float &offset) {
+    const float s = span > 0.0f ? 1.0f / span : 1.0f;
+    // t = (u - at) s, flipped t' = 1 - t, then from + width t'.
+    if (flip) {
+      scale = -width * s;
+      offset = from + width + width * at * s;
+    } else {
+      scale = width * s;
+      offset = from - width * at * s;
+    }
+  };
+  PhPointerAffine out;
+  axis(content.x(), content.width(), flipHorizontal, source.x(), source.width(),
+       out.m[0], out.m[2]);
+  axis(content.y(), content.height(), flipVertical, source.y(), source.height(),
+       out.m[4], out.m[5]);
+  out.m[1] = 0.0f;
+  out.m[3] = 0.0f;
+  return out;
+}
+
+bool PhPointerPicture::shows(const PhVector2f &uv) const {
+  return uv.x() >= content.x() && uv.x() <= content.x() + content.width() &&
+         uv.y() >= content.y() && uv.y() <= content.y() + content.height();
+}
+
 PhVector2f PhPointerRoute::pictureUv(float x, float y) const {
-  const float u = m[0] * x + m[1] * y + m[2];
-  const float v = m[3] * x + m[4] * y + m[5];
-  const float w = content.width() > 0.0f ? content.width() : 1.0f;
-  const float h = content.height() > 0.0f ? content.height() : 1.0f;
-  return {(u - content.x()) / w, (v - content.y()) / h};
+  const PhVector2f layer = toLayer.apply(x, y);
+  return picture.layerToTexture().apply(layer.x(), layer.y());
 }
 
 bool PhPointerRoute::contains(float x, float y) const {
-  const PhVector2f uv = pictureUv(x, y);
-  return uv.x() >= 0.0f && uv.x() <= 1.0f && uv.y() >= 0.0f && uv.y() <= 1.0f;
+  if (!picture.shows(toLayer.apply(x, y)))
+    return false;
+  for (const auto &clip : clips)
+    if (!clip.picture.shows(clip.toLayer.apply(x, y)))
+      return false;
+  return true;
 }
 
 void PhPointerRoutes::publish(const std::string &sceneId,
@@ -73,21 +115,6 @@ PhPointerRoutes::resolve(const std::string &sceneId,
   return std::nullopt;
 }
 
-std::optional<PhPointerRoute>
-PhPointerRoutes::routeTo(const std::string &sceneId,
-                         const std::string &canvasId,
-                         const std::string &cameraId) {
-  auto &t = table();
-  std::lock_guard lock(t.mutex);
-  const auto it = t.canvases.find({sceneId, canvasId});
-  if (it == t.canvases.end())
-    return std::nullopt;
-  for (const auto &route : it->second)
-    if (route.cameraId == cameraId)
-      return route;
-  return std::nullopt;
-}
-
 // --- Router ------------------------------------------------------------------
 
 struct PhPointerRouter::Impl {
@@ -104,6 +131,13 @@ struct PhPointerRouter::Impl {
   struct Device {
     Target over;
     Target pressed;
+    // The route it was pressed through, if through a canvas: it is read the
+    // same way until the release, wherever the pointer goes.
+    std::optional<PhPointerRoute> pressedRoute;
+    // Where it last was: a wheel turn may not say.
+    bool placed = false;
+    float x = 0.0f;
+    float y = 0.0f;
   };
 
   bool started = false;
@@ -143,37 +177,46 @@ struct PhPointerRouter::Impl {
       event.phase = PhScenePointer::Phase::Release;
       break;
     case PhPointerRecord::Kind::Wheel:
-      return;
+      event.phase = PhScenePointer::Phase::Scroll;
+      event.scroll = {record.dx, record.dy};
+      break;
     }
     event.pointer = record.device;
     event.button = static_cast<int>(record.button);
     Device &device = devices[record.device];
     const bool held = !device.pressed.empty();
+    if (record.hasPosition) {
+      device.placed = true;
+      device.x = record.x;
+      device.y = record.y;
+    }
+    const bool placed = device.placed;
+    const float x = device.x;
+    const float y = device.y;
 
     Target target;
+    std::optional<PhPointerRoute> route;
     const auto slash = surface.find('/');
     if (slash != std::string::npos) {
       // An output window: through the composite's canvas to a camera.
       const std::string composite = surface.substr(0, slash);
       const std::string canvas = surface.substr(slash + 1);
-      std::optional<PhPointerRoute> route;
       if (held && device.pressed.compositeId == composite &&
           device.pressed.canvasId == canvas)
-        route = PhPointerRoutes::routeTo(composite, canvas,
-                                         device.pressed.cameraId);
-      else if (record.hasPosition)
-        route = PhPointerRoutes::resolve(composite, canvas, record.x, record.y);
+        route = device.pressedRoute;
+      else if (placed)
+        route = PhPointerRoutes::resolve(composite, canvas, x, y);
       if (route) {
         target = {route->sceneId, composite, canvas, route->cameraId};
         event.cameraId = route->cameraId;
-        event.uv = route->pictureUv(record.x, record.y);
+        event.uv = route->pictureUv(x, y);
         event.aspect = route->aspect;
       }
-    } else if (!surface.empty() && record.hasPosition) {
+    } else if (!surface.empty() && placed) {
       // An editor view that took the input: its scene, in its pixels.
       target = {surface, {}, {}, {}};
       event.viewPixel = true;
-      event.pixel = {record.x, record.y};
+      event.pixel = {x, y};
     }
 
     // A held pointer belongs to what it pressed.
@@ -185,10 +228,15 @@ struct PhPointerRouter::Impl {
     }
     if (target.empty())
       return;
-    if (event.phase == PhScenePointer::Phase::Press)
-      device.pressed = target;
-    else if (event.phase == PhScenePointer::Phase::Release)
+    if (event.phase == PhScenePointer::Phase::Press) {
+      if (!held) {
+        device.pressed = target;
+        device.pressedRoute = route;
+      }
+    } else if (event.phase == PhScenePointer::Phase::Release) {
       device.pressed = {};
+      device.pressedRoute.reset();
+    }
     post(target, std::move(event));
   }
 };

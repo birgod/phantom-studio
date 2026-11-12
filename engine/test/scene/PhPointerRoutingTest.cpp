@@ -2,6 +2,7 @@
 #include <PhCameraFeed.hpp>
 #include <PhCameraSourceLayerComponent.hpp>
 #include <PhCanvasLayerComponent.hpp>
+#include <PhCanvasSourceLayerComponent.hpp>
 #include <PhColliderComponent2d.hpp>
 #include <PhEngine.hpp>
 #include <PhInputServer.hpp>
@@ -27,6 +28,7 @@ class Heard : public PhComponent2d {
 public:
   std::vector<std::string> told;
   PhVector2f last{0.0f, 0.0f};
+  PhVector2f scrolled{0.0f, 0.0f};
   void note(const char *what, const PhPointerEvent2d &e) {
     told.emplace_back(what);
     last = e.position;
@@ -36,6 +38,10 @@ public:
   void onPointerEnter(const PhPointerEvent2d &e) override { note("enter", e); }
   void onPointerExit(const PhPointerEvent2d &e) override { note("exit", e); }
   void onPointerMove(const PhPointerEvent2d &e) override { note("move", e); }
+  void onPointerScroll(const PhPointerEvent2d &e) override {
+    note("scroll", e);
+    scrolled = e.scroll;
+  }
 };
 
 // A camera seeing [-1, 1] both ways, square, and a half-unit button whose
@@ -128,6 +134,45 @@ TEST(PhPointerRouting, APictureCutToItsLayerIsReadAsItWasCut) {
   EXPECT_EQ(board.heard->told, (std::vector<std::string>{"enter", "move"}));
 }
 
+// A wheel turned over the button goes to it, with how far; off it, nowhere.
+TEST(PhPointerRouting, AWheelTurnsOnWhatIsUnderIt) {
+  Board board;
+  board.scene->load();
+  board.scene->start();
+  auto e = board.at(Phase::Scroll, 0.75f, 0.25f);
+  e.scroll = {0.0f, 2.0f};
+  board.scene->pointer(e);
+  EXPECT_EQ(board.heard->told, (std::vector<std::string>{"enter", "scroll"}));
+  EXPECT_EQ(board.heard->scrolled, PhVector2f(0.0f, 2.0f));
+  board.heard->told.clear();
+  board.scene->pointer(board.at(Phase::Scroll, 0.1f, 0.9f));
+  EXPECT_EQ(board.heard->told, (std::vector<std::string>{"exit"}));
+}
+
+// A picture laid on its layer as the renderer lays it: letterboxed into part
+// of the layer, flipped, then cropped -- and only the letterbox shows it.
+TEST(PhPointerRouting, APictureIsReadAsItIsDrawn) {
+  PhPointerPicture picture;
+  picture.content = {0.25f, 0.0f, 0.5f, 1.0f};
+  picture.source = {0.5f, 0.0f, 0.5f, 1.0f};
+  picture.flipHorizontal = true;
+  const PhPointerAffine toTexture = picture.layerToTexture();
+  EXPECT_NEAR(toTexture.apply(0.25f, 0.5f).x(), 1.0f, 1e-6f);
+  EXPECT_NEAR(toTexture.apply(0.75f, 0.5f).x(), 0.5f, 1e-6f);
+  EXPECT_NEAR(toTexture.apply(0.5f, 0.3f).x(), 0.75f, 1e-6f);
+  EXPECT_NEAR(toTexture.apply(0.5f, 0.3f).y(), 0.3f, 1e-6f);
+  EXPECT_TRUE(picture.shows({0.5f, 0.5f}));
+  EXPECT_FALSE(picture.shows({0.1f, 0.5f}));
+
+  // Composed: the second after the first.
+  PhPointerAffine twice;
+  twice.m[0] = 2.0f;
+  twice.m[5] = 3.0f;
+  const PhVector2f p = toTexture.after(twice).apply(0.25f, 0.1f);
+  EXPECT_NEAR(p.x(), toTexture.apply(0.5f, 3.1f).x(), 1e-6f);
+  EXPECT_NEAR(p.y(), toTexture.apply(0.5f, 3.1f).y(), 1e-6f);
+}
+
 namespace {
 
 // A 200 x 100 canvas about the origin; layers in its pixels, y up.
@@ -214,6 +259,63 @@ TEST(PhPointerRouting, ACanvasTakesItsPixelToTheTopmostCameraLayer) {
   PhCameraFeed::forgetScene("studio");
 }
 
+// A canvas shown on another through a Canvas Source layer passes the pointer
+// on: the mapping canvas's pixel goes to the shown canvas's pixel, and from
+// there to the camera layer on it. A loop between canvases adds nothing.
+TEST(PhPointerRouting, ACanvasShownOnAnotherPassesThePointerOn) {
+  offer("board", "eye", true);
+  Show show;
+  // 100 x 100, its upper right quarter a camera layer: its pixels 50..100
+  // across, 0..50 down.
+  auto *content = show.scene->getRootLayer()->addChild(
+      std::make_unique<PhLayer>("Content"));
+  content->setPosition({1000.0f, 0.0f});
+  content->setSize({100.0f, 100.0f});
+  content->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  auto *eye = content->addChild(std::make_unique<PhLayer>("Board"));
+  eye->setPosition({25.0f, 25.0f});
+  eye->setSize({50.0f, 50.0f});
+  auto camera = std::make_shared<PhCameraSourceLayerComponent>();
+  camera->setSourceCamera("eye");
+  eye->addComponent(std::move(camera));
+  // On the main canvas squashed to half its height: its pixels 0..100 across,
+  // 25..75 down. The content's pixel (x, y) is the main's (x, 25 + y / 2).
+  auto *mapped = show.canvas->addChild(std::make_unique<PhLayer>("Mapped"));
+  mapped->setPosition({-50.0f, 0.0f});
+  mapped->setSize({100.0f, 50.0f});
+  auto shown = std::make_shared<PhCanvasSourceLayerComponent>();
+  shown->setSourceCanvas(content->getId());
+  mapped->addComponent(std::move(shown));
+  // And back: the content shows the main canvas, which shows nothing.
+  auto *loop = content->addChild(std::make_unique<PhLayer>("Loop"));
+  loop->setSize({10.0f, 10.0f});
+  loop->setPosition({-40.0f, -40.0f});
+  auto back = std::make_shared<PhCanvasSourceLayerComponent>();
+  back->setSourceCanvas(show.canvas->getId());
+  loop->addComponent(std::move(back));
+  show.scene->publishPointerRoutes();
+  const std::string sceneId = show.scene->getId();
+  const std::string mainId = show.canvas->getId();
+
+  auto route = PhPointerRoutes::resolve(sceneId, mainId, 75.0f, 37.5f);
+  ASSERT_TRUE(route);
+  EXPECT_EQ(route->cameraId, "eye");
+  EXPECT_NEAR(route->pictureUv(75.0f, 37.5f).x(), 0.5f, 1e-5f);
+  EXPECT_NEAR(route->pictureUv(75.0f, 37.5f).y(), 0.5f, 1e-5f);
+  EXPECT_NEAR(route->pictureUv(60.0f, 30.0f).x(), 0.2f, 1e-5f);
+  EXPECT_NEAR(route->pictureUv(60.0f, 30.0f).y(), 0.2f, 1e-5f);
+  // On the content but not on its camera layer; off the content.
+  EXPECT_FALSE(PhPointerRoutes::resolve(sceneId, mainId, 25.0f, 37.5f));
+  EXPECT_FALSE(PhPointerRoutes::resolve(sceneId, mainId, 75.0f, 80.0f));
+  // The content canvas is reached on its own too.
+  route = PhPointerRoutes::resolve(sceneId, content->getId(), 75.0f, 25.0f);
+  ASSERT_TRUE(route);
+  EXPECT_NEAR(route->pictureUv(75.0f, 25.0f).x(), 0.5f, 1e-5f);
+
+  PhPointerRoutes::forgetScene(sceneId);
+  PhCameraFeed::forgetScene("board");
+}
+
 // The whole way: a press on an output window's canvas pixel, in the input
 // server's records, reaches the button in the 2D scene the canvas shows.
 TEST(PhPointerRouting, AnOutputWindowsPressReachesTheNodeUnderIt) {
@@ -258,6 +360,16 @@ TEST(PhPointerRouting, AnOutputWindowsPressReachesTheNodeUnderIt) {
             (std::vector<std::string>{"enter", "down", "up"}));
   EXPECT_NEAR(board.heard->last.x(), 0.5f, 1e-4f);
   EXPECT_NEAR(board.heard->last.y(), 0.4f, 1e-4f);
+
+  // A wheel that does not say where: where the pointer last was.
+  PhPointerRecord wheel;
+  wheel.kind = PhPointerRecord::Kind::Wheel;
+  wheel.dy = 1.0f;
+  input->submitPointer(PhInputScope::View, wheel, surface);
+  scenes->updateRuntimes();
+  boardRuntime->update();
+  EXPECT_EQ(board.heard->told.back(), "scroll");
+  EXPECT_EQ(board.heard->scrolled, PhVector2f(0.0f, 1.0f));
 
   scenes->unregisterScene("scenes/show.scene");
   scenes->unregisterScene("scenes/board.scene");

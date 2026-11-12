@@ -19,12 +19,14 @@
 // What a scene is told: where in a camera's picture, or in the editor's own
 // view of it.
 struct PH_API PhScenePointer {
-  enum class Phase : uint8_t { Move, Press, Release, Cancel };
+  enum class Phase : uint8_t { Move, Press, Release, Scroll, Cancel };
   Phase phase = Phase::Move;
   // The device (one mouse, one finger) the press and its release belong to.
   int pointer = 0;
   // 0 left, 1 middle, 2 right (PhMouseButton).
   int button = 0;
+  // Scroll: how far the wheel turned, in notches (+y away from the user).
+  PhVector2f scroll{0.0f, 0.0f};
   // Through a camera: the component's id, the point 0..1 across its picture
   // from the top-left, and the picture's width over height (a layer filled by
   // the camera shows the middle of its frame, cut to that shape).
@@ -36,18 +38,47 @@ struct PH_API PhScenePointer {
   PhVector2f pixel{0.0f, 0.0f};
 };
 
-// One layer of a canvas that takes the pointer to a camera's scene.
+// x' = a x + b y + c, y' = d x + e y + f.
+struct PH_API PhPointerAffine {
+  float m[6] = {1, 0, 0, 0, 1, 0};
+  PhVector2f apply(float x, float y) const {
+    return {m[0] * x + m[1] * y + m[2], m[3] * x + m[4] * y + m[5]};
+  }
+  // This after `first`.
+  PhPointerAffine after(const PhPointerAffine &first) const;
+};
+
+// Where a texture is on a layer, as a texture provider draws it there
+// (PhTextureProvider2d): its letterbox, its crop, its flips.
+struct PH_API PhPointerPicture {
+  PhRectf content{PhVector2f(0.0f, 0.0f), PhVector2f(1.0f, 1.0f)};
+  PhRectf source{PhVector2f(0.0f, 0.0f), PhVector2f(1.0f, 1.0f)};
+  bool flipHorizontal = false;
+  bool flipVertical = false;
+
+  // A point 0..1 across the layer -> 0..1 across the texture.
+  PhPointerAffine layerToTexture() const;
+  bool shows(const PhVector2f &layerUv) const;
+};
+
+// One layer that takes the pointer to a camera's scene -- of this canvas, or
+// of a canvas this one shows (through as many as it shows).
 struct PH_API PhPointerRoute {
   std::string sceneId;  // the camera's scene
   std::string cameraId; // the camera component
-  // Canvas pixel (from the top-left) -> 0..1 across the layer (from its
-  // top-left): u = m[0] x + m[1] y + m[2], v = m[3] x + m[4] y + m[5].
-  float m[6] = {1, 0, 0, 0, 1, 0};
-  // Where the picture is in the layer (a letterbox when fitted), 0..1.
-  PhRectf content{PhVector2f(0.0f, 0.0f), PhVector2f(1.0f, 1.0f)};
+  // This canvas's pixel (from the top-left) -> 0..1 across the layer.
+  PhPointerAffine toLayer;
+  PhPointerPicture picture;
   float aspect = 1.0f;
+  // The layers showing the canvas it is on, outermost first: the point must
+  // be on each one's picture too.
+  struct Clip {
+    PhPointerAffine toLayer;
+    PhPointerPicture picture;
+  };
+  std::vector<Clip> clips;
 
-  // The point 0..1 across the picture, inside it or not.
+  // The point 0..1 across the camera's picture, inside it or not.
   PhVector2f pictureUv(float x, float y) const;
   bool contains(float x, float y) const;
 };
@@ -69,11 +100,6 @@ public:
   static std::optional<PhPointerRoute> resolve(const std::string &sceneId,
                                                const std::string &canvasId,
                                                float x, float y);
-  // The route of this camera on this canvas, wherever the point is: a pressed
-  // pointer stays with what it pressed.
-  static std::optional<PhPointerRoute> routeTo(const std::string &sceneId,
-                                               const std::string &canvasId,
-                                               const std::string &cameraId);
 };
 
 /**
@@ -81,7 +107,8 @@ public:
  *
  * View input on an output window names its canvas ("<scene>/<canvas>"); on an
  * editor view that took the input, its scene. A press goes to what is under
- * it and holds on to it until its release; moving from one scene's picture to
+ * it and holds on to it -- the route it was pressed through -- until its
+ * release; moving from one scene's picture to
  * another's, or off them, tells the one left a Cancel.
  */
 class PH_API PhPointerRouter {

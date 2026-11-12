@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 
 struct PhSceneComposite::Impl {
   std::unique_ptr<PhLayer> root;
@@ -397,43 +398,100 @@ PhMatrix4f layerToUv(const PhLayer &layer) {
   return m;
 }
 
-} // namespace
+// The x and y rows of a 2D affine map held in a 4x4.
+PhPointerAffine affineOf(const PhMatrix4f &m) {
+  PhPointerAffine out;
+  out.m[0] = m(0, 0);
+  out.m[1] = m(0, 1);
+  out.m[2] = m(0, 3);
+  out.m[3] = m(1, 0);
+  out.m[4] = m(1, 1);
+  out.m[5] = m(1, 3);
+  return out;
+}
 
-void PhSceneComposite::publishPointerRoutes() {
-  // Republished whole: a canvas gone takes its routes with it.
-  PhPointerRoutes::forgetScene(getId());
-  for (PhLayer *canvas : getCanvases()) {
-    std::vector<PhLayer *> drawn;
-    phCollectDrawLayers(canvas, drawn);
-    std::vector<PhPointerRoute> routes;
-    const PhMatrix4f fromPixel = canvasPixelToWorld(*canvas);
-    // Drawn back to front: the topmost is the last.
-    for (auto it = drawn.rbegin(); it != drawn.rend(); ++it) {
-      PhLayer *layer = *it;
-      auto *source = layer->getEnabledComponent<PhCameraSourceLayerComponent>();
-      if (!source)
-        continue;
+// How a source lays its picture on its layer, as the renderer draws it.
+PhPointerPicture pictureOf(const PhTextureProvider2d &source) {
+  PhPointerPicture picture;
+  picture.content = source.contentRect();
+  picture.source = source.sourceRect();
+  picture.flipHorizontal = source.flipHorizontal();
+  picture.flipVertical = source.flipVertical();
+  return picture;
+}
+
+// The routes through a canvas, in its pixels, topmost first: its camera
+// layers, and through each Canvas Source layer the routes of the canvas it
+// shows. A canvas met again on the way (a loop, which shows nothing) adds
+// none.
+std::vector<PhPointerRoute>
+routesThrough(PhLayer &canvas,
+              std::map<PhLayer *, std::vector<PhPointerRoute>> &done,
+              std::set<PhLayer *> &open) {
+  if (const auto it = done.find(&canvas); it != done.end())
+    return it->second;
+  if (!open.insert(&canvas).second)
+    return {};
+  std::vector<PhLayer *> drawn;
+  phCollectDrawLayers(&canvas, drawn);
+  std::vector<PhPointerRoute> routes;
+  const PhMatrix4f fromPixel = canvasPixelToWorld(canvas);
+  // Drawn back to front: the topmost is the last.
+  for (auto it = drawn.rbegin(); it != drawn.rend(); ++it) {
+    PhLayer *layer = *it;
+    const PhPointerAffine toLayer = affineOf(
+        layerToUv(*layer) * layer->getWorldMatrix().inverse() * fromPixel);
+    if (auto *source =
+            layer->getEnabledComponent<PhCameraSourceLayerComponent>()) {
       const auto camera = PhCameraFeed::findCamera(source->getSourceCamera());
       if (!camera || !camera->pointable)
         continue;
-      const PhMatrix4f toUv =
-          layerToUv(*layer) * layer->getWorldMatrix().inverse() * fromPixel;
       PhPointerRoute route;
       route.sceneId = camera->sceneId;
       route.cameraId = camera->cameraId;
-      route.m[0] = toUv(0, 0);
-      route.m[1] = toUv(0, 1);
-      route.m[2] = toUv(0, 3);
-      route.m[3] = toUv(1, 0);
-      route.m[4] = toUv(1, 1);
-      route.m[5] = toUv(1, 3);
-      route.content = source->contentRect();
+      route.toLayer = toLayer;
+      route.picture = pictureOf(*source);
       const int height = source->pictureHeight();
       route.aspect = height > 0 ? static_cast<float>(source->pictureWidth()) /
                                       static_cast<float>(height)
                                 : 1.0f;
       routes.push_back(std::move(route));
+    } else if (auto *shown =
+                   layer->getEnabledComponent<PhCanvasSourceLayerComponent>()) {
+      PhLayer *inner = shown->sourceCanvasLayer();
+      if (!inner || !inner->getComponent<PhCanvasLayerComponent>() ||
+          inner->size().x() <= 0.0f || inner->size().y() <= 0.0f)
+        continue;
+      // This canvas's pixel to the shown canvas's pixel.
+      const PhPointerPicture picture = pictureOf(*shown);
+      PhPointerAffine scale;
+      scale.m[0] = inner->size().x();
+      scale.m[4] = inner->size().y();
+      const PhPointerAffine into =
+          scale.after(picture.layerToTexture()).after(toLayer);
+      for (PhPointerRoute route : routesThrough(*inner, done, open)) {
+        route.toLayer = route.toLayer.after(into);
+        for (auto &clip : route.clips)
+          clip.toLayer = clip.toLayer.after(into);
+        route.clips.insert(route.clips.begin(), {toLayer, picture});
+        routes.push_back(std::move(route));
+      }
     }
+  }
+  open.erase(&canvas);
+  done[&canvas] = routes;
+  return routes;
+}
+
+} // namespace
+
+void PhSceneComposite::publishPointerRoutes() {
+  // Republished whole: a canvas gone takes its routes with it.
+  PhPointerRoutes::forgetScene(getId());
+  std::map<PhLayer *, std::vector<PhPointerRoute>> done;
+  std::set<PhLayer *> open;
+  for (PhLayer *canvas : getCanvases()) {
+    auto routes = routesThrough(*canvas, done, open);
     if (!routes.empty())
       PhPointerRoutes::publish(getId(), canvas->getId(), std::move(routes));
   }

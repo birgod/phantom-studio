@@ -36,11 +36,12 @@ struct PhGizmo2dContext {
 };
 
 // A pointer on a 2D scene: where in the world, which button, which device
-// (the press and its release share one).
+// (the press and its release share one), and how far a wheel turned.
 struct PH_API PhPointerEvent2d {
   PhVector2f position{0.0f, 0.0f};
   int button = 0; // 0 left, 1 middle, 2 right
   int pointer = 0;
+  PhVector2f scroll{0.0f, 0.0f}; // notches; +y away from the user
 };
 
 /**
@@ -87,10 +88,12 @@ public:
   // A pointer on the scene's picture while it plays (PhScene2d::pointer), to
   // every component of the frontmost node under it: Enter and Exit as it comes
   // over and leaves, Down where it is pressed, then Move and Up to the node
-  // pressed until it is released, wherever the pointer is.
+  // pressed until it is released, wherever the pointer is. Scroll goes to
+  // the node under it.
   virtual void onPointerDown(const PhPointerEvent2d &event);
   virtual void onPointerUp(const PhPointerEvent2d &event);
   virtual void onPointerEnter(const PhPointerEvent2d &event);
   virtual void onPointerExit(const PhPointerEvent2d &event);
   virtual void onPointerMove(const PhPointerEvent2d &event);
+  virtual void onPointerScroll(const PhPointerEvent2d &event);
 };

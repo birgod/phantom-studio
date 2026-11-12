@@ -46,6 +46,10 @@ void PhComponent2d::onPointerMove(const PhPointerEvent2d &event) {
   phCallScriptHook(this, "onPointerMove",
                    std::make_shared<PhPointerEvent2d>(event));
 }
+void PhComponent2d::onPointerScroll(const PhPointerEvent2d &event) {
+  phCallScriptHook(this, "onPointerScroll",
+                   std::make_shared<PhPointerEvent2d>(event));
+}
 
 PH_REGISTRATION {
   PhType<PhPointerEvent2d>("PointerEvent2d")
@@ -57,7 +61,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "0 left, 1 middle, 2 right")
       .property("pointer", &PhPointerEvent2d::pointer)
       .meta(PhMeta::Description,
-            "Which device: a press and its release share one");
+            "Which device: a press and its release share one")
+      .property("scroll", &PhPointerEvent2d::scroll)
+      .meta(PhMeta::Description,
+            "How far a wheel turned, in notches (+y away from the user)");
 
   PhType<PhComponent2d>("Component2d")
       .module("Scene2d")
@@ -88,5 +95,7 @@ PH_REGISTRATION {
       .virtual_method("onPointerExit", &PhComponent2d::onPointerExit)
       .params({"event"})
       .virtual_method("onPointerMove", &PhComponent2d::onPointerMove)
+      .params({"event"})
+      .virtual_method("onPointerScroll", &PhComponent2d::onPointerScroll)
       .params({"event"});
 }

@@ -595,7 +595,7 @@ void PhScene2d::pointer(const PhScenePointer &event) {
   }
   if (world)
     state.at = *world;
-  const PhPointerEvent2d e{state.at, event.button, event.pointer};
+  const PhPointerEvent2d e{state.at, event.button, event.pointer, event.scroll};
 
   // Over what now: nothing once it left the picture.
   PhNode2d *hit = world ? pickNode(*world) : nullptr;
@@ -618,6 +618,9 @@ void PhScene2d::pointer(const PhScenePointer &event) {
     // over a node is not its release.
     state.pressed = {};
     tell(pressed, &PhComponent2d::onPointerUp, e);
+    break;
+  case Phase::Scroll:
+    tell(hit, &PhComponent2d::onPointerScroll, e);
     break;
   case Phase::Cancel:
     break;
