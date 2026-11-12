@@ -37,6 +37,13 @@
 
 class PhObject;
 
+// PhObject, spelled so that naming it depends on T: a PhRef member that
+// touches the object is checked when it is instantiated, where PhObject is
+// complete, not where this header declares it.
+template <typename> struct PhRefObject {
+  using type = PhObject;
+};
+
 // What a PhRef watches an object by. The object keeps it and every reference
 // shares it, so it outlives the object and can be read without touching it.
 struct PhObjectCell {
@@ -88,7 +95,7 @@ public:
   PhRef &operator=(T *object) {
     reset();
     if (object) {
-      const PhObject *base = object;
+      const typename PhRefObject<T>::type *base = object;
       // A moved-from object has neither a place nor an id.
       if ((_cell = base->_selfCell()))
         _id = base->getId();
