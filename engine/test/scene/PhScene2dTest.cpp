@@ -406,3 +406,31 @@ TEST(PhScene2dTest, AColliderIsWhereItsOutlineIs) {
   EXPECT_NEAR(shape.center.x(), 3.0f, 1e-5f);
   EXPECT_EQ(shape.id, round.getId());
 }
+
+// A value given as its fields -- a script's dict, a JSON object -- is the
+// value. Before, the write reported success and the node did not move; a
+// component made with such properties kept its defaults.
+TEST(PhScene2dTest, AValueIsWrittenFromItsFields) {
+  using Fields = std::map<std::string, PhVariant>;
+  // How a binding hands one over: a loose map, shared.
+  const auto fields = [](Fields f) {
+    return PhVariant(std::make_shared<Fields>(std::move(f)));
+  };
+  PhScene2d scene;
+  PhNode2d *node = scene.createNode("Crate");
+  EXPECT_TRUE(node->setProperty("position", fields({{"x", 1.5}, {"y", -2}})));
+  EXPECT_FLOAT_EQ(node->position().x(), 1.5f);
+  EXPECT_FLOAT_EQ(node->position().y(), -2.0f);
+
+  PhNode2d *floor = scene.createNodeWithComponentProperties(
+      "ColliderComponent2d", Fields{{"size", fields({{"x", 8}, {"y", 0.5}})}},
+      "Floor");
+  ASSERT_NE(floor, nullptr);
+  const auto *collider = floor->getComponent<PhColliderComponent2d>();
+  EXPECT_FLOAT_EQ(collider->getSize().x(), 8.0f);
+  EXPECT_FLOAT_EQ(collider->getSize().y(), 0.5f);
+
+  // A field the type does not have is no value: nothing is written.
+  node->setProperty("position", fields({{"z", 3.0}}));
+  EXPECT_FLOAT_EQ(node->position().x(), 1.5f);
+}

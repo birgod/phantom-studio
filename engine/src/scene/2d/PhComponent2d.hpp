@@ -5,6 +5,7 @@
 #include "PhMatrix.hpp"
 #include "PhNodeComponent.hpp"
 #include "PhRect.hpp"
+#include "PhVector.hpp"
 #include <optional>
 
 class PhNode2d;
@@ -32,6 +33,14 @@ struct PhGizmo2dContext {
   // size on screen at every zoom.
   float worldPerPixel = 1.0f;
   bool selected = false;
+};
+
+// A pointer on a 2D scene: where in the world, which button, which device
+// (the press and its release share one).
+struct PH_API PhPointerEvent2d {
+  PhVector2f position{0.0f, 0.0f};
+  int button = 0; // 0 left, 1 middle, 2 right
+  int pointer = 0;
 };
 
 /**
@@ -74,4 +83,14 @@ public:
   virtual void onContactEnd(PhNode2d *other);
   virtual void onSensorEnter(PhNode2d *other);
   virtual void onSensorExit(PhNode2d *other);
+
+  // A pointer on the scene's picture while it plays (PhScene2d::pointer), to
+  // every component of the frontmost node under it: Enter and Exit as it comes
+  // over and leaves, Down where it is pressed, then Move and Up to the node
+  // pressed until it is released, wherever the pointer is.
+  virtual void onPointerDown(const PhPointerEvent2d &event);
+  virtual void onPointerUp(const PhPointerEvent2d &event);
+  virtual void onPointerEnter(const PhPointerEvent2d &event);
+  virtual void onPointerExit(const PhPointerEvent2d &event);
+  virtual void onPointerMove(const PhPointerEvent2d &event);
 };

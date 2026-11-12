@@ -22,6 +22,9 @@ struct PH_API PhCameraFeedSource {
   // picture by.
   int width = 0;
   int height = 0;
+  // Whether a pointer on its picture is taken to its scene: a 2D camera's is
+  // (what it sees answers PhScene::pointer); a 3D camera's passes through.
+  bool pointable = false;
 };
 
 /**

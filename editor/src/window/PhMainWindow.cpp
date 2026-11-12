@@ -545,6 +545,24 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
         });
   // What holds something its file does not is marked where it is shown: a
   // scene on its tab, an asset in the browser, anything in the title.
+  // A scene played or stopped by anyone -- a script, a remote tool -- shows as
+  // it is, not as the editor's own buttons last left it.
+  if (auto *ss = engine.getSubsystem<PhSceneServer>())
+    _sceneStateCallback = ss->addStateCallback(
+        [self = QPointer<PhMainWindow>(this)](
+            const std::string &, const std::string &, PhScene::SceneState) {
+          if (!self)
+            return;
+          QMetaObject::invokeMethod(
+              self,
+              [self] {
+                if (!self)
+                  return;
+                self->_outlinerModel->refresh();
+                self->_propertyModel->refreshSelection();
+              },
+              Qt::QueuedConnection);
+        });
   if (auto *ss = engine.getSubsystem<PhSceneServer>())
     _sceneModifiedCallback = ss->addModifiedCallback(
         [self = QPointer<PhMainWindow>(this)](
@@ -886,6 +904,7 @@ PhMainWindow::~PhMainWindow() {
   if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
     ss->removeOpenedCallback(_sceneOpenedCallback);
     ss->removeModifiedCallback(_sceneModifiedCallback);
+    ss->removeStateCallback(_sceneStateCallback);
   }
   if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>())
     as->removeModifiedCallback(_assetModifiedCallback);

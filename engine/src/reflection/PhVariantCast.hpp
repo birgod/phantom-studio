@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhApi.hpp"
 #include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -84,6 +85,15 @@ template <typename T> std::optional<T> element(const PhVariant &value) {
     return std::nullopt;
   }
 }
+
+// A value of a reflected type (a vector, a colour, a record) filled from the
+// loose map a binding hands over -- a script's dict, a JSON object -- field by
+// field through the type's own properties, so a field that is itself a value
+// is filled the same way. The map is the whole value: a field it does not name
+// keeps what `object` already holds. False when the type is not reflected or a
+// name is not one of its writable fields.
+PH_API bool fillFields(PhTypeInfo *type, void *object,
+                       const std::map<std::string, PhVariant> &fields);
 
 // A container of C's own type, from the loose one a binding hands over: a
 // script's dict or list, a JSON object or array, all of which arrive as

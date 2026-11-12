@@ -695,32 +695,6 @@ std::string csharpTypeName(const std::string &reflectedName) {
   return "Ph" + reflectedName;
 }
 
-// C# keywords, so a member named `object` or `new` does not break the file.
-bool isCSharpKeyword(const std::string &name) {
-  static const std::set<std::string> keywords = {
-      "abstract", "as",       "base",       "bool",      "break",
-      "byte",     "case",     "catch",      "char",      "checked",
-      "class",    "const",    "continue",   "decimal",   "default",
-      "delegate", "do",       "double",     "else",      "enum",
-      "event",    "explicit", "extern",     "false",     "finally",
-      "fixed",    "float",    "for",        "foreach",   "goto",
-      "if",       "implicit", "in",         "int",       "interface",
-      "internal", "is",       "lock",       "long",      "namespace",
-      "new",      "null",     "object",     "operator",  "out",
-      "override", "params",   "private",    "protected", "public",
-      "readonly", "ref",      "return",     "sbyte",     "sealed",
-      "short",    "sizeof",   "stackalloc", "static",    "string",
-      "struct",   "switch",   "this",       "throw",     "true",
-      "try",      "typeof",   "uint",       "ulong",     "unchecked",
-      "unsafe",   "ushort",   "using",      "virtual",   "void",
-      "volatile", "while"};
-  return keywords.contains(name);
-}
-
-std::string csharpIdentifier(const std::string &name) {
-  return isCSharpKeyword(name) ? "@" + name : name;
-}
-
 // firstRest -> FirstRest. C# spells members this way and the engine spells them
 // the other; the engine's name still travels in the call, so this is a matter
 // of how a script reads rather than of what is looked up.
@@ -886,7 +860,7 @@ void emitCSharpEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
   for (const auto &value : enumInfo->getValues()) {
     if (!isEmittableName(value.getName()))
       continue;
-    out << "    " << csharpIdentifier(value.getName()) << " = "
+    out << "    " << PhScriptNaming::csharpIdentifier(value.getName()) << " = "
         << value.getValue() << ",\n";
   }
   out << "}\n\n";
@@ -989,7 +963,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
         const CSharpType declared = csharpType(parameter.getType());
         const std::string parameterName =
             isEmittableName(parameter.getName())
-                ? csharpIdentifier(parameter.getName())
+                ? PhScriptNaming::csharpIdentifier(parameter.getName())
                 : "arg" + std::to_string(index);
         if (!parameters.empty()) {
           parameters += ", ";
@@ -1033,7 +1007,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
     const std::string read = "Get(\"" + property.getName() + "\")";
 
     out << "\n    public " << hide << declared.name << " "
-        << csharpIdentifier(member) << "\n    {\n";
+        << PhScriptNaming::csharpIdentifier(member) << "\n    {\n";
     out << "        get => " << readAs(declared, read) << ";\n";
     if (!property.isReadOnly())
       out << "        set => Set(\"" << property.getName() << "\", value);\n";
@@ -1065,8 +1039,9 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
         parameters += ", ";
         arguments += ", ";
       }
-      parameters += declared.name + " " + csharpIdentifier(parameterName);
-      arguments += csharpIdentifier(parameterName);
+      parameters +=
+          declared.name + " " + PhScriptNaming::csharpIdentifier(parameterName);
+      arguments += PhScriptNaming::csharpIdentifier(parameterName);
       ++index;
     }
 
@@ -1074,7 +1049,8 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
                              (arguments.empty() ? "" : ", " + arguments) + ")";
 
     out << "\n    public " << hide << returns.name << " "
-        << csharpIdentifier(member) << "(" << parameters << ") => ";
+        << PhScriptNaming::csharpIdentifier(member) << "(" << parameters
+        << ") => ";
     // A void method still forwards the call; an invocation is a valid body
     // for one whether or not the thing it calls has a result.
     out << (returns.name == "void" ? call : readAs(returns, call)) << ";\n";
@@ -1093,8 +1069,8 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
       const std::string restArguments = firstArgument == std::string::npos
                                             ? std::string()
                                             : arguments.substr(firstArgument);
-      out << "\n    public T? " << csharpIdentifier(member) << "<T>("
-          << (rest.empty() ? "" : rest.substr(2))
+      out << "\n    public T? " << PhScriptNaming::csharpIdentifier(member)
+          << "<T>(" << (rest.empty() ? "" : rest.substr(2))
           << ") where T : global::PhantomEngine.Core.PhObject\n"
           << "        => Invoke(\"" << method.getName()
           << "\", "
@@ -1119,10 +1095,11 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
       for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
         if (!parameters.empty())
           parameters += ", ";
-        parameters += csharpType(parameter.getType()).name + " " +
-                      (isEmittableName(parameter.getName())
-                           ? csharpIdentifier(parameter.getName())
-                           : "arg" + std::to_string(index));
+        parameters +=
+            csharpType(parameter.getType()).name + " " +
+            (isEmittableName(parameter.getName())
+                 ? PhScriptNaming::csharpIdentifier(parameter.getName())
+                 : "arg" + std::to_string(index));
         ++index;
       }
       const std::string returns =

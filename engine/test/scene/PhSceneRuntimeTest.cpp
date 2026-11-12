@@ -152,6 +152,25 @@ TEST(PhSceneRuntimeTest, ProcessesEventsInFifoOrderWhileStopped) {
   EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
 }
 
+// Whoever starts or stops a scene, its runtime says so: what the editor
+// listens to so a scene played by a script or a remote tool shows as playing.
+TEST(PhSceneRuntimeTest, SaysWhenTheSceneStartsAndStops) {
+  auto scene = std::make_shared<RecordingScene>();
+  PhSceneRuntime runtime(scene);
+  std::vector<PhScene::SceneState> told;
+  runtime.setStateCallback(
+      [&](PhScene::SceneState state) { told.push_back(state); });
+  runtime.start();
+  runtime.update();
+  runtime.update();
+  runtime.pause();
+  runtime.stop();
+  runtime.update();
+  EXPECT_EQ(told, (std::vector{PhScene::SceneState::Running,
+                               PhScene::SceneState::Paused,
+                               PhScene::SceneState::Stopped}));
+}
+
 TEST(PhSceneRuntimeTest, ProcessesEventsWhilePaused) {
   auto scene = std::make_shared<RecordingScene>();
   PhSceneRuntime runtime(scene);

@@ -16,6 +16,7 @@
 class PhGpuCommandBuffer;
 class PhSceneNode;
 struct PhCameraFeedSource;
+struct PhScenePointer;
 struct PhSceneObjectDirectory;
 
 class PH_API PhScene : public PhObject {
@@ -119,6 +120,15 @@ public:
   // of this scene (PhCameraFeed::publishCameras). Called on its runtime.
   virtual std::vector<PhCameraFeedSource>
   feedCameras(const PhSceneObjectDirectory &directory) const;
+
+  // A pointer pressed on a picture of this scene (a camera of it on an output
+  // window, its editor view): PhPointerRouter's, posted to this scene's
+  // runtime. Default ignores it.
+  virtual void pointer(const PhScenePointer & /*event*/) {}
+  // Where a pointer on this scene's own pictures goes on (a composite's
+  // canvases, to the cameras they show): published after every step, from the
+  // scene's thread (PhPointerRoutes). Default has none.
+  virtual void publishPointerRoutes() {}
 
   // The scene's contents to and from its file. Each scene type writes its own
   // archive; the base has none.

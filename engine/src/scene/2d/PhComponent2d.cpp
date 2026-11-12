@@ -2,6 +2,7 @@
 #include "PhNode2d.hpp"
 #include "PhReflection.hpp"
 #include "PhScriptHook.hpp"
+#include <memory>
 
 PhComponent2d::PhComponent2d() = default;
 PhComponent2d::~PhComponent2d() = default;
@@ -25,7 +26,39 @@ void PhComponent2d::onSensorExit(PhNode2d *other) {
   phCallScriptHook(this, "onSensorExit", other);
 }
 
+void PhComponent2d::onPointerDown(const PhPointerEvent2d &event) {
+  phCallScriptHook(this, "onPointerDown",
+                   std::make_shared<PhPointerEvent2d>(event));
+}
+void PhComponent2d::onPointerUp(const PhPointerEvent2d &event) {
+  phCallScriptHook(this, "onPointerUp",
+                   std::make_shared<PhPointerEvent2d>(event));
+}
+void PhComponent2d::onPointerEnter(const PhPointerEvent2d &event) {
+  phCallScriptHook(this, "onPointerEnter",
+                   std::make_shared<PhPointerEvent2d>(event));
+}
+void PhComponent2d::onPointerExit(const PhPointerEvent2d &event) {
+  phCallScriptHook(this, "onPointerExit",
+                   std::make_shared<PhPointerEvent2d>(event));
+}
+void PhComponent2d::onPointerMove(const PhPointerEvent2d &event) {
+  phCallScriptHook(this, "onPointerMove",
+                   std::make_shared<PhPointerEvent2d>(event));
+}
+
 PH_REGISTRATION {
+  PhType<PhPointerEvent2d>("PointerEvent2d")
+      .module("Scene2d")
+      .constructor<>()
+      .property("position", &PhPointerEvent2d::position)
+      .meta(PhMeta::Description, "Where in the world")
+      .property("button", &PhPointerEvent2d::button)
+      .meta(PhMeta::Description, "0 left, 1 middle, 2 right")
+      .property("pointer", &PhPointerEvent2d::pointer)
+      .meta(PhMeta::Description,
+            "Which device: a press and its release share one");
+
   PhType<PhComponent2d>("Component2d")
       .module("Scene2d")
       // See PhComponent3d: a scripted component is one of these with a script
@@ -45,5 +78,15 @@ PH_REGISTRATION {
       .virtual_method("onSensorEnter", &PhComponent2d::onSensorEnter)
       .params({"other"})
       .virtual_method("onSensorExit", &PhComponent2d::onSensorExit)
-      .params({"other"});
+      .params({"other"})
+      .virtual_method("onPointerDown", &PhComponent2d::onPointerDown)
+      .params({"event"})
+      .virtual_method("onPointerUp", &PhComponent2d::onPointerUp)
+      .params({"event"})
+      .virtual_method("onPointerEnter", &PhComponent2d::onPointerEnter)
+      .params({"event"})
+      .virtual_method("onPointerExit", &PhComponent2d::onPointerExit)
+      .params({"event"})
+      .virtual_method("onPointerMove", &PhComponent2d::onPointerMove)
+      .params({"event"});
 }

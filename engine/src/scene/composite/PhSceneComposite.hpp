@@ -93,6 +93,11 @@ public:
   // texture at most once per epoch so multiple consumers in a step (editor
   // compositor + window output) share one render instead of re-rendering it.
   void beginRenderEpoch() override;
+
+  // Each canvas's layers that show a camera a pointer is taken to (a 2D
+  // camera's), the topmost first (PhPointerRoutes). Not through a warp: a
+  // warped layer is taken as its rectangle.
+  void publishPointerRoutes() override;
   uint64_t renderEpoch() const;
 
   // Draw every canvas into its master in getCanvasRenderOrder() -- otherwise a

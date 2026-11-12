@@ -322,6 +322,7 @@ private:
   size_t _sceneOpenedCallback = 0;
   // Unsaved state, as the engine tells it (PhSceneServer / PhAssetServer).
   size_t _sceneModifiedCallback = 0;
+  size_t _sceneStateCallback = 0;
   size_t _assetModifiedCallback = 0;
   bool _openingScene = false;
   QStringList _sceneOpenOrder; // explicit scene order (see sceneTabOrder)

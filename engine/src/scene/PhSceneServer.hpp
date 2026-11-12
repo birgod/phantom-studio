@@ -97,6 +97,14 @@ public:
       const std::string &assetPath, const std::string &sceneId, bool modified)>;
   size_t addModifiedCallback(ModifiedCallback callback);
   void removeModifiedCallback(size_t id);
+  // Told whenever an open scene starts, stops, pauses or resumes -- whoever
+  // asked it to: what a front end listens to so a scene played by a script or
+  // a remote tool shows as playing. On the thread that changed it.
+  using StateCallback =
+      std::function<void(const std::string &assetPath,
+                         const std::string &sceneId, PhScene::SceneState)>;
+  size_t addStateCallback(StateCallback callback);
+  void removeStateCallback(size_t id);
 
   bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);
   bool unregisterScene(const std::string &name);

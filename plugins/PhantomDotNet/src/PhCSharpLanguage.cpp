@@ -106,9 +106,12 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
     for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
       if (!parameters.empty())
         parameters += ", ";
-      parameters += csharpTypeOf(parameter.getType()) + " " +
-                    (parameter.getName().empty() ? "arg" + std::to_string(index)
-                                                 : parameter.getName());
+      // A keyword behind `@`: a hook's `event` would not compile otherwise.
+      parameters +=
+          csharpTypeOf(parameter.getType()) + " " +
+          (parameter.getName().empty()
+               ? "arg" + std::to_string(index)
+               : PhScriptNaming::csharpIdentifier(parameter.getName()));
       ++index;
     }
     const std::string returns = csharpTypeOf(hook.signature.getReturnType());

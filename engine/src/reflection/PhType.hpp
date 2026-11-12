@@ -219,6 +219,16 @@ private:
           rawSet(obj, *rawPtr);
         } else if (auto sharedPtr = v.getAs<D>()) {
           rawSet(obj, *sharedPtr);
+        } else if constexpr (std::is_default_constructible_v<D>) {
+          // A script's dict or a JSON object, field by field ({"x": 1, "y": 2}
+          // for a vector). ⚠️ Before, the setter was not called and the write
+          // still reported success, as containers once did.
+          if (auto fields = v.getAs<std::map<std::string, PhVariant>>()) {
+            D built{};
+            if (PhVariantCast::fillFields(PhTypeRegistry::getType<D>(), &built,
+                                          *fields))
+              rawSet(obj, built);
+          }
         }
       };
     } else if constexpr (std::is_arithmetic_v<D> && !std::is_same_v<D, bool>) {
@@ -599,7 +609,8 @@ public:
     requires(std::is_base_of_v<Base, T> && !std::is_same_v<Base, T>)
   PropertyScope readonly_property(std::string_view name,
                                   PropType (Base::*getter)() const) {
-    return readonly_property(name, static_cast<PropType (T::*)() const>(getter));
+    return readonly_property(name,
+                             static_cast<PropType (T::*)() const>(getter));
   }
 
   // property(getter_fn, setter_fn) — lambda-based getter + setter
@@ -649,6 +660,14 @@ public:
           // object arrives with loose elements.
           if (auto converted = PhVariantCast::container<PropType>(value))
             sfn(*instance, *converted);
+        } else if constexpr (std::is_default_constructible_v<PropType>) {
+          // And a value given as its fields, as makeSetter fills one.
+          if (auto fields = value.getAs<std::map<std::string, PhVariant>>()) {
+            PropType built{};
+            if (PhVariantCast::fillFields(PhTypeRegistry::getType<PropType>(),
+                                          &built, *fields))
+              sfn(*instance, built);
+          }
         }
       } else {
         sfn(*instance, value.getValue<PropType>());

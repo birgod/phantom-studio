@@ -124,6 +124,14 @@ public:
   // Whether a backend is moving the bodies.
   bool isPhysicsRunning() const;
 
+  // --- Pointer --------------------------------------------------------------
+
+  // A pointer on a picture of the scene, while it plays: through a camera
+  // (its picture's 0..1, cut to the picture's shape as the camera cuts it) or
+  // the editor's view. Hit-tested as the editor picks (pickNode), and told to
+  // the components of the node it hit (PhComponent2d::onPointer*).
+  void pointer(const PhScenePointer &event) override;
+
   // --- Scene ----------------------------------------------------------------
 
   void updateContent() override;

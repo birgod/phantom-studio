@@ -1,4 +1,6 @@
 #include "PhSceneComposite.hpp"
+#include "PhCameraFeed.hpp"
+#include "PhCameraSourceLayerComponent.hpp"
 #include "PhCanvasLayerComponent.hpp"
 #include "PhCanvasSourceLayerComponent.hpp"
 #include "PhComponentCatalog.hpp"
@@ -6,6 +8,8 @@
 #include "PhGpuCommandBuffer.hpp"
 #include "PhLayer.hpp"
 #include "PhLayerComponent.hpp"
+#include "PhLayerRenderTarget.hpp"
+#include "PhPointerRouting.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhRef.hpp"
 #include "PhReflection.hpp"
@@ -362,6 +366,77 @@ std::vector<PhLayer *> targetCanvases(const PhSceneComposite &scene) {
 
 std::vector<PhLayer *> PhSceneComposite::getCanvasRenderOrder() const {
   return canvasRenderOrder(*this, getCanvases());
+}
+
+namespace {
+
+// A canvas pixel (from the top-left) to the world: the canvas's frame is its
+// rectangle about its pivot, y up -- the frame a canvas renders its master in
+// (PhLayerRenderTarget).
+PhMatrix4f canvasPixelToWorld(const PhLayer &canvas) {
+  const PhVector2f size = canvas.size();
+  const PhVector2f pivot = canvas.pivot();
+  PhMatrix4f m = PhMatrix4f::Identity();
+  m(1, 1) = -1.0f;
+  m(0, 3) = -pivot.x() * size.x();
+  m(1, 3) = (1.0f - pivot.y()) * size.y();
+  return canvas.getWorldMatrix() * m;
+}
+
+// A layer's own frame to 0..1 across it, from its top-left.
+PhMatrix4f layerToUv(const PhLayer &layer) {
+  const PhVector2f size = layer.size();
+  const PhVector2f pivot = layer.pivot();
+  PhMatrix4f m = PhMatrix4f::Identity();
+  if (size.x() <= 0.0f || size.y() <= 0.0f)
+    return m;
+  m(0, 0) = 1.0f / size.x();
+  m(0, 3) = pivot.x();
+  m(1, 1) = -1.0f / size.y();
+  m(1, 3) = 1.0f - pivot.y();
+  return m;
+}
+
+} // namespace
+
+void PhSceneComposite::publishPointerRoutes() {
+  // Republished whole: a canvas gone takes its routes with it.
+  PhPointerRoutes::forgetScene(getId());
+  for (PhLayer *canvas : getCanvases()) {
+    std::vector<PhLayer *> drawn;
+    phCollectDrawLayers(canvas, drawn);
+    std::vector<PhPointerRoute> routes;
+    const PhMatrix4f fromPixel = canvasPixelToWorld(*canvas);
+    // Drawn back to front: the topmost is the last.
+    for (auto it = drawn.rbegin(); it != drawn.rend(); ++it) {
+      PhLayer *layer = *it;
+      auto *source = layer->getEnabledComponent<PhCameraSourceLayerComponent>();
+      if (!source)
+        continue;
+      const auto camera = PhCameraFeed::findCamera(source->getSourceCamera());
+      if (!camera || !camera->pointable)
+        continue;
+      const PhMatrix4f toUv =
+          layerToUv(*layer) * layer->getWorldMatrix().inverse() * fromPixel;
+      PhPointerRoute route;
+      route.sceneId = camera->sceneId;
+      route.cameraId = camera->cameraId;
+      route.m[0] = toUv(0, 0);
+      route.m[1] = toUv(0, 1);
+      route.m[2] = toUv(0, 3);
+      route.m[3] = toUv(1, 0);
+      route.m[4] = toUv(1, 1);
+      route.m[5] = toUv(1, 3);
+      route.content = source->contentRect();
+      const int height = source->pictureHeight();
+      route.aspect = height > 0 ? static_cast<float>(source->pictureWidth()) /
+                                      static_cast<float>(height)
+                                : 1.0f;
+      routes.push_back(std::move(route));
+    }
+    if (!routes.empty())
+      PhPointerRoutes::publish(getId(), canvas->getId(), std::move(routes));
+  }
 }
 
 void PhSceneComposite::renderCanvases(PhGpuCommandBuffer &cb) {

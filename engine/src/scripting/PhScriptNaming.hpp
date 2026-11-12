@@ -46,4 +46,9 @@ PH_API std::string pascalCase(std::string_view name);
 // name the file then fails to register.
 PH_API std::string classIdentifier(std::string_view name);
 
+// A name as C# may write it: a keyword (`event`, `object`) behind `@`. What a
+// generated API and a new script's template both put into the file.
+PH_API bool isCSharpKeyword(const std::string &name);
+PH_API std::string csharpIdentifier(const std::string &name);
+
 } // namespace PhScriptNaming

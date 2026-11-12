@@ -125,6 +125,23 @@ PhVector2f PhCameraComponent2d::pixelToWorld(const PhVector2f &pixel) const {
   return {world.x(), world.y()};
 }
 
+PhVector2f PhCameraComponent2d::pictureToWorld(const PhVector2f &uv,
+                                               float pictureAspect) const {
+  PhVector2f half = halfExtents();
+  const float own = aspect();
+  // Cut as getViewProjectionMatrix(aspect) cuts: wider keeps the width.
+  if (pictureAspect > 0.0f && own > 0.0f) {
+    if (pictureAspect > own)
+      half.y() *= own / pictureAspect;
+    else
+      half.x() *= pictureAspect / own;
+  }
+  const PhVector4f local((uv.x() * 2.0f - 1.0f) * half.x(),
+                         (1.0f - uv.y() * 2.0f) * half.y(), 0.0f, 1.0f);
+  const PhVector4f world = PhVector4f(getViewMatrix().inverse() * local);
+  return {world.x(), world.y()};
+}
+
 void PhCameraComponent2d::drawGizmo(const PhGizmo2dContext &context) {
   const PhVector2f corners[4] = {
       pixelToWorld({0.0f, 0.0f}),
@@ -166,5 +183,8 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("pixelToWorld", &PhCameraComponent2d::pixelToWorld)
       .params({"pixel"})
+      .meta(PhMeta::ReadOnly, true)
+      .method("pictureToWorld", &PhCameraComponent2d::pictureToWorld)
+      .params({"uv", "pictureAspect"})
       .meta(PhMeta::ReadOnly, true);
 }

@@ -1,6 +1,7 @@
 #include "PhScriptNaming.hpp"
 
 #include <cctype>
+#include <set>
 
 namespace PhScriptNaming {
 
@@ -59,6 +60,32 @@ std::string classIdentifier(std::string_view name) {
   if (out.empty() || std::isdigit(static_cast<unsigned char>(out.front())))
     out.insert(out.begin(), '_');
   return out;
+}
+
+// C# keywords, so a member named `object` or `new` does not break the file.
+bool isCSharpKeyword(const std::string &name) {
+  static const std::set<std::string> keywords = {
+      "abstract", "as",       "base",       "bool",      "break",
+      "byte",     "case",     "catch",      "char",      "checked",
+      "class",    "const",    "continue",   "decimal",   "default",
+      "delegate", "do",       "double",     "else",      "enum",
+      "event",    "explicit", "extern",     "false",     "finally",
+      "fixed",    "float",    "for",        "foreach",   "goto",
+      "if",       "implicit", "in",         "int",       "interface",
+      "internal", "is",       "lock",       "long",      "namespace",
+      "new",      "null",     "object",     "operator",  "out",
+      "override", "params",   "private",    "protected", "public",
+      "readonly", "ref",      "return",     "sbyte",     "sealed",
+      "short",    "sizeof",   "stackalloc", "static",    "string",
+      "struct",   "switch",   "this",       "throw",     "true",
+      "try",      "typeof",   "uint",       "ulong",     "unchecked",
+      "unsafe",   "ushort",   "using",      "virtual",   "void",
+      "volatile", "while"};
+  return keywords.contains(name);
+}
+
+std::string csharpIdentifier(const std::string &name) {
+  return isCSharpKeyword(name) ? "@" + name : name;
 }
 
 } // namespace PhScriptNaming

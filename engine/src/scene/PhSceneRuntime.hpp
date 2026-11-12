@@ -266,6 +266,10 @@ public:
   // again by itself after steps that may have changed the scene: an edit, an
   // event, a playing step.
   void setModifiedCallback(std::function<void(bool modified)> callback);
+  // Told when the scene starts, stops, pauses or resumes, whoever asked it to
+  // (the editor's buttons, a script, a remote tool). On the thread that
+  // changed it.
+  void setStateCallback(std::function<void(PhScene::SceneState)> callback);
 
 private:
   // Play-state transitions. The threaded loop stays running independent of

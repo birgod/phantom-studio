@@ -9,7 +9,9 @@
 #include "PhGpuServer.hpp"
 #include "PhNode2d.hpp"
 #include "PhPhysics2dBridge.hpp"
+#include "PhPointerRouting.hpp"
 #include "PhPrimitiveBatch.hpp"
+#include "PhRef.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
 #include "PhScene2dArchive.hpp"
@@ -17,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <unordered_map>
 
 namespace {
 const PhColor kSelectionColor(1.0f, 0.6f, 0.1f, 1.0f);
@@ -77,6 +80,14 @@ struct PhScene2d::Impl {
   int viewportHeight = 600;
   PhVector2f viewCenter{0.0f, 0.0f};
   float viewScale = 100.0f;
+
+  // Each pointer's: the node it is over, the node it pressed, where it was.
+  struct Pointer {
+    PhRef<PhNode2d> over;
+    PhRef<PhNode2d> pressed;
+    PhVector2f at{0.0f, 0.0f};
+  };
+  std::unordered_map<int, Pointer> pointers;
 
   uint64_t renderEpoch = 0;
   uint64_t offscreenEpoch = 0;
@@ -464,7 +475,8 @@ PhScene2d::feedCameras(const PhSceneObjectDirectory &directory) const {
     const PhVector2i resolution = camera->getResolution();
     cameras.push_back({entry.id, getId(),
                        sceneName.empty() ? name : sceneName + " / " + name,
-                       entry.parentId, resolution.x(), resolution.y()});
+                       entry.parentId, resolution.x(), resolution.y(),
+                       /*pointable=*/true});
   }
   return cameras;
 }
@@ -545,11 +557,79 @@ std::vector<PhObject *> PhScene2d::collectObjects() const {
 
 void PhScene2d::onSceneLoad() { _impl->root->load(); }
 void PhScene2d::onSceneUnload() { _impl->root->unload(); }
+namespace {
+
+using PointerHook = void (PhComponent2d::*)(const PhPointerEvent2d &);
+
+// To every enabled component of the node, each looked up again: a script
+// answering may remove the others.
+void tell(PhNode2d *node, PointerHook hook, const PhPointerEvent2d &event) {
+  if (!node)
+    return;
+  std::vector<PhRef<PhComponent2d>> components;
+  for (auto *c : node->getAllComponents())
+    components.emplace_back(c);
+  for (auto &ref : components)
+    if (auto *c = ref.get(); c && c->isEnabled())
+      (c->*hook)(event);
+}
+
+} // namespace
+
+void PhScene2d::pointer(const PhScenePointer &event) {
+  if (getSceneState() != SceneState::Running)
+    return;
+  auto &state = _impl->pointers[event.pointer];
+  using Phase = PhScenePointer::Phase;
+
+  // Where in the world: through the camera that drew the picture, cut to the
+  // picture's shape as it cut it, or the editor's view.
+  std::optional<PhVector2f> world;
+  if (event.phase != Phase::Cancel) {
+    if (event.viewPixel) {
+      world = viewportToWorld(event.pixel.x(), event.pixel.y());
+    } else if (auto *camera = dynamic_cast<PhCameraComponent2d *>(
+                   findObjectById(event.cameraId))) {
+      world = camera->pictureToWorld(event.uv, event.aspect);
+    }
+  }
+  if (world)
+    state.at = *world;
+  const PhPointerEvent2d e{state.at, event.button, event.pointer};
+
+  // Over what now: nothing once it left the picture.
+  PhNode2d *hit = world ? pickNode(*world) : nullptr;
+  if (hit != state.over.get()) {
+    tell(state.over.get(), &PhComponent2d::onPointerExit, e);
+    state.over = PhRef<PhNode2d>(hit);
+    tell(hit, &PhComponent2d::onPointerEnter, e);
+  }
+  PhNode2d *pressed = state.pressed.get();
+  switch (event.phase) {
+  case Phase::Move:
+    tell(pressed ? pressed : hit, &PhComponent2d::onPointerMove, e);
+    break;
+  case Phase::Press:
+    state.pressed = PhRef<PhNode2d>(hit);
+    tell(hit, &PhComponent2d::onPointerDown, e);
+    break;
+  case Phase::Release:
+    // To what was pressed, wherever it is let go: a press elsewhere released
+    // over a node is not its release.
+    state.pressed = {};
+    tell(pressed, &PhComponent2d::onPointerUp, e);
+    break;
+  case Phase::Cancel:
+    break;
+  }
+}
+
 void PhScene2d::onSceneStart() {
   _impl->root->start();
   _impl->physics->start();
 }
 void PhScene2d::onSceneStop() {
+  _impl->pointers.clear();
   _impl->physics->stop();
   _impl->root->stop();
 }

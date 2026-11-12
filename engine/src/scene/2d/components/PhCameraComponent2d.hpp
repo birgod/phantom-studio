@@ -48,6 +48,10 @@ public:
   // Between the world and the picture's pixels.
   PhVector2f worldToPixel(const PhVector2f &world) const;
   PhVector2f pixelToWorld(const PhVector2f &pixel) const;
+  // A point 0..1 across a picture of another shape (from its top-left): the
+  // middle of the frame cut to that shape, as getViewProjectionMatrix(aspect)
+  // draws it. ⚠️ Not by inverting that matrix: its depth row is zero.
+  PhVector2f pictureToWorld(const PhVector2f &uv, float pictureAspect) const;
 
   void drawGizmo(const PhGizmo2dContext &context) override;
 };

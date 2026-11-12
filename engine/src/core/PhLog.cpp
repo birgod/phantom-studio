@@ -31,6 +31,10 @@ void initialize(const std::string &logFile) {
   // Info and above go at once; debug and trace, which can come by the
   // thousand, within a second.
   s_logger->flush_on(spdlog::level::info);
+  // ⚠️ Anything logged before this made the stand-in (get()), registered under
+  // the same name: registering again threw, and took the engine's
+  // initialization with it.
+  spdlog::drop("phantom");
   spdlog::register_logger(s_logger);
   spdlog::flush_every(std::chrono::seconds(1));
 }

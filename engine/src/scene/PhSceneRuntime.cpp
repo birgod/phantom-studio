@@ -23,6 +23,7 @@
 #include "PhPhysicsServer.hpp"
 #include "PhPhysicsWorld.hpp"
 #include "PhPhysicsWorldComponent3d.hpp"
+#include "PhPointerRouting.hpp"
 #include "PhProjectorComponent3d.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhScene.hpp"
@@ -409,6 +410,7 @@ struct PhSceneRuntime::Impl {
   uint64_t lastModifiedCheckTick = 0;
   std::mutex modifiedCallbackMutex;
   std::function<void(bool)> modifiedCallback;
+  std::function<void(PhScene::SceneState)> stateCallback;
 
   void setModified(bool now) {
     if (modified.exchange(now) == now)
@@ -517,6 +519,7 @@ PhSceneRuntime::~PhSceneRuntime() {
   // nothing waits for it any more.
   if (_impl->scene) {
     PhCameraFeed::forgetScene(_impl->scene->getId());
+    PhPointerRoutes::forgetScene(_impl->scene->getId());
     PhSceneBoard::forgetScene(_impl->scene->getId());
   }
 }
@@ -1333,6 +1336,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     std::lock_guard gpuLock(gpuRenderMutex());
     _impl->scene->updateContent();
   }
+  // Where a pointer on what this step draws goes: as it now stands.
+  _impl->scene->publishPointerRoutes();
 
   // New render epoch: scene state is now fixed for this step, so each canvas
   // renders its master once and the requests below (viewport + outputs) share
@@ -2311,8 +2316,28 @@ void PhSceneRuntime::refreshLifecycleSnapshot() {
     snapshot.loaded = _impl->scene->isLoaded();
     snapshot.autoStart = _impl->scene->autoStart();
   }
-  std::lock_guard lock(_impl->lifecycleMutex);
-  _impl->lifecycleSnapshot = std::move(snapshot);
+  const PhScene::SceneState state = snapshot.sceneState;
+  bool changed = false;
+  {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    changed = _impl->lifecycleSnapshot.sceneState != state;
+    _impl->lifecycleSnapshot = std::move(snapshot);
+  }
+  if (!changed)
+    return;
+  std::function<void(PhScene::SceneState)> callback;
+  {
+    std::lock_guard lock(_impl->modifiedCallbackMutex);
+    callback = _impl->stateCallback;
+  }
+  if (callback)
+    callback(state);
+}
+
+void PhSceneRuntime::setStateCallback(
+    std::function<void(PhScene::SceneState)> callback) {
+  std::lock_guard lock(_impl->modifiedCallbackMutex);
+  _impl->stateCallback = std::move(callback);
 }
 
 void PhSceneRuntime::markSaved() {

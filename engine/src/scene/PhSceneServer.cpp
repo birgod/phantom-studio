@@ -13,6 +13,7 @@
 #include "PhNode3d.hpp"
 #include "PhObjectAffinity.hpp"
 #include "PhObjectRegistry.hpp"
+#include "PhPointerRouting.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
 #include "PhSceneObjectDirectory.hpp"
@@ -67,6 +68,10 @@ struct PhSceneServer::Impl {
   std::mutex modifiedMutex;
   std::vector<std::pair<size_t, ModifiedCallback>> modified;
   size_t nextModifiedId = 1;
+  std::vector<std::pair<size_t, StateCallback>> states;
+  size_t nextStateId = 1;
+  // A pointer pressed on a picture of a scene, taken to that scene.
+  PhPointerRouter pointers;
 
   // The path a runtime's scene is registered under now: a rename moves it.
   std::string nameOf(const PhSceneRuntime *runtime) const {
@@ -90,6 +95,21 @@ struct PhSceneServer::Impl {
     }
     for (const auto &callback : callbacks)
       callback(name, sceneId, now);
+  }
+
+  void notifyState(const PhSceneRuntime *runtime, const std::string &sceneId,
+                   PhScene::SceneState state) {
+    const std::string name = nameOf(runtime);
+    if (name.empty())
+      return;
+    std::vector<StateCallback> callbacks;
+    {
+      std::lock_guard lock(modifiedMutex);
+      for (const auto &[id, callback] : states)
+        callbacks.push_back(callback);
+    }
+    for (const auto &callback : callbacks)
+      callback(name, sceneId, state);
   }
 };
 
@@ -143,8 +163,10 @@ void PhSceneServer::finalize() {
   {
     std::unique_lock lock(_impl->mutex);
     for (auto &[_, entry] : _impl->entries)
-      if (entry.runtime)
+      if (entry.runtime) {
         entry.runtime->setModifiedCallback({});
+        entry.runtime->setStateCallback({});
+      }
     _impl->entries.clear();
   }
   _impl->initialized = false;
@@ -449,6 +471,19 @@ void PhSceneServer::removeModifiedCallback(size_t id) {
                 [id](const auto &entry) { return entry.first == id; });
 }
 
+size_t PhSceneServer::addStateCallback(StateCallback callback) {
+  std::lock_guard lock(_impl->modifiedMutex);
+  const size_t id = _impl->nextStateId++;
+  _impl->states.emplace_back(id, std::move(callback));
+  return id;
+}
+
+void PhSceneServer::removeStateCallback(size_t id) {
+  std::lock_guard lock(_impl->modifiedMutex);
+  std::erase_if(_impl->states,
+                [id](const auto &entry) { return entry.first == id; });
+}
+
 bool PhSceneServer::registerScene(const std::string &name,
                                   std::shared_ptr<PhScene> scene) {
   if (!scene) {
@@ -466,6 +501,11 @@ bool PhSceneServer::registerScene(const std::string &name,
                                 sceneId = snapshot.sceneId](bool modified) {
     impl->notifyModified(runtime, sceneId, modified);
   });
+  runtime->setStateCallback(
+      [impl = _impl.get(), runtime = runtime.get(),
+       sceneId = snapshot.sceneId](PhScene::SceneState state) {
+        impl->notifyState(runtime, sceneId, state);
+      });
   _impl->entries[name] = {
       .sceneId = snapshot.sceneId,
       .sceneType = snapshot.sceneType,
@@ -488,6 +528,7 @@ bool PhSceneServer::unregisterScene(const std::string &name) {
 
   if (runtime) {
     runtime->setModifiedCallback({});
+    runtime->setStateCallback({});
     runtime->unload();
   }
   return true;
@@ -677,6 +718,8 @@ void PhSceneServer::resumeAllScenes() {
 }
 
 void PhSceneServer::updateRuntimes() {
+  // Pointers first, so the step they arrive before sees them.
+  _impl->pointers.update();
   std::vector<std::shared_ptr<PhSceneRuntime>> runtimes;
   {
     std::shared_lock lock(_impl->mutex);
