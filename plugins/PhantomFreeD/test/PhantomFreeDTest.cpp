@@ -1,17 +1,25 @@
 #include "PhFreeD.hpp"
 #include "PhFreeDReceiverResource.hpp"
+#include "PhFreeDSenderComponent3d.hpp"
 #include <PhCameraComponent3d.hpp>
 #include <PhLensResource.hpp>
 #include <PhNetworkServer.hpp>
 #include <PhNode3d.hpp>
+#include <PhSerialServer.hpp>
 #include <PhTrackedLensComponent3d.hpp>
 #include <PhTrackedPoseComponent3d.hpp>
 #include <PhUdpSocket.hpp>
 #include <chrono>
 #include <cmath>
 #include <gtest/gtest.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+#endif
 #include <memory>
 #include <numbers>
+#include <random>
 #include <thread>
 
 // No tracker is needed: the messages here are made to the letter of the
@@ -448,3 +456,301 @@ TEST(PhFreeDReceiver, ACameraInASceneLooksWhereTheTrackerSays) {
   EXPECT_NEAR(aside.y(), 0.0f, 1e-3f);
   world.unload();
 }
+
+// ── A serial line ──────────────────────────────────────────────────────────
+
+TEST(PhFreeD, AStreamCutAnywhereGivesEveryMessage) {
+  std::string stream;
+  for (int i = 0; i < 6; ++i) {
+    PhFreeDPacket p;
+    p.camera = static_cast<uint8_t>(i);
+    p.pan = 10.0 * i;
+    stream += phFreeDEncode(p);
+  }
+  // Joining the line in the middle of a message, then a byte at a time, then
+  // in pieces that cut messages anywhere.
+  for (const size_t piece : {size_t(1), size_t(7), size_t(30), size_t(64)}) {
+    PhFreeDStream line;
+    std::vector<PhFreeDPacket> got;
+    for (size_t at = 11; at < stream.size(); at += piece) {
+      const auto some = line.feed(stream.substr(at, piece));
+      got.insert(got.end(), some.begin(), some.end());
+    }
+    ASSERT_EQ(got.size(), 5u) << piece;
+    for (size_t i = 0; i < got.size(); ++i)
+      EXPECT_EQ(got[i].camera, i + 1);
+    // Starting in the middle of one is not a damaged message.
+    EXPECT_EQ(line.rejected(), 0) << piece;
+  }
+}
+
+TEST(PhFreeD, AStreamCountsADamagedMessageOnceInStep) {
+  PhFreeDPacket p;
+  std::string damaged = phFreeDEncode(p);
+  damaged[9] = static_cast<char>(damaged[9] ^ 0x10);
+  PhFreeDStream line;
+  const auto got = line.feed(phFreeDEncode(p) + damaged + phFreeDEncode(p));
+  EXPECT_EQ(got.size(), 2u);
+  EXPECT_EQ(line.rejected(), 1);
+}
+
+#ifndef _WIN32
+namespace {
+
+// The far end of a serial line: a pseudo-terminal, whose other end the serial
+// server opens as it would a real port.
+struct SerialEnd {
+  int master = -1;
+  std::string path;
+  SerialEnd() {
+    master = posix_openpt(O_RDWR | O_NOCTTY);
+    if (master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0)
+      if (const char *name = ptsname(master))
+        path = name;
+  }
+  ~SerialEnd() {
+    if (master >= 0)
+      ::close(master);
+  }
+  void write(const std::string &bytes) {
+    [[maybe_unused]] const auto n = ::write(master, bytes.data(), bytes.size());
+  }
+  // What has come down the line within `ms`.
+  std::string read(int ms) {
+    std::string got;
+    const auto until =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (std::chrono::steady_clock::now() < until) {
+      pollfd pfd{master, POLLIN, 0};
+      if (::poll(&pfd, 1, 10) > 0) {
+        char buffer[256];
+        const auto n = ::read(master, buffer, sizeof(buffer));
+        if (n > 0)
+          got.append(buffer, static_cast<size_t>(n));
+      }
+    }
+    return got;
+  }
+};
+
+} // namespace
+
+TEST(PhFreeDReceiver, ReadsAHeadOnASerialLine) {
+  SerialEnd line;
+  ASSERT_FALSE(line.path.empty());
+  PhSerialServer serial;
+  ASSERT_TRUE(serial.initialize());
+  auto receiver = std::make_shared<PhFreeDReceiverResource>();
+  receiver->setSerialServer(&serial);
+  receiver->setTransport(PhFreeDTransport::Serial);
+  receiver->setSerialPort(line.path);
+  receiver->enable();
+  EXPECT_NE(receiver->getStatus().find("serial port " + line.path),
+            std::string::npos)
+      << receiver->getStatus();
+
+  PhFreeDPacket p;
+  p.camera = 2;
+  p.pan = 45.0;
+  p.x = 500.0;
+  p.y = 1000.0;
+  p.height = 1500.0;
+  // As a line delivers it: half a message, then the rest with more.
+  const std::string message = phFreeDEncode(p);
+  auto pose = receiver->find<PhPoseSensor>();
+  line.write(message.substr(5));
+  line.write(message.substr(0, 13));
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  line.write(message.substr(13) + message);
+  for (int i = 0; i < 200 && pose->frameCount() < 2; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  ASSERT_EQ(pose->frameCount(), 2u);
+  EXPECT_EQ(pose->latest()->position, PhVector3f(0.5f, 1.5f, 1.0f));
+
+  receiver->disable();
+  serial.finalize();
+}
+#endif
+
+// ── Out of a scene ─────────────────────────────────────────────────────────
+
+TEST(PhFreeD, AScenePoseGoesOutAsItComesIn) {
+  std::mt19937 random(7);
+  std::uniform_real_distribution<float> angle(-1.4f, 1.4f);
+  std::uniform_real_distribution<float> place(-20.0f, 20.0f);
+  for (int i = 0; i < 200; ++i) {
+    const PhVector3f position(place(random), place(random), place(random));
+    const PhQuaternionf rotation = PhQuaternionf::fromEulerYXZ(PhVector3f(
+        angle(random), 2.0f * angle(random), angle(random)));
+    PhFreeDPacket p;
+    phFreeDSetPose(p, position, rotation);
+    // Through the message's own units.
+    const auto back = phFreeDDecode(phFreeDEncode(p));
+    ASSERT_EQ(back.size(), 1u);
+    EXPECT_LT((phFreeDPosition(back[0]) - position).norm(), 1e-4f);
+    EXPECT_GT(std::abs(phFreeDRotation(back[0]).dot(rotation)), 1.0f - 1e-6f);
+  }
+}
+
+TEST(PhFreeD, APanGoesOnPastTheBack) {
+  PhFreeDPacket p;
+  const auto at = [](double degrees) {
+    return PhQuaternionf::fromEulerYXZ(
+        PhVector3f(0.0f, static_cast<float>(degrees * kRadian), 0.0f));
+  };
+  phFreeDSetPose(p, PhVector3f::Zero(), at(-179.0), 179.0);
+  EXPECT_NEAR(p.pan, 181.0, 1e-3);
+  phFreeDSetPose(p, PhVector3f::Zero(), at(-100.0), 250.0);
+  // Past what the field holds: back round.
+  EXPECT_NEAR(p.pan, -100.0, 1e-3);
+  phFreeDSetPose(p, PhVector3f::Zero(), at(170.0), 0.0);
+  EXPECT_NEAR(p.pan, 170.0, 1e-3);
+}
+
+namespace {
+
+// A scene camera sending to a receiver on the loopback.
+struct SentCamera {
+  Loopback link;
+  PhNode3d world{"World"};
+  PhNode3d *node = nullptr;
+  PhCameraComponent3d *camera = nullptr;
+  PhFreeDSenderComponent3d *sender = nullptr;
+
+  SentCamera() {
+    node = world.createChild("Camera");
+    auto cameraComponent = std::make_shared<PhCameraComponent3d>();
+    camera = cameraComponent.get();
+    node->addComponent(cameraComponent);
+    auto senderComponent = std::make_shared<PhFreeDSenderComponent3d>();
+    sender = senderComponent.get();
+    node->addComponent(senderComponent);
+    sender->setHost("127.0.0.1");
+    sender->setPort(link.port);
+    sender->setCameraId(9);
+    world.load();
+  }
+  ~SentCamera() { world.unload(); }
+
+  // Steps until the receiver has heard a new message.
+  void step() {
+    auto pose = link.receiver->find<PhPoseSensor>();
+    const uint64_t before = pose->frameCount();
+    for (int i = 0; i < 200 && pose->frameCount() == before; ++i) {
+      sender->lateUpdateContent();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ASSERT_GT(pose->frameCount(), before);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+};
+
+} // namespace
+
+TEST(PhFreeDSender, AReceiverReadsBackTheCameraItSent) {
+  SentCamera scene;
+  scene.node->transform().setPosition(PhVector3f(1.5f, 2.0f, -4.0f));
+  scene.node->transform().setRotation(
+      PhQuaternionf::fromEulerYXZ(PhVector3f(0.3f, 2.5f, -0.2f)));
+  scene.camera->setZoom(0.25f);
+  scene.camera->setFocus(0.75f);
+  scene.step();
+
+  const auto pose = scene.link.receiver->find<PhPoseSensor>()->latest();
+  EXPECT_LT((pose->position - PhVector3f(1.5f, 2.0f, -4.0f)).norm(), 1e-4f);
+  EXPECT_GT(std::abs(pose->rotation.dot(scene.node->transform().rotation())),
+            1.0f - 1e-6f);
+  const auto lens = scene.link.receiver->find<PhLensEncoderSensor>()->latest();
+  EXPECT_NEAR(lens->zoom, 0.25f, 1e-6f);
+  EXPECT_NEAR(lens->focus, 0.75f, 1e-6f);
+  EXPECT_EQ(scene.link.receiver->getRawZoom(), 0x400000);
+  for (int i = 0; i < 100 && scene.sender->getStatus().find("Sending to") ==
+                                 std::string::npos;
+       ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  EXPECT_NE(scene.sender->getStatus().find("Sending to 127.0.0.1"),
+            std::string::npos)
+      << scene.sender->getStatus();
+}
+
+TEST(PhFreeDSender, SendsTheRingsAnEncoderTurns) {
+  SentCamera scene;
+  scene.camera->setZoom(0.0f);
+  scene.camera->setLiveRings(0.5f, 0.2f, std::nullopt);
+  scene.sender->setZoomWide(1000);
+  scene.sender->setZoomTele(3000);
+  scene.step();
+  EXPECT_EQ(scene.link.receiver->getRawZoom(), 2000);
+  EXPECT_EQ(scene.link.receiver->getRawFocus(),
+            static_cast<int>(std::lround(0.2 * 0xFFFFFF)));
+}
+
+TEST(PhFreeDSender, SendsFromItsOrigin) {
+  SentCamera scene;
+  PhNode3d *studio = scene.world.createChild("Studio");
+  studio->transform().setPosition(PhVector3f(10.0f, 0.0f, 5.0f));
+  studio->transform().setRotation(
+      PhQuaternionf::fromEulerYXZ(PhVector3f(0.0f, 1.0f, 0.0f)));
+  scene.sender->setOrigin(PhRef<PhNode3d>(studio));
+  scene.node->transform().setPosition(PhVector3f(11.0f, 1.5f, 6.0f));
+  scene.step();
+
+  const PhMatrix4f expected =
+      studio->getWorldMatrix().inverse() * scene.node->getWorldMatrix();
+  const auto pose = scene.link.receiver->find<PhPoseSensor>()->latest();
+  EXPECT_LT((pose->position - PhVector3f(expected(0, 3), expected(1, 3),
+                                         expected(2, 3)))
+                .norm(),
+            1e-4f);
+  // The studio is turned a radian; the camera is not, so seen from the studio
+  // it is turned back by as much.
+  const PhQuaternionf back =
+      PhQuaternionf::fromEulerYXZ(PhVector3f(0.0f, -1.0f, 0.0f));
+  EXPECT_GT(std::abs(pose->rotation.dot(back)), 1.0f - 1e-6f);
+}
+
+TEST(PhFreeDSender, StopsWhenDisabled) {
+  SentCamera scene;
+  scene.step();
+  scene.sender->setEnabled(false);
+  EXPECT_EQ(scene.sender->getStatus(), "Not in use.");
+  auto pose = scene.link.receiver->find<PhPoseSensor>();
+  const uint64_t count = pose->frameCount();
+  scene.sender->lateUpdateContent();
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_EQ(pose->frameCount(), count);
+}
+
+#ifndef _WIN32
+TEST(PhFreeDSender, SendsDownASerialLine) {
+  SerialEnd line;
+  ASSERT_FALSE(line.path.empty());
+  PhSerialServer serial;
+  ASSERT_TRUE(serial.initialize());
+  {
+    PhNode3d world{"World"};
+    PhNode3d *node = world.createChild("Camera");
+    node->transform().setPosition(PhVector3f(0.5f, 1.5f, 1.0f));
+    auto component = std::make_shared<PhFreeDSenderComponent3d>();
+    PhFreeDSenderComponent3d *sender = component.get();
+    node->addComponent(component);
+    sender->setSerialServer(&serial);
+    sender->setTransport(PhFreeDTransport::Serial);
+    sender->setSerialPort(line.path);
+    world.load();
+    for (int i = 0; i < 3; ++i) {
+      sender->lateUpdateContent();
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    PhFreeDStream heard;
+    const auto got = heard.feed(line.read(100));
+    ASSERT_FALSE(got.empty());
+    EXPECT_EQ(got.back().camera, 1);
+    EXPECT_NEAR(got.back().x, 500.0, 0.1);
+    EXPECT_NEAR(got.back().y, 1000.0, 0.1);
+    EXPECT_NEAR(got.back().height, 1500.0, 0.1);
+    world.unload();
+  }
+  serial.finalize();
+}
+#endif

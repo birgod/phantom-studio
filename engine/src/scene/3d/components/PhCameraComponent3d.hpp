@@ -111,6 +111,11 @@ public:
   // place of the three above, and not saved.
   void setLiveRings(float zoom, float focus, const std::optional<float> &iris);
   void clearLiveRings();
+  // The rings looked through now: the live ones while an encoder moves them,
+  // else the three above.
+  float getZoomInEffect() const;
+  float getFocusInEffect() const;
+  float getIrisInEffect() const;
   // What the lens says at those: metres, and an f-number. 0 when not measured.
   float getFocusDistance() const;
   float getAperture() const;

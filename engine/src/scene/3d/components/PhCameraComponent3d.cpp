@@ -478,6 +478,16 @@ void PhCameraComponent3d::setZoom(float zoom) {
 
 float PhCameraComponent3d::getFocus() const { return _impl->optics.getFocus(); }
 
+float PhCameraComponent3d::getZoomInEffect() const {
+  return _impl->optics.zoomInEffect();
+}
+float PhCameraComponent3d::getFocusInEffect() const {
+  return _impl->optics.focusInEffect();
+}
+float PhCameraComponent3d::getIrisInEffect() const {
+  return _impl->optics.irisInEffect();
+}
+
 void PhCameraComponent3d::setFocus(float focus) {
   if (_impl->optics.getFocus() == focus)
     return;

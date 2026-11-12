@@ -6,6 +6,7 @@
 #include <PhLog.hpp>
 #include <PhNetworkServer.hpp>
 #include <PhReflection.hpp>
+#include <PhSerialServer.hpp>
 #include <algorithm>
 #include <atomic>
 #include <format>
@@ -15,7 +16,9 @@
 
 namespace {
 
-constexpr int kDefaultPort = 40000;
+constexpr int kDefaultPort = kPhFreeDDefaultPort;
+constexpr int kSerialTransport = static_cast<int>(PhFreeDTransport::Serial);
+constexpr int kNetworkTransport = static_cast<int>(PhFreeDTransport::Network);
 constexpr int kAnyCamera = 255;
 constexpr int kMost24 = 0xFFFFFF;
 constexpr int kMost16 = 0xFFFF;
@@ -46,7 +49,9 @@ std::string camerasText(const std::set<int> &cameras, int following) {
 
 struct PhFreeDReceiverResource::Impl {
   PhFreeDReceiverResource *owner = nullptr;
+  PhFreeDTransport transport = PhFreeDTransport::Network;
   int port = kDefaultPort;
+  std::string serialPort;
   std::atomic<int> cameraId{kAnyCamera};
   std::atomic<int> zoomWide{0};
   std::atomic<int> zoomTele{kMost24};
@@ -56,6 +61,7 @@ struct PhFreeDReceiverResource::Impl {
   std::atomic<int> irisOpen{0};
   std::atomic<int> irisClosed{kMost16};
   PhNetworkServer *injected = nullptr;
+  PhSerialServer *injectedSerial = nullptr;
   std::shared_ptr<PhPoseSensor> pose =
       std::make_shared<PhPoseSensor>("Pose", kHistory);
   std::shared_ptr<PhLensEncoderSensor> lens =
@@ -68,6 +74,7 @@ struct PhFreeDReceiverResource::Impl {
 
   std::mutex mutex; // the stream's state below
   PhArrivalClock clock;
+  PhFreeDStream line; // the serial line's bytes between chunks
   int following = -1;
   std::set<int> heard;
   uint64_t sequence = 0;
@@ -76,6 +83,8 @@ struct PhFreeDReceiverResource::Impl {
 
   PhNetworkServer *server = nullptr;
   PhNetworkServer::UdpSubscription subscription = 0;
+  PhSerialServer *serial = nullptr;
+  PhSerialServer::Subscription serialSubscription = 0;
   std::jthread watchdog;
 
   mutable std::mutex statusMutex;
@@ -91,22 +100,37 @@ struct PhFreeDReceiverResource::Impl {
   void forgetStream() {
     std::lock_guard lock(mutex);
     clock.reset();
+    line.reset();
     following = -1;
     heard.clear();
     rejected = 0;
     sequence = 0;
   }
 
+  // Where it listens, for the status.
+  std::string where() const {
+    return transport == PhFreeDTransport::Serial
+               ? std::format("serial port {}", serialPort)
+               : std::format("UDP port {}", port);
+  }
+
   void receive(const std::string &data) {
-    int bad = 0;
-    const auto packets = phFreeDDecode(data, &bad);
     const int64_t now = PhFrameStamp::now();
     std::lock_guard lock(mutex);
+    int bad = 0;
+    std::vector<PhFreeDPacket> packets;
+    if (transport == PhFreeDTransport::Serial) {
+      const int before = line.rejected();
+      packets = line.feed(data);
+      bad = line.rejected() - before;
+    } else {
+      packets = phFreeDDecode(data, &bad);
+    }
     if (bad > 0) {
       rejected += bad;
       if (!warned) {
         warned = true;
-        PH_LOG_WARN("FreeD: a message on port {} failed its checksum", port);
+        PH_LOG_WARN("FreeD: a message on {} failed its checksum", where());
       }
     }
     const int wanted = cameraId;
@@ -152,17 +176,16 @@ struct PhFreeDReceiverResource::Impl {
     std::lock_guard lock(mutex);
     std::string text;
     if (last == 0)
-      text = std::format("Listening on UDP port {}; nothing heard yet.", port);
+      text = std::format("Listening on {}; nothing heard yet.", where());
     else if (PhFrameStamp::now() - last >= kQuietNs)
-      text = std::format("Listening on UDP port {}; the camera has gone quiet.",
-                         port);
+      text =
+          std::format("Listening on {}; the camera has gone quiet.", where());
     else if (following < 0)
-      text = std::format("On UDP port {}: camera {} is not among those heard "
-                         "({}).",
-                         port, cameraId.load(), camerasText(heard, -1));
+      text = std::format("On {}: camera {} is not among those heard ({}).",
+                         where(), cameraId.load(), camerasText(heard, -1));
     else
-      text = std::format("Receiving camera {} on UDP port {} at {:.1f} Hz.",
-                         following, port, clock.rateHz());
+      text = std::format("Receiving camera {} on {} at {:.1f} Hz.", following,
+                         where(), clock.rateHz());
     if (const std::string others = camerasText(heard, following);
         following >= 0 && !others.empty())
       text += std::format(" Also heard {}: Camera Id chooses.", others);
@@ -171,16 +194,13 @@ struct PhFreeDReceiverResource::Impl {
     return text;
   }
 
-  void start() {
-    stop();
+  bool listenToNetwork() {
     server = injected ? injected
                       : PhEngine::getInstance().getSubsystem<PhNetworkServer>();
     if (!server) {
       report("No network.");
-      return;
+      return false;
     }
-    forgetStream();
-    lastPacketNs = 0;
     subscription = server->subscribeUdp(
         static_cast<uint16_t>(port),
         [this](const std::string &data, const PhEndpoint &) { receive(data); });
@@ -189,9 +209,44 @@ struct PhFreeDReceiverResource::Impl {
                          "hold it.",
                          port));
       PH_LOG_WARN("FreeD: cannot listen on UDP port {}", port);
-      return;
+      return false;
     }
-    report(std::format("Listening on UDP port {}; nothing heard yet.", port));
+    return true;
+  }
+
+  bool listenToSerial() {
+    if (serialPort.empty()) {
+      report("No serial port: Serial Port names the line the head is on.");
+      return false;
+    }
+    serial = injectedSerial
+                 ? injectedSerial
+                 : PhEngine::getInstance().getSubsystem<PhSerialServer>();
+    if (!serial) {
+      report("No serial ports.");
+      return false;
+    }
+    serialSubscription = serial->subscribe(
+        serialPort, phFreeDSerialLine(),
+        [this](const std::string &chunk) { receive(chunk); });
+    if (!serialSubscription) {
+      report(std::format("Cannot open serial port {}: it may not be there, or "
+                         "be open at another speed.",
+                         serialPort));
+      PH_LOG_WARN("FreeD: cannot open serial port {}", serialPort);
+      return false;
+    }
+    return true;
+  }
+
+  void start() {
+    stop();
+    forgetStream();
+    lastPacketNs = 0;
+    if (!(transport == PhFreeDTransport::Serial ? listenToSerial()
+                                                : listenToNetwork()))
+      return;
+    report(std::format("Listening on {}; nothing heard yet.", where()));
     watchdog = std::jthread([this](std::stop_token stop) {
       int64_t lastCleared = PhFrameStamp::now();
       while (!stop.stop_requested()) {
@@ -230,8 +285,12 @@ struct PhFreeDReceiverResource::Impl {
     }
     if (server && subscription)
       server->unsubscribeUdp(subscription);
+    if (serial && serialSubscription)
+      serial->unsubscribe(serialSubscription);
     server = nullptr;
     subscription = 0;
+    serial = nullptr;
+    serialSubscription = 0;
     owner->setStreaming(false);
   }
 };
@@ -253,14 +312,43 @@ PhFreeDReceiverResource::~PhFreeDReceiverResource() {
   _impl->stop();
 }
 
+PhFreeDTransport PhFreeDReceiverResource::getTransport() const {
+  return _impl->transport;
+}
+void PhFreeDReceiverResource::setTransport(PhFreeDTransport transport) {
+  if (_impl->transport == transport)
+    return;
+  // receive() reads it on the listener's thread: no listener while it changes.
+  _impl->stop();
+  _impl->transport = transport;
+  if (isEnabled())
+    _impl->start();
+  notifyPropertyChanged("transport");
+}
+
 int PhFreeDReceiverResource::getPort() const { return _impl->port; }
 void PhFreeDReceiverResource::setPort(int port) {
   if (_impl->port == port)
     return;
+  // The watchdog reads it: nothing listens while it changes.
+  _impl->stop();
   _impl->port = port;
-  if (_impl->subscription)
+  if (isEnabled())
     _impl->start();
   notifyPropertyChanged("port");
+}
+
+const std::string &PhFreeDReceiverResource::getSerialPort() const {
+  return _impl->serialPort;
+}
+void PhFreeDReceiverResource::setSerialPort(const std::string &path) {
+  if (_impl->serialPort == path)
+    return;
+  _impl->stop();
+  _impl->serialPort = path;
+  if (isEnabled())
+    _impl->start();
+  notifyPropertyChanged("serialPort");
 }
 
 int PhFreeDReceiverResource::getCameraId() const { return _impl->cameraId; }
@@ -318,6 +406,10 @@ void PhFreeDReceiverResource::setNetworkServer(PhNetworkServer *server) {
   _impl->injected = server;
 }
 
+void PhFreeDReceiverResource::setSerialServer(PhSerialServer *server) {
+  _impl->injectedSerial = server;
+}
+
 void PhFreeDReceiverResource::stopAll() {
   std::lock_guard lock(gLiveMutex);
   for (auto *receiver : gLive)
@@ -332,6 +424,11 @@ void PhFreeDReceiverResource::onDisable() {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhFreeDTransport>("FreeDTransport")
+      .module("FreeD")
+      .value("Network", PhFreeDTransport::Network)
+      .value("Serial", PhFreeDTransport::Serial);
+
   PhType<PhFreeDReceiverResource>("FreeDReceiverResource")
       .module("FreeD")
       .constructor<>()
@@ -339,9 +436,28 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("FreeD Receiver"))
+      .property("transport", &PhFreeDReceiverResource::getTransport,
+                &PhFreeDReceiverResource::setTransport)
+      .meta(PhMeta::Description,
+            "UDP, or the serial line (RS-422, 38400 baud 8O1) a head sends "
+            "on.")
       .property("port", &PhFreeDReceiverResource::getPort,
                 &PhFreeDReceiverResource::setPort)
+      .meta(PhMeta::EditorVisibleWhen, "transport")
+      .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description, "The UDP port the camera tracker sends to.")
+      .property(
+          "serialPort",
+          [](const PhFreeDReceiverResource &r) { return r.getSerialPort(); },
+          [](PhFreeDReceiverResource &r, const std::string &v) {
+            r.setSerialPort(v);
+          })
+      .meta(PhMeta::Widget, "serialPort")
+      .meta(PhMeta::EditorVisibleWhen, "transport")
+      .meta(PhMeta::EditorVisibleEquals, kSerialTransport)
+      .meta(PhMeta::Description,
+            "The serial port the head is on (COM3, /dev/ttyUSB0), through an "
+            "RS-422 adapter.")
       .property("cameraId", &PhFreeDReceiverResource::getCameraId,
                 &PhFreeDReceiverResource::setCameraId)
       .meta(PhMeta::Min, 0)

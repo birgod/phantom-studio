@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhQuaternion.hpp>
+#include <PhSerial.hpp>
 #include <PhVector.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -35,6 +36,18 @@ struct PhFreeDPacket {
 };
 
 inline constexpr size_t kPhFreeDPacketSize = 29;
+inline constexpr int kPhFreeDDefaultPort = 40000;
+
+// The serial line the operators guide defines: RS-422 at 38.4 kbaud, 8 data
+// bits, odd parity, one stop bit.
+inline PhSerialConfig phFreeDSerialLine() {
+  PhSerialConfig config;
+  config.baud = 38400;
+  config.dataBits = 8;
+  config.parity = PhSerialParity::Odd;
+  config.stopBits = PhSerialStopBits::One;
+  return config;
+}
 
 std::string phFreeDEncode(const PhFreeDPacket &packet);
 
@@ -43,8 +56,32 @@ std::string phFreeDEncode(const PhFreeDPacket &packet);
 std::vector<PhFreeDPacket> phFreeDDecode(const std::string &data,
                                          int *rejected = nullptr);
 
+// D1 messages as a serial line carries them: chunks that end anywhere, and a
+// first chunk that starts in the middle of one. What a chunk leaves of a
+// message waits for the next. A message that fails its checksum counts only
+// once the stream has been in step: before that, a byte that happens to be
+// 0xD1 inside a message is not a damaged message.
+class PhFreeDStream {
+public:
+  std::vector<PhFreeDPacket> feed(const std::string &chunk);
+  int rejected() const { return _rejected; }
+  void reset();
+
+private:
+  std::string _pending;
+  bool _inStep = false;
+  int _rejected = 0;
+};
+
 // Into a scene's axes -- x right, y up, z forward, left handed, metres, looking
 // down +z at no rotation. X stays, Y and Z swap: a mirror, as for any right
 // handed Z-up source.
 PhVector3f phFreeDPosition(const PhFreeDPacket &packet);
 PhQuaternionf phFreeDRotation(const PhFreeDPacket &packet);
+
+// The other way: a pose in a scene's axes into the message's pan, tilt, roll
+// and position. Of the pans a whole turn apart, the one nearest `nearPan`:
+// the field reaches +-256 degrees, so a head panning on past the back keeps
+// going rather than jumping a turn, as long as it can.
+void phFreeDSetPose(PhFreeDPacket &packet, const PhVector3f &position,
+                    const PhQuaternionf &rotation, double nearPan = 0.0);

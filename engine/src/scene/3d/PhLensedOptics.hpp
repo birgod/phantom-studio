@@ -35,6 +35,12 @@ public:
   // and never saved: following an encoder does not edit the scene.
   void setLiveRings(float zoom, float focus, const std::optional<float> &iris);
   void clearLiveRings() { _live = false; }
+  // The rings looked through: the live ones while something moves them.
+  float zoomInEffect() const { return _live ? _liveZoom : _zoom; }
+  float focusInEffect() const { return _live ? _liveFocus : _focus; }
+  float irisInEffect() const {
+    return _live && _liveIris ? *_liveIris : _iris;
+  }
 
   // The lens now. Invalid intrinsics when it has nothing measured.
   const PhLensState &state() const;

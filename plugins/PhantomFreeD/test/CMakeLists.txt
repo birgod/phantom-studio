@@ -2,6 +2,7 @@ add_executable(PhantomFreeDTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomFreeDTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhFreeD.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhFreeDReceiverResource.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhFreeDSenderComponent3d.cpp
 )
 
 target_include_directories(PhantomFreeDTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
