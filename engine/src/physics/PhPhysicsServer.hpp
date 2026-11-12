@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhObject.hpp"
+#include "PhPhysics2d.hpp"
 #include "PhPhysicsProvider.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
@@ -43,4 +44,17 @@ public:
 
   // Every backend with the features it supports, in registration order.
   std::vector<PhPhysicsProviderInfo> getProviders() const;
+
+  // --- 2D -------------------------------------------------------------------
+
+  void register2dProvider(const std::shared_ptr<PhPhysics2dProvider> &provider);
+  // ⚠️ Destroys every world the provider made before it returns: they are its
+  // module's code. A world handed out (create2dWorld) then does nothing.
+  void unregister2dProvider(const std::string &name);
+  std::vector<std::string> get2dProviderNames() const;
+  // The named backend's, the first registered when the name is empty or
+  // unknown; null when there is none.
+  std::unique_ptr<PhPhysics2dWorld>
+  create2dWorld(const std::string &provider, const PhPhysics2dWorldDesc &desc,
+                std::string *made = nullptr);
 };

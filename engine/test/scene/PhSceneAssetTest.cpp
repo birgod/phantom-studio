@@ -133,6 +133,7 @@ TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
   for (const auto &[type, kind] :
        {std::pair{"Scene3d", PhScene::SceneType::Scene3D},
         std::pair{"SceneComposite", PhScene::SceneType::SceneComposite},
+        std::pair{"Scene2d", PhScene::SceneType::Scene2D},
         std::pair{"GraphScene", PhScene::SceneType::SceneGraph}}) {
     const fs::path asset = root / "assets" / (std::string(type) + ".asset");
     const std::string path = PhFilePath::toUtf8(asset);
@@ -147,6 +148,11 @@ TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
     const std::string opened = scenes->openSceneAsset(path);
     ASSERT_FALSE(opened.empty()) << type;
     EXPECT_EQ(scenes->getSceneTypeForId(opened), kind) << type;
+    // A new scene opens stopped: nobody pressed play.
+    EXPECT_FALSE(fresh->autoStart()) << type;
+    EXPECT_FALSE(
+        scenes->getRuntimeForSceneId(opened)->lifecycleSnapshot().autoStart)
+        << type;
     ASSERT_TRUE(scenes->saveSceneAsset(path)) << type;
     ASSERT_TRUE(scenes->unregisterScene(path)) << type;
 

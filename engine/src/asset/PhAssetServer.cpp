@@ -680,6 +680,11 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     auto scene = sceneType ? std::static_pointer_cast<PhScene>(
                                  sceneType->create().getObjectRef())
                            : nullptr;
+    // ⚠️ Stopped: the file says whether it was left running, and a scene's
+    // own default is "running". Without this every new scene began playing
+    // the moment it was first opened.
+    if (scene)
+      scene->setAutoStart(false);
     if (!scene || !scene->saveToFile(pathString(dataPath)))
       return false;
   } else if (createsSourceFile(canonicalType)) {

@@ -18,6 +18,8 @@
 !PhantomAssimp/**
 !PhantomAzureKinect/
 !PhantomAzureKinect/**
+!PhantomBox2D/
+!PhantomBox2D/**
 !PhantomBullet/
 !PhantomBullet/**
 !PhantomClaude/

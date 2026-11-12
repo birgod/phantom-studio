@@ -8,6 +8,7 @@
 #include "PhGpuDevice.hpp"
 #include "PhGpuServer.hpp"
 #include "PhNode2d.hpp"
+#include "PhPhysics2dBridge.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include "PhRenderTextureResource.hpp"
@@ -69,6 +70,7 @@ PhRectf worldRect(const PhMatrix4f &world, const PhRectf &local) {
 
 struct PhScene2d::Impl {
   std::unique_ptr<PhNode2d> root;
+  std::unique_ptr<PhPhysics2dBridge> physics;
   std::vector<std::unique_ptr<PhNode2d>> pendingDestroy;
 
   int viewportWidth = 800;
@@ -123,11 +125,13 @@ PhScene2d::PhScene2d()
     : PhScene(SceneType::Scene2D), _impl(std::make_unique<Impl>()) {
   _impl->root = std::make_unique<PhNode2d>("Root");
   _impl->root->setScene(this);
+  _impl->physics = std::make_unique<PhPhysics2dBridge>(*this);
 }
 
 PhScene2d::~PhScene2d() {
   if (getSceneState() != SceneState::Stopped)
     stop();
+  _impl->physics.reset();
   if (isLoaded())
     unload();
 }
@@ -541,11 +545,28 @@ std::vector<PhObject *> PhScene2d::collectObjects() const {
 
 void PhScene2d::onSceneLoad() { _impl->root->load(); }
 void PhScene2d::onSceneUnload() { _impl->root->unload(); }
-void PhScene2d::onSceneStart() { _impl->root->start(); }
-void PhScene2d::onSceneStop() { _impl->root->stop(); }
+void PhScene2d::onSceneStart() {
+  _impl->root->start();
+  _impl->physics->start();
+}
+void PhScene2d::onSceneStop() {
+  _impl->physics->stop();
+  _impl->root->stop();
+}
+// Scripts first (they push the bodies), then the physics, which moves the
+// nodes for what is drawn next.
 void PhScene2d::onSceneUpdate(double deltaTime) {
   _impl->root->update(deltaTime);
+  _impl->physics->update(deltaTime);
 }
+
+PhPhysics2dRayHit PhScene2d::raycast(const PhVector2f &origin,
+                                     const PhVector2f &direction,
+                                     float distance, uint32_t mask) const {
+  return _impl->physics->raycast(origin, direction, distance, mask);
+}
+
+bool PhScene2d::isPhysicsRunning() const { return _impl->physics->isRunning(); }
 
 bool PhScene2d::dispatchEvent(const PhEvent &event) {
   if (auto *resize = std::get_if<PhViewportResizeEvent>(&event))
@@ -615,5 +636,13 @@ PH_REGISTRATION {
       .params({"coverage"})
       .defaults({0.9f})
       .method("setViewportSize", &PhScene2d::setViewportSize)
-      .params({"width", "height"});
+      .params({"width", "height"})
+      .method("raycast", &PhScene2d::raycast)
+      .params({"origin", "direction", "distance", "mask"})
+      .defaults({0xffffffffu})
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The nearest collider along a ray, while playing")
+      .method("isPhysicsRunning", &PhScene2d::isPhysicsRunning)
+      .meta(PhMeta::ReadOnly, true);
 }

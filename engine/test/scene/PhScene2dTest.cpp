@@ -1,13 +1,16 @@
 #include <PhCameraComponent2d.hpp>
+#include <PhColliderComponent2d.hpp>
 #include <PhComponent2d.hpp>
 #include <PhCreateNodeCommand.hpp>
 #include <PhDeleteNodeCommand.hpp>
+#include <PhJointComponent2d.hpp>
 #include <PhLayer.hpp>
 #include <PhLayerComponent.hpp>
 #include <PhMoveGizmoComponent2d.hpp>
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
+#include <PhRigidBodyComponent2d.hpp>
 #include <PhScene2d.hpp>
 #include <PhScene2dArchive.hpp>
 #include <PhScene3d.hpp>
@@ -327,4 +330,79 @@ TEST(PhScene2dTest, EulerAnglesStayAsTyped) {
   node.transform().setRotation(PhQuaternionf::Identity());
   EXPECT_TRUE(node.eulerAngles().isApprox(PhVector3f(0.0f, 360.0f, 0.0f)) ||
               node.eulerAngles().isZero(1e-4f));
+}
+
+// The physics components come back as they were: a polygon's points, and the
+// node a joint holds by reference.
+TEST(PhScene2dTest, PhysicsComponentsComeBackFromTheArchive) {
+  PhScene2d scene;
+  PhNode2d *anchor = scene.createNode("Anchor");
+  PhNode2d *door = scene.createNode("Door");
+  auto body = std::make_shared<PhRigidBodyComponent2d>();
+  body->setMotion(PhBody2dMotion::Kinematic);
+  body->setMass(3.0f);
+  body->setFixedRotation(true);
+  door->addComponent(body);
+  auto collider = std::make_shared<PhColliderComponent2d>();
+  collider->setShape(PhShape2dType::Polygon);
+  collider->setPoints({{0, 0}, {2, 0}, {1, 1.5f}});
+  collider->setSensor(true);
+  collider->setLayer(4);
+  door->addComponent(collider);
+  auto joint = std::make_shared<PhJointComponent2d>();
+  joint->setType(PhJoint2dType::Wheel);
+  joint->setConnected(PhRef<PhNode2d>(anchor));
+  joint->setAnchor({0.5f, -0.25f});
+  joint->setEnableMotor(true);
+  joint->setMotorSpeed(90.0f);
+  door->addComponent(joint);
+
+  const PhArchive archive = PhScene2dArchive::saveScene(scene);
+  PhScene2d copy;
+  ASSERT_TRUE(PhScene2dArchive::loadScene(copy, archive));
+  PhNode2d *loaded = copy.getRootNode()->getChild(1);
+  auto *b = loaded->getComponent<PhRigidBodyComponent2d>();
+  auto *c = loaded->getComponent<PhColliderComponent2d>();
+  auto *j = loaded->getComponent<PhJointComponent2d>();
+  ASSERT_TRUE(b && c && j);
+  EXPECT_EQ(b->getMotion(), PhBody2dMotion::Kinematic);
+  EXPECT_FLOAT_EQ(b->getMass(), 3.0f);
+  EXPECT_TRUE(b->getFixedRotation());
+  EXPECT_EQ(c->getShape(), PhShape2dType::Polygon);
+  ASSERT_EQ(c->getPoints().size(), 3u);
+  EXPECT_FLOAT_EQ(c->getPoints()[2].y(), 1.5f);
+  EXPECT_TRUE(c->isSensor());
+  EXPECT_EQ(c->getLayer(), 4u);
+  EXPECT_EQ(j->getType(), PhJoint2dType::Wheel);
+  EXPECT_EQ(j->getConnected().get(), copy.getRootNode()->getChild(0));
+  EXPECT_FLOAT_EQ(j->getAnchor().y(), -0.25f);
+  EXPECT_TRUE(j->getEnableMotor());
+  EXPECT_FLOAT_EQ(j->getMotorSpeed(), 90.0f);
+}
+
+// A collider says where it is in its node's frame: its outline is what the
+// editor draws and picks.
+TEST(PhScene2dTest, AColliderIsWhereItsOutlineIs) {
+  PhColliderComponent2d box;
+  box.setSize({2.0f, 1.0f});
+  box.setOffset({1.0f, 0.0f});
+  box.setAngle(90.0f);
+  const auto bounds = box.localBounds();
+  ASSERT_TRUE(bounds);
+  EXPECT_NEAR(bounds->width(), 1.0f, 1e-5f);
+  EXPECT_NEAR(bounds->height(), 2.0f, 1e-5f);
+  EXPECT_NEAR(bounds->x(), 0.5f, 1e-5f);
+
+  // Into a body whose frame is the node's own, scaled by 3.
+  PhMatrix4f toBody = PhMatrix4f::Identity();
+  toBody(0, 0) = 3.0f;
+  toBody(1, 1) = 3.0f;
+  PhColliderComponent2d round;
+  round.setShape(PhShape2dType::Circle);
+  round.setRadius(0.5f);
+  round.setOffset({1.0f, 1.0f});
+  const PhPhysics2dShape shape = round.describe(toBody);
+  EXPECT_NEAR(shape.radius, 1.5f, 1e-5f);
+  EXPECT_NEAR(shape.center.x(), 3.0f, 1e-5f);
+  EXPECT_EQ(shape.id, round.getId());
 }

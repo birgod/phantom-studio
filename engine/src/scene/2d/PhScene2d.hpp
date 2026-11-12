@@ -3,6 +3,7 @@
 #include "PhApi.hpp"
 #include "PhGpuTexture.hpp"
 #include "PhMatrix.hpp"
+#include "PhPhysics2d.hpp"
 #include "PhRect.hpp"
 #include "PhScene.hpp"
 #include "PhVariant.hpp"
@@ -111,6 +112,17 @@ public:
   // What its components cover, in the world; empty for a node with nothing
   // drawn.
   static std::optional<PhRectf> worldBounds(const PhNode2d &node);
+
+  // --- Physics --------------------------------------------------------------
+
+  // The nearest collider from `origin` along `direction`, up to `distance`,
+  // of those whose layer `mask` takes. Only while playing: the physics exists
+  // then.
+  PhPhysics2dRayHit raycast(const PhVector2f &origin,
+                            const PhVector2f &direction, float distance,
+                            uint32_t mask = 0xffffffffu) const;
+  // Whether a backend is moving the bodies.
+  bool isPhysicsRunning() const;
 
   // --- Scene ----------------------------------------------------------------
 
