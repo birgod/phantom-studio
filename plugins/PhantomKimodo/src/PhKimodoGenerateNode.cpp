@@ -8,28 +8,11 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
 #include <system_error>
 
 namespace {
 
 constexpr double kDefaultSeconds = 4.0;
-
-// One segment per non-empty line.
-std::vector<PhKimodoSegment> segmentsOf(const std::string &prompt,
-                                        double seconds) {
-  std::vector<PhKimodoSegment> segments;
-  std::istringstream lines(prompt);
-  std::string line;
-  while (std::getline(lines, line)) {
-    const auto begin = line.find_first_not_of(" \t\r");
-    if (begin == std::string::npos)
-      continue;
-    const auto end = line.find_last_not_of(" \t\r");
-    segments.push_back({line.substr(begin, end - begin + 1), seconds});
-  }
-  return segments;
-}
 
 } // namespace
 
@@ -116,7 +99,7 @@ bool PhKimodoGenerateNode::prepareJob() {
       seedValue.isValid() && !seedValue.isNull() ? seedValue.toReal() : 0.0;
 
   _impl->jobRequest = {};
-  _impl->jobRequest.segments = segmentsOf(prompt, seconds);
+  _impl->jobRequest.segments = phKimodoSegments(prompt, seconds);
   _impl->jobRequest.seed =
       std::isfinite(seed) && seed > 0.0 ? static_cast<uint64_t>(seed) : 0;
   _impl->jobRequest.diffusionSteps = _impl->diffusionSteps;

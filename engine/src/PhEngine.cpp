@@ -37,6 +37,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <filesystem>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -82,6 +83,10 @@ struct PhEngine::Impl {
   std::unordered_map<std::type_index, std::unique_ptr<PhSubsystem>> servers;
   bool initialized = false;
   bool running = false;
+
+  // post(): run at the start of the next update().
+  std::mutex postedMutex;
+  std::vector<std::function<void()>> posted;
 
   std::string projectRoot;
   ProjectFile projectFile;
@@ -274,6 +279,13 @@ void PhEngine::finalize() {
   if (wasInitialized)
     PH_LOG_INFO("PhEngine finalizing");
 
+  // What was posted for an update that will not come: dropped before the
+  // servers its tasks would touch go.
+  {
+    const std::lock_guard lock(_impl->postedMutex);
+    _impl->posted.clear();
+  }
+
   // Outputs go first, while what they show is still whole. Unloading a scene
   // draws it once more on the way out -- with its textures already released,
   // so every picture is the renderer's white stand-in -- and an output still
@@ -362,9 +374,30 @@ void PhEngine::stop() {
   PH_LOG_INFO("PhEngine stopped");
 }
 
+void PhEngine::post(std::function<void()> task) {
+  if (!_impl || !task)
+    return;
+  const std::lock_guard lock(_impl->postedMutex);
+  _impl->posted.push_back(std::move(task));
+}
+
 void PhEngine::update() {
   if (!_impl || !_impl->initialized)
     return;
+  std::vector<std::function<void()>> posted;
+  {
+    const std::lock_guard lock(_impl->postedMutex);
+    posted.swap(_impl->posted);
+  }
+  for (auto &task : posted) {
+    try {
+      task();
+    } catch (const std::exception &e) {
+      PH_LOG_ERROR("PhEngine: a posted task threw: {}", e.what());
+    } catch (...) {
+      PH_LOG_ERROR("PhEngine: a posted task threw");
+    }
+  }
   if (auto *is = getSubsystem<PhInputServer>())
     is->update();
   if (auto *rs = getSubsystem<PhResourceServer>())

@@ -331,6 +331,10 @@ private:
   size_t _sceneModifiedCallback = 0;
   size_t _sceneStateCallback = 0;
   size_t _assetModifiedCallback = 0;
+  // Assets imported by something other than the browser (a script, a remote
+  // tool, a plugin): the browser looks again, once per burst.
+  size_t _assetImportedCallback = 0;
+  bool _assetRefreshQueued = false;
   bool _openingScene = false;
   QStringList _sceneOpenOrder; // explicit scene order (see sceneTabOrder)
   // Scenes the session named that did not open this time. Kept in the session

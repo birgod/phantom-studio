@@ -600,11 +600,25 @@ PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
 
   // Record what produced each asset so reimport can find the importer again,
   // then write and register them.
+  std::vector<std::string> registered;
   for (auto &imported : result.assets) {
     imported.asset.importer = importer->name();
     imported.asset.importOptions = options;
-    if (imported.asset.save(imported.assetPath))
+    if (imported.asset.save(imported.assetPath)) {
       loadAsset(imported.assetPath);
+      registered.push_back(imported.assetPath);
+    }
+  }
+
+  if (!registered.empty()) {
+    std::vector<ImportedCallback> callbacks;
+    {
+      std::lock_guard lock(_modifiedMutex);
+      for (const auto &[id, callback] : _importedCallbacks)
+        callbacks.push_back(callback);
+    }
+    for (const auto &callback : callbacks)
+      callback(registered);
   }
   return result;
 }
@@ -1108,6 +1122,19 @@ size_t PhAssetServer::addModifiedCallback(ModifiedCallback callback) {
 void PhAssetServer::removeModifiedCallback(size_t id) {
   std::lock_guard lock(_modifiedMutex);
   std::erase_if(_modifiedCallbacks,
+                [id](const auto &entry) { return entry.first == id; });
+}
+
+size_t PhAssetServer::addImportedCallback(ImportedCallback callback) {
+  std::lock_guard lock(_modifiedMutex);
+  const size_t id = _nextImportedId++;
+  _importedCallbacks.emplace_back(id, std::move(callback));
+  return id;
+}
+
+void PhAssetServer::removeImportedCallback(size_t id) {
+  std::lock_guard lock(_modifiedMutex);
+  std::erase_if(_importedCallbacks,
                 [id](const auto &entry) { return entry.first == id; });
 }
 

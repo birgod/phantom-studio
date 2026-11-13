@@ -205,6 +205,13 @@ public:
       std::function<void(const std::string &assetPath, bool modified)>;
   size_t addModifiedCallback(ModifiedCallback callback);
   void removeModifiedCallback(size_t id);
+  // Told, on the thread that imported, once importAsset() has written and
+  // registered assets: their asset paths. What lets a view of the project
+  // show what a script, a remote tool or a plugin brought in.
+  using ImportedCallback =
+      std::function<void(const std::vector<std::string> &assetPaths)>;
+  size_t addImportedCallback(ImportedCallback callback);
+  void removeImportedCallback(size_t id);
   // Once per engine update, on the thread resources are edited on.
   void update();
 
@@ -304,6 +311,9 @@ private:
   std::mutex _modifiedMutex;
   std::vector<std::pair<size_t, ModifiedCallback>> _modifiedCallbacks;
   size_t _nextModifiedId = 1;
+  // Who is told about imports (under _modifiedMutex too).
+  std::vector<std::pair<size_t, ImportedCallback>> _importedCallbacks;
+  size_t _nextImportedId = 1;
   std::set<std::string> _modifiedAssets; // canonical paths
   // Something may have changed since update() last looked: an edit through
   // the command history, a save, an asset opened.

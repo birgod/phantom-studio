@@ -73,6 +73,32 @@ TEST(PhAssetServerTest, DeleteAssetTrashesCopiedSource) {
   EXPECT_FALSE(fs::exists(copied)); // the data file must not be orphaned
 }
 
+// Whoever shows the project hears of an import, whoever did it, with the asset
+// paths it registered; once removed, not any more.
+TEST(PhAssetServerTest, ImportTellsWhoListens) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  std::vector<std::string> heard;
+  int calls = 0;
+  const size_t id =
+      as.addImportedCallback([&](const std::vector<std::string> &paths) {
+        ++calls;
+        heard = paths;
+      });
+  ASSERT_TRUE(
+      as.importAsset(p.externalXml.string(), p.assets.string()).succeeded);
+  EXPECT_EQ(calls, 1);
+  ASSERT_EQ(heard.size(), 1u);
+  EXPECT_TRUE(fs::equivalent(heard.front(), p.assets / "balloons.asset"));
+
+  as.removeImportedCallback(id);
+  ASSERT_TRUE(as.importAsset(p.externalXml.string(), p.assets.string(),
+                             PhAssetMode::Reference)
+                  .succeeded);
+  EXPECT_EQ(calls, 1);
+}
+
 // The registry can be out of sync with what the browser shows (a scan/path
 // mismatch leaves the asset unregistered). Deleting must still trash the copied
 // source read straight from the .asset on disk, not orphan it.

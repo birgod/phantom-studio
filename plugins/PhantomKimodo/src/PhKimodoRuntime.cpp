@@ -12,6 +12,7 @@
 #include <kimodo/kimodo_capi.h>
 #include <map>
 #include <mutex>
+#include <sstream>
 #include <system_error>
 
 namespace {
@@ -46,6 +47,21 @@ struct MotionDeleter {
 };
 
 } // namespace
+
+std::vector<PhKimodoSegment> phKimodoSegments(const std::string &prompt,
+                                              double seconds) {
+  std::vector<PhKimodoSegment> segments;
+  std::istringstream lines(prompt);
+  std::string line;
+  while (std::getline(lines, line)) {
+    const auto begin = line.find_first_not_of(" \t\r");
+    if (begin == std::string::npos)
+      continue;
+    const auto end = line.find_last_not_of(" \t\r");
+    segments.push_back({line.substr(begin, end - begin + 1), seconds});
+  }
+  return segments;
+}
 
 PhKimodoConfig phKimodoConfig() {
   PhKimodoConfig config;
@@ -82,11 +98,13 @@ struct PhKimodoRuntime::Impl {
     model.reset();
     embeddings.clear();
     if (config.motionModel.empty()) {
-      error = "Choose Kimodo's motion model in the Kimodo settings.";
+      error = "No Kimodo model yet: Download Models on a Kimodo Motion asset, "
+              "or choose the motion model in the Kimodo settings.";
       return false;
     }
     if (config.textEncoder.empty()) {
-      error = "Choose Kimodo's text encoder in the Kimodo settings.";
+      error = "No Kimodo text encoder yet: Download Models on a Kimodo Motion "
+              "asset, or choose it in the Kimodo settings.";
       return false;
     }
     kimodo_runtime_options options{};

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhKimodoDownload.hpp"
 #include <PhSettings.hpp>
 #include <string>
 
@@ -18,4 +19,12 @@ public:
   Device device = Device::Auto;
   int cpuThreads = 0; // 0 = PhThread::backgroundComputeThreads()
   int diffusionSteps = 20;
+
+  // Download Models: where the weights go (empty: cache://kimodo/models),
+  // and which text encoder.
+  std::string modelDirectory;
+  PhKimodoTextQuantization textQuantization = PhKimodoTextQuantization::Q8_0;
 };
+
+// Where Download Models puts the weights.
+std::string phKimodoModelDirectory();

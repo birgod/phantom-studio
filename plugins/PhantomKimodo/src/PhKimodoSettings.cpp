@@ -1,5 +1,14 @@
 #include "PhKimodoSettings.hpp"
+#include <PhFilePath.hpp>
 #include <PhReflection.hpp>
+#include <PhSettingsServer.hpp>
+
+std::string phKimodoModelDirectory() {
+  const auto *s = PhSettingsServer::section<PhKimodoSettings>();
+  if (s && !s->modelDirectory.empty())
+    return PhFilePath::resolveString(s->modelDirectory);
+  return PhFilePath::toUtf8(PhFilePath::cacheRoot() / "kimodo" / "models");
+}
 
 PH_REGISTRATION {
   PhType<PhKimodoSettings>("KimodoSettings")
@@ -13,6 +22,10 @@ PH_REGISTRATION {
       .value("Auto", PhKimodoSettings::Device::Auto)
       .value("CPU", PhKimodoSettings::Device::Cpu)
       .value("Vulkan", PhKimodoSettings::Device::Vulkan)
+      .end_enum()
+      .begin_enum<PhKimodoTextQuantization>("KimodoTextQuantization")
+      .value("Q8_0 (8.1 GB)", PhKimodoTextQuantization::Q8_0)
+      .value("Q4_K_M (5.1 GB)", PhKimodoTextQuantization::Q4_K_M)
       .end_enum()
       .property("motionModel", &PhKimodoSettings::motionModel)
       .meta(PhMeta::Widget, "path")
@@ -52,5 +65,24 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Denoising steps per generation, when a node does not say: more "
             "is finer and slower, in proportion (Kimodo's own default is "
-            "100).");
+            "100).")
+      .property("modelDirectory", &PhKimodoSettings::modelDirectory)
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathMode, "directory")
+      .meta(PhMeta::Description,
+            "Where Download Models (on a Kimodo Motion asset) puts the "
+            "weights, about 6-9 GB. Empty: this computer's cache. The motion "
+            "model and text encoder above are set to what it downloads.")
+      .property(
+          "textQuantization",
+          [](const PhKimodoSettings &s) {
+            return static_cast<int>(s.textQuantization);
+          },
+          [](PhKimodoSettings &s, int v) {
+            s.textQuantization = static_cast<PhKimodoTextQuantization>(v);
+          })
+      .meta(PhMeta::Enum, "KimodoTextQuantization")
+      .meta(PhMeta::Description,
+            "The text encoder Download Models fetches: Q8_0 is Kimodo's own; "
+            "Q4_K_M is smaller, for a computer short of memory.");
 }

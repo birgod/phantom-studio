@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhEvent.hpp"
+#include <functional>
 #include <memory>
 #include <string>
 #include <typeindex>
@@ -61,6 +62,12 @@ public:
   bool start();
   void stop();
   void update();
+
+  // Runs `task` on the thread that calls update(), at the start of the next
+  // one: for work a worker thread finishes that must happen where assets and
+  // resources are edited (importing what it made, say). Thread-safe. Tasks
+  // still waiting when the engine finalizes are dropped unrun.
+  void post(std::function<void()> task);
 
   // Project load / save (reads/writes phantom.toml)
   bool load(const std::string &phantomTomlPath);

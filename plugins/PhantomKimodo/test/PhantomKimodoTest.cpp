@@ -1,4 +1,7 @@
+#include "PhKimodoDownload.hpp"
+#include "PhKimodoMotionResource.hpp"
 #include "PhKimodoRuntime.hpp"
+#include "PhKimodoSha256.hpp"
 #include "PhKimodoSkeleton.hpp"
 #include <PhBvh.hpp>
 #include <PhFilePath.hpp>
@@ -203,6 +206,112 @@ TEST(PhKimodoSkeletonTest, TakeSurvivesBvh) {
   EXPECT_EQ(read.frameCount(), 3u);
   EXPECT_GE(jointNamed(read, "leftUpperLeg"), 0);
   EXPECT_TRUE(read.positions[2][0].isApprox(PhVector3f(0, 0.95f, 0), 1e-4f));
+}
+
+// FIPS 180-4's examples, and a message fed in uneven pieces across the
+// 64-byte blocks.
+TEST(PhKimodoSha256Test, KnownDigests) {
+  const auto digest = [](std::string_view text) {
+    PhKimodoSha256 hash;
+    hash.update(text.data(), text.size());
+    return hash.hex();
+  };
+  EXPECT_EQ(digest(""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  EXPECT_EQ(digest("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  EXPECT_EQ(digest("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+
+  const std::string million(1000000, 'a');
+  PhKimodoSha256 pieces;
+  for (size_t at = 0, step = 1; at < million.size();
+       at += step, step = step % 97 + 13)
+    pieces.update(million.data() + at, std::min(step, million.size() - at));
+  EXPECT_EQ(pieces.hex(),
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+// The weights' pinned files, and where they go.
+TEST(PhKimodoDownloadTest, ModelSetsArePinned) {
+  const auto q8 = phKimodoModelSet(PhKimodoTextQuantization::Q8_0);
+  const auto q4 = phKimodoModelSet(PhKimodoTextQuantization::Q4_K_M);
+  EXPECT_STREQ(q8.motion.path, "models/kimodo-soma-rp-v1.1-f32.gguf");
+  EXPECT_STREQ(q8.text.path, "Llama-3-Kimodo-Q8_0.gguf");
+  EXPECT_STREQ(q4.text.path, "Llama-3-Kimodo-Q4_K_M.gguf");
+  EXPECT_STREQ(q4.tokenizer.path, "tokenizer.gguf");
+  for (const auto &file : {q8.motion, q8.text, q8.tokenizer, q4.text}) {
+    EXPECT_EQ(std::string_view(file.sha256).size(), 64u);
+    EXPECT_EQ(std::string_view(file.revision).size(), 40u);
+  }
+  // The text encoder and its tokenizer side by side, as kimodo.cpp wants.
+  const std::filesystem::path root = "models";
+  EXPECT_EQ(phKimodoModelPath(q8.text, root).parent_path(),
+            phKimodoModelPath(q8.tokenizer, root).parent_path());
+  EXPECT_FALSE(phKimodoModelPresent(q8.tokenizer, root / "nowhere"));
+}
+
+// Downloads the tokenizer (7 MB) for real: Hugging Face's redirect to its
+// CDN, the size and SHA-256 check, and that a second call keeps what is
+// there. KIMODO_TEST_DOWNLOAD=1 runs it.
+TEST(PhKimodoDownloadTest, DownloadsAndChecksTheTokenizer) {
+  if (!std::getenv("KIMODO_TEST_DOWNLOAD"))
+    GTEST_SKIP() << "KIMODO_TEST_DOWNLOAD unset";
+  const auto directory =
+      std::filesystem::temp_directory_path() / "PhantomKimodoTest" / "models";
+  std::filesystem::remove_all(directory);
+  const auto tokenizer =
+      phKimodoModelSet(PhKimodoTextQuantization::Q8_0).tokenizer;
+
+  uint64_t last = 0;
+  EXPECT_EQ(phKimodoDownload(tokenizer, directory,
+                             [&](uint64_t received) {
+                               last = received;
+                               return true;
+                             }),
+            "");
+  EXPECT_EQ(last, tokenizer.bytes);
+  EXPECT_TRUE(phKimodoModelPresent(tokenizer, directory));
+
+  bool asked = false;
+  EXPECT_EQ(phKimodoDownload(tokenizer, directory,
+                             [&](uint64_t) { return asked = true; }),
+            "");
+  EXPECT_FALSE(asked); // kept, not fetched again
+
+  // Stopped halfway: nothing left in place.
+  std::filesystem::remove_all(directory);
+  EXPECT_EQ(
+      phKimodoDownload(tokenizer, directory,
+                       [](uint64_t received) { return received < 1000000; }),
+      "Stopped.");
+  EXPECT_FALSE(
+      std::filesystem::exists(phKimodoModelPath(tokenizer, directory)));
+}
+
+TEST(PhKimodoRuntimeTest, PromptLinesAreParts) {
+  const auto parts = phKimodoSegments(
+      "  a person walks forward \r\n\n\tthen waves\n   \n", 3.0);
+  ASSERT_EQ(parts.size(), 2u);
+  EXPECT_EQ(parts[0].prompt, "a person walks forward");
+  EXPECT_EQ(parts[1].prompt, "then waves");
+  EXPECT_DOUBLE_EQ(parts[1].seconds, 3.0);
+  EXPECT_TRUE(phKimodoSegments(" \n\t\n", 3.0).empty());
+}
+
+// A motion that is no asset of a project has nowhere to put its BVH: it says
+// so rather than generating.
+TEST(PhKimodoMotionResourceTest, UnsavedMotionDoesNotGenerate) {
+  PhKimodoMotionResource motion;
+  motion.setPrompt("a person waves");
+  EXPECT_FALSE(motion.generate());
+  EXPECT_FALSE(motion.isGenerating());
+  EXPECT_FALSE(motion.getStatus().empty());
+
+  motion.setSeconds(60.0);
+  EXPECT_DOUBLE_EQ(motion.getSeconds(), PhKimodoRuntime::kMaxSegmentSeconds);
+  motion.setSeed(-5);
+  EXPECT_EQ(motion.getSeed(), 0);
 }
 
 TEST(PhKimodoRuntimeTest, NoModelSaysSo) {

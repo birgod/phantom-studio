@@ -578,7 +578,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               },
               Qt::QueuedConnection);
         });
-  if (auto *as = engine.getSubsystem<PhAssetServer>())
+  if (auto *as = engine.getSubsystem<PhAssetServer>()) {
     _assetModifiedCallback = as->addModifiedCallback(
         [this](const std::string &assetPath, bool modified) {
           // On this thread: the engine's update is driven from here.
@@ -586,6 +586,33 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                                         modified);
           refreshWindowModified();
         });
+    // On whichever thread imported (a remote tool's, say): queued, and one
+    // refresh for however many imports came before it ran.
+    _assetImportedCallback =
+        as->addImportedCallback([self = QPointer<PhMainWindow>(this)](
+                                    const std::vector<std::string> &) {
+          PhMainWindow *window = self.data();
+          if (!window)
+            return;
+          QMetaObject::invokeMethod(
+              window,
+              [self] {
+                if (!self || self->_assetRefreshQueued)
+                  return;
+                self->_assetRefreshQueued = true;
+                QMetaObject::invokeMethod(
+                    self,
+                    [self] {
+                      if (!self)
+                        return;
+                      self->_assetRefreshQueued = false;
+                      self->_assetModel->refresh();
+                    },
+                    Qt::QueuedConnection);
+              },
+              Qt::QueuedConnection);
+        });
+  }
   connect(_assetModel, &PhAssetBrowserModel::assetEditorRequested, this,
           &PhMainWindow::openAssetEditor);
   connect(_assetModel, &PhAssetBrowserModel::assetRenamed, this,
@@ -907,8 +934,10 @@ PhMainWindow::~PhMainWindow() {
     ss->removeModifiedCallback(_sceneModifiedCallback);
     ss->removeStateCallback(_sceneStateCallback);
   }
-  if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>())
+  if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>()) {
     as->removeModifiedCallback(_assetModifiedCallback);
+    as->removeImportedCallback(_assetImportedCallback);
+  }
 
   // Stop the MCP server first so no HTTP worker is blocked waiting on the GUI
   // thread while we tear the window down.

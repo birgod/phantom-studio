@@ -25,6 +25,10 @@ struct PhKimodoSegment {
   double seconds = 4.0;
 };
 
+// A prompt's parts: one per non-empty line, each `seconds` long.
+std::vector<PhKimodoSegment> phKimodoSegments(const std::string &prompt,
+                                              double seconds);
+
 struct PhKimodoRequest {
   // Played one after another, each continuing from the one before.
   std::vector<PhKimodoSegment> segments;
