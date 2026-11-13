@@ -402,6 +402,8 @@ build/*
 .claude/*
 .codex/*
 AGENTS.md
+CLAUDE.md
+GEMINI.md
 
 # Dev-only icon catalog cache (tools/icon/sync.py)
 /.cache/
