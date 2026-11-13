@@ -7,6 +7,7 @@
 #include <PhNode2d.hpp>
 #include <PhObjectPreset.hpp>
 #include <PhScene2d.hpp>
+#include <PhScene2dRenderer.hpp>
 #include <PhSceneEdits.hpp>
 #include <QCoreApplication>
 #include <QPointer>
@@ -152,6 +153,7 @@ void PhScene2dView::updateRuntimeRenderRequest() {
   request.height = static_cast<int>(height());
   request.selectedObjectIds = _selectedIds;
   request.editorView = true;
+  request.clearColor = PhScene2dRenderer::editorBackground();
   request.enabled = request.width > 0 && request.height > 0;
   setRuntimeRenderRequest(std::move(request));
 }
@@ -169,7 +171,7 @@ void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
     s->dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
     // Only a view nobody has moved: a restored view stays where it was.
     if (fit && s->getViewCenter() == PhVector2f(0.0f, 0.0f) &&
-        s->getViewScale() == 100.0f)
+        s->getViewScale() == PhScene2d::kDefaultViewScale)
       s->fitView();
   });
   refreshViewState(fit);

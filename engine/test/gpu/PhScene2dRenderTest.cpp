@@ -7,6 +7,8 @@
 #include <PhScene2d.hpp>
 #include <PhScene2dRenderer.hpp>
 #include <PhSpriteComponent2d.hpp>
+#include <algorithm>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -180,4 +182,69 @@ TEST_F(PhScene2dRender, APictureIsTheRightWayUp) {
   const PhImage &flipped = f.render();
   EXPECT_GT(flipped.getPixel(100, 35).r, 0.9f);
   EXPECT_GT(flipped.getPixel(100, 65).g, 0.9f);
+}
+
+// The editor's view is not black: it is cleared to its background with a grid
+// of world units over it, the axes through the origin coloured; a camera's
+// picture has none of it.
+TEST_F(PhScene2dRender, TheEditorsViewHasAGridAndTheCamerasDoesNot) {
+  Fixture f;
+  f.scene.setViewCenter({0.0f, 0.0f});
+  f.scene.setViewScale(50.0f); // a unit is 50 pixels: lines every unit
+  f.renderer.setSize(kWidth, kHeight);
+  ASSERT_TRUE(f.renderer.renderEditor(f.scene));
+  const PhImage *view = f.renderer.image();
+  ASSERT_NE(view, nullptr);
+
+  const PhColor background = PhScene2dRenderer::editorBackground();
+  const PhColor empty = view->getPixel(125, 25);
+  EXPECT_NEAR(empty.r, background.r, 0.02f) << "between the lines";
+  EXPECT_GT(empty.r, 0.1f) << "not black";
+
+  // x = 1 falls on pixel column 150, between 149 and 150.
+  const float line =
+      std::max(view->getPixel(149, 25).r, view->getPixel(150, 25).r);
+  EXPECT_GT(line, background.r + 0.03f) << "a line every unit";
+
+  // The y axis (x = 0) on column 100 is green, the x axis (y = 0) on row 50
+  // red.
+  // A line on a pixel boundary covers the two pixels beside it.
+  auto stronger = [&](int x0, int y0, int x1, int y1, auto channel) {
+    const PhColor a = view->getPixel(x0, y0), b = view->getPixel(x1, y1);
+    return channel(a) >= channel(b) ? a : b;
+  };
+  const PhColor yAxis =
+      stronger(99, 25, 100, 25, [](const PhColor &c) { return c.g; });
+  EXPECT_GT(yAxis.g, yAxis.r + 0.1f);
+  const PhColor xAxis =
+      stronger(125, 49, 125, 50, [](const PhColor &c) { return c.r; });
+  EXPECT_GT(xAxis.r, xAxis.g + 0.1f);
+
+  // Through the camera (cleared black, x = 1 on column 150 too): no grid.
+  const PhImage &picture = f.render();
+  EXPECT_LT(picture.getPixel(150, 25).r, 0.02f);
+  EXPECT_LT(picture.getPixel(100, 25).g, 0.02f);
+}
+
+TEST_F(PhScene2dRender, AnAxisOutOfViewStaysOnTheEdgeTowardTheOrigin) {
+  Fixture f;
+  // The origin is far down and to the left: the x axis is below the bottom
+  // edge, the y axis left of the left edge.
+  f.scene.setViewCenter({1000.0f, 1000.0f});
+  f.scene.setViewScale(50.0f);
+  f.renderer.setSize(kWidth, kHeight);
+  ASSERT_TRUE(f.renderer.renderEditor(f.scene));
+  const PhImage *view = f.renderer.image();
+  ASSERT_NE(view, nullptr);
+
+  const PhColor bottom = view->getPixel(kWidth / 2 + 25, kHeight - 1);
+  EXPECT_GT(bottom.r, bottom.g + 0.1f) << "the x axis on the bottom edge";
+  const PhColor left = view->getPixel(0, kHeight / 2 + 25);
+  EXPECT_GT(left.g, left.r + 0.1f) << "the y axis on the left edge";
+
+  // The opposite edges show no axis.
+  const PhColor top = view->getPixel(kWidth / 2 + 25, 0);
+  EXPECT_LT(std::abs(top.r - top.g), 0.05f);
+  const PhColor right = view->getPixel(kWidth - 1, kHeight / 2 + 25);
+  EXPECT_LT(std::abs(right.r - right.g), 0.05f);
 }

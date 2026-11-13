@@ -79,7 +79,7 @@ struct PhScene2d::Impl {
   int viewportWidth = 800;
   int viewportHeight = 600;
   PhVector2f viewCenter{0.0f, 0.0f};
-  float viewScale = 100.0f;
+  float viewScale = PhScene2d::kDefaultViewScale;
 
   // Each pointer's: the node it is over, the node it pressed, where it was.
   struct Pointer {
@@ -311,7 +311,12 @@ void PhScene2d::fitView(float coverage) {
     all->expand(camera->pixelToWorld(
         {static_cast<float>(res.x()), static_cast<float>(res.y())}));
   }
-  if (!all || all->width() <= 0.0f || all->height() <= 0.0f)
+  if (!all) {
+    _impl->viewCenter = PhVector2f::Zero();
+    _impl->viewScale = kDefaultViewScale;
+    return;
+  }
+  if (all->width() <= 0.0f || all->height() <= 0.0f)
     return;
   _impl->viewCenter = all->center();
   _impl->viewScale =

@@ -31,6 +31,8 @@ public:
   int height() const;
   bool isReady() const;
   void setClearColor(const PhColor &color);
+  // What the editor's view is cleared to (under its grid).
+  static PhColor editorBackground();
 
   void setPipelinedReadback(bool on);
   bool collectReadback();

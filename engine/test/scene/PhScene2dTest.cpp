@@ -198,6 +198,17 @@ TEST(PhScene2dTest, TheEditorsViewMapsItsPixelsToTheWorld) {
   EXPECT_NEAR(ndc.y(), 1.0f, 1e-5f);
 }
 
+// Home with nothing in the scene goes back to the origin, not nowhere.
+TEST(PhScene2dTest, HomeInAnEmptySceneGoesToTheOrigin) {
+  PhScene2d scene;
+  scene.setViewportSize(800, 600);
+  scene.setViewCenter({609.0f, 1087.0f});
+  scene.setViewScale(95.0f);
+  scene.fitView();
+  EXPECT_EQ(scene.getViewCenter(), PhVector2f(0.0f, 0.0f));
+  EXPECT_EQ(scene.getViewScale(), PhScene2d::kDefaultViewScale);
+}
+
 namespace {
 PhMouseButtonEvent leftButton(PhMouseButtonEvent::Action action, float x,
                               float y) {

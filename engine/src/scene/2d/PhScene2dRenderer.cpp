@@ -8,6 +8,9 @@
 #include "PhNode2d.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhScene2d.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 
 namespace {
 std::unique_ptr<PhGpuTexture> newTarget(PhGpuDevice &device, int width,
@@ -25,6 +28,90 @@ std::unique_ptr<PhGpuTexture> newTarget(PhGpuDevice &device, int width,
     return nullptr;
   return texture;
 }
+
+// The finest lines are never closer than this on screen.
+constexpr float kGridMinSpacingPx = 8.0f;
+constexpr float kGridAlpha = 0.28f;
+const PhColor kGridColor{1.0f, 1.0f, 1.0f, 1.0f};
+const PhColor kAxisXColor{0.86f, 0.32f, 0.32f, 0.85f};
+const PhColor kAxisYColor{0.42f, 0.74f, 0.30f, 0.85f};
+constexpr float kAxisWidthPx = 1.5f;
+constexpr float kAxisEdgeWidthPx = 3.0f;
+constexpr float kAxisEdgeAlpha = 0.85f;
+
+// How strongly a decade of lines `spacingPx` apart shows: nothing at the
+// finest spacing, full two decades later. A line belongs to every decade it
+// is a multiple of and takes the strongest, so as a zoom passes a decade the
+// finest lines fade in from nothing and nothing jumps.
+float gridStrength(float spacingPx) {
+  const float t =
+      std::clamp(std::log10(spacingPx / kGridMinSpacingPx) * 0.5f, 0.0f, 1.0f);
+  return std::sqrt(t);
+}
+
+// Lines every power of ten of world units across the view, and the two axes
+// through the origin, in world space (the editor's view, y up).
+void addGrid(PhPrimitiveBatch &batch, const PhScene2d &scene, int width,
+             int height) {
+  const float scale = scene.getViewScale();
+  if (!(scale > 0.0f) || width <= 0 || height <= 0)
+    return;
+  const PhVector2f min =
+      scene.viewportToWorld(0.0f, static_cast<float>(height));
+  const PhVector2f max = scene.viewportToWorld(static_cast<float>(width), 0.0f);
+  const double step = std::pow(
+      10.0,
+      std::ceil(std::log10(kGridMinSpacingPx / static_cast<double>(scale))));
+  const float spacing = static_cast<float>(step) * scale;
+  const float strength[3] = {gridStrength(spacing),
+                             gridStrength(spacing * 10.0f),
+                             gridStrength(spacing * 100.0f)};
+
+  auto lineColor = [&](int64_t index) {
+    const int decade = index % 100 == 0 ? 2 : index % 10 == 0 ? 1 : 0;
+    PhColor c = kGridColor;
+    c.a = kGridAlpha * strength[decade];
+    return c;
+  };
+  auto across = [&](float lo, float hi, auto &&add) {
+    const int64_t first = static_cast<int64_t>(std::floor(lo / step));
+    const int64_t last = static_cast<int64_t>(std::ceil(hi / step));
+    for (int64_t i = first; i <= last; ++i) {
+      if (i == 0)
+        continue; // the axis
+      const PhColor c = lineColor(i);
+      if (c.a > 0.004f)
+        add(static_cast<float>(static_cast<double>(i) * step), c);
+    }
+  };
+  across(min.x(), max.x(), [&](float x, const PhColor &c) {
+    batch.addLine({x, min.y(), 0.0f}, {x, max.y(), 0.0f}, 1.0f, c);
+  });
+  across(min.y(), max.y(), [&](float y, const PhColor &c) {
+    batch.addLine({min.x(), y, 0.0f}, {max.x(), y, 0.0f}, 1.0f, c);
+  });
+  // An axis out of view stays on the edge it left by, thicker and dimmer, so
+  // the way back to the origin is always on screen.
+  const float edge = kAxisEdgeWidthPx * 0.5f / scale;
+  auto axis = [&](float at, float lo, float hi, const PhColor &color,
+                  auto &&add) {
+    if (at >= lo && at <= hi) {
+      add(at, kAxisWidthPx, color);
+      return;
+    }
+    PhColor dim = color;
+    dim.a *= kAxisEdgeAlpha;
+    add(at < lo ? lo + edge : hi - edge, kAxisEdgeWidthPx, dim);
+  };
+  axis(0.0f, min.y(), max.y(), kAxisXColor,
+       [&](float y, float w, const PhColor &c) {
+         batch.addLine({min.x(), y, 0.0f}, {max.x(), y, 0.0f}, w, c);
+       });
+  axis(0.0f, min.x(), max.x(), kAxisYColor,
+       [&](float x, float w, const PhColor &c) {
+         batch.addLine({x, min.y(), 0.0f}, {x, max.y(), 0.0f}, w, c);
+       });
+}
 } // namespace
 
 struct PhScene2dRenderer::Impl {
@@ -34,10 +121,12 @@ struct PhScene2dRenderer::Impl {
   PhImage cpuImage;
   int width = 0;
   int height = 0;
-  PhColor clearColor{0.15f, 0.15f, 0.15f, 1.0f};
+  PhColor clearColor = editorBackground();
   bool pipelinedReadback = false;
   PhGpuTexture *sharedTarget = nullptr;
   PhPrimitiveBatch gizmos;
+  // Its own batch: a batch's buffers hold one flush per pass.
+  PhPrimitiveBatch grid;
 
   // One pass: clear, the scene, then (for the editor) its gizmos; then the
   // picture leaves by the shared texture or a read-back.
@@ -68,6 +157,16 @@ struct PhScene2dRenderer::Impl {
     cb->setViewport(
         {0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)});
     cb->setScissor({0, 0, width, height});
+
+    // The editor's grid lies under everything the scene draws.
+    if (editor) {
+      grid.setDepthFormat(PhGpuTextureFormat::Unknown);
+      grid.setSampleCount(samples);
+      grid.clear();
+      addGrid(grid, scene, width, height);
+      grid.flush(*cb, viewProjection, static_cast<float>(width),
+                 static_cast<float>(height));
+    }
 
     scene.draw(*cb, viewProjection, PhGpuTextureFormat::RGBA8, samples, editor);
 
@@ -129,6 +228,10 @@ int PhScene2dRenderer::height() const { return _impl->height; }
 bool PhScene2dRenderer::isReady() const {
   return _impl->renderTarget && _impl->renderTarget->isValid() &&
          _impl->cpuImage.isValid();
+}
+
+PhColor PhScene2dRenderer::editorBackground() {
+  return {0.165f, 0.168f, 0.176f, 1.0f};
 }
 
 void PhScene2dRenderer::setClearColor(const PhColor &color) {

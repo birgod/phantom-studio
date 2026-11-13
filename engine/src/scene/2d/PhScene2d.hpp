@@ -98,8 +98,11 @@ public:
   PhMatrix4f editorViewProjection() const;
   // A point of the view (pixels, (0, 0) top-left) in the world.
   PhVector2f viewportToWorld(float x, float y) const;
-  // Everything drawn, and the cameras' frames, in view.
+  // Everything drawn, and the cameras' frames, in view; with nothing to show,
+  // the origin at the default scale.
   void fitView(float coverage = 0.9f);
+  // The view a new scene opens with: the origin, this many pixels per unit.
+  static constexpr float kDefaultViewScale = 100.0f;
 
   // --- Picking --------------------------------------------------------------
 
