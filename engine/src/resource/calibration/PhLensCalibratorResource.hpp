@@ -3,7 +3,7 @@
 #include "PhApi.hpp"
 #include "PhCalibration.hpp"
 #include "PhRef.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "PhWorkflowResource.hpp"
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,10 +19,10 @@ class PhLensResource;
 // about), then solve.
 //
 // The views are saved with the asset: a lens can be solved again with other
-// settings without shooting it again. The answer is ordinary data, which a
-// camera takes from here (PhApplyCalibrationCommand), so this asset can be
-// thrown away afterwards and nothing of it stays in the show.
-class PH_API PhLensCalibratorResource : public PhSensorSourceResource {
+// settings without shooting it again. The answer is ordinary data, which its
+// last step puts on a camera (PhApplyCalibrationCommand) or into a Lens asset,
+// so nothing in the show refers to this asset afterwards.
+class PH_API PhLensCalibratorResource : public PhWorkflowResource {
 public:
   struct Impl;
 
@@ -111,6 +111,8 @@ public:
   // What the frame of the Annotated picture says: "None", no board; "Part", too
   // little of it; "Known", this view is already taken; "New", hold it there.
   std::string getBoardSeen() const;
+
+  std::vector<PhWorkflowStep> getSteps() const override;
 
 protected:
   void onEnable() override;

@@ -30,6 +30,8 @@ struct PH_API PhAssetAction {
   // type_meta("assetActionWhen"): "sourceBacked" | "container" | "internal".
   // Empty means always enabled.
   std::string condition;
+  // PhMeta::WorkflowStep: the step of a workflow it belongs to, if any.
+  std::string step;
 };
 
 class PH_API PhAssetActions {

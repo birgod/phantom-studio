@@ -6,8 +6,12 @@
 #include "PhLiveImageProvider.hpp"
 #include "PhLiveTexture.hpp"
 #include "PhPropertyEdits.hpp"
+#include "PhReflectedCommand.hpp"
 #include "PhReflectedProperties.hpp"
+#include "PhSceneObjectDirectory.hpp"
+#include "PhSceneServer.hpp"
 #include "PhScriptCreate.hpp"
+#include "PhWorkflowResource.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAsset.hpp>
 #include <PhAssetServer.hpp>
@@ -37,13 +41,13 @@
 #include <PhMediaDecoder.hpp>
 #include <PhMediaPlayback.hpp>
 #include <PhMesh3dResource.hpp>
-#include <PhPaintMaskResource.hpp>
 #include <PhMeta.hpp>
 #include <PhMoveComponentCommand.hpp>
 #include <PhNodeComponent.hpp>
 #include <PhObject.hpp>
 #include <PhObjectPreset.hpp>
 #include <PhObjectRegistry.hpp>
+#include <PhPaintMaskResource.hpp>
 #include <PhPreviewServer.hpp>
 #include <PhPropertyClipboard.hpp>
 #include <PhPropertyInfo.hpp>
@@ -95,6 +99,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <numbers>
@@ -2694,6 +2699,7 @@ QVariantList PhPropertyModel::resourceActions() const {
     QVariantMap row;
     row[QStringLiteral("method")] = QString::fromStdString(action.methodName);
     row[QStringLiteral("label")] = QString::fromStdString(action.label);
+    row[QStringLiteral("step")] = QString::fromStdString(action.step);
     actions.append(row);
   }
   return actions;
@@ -2708,6 +2714,113 @@ void PhPropertyModel::runResourceAction(const QString &method) {
       PhAssetActions::invoke(action, *_resource);
       return;
     }
+}
+
+bool PhPropertyModel::hasWorkflow() const {
+  return dynamic_cast<PhWorkflowResource *>(_resource.get()) != nullptr;
+}
+
+QVariantList PhPropertyModel::workflowSteps() const {
+  QVariantList steps;
+  auto *workflow = dynamic_cast<PhWorkflowResource *>(_resource.get());
+  if (!workflow)
+    return steps;
+  const QString appliedTo = QString::fromStdString(workflow->getAppliedTo());
+  int number = 0;
+  for (const PhWorkflowStep &step : workflow->getSteps()) {
+    QVariantMap row;
+    row[QStringLiteral("name")] = QString::fromStdString(step.name);
+    row[QStringLiteral("number")] = ++number;
+    row[QStringLiteral("title")] = QString::fromStdString(step.title);
+    row[QStringLiteral("help")] = QString::fromStdString(step.help);
+    row[QStringLiteral("state")] =
+        step.state == PhWorkflowState::Done    ? QStringLiteral("Done")
+        : step.state == PhWorkflowState::Ready ? QStringLiteral("Ready")
+                                               : QStringLiteral("NotReady");
+    row[QStringLiteral("targetType")] = QString::fromStdString(step.targetType);
+    QVariantList commands;
+    for (const std::string &command : step.commands) {
+      const PhTypeInfo *type = PhTypeRegistry::getTypeByName(command);
+      QVariantMap entry;
+      entry[QStringLiteral("type")] = QString::fromStdString(command);
+      entry[QStringLiteral("label")] = QString::fromStdString(
+          type && type->hasMetadata("label") ? type->metaString("label")
+                                             : command);
+      commands.append(entry);
+    }
+    row[QStringLiteral("commands")] = commands;
+    if (!step.targetType.empty()) {
+      const QVariantList targets =
+          workflowTargets(QString::fromStdString(step.targetType));
+      row[QStringLiteral("targets")] = targets;
+      // The one it was last applied to, else the first there is.
+      QString chosen;
+      for (const QVariant &target : targets)
+        if (target.toMap().value("id").toString() == appliedTo)
+          chosen = appliedTo;
+      if (chosen.isEmpty() && !targets.isEmpty())
+        chosen = targets.front().toMap().value("id").toString();
+      row[QStringLiteral("target")] = chosen;
+    }
+    steps.append(row);
+  }
+  return steps;
+}
+
+QVariantList PhPropertyModel::workflowTargets(const QString &typeName) const {
+  QVariantList targets;
+  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  PhTypeInfo *wanted = PhTypeRegistry::getTypeByName(typeName.toStdString());
+  if (!scenes || !wanted)
+    return targets;
+  for (const PhSceneInfo &info : scenes->getSceneInfos()) {
+    const PhSceneObjectDirectory directory =
+        scenes->getObjectDirectory(info.id);
+    std::unordered_map<std::string, std::string> names;
+    QSet<std::string> hidden;
+    for (const auto &entry : directory.objects) {
+      names[entry.id] = entry.name;
+      if (entry.hiddenInHierarchy)
+        hidden.insert(entry.id);
+    }
+    // A scene is known by its file's name.
+    const std::string sceneName =
+        std::filesystem::path(info.name).stem().string();
+    for (const auto &entry : directory.objects) {
+      PhTypeInfo *type = PhTypeRegistry::getTypeByName(entry.typeName);
+      if (!type || !PhTypeRegistry::isDerivedFrom(type, wanted))
+        continue;
+      // The editor's own furniture (its camera) is nothing to apply to.
+      if (entry.hiddenInHierarchy || hidden.contains(entry.parentId))
+        continue;
+      // A component is known by its node.
+      const auto node = names.find(entry.parentId);
+      const std::string owner =
+          entry.objectKind == PhSceneObjectKind::Component &&
+                  node != names.end()
+              ? node->second
+              : entry.name;
+      QVariantMap row;
+      row[QStringLiteral("id")] = QString::fromStdString(entry.id);
+      row[QStringLiteral("label")] =
+          QString::fromStdString(sceneName + " / " + owner);
+      targets.append(row);
+    }
+  }
+  return targets;
+}
+
+void PhPropertyModel::runWorkflowCommand(const QString &command,
+                                         const QString &targetId) {
+  if (!hasWorkflow() || targetId.isEmpty())
+    return;
+  std::string why;
+  if (!phExecuteCommand(command.toStdString(),
+                        {{"args", nlohmann::json::array(
+                                      {{{"$ref", _resource->getId()}},
+                                       {{"$ref", targetId.toStdString()}}})}},
+                        &why))
+    PH_LOG_WARN("{}: {}", command.toStdString(), why);
 }
 
 bool PhPropertyModel::previewPaintable() const {
@@ -3991,11 +4104,18 @@ void appendResourceRows(PhTypeInfo *type, void *object, PhTypeInfo *stopAt,
     if (auto *base = type->getBaseClassAt(i))
       appendResourceRows(base->getType(), base->cast(object), stopAt, rows,
                          seen);
-  for (const QVariant &row : phReflectedPropertiesFor(object, type))
-    if (!seen.contains(row.toMap().value("name").toString())) {
-      seen.insert(row.toMap().value("name").toString());
-      rows.append(row);
-    }
+  for (const QVariant &row : phReflectedPropertiesFor(object, type)) {
+    QVariantMap map = row.toMap();
+    const QString name = map.value("name").toString();
+    if (seen.contains(name))
+      continue;
+    seen.insert(name);
+    if (const PhPropertyInfo *property = type->getProperty(name.toStdString());
+        property && property->hasMetadata(PhMeta::WorkflowStep))
+      map[QStringLiteral("step")] =
+          QString::fromStdString(property->metaString(PhMeta::WorkflowStep));
+    rows.append(map);
+  }
 }
 
 } // namespace

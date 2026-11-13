@@ -135,27 +135,6 @@ PhToolCatalog::Json targetSchema(std::vector<const char *> required) {
 }
 
 // Every id an argument names, so the runtime that owns them can be found.
-std::vector<std::string> referencedIds(const PhToolCatalog::Json &args) {
-  std::vector<std::string> ids;
-  const auto walk = [&ids](const auto &self,
-                           const PhToolCatalog::Json &value) -> void {
-    if (value.is_object()) {
-      if (auto it = value.find("$ref"); it != value.end() && it->is_string())
-        ids.push_back(it->get<std::string>());
-      for (const auto &[key, item] : value.items())
-        self(self, item);
-    } else if (value.is_array()) {
-      for (const auto &item : value)
-        self(self, item);
-    } else if (value.is_string()) {
-      // Plain ids are accepted as well as { "$ref": ... }.
-      ids.push_back(value.get<std::string>());
-    }
-  };
-  walk(walk, args);
-  return ids;
-}
-
 PhSceneServer *sceneServer() {
   return PhEngine::getInstance().getSubsystem<PhSceneServer>();
 }
@@ -534,47 +513,9 @@ void PhToolCatalog::installCommandTools() {
          return schema;
        }(),
        [](const Json &args) -> Json {
-         const std::string typeName = args.at("type").get<std::string>();
-         PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
-         PhTypeInfo *base = PhTypeRegistry::getTypeByName("Command");
-         if (!type || !base || !PhTypeRegistry::isDerivedFrom(type, base))
-           throw std::runtime_error(typeName + " is not an editing command");
-
-         // The command names what it acts on, so its arguments say which
-         // scene's thread it has to run on.
-         std::shared_ptr<PhSceneRuntime> runtime;
-         if (auto *server = sceneServer()) {
-           for (const std::string &id : referencedIds(args))
-             if ((runtime = server->findRuntimeForObject(id)))
-               break;
-         }
-
-         auto *commands =
-             PhEngine::getInstance().getSubsystem<PhCommandServer>();
          std::string error;
-         auto run = [&] {
-           PhVariant created;
-           try {
-             created = PhReflectionRpc::createInstance(*type, args);
-           } catch (const PhJsonRpcPeer::Error &e) {
-             error = e.message;
-             return;
-           }
-           auto command = phAdoptCommand(*type, created);
-           if (!command) {
-             error = "could not create " + typeName;
-             return;
-           }
-           if (commands)
-             commands->execute(std::move(command));
-           else
-             command->execute();
-         };
-         if (runtime)
-           runtime->runTaskSync([&](PhScene &) { run(); });
-         else
-           run(); // a command that touches no scene object (settings, assets)
-         if (!error.empty())
+         if (!phExecuteCommand(args.at("type").get<std::string>(), args,
+                               &error))
            throw std::runtime_error(error);
          return true;
        }});

@@ -795,11 +795,11 @@ TEST(PhCameraPairCalibrator, RelatesTwoCamerasThatWatchedOneScan) {
       Eigen::Quaternionf(Eigen::AngleAxisf(0.4f, Eigen::Vector3f::UnitY()))));
   auto firstCamera = std::make_shared<PhCameraComponent3d>();
   firstNode->addComponent(firstCamera);
-  firstCamera->setCalibrator(PhRef<PhLensCalibratorResource>(firstLens));
+  firstLens->setAppliedTo(firstCamera->getId());
   PhNode3d *secondNode = scene.getRootNode()->createChild("Second");
   auto secondCamera = std::make_shared<PhCameraComponent3d>();
   secondNode->addComponent(secondCamera);
-  secondCamera->setCalibrator(PhRef<PhLensCalibratorResource>(secondLens));
+  secondLens->setAppliedTo(secondCamera->getId());
   secondCamera->setCameraPair(PhRef<PhCameraPairCalibratorResource>(pair));
 
   PhPlaceCameraFromPairCommand placing(secondCamera.get());

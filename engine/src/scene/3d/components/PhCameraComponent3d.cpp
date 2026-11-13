@@ -2,7 +2,6 @@
 #include "PhCameraPairCalibratorResource.hpp"
 #include "PhComponent3d.hpp"
 #include "PhHandEyeCalibratorResource.hpp"
-#include "PhLensCalibratorResource.hpp"
 #include "PhLensResource.hpp"
 #include "PhLensedOptics.hpp"
 #include "PhMultiCameraCalibratorResource.hpp"
@@ -238,7 +237,6 @@ struct PhCameraComponent3d::Impl {
 
   // Render target (null = main viewport)
   PhRef<PhRenderTextureResource> targetTexture;
-  PhRef<PhLensCalibratorResource> calibrator;
 };
 
 PhCameraComponent3d::PhCameraComponent3d() : _impl(std::make_unique<Impl>()) {
@@ -562,16 +560,6 @@ bool PhCameraComponent3d::isWithoutLens() const {
   return !_impl->optics.getLens().get();
 }
 
-PhRef<PhLensCalibratorResource> PhCameraComponent3d::getCalibrator() const {
-  return _impl->calibrator;
-}
-
-void PhCameraComponent3d::setCalibrator(
-    PhRef<PhLensCalibratorResource> calibrator) {
-  _impl->calibrator = std::move(calibrator);
-  notifyPropertyChanged("calibrator");
-}
-
 void PhCameraComponent3d::setViewport(float x, float y, float width,
                                       float height) {
   PhVector4f viewport(x, y, width, height);
@@ -712,7 +700,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Rendering")
       .type_meta(PhMeta::Unique, true)
       .type_meta(PhMeta::ComponentCommands,
-                 "ApplyLensCalibrationCommand PlaceCameraFromBoardCommand "
                  "PlaceFromPointsCommand PlaceCameraOnCarrierCommand "
                  "PlaceCameraFromPairCommand PlaceCameraFromGroupCommand")
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
@@ -863,18 +850,12 @@ PH_REGISTRATION {
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the card's Place From Multi-Camera takes its answer: this "
-            "camera's place among its lenses is this camera's Lens "
-            "Calibrator's. Nothing follows it by itself.")
+            "camera's place among its lenses is that of the Lens Calibrator "
+            "last applied to it. Nothing follows it by itself.")
       .property("pointAlign", &PhCameraComponent3d::getPointAlign,
                 &PhCameraComponent3d::setPointAlign)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the card's Place From Points takes its answer. Nothing "
-            "follows it by itself.")
-      .property("calibrator", &PhCameraComponent3d::getCalibrator,
-                &PhCameraComponent3d::setCalibrator)
-      .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::Description,
-            "Where the card's Apply Calibration and Place From Board take "
-            "their answers. Nothing follows it by itself.");
+            "follows it by itself.");
 }

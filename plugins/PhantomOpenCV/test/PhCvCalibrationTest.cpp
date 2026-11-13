@@ -526,8 +526,7 @@ TEST_F(PhCvCalibrationRender, ACameraIsPlacedFromTheBoardItSees) {
   // Lost, then placed from what it sees.
   eye->transform().setPosition(PhVector3f(5.0f, 5.0f, 5.0f));
   eye->transform().setRotation(PhQuaternionf());
-  camera->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
-  PhPlaceCameraFromBoardCommand place(camera.get());
+  PhPlaceCameraFromBoardCommand place(calibrator.get(), camera.get());
   place.execute();
 
   const PhMatrix4f placed = eye->getWorldMatrix();
@@ -812,8 +811,7 @@ TEST_F(PhCvCalibrationRender, AutoCaptureThroughToACamerasLens) {
       scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   auto camera = std::make_shared<PhCameraComponent3d>();
   node->addComponent(camera);
-  camera->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
-  PhApplyLensCalibrationCommand apply(camera.get());
+  PhApplyLensCalibrationCommand apply(calibrator.get(), camera.get());
   apply.execute();
   const PhCameraIntrinsics given = camera->getIntrinsics();
   EXPECT_EQ(given.width, truth.width);
@@ -1003,7 +1001,7 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedThroughACamera) {
   cameraNode->transform().setPosition(PhVector3f(1.0f, 2.0f, -3.0f));
   scene.getRootNode()->addChild(std::move(cameraNodeOwned));
   auto cameraComponent = std::make_shared<PhCameraComponent3d>();
-  cameraComponent->setCalibrator(calibrator->getLensCalibrator());
+  calibrator->getLensCalibrator()->setAppliedTo(cameraComponent->getId());
   cameraNode->addComponent(cameraComponent);
   auto *projectorNode =
       scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
@@ -1513,7 +1511,7 @@ TEST_F(PhCvCalibrationRender, AScannerIsFoundFromTheFaceOfABoard) {
   cameraNode->transform().setPosition(PhVector3f(0.0f, 1.0f, 0.0f));
   scene.getRootNode()->addChild(std::move(cameraNodeOwned));
   auto cameraComponent = std::make_shared<PhCameraComponent3d>();
-  cameraComponent->setCalibrator(calibrator->getLensCalibrator());
+  calibrator->getLensCalibrator()->setAppliedTo(cameraComponent->getId());
   cameraNode->addComponent(cameraComponent);
   auto *scannerNode =
       scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Scanner"));
@@ -3025,7 +3023,7 @@ TEST_F(PhCvCalibrationRender, CamerasThatSawABoardTogetherArePlaced) {
     auto *node = scene.getRootNode()->addChild(
         std::make_unique<PhNode3d>("Camera " + std::to_string(c + 1)));
     auto component = std::make_shared<PhCameraComponent3d>();
-    component->setCalibrator(PhRef<PhLensCalibratorResource>(lensAssets[c]));
+    lensAssets[c]->setAppliedTo(component->getId());
     component->setMultiCamera(
         PhRef<PhMultiCameraCalibratorResource>(calibrator));
     components.push_back(component.get());

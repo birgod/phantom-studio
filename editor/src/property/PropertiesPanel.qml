@@ -14,6 +14,34 @@ Rectangle {
     // second deferred commit runs after its delegate's context is gone -- even
     // `root` no longer resolves there. The closures are created here instead,
     // where the scope outlives every delegate.
+    // A tool's rows or actions of one step ("": those of none).
+    function inStep(list, step) {
+        if (!propertyModel.hasWorkflow)
+            return step === "" ? list : []
+        return list.filter(r => (r.step || "") === step)
+    }
+
+    component ResourceRow: PropertyField {
+        labelColumn: root.labels
+        revisionKey: propertyModel.revision
+        objectKey: propertyModel.resourceKey
+        commit: root.resourceHooks.commit
+        refCandidatesFor: root.resourceHooks.refCandidatesFor
+        commitRef: root.resourceHooks.commitRef
+        commitRefAsset: root.resourceHooks.commitRefAsset
+        commitRefListElement: root.resourceHooks.commitRefListElement
+        commitRefListAsset: root.resourceHooks.commitRefListAsset
+        commitListElementValue: root.resourceHooks.commitListElementValue
+        commitListElementKey: root.resourceHooks.commitListElementKey
+        commitListAppend: root.resourceHooks.commitListAppend
+        commitListRemove: root.resourceHooks.commitListRemove
+        codeComplete: root.resourceHooks.codeComplete
+        codeRun: root.resourceHooks.codeRun
+        editBegin: root.resourceHooks.editBegin
+        editEnd: root.resourceHooks.editEnd
+        rowMenu: root.resourceHooks.rowMenu
+    }
+
     readonly property var resourceHooks: ({
         commit: (n, v) => propertyModel.setResourceProperty(n, v),
         refCandidatesFor: t => propertyModel.getRefCandidates(t),
@@ -679,41 +707,96 @@ Rectangle {
             }
         }
 
+        // A tool's rows and actions that belong to no step stay above its steps.
         Repeater {
-            model: propertyModel.hasResource ? propertyModel.resourceProperties : []
-            delegate: PropertyField {
-                prop: modelData
-                labelColumn: root.labels
-                revisionKey: propertyModel.revision
-                objectKey: propertyModel.resourceKey
-                commit: root.resourceHooks.commit
-                refCandidatesFor: root.resourceHooks.refCandidatesFor
-                commitRef: root.resourceHooks.commitRef
-                commitRefAsset: root.resourceHooks.commitRefAsset
-                commitRefListElement: root.resourceHooks.commitRefListElement
-                commitRefListAsset: root.resourceHooks.commitRefListAsset
-                commitListElementValue: root.resourceHooks.commitListElementValue
-                commitListElementKey: root.resourceHooks.commitListElementKey
-                commitListAppend: root.resourceHooks.commitListAppend
-                commitListRemove: root.resourceHooks.commitListRemove
-                codeComplete: root.resourceHooks.codeComplete
-                codeRun: root.resourceHooks.codeRun
-                editBegin: root.resourceHooks.editBegin
-                editEnd: root.resourceHooks.editEnd
-                rowMenu: root.resourceHooks.rowMenu
-            }
+            model: propertyModel.hasResource ? root.inStep(propertyModel.resourceProperties, "") : []
+            delegate: ResourceRow { prop: modelData }
         }
 
         Flow {
-            visible: propertyModel.hasResource && propertyModel.resourceActions.length > 0
+            readonly property var actions: propertyModel.hasResource ? root.inStep(propertyModel.resourceActions, "") : []
+            visible: actions.length > 0
             Layout.fillWidth: true
             spacing: theme.metric.spacingSmall
             Repeater {
-                model: propertyModel.hasResource ? propertyModel.resourceActions : []
+                model: parent.actions
                 delegate: PhButton {
                     required property var modelData
                     text: modelData.label
                     onClicked: propertyModel.runResourceAction(modelData.method)
+                }
+            }
+        }
+
+        // A tool's steps (PhWorkflowResource), one card each.
+        Repeater {
+            model: propertyModel.hasWorkflow ? propertyModel.workflowSteps : []
+            delegate: PropertyCard {
+                id: stepCard
+                required property var modelData
+                readonly property var step: modelData
+                title: step.number + ". " + step.title + (step.state === "Done" ? "  \u2713" : "")
+                toolTip: step.state === "NotReady" ? "Not yet: finish the steps above first" : step.help
+                cardKey: "Workflow." + propertyModel.resourceTypeName + "." + step.name
+                opacity: step.state === "NotReady" ? 0.55 : 1.0
+
+                PhLabel {
+                    visible: stepCard.step.help.length > 0
+                    Layout.fillWidth: true
+                    text: stepCard.step.help
+                    wrapMode: Text.WordWrap
+                    color: theme.color.textMuted
+                }
+
+                Repeater {
+                    model: root.inStep(propertyModel.resourceProperties, stepCard.step.name)
+                    delegate: ResourceRow { prop: modelData }
+                }
+
+                Flow {
+                    readonly property var actions: root.inStep(propertyModel.resourceActions, stepCard.step.name)
+                    visible: actions.length > 0
+                    Layout.fillWidth: true
+                    spacing: theme.metric.spacingSmall
+                    Repeater {
+                        model: parent.actions
+                        delegate: PhButton {
+                            required property var modelData
+                            text: modelData.label
+                            onClicked: propertyModel.runResourceAction(modelData.method)
+                        }
+                    }
+                }
+
+                // What the step's commands apply to, and the commands.
+                PhComboField {
+                    id: targetField
+                    visible: stepCard.step.commands.length > 0
+                    Layout.fillWidth: true
+                    label: "Apply To"
+                    labelColumn: root.labels
+                    property var targets: stepCard.step.targets || []
+                    model: targets.length > 0 ? targets : [{ id: "", label: "No " + stepCard.step.targetType + " in an open scene" }]
+                    textRole: "label"
+                    currentIndex: Math.max(0, targets.findIndex(t => t.id === stepCard.step.target))
+                    onActivated: index => currentIndex = index
+                    onOpened: targets = propertyModel.workflowTargets(stepCard.step.targetType)
+                    readonly property string chosenId: targets.length > 0 && currentIndex >= 0 && currentIndex < targets.length ? targets[currentIndex].id : ""
+                }
+
+                Flow {
+                    visible: stepCard.step.commands.length > 0
+                    Layout.fillWidth: true
+                    spacing: theme.metric.spacingSmall
+                    Repeater {
+                        model: stepCard.step.commands
+                        delegate: PhButton {
+                            required property var modelData
+                            text: modelData.label
+                            enabled: targetField.chosenId.length > 0 && stepCard.step.state !== "NotReady"
+                            onClicked: propertyModel.runWorkflowCommand(modelData.type, targetField.chosenId)
+                        }
+                    }
                 }
             }
         }

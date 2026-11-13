@@ -11,15 +11,16 @@
 #include <vector>
 
 class PhCameraComponent3d;
+class PhLensCalibratorResource;
 class PhObject;
 class PhSetPropertyCommand;
 
-// Gives a camera the lens its calibrator solved: the resolution, the field of
-// view, the lens shift, the pixel aspect and the distortion, as one undoable
-// step.
+// Gives a camera the lens a Lens Calibrator solved: the resolution, the field
+// of view, the lens shift, the pixel aspect and the distortion, as one undoable
+// step. One of the calibrator's workflow commands: {workflow, target}.
 class PH_API PhApplyLensCalibrationCommand : public PhCommand {
 public:
-  explicit PhApplyLensCalibrationCommand(PhObject *component);
+  PhApplyLensCalibrationCommand(PhObject *workflow, PhObject *target);
 
   void execute() override;
   void undo() override;
@@ -35,16 +36,19 @@ private:
     std::vector<float> coefficients;
   };
 
+  PhRef<PhLensCalibratorResource> _calibrator;
   PhRef<PhCameraComponent3d> _camera;
   std::optional<Optics> _previous;
+  std::string _previousTarget;
 };
 
-// Puts a camera's node where it must be to see the board as its calibrator sees
-// it now: relative to the Calibration Board component in the scene that holds
-// the same board, or with the board at the scene's origin when there is none.
+// Puts a camera's node where it must be to see the board as a Lens Calibrator
+// sees it now: relative to the Calibration Board component in the scene that
+// holds the same board, or with the board at the scene's origin when there is
+// none. One of the calibrator's workflow commands: {workflow, target}.
 class PH_API PhPlaceCameraFromBoardCommand : public PhCommand {
 public:
-  explicit PhPlaceCameraFromBoardCommand(PhObject *component);
+  PhPlaceCameraFromBoardCommand(PhObject *workflow, PhObject *target);
   ~PhPlaceCameraFromBoardCommand() override;
 
   void execute() override;
@@ -52,7 +56,9 @@ public:
   std::string getName() const override { return "Place From Board"; }
 
 private:
+  PhRef<PhLensCalibratorResource> _calibrator;
   PhRef<PhCameraComponent3d> _camera;
+  std::string _previousTarget;
   // Made on the first execute, from what was in view then: redo puts it where
   // it was put, wherever the board has gone since.
   std::unique_ptr<PhSetPropertyCommand> _position;

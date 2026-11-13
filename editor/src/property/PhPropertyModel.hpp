@@ -67,6 +67,12 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(quintptr resourceKey READ resourceKey NOTIFY resourceChanged)
   Q_PROPERTY(
       QVariantList resourceActions READ resourceActions NOTIFY resourceChanged)
+  // A tool's steps (PhWorkflowResource): each { name, title, help, state,
+  // targetType, commands: [{ type, label }], targets: [{ id, label }], target
+  // }.
+  Q_PROPERTY(bool hasWorkflow READ hasWorkflow NOTIFY resourceChanged)
+  Q_PROPERTY(
+      QVariantList workflowSteps READ workflowSteps NOTIFY resourceChanged)
   Q_PROPERTY(
       bool hasScriptResource READ hasScriptResource NOTIFY resourceChanged)
   Q_PROPERTY(QString scriptRunStatus READ scriptRunStatus NOTIFY
@@ -213,6 +219,13 @@ public:
   // rest.
   QVariantList resourceActions() const;
   Q_INVOKABLE void runResourceAction(const QString &method);
+  bool hasWorkflow() const;
+  QVariantList workflowSteps() const;
+  // The objects in the open scenes a step's commands can apply to.
+  Q_INVOKABLE QVariantList workflowTargets(const QString &typeName) const;
+  // Runs one of the workflow's commands ({workflow, target}), undoable.
+  Q_INVOKABLE void runWorkflowCommand(const QString &command,
+                                      const QString &targetId);
   bool previewPaintable() const;
   // The painted picture's width over its height, for where a stroke lands.
   Q_INVOKABLE double paintAspect() const;

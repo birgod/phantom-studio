@@ -24,14 +24,14 @@
 
 namespace {
 
-// The camera in this scene the calibrator looks through: the one with its Lens
-// Calibrator on it. Null when no camera says so.
+// The camera in this scene the calibrator looks through: the one its Lens
+// Calibrator was last applied to. Null when it is not in this scene.
 PhCameraComponent3d *cameraUsing(const PhNode3d *node,
                                  const PhLensCalibratorResource *lens) {
   if (!node || !lens)
     return nullptr;
   if (auto *camera = node->getComponent<PhCameraComponent3d>();
-      camera && camera->getCalibrator().get() == lens)
+      camera && camera->getId() == lens->getAppliedTo())
     return camera;
   for (const PhNode3d *child : node->getChildren())
     if (auto *found = cameraUsing(child, lens))
@@ -46,8 +46,8 @@ PhMatrix4f cameraEye(const PhNode3d &node, const PhLensCalibratorResource *lens,
   const auto *scene = dynamic_cast<const PhScene3d *>(node.getScene());
   if (auto *camera = scene ? cameraUsing(scene->getRootNode(), lens) : nullptr)
     return camera->getEyeMatrix();
-  PH_LOG_WARN("{}: no camera in the scene has this Lens Calibrator; taking the "
-              "camera to be at the origin.",
+  PH_LOG_WARN("{}: the Lens Calibrator was not applied to a camera in this "
+              "scene; taking the camera to be at the origin.",
               what);
   return PhMatrix4f::Identity();
 }
@@ -317,7 +317,7 @@ bool PhPlaceCameraFromPairCommand::work(PhObject &component,
     return false;
   }
   const auto first = pair->getFirstLens();
-  if (first.get() && camera->getCalibrator().get() == first.get()) {
+  if (first.get() && first->getAppliedTo() == camera->getId()) {
     // It is the camera the other is placed from.
     PH_LOG_WARN("{}: this is the pair's first camera. Place the second one "
                 "from it.",
@@ -348,10 +348,14 @@ bool PhPlaceCameraFromGroupCommand::work(PhObject &component,
                 kName);
     return false;
   }
-  const int index = group->indexOfLens(camera->getCalibrator().get());
+  const auto lenses = group->getLenses();
+  int index = -1;
+  for (size_t i = 0; i < lenses.size(); ++i)
+    if (lenses[i] && lenses[i]->getAppliedTo() == camera->getId())
+      index = static_cast<int>(i);
   if (index < 0) {
-    PH_LOG_WARN("{}: this camera's Lens Calibrator is not one of the "
-                "Multi-Camera Calibrator's lenses.",
+    PH_LOG_WARN("{}: none of the Multi-Camera Calibrator's lenses was applied "
+                "to this camera (Apply Calibration on its Lens Calibrator).",
                 kName);
     return false;
   }
@@ -361,7 +365,6 @@ bool PhPlaceCameraFromGroupCommand::work(PhObject &component,
                 kName);
     return false;
   }
-  const auto lenses = group->getLenses();
   PhNode3d *node = camera->getNode();
   const PhMatrix4f eye(phCameraWorldFromPose(
       group->getFromFirst(index),

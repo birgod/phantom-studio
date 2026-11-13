@@ -13,7 +13,6 @@
 class PhCameraPairCalibratorResource;
 class PhMultiCameraCalibratorResource;
 class PhHandEyeCalibratorResource;
-class PhLensCalibratorResource;
 class PhLensResource;
 class PhPointAlignResource;
 class PhRenderTextureResource;
@@ -157,11 +156,6 @@ public:
   // Where the card's Place From Multi-Camera takes its answer.
   PhRef<PhMultiCameraCalibratorResource> getMultiCamera() const;
   void setMultiCamera(PhRef<PhMultiCameraCalibratorResource> group);
-
-  // Where the card's Apply Calibration and Place From Board take their answers.
-  // Only that: nothing follows it by itself, and it can be thrown away after.
-  PhRef<PhLensCalibratorResource> getCalibrator() const;
-  void setCalibrator(PhRef<PhLensCalibratorResource> calibrator);
 
   void setViewport(float x, float y, float width, float height);
   PhVector4f getViewport() const;

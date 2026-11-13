@@ -13,9 +13,12 @@
 #include <PhLensCalibratorResource.hpp>
 #include <PhLensResource.hpp>
 #include <PhNode3d.hpp>
+#include <PhReflectedCommand.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhScene3d.hpp>
 #include <PhSensors.hpp>
+#include <PhTypeInfo.hpp>
+#include <PhWorkflowResource.hpp>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -582,9 +585,7 @@ TEST_F(PhCalibrationFixture, ACameraTakesTheLensAndGivesItBack) {
   node->addComponent(component);
   component->setResolution({1920, 1080});
   component->setFieldOfView(40.0f);
-  component->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
-
-  PhApplyLensCalibrationCommand apply(component.get());
+  PhApplyLensCalibrationCommand apply(calibrator.get(), component.get());
   apply.execute();
   EXPECT_EQ(component->getResolution(), PhVector2i(64, 48));
   EXPECT_NEAR(component->getIntrinsics().fy, calibrator->getIntrinsics().fy,
@@ -592,6 +593,63 @@ TEST_F(PhCalibrationFixture, ACameraTakesTheLensAndGivesItBack) {
   apply.undo();
   EXPECT_EQ(component->getResolution(), PhVector2i(1920, 1080));
   EXPECT_FLOAT_EQ(component->getFieldOfView(), 40.0f);
+}
+
+// The calibrator is a workflow: its steps say where it is, and its last step's
+// commands are made by name from {workflow, target} and remember the camera.
+TEST_F(PhCalibrationFixture, AWorkflowGoesStepByStepAndRemembersItsCamera) {
+  auto stateOf = [&](const std::string &name) {
+    for (const PhWorkflowStep &step : calibrator->getSteps())
+      if (step.name == name)
+        return step.state;
+    ADD_FAILURE() << "no step " << name;
+    return PhWorkflowState::NotReady;
+  };
+  calibrator->setAutoCapture(false);
+  EXPECT_EQ(stateOf("setup"), PhWorkflowState::Done);
+  EXPECT_EQ(stateOf("capture"), PhWorkflowState::Ready);
+  EXPECT_EQ(stateOf("solve"), PhWorkflowState::NotReady);
+  EXPECT_EQ(stateOf("apply"), PhWorkflowState::NotReady);
+
+  calibrator->enable();
+  for (const int where : {4, 8, 12}) {
+    showAndWait(where);
+    ASSERT_TRUE(calibrator->capture());
+  }
+  EXPECT_EQ(stateOf("solve"), PhWorkflowState::Ready);
+  ASSERT_TRUE(calibrator->solveAndWait());
+  EXPECT_EQ(stateOf("solve"), PhWorkflowState::Done);
+  EXPECT_EQ(stateOf("apply"), PhWorkflowState::Ready);
+
+  const auto steps = calibrator->getSteps();
+  const PhWorkflowStep &apply = steps.back();
+  EXPECT_EQ(apply.targetType, "CameraComponent3d");
+  ASSERT_FALSE(apply.commands.empty());
+
+  PhScene3d scene;
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto component = std::make_shared<PhCameraComponent3d>();
+  node->addComponent(component);
+  component->setResolution({1920, 1080});
+
+  // By name, as the editor's step and command_execute make it.
+  std::string why;
+  auto made = phCreateCommand(
+      "ApplyLensCalibrationCommand",
+      {{"args",
+        nlohmann::json::array({calibrator->getId(), component->getId()})}},
+      &why);
+  ASSERT_TRUE(made) << why;
+  made->execute();
+  EXPECT_EQ(component->getResolution(), PhVector2i(64, 48));
+  EXPECT_EQ(calibrator->getAppliedTo(), component->getId());
+  made->undo();
+  EXPECT_EQ(component->getResolution(), PhVector2i(1920, 1080));
+  EXPECT_TRUE(calibrator->getAppliedTo().empty());
+
+  // Nothing in the camera says which calibrator: the scene never names a tool.
+  EXPECT_EQ(component->getTypeInfo()->getProperty("calibrator"), nullptr);
 }
 
 TEST_F(PhCalibrationFixture, ASolutionJoinsALensAtItsPosition) {
@@ -640,9 +698,7 @@ TEST_F(PhCalibrationFixture, ACameraIsPlacedFromTheBoardAndPutBack) {
   node->transform().setPosition(PhVector3f(9.0f, 9.0f, 9.0f));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
-  component->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
-
-  PhPlaceCameraFromBoardCommand place(component.get());
+  PhPlaceCameraFromBoardCommand place(calibrator.get(), component.get());
   place.execute();
   // No board in the scene: it stands at the origin, so the camera is 2 m
   // behind it along -z.
@@ -663,9 +719,7 @@ TEST_F(PhCalibrationFixture, WithNoBoardInViewACameraStaysPut) {
   node->transform().setPosition(PhVector3f(1.0f, 2.0f, 3.0f));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
-  component->setCalibrator(PhRef<PhLensCalibratorResource>(calibrator));
-
-  PhPlaceCameraFromBoardCommand place(component.get());
+  PhPlaceCameraFromBoardCommand place(calibrator.get(), component.get());
   place.execute();
   EXPECT_NEAR(node->getWorldMatrix()(0, 3), 1.0f, 1e-5f);
   place.undo();

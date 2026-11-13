@@ -1,7 +1,12 @@
 #include "PhReflectedCommand.hpp"
+#include "PhCommandServer.hpp"
+#include "PhEngine.hpp"
 #include "PhJsonRpcPeer.hpp"
 #include "PhReflection.hpp"
 #include "PhReflectionRpc.hpp"
+#include "PhScene.hpp"
+#include "PhSceneRuntime.hpp"
+#include "PhSceneServer.hpp"
 #include "PhTypeChain.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
@@ -31,6 +36,27 @@ public:
 private:
   std::shared_ptr<PhCommand> _command;
 };
+
+// Every id the arguments could be naming: { "$ref": id } and plain strings.
+std::vector<std::string> referencedIds(const nlohmann::json &args) {
+  std::vector<std::string> ids;
+  const auto walk = [&ids](const auto &self,
+                           const nlohmann::json &value) -> void {
+    if (value.is_object()) {
+      if (auto it = value.find("$ref"); it != value.end() && it->is_string())
+        ids.push_back(it->get<std::string>());
+      for (const auto &[key, item] : value.items())
+        self(self, item);
+    } else if (value.is_array()) {
+      for (const auto &item : value)
+        self(self, item);
+    } else if (value.is_string()) {
+      ids.push_back(value.get<std::string>());
+    }
+  };
+  walk(walk, args);
+  return ids;
+}
 
 } // namespace
 
@@ -66,4 +92,36 @@ std::unique_ptr<PhCommand> phCreateCommand(const std::string &typeName,
   if (!command && diagnostic)
     *diagnostic = "could not create " + typeName;
   return command;
+}
+
+bool phExecuteCommand(const std::string &typeName, const nlohmann::json &params,
+                      std::string *diagnostic) {
+  // The command names what it acts on, so its arguments say which scene's
+  // thread it has to run on.
+  std::shared_ptr<PhSceneRuntime> runtime;
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+    for (const std::string &id : referencedIds(params))
+      if ((runtime = server->findRuntimeForObject(id)))
+        break;
+
+  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  std::string why;
+  bool done = false;
+  auto run = [&] {
+    auto command = phCreateCommand(typeName, params, &why);
+    if (!command)
+      return;
+    if (commands)
+      commands->execute(std::move(command));
+    else
+      command->execute();
+    done = true;
+  };
+  if (runtime)
+    runtime->runTaskSync([&](PhScene &) { run(); });
+  else
+    run();
+  if (!done && diagnostic)
+    *diagnostic = why;
+  return done;
 }

@@ -18,6 +18,10 @@ PhCameraComponent3d *asCamera(PhObject *object) {
   return dynamic_cast<PhCameraComponent3d *>(object);
 }
 
+PhLensCalibratorResource *asCalibrator(PhObject *object) {
+  return dynamic_cast<PhLensCalibratorResource *>(object);
+}
+
 // The node in `scene` holding this board, or null.
 PhNode3d *nodeHolding(PhNode3d *node, const PhCalibrationBoardResource *board) {
   if (!node)
@@ -33,17 +37,18 @@ PhNode3d *nodeHolding(PhNode3d *node, const PhCalibrationBoardResource *board) {
 
 } // namespace
 
-PhApplyLensCalibrationCommand::PhApplyLensCalibrationCommand(
-    PhObject *component)
-    : _camera(asCamera(component)) {}
+PhApplyLensCalibrationCommand::PhApplyLensCalibrationCommand(PhObject *workflow,
+                                                             PhObject *target)
+    : _calibrator(PhRef<PhLensCalibratorResource>(asCalibrator(workflow))),
+      _camera(asCamera(target)) {}
 
 void PhApplyLensCalibrationCommand::execute() {
   PhCameraComponent3d *camera = _camera.get();
   if (!camera)
     return;
-  auto calibrator = camera->getCalibrator();
-  if (!calibrator.get() || !calibrator->hasSolution()) {
-    PH_LOG_WARN("Apply Calibration: the camera has no solved Lens Calibrator.");
+  auto *calibrator = _calibrator.get();
+  if (!calibrator || !calibrator->hasSolution()) {
+    PH_LOG_WARN("Apply Calibration: the Lens Calibrator has no solution yet.");
     return;
   }
   _previous =
@@ -51,6 +56,8 @@ void PhApplyLensCalibrationCommand::execute() {
              camera->getTypedLensShift(), camera->getTypedPixelAspect(),
              camera->getDistortion(),     camera->getDistortionCoefficients()};
   camera->setIntrinsics(calibrator->getIntrinsics());
+  _previousTarget = calibrator->getAppliedTo();
+  calibrator->setAppliedTo(camera->getId());
 }
 
 void PhApplyLensCalibrationCommand::undo() {
@@ -64,11 +71,14 @@ void PhApplyLensCalibrationCommand::undo() {
   camera->setDistortion(_previous->distortion);
   camera->setDistortionCoefficients(_previous->coefficients);
   _previous.reset();
+  if (auto *calibrator = _calibrator.get())
+    calibrator->setAppliedTo(_previousTarget);
 }
 
-PhPlaceCameraFromBoardCommand::PhPlaceCameraFromBoardCommand(
-    PhObject *component)
-    : _camera(asCamera(component)) {}
+PhPlaceCameraFromBoardCommand::PhPlaceCameraFromBoardCommand(PhObject *workflow,
+                                                             PhObject *target)
+    : _calibrator(PhRef<PhLensCalibratorResource>(asCalibrator(workflow))),
+      _camera(asCamera(target)) {}
 
 PhPlaceCameraFromBoardCommand::~PhPlaceCameraFromBoardCommand() = default;
 
@@ -80,11 +90,13 @@ void PhPlaceCameraFromBoardCommand::execute() {
   if (_position) {
     _position->execute();
     _rotation->execute();
+    if (auto *calibrator = _calibrator.get())
+      calibrator->setAppliedTo(camera->getId());
     return;
   }
-  auto calibrator = camera->getCalibrator();
-  if (!calibrator.get()) {
-    PH_LOG_WARN("Place From Board: the camera has no Lens Calibrator.");
+  auto *calibrator = _calibrator.get();
+  if (!calibrator) {
+    PH_LOG_WARN("Place From Board: no Lens Calibrator.");
     return;
   }
   // What the calibrator solved knows the lens; otherwise this camera's frame is
@@ -119,6 +131,8 @@ void PhPlaceCameraFromBoardCommand::execute() {
       PhVariant(std::make_shared<PhQuaternionf>(transform.rotation())));
   _position->execute();
   _rotation->execute();
+  _previousTarget = calibrator->getAppliedTo();
+  calibrator->setAppliedTo(camera->getId());
 }
 
 void PhPlaceCameraFromBoardCommand::undo() {
@@ -126,6 +140,8 @@ void PhPlaceCameraFromBoardCommand::undo() {
     return;
   _rotation->undo();
   _position->undo();
+  if (auto *calibrator = _calibrator.get())
+    calibrator->setAppliedTo(_previousTarget);
 }
 
 PH_REGISTRATION {
@@ -134,14 +150,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Apply Calibration"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 
   PhType<PhPlaceCameraFromBoardCommand>("PlaceCameraFromBoardCommand")
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Place From Board"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 }

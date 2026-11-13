@@ -146,6 +146,10 @@ inline constexpr std::string_view EditComponent = "editComponent";
 // offers them, so an action belongs to the type and is undone like any edit;
 // an agent runs the same command through command_execute.
 inline constexpr std::string_view ComponentCommands = "componentCommands";
+// On a property or method of a PhWorkflowResource: the name of the step it
+// belongs to (PhWorkflowStep::name). The editor groups the rows and the actions
+// by it; whatever names none is shown above the steps.
+inline constexpr std::string_view WorkflowStep = "workflowStep";
 // An overlay the editor attaches by itself (gizmo, shape editor). Reflected so
 // it can be created by name, but never offered in Add Component.
 inline constexpr std::string_view EditorOnly = "editorOnly";
