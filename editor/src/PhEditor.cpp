@@ -7,6 +7,7 @@
 #include "common/PhDragPreviewProvider.hpp"
 #include "theme/PhTheme.hpp"
 #include "viewport/PhSharedFrameSurface.hpp"
+#include "window/PhUnexposedWindowPause.hpp"
 #include "window/PhWindowBackdrop.hpp"
 
 #include <PhAsset.hpp>
@@ -266,6 +267,7 @@ bool PhEditor::initialize() {
   // What is typed and clicked at the editor, for the scenes that listen to
   // the application (Keyboard / Mouse nodes in Application scope).
   _inputForwarder = std::make_unique<PhInputForwarder>();
+  _windowPause = std::make_unique<PhUnexposedWindowPause>();
 
   _initialized = true;
   return true;
@@ -280,6 +282,7 @@ void PhEditor::finalize() {
     _engineUpdateTimer.reset();
   }
   _inputForwarder.reset();
+  _windowPause.reset();
 
   setHost(nullptr);
   _mainWindow.reset();
