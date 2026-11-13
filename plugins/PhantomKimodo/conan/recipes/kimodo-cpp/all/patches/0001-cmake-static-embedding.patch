@@ -1,0 +1,30 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 9f66280..d639afa 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -15,7 +15,11 @@ set(KIMODO_MULTIPROMPT_FIXTURE "" CACHE PATH "Optional extracted upstream multi-
+ add_library(kimodo src/capi.cpp src/model.cpp src/gguf.cpp src/diffusion.cpp src/motion_rep.cpp src/motion_decode.cpp)
+ add_library(kimodo::kimodo ALIAS kimodo)
+ target_include_directories(kimodo PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
+-target_compile_definitions(kimodo PRIVATE KIMODO_BUILD KIMODO_SHARED)
++target_compile_definitions(kimodo PRIVATE KIMODO_BUILD)
++get_target_property(KIMODO_LIBRARY_TYPE kimodo TYPE)
++if(KIMODO_LIBRARY_TYPE STREQUAL "SHARED_LIBRARY")
++  target_compile_definitions(kimodo PUBLIC KIMODO_SHARED)
++endif()
+ set_target_properties(kimodo PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+ add_executable(kmd-inspect src/inspect.cpp)
+ target_link_libraries(kmd-inspect PRIVATE kimodo)
+@@ -32,7 +36,11 @@ if(EXISTS "${KIMODO_GGML_SOURCE_DIR}/CMakeLists.txt")
+   set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+   set(GGML_VULKAN ${KIMODO_ENABLE_VULKAN} CACHE BOOL "" FORCE)
+   set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
+-  set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
++  # Shared GGML by default for the command-line tools; an embedder that
++  # links everything statically (a package manager) sets it OFF.
++  if(NOT DEFINED BUILD_SHARED_LIBS)
++    set(BUILD_SHARED_LIBS ON CACHE BOOL "")
++  endif()
+   add_subdirectory("${KIMODO_GGML_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/ggml" EXCLUDE_FROM_ALL)
+   set(KIMODO_HAVE_GGML TRUE)
+   set(KIMODO_VK_LIBS)

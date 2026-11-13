@@ -54,6 +54,8 @@
 !PhantomJetson/**
 !PhantomJolt/
 !PhantomJolt/**
+!PhantomKimodo/
+!PhantomKimodo/**
 !PhantomLightGBM/
 !PhantomLightGBM/**
 !PhantomLlama/

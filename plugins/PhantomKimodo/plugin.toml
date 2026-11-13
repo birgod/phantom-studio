@@ -1,0 +1,10 @@
+[plugin]
+id = "Kimodo"
+name = "Kimodo"
+version = "0.1.0"
+module = "Kimodo"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Text to motion with NVIDIA Kimodo, run locally on the CPU or any Vulkan GPU (kimodo.cpp)."
+category = "AI"
+default_enabled = false

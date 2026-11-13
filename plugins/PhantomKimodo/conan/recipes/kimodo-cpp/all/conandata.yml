@@ -1,0 +1,20 @@
+sources:
+  "cci.20261029":
+    kimodo:
+      url: "https://github.com/localai-org/kimodo.cpp/archive/75ed52d2d3ec767a9bac79d11060b65d99f61a89.tar.gz"
+      sha256: "44cf430fdaffdf6d2719f6d57b51ea663978c80ba02a61bd1644a7d527521f3e"
+    # The ggml submodule kimodo.cpp pins; GitHub's archive leaves it out.
+    ggml:
+      url: "https://github.com/ggml-org/ggml/archive/8c63e70982c95ceb862e3a1073a2c1beef75d60a.tar.gz"
+      sha256: "3d3db08fae0cb9b7b4f165ed2694c20a51ab5c4931a6dfe4367ce17d9492feef"
+patches:
+  "cci.20261029":
+    - patch_file: "patches/0001-cmake-static-embedding.patch"
+      patch_description: "Leave BUILD_SHARED_LIBS to the caller, so GGML links statically into an embedder"
+      patch_type: "conan"
+    - patch_file: "patches/0002-capi-encode-sequence-skeleton-runtime.patch"
+      patch_description: "C API: encode a prompt to its embedding, generate a sequence from embeddings, read the skeleton, and honour kimodo_runtime_options' device and threads"
+      patch_type: "feature"
+    - patch_file: "patches/0003-ggml-vulkan-spirv-headers.patch"
+      patch_description: "ggml-vulkan: use the SPIRV-Headers it finds, not the Vulkan SDK's include directory, which a packaged Vulkan loader does not have"
+      patch_type: "conan"

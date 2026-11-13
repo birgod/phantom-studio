@@ -1,0 +1,403 @@
+diff --git a/include/kimodo/kimodo.hpp b/include/kimodo/kimodo.hpp
+index e774e5a..77c1313 100644
+--- a/include/kimodo/kimodo.hpp
++++ b/include/kimodo/kimodo.hpp
+@@ -27,10 +27,34 @@ struct prompt_segment {
+     unsigned frames = 0;
+ };
+ 
++// A sequence segment whose prompt was encoded already (encode_text).
++struct embedding_segment {
++    std::array<float, embedding_width> embedding{};
++    unsigned frames = 0;
++};
++
++// The skeleton a motion model drives: joint names, each joint's parent (-1
++// for the root, earlier in the list otherwise) and its rest offset from the
++// parent, metres, in Kimodo's frame (Y up, right handed, facing +Z).
++struct skeleton_info {
++    std::string_view key;
++    std::span<const std::string_view> names;
++    std::span<const int> parents;
++    std::span<const std::array<float, 3>> offsets;
++};
++
+ class KIMODO_API model {
+ public:
+     static std::expected<std::unique_ptr<model>, std::string> load(
+         std::string_view motion_gguf, std::string_view text_bundle = {});
++    // Requires a text bundle. The embedding depends only on the prompt and
++    // the bundle, so callers may cache it and generate from it later.
++    std::expected<std::array<float, embedding_width>, std::string> encode_text(
++        std::string_view utf8_prompt) const;
++    std::expected<motion_data, std::string> generate_embedding_sequence(
++        std::span<const embedding_segment> segments, unsigned transition_frames,
++        unsigned steps, std::uint64_t seed, float text_cfg, float constraint_cfg) const;
++    skeleton_info skeleton() const;
+     std::expected<motion_data, std::string> generate_embedding(
+         const std::array<float, embedding_width> &embedding,
+         unsigned frames, unsigned steps, std::uint64_t seed,
+diff --git a/include/kimodo/kimodo_capi.h b/include/kimodo/kimodo_capi.h
+index d8c8df2..f141df4 100644
+--- a/include/kimodo/kimodo_capi.h
++++ b/include/kimodo/kimodo_capi.h
+@@ -26,7 +26,7 @@
+ extern "C" {
+ #endif
+ 
+-#define KIMODO_CAPI_ABI_VERSION 1
++#define KIMODO_CAPI_ABI_VERSION 2
+ 
+ typedef struct kimodo_model kimodo_model;
+ typedef struct kimodo_motion kimodo_motion;
+@@ -37,6 +37,11 @@ typedef enum kimodo_device {
+     KIMODO_DEVICE_VULKAN = 2,
+ } kimodo_device;
+ 
++/*
++ * `device` and `threads` take precedence over KIMODO_BACKEND and
++ * KIMODO_THREADS. They are process-wide: the last model loaded with options
++ * sets them for every model. AUTO and 0 defer to the environment.
++ */
+ typedef struct kimodo_runtime_options {
+     uint32_t size;              /* caller sets sizeof(kimodo_runtime_options) */
+     uint32_t threads;           /* 0 selects the runtime default */
+@@ -98,6 +103,55 @@ KIMODO_API kimodo_motion *kimodo_generate_embedding(
+     char *err,
+     int err_len);
+ 
++/*
++ * Encodes a UTF-8 prompt into its LLM2Vec embedding, `values` floats (must
++ * be 4096) at `out`. The result depends only on the prompt and the text
++ * bundle, so it may be cached and passed to the *_embedding entry points.
++ * Returns 1 on success, 0 on failure. Requires a text bundle.
++ */
++KIMODO_API int kimodo_encode_text(
++    kimodo_model *model,
++    const char *prompt,
++    float *out,
++    uint32_t values,
++    char *err,
++    int err_len);
++
++/* One prompt of a sequence: its embedding and how many frames it lasts. */
++typedef struct kimodo_segment {
++    const float *embedding;     /* borrowed, `values` floats */
++    uint32_t values;            /* must be exactly 4096 */
++    uint32_t frames;            /* 2..300 */
++} kimodo_segment;
++
++/*
++ * Generates segments one after another, each conditioned on the last
++ * `transition_frames` (1..60, fewer than every later segment's frames) of
++ * the one before, and blended across them. `options->frames` is ignored.
++ */
++KIMODO_API kimodo_motion *kimodo_generate_sequence_embedding(
++    kimodo_model *model,
++    const kimodo_segment *segments,
++    uint32_t count,
++    uint32_t transition_frames,
++    const kimodo_generation_options *options,
++    char *err,
++    int err_len);
++
++/*
++ * The skeleton the motion model drives ("soma30", "g1skel34", "smplx22"):
++ * joint names, parents (-1 for the root, earlier joints otherwise) and rest
++ * offsets from the parent in metres, Y up, right handed, facing +Z. A
++ * motion's rotations are relative to this rest. Strings are owned by the
++ * library and live as long as the process.
++ */
++KIMODO_API const char *kimodo_model_skeleton(const kimodo_model *model);
++KIMODO_API int kimodo_model_joint_count(const kimodo_model *model);
++KIMODO_API const char *kimodo_model_joint_name(const kimodo_model *model, int joint);
++KIMODO_API int kimodo_model_joint_parent(const kimodo_model *model, int joint);
++/* Writes 3 floats to `out`; returns 1 on success, 0 for an invalid joint. */
++KIMODO_API int kimodo_model_joint_offset(const kimodo_model *model, int joint, float *out);
++
+ KIMODO_API void kimodo_motion_free(kimodo_motion *motion);
+ KIMODO_API int kimodo_motion_frames(const kimodo_motion *motion);
+ KIMODO_API int kimodo_motion_joints(const kimodo_motion *motion);
+diff --git a/src/capi.cpp b/src/capi.cpp
+index 73ec040..14bde30 100644
+--- a/src/capi.cpp
++++ b/src/capi.cpp
+@@ -1,13 +1,21 @@
+ #include <kimodo/kimodo_capi.h>
+ #include <kimodo/kimodo.hpp>
++#include "runtime_config.hpp"
+ 
+ #include <algorithm>
+ #include <array>
+ #include <cstring>
+ #include <memory>
+ #include <string>
++#include <vector>
+ 
+-struct kimodo_model { std::unique_ptr<kimodo::model> value; std::string last_error; };
++struct kimodo_model {
++    std::unique_ptr<kimodo::model> value;
++    std::string last_error;
++    // NUL-terminated copies of the skeleton's names, for the C accessors.
++    std::string skeleton;
++    std::vector<std::string> joint_names;
++};
+ struct kimodo_motion { kimodo::motion_data value; };
+ namespace {
+ void set_error(kimodo_model *model, char *buffer, int length, const std::string &message) noexcept {
+@@ -28,9 +36,20 @@ kimodo_model *kimodo_model_load(const char *motion, const char *text, const char
+         if (!motion || !*motion) { set_error(nullptr, err, err_len, "motion_gguf is required"); return nullptr; }
+         if (options && options->size != sizeof(*options)) { set_error(nullptr, err, err_len, "invalid kimodo_runtime_options"); return nullptr; }
+         if (adapter && *adapter) { set_error(nullptr, err, err_len, "separate text adapters are unsupported; convert a merged native text bundle"); return nullptr; }
++        if (options) {
++            using kimodo::detail::backend_choice;
++            const backend_choice backend = options->device == KIMODO_DEVICE_CPU ? backend_choice::cpu
++                : options->device == KIMODO_DEVICE_VULKAN ? backend_choice::vulkan : backend_choice::from_env;
++            kimodo::detail::runtime_backend().store(static_cast<int>(backend));
++            kimodo::detail::runtime_threads().store(options->threads);
++        }
+         auto loaded = kimodo::model::load(motion, text ? text : "");
+         if (!loaded) { set_error(nullptr, err, err_len, loaded.error()); return nullptr; }
+-        return new kimodo_model{std::move(*loaded), {}};
++        auto *result = new kimodo_model{std::move(*loaded), {}, {}, {}};
++        const auto skeleton = result->value->skeleton();
++        result->skeleton = std::string(skeleton.key);
++        for (const auto name : skeleton.names) result->joint_names.emplace_back(name);
++        return result;
+     } catch (const std::exception &e) { set_error(nullptr, err, err_len, e.what()); return nullptr; }
+     catch (...) { set_error(nullptr, err, err_len, "unknown C++ exception"); return nullptr; }
+ }
+@@ -62,6 +81,53 @@ kimodo_motion *kimodo_generate_embedding(kimodo_model *m, const kimodo_embedding
+     } catch (const std::exception &x) { set_error(m, err, len, x.what()); return nullptr; }
+     catch (...) { set_error(m, err, len, "unknown C++ exception"); return nullptr; }
+ }
++int kimodo_encode_text(kimodo_model *m, const char *prompt, float *out, uint32_t values, char *err, int len) {
++    try {
++        if (!m || !m->value) { set_error(m, err, len, "invalid model"); return 0; }
++        if (!prompt) { set_error(m, err, len, "UTF-8 prompt is required"); return 0; }
++        if (!out || values != kimodo::embedding_width) { set_error(m, err, len, "output must hold exactly 4096 values"); return 0; }
++        auto encoded = m->value->encode_text(prompt);
++        if (!encoded) { set_error(m, err, len, encoded.error()); return 0; }
++        std::copy_n(encoded->data(), encoded->size(), out);
++        m->last_error.clear(); return 1;
++    } catch (const std::exception &x) { set_error(m, err, len, x.what()); return 0; }
++    catch (...) { set_error(m, err, len, "unknown C++ exception"); return 0; }
++}
++kimodo_motion *kimodo_generate_sequence_embedding(kimodo_model *m, const kimodo_segment *segments, uint32_t count, uint32_t transition, const kimodo_generation_options *o, char *err, int len) {
++    try {
++        std::string error;
++        if (!m || !m->value) { set_error(m, err, len, "invalid model"); return nullptr; }
++        if (!segments || count == 0) { set_error(m, err, len, "sequence requires segments"); return nullptr; }
++        if (!valid_options(o, error)) { set_error(m, err, len, error); return nullptr; }
++        std::vector<kimodo::embedding_segment> encoded(count);
++        for (uint32_t i = 0; i < count; ++i) {
++            if (!segments[i].embedding || segments[i].values != kimodo::embedding_width) { set_error(m, err, len, "embedding must contain exactly 4096 values"); return nullptr; }
++            std::copy_n(segments[i].embedding, kimodo::embedding_width, encoded[i].embedding.data());
++            encoded[i].frames = segments[i].frames;
++        }
++        auto generated = m->value->generate_embedding_sequence(encoded, transition, o->diffusion_steps, o->seed, o->text_cfg_weight, o->constraint_cfg_weight);
++        if (!generated) { set_error(m, err, len, generated.error()); return nullptr; }
++        m->last_error.clear(); return new kimodo_motion{std::move(*generated)};
++    } catch (const std::exception &x) { set_error(m, err, len, x.what()); return nullptr; }
++    catch (...) { set_error(m, err, len, "unknown C++ exception"); return nullptr; }
++}
++const char *kimodo_model_skeleton(const kimodo_model *m) { return m ? m->skeleton.c_str() : ""; }
++int kimodo_model_joint_count(const kimodo_model *m) { return m ? static_cast<int>(m->joint_names.size()) : 0; }
++const char *kimodo_model_joint_name(const kimodo_model *m, int joint) {
++    return m && joint >= 0 && static_cast<size_t>(joint) < m->joint_names.size() ? m->joint_names[static_cast<size_t>(joint)].c_str() : nullptr;
++}
++int kimodo_model_joint_parent(const kimodo_model *m, int joint) {
++    if (!m || !m->value || joint < 0) return -1;
++    const auto parents = m->value->skeleton().parents;
++    return static_cast<size_t>(joint) < parents.size() ? parents[static_cast<size_t>(joint)] : -1;
++}
++int kimodo_model_joint_offset(const kimodo_model *m, int joint, float *out) {
++    if (!m || !m->value || joint < 0 || !out) return 0;
++    const auto offsets = m->value->skeleton().offsets;
++    if (static_cast<size_t>(joint) >= offsets.size()) return 0;
++    std::copy_n(offsets[static_cast<size_t>(joint)].data(), 3, out);
++    return 1;
++}
+ void kimodo_motion_free(kimodo_motion *m) { delete m; }
+ int kimodo_motion_frames(const kimodo_motion *m) { return m ? static_cast<int>(m->value.frames) : 0; }
+ int kimodo_motion_joints(const kimodo_motion *m) { return m ? static_cast<int>(m->value.joints) : 0; }
+diff --git a/src/ggml_weights.cpp b/src/ggml_weights.cpp
+index 1b5594d..9c92076 100644
+--- a/src/ggml_weights.cpp
++++ b/src/ggml_weights.cpp
+@@ -2,6 +2,7 @@
+ #include "gguf.hpp"
+ #include "motion_graph_cache.hpp"
+ #include "profile.hpp"
++#include "runtime_config.hpp"
+ 
+ #include <algorithm>
+ #include <cerrno>
+@@ -45,7 +46,9 @@ int cpu_thread_count() noexcept {
+     unsigned threads = std::thread::hardware_concurrency();
+     if (threads == 0) threads = fallback;
+ 
+-    if (const char *value = std::getenv("KIMODO_THREADS")) {
++    if (const unsigned chosen = runtime_threads().load(); chosen > 0) {
++        threads = chosen;
++    } else if (const char *value = std::getenv("KIMODO_THREADS")) {
+         char *end = nullptr;
+         errno = 0;
+         const long requested = std::strtol(value, &end, 10);
+@@ -77,10 +80,7 @@ std::expected<std::unique_ptr<ggml_motion_weights>, std::string> ggml_motion_wei
+     // Retain a deterministic CPU escape hatch for parity triage.  It is not
+     // a performance mode; a captured fixture can establish whether a drift
+     // belongs to the GGML graph or specifically to Vulkan.
+-    const bool force_cpu = [] {
+-        const char *value = std::getenv("KIMODO_BACKEND");
+-        return value && std::string_view(value) == "cpu";
+-    }();
++    const bool force_cpu = runtime_forces_cpu();
+     if (!force_cpu) {
+         configure_vulkan_f32_parity();
+         if (ggml_backend_vk_get_device_count() > 0) result->backend_ = ggml_backend_vk_init(0);
+diff --git a/src/llm_text_encoder.cpp b/src/llm_text_encoder.cpp
+index 05096a1..269d668 100644
+--- a/src/llm_text_encoder.cpp
++++ b/src/llm_text_encoder.cpp
+@@ -4,6 +4,7 @@
+ #include "llm_text_encoder.hpp"
+ #include "llm_tokenizer.hpp"
+ #include "profile.hpp"
++#include "runtime_config.hpp"
+ 
+ #include <ggml.h>
+ #include <ggml-alloc.h>
+@@ -38,8 +39,7 @@ namespace {
+ constexpr int64_t hidden = 4096, heads = 32, kv_heads = 8, head_dim = 128;
+ 
+ bool use_vulkan() {
+-    const char *choice = std::getenv("KIMODO_BACKEND");
+-    return !choice || std::string_view(choice) != "cpu";
++    return !runtime_forces_cpu();
+ }
+ 
+ int layer_chunk_size() {
+@@ -71,7 +71,9 @@ bool packed_lora_enabled() noexcept {
+ 
+ int cpu_thread_count() noexcept {
+     unsigned threads = std::max(1U, std::thread::hardware_concurrency());
+-    if (const char *value = std::getenv("KIMODO_THREADS")) {
++    if (const unsigned chosen = runtime_threads().load(); chosen > 0) {
++        threads = chosen;
++    } else if (const char *value = std::getenv("KIMODO_THREADS")) {
+         char *end = nullptr;
+         errno = 0;
+         const long requested = std::strtol(value, &end, 10);
+diff --git a/src/model.cpp b/src/model.cpp
+index 91d2ec0..4b68fcc 100644
+--- a/src/model.cpp
++++ b/src/model.cpp
+@@ -117,24 +117,61 @@ std::expected<motion_data, std::string> model::generate_embedding(
+ #endif
+ }
+ 
++skeleton_info model::skeleton() const {
++    if (!impl_->skeleton) return {};
++    return {impl_->skeleton->key, impl_->skeleton->names, impl_->skeleton->parents, impl_->skeleton->offsets};
++}
++
++std::expected<std::array<float, embedding_width>, std::string> model::encode_text(
++    std::string_view utf8_prompt) const {
++#ifdef KIMODO_HAVE_GGML
++    if (!impl_->text) return std::unexpected("model was loaded without a native text bundle");
++    if (utf8_prompt.empty()) return std::unexpected("prompt is empty");
++    return impl_->text->encode(utf8_prompt);
++#else
++    (void) utf8_prompt;
++    return std::unexpected("Kimodo was built without GGML support");
++#endif
++}
++
+ std::expected<motion_data, std::string> model::generate_text_sequence(
+     std::span<const prompt_segment> segments, unsigned transition_frames,
+     unsigned steps, std::uint64_t seed, float text_cfg, float constraint_cfg) const {
+ #ifdef KIMODO_HAVE_GGML
+     if (!impl_->text) return std::unexpected("model was loaded without a native text bundle");
++    if (segments.empty() || segments.size() > 16) return std::unexpected("sequence requires 1..16 prompt segments");
++    std::vector<embedding_segment> encoded;
++    encoded.reserve(segments.size());
++    for (const auto &segment : segments) {
++        if (segment.prompt.empty()) return std::unexpected("each sequence segment must contain a prompt and have 2..300 frames");
++        auto embedding=impl_->text->encode(segment.prompt);
++        if (!embedding) return std::unexpected(embedding.error());
++        encoded.push_back({*embedding, segment.frames});
++    }
++    return generate_embedding_sequence(encoded, transition_frames, steps, seed, text_cfg, constraint_cfg);
++#else
++    (void) segments; (void) transition_frames; (void) steps; (void) seed; (void) text_cfg; (void) constraint_cfg;
++    return std::unexpected("Kimodo was built without GGML support");
++#endif
++}
++
++std::expected<motion_data, std::string> model::generate_embedding_sequence(
++    std::span<const embedding_segment> segments, unsigned transition_frames,
++    unsigned steps, std::uint64_t seed, float text_cfg, float constraint_cfg) const {
++#ifdef KIMODO_HAVE_GGML
+     if (segments.empty() || segments.size() > 16) return std::unexpected("sequence requires 1..16 prompt segments");
+     if (steps == 0 || steps > 1000 || transition_frames == 0 || transition_frames > 60)
+         return std::unexpected("invalid sequence sampling parameters");
++    if (!std::isfinite(text_cfg) || !std::isfinite(constraint_cfg)) return std::unexpected("CFG weights must be finite");
+     std::vector<std::array<float, embedding_width>> embeddings;
+     embeddings.reserve(segments.size());
+     for (size_t index=0; index<segments.size(); ++index) {
+         const auto &segment=segments[index];
+-        if (segment.prompt.empty() || segment.frames < 2 || segment.frames > 300)
++        if (segment.frames < 2 || segment.frames > 300)
+             return std::unexpected("each sequence segment must contain a prompt and have 2..300 frames");
+         if (index && transition_frames >= segment.frames) return std::unexpected("transition must be shorter than every following segment");
+-        auto embedding=impl_->text->encode(segment.prompt);
+-        if (!embedding) return std::unexpected(embedding.error());
+-        embeddings.push_back(*embedding);
++        for (float value : segment.embedding) if (!std::isfinite(value)) return std::unexpected("embedding contains a non-finite value");
++        embeddings.push_back(segment.embedding);
+     }
+     const std::lock_guard inference_lock(impl_->inference_mutex);
+     // Initialize and warm the quantized text backend before the F32 motion
+diff --git a/src/runtime_config.hpp b/src/runtime_config.hpp
+new file mode 100644
+index 0000000..4aa2a3d
+--- /dev/null
++++ b/src/runtime_config.hpp
+@@ -0,0 +1,36 @@
++#pragma once
++
++#include <atomic>
++#include <cstdlib>
++#include <string_view>
++
++namespace kimodo::detail {
++
++// The backend and CPU thread count an embedder chose through
++// kimodo_runtime_options. They take precedence over KIMODO_BACKEND and
++// KIMODO_THREADS, which stay as the fallback for the command-line tools.
++// Process-wide, as the environment they stand in for is.
++enum class backend_choice : int { from_env = 0, cpu = 1, vulkan = 2 };
++
++inline std::atomic<int> &runtime_backend() noexcept {
++    static std::atomic<int> value{static_cast<int>(backend_choice::from_env)};
++    return value;
++}
++
++inline std::atomic<unsigned> &runtime_threads() noexcept {
++    static std::atomic<unsigned> value{0};
++    return value;
++}
++
++// True when the CPU backend is to be used instead of Vulkan.
++inline bool runtime_forces_cpu() noexcept {
++    switch (static_cast<backend_choice>(runtime_backend().load())) {
++    case backend_choice::cpu: return true;
++    case backend_choice::vulkan: return false;
++    case backend_choice::from_env: break;
++    }
++    const char *value = std::getenv("KIMODO_BACKEND");
++    return value && std::string_view(value) == "cpu";
++}
++
++} // namespace kimodo::detail
