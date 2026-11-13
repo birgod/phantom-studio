@@ -1,5 +1,6 @@
 #include "PhKimodoDownload.hpp"
 #include "PhKimodoMotionResource.hpp"
+#include "PhKimodoPerformance.hpp"
 #include "PhKimodoRuntime.hpp"
 #include "PhKimodoSha256.hpp"
 #include "PhKimodoSkeleton.hpp"
@@ -344,6 +345,101 @@ TEST(PhKimodoRuntimeTest, PoseIsMadeCanonical) {
   EXPECT_GT(std::abs(start.rotations[0].normalized().w()), 0.99999f)
       << start.rotations[0].angle();
   ASSERT_EQ(start.rotations.size(), s.names.size());
+}
+
+// A take whose root walks along x, one centimetre a frame from `from`.
+PhBvhTake walkingTake(const PhKimodoSkeleton &s, size_t frames, float from) {
+  PhBvhTake take = restTake(s, frames, {0, 0.9f, 0});
+  for (size_t f = 0; f < frames; ++f)
+    take.positions[f][0] = PhVector3f(from + 0.01f * f, 0.9f, 0.0f);
+  return take;
+}
+
+// Parts play one after another; a part that continues leaves out the frame
+// it repeats; playing that catches up holds the last frame and goes on from
+// it when more comes.
+TEST(PhKimodoPerformanceTest, PlaysPartsAndWaits) {
+  const PhKimodoSkeleton s = soma30();
+  PhKimodoPerformance performance;
+  EXPECT_TRUE(performance.waiting());
+  PhKimodoPerformance::Pose pose;
+  EXPECT_FALSE(performance.pose(pose));
+
+  performance.append(walkingTake(s, 31, 0.0f), false); // 1 s
+  EXPECT_NEAR(performance.ahead(), 1.0, 1e-9);
+  performance.advance(0.5);
+  ASSERT_TRUE(performance.pose(pose));
+  EXPECT_NEAR(pose.root.x(), 0.15f, 1e-4f);
+  performance.advance(0.25 / 30.0); // between frames
+  ASSERT_TRUE(performance.pose(pose));
+  EXPECT_NEAR(pose.root.x(), 0.1525f, 1e-4f);
+
+  performance.advance(5.0); // past the end: held
+  EXPECT_TRUE(performance.waiting());
+  ASSERT_TRUE(performance.pose(pose));
+  EXPECT_NEAR(pose.root.x(), 0.30f, 1e-4f);
+  const PhBvhTake last = performance.last();
+  ASSERT_EQ(last.frameCount(), 1u);
+  EXPECT_NEAR(last.positions[0][0].x(), 0.30f, 1e-4f);
+
+  // The next part starts where the last frame is; its first frame is that.
+  performance.append(walkingTake(s, 31, 0.30f), true);
+  EXPECT_FALSE(performance.waiting());
+  EXPECT_NEAR(performance.ahead(), 1.0, 1e-9);
+  performance.advance(1.0 / 30.0);
+  ASSERT_TRUE(performance.pose(pose));
+  EXPECT_NEAR(pose.root.x(), 0.31f, 1e-4f);
+
+  performance.clear();
+  EXPECT_TRUE(performance.empty());
+}
+
+// A part generated from where another ends, put back there, goes on from it:
+// the root does not jump, and faces on.
+TEST(PhKimodoRuntimeTest, PartsContinue) {
+  const char *motion = std::getenv("KIMODO_TEST_MOTION_MODEL");
+  const char *text = std::getenv("KIMODO_TEST_TEXT_ENCODER");
+  if (!motion || !text)
+    GTEST_SKIP() << "KIMODO_TEST_MOTION_MODEL / KIMODO_TEST_TEXT_ENCODER unset";
+  PhFilePath::setCacheRoot(std::filesystem::temp_directory_path() /
+                           "PhantomKimodoTest" / "cache");
+  PhKimodoConfig config;
+  config.motionModel = motion;
+  config.textEncoder = text;
+  config.diffusionSteps = 10;
+  PhKimodoRuntime runtime;
+
+  PhKimodoRequest first;
+  first.seed = 11;
+  first.segments = {{"a person walks forward and turns left", 3.0}};
+  const PhKimodoResult a = runtime.generate(config, first);
+  ASSERT_TRUE(a.error.empty()) << a.error;
+
+  PhKimodoPerformance performance;
+  performance.append(a.take, false);
+  const PhBvhTake base = performance.last();
+  PhKimodoPlacement placement;
+  PhKimodoRequest next;
+  next.seed = 12;
+  next.segments = {{"a person walks forward", 2.0}};
+  next.constraints = {phKimodoPoseConstraint(
+      base, 0, 0.0, PhKimodoConstraintKind::FullBody, true, &placement)};
+  PhKimodoResult b = runtime.generate(config, next);
+  ASSERT_TRUE(b.error.empty()) << b.error;
+  phKimodoPlace(b.take, placement);
+
+  const PhVector3f end = base.positions[0][0];
+  const PhVector3f start = b.take.positions[0][0];
+  EXPECT_LT((PhVector3f(end.x() - start.x(), 0, end.z() - start.z())).norm(),
+            0.1f)
+      << "end " << end.transpose() << ", start " << start.transpose();
+  // Walking on: the next part heads away from where the first ended, the
+  // way the first was going.
+  const PhVector3f lastStep = a.take.positions[a.take.frameCount() - 1][0] -
+                              a.take.positions[a.take.frameCount() - 16][0];
+  const PhVector3f nextStep = b.take.positions[15][0] - start;
+  EXPECT_GT(lastStep.x() * nextStep.x() + lastStep.z() * nextStep.z(), 0.0f)
+      << "last " << lastStep.transpose() << ", next " << nextStep.transpose();
 }
 
 // Generates held to constraints, with real weights (as GeneratesWithWeights):

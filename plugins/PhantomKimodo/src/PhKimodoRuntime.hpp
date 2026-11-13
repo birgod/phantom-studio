@@ -55,13 +55,24 @@ struct PhKimodoConstraint {
   std::optional<PhVector3f> facing; // Root2d only
 };
 
+// Where a canonical motion goes to continue from a pose: turned by `turn`
+// about its start, then moved by `offset` on the ground.
+struct PhKimodoPlacement {
+  PhQuaternionf turn = PhQuaternionf::Identity();
+  PhVector3f offset = PhVector3f::Zero();
+};
+
 // The pose a take has at `frame`, as a constraint of `kind` at `seconds`.
 // With `canonical`, turned and moved so that its root stands at the origin
-// facing -Z, as a motion starts: what continuing from it needs.
-PhKimodoConstraint phKimodoPoseConstraint(const PhBvhTake &take, size_t frame,
-                                          double seconds,
-                                          PhKimodoConstraintKind kind,
-                                          bool canonical = false);
+// facing -Z, as a motion starts: what continuing from it needs. `placement`
+// is then told where a motion generated from it goes to continue the take.
+PhKimodoConstraint
+phKimodoPoseConstraint(const PhBvhTake &take, size_t frame, double seconds,
+                       PhKimodoConstraintKind kind, bool canonical = false,
+                       PhKimodoPlacement *placement = nullptr);
+
+// `take` put where `placement` says, in place.
+void phKimodoPlace(PhBvhTake &take, const PhKimodoPlacement &placement);
 
 // A prompt's parts: one per non-empty line, each `seconds` long.
 std::vector<PhKimodoSegment> phKimodoSegments(const std::string &prompt,

@@ -5,6 +5,7 @@ add_executable(PhantomKimodoTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhKimodoMotionResource.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhKimodoDownload.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhKimodoSha256.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhKimodoPerformance.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhKimodoSettings.cpp)
 
 # The plugin module exports nothing on Windows, so the test compiles the

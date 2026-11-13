@@ -92,7 +92,8 @@ void toKimodo(const PhQuaternionf &q, float *xyzw) {
 PhKimodoConstraint phKimodoPoseConstraint(const PhBvhTake &take, size_t frame,
                                           double seconds,
                                           PhKimodoConstraintKind kind,
-                                          bool canonical) {
+                                          bool canonical,
+                                          PhKimodoPlacement *placement) {
   PhKimodoConstraint constraint;
   constraint.kind = kind;
   constraint.seconds = seconds;
@@ -124,8 +125,25 @@ PhKimodoConstraint phKimodoPoseConstraint(const PhBvhTake &take, size_t frame,
   for (size_t j = 0; j < take.joints.size(); ++j)
     if (take.joints[j].parent < 0)
       constraint.rotations[j] = (turn * constraint.rotations[j]).normalized();
+  if (placement) {
+    placement->turn = turn.inverse();
+    placement->offset =
+        PhVector3f(constraint.root.x(), 0.0f, constraint.root.z());
+  }
   constraint.root = PhVector3f(0.0f, constraint.root.y(), 0.0f);
   return constraint;
+}
+
+void phKimodoPlace(PhBvhTake &take, const PhKimodoPlacement &placement) {
+  for (size_t f = 0; f < take.frameCount(); ++f)
+    for (size_t j = 0; j < take.joints.size(); ++j) {
+      if (take.joints[j].parent >= 0)
+        continue;
+      take.rotations[f][j] =
+          (placement.turn * take.rotations[f][j]).normalized();
+      take.positions[f][j] =
+          placement.turn * take.positions[f][j] + placement.offset;
+    }
 }
 
 std::vector<PhKimodoSegment> phKimodoSegments(const std::string &prompt,
