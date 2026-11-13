@@ -31,6 +31,9 @@
 #include <csignal>
 #include <unistd.h>
 #endif
+#ifdef PH_PLATFORM_LINUX
+#include <dlfcn.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -53,6 +56,29 @@ void addLibrarySearchPath([[maybe_unused]] const fs::path &directory) {
       SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) != 0;
   if (safeSearchOrder)
     AddDllDirectory(directory.wstring().c_str());
+#endif
+}
+
+// Whether the process already holds a library by this file name. A bundle names
+// its vendored copies by their soname / DLL name, so a match is the same
+// library, there because the host links it or another plugin brought it.
+//
+// ⚠️ Preloading by absolute path would map a second copy beside it: the loader
+// reuses a loaded library only when asked by name, never for a path to another
+// file. Two copies have two sets of globals; MuJoCo 4 registers its decoders
+// when it is mapped, and the second copy registering into the first one's table
+// ended the process. Not answered on macOS, where an image is known by its
+// install name rather than its file name.
+bool alreadyMapped([[maybe_unused]] const fs::path &fileName) {
+#if defined(PH_PLATFORM_WINDOWS)
+  return GetModuleHandleW(fileName.wstring().c_str()) != nullptr;
+#elif defined(PH_PLATFORM_LINUX)
+  void *handle = dlopen(fileName.c_str(), RTLD_LAZY | RTLD_NOLOAD);
+  if (handle)
+    dlclose(handle);
+  return handle != nullptr;
+#else
+  return false;
 #endif
 }
 
@@ -572,8 +598,15 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
 
   // Preloads first, by absolute path and in the order the manifest gives: the
   // deterministic answer where the platform's own search cannot reach.
+  // One already in the process is taken by name instead, which holds a
+  // reference to that copy rather than mapping another.
   for (const auto &name : library->preload) {
-    const auto path = PhFilePath::toUtf8(root / name);
+    const fs::path file = root / name;
+    const bool shared = alreadyMapped(file.filename());
+    if (shared)
+      PH_LOG_DEBUG("PhPluginServer: {} uses the {} already in the process",
+                   plugin.info.id, file.filename().string());
+    const auto path = PhFilePath::toUtf8(shared ? file.filename() : file);
     if (SDL_SharedObject *handle = SDL_LoadObject(path.c_str()))
       plugin.preloadHandles.push_back(handle);
     else
