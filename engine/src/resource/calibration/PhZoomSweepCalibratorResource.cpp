@@ -21,7 +21,7 @@ constexpr float kRestingRing = 0.002f;
 struct PhZoomSweepCalibratorResource::Impl {
   mutable std::mutex mutex;
   PhRef<PhCalibrationBoardResource> board;
-  PhRef<PhDeviceResource> encoder;
+  PhRef<PhSensorSourceResource> encoder;
   std::string encoderSensor;
   PhRef<PhLensResource> lens;
   bool autoCapture = true;
@@ -59,10 +59,12 @@ void PhZoomSweepCalibratorResource::setBoard(
   PH_LOCKED(_impl->board = board);
   notifyPropertyChanged("board");
 }
-PhRef<PhDeviceResource> PhZoomSweepCalibratorResource::getEncoder() const {
+PhRef<PhSensorSourceResource>
+PhZoomSweepCalibratorResource::getEncoder() const {
   return _impl->encoder.shared();
 }
-void PhZoomSweepCalibratorResource::setEncoder(PhRef<PhDeviceResource> device) {
+void PhZoomSweepCalibratorResource::setEncoder(
+    PhRef<PhSensorSourceResource> device) {
   PH_LOCKED(_impl->encoder = device);
   notifyPropertyChanged("encoder");
 }

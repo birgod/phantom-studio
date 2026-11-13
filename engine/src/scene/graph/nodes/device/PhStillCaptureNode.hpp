@@ -5,7 +5,7 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 // Fire a still camera's shutter, or focus it. A picture takes as long as its
 // exposure, so this runs off the graph thread. The camera's live view is its
@@ -20,8 +20,8 @@ public:
   ~PhStillCaptureNode() override;
 
   // Any device asset that offers a still camera.
-  PhRef<PhDeviceResource> device() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> device() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
 
   bool needsGraphTick() const override;
 

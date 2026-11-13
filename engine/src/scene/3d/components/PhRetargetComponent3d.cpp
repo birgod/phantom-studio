@@ -1,10 +1,10 @@
 #include "PhRetargetComponent3d.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhFullBodySolve3d.hpp"
 #include "PhHumanoid3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhPoseOverride3d.hpp"
 #include "PhReflection.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhTwoBoneIk.hpp"
 #include <algorithm>
 #include <array>
@@ -220,7 +220,7 @@ PhHumanoidPose poseOf(const PhSkeletonFrame &frame, SkeletonBones &bones) {
 
 struct PhRetargetComponent3d::Impl {
   PhRef<PhNode3d> source;
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
   std::string sensor;
   double weight = 1.0;
   bool translateHips = true;
@@ -373,10 +373,10 @@ void PhRetargetComponent3d::setSource(PhRef<PhNode3d> source) {
   notifyPropertyChanged("source");
 }
 
-PhRef<PhDeviceResource> PhRetargetComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhRetargetComponent3d::getDevice() const {
   return _impl->device.shared();
 }
-void PhRetargetComponent3d::setDevice(PhRef<PhDeviceResource> device) {
+void PhRetargetComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

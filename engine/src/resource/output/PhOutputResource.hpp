@@ -9,7 +9,7 @@
 #include <memory>
 #include <string>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 class PhOutputTarget;
 struct PhTimecodeFrame;
 template <typename Frame> class PhSensorOf;
@@ -89,8 +89,8 @@ public:
   // A timecode device (an LTC Reader, Art-Net Timecode) whose code each frame
   // carries, where the device's signal keeps one: NDI's frame timecode, RP 188
   // on SDI. Null: none.
-  PhRef<PhDeviceResource> getTimecode() const;
-  void setTimecode(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> getTimecode() const;
+  void setTimecode(PhRef<PhSensorSourceResource> device);
   // Its Timecode sensor, for the target. Any thread.
   std::shared_ptr<PhSensorOf<PhTimecodeFrame>> timecodeSource() const;
 

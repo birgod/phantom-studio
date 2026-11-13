@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 // Base of the source nodes that read one sensor of a device, one node class
 // per kind: Camera, Depth, IMU, Range, Laser Scan, Point Cloud, and a plugin's
@@ -29,8 +29,8 @@ public:
 
   const std::string &sensorKind() const;
 
-  PhRef<PhDeviceResource> device() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> device() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
 
   // Which of the device's sensors of this node's kind, by name; empty is the
   // first one.

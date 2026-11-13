@@ -166,12 +166,12 @@ private:
   };
 };
 
-std::shared_ptr<PhDeviceResource>
+std::shared_ptr<PhSensorSourceResource>
 asDevice(const std::shared_ptr<MockHeader> &header) {
   return header;
 }
 
-std::shared_ptr<PhPinAccess> pinsOf(PhDeviceResource &device) {
+std::shared_ptr<PhPinAccess> pinsOf(PhSensorSourceResource &device) {
   return device.findService<PhPinAccess>();
 }
 
@@ -345,7 +345,8 @@ TEST(PhPinNodes, ThePinPickerOffersTheDevicesPins) {
   EXPECT_EQ(pwm.getPwmPinListStr(),
             "12\tGPIO12\n13\tGPIO13\n18\tGPIO18\n19\tGPIO19");
 
-  for (const char *typeName : {"GpioReadNode", "GpioWriteNode", "PwmWriteNode"}) {
+  for (const char *typeName :
+       {"GpioReadNode", "GpioWriteNode", "PwmWriteNode"}) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
     PhPropertyInfo *pin = type->getProperty("pin");
     ASSERT_NE(pin, nullptr) << typeName;

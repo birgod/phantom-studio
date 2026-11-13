@@ -96,7 +96,7 @@ struct PhSensorStamp {
 // without copying pixels.
 //
 // kKind names the kind wherever a sensor is looked up by it (a node's "which
-// sensor" list, PhDeviceResource::findSensor). Compared as a string, so a
+// sensor" list, PhSensorSourceResource::findSensor). Compared as a string, so a
 // sensor made in a plugin's module matches one made here.
 
 struct PhCameraFrame {

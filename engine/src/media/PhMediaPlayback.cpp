@@ -1,12 +1,12 @@
 #include "PhMediaPlayback.hpp"
 #include "PhAssetServer.hpp"
 #include "PhAssetTypeDesc.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhEngine.hpp"
 #include "PhMediaResource.hpp"
 #include "PhMediaSource.hpp"
 #include "PhResourceClaim.hpp"
 #include "PhSensorPictureSource.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhTransport.hpp"
 #include "PhTypeChain.hpp"
 #include "PhVideoFrame.hpp"
@@ -17,7 +17,7 @@ struct PhMediaPlayback::Impl {
   std::shared_ptr<PhMediaSource> opened;
   // What `opened` reads when the source is a device, so a frame does not
   // rebuild it.
-  PhDeviceResource *openedDevice = nullptr;
+  PhSensorSourceResource *openedDevice = nullptr;
   std::string openedSensor;
 
   bool loop = false;
@@ -48,8 +48,8 @@ struct PhMediaPlayback::Impl {
   PhMediaResource *media() const {
     return dynamic_cast<PhMediaResource *>(source.get());
   }
-  PhDeviceResource *device() const {
-    return dynamic_cast<PhDeviceResource *>(source.get());
+  PhSensorSourceResource *device() const {
+    return dynamic_cast<PhSensorSourceResource *>(source.get());
   }
 
   void adopt(std::shared_ptr<PhMediaSource> next) {
@@ -96,7 +96,8 @@ struct PhMediaPlayback::Impl {
         return;
       release();
       adopt(std::make_shared<PhSensorPictureSource>(
-          std::static_pointer_cast<PhDeviceResource>(source.shared()), sensor));
+          std::static_pointer_cast<PhSensorSourceResource>(source.shared()),
+          sensor));
       openedDevice = device;
       openedSensor = sensor;
       return;
@@ -127,7 +128,7 @@ PhMediaPlayback::~PhMediaPlayback() { _impl->release(); }
 bool PhMediaPlayback::setSource(PhRef<PhResource> source) {
   std::shared_ptr<PhResource> resource = source.shared();
   if (!dynamic_cast<PhMediaResource *>(resource.get()) &&
-      !dynamic_cast<PhDeviceResource *>(resource.get()))
+      !dynamic_cast<PhSensorSourceResource *>(resource.get()))
     resource.reset();
   if (_impl->source.shared() == resource)
     return false;
@@ -170,7 +171,7 @@ bool PhMediaPlayback::isSourceType(const std::string &typeName) {
   if (PhTypeChain::derivesFrom(typeName, "MediaResource"))
     return true;
   // A device that shows a picture says so the way it asks for a live preview.
-  return PhTypeChain::derivesFrom(typeName, "DeviceResource") &&
+  return PhTypeChain::derivesFrom(typeName, "SensorSourceResource") &&
          PhAssetTypes::describe(typeName).preview == "media";
 }
 

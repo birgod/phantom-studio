@@ -134,8 +134,8 @@ private:
   };
 };
 
-std::shared_ptr<PhDeviceResource>
-asDevice(const std::shared_ptr<PhDeviceResource> &device) {
+std::shared_ptr<PhSensorSourceResource>
+asDevice(const std::shared_ptr<PhSensorSourceResource> &device) {
   return device;
 }
 
@@ -154,7 +154,7 @@ float dutyOf(float micros) { return micros * 1e-6f * 50.0f; }
 // One robot as a policy sees it: a device with an actuator per joint. The
 // shoulder reports where it got to (halfway, to tell it from the command);
 // the gripper and the wheel do not.
-class TestArm : public PhDeviceResource {
+class TestArm : public PhSensorSourceResource {
 public:
   std::shared_ptr<PhActuator> shoulder = std::make_shared<PhActuator>(
       PhActuatorType::Position, "shoulder", PhActuatorRange{-kPi / 2, kPi / 2});
@@ -453,7 +453,7 @@ TEST(PhActuatorNode, CommandsTheActuatorWhileLoaded) {
 
 TEST(PhActuatorNode, ReportsFeedbackWhenTheDeviceHasIt) {
   // A device that measures where it got to, as a smart servo does.
-  class SmartServo : public PhDeviceResource {
+  class SmartServo : public PhSensorSourceResource {
   public:
     std::shared_ptr<PhActuator> joint =
         std::make_shared<PhActuator>(PhActuatorType::Position, "Joint");

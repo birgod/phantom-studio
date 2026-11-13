@@ -1,12 +1,11 @@
 #include <PhCommand.hpp>
 #include <PhCommandServer.hpp>
 #include <PhComponent3d.hpp>
-#include <PhDeviceResource.hpp>
-#include <PhFrameStamp.hpp>
 #include <PhEngine.hpp>
 #include <PhEventQueue.hpp>
 #include <PhEventServer.hpp>
 #include <PhFrameRate.hpp>
+#include <PhFrameStamp.hpp>
 #include <PhNode3d.hpp>
 #include <PhObject.hpp>
 #include <PhObjectAffinity.hpp>
@@ -15,6 +14,7 @@
 #include <PhSceneObjectDirectory.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <PhSensors.hpp>
 #include <PhTransform.hpp>
 #include <SDL3/SDL.h>
@@ -1492,7 +1492,7 @@ TEST(PhSceneServerOwnership, CarriesACallToTheThreadThatOwnsTheObject) {
 
 namespace {
 
-class StepTracker : public PhDeviceResource {
+class StepTracker : public PhSensorSourceResource {
 public:
   std::shared_ptr<PhPoseSensor> pose =
       std::make_shared<PhPoseSensor>("Pose", 64);
@@ -1540,7 +1540,7 @@ TEST(PhSceneRuntimeStepTest, ATrackersSamplesStepTheScene) {
   StepCounter *counter = counting.get();
   scene->createNode("Counter")->addComponent(counting);
   auto tracker = std::make_shared<StepTracker>();
-  scene->setStepDevice(PhRef<PhDeviceResource>(tracker));
+  scene->setStepDevice(PhRef<PhSensorSourceResource>(tracker));
   scene->load();
   EXPECT_TRUE(tracker->isEnabled()) << "held open while the scene is";
   EXPECT_TRUE(scene->hasStepSource());
@@ -1576,7 +1576,7 @@ TEST(PhSceneRuntimeStepTest, AQuietTrackerLeavesTheSceneToItsOwnClock) {
   StepCounter *counter = counting.get();
   scene->createNode("Counter")->addComponent(counting);
   auto tracker = std::make_shared<StepTracker>();
-  scene->setStepDevice(PhRef<PhDeviceResource>(tracker));
+  scene->setStepDevice(PhRef<PhSensorSourceResource>(tracker));
   scene->load();
   // No sample for 0.6 s: the scene does not wait for one.
   const int stepped = stepsWhile(scene, counter, *tracker, 1, 600);
@@ -1589,7 +1589,7 @@ TEST(PhSceneRuntimeStepTest, TheStepSensorChoosesAmongTheDevicesSensors) {
   auto tracker = std::make_shared<StepTracker>();
   auto other = std::make_shared<PhPoseSensor>("Other", 8);
   tracker->offer({tracker->pose, other});
-  scene->setStepDevice(PhRef<PhDeviceResource>(tracker));
+  scene->setStepDevice(PhRef<PhSensorSourceResource>(tracker));
   EXPECT_EQ(scene->getStepSensorChoices(), "Pose/Pose\nPose/Other");
   tracker->sample();
   EXPECT_EQ(scene->stepSourceCount(), 1u);

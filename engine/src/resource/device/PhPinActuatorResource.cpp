@@ -17,7 +17,7 @@ struct PhPinActuatorResource::Impl {
   std::shared_ptr<PhActuator> actuator;
 
   // The editing thread's: the asset and its enable claim.
-  PhRef<PhDeviceResource> header;
+  PhRef<PhSensorSourceResource> header;
   // Shared with whoever commands the actuator.
   std::mutex mutex;
   std::shared_ptr<PhPinAccess> pins;
@@ -77,11 +77,11 @@ PhPinActuatorResource::~PhPinActuatorResource() {
   _impl->actuator->setHandler(nullptr);
 }
 
-PhRef<PhDeviceResource> PhPinActuatorResource::getHeader() const {
+PhRef<PhSensorSourceResource> PhPinActuatorResource::getHeader() const {
   return _impl->header.shared();
 }
 
-void PhPinActuatorResource::setHeader(PhRef<PhDeviceResource> header) {
+void PhPinActuatorResource::setHeader(PhRef<PhSensorSourceResource> header) {
   if (_impl->header.shared() == header.shared())
     return;
   // The pin goes back to the old header before the claim on it does.
@@ -347,9 +347,9 @@ PhType<Device> registerPinActuator(const char *name) {
       .method("getPinListStr", static_cast<std::string (Device::*)() const>(
                                    &Device::getPinListStr))
       .property("header",
-                static_cast<PhRef<PhDeviceResource> (Device::*)() const>(
+                static_cast<PhRef<PhSensorSourceResource> (Device::*)() const>(
                     &Device::getHeader),
-                static_cast<void (Device::*)(PhRef<PhDeviceResource>)>(
+                static_cast<void (Device::*)(PhRef<PhSensorSourceResource>)>(
                     &Device::setHeader))
       .meta(PhMeta::Description,
             "The pin header it is wired to: a device that offers pins.")

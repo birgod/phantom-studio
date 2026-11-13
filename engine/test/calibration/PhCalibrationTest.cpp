@@ -85,7 +85,7 @@ public:
   PhMatrix4f pose = PhMatrix4f::Identity();
 };
 
-class FakeCamera final : public PhDeviceResource {
+class FakeCamera final : public PhSensorSourceResource {
 public:
   FakeCamera() { setSensors({sensor}); }
 
@@ -138,7 +138,7 @@ protected:
     camera = std::make_shared<FakeCamera>();
     board = std::make_shared<PhCalibrationBoardResource>();
     calibrator = std::make_shared<PhLensCalibratorResource>();
-    calibrator->setCamera(PhRef<PhDeviceResource>(camera));
+    calibrator->setCamera(PhRef<PhSensorSourceResource>(camera));
     calibrator->setBoard(PhRef<PhCalibrationBoardResource>(board));
   }
   void TearDown() override {
@@ -576,7 +576,8 @@ TEST_F(PhCalibrationFixture, ACameraTakesTheLensAndGivesItBack) {
   ASSERT_TRUE(calibrator->solveAndWait());
 
   PhScene3d scene;
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
   component->setResolution({1920, 1080});
@@ -634,7 +635,8 @@ TEST_F(PhCalibrationFixture, ACameraIsPlacedFromTheBoardAndPutBack) {
   provider->pose(2, 3) = 2.0f; // the board 2 m in front
 
   PhScene3d scene;
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   node->transform().setPosition(PhVector3f(9.0f, 9.0f, 9.0f));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
@@ -656,7 +658,8 @@ TEST_F(PhCalibrationFixture, WithNoBoardInViewACameraStaysPut) {
   calibrator->enable();
   showAndWait(0);
   PhScene3d scene;
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   node->transform().setPosition(PhVector3f(1.0f, 2.0f, 3.0f));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);

@@ -261,20 +261,20 @@ std::string PhSensorPlaybackResource::getStatus() const {
 }
 
 void PhSensorPlaybackResource::onEnable() {
-  PhDeviceResource::onEnable();
+  PhSensorSourceResource::onEnable();
   _impl->startWorker();
 }
 
 void PhSensorPlaybackResource::onDisable() {
   _impl->stopWorker();
-  PhDeviceResource::onDisable();
+  PhSensorSourceResource::onDisable();
 }
 
 PH_REGISTRATION {
   PhType<PhSensorPlaybackResource>("SensorPlaybackResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
+      .base_class<PhProcessorResource>()
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta("label", std::string("Sensor Playback"))
       .property("path", &PhSensorPlaybackResource::getPath,

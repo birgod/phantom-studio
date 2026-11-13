@@ -758,7 +758,7 @@ TEST_F(PhPropertyEditsTest, AGraphNodeShowsTheRowsItsNodeBasesDeclare) {
   // The reader is a device asset, picked like any other asset reference.
   const QVariantMap reader = rowNamed(rows, "device");
   EXPECT_EQ(reader.value("typeName").toString(), "ref");
-  EXPECT_EQ(reader.value("refTypeName").toString(), "DeviceResource");
+  EXPECT_EQ(reader.value("refTypeName").toString(), "SensorSourceResource");
   EXPECT_EQ(rowNamed(rows, "keyKind").value("typeName").toString(), "enum");
   EXPECT_TRUE(hasProperty(rows, "triggerPolicy"));
 

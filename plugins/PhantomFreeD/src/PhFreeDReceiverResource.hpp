@@ -11,10 +11,10 @@ class PhSerialServer;
 // (38400 baud, 8 data bits, odd parity, one stop bit).
 enum class PhFreeDTransport { Network, Serial };
 
-// A tracked camera sending FreeD over UDP or a serial line, as a device: where it is as a Pose
-// sensor ("Pose"), and its lens as a LensEncoder sensor ("Lens"). A Tracked
-// Pose component on a node follows the first and a Tracked Lens beside a camera
-// the second.
+// A tracked camera sending FreeD over UDP or a serial line, as a device: where
+// it is as a Pose sensor ("Pose"), and its lens as a LensEncoder sensor
+// ("Lens"). A Tracked Pose component on a node follows the first and a Tracked
+// Lens beside a camera the second.
 //
 // The message says nothing of when it was taken, so its time is its arrival,
 // evened out over the stream's rhythm (PhArrivalClock).

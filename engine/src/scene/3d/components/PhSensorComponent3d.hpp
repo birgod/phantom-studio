@@ -9,7 +9,7 @@
 #include <string>
 
 class PhLidarCameraCalibratorResource;
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 // Places a device in a 3D scene and shows what it measures, and where its
 // actuators are told to go, live.
@@ -46,12 +46,12 @@ public:
   PhSensorComponent3d(const PhSensorComponent3d &) = delete;
   PhSensorComponent3d &operator=(const PhSensorComponent3d &) = delete;
 
-  PhRef<PhDeviceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> getDevice() const;
 
   // Where the card's commands take their answer. Nothing follows it by itself.
   PhRef<PhLidarCameraCalibratorResource> getCameraCalibrator() const;
   void setCameraCalibrator(PhRef<PhLidarCameraCalibratorResource> calibrator);
-  void setDevice(PhRef<PhDeviceResource> device);
+  void setDevice(PhRef<PhSensorSourceResource> device);
 
   // Show only this sensor of the device, by name; empty shows them all.
   const std::string &getSensor() const;

@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 class PhPinAccess;
 
 // Base of the nodes that drive a pin header: GPIO Read / Write, PWM Write,
@@ -26,8 +26,8 @@ public:
   PhPinNode();
   ~PhPinNode() override;
 
-  PhRef<PhDeviceResource> device() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> device() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
 
   // The device's pins, "number\tlabel" per line (options_method).
   std::string getPinListStr() const;

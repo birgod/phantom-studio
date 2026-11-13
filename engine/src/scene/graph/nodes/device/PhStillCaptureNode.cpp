@@ -1,12 +1,12 @@
 #include "PhStillCaptureNode.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhGraphPort.hpp"
 #include "PhImage.hpp"
 #include "PhReflection.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhStillCamera.hpp"
 
 struct PhStillCaptureNode::Impl {
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
   // Exec pins are read by revision: a pulse is an arrival, not a value.
   uint64_t captureSeen = 0;
   uint64_t focusSeen = 0;
@@ -38,11 +38,11 @@ PhStillCaptureNode::PhStillCaptureNode() : _impl(std::make_unique<Impl>()) {
 
 PhStillCaptureNode::~PhStillCaptureNode() = default;
 
-PhRef<PhDeviceResource> PhStillCaptureNode::device() const {
+PhRef<PhSensorSourceResource> PhStillCaptureNode::device() const {
   return _impl->device.shared();
 }
 
-void PhStillCaptureNode::setDevice(PhRef<PhDeviceResource> device) {
+void PhStillCaptureNode::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

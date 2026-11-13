@@ -19,7 +19,7 @@ constexpr size_t kFewestViews = 3;
 struct PhLidarCameraCalibratorResource::Impl {
   mutable std::mutex mutex;
   PhRef<PhCalibrationBoardResource> board;
-  PhRef<PhDeviceResource> scanner;
+  PhRef<PhSensorSourceResource> scanner;
   std::string pointSensor;
   PhVector3f regionMin = PhVector3f(0.3f, -2.0f, -2.0f);
   PhVector3f regionMax = PhVector3f(6.0f, 2.0f, 2.0f);
@@ -51,11 +51,12 @@ void PhLidarCameraCalibratorResource::setBoard(
   notifyPropertyChanged("board");
 }
 
-PhRef<PhDeviceResource> PhLidarCameraCalibratorResource::getScanner() const {
+PhRef<PhSensorSourceResource>
+PhLidarCameraCalibratorResource::getScanner() const {
   return _impl->scanner.shared();
 }
 void PhLidarCameraCalibratorResource::setScanner(
-    PhRef<PhDeviceResource> scanner) {
+    PhRef<PhSensorSourceResource> scanner) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->scanner = scanner.shared();

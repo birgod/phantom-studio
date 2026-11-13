@@ -1,22 +1,22 @@
 #include "PhPinNode.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhLog.hpp"
 #include "PhPinAccess.hpp"
 #include "PhReflection.hpp"
+#include "PhSensorSourceResource.hpp"
 
 struct PhPinNode::Impl {
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
 };
 
 PhPinNode::PhPinNode() : _impl(std::make_unique<Impl>()) {}
 
 PhPinNode::~PhPinNode() = default;
 
-PhRef<PhDeviceResource> PhPinNode::device() const {
+PhRef<PhSensorSourceResource> PhPinNode::device() const {
   return _impl->device.shared();
 }
 
-void PhPinNode::setDevice(PhRef<PhDeviceResource> device) {
+void PhPinNode::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

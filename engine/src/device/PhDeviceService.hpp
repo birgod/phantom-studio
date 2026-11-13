@@ -11,8 +11,8 @@
 //
 // The engine defines the kinds (PhRfidAccess is one) and the plugin that
 // drives the hardware implements them; consumers find one on a device by kind
-// and name (PhDeviceResource::findService) and never learn what the hardware
-// is.
+// and name (PhSensorSourceResource::findService) and never learn what the
+// hardware is.
 class PH_API PhDeviceService {
 public:
   PhDeviceService(std::string kind, std::string name)
@@ -35,7 +35,8 @@ private:
 // Downcast by kind. The kind is checked rather than the C++ type, so a service
 // made in a plugin's module converts the same as one made here.
 template <typename S>
-std::shared_ptr<S> phServiceCast(const std::shared_ptr<PhDeviceService> &service) {
+std::shared_ptr<S>
+phServiceCast(const std::shared_ptr<PhDeviceService> &service) {
   if (!service || service->kind() != S::kKind)
     return nullptr;
   return std::static_pointer_cast<S>(service);

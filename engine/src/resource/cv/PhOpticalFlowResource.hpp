@@ -1,9 +1,9 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhOpticalFlow.hpp"
 #include "PhOpticalFlowProvider.hpp"
+#include "PhProcessorResource.hpp"
 #include "PhRef.hpp"
 #include <memory>
 #include <string>
@@ -18,7 +18,7 @@
 // movie -- played looped and silent --, an NDI stream, a capture card). The
 // flow is found on a thread of this asset's own, between each new frame and
 // the last, at `resolution`.
-class PH_API PhOpticalFlowResource : public PhDeviceResource {
+class PH_API PhOpticalFlowResource : public PhProcessorResource {
 public:
   struct Impl;
 

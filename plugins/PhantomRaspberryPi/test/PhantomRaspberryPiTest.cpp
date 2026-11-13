@@ -86,7 +86,7 @@ TEST(PhRaspberryPiHeaderResource, BlinksLedThroughNodeStack) {
 
   auto header = std::make_shared<PhRaspberryPiHeaderResource>();
   PhGpioWriteNode node;
-  node.setDevice(std::static_pointer_cast<PhDeviceResource>(header));
+  node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(header));
   node.setPin(pin);
   node.load();
   node.start();

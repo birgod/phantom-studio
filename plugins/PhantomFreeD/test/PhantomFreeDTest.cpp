@@ -405,11 +405,11 @@ TEST(PhFreeDReceiver, ACameraInASceneLooksWhereTheTrackerSays) {
   auto poseComponent = std::make_shared<PhTrackedPoseComponent3d>();
   PhTrackedPoseComponent3d *pose = poseComponent.get();
   node->addComponent(poseComponent);
-  pose->setDevice(PhRef<PhDeviceResource>(link.receiver));
+  pose->setDevice(PhRef<PhSensorSourceResource>(link.receiver));
   auto lensComponent = std::make_shared<PhTrackedLensComponent3d>();
   PhTrackedLensComponent3d *rings = lensComponent.get();
   node->addComponent(lensComponent);
-  rings->setDevice(PhRef<PhDeviceResource>(link.receiver));
+  rings->setDevice(PhRef<PhSensorSourceResource>(link.receiver));
   world.load();
 
   PhFreeDPacket p;
@@ -580,8 +580,8 @@ TEST(PhFreeD, AScenePoseGoesOutAsItComesIn) {
   std::uniform_real_distribution<float> place(-20.0f, 20.0f);
   for (int i = 0; i < 200; ++i) {
     const PhVector3f position(place(random), place(random), place(random));
-    const PhQuaternionf rotation = PhQuaternionf::fromEulerYXZ(PhVector3f(
-        angle(random), 2.0f * angle(random), angle(random)));
+    const PhQuaternionf rotation = PhQuaternionf::fromEulerYXZ(
+        PhVector3f(angle(random), 2.0f * angle(random), angle(random)));
     PhFreeDPacket p;
     phFreeDSetPose(p, position, rotation);
     // Through the message's own units.
@@ -698,8 +698,8 @@ TEST(PhFreeDSender, SendsFromItsOrigin) {
   const PhMatrix4f expected =
       studio->getWorldMatrix().inverse() * scene.node->getWorldMatrix();
   const auto pose = scene.link.receiver->find<PhPoseSensor>()->latest();
-  EXPECT_LT((pose->position - PhVector3f(expected(0, 3), expected(1, 3),
-                                         expected(2, 3)))
+  EXPECT_LT((pose->position -
+             PhVector3f(expected(0, 3), expected(1, 3), expected(2, 3)))
                 .norm(),
             1e-4f);
   // The studio is turned a radian; the camera is not, so seen from the studio

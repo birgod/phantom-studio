@@ -351,7 +351,7 @@ TEST_F(RealsenseTest, FeedsAMediaPlayerAndTheSensorComponent) {
   snapshot(picture.image, "realsense_video_depth.png");
 
   PhSensorComponent3d component;
-  component.setDevice(std::shared_ptr<PhDeviceResource>(device));
+  component.setDevice(std::shared_ptr<PhSensorSourceResource>(device));
   component.setStride(2);
   component.load();
   component.updateContent();

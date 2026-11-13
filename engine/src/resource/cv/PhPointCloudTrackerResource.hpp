@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
+#include "PhProcessorResource.hpp"
 #include "PhVector.hpp"
 #include <memory>
 #include <string>
@@ -28,7 +28,7 @@ class PhTrackingZoneResource;
 // laid flat.
 enum class PhTrackingMapView { Top, Around };
 
-class PH_API PhPointCloudTrackerResource : public PhDeviceResource {
+class PH_API PhPointCloudTrackerResource : public PhProcessorResource {
 public:
   struct Impl;
 
@@ -39,9 +39,9 @@ public:
   PhPointCloudTrackerResource();
   ~PhPointCloudTrackerResource() override;
 
-  std::vector<std::shared_ptr<PhDeviceResource>> getSources() const;
-  void
-  setSources(const std::vector<std::shared_ptr<PhDeviceResource>> &sources);
+  std::vector<std::shared_ptr<PhSensorSourceResource>> getSources() const;
+  void setSources(
+      const std::vector<std::shared_ptr<PhSensorSourceResource>> &sources);
   const std::string &getSensor() const;
   std::string getSensorListStr() const;
   void setSensor(const std::string &name);
@@ -70,7 +70,8 @@ public:
   // rings that hold what is tracked or leave it out, and that an object is said
   // to be in (PhTrackedObject::zone, dwell).
   std::vector<std::shared_ptr<PhTrackingZoneResource>> getZones() const;
-  void setZones(const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones);
+  void
+  setZones(const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones);
   PhTrackingMapView getMapView() const;
   void setMapView(PhTrackingMapView view);
 

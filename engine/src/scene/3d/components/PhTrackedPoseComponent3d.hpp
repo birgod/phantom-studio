@@ -7,7 +7,7 @@
 #include <string>
 
 class PhTrackingDelayResource;
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 // Keeps this node where a device's Pose sensor says: a camera on a tracked
 // head, a prop, a headset. The pose is the node's local one, so its parent
@@ -30,8 +30,8 @@ public:
   PhTrackedPoseComponent3d &
   operator=(const PhTrackedPoseComponent3d &) = delete;
 
-  PhRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> getDevice() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
   // The device's Pose sensor. Empty: its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);

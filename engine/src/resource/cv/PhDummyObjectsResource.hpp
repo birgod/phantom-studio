@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
+#include "PhProcessorResource.hpp"
 #include "PhVector.hpp"
 #include <memory>
 #include <vector>
@@ -18,7 +18,7 @@ class PhTrackingZoneResource;
 // comes, so appeared / disappeared go off too. `fixed` are where they are told
 // to be (x, z each), and keep their ids for as long as they are listed --
 // what a graph drives from a mouse or a touch to try one by hand.
-class PH_API PhDummyObjectsResource : public PhDeviceResource {
+class PH_API PhDummyObjectsResource : public PhProcessorResource {
 public:
   struct Impl;
 

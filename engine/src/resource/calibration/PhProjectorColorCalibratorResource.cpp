@@ -143,7 +143,7 @@ struct PhProjectorColorCalibratorResource::Impl {
       std::make_shared<PhCameraSensor>("Picture");
 
   mutable std::mutex mutex;
-  PhRef<PhDeviceResource> camera;
+  PhRef<PhSensorSourceResource> camera;
   std::string sensor;
   PhRef<PhTestPatternResource> pattern;
   float settle = 0.0f;
@@ -189,7 +189,7 @@ struct PhProjectorColorCalibratorResource::Impl {
   }
 
   bool runMeasure(const std::stop_token &stop) {
-    PhResourceClaim<PhDeviceResource> holding;
+    PhResourceClaim<PhSensorSourceResource> holding;
     PhRef<PhTestPatternResource> patternRef;
     int frames;
     float wait;
@@ -409,13 +409,14 @@ PhProjectorColorCalibratorResource::~PhProjectorColorCalibratorResource() {
   }
 }
 
-PhRef<PhDeviceResource> PhProjectorColorCalibratorResource::getCamera() const {
+PhRef<PhSensorSourceResource>
+PhProjectorColorCalibratorResource::getCamera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera.shared();
 }
 
 void PhProjectorColorCalibratorResource::setCamera(
-    PhRef<PhDeviceResource> camera) {
+    PhRef<PhSensorSourceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->camera = camera.shared();
@@ -837,7 +838,7 @@ PH_REGISTRATION {
   PhType<R>("ProjectorColorCalibratorResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
+      .base_class<PhSensorSourceResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "palette")
       .type_meta(PhMeta::AssetPreview, "media")

@@ -2,8 +2,8 @@
 
 #include "PhApi.hpp"
 #include "PhCalibration.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhRef.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,7 +18,7 @@ class PhLensCalibratorResource;
 //
 // A view is captured by hand: these need the board and whatever it is being
 // related to held still together, which only the person holding them knows.
-class PH_API PhBoardCalibratorResource : public PhDeviceResource {
+class PH_API PhBoardCalibratorResource : public PhSensorSourceResource {
 public:
   struct Impl;
 
@@ -29,8 +29,8 @@ public:
   PhBoardCalibratorResource();
   ~PhBoardCalibratorResource() override;
 
-  PhRef<PhDeviceResource> getCamera() const;
-  void setCamera(PhRef<PhDeviceResource> camera);
+  PhRef<PhSensorSourceResource> getCamera() const;
+  void setCamera(PhRef<PhSensorSourceResource> camera);
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;

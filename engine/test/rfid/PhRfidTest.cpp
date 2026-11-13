@@ -1,5 +1,4 @@
 #include <PhAsyncGraphNode.hpp>
-#include <PhDeviceResource.hpp>
 #include <PhGraphPort.hpp>
 #include <PhMeta.hpp>
 #include <PhPropertyInfo.hpp>
@@ -12,6 +11,7 @@
 #include <PhRfidReader.hpp>
 #include <PhRfidReaderResource.hpp>
 #include <PhRfidSettings.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <PhSettingsServer.hpp>
 #include <PhTypeChain.hpp>
 #include <PhTypeInfo.hpp>
@@ -177,12 +177,12 @@ protected:
   }
 };
 
-std::shared_ptr<PhDeviceResource>
+std::shared_ptr<PhSensorSourceResource>
 asDevice(const std::shared_ptr<MockReaderDevice> &device) {
   return device;
 }
 
-bool currentTag(PhDeviceResource &device, PhRfidTag &tag) {
+bool currentTag(PhSensorSourceResource &device, PhRfidTag &tag) {
   auto access = device.findService<PhRfidAccess>();
   return access && access->currentTag(tag);
 }

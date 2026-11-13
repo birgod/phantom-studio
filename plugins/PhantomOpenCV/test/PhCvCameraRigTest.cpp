@@ -170,7 +170,7 @@ std::shared_ptr<PhImage> photograph(const PhCameraIntrinsics &lens,
   return image;
 }
 
-class PictureCamera final : public PhDeviceResource {
+class PictureCamera final : public PhSensorSourceResource {
 public:
   PictureCamera(std::shared_ptr<PhImage> picture, PhCameraIntrinsics told)
       : _picture(std::move(picture)), _told(told) {
@@ -232,7 +232,7 @@ Rig rigOf(const std::vector<PhQuaternionf> &rotations,
           const std::vector<float> &exposures = {}, float offset = 0.0f,
           float radius = 1.0f) {
   Rig rig;
-  std::vector<std::shared_ptr<PhDeviceResource>> devices;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> devices;
   for (size_t i = 0; i < rotations.size(); ++i) {
     const Eigen::Vector3f where =
         rotations[i].toEigen() * Eigen::Vector3f(0.0f, 0.0f, offset);
@@ -471,7 +471,7 @@ TEST_F(PhCvCameraRig, AChosenLensIsUsedAndACameraWithoutOneIsNamed) {
                                             turned(60.0f, 0.0f)};
   const PhCameraIntrinsics lens = barrel();
   Rig rig;
-  std::vector<std::shared_ptr<PhDeviceResource>> devices;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> devices;
   for (const PhQuaternionf &rotation : truth) {
     rig.cameras.push_back(std::make_shared<PictureCamera>(
         photograph(lens, rotation), PhCameraIntrinsics{}));
@@ -561,7 +561,7 @@ TEST_F(PhCvCameraRig, ABoardAcrossANarrowOverlapJoinsTheCameras) {
   auto boardAsset = std::make_shared<PhCalibrationBoardResource>();
   boardAsset->setBoard(board);
   Rig rig;
-  std::vector<std::shared_ptr<PhDeviceResource>> devices;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> devices;
   // Into the overlap and along it, a capture at each. Each place on its own has
   // less of the board in common than there is to go on.
   for (const PhQuaternionf &rotation : truth) {
@@ -742,7 +742,7 @@ TEST_F(PhCvCameraRig, WithNothingToSolveItSaysSo) {
 TEST_F(PhCvCameraRig, BlankPicturesAreSaidToBeBlank) {
   // A lens cap, or a dark room.
   Rig rig;
-  std::vector<std::shared_ptr<PhDeviceResource>> devices;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> devices;
   for (int i = 0; i < 2; ++i) {
     auto blank = std::make_shared<PhImage>(320, 240, PhPixelFormat::RGB8);
     blank->fill(0, 0, 0, 255);

@@ -8,7 +8,6 @@
 #include <PhAudioMixSettings.hpp>
 #include <PhAudioOutputLink.hpp>
 #include <PhAudioServer.hpp>
-#include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhFrameStamp.hpp>
 #include <PhGraphPort.hpp>
@@ -17,6 +16,7 @@
 #include <PhLtcReaderResource.hpp>
 #include <PhMicrophoneResource.hpp>
 #include <PhResourceClaim.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <PhSensors.hpp>
 #include <PhTimecodeGeneratorNode.hpp>
 #include <chrono>
@@ -260,7 +260,7 @@ TEST_F(PhLtcDeviceTest, AGeneratorFollowsATimecodeDevice) {
       scene.addNode(std::make_shared<PhTimecodeGeneratorNode>()));
   ltc->setRate(PhTimecodeRate::Fps_25);
   ltc->setSource(PhTimecodeGeneratorSource::Timecode);
-  ltc->setDevice(PhRef<PhDeviceResource>(reader));
+  ltc->setDevice(PhRef<PhSensorSourceResource>(reader));
   scene.load();
   scene.start();
 

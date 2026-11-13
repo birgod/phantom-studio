@@ -1,9 +1,9 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhRef.hpp"
 #include "PhResource.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <memory>
 #include <string>
 
@@ -34,8 +34,8 @@ public:
   std::string getPictureChoices() const;
   std::string getPictureSensorChoices() const;
 
-  PhRef<PhDeviceResource> getTracker() const;
-  void setTracker(PhRef<PhDeviceResource> tracker);
+  PhRef<PhSensorSourceResource> getTracker() const;
+  void setTracker(PhRef<PhSensorSourceResource> tracker);
   const std::string &getPoseSensor() const;
   void setPoseSensor(const std::string &name);
   std::string getPoseSensorListStr() const;

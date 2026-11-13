@@ -1,10 +1,10 @@
 #include "PhTrackedLensComponent3d.hpp"
 #include "PhCameraComponent3d.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhFrameStamp.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhScene3d.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhSensors.hpp"
 #include "PhTrackingDelayResource.hpp"
 #include <algorithm>
@@ -21,7 +21,7 @@ constexpr int64_t kQuietNs = 500'000'000;
 
 struct PhTrackedLensComponent3d::Impl {
   PhRef<PhTrackingDelayResource> delayMeter;
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
   std::string sensor;
   double delay = 0.0;
   bool driving = false;
@@ -39,10 +39,10 @@ PhTrackedLensComponent3d::PhTrackedLensComponent3d()
 
 PhTrackedLensComponent3d::~PhTrackedLensComponent3d() = default;
 
-PhRef<PhDeviceResource> PhTrackedLensComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhTrackedLensComponent3d::getDevice() const {
   return _impl->device.shared();
 }
-void PhTrackedLensComponent3d::setDevice(PhRef<PhDeviceResource> device) {
+void PhTrackedLensComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

@@ -1,8 +1,8 @@
-#include <PhDeviceResource.hpp>
 #include <PhGrayCode.hpp>
 #include <PhImage.hpp>
 #include <PhReflectionArchive.hpp>
 #include <PhSensor.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <PhSensors.hpp>
 #include <PhStructuredLightResource.hpp>
 #include <PhTestPatternResource.hpp>
@@ -494,7 +494,7 @@ TEST(PhGrayCodeDecode, SaysWhenThereIsNothingToRead) {
 // time after being told, and a camera that reads at its own rate.
 namespace {
 
-class RoomCamera final : public PhDeviceResource {
+class RoomCamera final : public PhSensorSourceResource {
 public:
   RoomCamera(std::shared_ptr<PhTestPatternResource> pattern, Sees sees,
              double delay, Room room = {})
@@ -570,7 +570,7 @@ struct Rig {
     pattern->setHeight(160);
     sees = curvedWall(0.33f, 128.0f, 80.0f);
     camera = std::make_shared<RoomCamera>(pattern, sees, delay, room);
-    scanner.setCamera(PhRef<PhDeviceResource>(camera));
+    scanner.setCamera(PhRef<PhSensorSourceResource>(camera));
     scanner.setPattern(PhRef<PhTestPatternResource>(pattern));
   }
 };

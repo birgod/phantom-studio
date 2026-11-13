@@ -137,7 +137,7 @@ protected:
   bool repeatsWhenEnded() const override { return repeat; }
 };
 
-std::vector<std::string> sensorNames(PhDeviceResource &device) {
+std::vector<std::string> sensorNames(PhSensorSourceResource &device) {
   std::vector<std::string> names;
   for (const auto &sensor : device.getSensors())
     names.push_back(sensor->name());

@@ -242,7 +242,8 @@ struct XrStage {
     if (!scenes)
       return false;
     scene = std::make_shared<PhScene3d>();
-    auto *rig = scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Rig"));
+    auto *rig =
+        scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Rig"));
     rig->transform().setPosition(PhVector3f(4.0f, 0.5f, -1.0f));
     rig->transform().setRotation(
         PhQuaternionf(PhVector3f(0.0f, 1.0f, 0.0f), 0.6f));
@@ -269,7 +270,7 @@ struct XrStage {
 
     hand = rig->addChild(std::make_unique<PhNode3d>("Hand"));
     auto tracked = std::make_shared<PhTrackedPoseComponent3d>();
-    tracked->setDevice(PhRef<PhDeviceResource>(headset));
+    tracked->setDevice(PhRef<PhSensorSourceResource>(headset));
     tracked->setSensor("Left Hand");
     hand->addComponent(tracked);
 

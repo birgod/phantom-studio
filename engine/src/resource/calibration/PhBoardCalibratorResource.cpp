@@ -39,7 +39,7 @@ std::shared_ptr<PhImage> annotated(const PhImage &source,
 struct PhBoardCalibratorResource::Impl {
   PhBoardCalibratorResource *owner = nullptr;
   mutable std::mutex mutex;
-  PhRef<PhDeviceResource> camera;
+  PhRef<PhSensorSourceResource> camera;
   std::string sensor;
   PhRef<PhLensCalibratorResource> lensCalibrator;
   std::vector<PhBoardDetection> latest;
@@ -129,10 +129,11 @@ PhBoardCalibratorResource::~PhBoardCalibratorResource() {
   }
 }
 
-PhRef<PhDeviceResource> PhBoardCalibratorResource::getCamera() const {
+PhRef<PhSensorSourceResource> PhBoardCalibratorResource::getCamera() const {
   return _impl->camera.shared();
 }
-void PhBoardCalibratorResource::setCamera(PhRef<PhDeviceResource> camera) {
+void PhBoardCalibratorResource::setCamera(
+    PhRef<PhSensorSourceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->camera = camera.shared();
@@ -214,7 +215,7 @@ void PhBoardCalibratorResource::onDisable() {
 PH_REGISTRATION {
   PhType<PhBoardCalibratorResource>("BoardCalibratorResource")
       .module("Resource")
-      .base_class<PhDeviceResource>()
+      .base_class<PhSensorSourceResource>()
       .method("getSensorListStr", &PhBoardCalibratorResource::getSensorListStr)
       .property("camera", &PhBoardCalibratorResource::getCamera,
                 &PhBoardCalibratorResource::setCamera)

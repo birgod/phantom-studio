@@ -4,8 +4,8 @@
 #include "PhReflection.hpp"
 #include "PhSensors.hpp"
 #include "PhThread.hpp"
-#include "PhTrackingZoneResource.hpp"
 #include "PhTrackedObjects.hpp"
+#include "PhTrackingZoneResource.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -89,9 +89,9 @@ struct PhDummyObjectsResource::Impl {
       }
       const auto now = std::chrono::steady_clock::now();
       // The first frame shows them where they start.
-      const float dt =
-          sequence == 0 ? 0.0f
-                        : std::chrono::duration<float>(now - last).count();
+      const float dt = sequence == 0
+                           ? 0.0f
+                           : std::chrono::duration<float>(now - last).count();
       last = now;
 
       std::uniform_real_distribution<float> unit(0.0f, 1.0f);
@@ -124,13 +124,11 @@ struct PhDummyObjectsResource::Impl {
         // Off the edges as a ball would.
         if (next.x() < low.x() || next.x() > high.x()) {
           w.heading = -w.heading;
-          next = PhVector2f(std::clamp(next.x(), low.x(), high.x()),
-                            next.y());
+          next = PhVector2f(std::clamp(next.x(), low.x(), high.x()), next.y());
         }
         if (next.y() < low.y() || next.y() > high.y()) {
           w.heading = std::numbers::pi_v<float> - w.heading;
-          next = PhVector2f(next.x(),
-                            std::clamp(next.y(), low.y(), high.y()));
+          next = PhVector2f(next.x(), std::clamp(next.y(), low.y(), high.y()));
         }
         const PhVector2f velocity =
             dt > 0.0f ? (next - w.position) / dt : PhVector2f(0.0f, 0.0f);
@@ -247,8 +245,8 @@ PH_REGISTRATION {
   PhType<PhDummyObjectsResource>("DummyObjectsResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base_class<PhProcessorResource>()
+      .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "radar")
       .type_meta("label", std::string("Dummy Objects"))
       .PH_DUMMY_PROPERTY("wanderers", Wanderers)

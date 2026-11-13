@@ -604,7 +604,7 @@ TEST(PhStillCaptureNode, ShootsOnThePulseAndFiresDone) {
   camera->setLiveView(false);
 
   PhStillCaptureNode node;
-  node.setDevice(std::static_pointer_cast<PhDeviceResource>(camera));
+  node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(camera));
   node.load();
   node.start();
   ASSERT_TRUE(waitFor([&] { return camera->isStreaming(); }));
@@ -650,7 +650,7 @@ TEST(PhStillCaptureNode, FocusesFirstWhenBothArriveTogether) {
   camera->setSaveDirectory("");
   camera->setLiveView(false);
   PhStillCaptureNode node;
-  node.setDevice(std::static_pointer_cast<PhDeviceResource>(camera));
+  node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(camera));
   node.load();
   node.start();
   ASSERT_TRUE(waitFor([&] { return camera->isStreaming(); }));

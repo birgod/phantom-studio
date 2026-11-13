@@ -33,8 +33,8 @@ public:
 
   PhRef<PhCalibrationBoardResource> getBoard() const;
   void setBoard(PhRef<PhCalibrationBoardResource> board);
-  PhRef<PhDeviceResource> getTracker() const;
-  void setTracker(PhRef<PhDeviceResource> tracker);
+  PhRef<PhSensorSourceResource> getTracker() const;
+  void setTracker(PhRef<PhSensorSourceResource> tracker);
   const std::string &getPoseSensor() const;
   void setPoseSensor(const std::string &name);
   std::string getPoseSensorListStr() const;

@@ -2,8 +2,8 @@
 
 #include "PhApi.hpp"
 #include "PhCalibration.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhRef.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,7 +22,7 @@ class PhLensResource;
 // settings without shooting it again. The answer is ordinary data, which a
 // camera takes from here (PhApplyCalibrationCommand), so this asset can be
 // thrown away afterwards and nothing of it stays in the show.
-class PH_API PhLensCalibratorResource : public PhDeviceResource {
+class PH_API PhLensCalibratorResource : public PhSensorSourceResource {
 public:
   struct Impl;
 
@@ -33,8 +33,8 @@ public:
   PhLensCalibratorResource();
   ~PhLensCalibratorResource() override;
 
-  PhRef<PhDeviceResource> getCamera() const;
-  void setCamera(PhRef<PhDeviceResource> camera);
+  PhRef<PhSensorSourceResource> getCamera() const;
+  void setCamera(PhRef<PhSensorSourceResource> camera);
   // The camera's Camera sensor; empty, its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);

@@ -1,9 +1,9 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhGrayCode.hpp"
 #include "PhRef.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <functional>
 #include <memory>
 #include <string>
@@ -28,7 +28,7 @@ class PhTestPatternResource;
 // Other Cameras watch the same scan and each read what they see: two cameras
 // that saw the same projector pixel saw the same place, which relates them
 // with no board (a Camera Pair Calibrator). Every step waits for the slowest.
-class PH_API PhStructuredLightResource : public PhDeviceResource {
+class PH_API PhStructuredLightResource : public PhSensorSourceResource {
 public:
   struct Impl;
 
@@ -39,15 +39,15 @@ public:
   PhStructuredLightResource();
   ~PhStructuredLightResource() override;
 
-  PhRef<PhDeviceResource> getCamera() const;
-  void setCamera(PhRef<PhDeviceResource> camera);
+  PhRef<PhSensorSourceResource> getCamera() const;
+  void setCamera(PhRef<PhSensorSourceResource> camera);
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;
   // More cameras that watch the same scan; each reads what it sees.
-  std::vector<std::shared_ptr<PhDeviceResource>> getOtherCameras() const;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> getOtherCameras() const;
   void setOtherCameras(
-      const std::vector<std::shared_ptr<PhDeviceResource>> &cameras);
+      const std::vector<std::shared_ptr<PhSensorSourceResource>> &cameras);
   PhRef<PhTestPatternResource> getPattern() const;
   void setPattern(PhRef<PhTestPatternResource> pattern);
 

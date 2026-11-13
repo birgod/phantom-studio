@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 class PhResource;
 struct PhVideoFrame;
@@ -204,8 +204,8 @@ public:
   // than beating against it (a FreeD head at field rate, a PTZ camera's
   // reports). The device is held open while the scene is. A plate, when there
   // is one, steps it instead.
-  PhRef<PhDeviceResource> getStepDevice() const;
-  void setStepDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> getStepDevice() const;
+  void setStepDevice(PhRef<PhSensorSourceResource> device);
   // Which of its sensors, as "Kind/Name". Empty: its first.
   const std::string &getStepSensor() const;
   void setStepSensor(const std::string &sensor);

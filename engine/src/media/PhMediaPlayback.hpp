@@ -47,9 +47,9 @@ public:
   PhMediaPlayback(const PhMediaPlayback &) = delete;
   PhMediaPlayback &operator=(const PhMediaPlayback &) = delete;
 
-  // The asset to read from: a PhMediaResource or a PhDeviceResource; anything
-  // else is no source. Returns whether it changed, so the owner can notify its
-  // property without repeating the comparison.
+  // The asset to read from: a PhMediaResource or a PhSensorSourceResource;
+  // anything else is no source. Returns whether it changed, so the owner can
+  // notify its property without repeating the comparison.
   bool setSource(PhRef<PhResource> source);
   PhRef<PhResource> getSource() const;
 

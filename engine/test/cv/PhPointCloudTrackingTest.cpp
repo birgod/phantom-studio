@@ -3,9 +3,9 @@
 #include "PhImage.hpp"
 #include "PhObjectTracking.hpp"
 #include "PhPointCloudTrackerResource.hpp"
-#include "PhTrackingZoneResource.hpp"
 #include "PhRange.hpp"
 #include "PhReflectionArchive.hpp"
+#include "PhTrackingZoneResource.hpp"
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -412,7 +412,7 @@ TEST(PhTrackerGroups, SaysWhichGroupItTook) {
 
 namespace {
 
-class FakeDepthCamera final : public PhDeviceResource {
+class FakeDepthCamera final : public PhSensorSourceResource {
 public:
   FakeDepthCamera() { setSensors({depth}); }
   std::shared_ptr<PhDepthSensor> depth =
@@ -421,7 +421,7 @@ public:
 
 // A scanner whose points come in its own frame (x forward, y left, z up), with
 // the turn into the device's optical frame in its pose.
-class FakeLidar final : public PhDeviceResource {
+class FakeLidar final : public PhSensorSourceResource {
 public:
   FakeLidar() {
     PhMatrix4f toOptical = PhMatrix4f::Identity();

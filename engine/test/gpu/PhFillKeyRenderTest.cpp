@@ -1,7 +1,6 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhCameraSourceLayerComponent.hpp>
 #include <PhCanvasLayerComponent.hpp>
-#include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhFrameStamp.hpp>
 #include <PhGpuCommandBuffer.hpp>
@@ -31,6 +30,7 @@
 #include <PhSceneComposite.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <PhSensors.hpp>
 #include <PhShadowCatcherMaterial3dResource.hpp>
 #include <PhTrackedPoseComponent3d.hpp>
@@ -185,7 +185,7 @@ public:
   bool isPositioned() const override { return false; }
 };
 
-class Tracker : public PhDeviceResource {
+class Tracker : public PhSensorSourceResource {
 public:
   std::shared_ptr<PhPoseSensor> pose =
       std::make_shared<PhPoseSensor>("Pose", 8);
@@ -287,7 +287,7 @@ protected:
     _camera = camera.get();
     cameraNode->addComponent(std::move(camera));
     auto tracked = std::make_shared<PhTrackedPoseComponent3d>();
-    tracked->setDevice(PhRef<PhDeviceResource>(_tracker));
+    tracked->setDevice(PhRef<PhSensorSourceResource>(_tracker));
     cameraNode->addComponent(std::move(tracked));
 
     _show = std::make_shared<PhSceneComposite>();

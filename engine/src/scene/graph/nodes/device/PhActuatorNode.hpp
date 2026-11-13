@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 // Commands one actuator of a device: the "value" input is its target, in the
 // actuator's units (radians for a servo, 0..1 for a level, 0/1 for a switch).
@@ -25,8 +25,8 @@ public:
   PhActuatorNode();
   ~PhActuatorNode() override;
 
-  PhRef<PhDeviceResource> device() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> device() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
 
   // Which of the device's actuators, by name; empty is the first one.
   const std::string &actuator() const;

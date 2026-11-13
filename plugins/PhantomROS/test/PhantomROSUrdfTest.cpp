@@ -641,7 +641,7 @@ TEST(RobotComponent, DrivesTheServosAndReportsWhereTheJointsAre) {
   device->setRobot(urdf.string());
   auto *robot = root->getComponent<PhRobotComponent3d>();
   ASSERT_TRUE(robot);
-  robot->setDevice(PhRef<PhDeviceResource>(device));
+  robot->setDevice(PhRef<PhSensorSourceResource>(device));
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
   auto *servo = upper->getComponent<PhActuatorComponent3d>();
@@ -697,7 +697,7 @@ TEST(RobotComponent, FollowsWhereTheDeviceMeasuredTheJoints) {
   auto device = std::make_shared<PhUrdfDeviceResource>();
   device->setRobot(urdf.string());
   auto *robot = root->getComponent<PhRobotComponent3d>();
-  robot->setDevice(PhRef<PhDeviceResource>(device));
+  robot->setDevice(PhRef<PhSensorSourceResource>(device));
   robot->setMode(PhRobotMode::Follow);
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
@@ -733,7 +733,7 @@ TEST(RobotComponent, FollowingLeavesNothingToSave) {
   auto device = std::make_shared<PhUrdfDeviceResource>();
   device->setRobot(urdf.string());
   auto *robot = root->getComponent<PhRobotComponent3d>();
-  robot->setDevice(PhRef<PhDeviceResource>(device));
+  robot->setDevice(PhRef<PhSensorSourceResource>(device));
   robot->setMode(PhRobotMode::Follow);
   const PhArchive before = PhScene3dArchive::saveNode(*root);
 
@@ -762,7 +762,7 @@ TEST(RobotComponent, ChangesModeWhileRunning) {
   auto device = std::make_shared<PhUrdfDeviceResource>();
   device->setRobot(urdf.string());
   auto *robot = root->getComponent<PhRobotComponent3d>();
-  robot->setDevice(PhRef<PhDeviceResource>(device));
+  robot->setDevice(PhRef<PhSensorSourceResource>(device));
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
   auto *body = upper->getComponent<PhRigidBodyComponent3d>();
@@ -799,7 +799,7 @@ TEST(RobotComponent, FollowsAWheelByWhereItIsNotHowFast) {
   device->setRobot(urdf.string());
   device->setVelocityJoints("shoulder");
   auto *robot = root->getComponent<PhRobotComponent3d>();
-  robot->setDevice(PhRef<PhDeviceResource>(device));
+  robot->setDevice(PhRef<PhSensorSourceResource>(device));
   robot->setMode(PhRobotMode::Follow);
 
   PhNode3d *upper = findDescendant(root.get(), "upper");

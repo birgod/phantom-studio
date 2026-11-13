@@ -185,7 +185,7 @@ struct PhLensCalibratorResource::Impl {
       std::make_shared<PhCameraSensor>("Annotated");
 
   mutable std::mutex mutex;
-  PhRef<PhDeviceResource> camera;
+  PhRef<PhSensorSourceResource> camera;
   std::string sensor;
   PhRef<PhCalibrationBoardResource> board;
   PhRef<PhLensResource> lens;
@@ -527,12 +527,12 @@ PhLensCalibratorResource::~PhLensCalibratorResource() {
     _impl->solver.join();
 }
 
-PhRef<PhDeviceResource> PhLensCalibratorResource::getCamera() const {
+PhRef<PhSensorSourceResource> PhLensCalibratorResource::getCamera() const {
   std::lock_guard lock(_impl->mutex);
-  return PhRef<PhDeviceResource>(_impl->camera.shared());
+  return PhRef<PhSensorSourceResource>(_impl->camera.shared());
 }
 
-void PhLensCalibratorResource::setCamera(PhRef<PhDeviceResource> camera) {
+void PhLensCalibratorResource::setCamera(PhRef<PhSensorSourceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
     if (_impl->camera.shared() == camera.shared())
@@ -870,7 +870,7 @@ PH_REGISTRATION {
   PhType<PhLensCalibratorResource>("LensCalibratorResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
+      .base_class<PhSensorSourceResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "target")

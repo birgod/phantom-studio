@@ -1,9 +1,9 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhRef.hpp"
 #include "PhResource.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <memory>
 #include <string>
 
@@ -25,8 +25,8 @@ public:
   PhSensorRecorderResource();
   ~PhSensorRecorderResource() override;
 
-  PhRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> getDevice() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
 
   // The file to write. Empty names one in the project's recordings folder after
   // the device and the time, so no take overwrites another.

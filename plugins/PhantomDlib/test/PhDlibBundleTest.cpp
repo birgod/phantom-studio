@@ -80,7 +80,7 @@ std::shared_ptr<const PhImage> picture(const char *name, bool mirror = false) {
   return rgb;
 }
 
-class StillCamera final : public PhDeviceResource {
+class StillCamera final : public PhSensorSourceResource {
 public:
   StillCamera() { setSensors({color}); }
   std::shared_ptr<PhCameraSensor> color =
@@ -129,7 +129,7 @@ TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
               "Face recogniser (dlib ResNet)");
     {
       PhFaceTrackerResource tracker;
-      tracker.setCamera(PhRef<PhDeviceResource>(camera));
+      tracker.setCamera(PhRef<PhSensorSourceResource>(camera));
       tracker.setDetector("dlib HOG");
       tracker.setLandmarks("dlib Landmarks");
       tracker.setLandmarkModel(PhRef<PhResource>(landmarks));

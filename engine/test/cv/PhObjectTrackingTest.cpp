@@ -591,7 +591,7 @@ TEST(PhOneEuro, StillIsSteadyAndQuickIsNotLate) {
 
 namespace {
 
-class FakeScanner final : public PhDeviceResource {
+class FakeScanner final : public PhSensorSourceResource {
 public:
   FakeScanner() { setSensors({scan}); }
   std::shared_ptr<PhLaserScanSensor> scan =
@@ -880,7 +880,7 @@ protected:
 
 TEST_F(PhObjectNodes, AnObjectSensorSaysWhoIsThereAndWhoCameAndWent) {
   PhObjectSensorNode node;
-  node.setDevice(PhRef<PhDeviceResource>(tracker));
+  node.setDevice(PhRef<PhSensorSourceResource>(tracker));
   publish({7, 9});
   node.process();
   EXPECT_DOUBLE_EQ(node.findOutput("count")->value().toReal(), 2.0);
@@ -1231,7 +1231,7 @@ TEST(PhTrackingZoneAsset, ItsSettingsSurviveAnAsset) {
 
 TEST_F(PhObjectNodes, AnObjectSensorSaysWhoBeganToDwell) {
   PhObjectSensorNode node;
-  node.setDevice(PhRef<PhDeviceResource>(tracker));
+  node.setDevice(PhRef<PhSensorSourceResource>(tracker));
   const auto send = [&](bool dwelling) {
     PhObjectFrame frame;
     frame.stamp.hostTimeNs = PhFrameStamp::now();

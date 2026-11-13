@@ -1,10 +1,10 @@
 #include <Eigen/Geometry>
 #include <PhApplyTrackingDelayCommand.hpp>
 #include <PhDelayMeasure.hpp>
-#include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhFrameStamp.hpp>
 #include <PhImage.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <PhSensors.hpp>
 #include <PhTrackedLensComponent3d.hpp>
 #include <PhTrackedPoseComponent3d.hpp>
@@ -296,7 +296,7 @@ TEST(PhDelayMeasure, FindsHowLateTheLensEncoderIs) {
 
 namespace {
 
-class FakeRig final : public PhDeviceResource {
+class FakeRig final : public PhSensorSourceResource {
 public:
   std::shared_ptr<PhCameraSensor> picture =
       std::make_shared<PhCameraSensor>("Color");
@@ -320,7 +320,7 @@ TEST(PhTrackingDelayResource, MeasuresARigAndGivesTheAnswersToWhatFollowsIt) {
   auto rig = std::make_shared<FakeRig>();
   auto meter = std::make_shared<PhTrackingDelayResource>();
   meter->setPicture(PhRef<PhResource>(rig));
-  meter->setTracker(PhRef<PhDeviceResource>(rig));
+  meter->setTracker(PhRef<PhSensorSourceResource>(rig));
   meter->setSeconds(6.0f);
   // Status before anything is running, then a rig that keeps sending.
   const double poseTruth = 0.066;

@@ -1,11 +1,11 @@
 #include "PhSensorRecording.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhFilePath.hpp"
 #include "PhFrameStamp.hpp"
 #include "PhObjectTrackerResource.hpp"
 #include "PhRange.hpp"
 #include "PhSensorPlaybackResource.hpp"
 #include "PhSensorRecorderResource.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhTrackedObjects.hpp"
 #include <chrono>
 #include <cmath>
@@ -19,7 +19,7 @@
 
 namespace {
 
-class FakeScanner final : public PhDeviceResource {
+class FakeScanner final : public PhSensorSourceResource {
 public:
   FakeScanner() {
     scan->setToDevice(phSensorScannerToOptical());
@@ -266,7 +266,7 @@ TEST(PhSensorRecordingAssets, ADeviceIsRecordedAndPlayedBackInItsPlace) {
   auto device = std::make_shared<FakeScanner>();
   const std::string path = "user://lab take.mcap";
   PhSensorRecorderResource recorder;
-  recorder.setDevice(PhRef<PhDeviceResource>(device));
+  recorder.setDevice(PhRef<PhSensorSourceResource>(device));
   recorder.setPath(path);
   recorder.startRecording();
   ASSERT_TRUE(recorder.isRecording());
@@ -356,7 +356,7 @@ TEST(PhSensorRecordingAssets, WithNoPathATakeIsNamedForTheDeviceAndTheTime) {
   auto device = std::make_shared<FakeScanner>();
   device->setName("Lobby Scanner");
   PhSensorRecorderResource recorder;
-  recorder.setDevice(PhRef<PhDeviceResource>(device));
+  recorder.setDevice(PhRef<PhSensorSourceResource>(device));
   recorder.startRecording();
   device->scan->publish(scanNumbered(0));
   std::this_thread::sleep_for(std::chrono::milliseconds(20));

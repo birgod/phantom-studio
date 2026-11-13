@@ -1,5 +1,4 @@
 #include <PhDepthCamera.hpp>
-#include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhNode3d.hpp>
@@ -7,6 +6,7 @@
 #include <PhSceneCapture.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSensorComponent3d.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <cstdlib>
 #include <filesystem>
 #include <gtest/gtest.h>
@@ -36,7 +36,7 @@ bool PhSensorRender::_engineReady = false;
 // A depth camera that sees a flat wall 2 m away, painted in quadrants as the
 // camera sees it: red top-left, green top-right, blue bottom-left, yellow
 // bottom-right.
-class WallCamera : public PhDeviceResource {
+class WallCamera : public PhSensorSourceResource {
 public:
   std::shared_ptr<PhDepthSensor> depth =
       std::make_shared<PhDepthSensor>("Depth");
@@ -108,9 +108,10 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
 
   // The sensor at the origin, looking down its node's +z as a camera node
   // does.
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Sensor"));
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Sensor"));
   auto sensor = std::make_shared<PhSensorComponent3d>();
-  sensor->setDevice(std::shared_ptr<PhDeviceResource>(device));
+  sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(device));
   sensor->setStride(1);
   sensor->setPointSize(8.0f);
   node->addComponent(sensor);

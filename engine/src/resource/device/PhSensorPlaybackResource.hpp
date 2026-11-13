@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
+#include "PhProcessorResource.hpp"
 #include <memory>
 #include <string>
 
@@ -14,7 +14,7 @@
 // The sensors are the file's: they are read when the path is set, so they can
 // be chosen before anything plays. A take something else wrote (Foxglove,
 // rosbag2) plays too, its messages of a kind there is a codec for.
-class PH_API PhSensorPlaybackResource : public PhDeviceResource {
+class PH_API PhSensorPlaybackResource : public PhProcessorResource {
 public:
   struct Impl;
 

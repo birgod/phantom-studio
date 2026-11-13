@@ -1,7 +1,6 @@
 #include <PhAssetServer.hpp>
 #include <PhColorLut.hpp>
 #include <PhColorLutResource.hpp>
-#include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
@@ -9,6 +8,7 @@
 #include <PhProjectorColor.hpp>
 #include <PhProjectorColorCalibratorResource.hpp>
 #include <PhReflectionArchive.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <PhSensors.hpp>
 #include <PhTestPatternResource.hpp>
 #include <algorithm>
@@ -345,7 +345,7 @@ TEST(PhColorLut, ACubeWrittenReadsBackTheSame) {
 // part of its picture.
 namespace {
 
-class ScreenCamera final : public PhDeviceResource {
+class ScreenCamera final : public PhSensorSourceResource {
 public:
   ScreenCamera(std::shared_ptr<PhTestPatternResource> pattern,
                Projector projector, double delay)
@@ -433,7 +433,7 @@ struct Rig {
     pattern->setWidth(64);
     pattern->setHeight(40);
     camera = std::make_shared<ScreenCamera>(pattern, projector, delay);
-    calibrator->setCamera(PhRef<PhDeviceResource>(camera));
+    calibrator->setCamera(PhRef<PhSensorSourceResource>(camera));
     calibrator->setPattern(PhRef<PhTestPatternResource>(pattern));
     calibrator->setFramesPerStep(3);
   }
@@ -533,7 +533,7 @@ TEST(PhProjectorColorCalibrator, MatchWithBakesThemAllToOneWhite) {
   auto first = std::make_shared<PhProjectorColorCalibratorResource>();
   auto second = std::make_shared<PhProjectorColorCalibratorResource>();
   for (auto *one : {first.get(), second.get()})
-    one->setCamera(PhRef<PhDeviceResource>(camera));
+    one->setCamera(PhRef<PhSensorSourceResource>(camera));
   first->setPatches(measure(a));
   second->setPatches(measure(b));
   first->setMatchWith({second});
@@ -563,7 +563,7 @@ TEST(PhProjectorColorCalibrator, MatchWithBakesThemAllToOneWhite) {
   // Not through one camera, they are not matched.
   auto other = std::make_shared<ScreenCamera>(
       std::make_shared<PhTestPatternResource>(), b, 0.0);
-  second->setCamera(PhRef<PhDeviceResource>(other));
+  second->setCamera(PhRef<PhSensorSourceResource>(other));
   EXPECT_FALSE(first->bakeLut());
   EXPECT_NE(first->getStatus().find("another camera"), std::string::npos);
 }

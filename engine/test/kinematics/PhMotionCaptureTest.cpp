@@ -5,7 +5,6 @@
 #include "PhBonesComponent3d.hpp"
 #include "PhBvh.hpp"
 #include "PhCodecs.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhFilePath.hpp"
 #include "PhFootPlacementComponent3d.hpp"
 #include "PhHumanoid3d.hpp"
@@ -19,6 +18,7 @@
 #include "PhScene3d.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhSceneContainer3dResource.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <chrono>
@@ -228,7 +228,7 @@ void turnInFrame(const PhNode3d &root, PhNode3d &node, const Quat &turn) {
 }
 
 // A device that measures a body: a Skeleton sensor, published by hand.
-class FakeMocap : public PhDeviceResource {
+class FakeMocap : public PhSensorSourceResource {
 public:
   std::shared_ptr<PhSkeletonSensor> skeleton =
       std::make_shared<PhSkeletonSensor>("Body");
@@ -668,7 +668,7 @@ TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
   auto component = std::make_shared<PhRetargetComponent3d>();
   PhRetargetComponent3d *retarget = component.get();
   targetRoot->addComponent(component);
-  retarget->setDevice(PhRef<PhDeviceResource>(device));
+  retarget->setDevice(PhRef<PhSensorSourceResource>(device));
   EXPECT_EQ(retarget->getSensorListStr(), "Body");
   world.load();
   retarget->updateContent();
@@ -746,7 +746,7 @@ struct Follower {
     auto component = std::make_shared<PhRetargetComponent3d>();
     retarget = component.get();
     root->addComponent(component);
-    retarget->setDevice(PhRef<PhDeviceResource>(body.device));
+    retarget->setDevice(PhRef<PhSensorSourceResource>(body.device));
     world.load();
   }
   ~Follower() { world.unload(); }
@@ -1554,7 +1554,7 @@ TEST(PhRetargetComponent3d, UnderFootPlacementSavesTheFiguresOwnPose) {
   auto retargetComponent = std::make_shared<PhRetargetComponent3d>();
   PhRetargetComponent3d *retarget = retargetComponent.get();
   targetRoot->addComponent(retargetComponent);
-  retarget->setDevice(PhRef<PhDeviceResource>(device));
+  retarget->setDevice(PhRef<PhSensorSourceResource>(device));
   retarget->setScaleTravel(false);
   auto feetComponent = std::make_shared<PhFootPlacementComponent3d>();
   PhFootPlacementComponent3d *feet = feetComponent.get();

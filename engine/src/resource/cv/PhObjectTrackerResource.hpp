@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
+#include "PhProcessorResource.hpp"
 #include "PhVector.hpp"
 #include <memory>
 #include <string>
@@ -20,7 +20,7 @@
 // there is left out.
 class PhTrackingZoneResource;
 
-class PH_API PhObjectTrackerResource : public PhDeviceResource {
+class PH_API PhObjectTrackerResource : public PhProcessorResource {
 public:
   struct Impl;
 
@@ -31,9 +31,9 @@ public:
   PhObjectTrackerResource();
   ~PhObjectTrackerResource() override;
 
-  std::vector<std::shared_ptr<PhDeviceResource>> getSources() const;
-  void
-  setSources(const std::vector<std::shared_ptr<PhDeviceResource>> &sources);
+  std::vector<std::shared_ptr<PhSensorSourceResource>> getSources() const;
+  void setSources(
+      const std::vector<std::shared_ptr<PhSensorSourceResource>> &sources);
   const std::string &getSensor() const;
   std::string getSensorListStr() const;
   void setSensor(const std::string &name);
@@ -53,7 +53,8 @@ public:
   // Within the area: where to look and where not to, and the places an object
   // is said to be in. Asked of the plane alone (a zone's heights do not apply).
   std::vector<std::shared_ptr<PhTrackingZoneResource>> getZones() const;
-  void setZones(const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones);
+  void
+  setZones(const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones);
 
   float getGroupDistance() const;
   void setGroupDistance(float metres);

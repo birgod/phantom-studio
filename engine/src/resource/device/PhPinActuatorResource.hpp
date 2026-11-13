@@ -32,8 +32,8 @@ public:
   ~PhPinActuatorResource() override;
 
   // The pin header: any device that offers pins.
-  PhRef<PhDeviceResource> getHeader() const;
-  void setHeader(PhRef<PhDeviceResource> header);
+  PhRef<PhSensorSourceResource> getHeader() const;
+  void setHeader(PhRef<PhSensorSourceResource> header);
 
   int getPin() const;
   void setPin(int pin);

@@ -4,7 +4,6 @@
 #include <PhAnimationPlayer.hpp>
 #include <PhBase64.hpp>
 #include <PhCodecs.hpp>
-#include <PhDeviceResource.hpp>
 #include <PhExpressionsComponent3d.hpp>
 #include <PhFilePath.hpp>
 #include <PhMesh3dResource.hpp>
@@ -13,6 +12,7 @@
 #include <PhNode3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneContainer3dResource.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <PhSensors.hpp>
 #include <PhSkin3dResource.hpp>
 #include <PhSkinComponent3d.hpp>
@@ -570,7 +570,7 @@ TEST(PhSkinnedModel, DualQuaternionsKeepTheSkinsVolumeThroughATwist) {
 }
 
 namespace {
-class FakeFace : public PhDeviceResource {
+class FakeFace : public PhSensorSourceResource {
 public:
   std::shared_ptr<PhExpressionSensor> face =
       std::make_shared<PhExpressionSensor>("Expressions");
@@ -593,7 +593,7 @@ TEST(PhExpressionsComponent3d, ADevicesExpressionsMoveTheBlendShapes) {
   PhExpressionsComponent3d *expressions = component.get();
   meshNode->addComponent(component);
   auto device = std::make_shared<FakeFace>();
-  expressions->setDevice(PhRef<PhDeviceResource>(device));
+  expressions->setDevice(PhRef<PhSensorSourceResource>(device));
   EXPECT_TRUE(expressions->hasLiveContent());
   root->load();
 

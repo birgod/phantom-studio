@@ -1,8 +1,8 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhMatting.hpp"
+#include "PhProcessorResource.hpp"
 #include "PhRef.hpp"
 #include <memory>
 #include <string>
@@ -23,7 +23,7 @@ class PhModelResource;
 // The model is a project asset (.onnx) loaded into a session of this asset's
 // own, run on its own thread on the newest frame. Robust Video Matting is the
 // one for live video: it remembers the frames before, so the edges hold still.
-class PH_API PhMattingResource : public PhDeviceResource {
+class PH_API PhMattingResource : public PhProcessorResource {
 public:
   struct Impl;
 

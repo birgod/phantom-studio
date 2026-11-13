@@ -65,7 +65,7 @@ struct PhScene3d::Impl {
   uint64_t plateCount = 0;
   bool plateLoaded = false;
   // Held open while the scene is loaded: it steps the scene.
-  PhResourceClaim<PhDeviceResource> stepDevice;
+  PhResourceClaim<PhSensorSourceResource> stepDevice;
   std::string stepSensor;
 
   PhEditorOverlayRenderer overlayRenderer;

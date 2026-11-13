@@ -1,10 +1,10 @@
-#include <PhDeviceResource.hpp>
 #include <PhFrameStamp.hpp>
 #include <PhGraphPort.hpp>
 #include <PhMediaResource.hpp>
 #include <PhMediaSource.hpp>
 #include <PhResourceClaim.hpp>
 #include <PhSensorNodes.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <PhSensors.hpp>
 #include <PhTimecodeNodes.hpp>
 #include <PhVideoTimecodeResource.hpp>
@@ -20,7 +20,7 @@ namespace {
 
 constexpr int64_t kSecond = 1'000'000'000;
 
-class Clock : public PhDeviceResource {
+class Clock : public PhSensorSourceResource {
 public:
   std::shared_ptr<PhTimecodeSensor> sensor =
       std::make_shared<PhTimecodeSensor>("Timecode", 64);
@@ -77,7 +77,7 @@ TEST(PhTimecodeAt, CountsOnBetweenFramesAndStopsWithTheCode) {
 TEST(PhTimecodeNodes, ASensorNodeShowsTheClock) {
   auto clock = std::make_shared<Clock>();
   PhTimecodeSensorNode node;
-  node.setDevice(PhRef<PhDeviceResource>(clock));
+  node.setDevice(PhRef<PhSensorSourceResource>(clock));
   node.process();
   EXPECT_EQ(node.findOutput("timecode")->value().toString(), "");
 
@@ -102,7 +102,7 @@ TEST(PhTimecodeNodes, ASensorNodeShowsTheClock) {
 TEST(PhTimecodeNodes, AtTimecodeFiresWhenPlayedThroughNotWhenJumpedPast) {
   auto clock = std::make_shared<Clock>();
   PhAtTimecodeNode node;
-  node.setDevice(PhRef<PhDeviceResource>(clock));
+  node.setDevice(PhRef<PhSensorSourceResource>(clock));
   node.setAt("01:00:01:00");
 
   auto step = [&](int64_t label) {
@@ -139,7 +139,7 @@ TEST(PhTimecodeNodes, AtTimecodeFiresWhenPlayedThroughNotWhenJumpedPast) {
 TEST(PhTimecodeNodes, CuesSayWhereTheClockIsAndFireAsTheyArePlayed) {
   auto clock = std::make_shared<Clock>();
   PhTimecodeCuesNode node;
-  node.setDevice(PhRef<PhDeviceResource>(clock));
+  node.setDevice(PhRef<PhSensorSourceResource>(clock));
   node.setCues({{"01:00:01:00", "Doors"},
                 {"01:00:02:00", "Lights"},
                 {"01:00:04:00", "Bow"}});

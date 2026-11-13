@@ -27,7 +27,7 @@ std::vector<PhPort100Device> attached() {
 
 } // namespace
 
-TEST(PhantomRFIDTest,EnumerationNamesEachChipStably) {
+TEST(PhantomRFIDTest, EnumerationNamesEachChipStably) {
   PhPort100Provider provider;
   EXPECT_EQ(provider.name(), std::string("port100"));
 
@@ -47,7 +47,7 @@ TEST(PhantomRFIDTest,EnumerationNamesEachChipStably) {
     EXPECT_EQ(again[i].id, readers[i].id);
 }
 
-TEST(PhantomRFIDTest,AReaderIsNamedByItsSerialOrElseItsPort) {
+TEST(PhantomRFIDTest, AReaderIsNamedByItsSerialOrElseItsPort) {
   PhPort100Device device;
   device.vendorId = 0x054C;
   device.productId = 0x06C3;
@@ -65,7 +65,7 @@ TEST(PhantomRFIDTest,AReaderIsNamedByItsSerialOrElseItsPort) {
   EXPECT_FALSE(device.isNamedBy(""));
 }
 
-TEST(PhantomRFIDTest,UnitsSharingASerialFallBackToTheirPorts) {
+TEST(PhantomRFIDTest, UnitsSharingASerialFallBackToTheirPorts) {
   PhPort100Device a, b, c;
   a.vendorId = b.vendorId = c.vendorId = 0x054C;
   a.productId = b.productId = c.productId = 0x06C3;
@@ -81,13 +81,13 @@ TEST(PhantomRFIDTest,UnitsSharingASerialFallBackToTheirPorts) {
   EXPECT_EQ(devices[2].id(), "054c:06c3/0876716");
 }
 
-TEST(PhantomRFIDTest,OpeningSomethingThatIsNotThereYieldsNothing) {
+TEST(PhantomRFIDTest, OpeningSomethingThatIsNotThereYieldsNothing) {
   PhPort100Provider provider;
   EXPECT_EQ(provider.openReader("054c:06c3@99-99"), nullptr);
   EXPECT_EQ(provider.openReader("nonsense"), nullptr);
 }
 
-TEST(PhantomRFIDTest,TheChipAnswersInitialization) {
+TEST(PhantomRFIDTest, TheChipAnswersInitialization) {
   const std::vector<PhPort100Device> devices = attached();
   if (devices.empty())
     GTEST_SKIP() << "no Port-100 (RC-S380) attached";
@@ -103,7 +103,7 @@ TEST(PhantomRFIDTest,TheChipAnswersInitialization) {
          "error.";
 }
 
-TEST(PhantomRFIDTest,PollingComesBackWhenItSaidItWould) {
+TEST(PhantomRFIDTest, PollingComesBackWhenItSaidItWould) {
   const std::vector<PhPort100Device> devices = attached();
   if (devices.empty())
     GTEST_SKIP() << "no Port-100 (RC-S380) attached";
@@ -130,7 +130,7 @@ TEST(PhantomRFIDTest,PollingComesBackWhenItSaidItWould) {
   }
 }
 
-TEST(PhantomRFIDTest,TheDeviceOffersTheChipsItCanOpen) {
+TEST(PhantomRFIDTest, TheDeviceOffersTheChipsItCanOpen) {
   PhPort100ReaderResource device;
   // One line per chip, "id\tname": what the reader dropdown lists.
   const std::string list = device.getReaderListStr();
@@ -143,7 +143,7 @@ TEST(PhantomRFIDTest,TheDeviceOffersTheChipsItCanOpen) {
   EXPECT_TRUE(device.findService<PhRfidAccess>());
 }
 
-TEST(PhantomRFIDTest,EveryReaderKindIsANewAsset) {
+TEST(PhantomRFIDTest, EveryReaderKindIsANewAsset) {
   for (const char *name : {"Port100ReaderResource", "Mfrc522ReaderResource",
                            "Rdm6300ReaderResource", "Pn532ReaderResource",
                            "WedgeReaderResource"}) {
@@ -155,7 +155,7 @@ TEST(PhantomRFIDTest,EveryReaderKindIsANewAsset) {
   }
 }
 
-TEST(PhantomRFIDTest,AReaderThatIsNotThereIsWaitedFor) {
+TEST(PhantomRFIDTest, AReaderThatIsNotThereIsWaitedFor) {
   PhPort100ReaderResource device;
   device.setReader("054c:06c3@99.99");
   device.enable();
@@ -171,7 +171,7 @@ TEST(PhantomRFIDTest,AReaderThatIsNotThereIsWaitedFor) {
 //
 // The same convention the render dumps use -- a probe that lives with the code
 // it exercises rather than in a scratch file that rots.
-TEST(PhantomRFIDTest,DISABLED_TapACardToSeeItRead) {
+TEST(PhantomRFIDTest, DISABLED_TapACardToSeeItRead) {
   const std::vector<PhPort100Device> devices = attached();
   if (devices.empty())
     GTEST_SKIP() << "no Port-100 (RC-S380) attached";
@@ -219,7 +219,7 @@ TEST(PhantomRFIDTest,DISABLED_TapACardToSeeItRead) {
 // calls start(), and onSceneUpdate is what calls process(). A stopped editor
 // ticks neither, which is what "I placed a card and nothing happened" looks
 // like from the outside.
-TEST(PhantomRFIDTest,DISABLED_TapACardIntoAGraph) {
+TEST(PhantomRFIDTest, DISABLED_TapACardIntoAGraph) {
   const std::vector<PhPort100Device> devices = attached();
   if (devices.empty())
     GTEST_SKIP() << "no Port-100 (RC-S380) attached";
@@ -232,7 +232,7 @@ TEST(PhantomRFIDTest,DISABLED_TapACardIntoAGraph) {
   PhGraphScene scene;
   auto *node = static_cast<PhRfidReadNode *>(scene.createNode("RfidReadNode"));
   ASSERT_NE(node, nullptr) << "the node type is not registered";
-  node->setDevice(std::shared_ptr<PhDeviceResource>(device));
+  node->setDevice(std::shared_ptr<PhSensorSourceResource>(device));
 
   scene.start(); // what pressing play does
   std::printf("  hold a card on the reader (15s)...\n");

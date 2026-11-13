@@ -1,10 +1,10 @@
 #include "PhSensorNode.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhReflection.hpp"
+#include "PhSensorSourceResource.hpp"
 
 struct PhSensorNode::Impl {
   std::string kind;
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
   std::string sensor;
 
   const PhSensor *takenSensor = nullptr; // identity only
@@ -21,11 +21,11 @@ PhSensorNode::~PhSensorNode() = default;
 
 const std::string &PhSensorNode::sensorKind() const { return _impl->kind; }
 
-PhRef<PhDeviceResource> PhSensorNode::device() const {
+PhRef<PhSensorSourceResource> PhSensorNode::device() const {
   return _impl->device.shared();
 }
 
-void PhSensorNode::setDevice(PhRef<PhDeviceResource> device) {
+void PhSensorNode::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

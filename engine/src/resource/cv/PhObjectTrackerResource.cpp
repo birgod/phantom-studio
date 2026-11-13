@@ -47,7 +47,7 @@ struct PhObjectTrackerResource::Impl {
   std::shared_ptr<PhCameraSensor> map = std::make_shared<PhCameraSensor>("Map");
 
   mutable std::mutex mutex;
-  std::vector<std::shared_ptr<PhDeviceResource>> sources;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> sources;
   std::string sensor;
   std::vector<PhVector3f> placements;
   std::vector<bool> flipped;
@@ -376,14 +376,14 @@ PhObjectTrackerResource::~PhObjectTrackerResource() {
   }
 }
 
-std::vector<std::shared_ptr<PhDeviceResource>>
+std::vector<std::shared_ptr<PhSensorSourceResource>>
 PhObjectTrackerResource::getSources() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->sources;
 }
 
 void PhObjectTrackerResource::setSources(
-    const std::vector<std::shared_ptr<PhDeviceResource>> &sources) {
+    const std::vector<std::shared_ptr<PhSensorSourceResource>> &sources) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->sources.clear();
@@ -506,14 +506,14 @@ PH_REGISTRATION {
   PhType<PhObjectTrackerResource>("ObjectTrackerResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base_class<PhProcessorResource>()
+      .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "radar")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Object Tracker"))
       .method("getSensorListStr", &PhObjectTrackerResource::getSensorListStr)
       .PH_TRACKER_PROPERTY("sources", Sources)
-      .meta(PhMeta::RefElement, "DeviceResource")
+      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description, "The scanners on this plane.")
       .property(
           "sensor",

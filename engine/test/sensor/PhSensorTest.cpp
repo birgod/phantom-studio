@@ -1,7 +1,6 @@
 #include <PhDepthCamera.hpp>
 #include <PhDepthColorizeNode.hpp>
 #include <PhDepthToPointCloudNode.hpp>
-#include <PhDeviceResource.hpp>
 #include <PhGraphPort.hpp>
 #include <PhImage.hpp>
 #include <PhMediaPlayback.hpp>
@@ -11,6 +10,7 @@
 #include <PhSensorComponent3d.hpp>
 #include <PhSensorNodes.hpp>
 #include <PhSensorPictureSource.hpp>
+#include <PhSensorSourceResource.hpp>
 #include <PhSensors.hpp>
 #include <PhTensor.hpp>
 #include <PhTensorOps.hpp>
@@ -31,7 +31,7 @@ namespace {
 
 // What a plugin writes: a device resource that declares its sensors and
 // publishes into them. Driven by hand here, so every sample is known.
-class TestDevice : public PhDeviceResource {
+class TestDevice : public PhSensorSourceResource {
 public:
   std::shared_ptr<PhCameraSensor> color =
       std::make_shared<PhCameraSensor>("Color");
@@ -95,7 +95,7 @@ protected:
   }
 };
 
-std::shared_ptr<PhDeviceResource>
+std::shared_ptr<PhSensorSourceResource>
 asDevice(const std::shared_ptr<TestDevice> &device) {
   return device;
 }
@@ -133,7 +133,7 @@ std::shared_ptr<PhPointCloud> phSensorPoints(const TestSonarFrame &frame,
 }
 
 // A device with whatever sensors a test hands it.
-class AnyDevice : public PhDeviceResource {
+class AnyDevice : public PhSensorSourceResource {
 public:
   void declare(std::vector<std::shared_ptr<PhSensor>> sensors) {
     setSensors(std::move(sensors));
@@ -184,7 +184,7 @@ TEST(PhSensor, CastsByKindNotByModule) {
   EXPECT_FALSE(phSensorCast<PhCameraSensor>(sensor));
 }
 
-TEST(PhDeviceResource, FindsSensorsByTypeAndName) {
+TEST(PhSensorSourceResource, FindsSensorsByTypeAndName) {
   auto device = std::make_shared<TestDevice>();
   EXPECT_EQ(device->find<PhCameraSensor>(), device->color); // first camera
   EXPECT_EQ(device->find<PhCameraSensor>("Infrared 1"), device->infrared);
@@ -200,7 +200,7 @@ TEST(PhDeviceResource, FindsSensorsByTypeAndName) {
   EXPECT_EQ(device->find<PhLaserScanSensor>(), nullptr);
 }
 
-TEST(PhDeviceResource, StreamsWhileAnythingUsesIt) {
+TEST(PhSensorSourceResource, StreamsWhileAnythingUsesIt) {
   auto device = std::make_shared<TestDevice>();
   device->enable();
   device->enable();
@@ -213,8 +213,8 @@ TEST(PhDeviceResource, StreamsWhileAnythingUsesIt) {
   EXPECT_FALSE(device->isStreaming());
 }
 
-TEST(PhDeviceResource, BaseTypeIsNotCreatable) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("DeviceResource");
+TEST(PhSensorSourceResource, BaseTypeIsNotCreatable) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("SensorSourceResource");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->getConstructorCount(), 0u);
 }
@@ -612,7 +612,7 @@ TEST(PhMediaPlayback, ASourceIsMediaOrADeviceWithAPicture) {
   EXPECT_TRUE(PhMediaPlayback::isSourceType("WebCameraResource"));
   // Devices that measure nothing to look at are not offered.
   EXPECT_FALSE(PhMediaPlayback::isSourceType("GamepadResource"));
-  EXPECT_FALSE(PhMediaPlayback::isSourceType("DeviceResource"));
+  EXPECT_FALSE(PhMediaPlayback::isSourceType("SensorSourceResource"));
   EXPECT_FALSE(PhMediaPlayback::isSourceType("ImageTextureResource"));
 
   // Anything else set as the source is no source.
@@ -628,7 +628,8 @@ TEST(PhWebCameraResource, IsACameraDevice) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("WebCameraResource");
   ASSERT_NE(type, nullptr);
   EXPECT_GT(type->getConstructorCount(), 0u); // New Asset offers it
-  EXPECT_TRUE(PhTypeChain::derivesFrom("WebCameraResource", "DeviceResource"));
+  EXPECT_TRUE(
+      PhTypeChain::derivesFrom("WebCameraResource", "SensorSourceResource"));
 
   PhWebCameraResource webcam;
   ASSERT_TRUE(webcam.find<PhCameraSensor>("Color"));
@@ -727,7 +728,7 @@ TEST(PhPointCloudSensorNode, PutsTheCloudOutInSceneAxes) {
   auto points = std::make_shared<PhPointCloudSensor>("Points");
   device->declare({points});
   PhPointCloudSensorNode node;
-  node.setDevice(std::static_pointer_cast<PhDeviceResource>(device));
+  node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(device));
   EXPECT_EQ(node.getSensorListStr(), "Points");
 
   auto cloud = std::make_shared<PhPointCloud>();
@@ -774,7 +775,7 @@ TEST(PhSensorKinds, APluginKindIsShownWithoutTheEngineKnowingIt) {
   EXPECT_EQ(frame.width, 3);
 
   PhSensorComponent3d component;
-  component.setDevice(std::static_pointer_cast<PhDeviceResource>(device));
+  component.setDevice(std::static_pointer_cast<PhSensorSourceResource>(device));
   component.load();
   TestSonarFrame ping;
   ping.echoes = {1.0f, 2.5f};

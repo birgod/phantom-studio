@@ -1,10 +1,10 @@
 #include "PhTrackedPoseComponent3d.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhFrameStamp.hpp"
 #include "PhNode3d.hpp"
 #include "PhPoseOverride3d.hpp"
 #include "PhReflection.hpp"
 #include "PhScene3d.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhSensors.hpp"
 #include "PhTrackingDelayResource.hpp"
 #include <algorithm>
@@ -21,7 +21,7 @@ constexpr int64_t kPlateAheadNs = 1'000'000;
 
 struct PhTrackedPoseComponent3d::Impl {
   PhRef<PhTrackingDelayResource> delayMeter;
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
   std::string sensor;
   double delay = 0.0;
   PhPoseOverride3d pose;
@@ -39,10 +39,10 @@ PhTrackedPoseComponent3d::PhTrackedPoseComponent3d()
 
 PhTrackedPoseComponent3d::~PhTrackedPoseComponent3d() = default;
 
-PhRef<PhDeviceResource> PhTrackedPoseComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhTrackedPoseComponent3d::getDevice() const {
   return _impl->device.shared();
 }
-void PhTrackedPoseComponent3d::setDevice(PhRef<PhDeviceResource> device) {
+void PhTrackedPoseComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

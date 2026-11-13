@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 class PhNode3d;
 
 // Whether a retarget follows the hips and legs.
@@ -88,8 +88,8 @@ public:
   PhRef<PhNode3d> getSource() const;
   void setSource(PhRef<PhNode3d> source);
   // A device to follow instead, by its Skeleton sensor.
-  PhRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> getDevice() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
   const std::string &getSensor() const;
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;

@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 class PhTimelineResource;
 class PhScene;
 
@@ -65,8 +65,8 @@ public:
   // is, and the timeline plays, parks and locates with it -- its own play and
   // stop are overruled while there is a device. `chaseOffset` is the label at
   // the timeline's beginning; drift up to `chaseTolerance` seconds is let be.
-  PhRef<PhDeviceResource> chaseDevice() const;
-  void setChaseDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> chaseDevice() const;
+  void setChaseDevice(PhRef<PhSensorSourceResource> device);
   const std::string &chaseOffset() const { return _chaseOffset; }
   void setChaseOffset(const std::string &offset);
   double chaseTolerance() const { return _chaseTolerance; }
@@ -92,7 +92,7 @@ private:
   PhTimelinePlayer _player;
   PhRef<PhTimelineResource> _timelineRef;
   bool _autoPlay = true;
-  PhRef<PhDeviceResource> _chaseDevice;
+  PhRef<PhSensorSourceResource> _chaseDevice;
   std::string _chaseOffset = "01:00:00:00";
   double _chaseTolerance = 0.1;
 };

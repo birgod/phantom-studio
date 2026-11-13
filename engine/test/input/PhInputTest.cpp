@@ -499,7 +499,7 @@ TEST(PhGamepadButtonNode, APressShorterThanAStepStillFires) {
   pad->setController("Button Pad");
 
   PhGamepadButtonNode node;
-  node.setDevice(std::static_pointer_cast<PhDeviceResource>(pad));
+  node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(pad));
   node.setButton(PhGamepadButton::East);
   node.load(); // the graph's use of the device keeps it listening
   input.update();
@@ -535,7 +535,7 @@ TEST(PhGamepadNode, PutsTheSticksAndTheDpadOut) {
   pad->setStickDeadZone(0.0f);
   pad->setTriggerDeadZone(0.0f);
   PhGamepadNode node;
-  node.setDevice(std::static_pointer_cast<PhDeviceResource>(pad));
+  node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(pad));
   node.load();
   input.update();
   input.submitVirtualGamepad(id, axes(0.25f, 0.5f, -1.0f, 0.0f, 0.0f, 0.75f),

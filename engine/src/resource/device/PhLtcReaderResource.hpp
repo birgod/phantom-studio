@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
+#include "PhProcessorResource.hpp"
 #include "PhRef.hpp"
 #include "PhTimecode.hpp"
 #include <memory>
@@ -26,7 +26,7 @@ class PhMicrophoneResource;
 // The code stopping is a sample too (running = false), published once
 // nothing has been heard for `freewheel` seconds -- a dropout shorter than
 // that is counted across.
-class PH_API PhLtcReaderResource : public PhDeviceResource {
+class PH_API PhLtcReaderResource : public PhProcessorResource {
 public:
   struct Impl;
 

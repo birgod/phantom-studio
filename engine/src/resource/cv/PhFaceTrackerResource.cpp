@@ -38,7 +38,7 @@ struct PhFaceTrackerResource::Impl {
 
   // Settings, read by the worker each picture.
   mutable std::mutex mutex;
-  PhRef<PhDeviceResource> camera;
+  PhRef<PhSensorSourceResource> camera;
   std::string sensor;
   std::string detector, landmarks, recogniser;
   PhRef<PhResource> detectorModel, landmarkModel, recogniserModel;
@@ -312,11 +312,11 @@ PhFaceTrackerResource::PhFaceTrackerResource()
 
 PhFaceTrackerResource::~PhFaceTrackerResource() { _impl->stop(); }
 
-PhRef<PhDeviceResource> PhFaceTrackerResource::getCamera() const {
+PhRef<PhSensorSourceResource> PhFaceTrackerResource::getCamera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera.shared();
 }
-void PhFaceTrackerResource::setCamera(PhRef<PhDeviceResource> camera) {
+void PhFaceTrackerResource::setCamera(PhRef<PhSensorSourceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->camera = camera.shared();
@@ -634,8 +634,8 @@ PH_REGISTRATION {
   PhType<PhFaceTrackerResource>("FaceTrackerResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base_class<PhProcessorResource>()
+      .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "mood-smile")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Face Tracker"))

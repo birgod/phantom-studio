@@ -5,13 +5,14 @@
 #include "PhRef.hpp"
 #include <memory>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 // How a robot and its device share the work.
 enum class PhRobotMode {
   // The device's commands move the simulated robot: each joint's actuator
   // (PhActuatorComponent3d) takes its target, as a servo would. A simulated
-  // device (PhDeviceResource::isSimulated) hears back where the joint got to.
+  // device (PhSensorSourceResource::isSimulated) hears back where the joint got
+  // to.
   Drive,
   // The robot is posed where the device measured its joints: a real robot's
   // servos read back, shown live. Its bodies follow kinematically.
@@ -43,8 +44,8 @@ public:
   PhRobotComponent3d(const PhRobotComponent3d &) = delete;
   PhRobotComponent3d &operator=(const PhRobotComponent3d &) = delete;
 
-  PhRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> getDevice() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
 
   // Changed while the scene runs, it takes effect at once, the joints back at
   // their zeros first.

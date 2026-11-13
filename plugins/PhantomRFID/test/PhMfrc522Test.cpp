@@ -297,7 +297,7 @@ TEST(PhMfrc522ReaderResource, ReadsThroughTheHeaderItIsWiredTo) {
   auto header = std::make_shared<ChipHeader>();
   auto pins = header->findService<PhPinAccess>();
   PhMfrc522ReaderResource reader;
-  reader.setHeader(std::static_pointer_cast<PhDeviceResource>(header));
+  reader.setHeader(std::static_pointer_cast<PhSensorSourceResource>(header));
 
   reader.enable();
   EXPECT_TRUE(header->isStreaming());
@@ -317,7 +317,7 @@ TEST(PhMfrc522ReaderResource, ReadsThroughTheHeaderItIsWiredTo) {
 TEST(PhMfrc522ReaderResource, ABusWithNoChipIsWaitedFor) {
   auto header = std::make_shared<ChipHeader>();
   PhMfrc522ReaderResource reader;
-  reader.setHeader(std::static_pointer_cast<PhDeviceResource>(header));
+  reader.setHeader(std::static_pointer_cast<PhSensorSourceResource>(header));
   reader.setBus(1); // the header has nothing there
   reader.enable();
   std::this_thread::sleep_for(std::chrono::milliseconds(200));

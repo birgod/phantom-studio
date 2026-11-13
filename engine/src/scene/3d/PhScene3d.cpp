@@ -1,7 +1,6 @@
 #include "PhScene3d.hpp"
 #include "PhCameraComponent3d.hpp"
 #include "PhCameraControllerComponent3d.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhComponent3d.hpp"
 #include "PhComponentCatalog.hpp"
 #include "PhEvent.hpp"
@@ -15,6 +14,7 @@
 #include "PhReflection.hpp"
 #include "PhScene3dArchive.hpp"
 #include "PhScene3dImpl.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhVideoFrame.hpp"
 #include <algorithm>
 #include <cmath>
@@ -249,12 +249,12 @@ uint64_t PhScene3d::plateFrameCount() const {
   return _impl->plate.frameCount();
 }
 
-PhRef<PhDeviceResource> PhScene3d::getStepDevice() const {
+PhRef<PhSensorSourceResource> PhScene3d::getStepDevice() const {
   return _impl->stepDevice.shared();
 }
 
-void PhScene3d::setStepDevice(PhRef<PhDeviceResource> device) {
-  std::shared_ptr<PhDeviceResource> held = device.shared();
+void PhScene3d::setStepDevice(PhRef<PhSensorSourceResource> device) {
+  std::shared_ptr<PhSensorSourceResource> held = device.shared();
   if (_impl->stepDevice.shared() == held)
     return;
   _impl->stepDevice.set(std::move(held));
@@ -274,7 +274,7 @@ void PhScene3d::setStepSensor(const std::string &sensor) {
 
 std::string PhScene3d::getStepSensorChoices() const {
   std::string choices;
-  if (const PhDeviceResource *device = _impl->stepDevice.get())
+  if (const PhSensorSourceResource *device = _impl->stepDevice.get())
     for (const std::string &name : device->getSensorNames())
       choices += (choices.empty() ? "" : "\n") + name;
   return choices;
@@ -284,14 +284,12 @@ bool PhScene3d::hasStepDevice() const {
   return static_cast<bool>(_impl->stepDevice);
 }
 
-bool PhScene3d::hasStepSource() const {
-  return hasPlate() || hasStepDevice();
-}
+bool PhScene3d::hasStepSource() const { return hasPlate() || hasStepDevice(); }
 
 uint64_t PhScene3d::stepSourceCount() const {
   if (hasPlate())
     return plateFrameCount();
-  const PhDeviceResource *device = _impl->stepDevice.get();
+  const PhSensorSourceResource *device = _impl->stepDevice.get();
   if (!device)
     return 0;
   // Looked up each time: a device's sensors change with its settings.

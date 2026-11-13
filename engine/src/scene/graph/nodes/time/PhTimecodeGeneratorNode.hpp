@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 // Where a Timecode Generator's code comes from.
 enum class PhTimecodeGeneratorSource {
@@ -73,8 +73,8 @@ public:
   void setOffset(const std::string &offset);
 
   // Timecode: the device whose Timecode sensor it follows.
-  PhRef<PhDeviceResource> device() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> device() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
 
   void process() override;
   bool needsGraphTick() const override { return true; }

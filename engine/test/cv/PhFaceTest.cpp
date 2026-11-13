@@ -360,7 +360,7 @@ public:
   }
 };
 
-class FakeCamera final : public PhDeviceResource {
+class FakeCamera final : public PhSensorSourceResource {
 public:
   FakeCamera() { setSensors({color}); }
   std::shared_ptr<PhCameraSensor> color =
@@ -482,7 +482,7 @@ TEST_F(PhFaceFixture, ATrackerFollowsKnowsAndPublishes) {
   });
 
   PhFaceTrackerResource tracker;
-  tracker.setCamera(PhRef<PhDeviceResource>(camera));
+  tracker.setCamera(PhRef<PhSensorSourceResource>(camera));
   tracker.setLandmarks("Fake Landmarks");
   tracker.setRecogniser("Fake Describe");
   tracker.setMinScore(0.5f);
@@ -557,13 +557,13 @@ TEST_F(PhFaceFixture, ATrackerFollowsKnowsAndPublishes) {
 TEST_F(PhFaceFixture, AFaceSensorNodeTellsWhoCameAndWent) {
   auto camera = std::make_shared<FakeCamera>();
   auto tracker = std::make_shared<PhFaceTrackerResource>();
-  tracker->setCamera(PhRef<PhDeviceResource>(camera));
+  tracker->setCamera(PhRef<PhSensorSourceResource>(camera));
   tracker->setLandmarks("Fake Landmarks");
   tracker->setMinScore(0.5f);
   tracker->enable();
   PhFaceSensorNode node;
-  node.setDevice(PhRef<PhDeviceResource>(
-      std::static_pointer_cast<PhDeviceResource>(tracker)));
+  node.setDevice(PhRef<PhSensorSourceResource>(
+      std::static_pointer_cast<PhSensorSourceResource>(tracker)));
   const auto faces = tracker->find<PhFaceSensor>("Faces");
   const auto showUntilSeen = [&](size_t count) {
     return waitFor([&] {

@@ -2,9 +2,9 @@
 
 #include "PhApi.hpp"
 #include "PhCalibrationBoardResource.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhEnvironmentMap.hpp"
 #include "PhLensCalibratorResource.hpp"
+#include "PhProcessorResource.hpp"
 #include "PhRef.hpp"
 #include "PhVector.hpp"
 #include <functional>
@@ -27,7 +27,7 @@
 // near things do not line up however well it is solved, which is parallax and
 // the first thing a real rig will show: the seams are clean for what is as far
 // as what it was solved on.
-class PH_API PhCameraRigResource : public PhDeviceResource {
+class PH_API PhCameraRigResource : public PhProcessorResource {
 public:
   struct Impl;
 
@@ -38,9 +38,9 @@ public:
   PhCameraRigResource();
   ~PhCameraRigResource() override;
 
-  std::vector<std::shared_ptr<PhDeviceResource>> getCameras() const;
-  void
-  setCameras(const std::vector<std::shared_ptr<PhDeviceResource>> &cameras);
+  std::vector<std::shared_ptr<PhSensorSourceResource>> getCameras() const;
+  void setCameras(
+      const std::vector<std::shared_ptr<PhSensorSourceResource>> &cameras);
   std::vector<std::shared_ptr<PhLensCalibratorResource>> getLenses() const;
   void setLenses(
       const std::vector<std::shared_ptr<PhLensCalibratorResource>> &lenses);

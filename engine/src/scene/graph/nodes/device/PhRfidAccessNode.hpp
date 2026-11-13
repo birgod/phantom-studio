@@ -8,7 +8,7 @@
 #include <memory>
 #include <string>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 class PhRfidReader;
 
 // Shared base for the nodes that touch a card's memory. Not a node kind of its
@@ -30,8 +30,8 @@ public:
   ~PhRfidAccessNode() override;
 
   // The reader: any device asset that offers RFID access.
-  PhRef<PhDeviceResource> device() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> device() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
   const std::string &keyName() const;
   void setKeyName(const std::string &name);
   PhRfidKeyKind keyKind() const;

@@ -37,8 +37,8 @@ public:
   PhRef<PhCalibrationBoardResource> getBoard() const;
   void setBoard(PhRef<PhCalibrationBoardResource> board);
   // What says where the rings are.
-  PhRef<PhDeviceResource> getEncoder() const;
-  void setEncoder(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> getEncoder() const;
+  void setEncoder(PhRef<PhSensorSourceResource> device);
   const std::string &getEncoderSensor() const;
   void setEncoderSensor(const std::string &name);
   std::string getEncoderSensorListStr() const;

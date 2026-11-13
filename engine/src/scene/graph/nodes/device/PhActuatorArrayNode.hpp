@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 // Commands many actuators of one device at once from a tensor, and reports
 // them back as tensors: the shape an ML policy and a simulator speak in. A
@@ -37,8 +37,8 @@ public:
   PhActuatorArrayNode();
   ~PhActuatorArrayNode() override;
 
-  PhRef<PhDeviceResource> device() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> device() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
 
   const std::string &actuators() const;
   void setActuators(const std::string &names);

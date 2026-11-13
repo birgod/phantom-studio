@@ -1,11 +1,11 @@
 #include "PhSensorPictureSource.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhImage.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhVideoFrame.hpp"
 #include <mutex>
 
 struct PhSensorPictureSource::Impl {
-  std::weak_ptr<PhDeviceResource> device;
+  std::weak_ptr<PhSensorSourceResource> device;
   std::string sensorName;
 
   mutable std::mutex mutex;
@@ -16,7 +16,7 @@ struct PhSensorPictureSource::Impl {
 };
 
 PhSensorPictureSource::PhSensorPictureSource(
-    std::weak_ptr<PhDeviceResource> device, std::string sensor)
+    std::weak_ptr<PhSensorSourceResource> device, std::string sensor)
     : _impl(std::make_unique<Impl>()) {
   _impl->device = std::move(device);
   _impl->sensorName = std::move(sensor);
@@ -55,7 +55,7 @@ PhVideoFrame PhSensorPictureSource::acquireFrame() {
 }
 
 std::shared_ptr<PhSensor>
-PhSensorPictureSource::pictureSensor(const PhDeviceResource &device,
+PhSensorPictureSource::pictureSensor(const PhSensorSourceResource &device,
                                      const std::string &name) {
   for (const auto &sensor : device.getSensors())
     if (sensor->hasPicture() && (name.empty() || sensor->name() == name))
@@ -64,7 +64,7 @@ PhSensorPictureSource::pictureSensor(const PhDeviceResource &device,
 }
 
 std::string
-PhSensorPictureSource::pictureSensorList(const PhDeviceResource &device) {
+PhSensorPictureSource::pictureSensorList(const PhSensorSourceResource &device) {
   std::string list;
   for (const auto &sensor : device.getSensors()) {
     if (!sensor->hasPicture())

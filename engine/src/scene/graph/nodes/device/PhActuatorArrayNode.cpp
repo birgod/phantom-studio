@@ -1,7 +1,7 @@
 #include "PhActuatorArrayNode.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhTensor.hpp"
 #include <cmath>
 #include <optional>
@@ -65,7 +65,7 @@ float elementOf(const PhTensor &tensor, int64_t i) {
 } // namespace
 
 struct PhActuatorArrayNode::Impl {
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
   std::string actuators;
   bool normalized = false;
 
@@ -106,11 +106,11 @@ PhActuatorArrayNode::PhActuatorArrayNode() : _impl(std::make_unique<Impl>()) {
 
 PhActuatorArrayNode::~PhActuatorArrayNode() = default;
 
-PhRef<PhDeviceResource> PhActuatorArrayNode::device() const {
+PhRef<PhSensorSourceResource> PhActuatorArrayNode::device() const {
   return _impl->device.shared();
 }
 
-void PhActuatorArrayNode::setDevice(PhRef<PhDeviceResource> device) {
+void PhActuatorArrayNode::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

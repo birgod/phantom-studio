@@ -1,11 +1,11 @@
 #include "PhSensorComponent3d.hpp"
 #include "PhActuatorGlyph.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhLidarCameraCalibratorResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhPointCloudResource.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -56,7 +56,7 @@ struct Visual {
 
 struct PhSensorComponent3d::Impl {
   PhRef<PhLidarCameraCalibratorResource> cameraCalibrator;
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
   std::string sensor;
 
   bool showPoints = true;
@@ -70,7 +70,7 @@ struct PhSensorComponent3d::Impl {
 
   // Rebuilt when the device or its set of sensors changes.
   std::vector<Visual> visuals;
-  const PhDeviceResource *builtFor = nullptr; // identity only
+  const PhSensorSourceResource *builtFor = nullptr; // identity only
   uint64_t builtVersion = 0;
   bool dirty = true; // a setting changed: redo the points
 
@@ -82,7 +82,7 @@ struct PhSensorComponent3d::Impl {
     return phSensorOpticalToScene() * visual.sensor->toDevice();
   }
 
-  void rebuild(PhDeviceResource *target) {
+  void rebuild(PhSensorSourceResource *target) {
     visuals.clear();
     builtFor = target;
     builtVersion = target ? target->getSensorsVersion() : 0;
@@ -130,11 +130,11 @@ PhSensorComponent3d::PhSensorComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhSensorComponent3d::~PhSensorComponent3d() = default;
 
-PhRef<PhDeviceResource> PhSensorComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhSensorComponent3d::getDevice() const {
   return _impl->device.shared();
 }
 
-void PhSensorComponent3d::setDevice(PhRef<PhDeviceResource> device) {
+void PhSensorComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

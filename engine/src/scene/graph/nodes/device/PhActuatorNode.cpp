@@ -1,10 +1,10 @@
 #include "PhActuatorNode.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhGraphPort.hpp"
 #include "PhReflection.hpp"
+#include "PhSensorSourceResource.hpp"
 
 struct PhActuatorNode::Impl {
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
   std::string actuator;
 
   // What was last sent, and to which actuator: a changed value, or the same
@@ -24,11 +24,11 @@ PhActuatorNode::PhActuatorNode() : _impl(std::make_unique<Impl>()) {
 
 PhActuatorNode::~PhActuatorNode() = default;
 
-PhRef<PhDeviceResource> PhActuatorNode::device() const {
+PhRef<PhSensorSourceResource> PhActuatorNode::device() const {
   return _impl->device.shared();
 }
 
-void PhActuatorNode::setDevice(PhRef<PhDeviceResource> device) {
+void PhActuatorNode::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

@@ -7,7 +7,7 @@
 #include <string>
 
 class PhTrackingDelayResource;
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 // Turns the rings of this node's camera from a device's LensEncoder sensor: a
 // tracked lens's zoom and focus. The camera looks through its Lens asset at
@@ -27,8 +27,8 @@ public:
   PhTrackedLensComponent3d &
   operator=(const PhTrackedLensComponent3d &) = delete;
 
-  PhRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> getDevice() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
   // The device's LensEncoder sensor. Empty: its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);

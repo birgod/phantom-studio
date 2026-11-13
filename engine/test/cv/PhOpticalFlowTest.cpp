@@ -174,7 +174,7 @@ public:
   }
 };
 
-class FakeCamera final : public PhDeviceResource {
+class FakeCamera final : public PhSensorSourceResource {
 public:
   FakeCamera() { setSensors({color}); }
   std::shared_ptr<PhCameraSensor> color =

@@ -1,11 +1,11 @@
 #include "PhTimecodeChase.hpp"
 #include "PhAudioServer.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhEngine.hpp"
 #include "PhFrameStamp.hpp"
+#include "PhSensorSourceResource.hpp"
 
 std::optional<PhTimelinePlayer::Chase>
-phTimecodeChase(PhDeviceResource *device, const std::string &offset) {
+phTimecodeChase(PhSensorSourceResource *device, const std::string &offset) {
   auto sensor = device ? device->find<PhTimecodeSensor>() : nullptr;
   if (!sensor)
     return std::nullopt;

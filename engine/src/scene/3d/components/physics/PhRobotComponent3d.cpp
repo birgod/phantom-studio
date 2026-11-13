@@ -1,12 +1,12 @@
 #include "PhRobotComponent3d.hpp"
 #include "PhActuatorComponent3d.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhJointComponent3d.hpp"
 #include "PhKinematics3d.hpp"
 #include "PhNode3d.hpp"
 #include "PhQuaternion.hpp"
 #include "PhReflection.hpp"
 #include "PhRigidBodyComponent3d.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <functional>
 #include <mutex>
 #include <vector>
@@ -27,7 +27,7 @@ PhPhysicsActuatorType physicsTypeFor(PhActuatorType type) {
 } // namespace
 
 struct PhRobotComponent3d::Impl {
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
   PhRobotMode mode = PhRobotMode::Drive;
 
   // A joint as the scene started: the node it moves, where that node sat (its
@@ -154,11 +154,11 @@ PhRobotComponent3d::PhRobotComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhRobotComponent3d::~PhRobotComponent3d() = default;
 
-PhRef<PhDeviceResource> PhRobotComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhRobotComponent3d::getDevice() const {
   return _impl->device.shared();
 }
 
-void PhRobotComponent3d::setDevice(PhRef<PhDeviceResource> device) {
+void PhRobotComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

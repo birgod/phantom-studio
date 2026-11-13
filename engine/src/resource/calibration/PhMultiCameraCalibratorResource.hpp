@@ -3,9 +3,9 @@
 #include "PhApi.hpp"
 #include "PhCalibration.hpp"
 #include "PhCameraIntrinsics.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhMatrix.hpp"
 #include "PhRef.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <functional>
 #include <memory>
 #include <string>
@@ -25,7 +25,7 @@ class PhLensCalibratorResource;
 // takes its place with Place From Multi-Camera.
 //
 // The picture shows each camera, edged green while it sees the board.
-class PH_API PhMultiCameraCalibratorResource : public PhDeviceResource {
+class PH_API PhMultiCameraCalibratorResource : public PhSensorSourceResource {
 public:
   struct Impl;
 
@@ -36,8 +36,9 @@ public:
   PhMultiCameraCalibratorResource();
   ~PhMultiCameraCalibratorResource() override;
 
-  std::vector<std::shared_ptr<PhDeviceResource>> getCameras() const;
-  void setCameras(const std::vector<std::shared_ptr<PhDeviceResource>> &all);
+  std::vector<std::shared_ptr<PhSensorSourceResource>> getCameras() const;
+  void
+  setCameras(const std::vector<std::shared_ptr<PhSensorSourceResource>> &all);
   // Each camera's lens, in the same order.
   std::vector<std::shared_ptr<PhLensCalibratorResource>> getLenses() const;
   void setLenses(

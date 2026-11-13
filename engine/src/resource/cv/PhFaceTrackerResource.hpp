@@ -1,10 +1,10 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhFaceAnalysis.hpp"
 #include "PhFaceProvider.hpp"
 #include "PhFaceTracking.hpp"
+#include "PhProcessorResource.hpp"
 #include "PhRef.hpp"
 #include <memory>
 #include <string>
@@ -25,7 +25,7 @@
 // told apart by the recogniser from then on. The looks are kept in the asset.
 //
 // It runs on its own thread, always on the newest picture.
-class PH_API PhFaceTrackerResource : public PhDeviceResource {
+class PH_API PhFaceTrackerResource : public PhProcessorResource {
 public:
   struct Impl;
 
@@ -36,8 +36,8 @@ public:
   PhFaceTrackerResource();
   ~PhFaceTrackerResource() override;
 
-  PhRef<PhDeviceResource> getCamera() const;
-  void setCamera(PhRef<PhDeviceResource> camera);
+  PhRef<PhSensorSourceResource> getCamera() const;
+  void setCamera(PhRef<PhSensorSourceResource> camera);
   // The camera's picture; empty, its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
+#include "PhProcessorResource.hpp"
 #include "PhRef.hpp"
 #include <memory>
 #include <string>
@@ -24,7 +24,7 @@ class PhModelResource;
 //
 // It has no turns to give, only points: the bones are aimed, not twisted, and
 // the head follows the neck.
-class PH_API PhBodyTrackerResource : public PhDeviceResource {
+class PH_API PhBodyTrackerResource : public PhProcessorResource {
 public:
   struct Impl;
 
@@ -35,8 +35,8 @@ public:
   PhBodyTrackerResource();
   ~PhBodyTrackerResource() override;
 
-  PhRef<PhDeviceResource> getCamera() const;
-  void setCamera(PhRef<PhDeviceResource> camera);
+  PhRef<PhSensorSourceResource> getCamera() const;
+  void setCamera(PhRef<PhSensorSourceResource> camera);
   // The camera's Depth sensor; empty, its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);

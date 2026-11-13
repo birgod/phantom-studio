@@ -1,11 +1,11 @@
 #include "PhRfidAccessNode.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhLog.hpp"
 #include "PhReflection.hpp"
 #include "PhRfidAccess.hpp"
+#include "PhSensorSourceResource.hpp"
 
 struct PhRfidAccessNode::Impl {
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
   PhRfidKey key;
 
   // Snapshot taken on the graph thread, read by the worker.
@@ -18,11 +18,11 @@ PhRfidAccessNode::PhRfidAccessNode() : _impl(std::make_unique<Impl>()) {}
 
 PhRfidAccessNode::~PhRfidAccessNode() = default;
 
-PhRef<PhDeviceResource> PhRfidAccessNode::device() const {
+PhRef<PhSensorSourceResource> PhRfidAccessNode::device() const {
   return _impl->device.shared();
 }
 
-void PhRfidAccessNode::setDevice(PhRef<PhDeviceResource> device) {
+void PhRfidAccessNode::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();

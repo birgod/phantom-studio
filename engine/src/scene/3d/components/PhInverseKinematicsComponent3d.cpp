@@ -1,12 +1,12 @@
 #include "PhInverseKinematicsComponent3d.hpp"
 #include "PhActuator.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhEngine.hpp"
 #include "PhKinematics3d.hpp"
 #include "PhKinematicsServer.hpp"
 #include "PhNode3d.hpp"
 #include "PhReflection.hpp"
 #include "PhRobotComponent3d.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <mutex>
@@ -308,7 +308,7 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
     }
 
     if (robotRuns && impl.driveDevice)
-      if (PhDeviceResource *device = robot->getDevice().get())
+      if (PhSensorSourceResource *device = robot->getDevice().get())
         for (const auto &[name, value] : named)
           if (const auto actuator = device->findActuator(name))
             actuator->command(static_cast<float>(value));

@@ -1,12 +1,12 @@
 #include "PhOutputResource.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhReflection.hpp"
+#include "PhSensorSourceResource.hpp"
 #include <mutex>
 
 struct PhOutputResource::Impl {
   std::string audioBus;
   mutable std::mutex mutex; // the device, read by the output thread
-  PhRef<PhDeviceResource> timecode;
+  PhRef<PhSensorSourceResource> timecode;
 };
 
 PhOutputResource::PhOutputResource() : _impl(std::make_unique<Impl>()) {}
@@ -25,12 +25,12 @@ const std::string &PhOutputResource::getAudioBus() const {
 
 void PhOutputResource::invalidateTarget() { incrementVersion(); }
 
-PhRef<PhDeviceResource> PhOutputResource::getTimecode() const {
+PhRef<PhSensorSourceResource> PhOutputResource::getTimecode() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->timecode;
 }
 
-void PhOutputResource::setTimecode(PhRef<PhDeviceResource> device) {
+void PhOutputResource::setTimecode(PhRef<PhSensorSourceResource> device) {
   {
     std::lock_guard lock(_impl->mutex);
     if (_impl->timecode.get() == device.get())

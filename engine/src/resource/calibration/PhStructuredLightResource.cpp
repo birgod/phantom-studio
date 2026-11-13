@@ -46,7 +46,7 @@ struct PhStructuredLightResource::Impl {
       std::make_shared<PhCameraSensor>("Picture");
 
   mutable std::mutex mutex;
-  PhRef<PhDeviceResource> camera;
+  PhRef<PhSensorSourceResource> camera;
   std::string sensor;
   PhRef<PhTestPatternResource> pattern;
   float settle = 0.0f;
@@ -61,7 +61,7 @@ struct PhStructuredLightResource::Impl {
   std::shared_ptr<const PhImage> mapPicture;
   std::shared_ptr<const PhImage> white;
   PhProjectionSamples samples;
-  std::vector<std::shared_ptr<PhDeviceResource>> others;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> others;
   std::vector<PhProjectionSamples> otherSamples;
   std::vector<float> surfacePoints;
   std::atomic<uint64_t> scans{0};
@@ -89,7 +89,7 @@ struct PhStructuredLightResource::Impl {
 
   // One camera watching the scan, and what it took.
   struct Watcher {
-    PhResourceClaim<PhDeviceResource> holding;
+    PhResourceClaim<PhSensorSourceResource> holding;
     std::shared_ptr<PhCameraSensor> picture;
     std::vector<std::shared_ptr<const PhImage>> pictures;
   };
@@ -101,7 +101,7 @@ struct PhStructuredLightResource::Impl {
     float wait;
     PhGrayCodeOptions options;
     int spacing;
-    std::vector<std::shared_ptr<PhDeviceResource>> more;
+    std::vector<std::shared_ptr<PhSensorSourceResource>> more;
     {
       std::lock_guard lock(mutex);
       watchers[0].holding.set(camera.shared());
@@ -322,12 +322,13 @@ PhStructuredLightResource::~PhStructuredLightResource() {
   }
 }
 
-PhRef<PhDeviceResource> PhStructuredLightResource::getCamera() const {
+PhRef<PhSensorSourceResource> PhStructuredLightResource::getCamera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera.shared();
 }
 
-void PhStructuredLightResource::setCamera(PhRef<PhDeviceResource> camera) {
+void PhStructuredLightResource::setCamera(
+    PhRef<PhSensorSourceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->camera = camera.shared();
@@ -458,14 +459,14 @@ void PhStructuredLightResource::setSamples(const PhProjectionSamples &samples) {
   notifyPropertyChanged("samples");
 }
 
-std::vector<std::shared_ptr<PhDeviceResource>>
+std::vector<std::shared_ptr<PhSensorSourceResource>>
 PhStructuredLightResource::getOtherCameras() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->others;
 }
 
 void PhStructuredLightResource::setOtherCameras(
-    const std::vector<std::shared_ptr<PhDeviceResource>> &cameras) {
+    const std::vector<std::shared_ptr<PhSensorSourceResource>> &cameras) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->others = cameras;
@@ -554,7 +555,7 @@ PH_REGISTRATION {
   PhType<PhStructuredLightResource>("StructuredLightResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
+      .base_class<PhSensorSourceResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "scan")
       .type_meta(PhMeta::AssetPreview, "media")
@@ -575,7 +576,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .property("otherCameras", &PhStructuredLightResource::getOtherCameras,
                 &PhStructuredLightResource::setOtherCameras)
-      .meta(PhMeta::RefElement, "DeviceResource")
+      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "More cameras that watch the same scan, each reading what it sees "
             "of the projector at once. Two cameras that saw the same projector "

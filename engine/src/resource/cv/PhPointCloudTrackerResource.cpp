@@ -45,7 +45,7 @@ double secondsSince(Clock::time_point start) {
 // cloud, or the first depth, or the first of any other kind that has points.
 // Not things already made into points of something else: a body's joints,
 // tracked objects.
-std::shared_ptr<PhSensor> pointsOf(const PhDeviceResource &device,
+std::shared_ptr<PhSensor> pointsOf(const PhSensorSourceResource &device,
                                    const std::string &name) {
   std::shared_ptr<PhSensor> best;
   int bestRank = 99;
@@ -129,7 +129,7 @@ struct PhPointCloudTrackerResource::Impl {
   std::shared_ptr<PhCameraSensor> map = std::make_shared<PhCameraSensor>("Map");
 
   mutable std::mutex mutex;
-  std::vector<std::shared_ptr<PhDeviceResource>> sources;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> sources;
   std::string sensor;
   int stride = 2;
   std::vector<PhVector3f> positions;
@@ -600,8 +600,7 @@ struct PhPointCloudTrackerResource::Impl {
     if (span <= 0.0f)
       span += 360.0f;
     const float round =
-        std::max(ring.radius * span * std::numbers::pi_v<float> / 180.0f,
-                 0.1f);
+        std::max(ring.radius * span * std::numbers::pi_v<float> / 180.0f, 0.1f);
     const float bottom = ring.position.y();
     const float top = bottom + std::max(ring.height, 0.1f);
     PhObjectMap painter(*image, PhVector2f(-0.1f, bottom - 0.1f),
@@ -662,14 +661,14 @@ PhPointCloudTrackerResource::~PhPointCloudTrackerResource() {
   }
 }
 
-std::vector<std::shared_ptr<PhDeviceResource>>
+std::vector<std::shared_ptr<PhSensorSourceResource>>
 PhPointCloudTrackerResource::getSources() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->sources;
 }
 
 void PhPointCloudTrackerResource::setSources(
-    const std::vector<std::shared_ptr<PhDeviceResource>> &sources) {
+    const std::vector<std::shared_ptr<PhSensorSourceResource>> &sources) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->sources.clear();
@@ -739,10 +738,10 @@ PH_CLOUD_TRACKER_VALUE(PhVector2f, AreaMin, const PhVector2f &, areaMin,
                        "areaMin", given)
 PH_CLOUD_TRACKER_VALUE(PhVector2f, AreaMax, const PhVector2f &, areaMax,
                        "areaMax", given)
-PH_CLOUD_TRACKER_VALUE(std::vector<std::shared_ptr<PhTrackingZoneResource>>,
-                       Zones,
-                       const std::vector<std::shared_ptr<PhTrackingZoneResource>> &,
-                       zones, "zones", given)
+PH_CLOUD_TRACKER_VALUE(
+    std::vector<std::shared_ptr<PhTrackingZoneResource>>, Zones,
+    const std::vector<std::shared_ptr<PhTrackingZoneResource>> &, zones,
+    "zones", given)
 PH_CLOUD_TRACKER_VALUE(PhTrackingMapView, MapView, PhTrackingMapView, mapView,
                        "mapView", given)
 PH_CLOUD_TRACKER_VALUE(float, CellSize, float, cellSize, "cellSize",
@@ -830,15 +829,15 @@ PH_REGISTRATION {
   PhType<PhPointCloudTrackerResource>("PointCloudTrackerResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base_class<PhProcessorResource>()
+      .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "radar")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Point Cloud Tracker"))
       .method("getSensorListStr",
               &PhPointCloudTrackerResource::getSensorListStr)
       .PH_CLOUD_TRACKER_PROPERTY("sources", Sources)
-      .meta(PhMeta::RefElement, "DeviceResource")
+      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The depth cameras and 3D LiDARs looking at this floor.")
       .property(

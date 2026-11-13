@@ -370,8 +370,8 @@ PH_REGISTRATION {
   PhType<PhLtcReaderResource>("LtcReaderResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base_class<PhProcessorResource>()
+      .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "clock")
       .type_meta("label", std::string("LTC Reader"))
       .property("input", &PhLtcReaderResource::getInput,

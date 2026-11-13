@@ -5,7 +5,7 @@
 #include <memory>
 #include <string>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 class PhSensor;
 
 // One sensor of a device, read as a media source: what lets a device go
@@ -27,7 +27,7 @@ private:
 
 public:
   // `sensor` by name; empty is the first with a picture the device declares.
-  PhSensorPictureSource(std::weak_ptr<PhDeviceResource> device,
+  PhSensorPictureSource(std::weak_ptr<PhSensorSourceResource> device,
                         std::string sensor);
   ~PhSensorPictureSource() override;
 
@@ -40,9 +40,9 @@ public:
 
   // The device's sensor called `name` that has a picture; with an empty name
   // the first such. Null when there is none.
-  static std::shared_ptr<PhSensor> pictureSensor(const PhDeviceResource &device,
-                                                 const std::string &name);
+  static std::shared_ptr<PhSensor>
+  pictureSensor(const PhSensorSourceResource &device, const std::string &name);
   // The names of the device's sensors with a picture, one per line
   // (options_method).
-  static std::string pictureSensorList(const PhDeviceResource &device);
+  static std::string pictureSensorList(const PhSensorSourceResource &device);
 };

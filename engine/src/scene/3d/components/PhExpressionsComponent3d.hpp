@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-class PhDeviceResource;
+class PhSensorSourceResource;
 
 // Drives this node's blend shapes (PhMorphTargetsComponent3d) from a device's
 // Expressions sensor: a face tracker, a performer app (VMC's VSeeFace,
@@ -31,8 +31,8 @@ public:
   PhExpressionsComponent3d &
   operator=(const PhExpressionsComponent3d &) = delete;
 
-  PhRef<PhDeviceResource> getDevice() const;
-  void setDevice(PhRef<PhDeviceResource> device);
+  PhRef<PhSensorSourceResource> getDevice() const;
+  void setDevice(PhRef<PhSensorSourceResource> device);
   // The device's Expressions sensor. Empty: its first.
   const std::string &getSensor() const;
   void setSensor(const std::string &name);

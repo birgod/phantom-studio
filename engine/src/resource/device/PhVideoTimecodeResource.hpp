@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
+#include "PhProcessorResource.hpp"
 #include "PhRef.hpp"
 #include "PhTimecode.hpp"
 #include <memory>
@@ -19,7 +19,7 @@
 // A 50 or 60 frame signal may count a label a pair of frames (SMPTE ST 12-1's
 // way, and most cards'): labels that never pass half the rate in a second are
 // read at half the rate.
-class PH_API PhVideoTimecodeResource : public PhDeviceResource {
+class PH_API PhVideoTimecodeResource : public PhProcessorResource {
 public:
   struct Impl;
 

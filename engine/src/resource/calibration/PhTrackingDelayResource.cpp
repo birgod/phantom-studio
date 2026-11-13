@@ -18,7 +18,7 @@ struct PhTrackingDelayResource::Impl {
   mutable std::mutex mutex;
   PhRef<PhResource> picture;
   std::string pictureSensor;
-  PhRef<PhDeviceResource> tracker;
+  PhRef<PhSensorSourceResource> tracker;
   std::string poseSensor;
   std::string lensSensor;
   float seconds = 12.0f;
@@ -47,7 +47,7 @@ struct PhTrackingDelayResource::Impl {
     PhThread::setCurrentThreadName("Delay Meter");
     PhRef<PhResource> source;
     std::string sensorName, poseName, lensName;
-    PhRef<PhDeviceResource> device;
+    PhRef<PhSensorSourceResource> device;
     double listenFor, longestDelay;
     {
       std::lock_guard lock(mutex);
@@ -203,16 +203,17 @@ std::string PhTrackingDelayResource::getPictureChoices() const {
 }
 std::string PhTrackingDelayResource::getPictureSensorChoices() const {
   std::lock_guard lock(_impl->mutex);
-  auto *device = dynamic_cast<PhDeviceResource *>(_impl->picture.get());
+  auto *device = dynamic_cast<PhSensorSourceResource *>(_impl->picture.get());
   return device ? device->getSensorListStr(PhCameraFrame::kKind)
                 : std::string();
 }
 
-PhRef<PhDeviceResource> PhTrackingDelayResource::getTracker() const {
+PhRef<PhSensorSourceResource> PhTrackingDelayResource::getTracker() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->tracker;
 }
-void PhTrackingDelayResource::setTracker(PhRef<PhDeviceResource> tracker) {
+void PhTrackingDelayResource::setTracker(
+    PhRef<PhSensorSourceResource> tracker) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->tracker = std::move(tracker);

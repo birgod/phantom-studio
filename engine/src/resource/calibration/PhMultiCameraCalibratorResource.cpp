@@ -105,7 +105,7 @@ struct PhMultiCameraCalibratorResource::Impl {
       std::make_shared<PhCameraSensor>("Picture");
 
   mutable std::mutex mutex;
-  std::vector<std::shared_ptr<PhDeviceResource>> cameras;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> cameras;
   std::vector<std::shared_ptr<PhLensCalibratorResource>> lenses;
   std::string sensor;
   PhRef<PhCalibrationBoardResource> board;
@@ -290,14 +290,14 @@ PhMultiCameraCalibratorResource::~PhMultiCameraCalibratorResource() {
   }
 }
 
-std::vector<std::shared_ptr<PhDeviceResource>>
+std::vector<std::shared_ptr<PhSensorSourceResource>>
 PhMultiCameraCalibratorResource::getCameras() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->cameras;
 }
 
 void PhMultiCameraCalibratorResource::setCameras(
-    const std::vector<std::shared_ptr<PhDeviceResource>> &all) {
+    const std::vector<std::shared_ptr<PhSensorSourceResource>> &all) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->cameras = all;
@@ -638,13 +638,13 @@ PH_REGISTRATION {
   PhType<R>("MultiCameraCalibratorResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
+      .base_class<PhSensorSourceResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "camera-plus")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Multi-Camera Calibrator"))
       .property("cameras", &R::getCameras, &R::setCameras)
-      .meta(PhMeta::RefElement, "DeviceResource")
+      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The cameras, the first of which the others are placed from.")
       .property("lenses", &R::getLenses, &R::setLenses)

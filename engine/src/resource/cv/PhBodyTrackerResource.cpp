@@ -26,7 +26,7 @@ struct PhBodyTrackerResource::Impl {
 
   // Settings, read by the worker each frame.
   mutable std::mutex mutex;
-  PhRef<PhDeviceResource> camera;
+  PhRef<PhSensorSourceResource> camera;
   std::string sensor;
   PhRef<PhModelResource> detector;
   PhRef<PhModelResource> poseModel;
@@ -435,11 +435,11 @@ PhBodyTrackerResource::PhBodyTrackerResource()
 // worker, before the asset server -- and so before any plugin -- is done.
 PhBodyTrackerResource::~PhBodyTrackerResource() { _impl->stop(); }
 
-PhRef<PhDeviceResource> PhBodyTrackerResource::getCamera() const {
+PhRef<PhSensorSourceResource> PhBodyTrackerResource::getCamera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera.shared();
 }
-void PhBodyTrackerResource::setCamera(PhRef<PhDeviceResource> camera) {
+void PhBodyTrackerResource::setCamera(PhRef<PhSensorSourceResource> camera) {
   {
     std::lock_guard lock(_impl->mutex);
     if (_impl->camera.shared() == camera.shared())
@@ -565,8 +565,8 @@ PH_REGISTRATION {
   PhType<PhBodyTrackerResource>("BodyTrackerResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base_class<PhProcessorResource>()
+      .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "walk")
       .type_meta("label", std::string("Body Tracker"))
       .property("camera", &PhBodyTrackerResource::getCamera,

@@ -37,13 +37,13 @@ struct PhSensorRecorderResource::Impl {
   PhSensorRecorderResource *owner = nullptr;
 
   mutable std::mutex mutex;
-  std::shared_ptr<PhDeviceResource> device;
+  std::shared_ptr<PhSensorSourceResource> device;
   std::string path;
   std::string lastTake;
   std::string status = "Choose a device, then record.";
 
   // Touched only where the resource is edited.
-  PhResourceClaim<PhDeviceResource> claim;
+  PhResourceClaim<PhSensorSourceResource> claim;
   std::jthread worker;
 
   void say(const std::string &text) {
@@ -56,7 +56,8 @@ struct PhSensorRecorderResource::Impl {
     owner->notifyPropertyChanged("status");
   }
 
-  void run(std::stop_token stop, std::shared_ptr<PhDeviceResource> recorded,
+  void run(std::stop_token stop,
+           std::shared_ptr<PhSensorSourceResource> recorded,
            std::filesystem::path file,
            std::unique_ptr<PhSensorRecordingWriter> taken) {
     PhThread::setCurrentThreadName("SensorRecorder");
@@ -122,11 +123,11 @@ PhSensorRecorderResource::PhSensorRecorderResource()
 
 PhSensorRecorderResource::~PhSensorRecorderResource() { stopRecording(); }
 
-PhRef<PhDeviceResource> PhSensorRecorderResource::getDevice() const {
+PhRef<PhSensorSourceResource> PhSensorRecorderResource::getDevice() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->device;
 }
-void PhSensorRecorderResource::setDevice(PhRef<PhDeviceResource> device) {
+void PhSensorRecorderResource::setDevice(PhRef<PhSensorSourceResource> device) {
   {
     std::lock_guard lock(_impl->mutex);
     if (_impl->device == device.shared())
@@ -159,7 +160,7 @@ void PhSensorRecorderResource::setRecording(bool recording) {
 void PhSensorRecorderResource::startRecording() {
   if (isRecording())
     return;
-  std::shared_ptr<PhDeviceResource> device;
+  std::shared_ptr<PhSensorSourceResource> device;
   std::string path;
   {
     std::lock_guard lock(_impl->mutex);
@@ -187,7 +188,7 @@ void PhSensorRecorderResource::startRecording() {
     _impl->say(error);
     return;
   }
-  _impl->claim = PhResourceClaim<PhDeviceResource>(device);
+  _impl->claim = PhResourceClaim<PhSensorSourceResource>(device);
   _impl->claim.setActive(true);
   // The take starts now, not when its thread first looks: what the sensors
   // publish from here on is in it.

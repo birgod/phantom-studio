@@ -49,7 +49,7 @@ struct PhCameraRigResource::Impl {
       std::make_shared<PhCameraSensor>("Panorama");
 
   mutable std::mutex mutex;
-  std::vector<std::shared_ptr<PhDeviceResource>> cameras;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> cameras;
   std::vector<std::shared_ptr<PhLensCalibratorResource>> lenses;
   std::string sensor;
   PhRef<PhCalibrationBoardResource> board;
@@ -352,7 +352,7 @@ struct PhCameraRigResource::Impl {
   bool
   runHoldingCameras(const std::function<bool(const std::stop_token &)> &work,
                     const std::stop_token &stop) {
-    std::vector<std::shared_ptr<PhDeviceResource>> held;
+    std::vector<std::shared_ptr<PhSensorSourceResource>> held;
     {
       std::lock_guard lock(mutex);
       for (const auto &camera : cameras)
@@ -537,14 +537,14 @@ PhCameraRigResource::~PhCameraRigResource() {
   }
 }
 
-std::vector<std::shared_ptr<PhDeviceResource>>
+std::vector<std::shared_ptr<PhSensorSourceResource>>
 PhCameraRigResource::getCameras() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->cameras;
 }
 
 void PhCameraRigResource::setCameras(
-    const std::vector<std::shared_ptr<PhDeviceResource>> &cameras) {
+    const std::vector<std::shared_ptr<PhSensorSourceResource>> &cameras) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->cameras.clear();
@@ -719,15 +719,15 @@ PH_REGISTRATION {
   PhType<PhCameraRigResource>("CameraRigResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base_class<PhProcessorResource>()
+      .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "view-360")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Camera Rig"))
       .method("getSensorListStr", &PhCameraRigResource::getSensorListStr)
       .property("cameras", &PhCameraRigResource::getCameras,
                 &PhCameraRigResource::setCameras)
-      .meta(PhMeta::RefElement, "DeviceResource")
+      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The cameras of the rig. The first is the one the others are "
             "placed from.")

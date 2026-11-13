@@ -1,10 +1,10 @@
 #include "PhTimelineLayerComponent.hpp"
 #include "PhAudioServer.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhEngine.hpp"
 #include "PhLayer.hpp"
 #include "PhReflection.hpp"
 #include "PhScene.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhTimecodeChase.hpp"
 #include "PhTimelineResource.hpp"
 #include <algorithm>
@@ -41,11 +41,12 @@ void PhTimelineLayerComponent::syncTimelineOverride() {
   }
 }
 
-PhRef<PhDeviceResource> PhTimelineLayerComponent::chaseDevice() const {
+PhRef<PhSensorSourceResource> PhTimelineLayerComponent::chaseDevice() const {
   return _chaseDevice.shared();
 }
 
-void PhTimelineLayerComponent::setChaseDevice(PhRef<PhDeviceResource> device) {
+void PhTimelineLayerComponent::setChaseDevice(
+    PhRef<PhSensorSourceResource> device) {
   if (_chaseDevice.shared() == device.shared())
     return;
   _chaseDevice = device.shared();

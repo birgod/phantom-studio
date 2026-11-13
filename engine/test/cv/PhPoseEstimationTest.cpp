@@ -590,7 +590,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithAWebcam) {
   auto pose = std::make_shared<PhModelResource>();
   pose->loadSource(posePath.string());
   auto tracker = std::make_shared<PhBodyTrackerResource>();
-  tracker->setCamera(PhRef<PhDeviceResource>(camera));
+  tracker->setCamera(PhRef<PhSensorSourceResource>(camera));
   tracker->setDetector(PhRef<PhModelResource>(detector));
   tracker->setPoseModel(PhRef<PhModelResource>(pose));
   tracker->setCameraHeight(0.8f);
@@ -642,10 +642,10 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
   ASSERT_NE(type, nullptr) << "the RealSense plugin is not loaded";
   const PhVariant made = type->create();
   auto object = made.getObjectRef();
-  auto *base = static_cast<PhDeviceResource *>(PhTypeChain::upcast(
-      type, PhTypeRegistry::getType<PhDeviceResource>(), object.get()));
+  auto *base = static_cast<PhSensorSourceResource *>(PhTypeChain::upcast(
+      type, PhTypeRegistry::getType<PhSensorSourceResource>(), object.get()));
   ASSERT_NE(base, nullptr);
-  std::shared_ptr<PhDeviceResource> realsense(object, base);
+  std::shared_ptr<PhSensorSourceResource> realsense(object, base);
   type->getProperty("registerColor")->setValue(object.get(), PhVariant(true));
 
   auto detector = std::make_shared<PhModelResource>();
@@ -653,7 +653,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
   auto pose = std::make_shared<PhModelResource>();
   pose->loadSource(posePath.string());
   auto tracker = std::make_shared<PhBodyTrackerResource>();
-  tracker->setCamera(PhRef<PhDeviceResource>(realsense));
+  tracker->setCamera(PhRef<PhSensorSourceResource>(realsense));
   tracker->setDetector(PhRef<PhModelResource>(detector));
   tracker->setPoseModel(PhRef<PhModelResource>(pose));
   tracker->enable();

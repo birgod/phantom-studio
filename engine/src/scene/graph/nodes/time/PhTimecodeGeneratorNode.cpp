@@ -1,7 +1,6 @@
 #include "PhTimecodeGeneratorNode.hpp"
 #include "PhArtNet.hpp"
 #include "PhAudioServer.hpp"
-#include "PhDeviceResource.hpp"
 #include "PhEngine.hpp"
 #include "PhFrameStamp.hpp"
 #include "PhGraphPort.hpp"
@@ -15,6 +14,7 @@
 #include "PhSceneRuntime.hpp"
 #include "PhSceneServer.hpp"
 #include "PhSceneTransport.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhTransport.hpp"
 #include "PhUdpSocket.hpp"
 #include <atomic>
@@ -70,7 +70,7 @@ struct PhTimecodeGeneratorNode::Impl {
   bool playOnStart = false;
   std::string target;
   std::string offset = "00:00:00:00";
-  PhRef<PhDeviceResource> device;
+  PhRef<PhSensorSourceResource> device;
 
   PhAudioServer *server = nullptr;
   std::unique_ptr<PhLtcSource> ltc;
@@ -375,10 +375,10 @@ void PhTimecodeGeneratorNode::setOffset(const std::string &offset) {
   notifyPropertyChanged("offset");
 }
 
-PhRef<PhDeviceResource> PhTimecodeGeneratorNode::device() const {
+PhRef<PhSensorSourceResource> PhTimecodeGeneratorNode::device() const {
   return _impl->device.shared();
 }
-void PhTimecodeGeneratorNode::setDevice(PhRef<PhDeviceResource> device) {
+void PhTimecodeGeneratorNode::setDevice(PhRef<PhSensorSourceResource> device) {
   if (_impl->device.shared() == device.shared())
     return;
   _impl->device = device.shared();
