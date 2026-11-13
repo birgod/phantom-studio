@@ -65,26 +65,52 @@ void PhScene2dView::clearScene() { setSceneId({}); }
 void PhScene2dView::setActiveNode(std::string objectId) {
   if (_activeId == objectId)
     return;
+  if (!_gizmo && !objectId.empty() && _hasScene)
+    _gizmo = std::make_shared<PhTransformGizmoComponent2d>();
   // The gizmo goes with the active node: off the old one, onto the new.
-  if (_hasScene && _gizmo) {
-    runSceneTask([gizmo = _gizmo, from = _activeId, to = objectId,
-                  ids = _selectedIds](PhScene &scene) {
-      if (auto *node = dynamic_cast<PhNode2d *>(scene.findObjectById(from)))
-        node->removeComponent(gizmo.get());
-      gizmo->setSelection(ids);
-      if (auto *node = dynamic_cast<PhNode2d *>(scene.findObjectById(to)))
-        node->addComponent(gizmo);
-    });
-  } else if (!objectId.empty() && _hasScene) {
-    _gizmo = std::make_shared<PhMoveGizmoComponent2d>();
+  if (_hasScene && _gizmo)
     runSceneTask(
-        [gizmo = _gizmo, to = objectId, ids = _selectedIds](PhScene &scene) {
+        [gizmo = _gizmo, from = _activeId, to = objectId, ids = _selectedIds,
+         mode = static_cast<PhTransformGizmoMode>(_gizmoMode)](PhScene &scene) {
+          if (auto *node = dynamic_cast<PhNode2d *>(scene.findObjectById(from)))
+            node->removeComponent(gizmo.get());
           gizmo->setSelection(ids);
+          gizmo->setMode(mode);
           if (auto *node = dynamic_cast<PhNode2d *>(scene.findObjectById(to)))
             node->addComponent(gizmo);
         });
-  }
   _activeId = std::move(objectId);
+}
+
+void PhScene2dView::setGizmoMode(int mode) {
+  if (_gizmoMode == mode)
+    return;
+  _gizmoMode = mode;
+  if (auto gizmo = _gizmo; gizmo && hasScene())
+    postSceneTask([gizmo, m = static_cast<PhTransformGizmoMode>(mode)](
+                      PhScene &) { gizmo->setMode(m); });
+  emit gizmoModeChanged();
+  updateRuntimeRenderRequest();
+  update();
+}
+
+void PhScene2dView::onHoverMoved(float, float) {
+  auto gizmo = _gizmo;
+  if (!gizmo)
+    return;
+  const std::string sceneId = baseSceneId();
+  QPointer<PhScene2dView> view(this);
+  postSceneTask([view, gizmo, sceneId](PhScene &) {
+    const PhCursorShape cursor = gizmo->desiredCursor();
+    if (view)
+      QMetaObject::invokeMethod(
+          view,
+          [view, sceneId, cursor] {
+            if (view && view->baseSceneId() == sceneId)
+              view->setCursor(toQtCursor(cursor));
+          },
+          Qt::QueuedConnection);
+  });
 }
 
 void PhScene2dView::reflectSelection(
@@ -194,9 +220,12 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
     if (!s || !view)
       return;
     // The gizmo took the press: a drag moves the selection, and only a
-    // press on a body that does not drag picks out the one clicked.
+    // press on a body (or the centre over one) that does not drag picks out
+    // the one clicked.
     if (consumed &&
-        (!gizmo || gizmo->pressedHandle() != PhMoveGizmo2dHandle::Free))
+        (!gizmo ||
+         (gizmo->pressedHandle() != PhTransformGizmo2dHandle::Body &&
+          gizmo->pressedHandle() != PhTransformGizmo2dHandle::Center)))
       return;
     PhNode2d *hit =
         s->pickNode(s->viewportToWorld(static_cast<float>(pressPos.x()),

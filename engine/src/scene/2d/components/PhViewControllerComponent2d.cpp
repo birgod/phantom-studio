@@ -37,7 +37,9 @@ struct PhViewControllerComponent2d::Impl {
 };
 
 PhViewControllerComponent2d::PhViewControllerComponent2d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  setFlag(PhComponentFlag::EditorOnly);
+}
 PhViewControllerComponent2d::~PhViewControllerComponent2d() = default;
 
 PhScene2d *PhViewControllerComponent2d::scene() const {

@@ -166,49 +166,12 @@ Rectangle {
         onTriggered: fpsText.sceneFps = scene3dView.sceneFps
     }
 
-    // Gizmo mode toolbar (T / R / S)
-    Row {
+    ViewportGizmoModes {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 6
-        spacing: 4
         z: 1
-
-        Repeater {
-            model: [
-                { icon: "arrows-move", mode: 0 },
-                { icon: "rotate-clockwise", mode: 1 },
-                { icon: "arrows-diagonal", mode: 2 }
-            ]
-            delegate: Rectangle {
-                id: modeBtn
-                required property var modelData
-                readonly property bool active: scene3dView.gizmoMode === modelData.mode
-                width: 26; height: 26
-                radius: 3
-                color: modeBtn.active ? theme.color.viewport.buttonChecked
-                                    : theme.color.viewport.button
-                border.color: modeBtn.active ? theme.color.viewport.borderChecked
-                                           : theme.color.viewport.border
-                border.width: 1
-
-                Image {
-                    anchors.centerIn: parent
-                    source: "image://phicon/" + modeBtn.modelData.icon
-                            + "?color=%23" + (modeBtn.active ? "ffffff" : "aaaacc")
-                    sourceSize.width: 16
-                    sourceSize.height: 16
-                    width: 16
-                    height: 16
-                    smooth: true
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: scene3dView.gizmoMode = modelData.mode
-                }
-            }
-        }
+        view: scene3dView
     }
 
     // Viewport controls (top right): the shading buttons, then the navigation

@@ -3,7 +3,7 @@
 #include "PhSceneFrameNode.hpp"
 #include "PhSceneView.hpp"
 #include "PhSelectionModel.hpp"
-#include <PhMoveGizmoComponent2d.hpp>
+#include <PhTransformGizmoComponent2d.hpp>
 #include <PhVector.hpp>
 #include <PhViewControllerComponent2d.hpp>
 #include <QPointF>
@@ -15,15 +15,18 @@ class PhNode2d;
 class PhScene2d;
 
 // The editor's view of a 2D scene: pan and zoom (PhViewControllerComponent2d),
-// select by click and rectangle, move the selection with the gizmo
-// (PhMoveGizmoComponent2d on the active node), and drop textures in as
-// sprites where they are let go.
+// select by click and rectangle, move, turn and stretch the selection with the
+// gizmo (PhTransformGizmoComponent2d on the active node), and drop textures in
+// as sprites where they are let go.
 class PH_EDITOR_API PhScene2dView : public PhSceneView {
   Q_OBJECT
   QML_NAMED_ELEMENT(PhScene2dView)
   // Screen pixels per world unit, and the world point in the middle.
   Q_PROPERTY(float viewScale READ viewScale NOTIFY viewChanged)
   Q_PROPERTY(QPointF viewCenter READ viewCenter NOTIFY viewChanged)
+  // PhTransformGizmoMode: 0 translate, 1 rotate, 2 scale (as the 3D view).
+  Q_PROPERTY(
+      int gizmoMode READ gizmoMode WRITE setGizmoMode NOTIFY gizmoModeChanged)
 
 public:
   explicit PhScene2dView(QQuickItem *parent = nullptr);
@@ -34,6 +37,8 @@ public:
 
   float viewScale() const { return _viewScale; }
   QPointF viewCenter() const { return _viewCenter; }
+  int gizmoMode() const { return _gizmoMode; }
+  void setGizmoMode(int mode);
 
   // Everything drawn, and the cameras' frames, in view.
   Q_INVOKABLE void resetView();
@@ -43,12 +48,14 @@ public:
 
 signals:
   void viewChanged();
+  void gizmoModeChanged();
 
 protected:
   void onViewportResized(uint32_t w, uint32_t h) override;
   void onAfterMousePress(const PhMouseButtonEvent &event,
                          bool consumed) override;
   void onAfterMouseMove() override;
+  void onHoverMoved(float x, float y) override;
   void onAfterMouseRelease(const PhMouseButtonEvent &event) override;
   void onMarqueeFinished(const QRectF &rect, uint32_t modifiers) override;
   void onAfterWheelScroll() override;
@@ -101,5 +108,6 @@ private:
   std::string _clickId;
   bool _clickToggle = false;
   std::shared_ptr<PhViewControllerComponent2d> _controller;
-  std::shared_ptr<PhMoveGizmoComponent2d> _gizmo;
+  int _gizmoMode = 0;
+  std::shared_ptr<PhTransformGizmoComponent2d> _gizmo;
 };

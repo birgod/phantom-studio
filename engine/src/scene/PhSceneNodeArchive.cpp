@@ -130,7 +130,8 @@ std::string archivedId(const PhArchive &node) {
 }
 
 // The component a reflected create made, as the base every kind's components
-// share; null when it is not a component.
+// share; null when it is not a component, or one only the editor puts on (it
+// was never meant to be saved, and the editor adds its own).
 std::shared_ptr<PhNodeComponent> asComponent(const PhVariant &created) {
   auto object = created.getObjectRef();
   PhTypeInfo *type = PhTypeRegistry::getType(&created.getTypeInfo());
@@ -139,7 +140,8 @@ std::shared_ptr<PhNodeComponent> asComponent(const PhVariant &created) {
           ? PhTypeChain::upcast(
                 type, PhTypeRegistry::getType<PhNodeComponent>(), object.get())
           : nullptr;
-  if (!base)
+  if (!base || static_cast<PhNodeComponent *>(base)->hasFlag(
+                   PhComponentFlag::EditorOnly))
     return nullptr;
   return std::shared_ptr<PhNodeComponent>(object,
                                           static_cast<PhNodeComponent *>(base));

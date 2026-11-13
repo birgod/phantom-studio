@@ -220,11 +220,18 @@ void PhScene2d::drawGizmos(PhPrimitiveBatch &batch,
                            std::span<PhNode2d *const> selected) const {
   std::vector<PhComponent2d *> components;
   collect(_impl->root.get(), components);
-  for (auto *component : components) {
-    const bool isSelected =
-        std::ranges::find(selected, component->getNode()) != selected.end();
-    component->drawGizmo({batch, viewProjection, worldPerPixel, isSelected});
-  }
+  auto draw = [&](bool editorTools) {
+    for (auto *component : components) {
+      if (component->hasFlag(PhComponentFlag::EditorOnly) != editorTools)
+        continue;
+      const bool isSelected =
+          std::ranges::find(selected, component->getNode()) != selected.end();
+      component->drawGizmo({batch, viewProjection, worldPerPixel, isSelected});
+    }
+  };
+  // What the scene's own components show, then the selection's outlines over
+  // it, then the editor's tools (the transform gizmo) over everything.
+  draw(false);
   for (const PhNode2d *node : selected) {
     if (!node || !node->isActiveInHierarchy())
       continue;
@@ -244,6 +251,7 @@ void PhScene2d::drawGizmos(PhPrimitiveBatch &batch,
       batch.addPolyline(corners, 4, kOutlineWidth, kSelectionColor, true);
     }
   }
+  draw(true);
 }
 
 // --- The editor's view ------------------------------------------------------

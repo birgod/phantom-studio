@@ -10,12 +10,15 @@
 #include <PhNode3d.hpp>
 #include <PhPropertyClipboard.hpp>
 #include <PhPropertyEditSession.hpp>
+#include <PhReflection.hpp>
 #include <PhRemoveComponentCommand.hpp>
 #include <PhScene3d.hpp>
 #include <PhScene3dArchive.hpp>
 #include <PhSceneComposite.hpp>
 #include <PhSceneEdits.hpp>
 #include <PhSwitcherLayerComponent.hpp>
+#include <PhTypeChain.hpp>
+#include <PhTypeRegistry.hpp>
 #include <gtest/gtest.h>
 #include <memory>
 #include <vector>
@@ -354,4 +357,28 @@ TEST(PhComponentEditsTest, ATransformLockIsSaved) {
       PhScene3dArchive::instantiateNode(PhScene3dArchive::saveNode(*node)));
   ASSERT_TRUE(copy);
   EXPECT_TRUE(copy->isTransformLocked());
+}
+
+// A component type that says it is only the editor's flags its instances so:
+// the flag is what keeps them out of files, copies and the property panel
+// (the type meta only keeps them off the Add Component list). The 2D gizmo
+// once had only the meta, was saved, and came back doubled.
+TEST(PhComponentEditsTest, EveryEditorOnlyComponentTypeFlagsItsInstances) {
+  PhTypeInfo *base = PhTypeRegistry::getType<PhNodeComponent>();
+  ASSERT_TRUE(base);
+  int checked = 0;
+  for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
+    if (!type->metaBool(PhMeta::EditorOnly) || type->getConstructorCount() == 0)
+      continue;
+    const PhVariant made = type->create();
+    auto object = made.getObjectRef();
+    ASSERT_TRUE(object) << type->getName();
+    auto *component = static_cast<PhNodeComponent *>(
+        PhTypeChain::upcast(type, base, object.get()));
+    ASSERT_TRUE(component) << type->getName();
+    EXPECT_TRUE(component->hasFlag(PhComponentFlag::EditorOnly))
+        << type->getName();
+    ++checked;
+  }
+  EXPECT_GE(checked, 5);
 }

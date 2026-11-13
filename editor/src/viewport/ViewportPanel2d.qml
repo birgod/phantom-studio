@@ -3,8 +3,8 @@ import QtQuick.Controls
 import "../common/controls"
 import Phantom 1.0
 
-// The editor's view of a 2D scene: select, move with the gizmo, pan and zoom,
-// and drop textures in as sprites where they are let go.
+// The editor's view of a 2D scene: select, move / turn / stretch with the
+// gizmo, pan and zoom, and drop textures in as sprites where they are let go.
 Rectangle {
     color: theme.color.viewport.background
 
@@ -34,6 +34,13 @@ Rectangle {
         }
     }
     PhMarqueeRect { area: scene2dView.marqueeRect }
+
+    ViewportGizmoModes {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.margins: 6
+        view: scene2dView
+    }
 
     // How many pixels one world unit is drawn as.
     Text {

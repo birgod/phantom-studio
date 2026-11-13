@@ -4,6 +4,7 @@
 #include "PhComponent3d.hpp"
 #include "PhCursor.hpp"
 #include "PhMatrix.hpp"
+#include "PhTransformGizmoMode.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
@@ -12,8 +13,6 @@
 
 class PhGpuCommandBuffer;
 class PhCameraComponent3d;
-
-enum class PhTransformGizmoMode { Translate, Rotate, Scale };
 
 class PH_API PhTransformGizmoComponent3d : public PhComponent3d {
 private:

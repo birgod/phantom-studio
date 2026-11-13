@@ -6,7 +6,7 @@
 #include <PhJointComponent2d.hpp>
 #include <PhLayer.hpp>
 #include <PhLayerComponent.hpp>
-#include <PhMoveGizmoComponent2d.hpp>
+#include <PhMath.hpp>
 #include <PhMoveNodeCommand.hpp>
 #include <PhNode2d.hpp>
 #include <PhNode3d.hpp>
@@ -15,6 +15,7 @@
 #include <PhScene2dArchive.hpp>
 #include <PhScene3d.hpp>
 #include <PhSpriteComponent2d.hpp>
+#include <PhTransformGizmoComponent2d.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhViewControllerComponent2d.hpp>
 #include <gtest/gtest.h>
@@ -214,11 +215,34 @@ PhMouseButtonEvent leftButton(PhMouseButtonEvent::Action action, float x,
                               float y) {
   return {PhMouseButtonEvent::Button::Left, action, x, y, PhModNone};
 }
+
+PhMouseMoveEvent moveTo(float x, float y, uint32_t modifiers = PhModNone) {
+  return {x, y, 0.0f, 0.0f, modifiers};
+}
+
+// Drags the gizmo from view pixel `from` to `to`, releasing there.
+void drag(PhScene2d &scene, PhVector2f from, PhVector2f to,
+          uint32_t modifiers = PhModNone) {
+  scene.dispatchEvent(
+      leftButton(PhMouseButtonEvent::Action::Press, from.x(), from.y()));
+  scene.dispatchEvent(moveTo(to.x(), to.y(), modifiers));
+  scene.dispatchEvent(
+      leftButton(PhMouseButtonEvent::Action::Release, to.x(), to.y()));
+}
+
+// The 3D gizmo's span on screen, which the 2D one is drawn at.
+constexpr float kSpan = 90.0f;
+
+void expectNear(const PhVector2f &v, float x, float y, const char *what) {
+  EXPECT_NEAR(v.x(), x, 1e-3f) << what;
+  EXPECT_NEAR(v.y(), y, 1e-3f) << what;
+}
 } // namespace
 
-// The move gizmo carries the whole selection by the world-space drag, each
-// node in its own parent's frame; an arrow keeps the drag on its axis.
-TEST(PhScene2dTest, TheMoveGizmoMovesTheSelection) {
+// The gizmo stands at the median of the selection's origins and carries all
+// of it by the world-space drag, each node in its own parent's frame; an
+// arrow keeps the drag on its axis.
+TEST(PhScene2dTest, TheGizmoMovesTheSelection) {
   PhScene2d scene;
   scene.setViewportSize(200, 100);
   scene.setViewScale(50.0f);
@@ -229,43 +253,140 @@ TEST(PhScene2dTest, TheMoveGizmoMovesTheSelection) {
   parent->setScale({2.0f, 2.0f});
   PhNode2d *b = parent->createChild("B");
   b->setPosition({0.5f, 0.25f});
-  auto gizmo = std::make_shared<PhMoveGizmoComponent2d>();
+  auto gizmo = std::make_shared<PhTransformGizmoComponent2d>();
   gizmo->setSelection({a->getId(), b->getId()});
   a->addComponent(gizmo);
 
-  // A's origin is pixel (150, 50): the square between the arrows.
-  EXPECT_EQ(gizmo->handleAt(150.0f, 50.0f), PhMoveGizmo2dHandle::Free);
-  EXPECT_EQ(gizmo->handleAt(190.0f, 50.0f), PhMoveGizmo2dHandle::X);
-  EXPECT_EQ(gizmo->handleAt(150.0f, 10.0f), PhMoveGizmo2dHandle::Y);
-  EXPECT_EQ(gizmo->handleAt(20.0f, 90.0f), PhMoveGizmo2dHandle::None);
+  // A is at (1, 0), B at (-1, 0.5): the pivot (0, 0.25) is pixel (100, 37.5).
+  expectNear(gizmo->getPivot(), 0.0f, 0.25f, "pivot");
+  using H = PhTransformGizmo2dHandle;
+  EXPECT_EQ(gizmo->handleAt(100.0f, 37.5f), H::Center);
+  EXPECT_EQ(gizmo->handleAt(100.0f + 0.6f * kSpan, 37.5f), H::X);
+  EXPECT_EQ(gizmo->handleAt(100.0f, 37.5f - 0.6f * kSpan), H::Y);
+  EXPECT_EQ(gizmo->handleAt(100.0f + 0.32f * kSpan, 37.5f - 0.32f * kSpan),
+            H::Plane);
+  EXPECT_EQ(gizmo->handleAt(20.0f, 90.0f), H::None);
 
-  EXPECT_TRUE(scene.dispatchEvent(
-      leftButton(PhMouseButtonEvent::Action::Press, 150.0f, 50.0f)));
-  EXPECT_TRUE(gizmo->isDragging());
-  scene.dispatchEvent(PhMouseMoveEvent{175.0f, 25.0f, 25.0f, -25.0f});
-  scene.dispatchEvent(
-      leftButton(PhMouseButtonEvent::Action::Release, 175.0f, 25.0f));
+  drag(scene, {100.0f, 37.5f}, {125.0f, 12.5f});
   EXPECT_FALSE(gizmo->isDragging());
-  EXPECT_NEAR(a->position().x(), 1.5f, 1e-4f);
-  EXPECT_NEAR(a->position().y(), 0.5f, 1e-4f);
+  expectNear(a->position(), 1.5f, 0.5f, "A");
   // Half a unit in the world is a quarter in its scaled parent.
-  EXPECT_NEAR(b->position().x(), 0.75f, 1e-4f);
-  EXPECT_NEAR(b->position().y(), 0.5f, 1e-4f);
+  expectNear(b->position(), 0.75f, 0.5f, "B");
 
-  // Along X only, wherever the cursor goes.
+  // Along x only, wherever the cursor goes. The pivot is now (0.5, 0.75).
   const PhVector2f at = a->position();
-  scene.dispatchEvent(
-      leftButton(PhMouseButtonEvent::Action::Press, 175.0f + 40.0f, 25.0f));
-  EXPECT_EQ(gizmo->pressedHandle(), PhMoveGizmo2dHandle::X);
-  scene.dispatchEvent(PhMouseMoveEvent{225.0f, 60.0f, 10.0f, 35.0f});
-  scene.dispatchEvent(
-      leftButton(PhMouseButtonEvent::Action::Release, 225.0f, 60.0f));
-  EXPECT_NEAR(a->position().x(), at.x() + 0.2f, 1e-4f);
-  EXPECT_NEAR(a->position().y(), at.y(), 1e-4f);
+  drag(scene, {125.0f + 0.5f * kSpan, 12.5f}, {135.0f + 0.5f * kSpan, 60.0f});
+  EXPECT_EQ(gizmo->pressedHandle(), H::X);
+  expectNear(a->position(), at.x() + 0.2f, at.y(), "along x");
 
-  // A locked transform does not move.
+  // A locked transform shows no gizmo to take.
   a->setTransformLocked(true);
-  EXPECT_EQ(gizmo->handleAt(200.0f, 25.0f), PhMoveGizmo2dHandle::None);
+  EXPECT_EQ(gizmo->handleAt(gizmo->getPivot().x() * 50.0f + 100.0f,
+                            50.0f - gizmo->getPivot().y() * 50.0f),
+            H::None);
+}
+
+// The ring turns the selection about the pivot, each node by the same angle
+// counter-clockwise; Ctrl snaps the turn to 15 degrees.
+TEST(PhScene2dTest, TheGizmoTurnsTheSelection) {
+  PhScene2d scene;
+  scene.setViewportSize(400, 200);
+  scene.setViewScale(50.0f);
+  PhNode2d *a = scene.createNode("A");
+  a->setPosition({1.0f, 0.0f});
+  PhNode2d *c = scene.createNode("C");
+  c->setPosition({3.0f, 0.0f});
+  c->setRotation(10.0f);
+  auto gizmo = std::make_shared<PhTransformGizmoComponent2d>();
+  gizmo->setMode(PhTransformGizmoMode::Rotate);
+  gizmo->setSelection({a->getId(), c->getId()});
+  a->addComponent(gizmo);
+
+  // The pivot (2, 0) is pixel (300, 100); the ring is 0.85 of the span out.
+  using H = PhTransformGizmo2dHandle;
+  const float ring = 0.85f * kSpan;
+  EXPECT_EQ(gizmo->handleAt(300.0f + ring, 100.0f), H::Ring);
+  EXPECT_EQ(gizmo->handleAt(300.0f + ring * 0.5f, 100.0f), H::None);
+
+  // A quarter turn: from the ring's right to its top (up on screen is +y).
+  drag(scene, {300.0f + ring, 100.0f}, {300.0f, 100.0f - ring});
+  expectNear(a->position(), 2.0f, -1.0f, "A swung round");
+  expectNear(c->position(), 2.0f, 1.0f, "C swung round");
+  EXPECT_NEAR(a->rotation(), 90.0f, 1e-3f);
+  EXPECT_NEAR(c->rotation(), 100.0f, 1e-3f);
+
+  // 50 degrees with Ctrl held is 45.
+  const float r = deg2rad(50.0f);
+  drag(scene, {300.0f + ring, 100.0f},
+       {300.0f + ring * std::cos(r), 100.0f - ring * std::sin(r)}, PhModCtrl);
+  EXPECT_NEAR(a->rotation(), 135.0f, 1e-3f);
+}
+
+// A box stretches along its world axis about the pivot, the square and the
+// outer circle both ways; a turned node takes the stretch on the axis of its
+// own that lies along the world one.
+TEST(PhScene2dTest, TheGizmoStretchesTheSelection) {
+  PhScene2d scene;
+  scene.setViewportSize(400, 200);
+  scene.setViewScale(50.0f);
+  PhNode2d *a = scene.createNode("A");
+  PhNode2d *turned = scene.createNode("Turned");
+  turned->setPosition({1.0f, 0.0f});
+  turned->setRotation(90.0f);
+  auto gizmo = std::make_shared<PhTransformGizmoComponent2d>();
+  gizmo->setMode(PhTransformGizmoMode::Scale);
+  gizmo->setSelection({a->getId(), turned->getId()});
+  a->addComponent(gizmo);
+
+  // The pivot (0.5, 0) is pixel (225, 100).
+  using H = PhTransformGizmo2dHandle;
+  const PhVector2f pivot(225.0f, 100.0f);
+  const float box = 0.9f * kSpan;
+  EXPECT_EQ(gizmo->handleAt(pivot.x() + box, pivot.y()), H::X);
+  EXPECT_EQ(gizmo->handleAt(pivot.x(), pivot.y() - box), H::Y);
+  EXPECT_EQ(gizmo->handleAt(pivot.x() - kSpan, pivot.y()), H::Outer);
+
+  // Twice as wide: the box follows the cursor out to twice its distance.
+  drag(scene, {pivot.x() + box, pivot.y()},
+       {pivot.x() + 2.0f * box, pivot.y()});
+  expectNear(a->scale(), 2.0f, 1.0f, "A wider");
+  expectNear(a->position(), -0.5f, 0.0f, "A away from the pivot");
+  // Turned a quarter, its own y lies along the world's x.
+  expectNear(turned->scale(), 1.0f, 2.0f, "Turned taller");
+  expectNear(turned->position(), 1.5f, 0.0f, "Turned away from the pivot");
+
+  // The square both ways, half as big; Ctrl keeps it to tenths.
+  const float plane = 0.32f * kSpan;
+  drag(scene, {pivot.x() + plane, pivot.y() - plane},
+       {pivot.x() + plane * 0.52f, pivot.y() - plane * 0.52f}, PhModCtrl);
+  expectNear(a->scale(), 1.0f, 0.5f, "A both ways");
+  expectNear(turned->scale(), 0.5f, 1.0f, "Turned both ways");
+}
+
+// The editor's gizmo and view controller are never saved, and one a file
+// still has is not made again: the editor puts its own on.
+TEST(PhScene2dTest, EditorOnlyComponentsStayOutOfTheFile) {
+  PhScene2d scene;
+  PhNode2d *a = scene.createNode("A");
+  auto gizmo = std::make_shared<PhTransformGizmoComponent2d>();
+  a->addComponent(gizmo);
+  scene.getRootNode()->addComponent(
+      std::make_shared<PhViewControllerComponent2d>());
+  EXPECT_TRUE(gizmo->hasFlag(PhComponentFlag::EditorOnly));
+
+  PhArchive archive = PhScene2dArchive::saveScene(scene);
+  const std::string text = archive.dump(PhArchive::Format::YAML);
+  EXPECT_EQ(text.find("TransformGizmoComponent2d"), std::string::npos);
+  EXPECT_EQ(text.find("ViewControllerComponent2d"), std::string::npos);
+
+  // A node saved with one, as files once were.
+  PhArchive node = PhScene2dArchive::saveNode(*a);
+  PhArchive saved = PhScene2dArchive::saveComponent(*gizmo);
+  ASSERT_FALSE(saved.isNull());
+  node["components"].push(saved);
+  auto made = PhScene2dArchive::createNode(node);
+  ASSERT_TRUE(made);
+  EXPECT_EQ(made->getComponentCount(), 0u);
 }
 
 // The wheel zooms about the cursor: the world point under it stays there.
