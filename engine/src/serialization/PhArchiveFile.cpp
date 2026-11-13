@@ -1,4 +1,5 @@
 #include "PhArchiveFile.hpp"
+#include "PhAtomicFile.hpp"
 #include "PhFile.hpp"
 #include "PhLog.hpp"
 
@@ -11,10 +12,8 @@ bool write(const std::string &path, PhArchive document,
     auto &members = document.members();
     members.insert(members.begin(), {VersionKey, PhArchive(FormatVersion)});
   }
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(document.dump(format));
+  // Whole or not at all: a scene half-written when the power went is lost.
+  return phWriteFileAtomically(path, document.dump(format), /*text=*/true);
 }
 
 std::optional<PhArchive> read(const std::string &path,

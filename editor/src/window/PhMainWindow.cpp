@@ -843,6 +843,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     _launchMode = PhStartupMode::Editor;
   if (!lastProject.isEmpty() && QFileInfo::exists(lastProject)) {
     _startupModePending = !_launchMode.has_value();
+    _launchProjectPending = true;
     loadProject(lastProject);
   } else {
     showWelcomePage();
@@ -1193,8 +1194,10 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     return;
 
   const PhAsset *asset = as->getByPath(assetPath.toStdString());
-  if (!asset)
+  if (!asset) {
+    PH_LOG_WARN("No scene asset at '{}' to open", assetPath.toStdString());
     return;
+  }
   _openingScene = true;
   const std::string sceneId = ss->openSceneAsset(assetPath.toStdString());
   _openingScene = false;
@@ -1909,6 +1912,30 @@ void PhMainWindow::rebuildWindowMenu() {
     }
   }
 
+  // What the project opens at launch: the scenes open now, or none. Kept in
+  // the project (PhStartupSettings), so a show machine opens them whatever
+  // became of its session.
+  scenesMenu->addSeparator();
+  const auto *startup = PhSettingsServer::section<PhStartupSettings>();
+  const bool hasProject = !_phantomTomlPath.isEmpty();
+  auto *atLaunch =
+      scenesMenu->addAction(tr("Open These at Launch"), this,
+                            [this] { setLaunchScenes(sceneTabOrder()); });
+  atLaunch->setEnabled(hasProject && startup && !_sceneEntries.empty());
+  QStringList launchNames;
+  if (startup)
+    for (const auto &scene : startup->scenes)
+      launchNames.push_back(
+          QFileInfo(QString::fromStdString(scene)).completeBaseName());
+  atLaunch->setToolTip(launchNames.isEmpty()
+                           ? tr("No scenes are opened at launch")
+                           : tr("Opened at launch: %1")
+                                 .arg(launchNames.join(QStringLiteral(", "))));
+  auto *noneAtLaunch = scenesMenu->addAction(tr("Open None at Launch"), this,
+                                             [this] { setLaunchScenes({}); });
+  noneAtLaunch->setEnabled(hasProject && startup && !startup->scenes.empty());
+  scenesMenu->setToolTipsVisible(true);
+
   // Same entries as the corner button; the only access on platforms with a
   // native menu bar (macOS), where corner widgets don't exist.
   populateLayoutMenu(_windowMenu->addMenu(tr("Layouts")));
@@ -2037,7 +2064,8 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
 void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   // Taken now, so that a launch project that fails to load does not leave it
   // for the next project opened by hand.
-  const bool atLaunch = std::exchange(_startupModePending, false);
+  const bool modePending = std::exchange(_startupModePending, false);
+  const bool atLaunch = std::exchange(_launchProjectPending, false);
 
   // Capture the outgoing project's session (incl. final layout) before the
   // engine switches roots — project:// would already resolve into the new one.
@@ -2049,7 +2077,7 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
     // nothing to say, and the failure needs a window to be read in.
     if (_phantomTomlPath.isEmpty())
       showWelcomePage();
-    if (atLaunch)
+    if (modePending)
       comeUp(PhStartupMode::Editor);
     QMessageBox::critical(
         this, tr("Load Failed"),
@@ -2067,6 +2095,7 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   // Reset before loading: the backend merges into the existing config, which
   // would otherwise leak the previous project's session into this one.
   _session = PhEditorSession{};
+  _unopenedScenes.clear();
   loadSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
   std::erase_if(_session.layout.templates, [](const auto &tpl) {
     return isNestedDocumentsLayout(QByteArray::fromStdString(tpl.state));
@@ -2080,7 +2109,7 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   // taken.
   _dockManager->resetLayout();
   _dockManager->openPanels(_panelIds);
-  restoreOpenScenes();
+  restoreOpenScenes(atLaunch);
   applyLayoutState(QByteArray::fromStdString(_session.layout.current));
   // Persist only after both the scene panels and their saved layout have
   // been restored. Saving from restoreOpenScenes() would capture the temporary
@@ -2092,7 +2121,7 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   refreshWindowModified();
 
   // After the scenes are open: a show that goes to the tray still has to run.
-  if (atLaunch) {
+  if (modePending) {
     const auto *startup = PhSettingsServer::section<PhStartupSettings>();
     comeUp(startup ? startup->mode : PhStartupMode::Editor);
   }
@@ -2511,8 +2540,16 @@ void PhMainWindow::persistOpenScenes() {
     return;
 
   _session.scenes.open = sceneTabOrder();
+  for (const QString &path : std::as_const(_unopenedScenes))
+    if (!_sceneEntries.count(path))
+      _session.scenes.open.push_back(path.toStdString());
 
-  _session.scenes.active = _outlinerModel->activeSceneName().toStdString();
+  // The scene in front, or -- with none open because it would not -- the one
+  // that was, so that it is in front again when it opens.
+  const std::string active = _outlinerModel->activeSceneName().toStdString();
+  if (!active.empty() ||
+      !_unopenedScenes.contains(QString::fromStdString(_session.scenes.active)))
+    _session.scenes.active = active;
 
   _session.scenes.expanded.clear();
   for (const QString &key : _outlinerModel->expandedKeys())
@@ -2680,7 +2717,7 @@ void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
   }
 }
 
-void PhMainWindow::restoreOpenScenes() {
+void PhMainWindow::restoreOpenScenes(bool atLaunch) {
   // Copy: openSceneAsset() mutates _session.scenes via persistence.
   const std::vector<std::string> open = _session.scenes.open;
   const QString active = QString::fromStdString(_session.scenes.active);
@@ -2689,6 +2726,41 @@ void PhMainWindow::restoreOpenScenes() {
   _sceneOpenOrder.clear(); // rebuilt in saved order via noteSceneOpened()
   for (const auto &path : open)
     openSceneAsset(QString::fromStdString(path));
+
+  // The ones the session named and that did not open are kept for the next
+  // launch -- unless the file is gone, which is a scene deleted rather than one
+  // that could not be opened today.
+  _unopenedScenes.clear();
+  for (const auto &raw : open) {
+    const QString path = QString::fromStdString(raw);
+    if (_sceneEntries.count(path) || _unopenedScenes.contains(path))
+      continue;
+    if (QFileInfo::exists(path)) {
+      _unopenedScenes.push_back(path);
+      PH_LOG_WARN("The scene '{}' the editor was left with did not open; it "
+                  "stays in the session for the next launch",
+                  raw);
+    } else {
+      PH_LOG_WARN("The scene '{}' the editor was left with no longer exists",
+                  raw);
+    }
+  }
+
+  // Then the ones the project says it opens at launch: a show machine's
+  // scenes, whatever became of its session.
+  if (atLaunch)
+    if (const auto *startup = PhSettingsServer::section<PhStartupSettings>())
+      for (const auto &scene : startup->scenes) {
+        const QString path = QString::fromStdString(
+            PhEditorSessionBackend::scenePathFromSaved(scene));
+        if (!_sceneEntries.count(path))
+          openSceneAsset(path);
+        if (!_sceneEntries.count(path))
+          PH_LOG_ERROR("The scene '{}' this project opens at launch did not "
+                       "open (Settings > Startup > Scenes)",
+                       scene);
+      }
+
   if (!active.isEmpty())
     openSceneAsset(active); // raises the tab when already open
 
@@ -2706,6 +2778,20 @@ void PhMainWindow::restoreOpenScenes() {
   _outlinerModel->setExpandedKeys(expandedKeys);
 
   _suspendScenePersist = false;
+}
+
+void PhMainWindow::setLaunchScenes(const std::vector<std::string> &assetPaths) {
+  auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto *startup = PhSettingsServer::section<PhStartupSettings>();
+  if (!settings || !startup)
+    return;
+  std::vector<std::string> scenes;
+  for (const auto &path : assetPaths)
+    scenes.push_back(PhEditorSessionBackend::savedScenePath(path));
+  startup->scenes = std::move(scenes);
+  settings->notifyChanged(PhTypeRegistry::getType<PhStartupSettings>(),
+                          "scenes");
+  settings->saveScope(PhSettingsScope::Project);
 }
 
 void PhMainWindow::setupLayoutButton() {

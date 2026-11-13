@@ -169,7 +169,11 @@ private:
   // Coalesce frequent persists (e.g. tab switches) into one disk write so the
   // heavy layout serialization doesn't run on every interaction.
   void schedulePersist();
-  void restoreOpenScenes();
+  // atLaunch: the project opened as the editor starts, which also opens the
+  // scenes its startup settings name.
+  void restoreOpenScenes(bool atLaunch);
+  // The project's scenes opened at launch (PhStartupSettings::scenes).
+  void setLaunchScenes(const std::vector<std::string> &assetPaths);
   // Start a server for every language whose settings name one, and stop the
   // ones that no longer apply. Re-run on project load, since a server reads
   // the project it is pointed at.
@@ -276,6 +280,9 @@ private:
   // Set for the project opened at launch: once it has loaded, its startup mode
   // is applied (PhStartupSettings). Later project switches leave it alone.
   bool _startupModePending = false;
+  // Set for the project opened at launch, whatever the command line says: it
+  // also opens the scenes its startup settings name.
+  bool _launchProjectPending = false;
   // What the command line asked for, which the project does not override.
   std::optional<PhStartupMode> _launchMode;
   // PhEditor has asked the window up, and it has not come up yet.
@@ -326,6 +333,10 @@ private:
   size_t _assetModifiedCallback = 0;
   bool _openingScene = false;
   QStringList _sceneOpenOrder; // explicit scene order (see sceneTabOrder)
+  // Scenes the session named that did not open this time. Kept in the session
+  // rather than dropped by the next save: one launch that cannot open them must
+  // not make every launch after it forget them.
+  QStringList _unopenedScenes;
 
   // Open text/script documents, keyed by asset path exactly as scenes are:
   // both are documents living as tabs in the centre area.

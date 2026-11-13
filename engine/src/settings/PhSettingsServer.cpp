@@ -1,5 +1,6 @@
 #include "PhSettingsServer.hpp"
 #include "PhArchive.hpp"
+#include "PhAtomicFile.hpp"
 #include "PhBaseClassInfo.hpp"
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
@@ -360,10 +361,10 @@ bool PhSettingsServer::saveFile(PhSettingsScope scope, PhSettingsDomain domain,
       if (!root.has(name))
         root[name] = node;
 
-  PhFile file(path);
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  return file.write(root.dump(PhArchive::Format::TOML));
+  // Whole or not at all: an unreadable settings file comes back as the
+  // defaults, the project the machine opens at launch among them.
+  return phWriteFileAtomically(path, root.dump(PhArchive::Format::TOML),
+                               /*text=*/true);
 }
 
 void PhSettingsServer::loadScope(PhSettingsScope scope) {

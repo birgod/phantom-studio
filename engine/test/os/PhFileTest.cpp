@@ -1,3 +1,4 @@
+#include <PhAtomicFile.hpp>
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <chrono>
@@ -5,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <iterator>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -179,3 +181,67 @@ TEST(PhFileTest, MoveToTrashRemovesSourceAndRecords) {
   PhFilePath::setTrashRoot(trashRoot);
 }
 #endif
+
+TEST(PhAtomicFileTest, ReplacesTheFileWholeAndLeavesNothingBehind) {
+  const auto root = tempRoot("phantom-atomic-file-test");
+  const auto target = root / "nested" / "session.toml";
+
+  // The folder is made, as a plain write makes it.
+  ASSERT_TRUE(phWriteFileAtomically(target.string(), "first\n"));
+  ASSERT_TRUE(phWriteFileAtomically(target.string(), "second\nline\n"));
+
+  std::ifstream in(target, std::ios::binary);
+  const std::string read((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  EXPECT_EQ(read, "second\nline\n");
+
+  // No temporary file is left beside it.
+  size_t entries = 0;
+  for ([[maybe_unused]] const auto &entry :
+       fs::directory_iterator(target.parent_path()))
+    ++entries;
+  EXPECT_EQ(entries, 1u);
+}
+
+TEST(PhAtomicFileTest, TextHasThePlatformsLineEnds) {
+  const auto root = tempRoot("phantom-atomic-file-text-test");
+  const auto target = root / "a.toml";
+  ASSERT_TRUE(phWriteFileAtomically(target.string(), "a\nb\n", true));
+
+  std::ifstream in(target, std::ios::binary);
+  const std::string read((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+#ifdef _WIN32
+  EXPECT_EQ(read, "a\r\nb\r\n");
+#else
+  EXPECT_EQ(read, "a\nb\n");
+#endif
+  // And reads back as text the way PhFile wrote it before.
+  PhFile file(target.string());
+  ASSERT_TRUE(file.open(PhFile::ReadOnly | PhFile::Text));
+  EXPECT_EQ(file.readAll(), "a\nb\n");
+}
+
+TEST(PhAtomicFileTest, AFailedWriteLeavesTheOldFile) {
+  const auto root = tempRoot("phantom-atomic-file-fail-test");
+  // A folder where the file would go: the rename over it is refused.
+  const auto target = root / "taken";
+  fs::create_directories(target / "inside");
+
+  EXPECT_FALSE(phWriteFileAtomically(target.string(), "data"));
+  EXPECT_TRUE(fs::is_directory(target / "inside"));
+  size_t entries = 0;
+  for ([[maybe_unused]] const auto &entry : fs::directory_iterator(root))
+    ++entries;
+  EXPECT_EQ(entries, 1u); // the temporary file is cleaned up
+}
+
+TEST(PhAtomicFileTest, ResolvesVirtualPaths) {
+  const auto root = tempRoot("phantom-atomic-file-virtual-test");
+  const auto previous = PhFilePath::projectRoot();
+  PhFilePath::setProjectRoot(root);
+  ASSERT_TRUE(
+      phWriteFileAtomically("project://.phantom/session.toml", "x = 1\n"));
+  EXPECT_TRUE(fs::exists(root / ".phantom" / "session.toml"));
+  PhFilePath::setProjectRoot(previous);
+}
