@@ -46,7 +46,87 @@ struct MotionDeleter {
   void operator()(kimodo_motion *motion) const { kimodo_motion_free(motion); }
 };
 
+// A take's joint, by the names a Kimodo skeleton's right and left hip go by
+// in it (SOMA's as VRM's, G1's own).
+int jointNamed(const PhBvhTake &take,
+               std::initializer_list<std::string_view> names) {
+  for (const std::string_view name : names)
+    for (size_t j = 0; j < take.joints.size(); ++j)
+      if (take.joints[j].name == name)
+        return static_cast<int>(j);
+  return -1;
+}
+
+// Where each joint of a take is at `frame`, in the take's frame.
+std::vector<PhVector3f> posedJoints(const PhBvhTake &take, size_t frame) {
+  const auto &rotations = take.rotations[frame];
+  const auto &positions = take.positions[frame];
+  std::vector<PhQuaternionf> global(take.joints.size());
+  std::vector<PhVector3f> where(take.joints.size());
+  for (size_t j = 0; j < take.joints.size(); ++j) {
+    const int parent = take.joints[j].parent;
+    if (parent < 0) {
+      global[j] = rotations[j];
+      where[j] = positions[j];
+    } else {
+      global[j] = global[parent] * rotations[j];
+      where[j] = where[parent] + global[parent] * positions[j];
+    }
+  }
+  return where;
+}
+
+// The engine's frame -> Kimodo's: the mirror through depth, undone.
+std::array<float, 3> toKimodo(const PhVector3f &p) {
+  return {p.x(), p.y(), -p.z()};
+}
+void toKimodo(const PhQuaternionf &q, float *xyzw) {
+  xyzw[0] = -q.x();
+  xyzw[1] = -q.y();
+  xyzw[2] = q.z();
+  xyzw[3] = q.w();
+}
+
 } // namespace
+
+PhKimodoConstraint phKimodoPoseConstraint(const PhBvhTake &take, size_t frame,
+                                          double seconds,
+                                          PhKimodoConstraintKind kind,
+                                          bool canonical) {
+  PhKimodoConstraint constraint;
+  constraint.kind = kind;
+  constraint.seconds = seconds;
+  if (frame >= take.frameCount())
+    return constraint;
+  constraint.rotations = take.rotations[frame];
+  for (size_t j = 0; j < take.joints.size(); ++j)
+    if (take.joints[j].parent < 0) {
+      constraint.root = take.positions[frame][j];
+      break;
+    }
+  if (!canonical)
+    return constraint;
+
+  // Which way the pose faces, from its hips as Kimodo reads it: its right hip
+  // to its left is the facing turned a quarter (the engine's frame faces -Z
+  // where Kimodo's faces +Z).
+  const int right =
+      jointNamed(take, {"rightUpperLeg", "right_hip_pitch_skel", "RightLeg"});
+  const int left =
+      jointNamed(take, {"leftUpperLeg", "left_hip_pitch_skel", "LeftLeg"});
+  if (right < 0 || left < 0)
+    return constraint;
+  const std::vector<PhVector3f> where = posedJoints(take, frame);
+  const std::array<float, 3> across = toKimodo(where[right] - where[left]);
+  const float heading = std::atan2(across[2], -across[0]);
+  // Kimodo turns by -heading about +Y; mirrored, that is +heading here.
+  const PhQuaternionf turn(PhVector3f::UnitY(), heading);
+  for (size_t j = 0; j < take.joints.size(); ++j)
+    if (take.joints[j].parent < 0)
+      constraint.rotations[j] = (turn * constraint.rotations[j]).normalized();
+  constraint.root = PhVector3f(0.0f, constraint.root.y(), 0.0f);
+  return constraint;
+}
 
 std::vector<PhKimodoSegment> phKimodoSegments(const std::string &prompt,
                                               double seconds) {
@@ -246,10 +326,71 @@ PhKimodoResult PhKimodoRuntime::generate(const PhKimodoConfig &config,
   options.text_cfg_weight = request.textGuidance;
   options.constraint_cfg_weight = 2.0f;
 
+  // The constraints, in Kimodo's frame. Their rotations live here while the
+  // C structs borrow them.
+  if (!request.constraints.empty() && parts.size() > 1) {
+    result.error = "Constraints hold a motion of one part only, for now.";
+    return result;
+  }
+  const size_t skeletonJoints = _impl->skeleton.names.size();
+  std::vector<std::vector<float>> poses;
+  std::vector<kimodo_constraint> constraints;
+  poses.reserve(request.constraints.size());
+  for (const PhKimodoConstraint &c : request.constraints) {
+    kimodo_constraint out{};
+    out.size = sizeof(out);
+    switch (c.kind) {
+    case PhKimodoConstraintKind::FullBody:
+      out.kind = KIMODO_CONSTRAINT_FULL_BODY;
+      break;
+    case PhKimodoConstraintKind::Root2d:
+      out.kind = KIMODO_CONSTRAINT_ROOT_2D;
+      break;
+    case PhKimodoConstraintKind::LeftHand:
+      out.kind = KIMODO_CONSTRAINT_LEFT_HAND;
+      break;
+    case PhKimodoConstraintKind::RightHand:
+      out.kind = KIMODO_CONSTRAINT_RIGHT_HAND;
+      break;
+    case PhKimodoConstraintKind::LeftFoot:
+      out.kind = KIMODO_CONSTRAINT_LEFT_FOOT;
+      break;
+    case PhKimodoConstraintKind::RightFoot:
+      out.kind = KIMODO_CONSTRAINT_RIGHT_FOOT;
+      break;
+    }
+    const auto last = static_cast<double>(parts.front().frames - 1);
+    out.frame = static_cast<uint32_t>(
+        std::clamp(std::round(c.seconds * kFps), 0.0, last));
+    const auto root = toKimodo(c.root);
+    std::copy(root.begin(), root.end(), out.root_position);
+    if (c.kind == PhKimodoConstraintKind::Root2d) {
+      if (c.facing && c.facing->norm() > 0.0f) {
+        const auto facing = toKimodo(*c.facing);
+        out.has_heading = 1;
+        out.heading = std::atan2(facing[0], facing[2]);
+      }
+    } else {
+      if (c.rotations.size() != skeletonJoints) {
+        result.error = "A pose to hold the motion to has another skeleton.";
+        return result;
+      }
+      auto &pose = poses.emplace_back(skeletonJoints * 4);
+      for (size_t j = 0; j < skeletonJoints; ++j)
+        toKimodo(c.rotations[j], pose.data() + j * 4);
+      out.local_rotations_xyzw = pose.data();
+    }
+    constraints.push_back(out);
+  }
+
   char message[512] = {};
   const kimodo_embedding first{parts[0].embedding, kEmbeddingWidth};
   std::unique_ptr<kimodo_motion, MotionDeleter> motion(
-      parts.size() == 1
+      !constraints.empty() ? kimodo_generate_constrained_embedding(
+                                 _impl->model.get(), &first, constraints.data(),
+                                 static_cast<uint32_t>(constraints.size()),
+                                 &options, message, sizeof(message))
+      : parts.size() == 1
           ? kimodo_generate_embedding(_impl->model.get(), &first, &options,
                                       message, sizeof(message))
           : kimodo_generate_sequence_embedding(

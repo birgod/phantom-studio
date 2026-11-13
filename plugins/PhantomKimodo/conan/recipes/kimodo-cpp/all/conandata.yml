@@ -18,3 +18,6 @@ patches:
     - patch_file: "patches/0003-ggml-vulkan-spirv-headers.patch"
       patch_description: "ggml-vulkan: use the SPIRV-Headers it finds, not the Vulkan SDK's include directory, which a packaged Vulkan loader does not have"
       patch_type: "conan"
+    - patch_file: "patches/0004-constraints.patch"
+      patch_description: "Kinematic constraints (full-body keyframe, root 2D waypoint, hand/foot end effectors) as upstream Kimodo writes them, through the C++ and C APIs"
+      patch_type: "feature"

@@ -2,8 +2,11 @@
 
 #include "PhKimodoSkeleton.hpp"
 #include <PhBvh.hpp>
+#include <PhQuaternion.hpp>
+#include <PhVector.hpp>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +28,41 @@ struct PhKimodoSegment {
   double seconds = 4.0;
 };
 
+// What a moment of the motion is held to, in the engine's frame and the
+// motion's own space: where a generated take is, its root starting at the
+// origin and facing -Z (Kimodo's +Z, mirrored through depth like every take).
+//
+//   FullBody     the whole pose: `rotations` (one per skeleton joint, from the
+//                rest, as a take holds them) with the root at `root`.
+//   Root2d       where the root is on the ground (`root` x and z), and which
+//                way it faces when `facing` is given.
+//   Left/Right   that hand or foot of the pose given as for FullBody, with
+//   Hand/Foot    where the root is and which way it faces.
+enum class PhKimodoConstraintKind {
+  FullBody,
+  Root2d,
+  LeftHand,
+  RightHand,
+  LeftFoot,
+  RightFoot
+};
+
+struct PhKimodoConstraint {
+  PhKimodoConstraintKind kind = PhKimodoConstraintKind::Root2d;
+  double seconds = 0.0; // from the motion's start
+  std::vector<PhQuaternionf> rotations;
+  PhVector3f root = PhVector3f::Zero();
+  std::optional<PhVector3f> facing; // Root2d only
+};
+
+// The pose a take has at `frame`, as a constraint of `kind` at `seconds`.
+// With `canonical`, turned and moved so that its root stands at the origin
+// facing -Z, as a motion starts: what continuing from it needs.
+PhKimodoConstraint phKimodoPoseConstraint(const PhBvhTake &take, size_t frame,
+                                          double seconds,
+                                          PhKimodoConstraintKind kind,
+                                          bool canonical = false);
+
 // A prompt's parts: one per non-empty line, each `seconds` long.
 std::vector<PhKimodoSegment> phKimodoSegments(const std::string &prompt,
                                               double seconds);
@@ -36,6 +74,8 @@ struct PhKimodoRequest {
   int diffusionSteps = 0; // 0 = the config's
   float textGuidance = 2.0f;
   int transitionFrames = 5;
+  // Held to these (a motion of one part only, for now).
+  std::vector<PhKimodoConstraint> constraints;
 };
 
 struct PhKimodoResult {

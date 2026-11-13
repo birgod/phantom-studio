@@ -323,6 +323,111 @@ TEST(PhKimodoRuntimeTest, NoModelSaysSo) {
   EXPECT_FALSE(result.error.empty());
 }
 
+// A pose taken to continue from is turned and moved to where a motion starts:
+// root at the origin, facing as the rest pose does.
+TEST(PhKimodoRuntimeTest, PoseIsMadeCanonical) {
+  const PhKimodoSkeleton s = soma30();
+  PhBvhTake take = restTake(s, 1, {0, 0.9f, 0});
+  const PhQuaternionf turned(PhVector3f::UnitY(), 0.8f);
+  take.rotations[0][0] = turned;
+  take.positions[0][0] = PhVector3f(2.0f, 0.9f, 3.0f);
+
+  const PhKimodoConstraint kept =
+      phKimodoPoseConstraint(take, 0, 1.5, PhKimodoConstraintKind::FullBody);
+  EXPECT_DOUBLE_EQ(kept.seconds, 1.5);
+  EXPECT_TRUE(kept.root.isApprox(PhVector3f(2.0f, 0.9f, 3.0f)));
+  EXPECT_TRUE(kept.rotations[0].isApprox(turned));
+
+  const PhKimodoConstraint start = phKimodoPoseConstraint(
+      take, 0, 0.0, PhKimodoConstraintKind::FullBody, true);
+  EXPECT_TRUE(start.root.isApprox(PhVector3f(0.0f, 0.9f, 0.0f)));
+  EXPECT_GT(std::abs(start.rotations[0].normalized().w()), 0.99999f)
+      << start.rotations[0].angle();
+  ASSERT_EQ(start.rotations.size(), s.names.size());
+}
+
+// Generates held to constraints, with real weights (as GeneratesWithWeights):
+// the root reaches a waypoint, and a motion continued from another's last
+// pose starts in it.
+TEST(PhKimodoRuntimeTest, ConstraintsHold) {
+  const char *motion = std::getenv("KIMODO_TEST_MOTION_MODEL");
+  const char *text = std::getenv("KIMODO_TEST_TEXT_ENCODER");
+  if (!motion || !text)
+    GTEST_SKIP() << "KIMODO_TEST_MOTION_MODEL / KIMODO_TEST_TEXT_ENCODER unset";
+  PhFilePath::setCacheRoot(std::filesystem::temp_directory_path() /
+                           "PhantomKimodoTest" / "cache");
+  PhKimodoConfig config;
+  config.motionModel = motion;
+  config.textEncoder = text;
+  config.diffusionSteps = 10;
+  PhKimodoRuntime runtime;
+
+  // Walk to (1.0, -2.5): forward is -Z here.
+  PhKimodoRequest walk;
+  walk.seed = 3;
+  walk.segments = {{"a person walks forward", 3.0}};
+  PhKimodoConstraint goal;
+  goal.kind = PhKimodoConstraintKind::Root2d;
+  goal.seconds = 3.0;
+  goal.root = PhVector3f(1.0f, 0.0f, -2.5f);
+  walk.constraints = {goal};
+  const PhKimodoResult walked = runtime.generate(config, walk);
+  ASSERT_TRUE(walked.error.empty()) << walked.error;
+  ASSERT_EQ(walked.take.frameCount(), 90u);
+  // Near the goal -- the hips, not the smoothed root the model is held by,
+  // and still walking -- and far nearer than the same walk let free.
+  const auto off = [&](const PhKimodoResult &r) {
+    const PhVector3f end = r.take.positions[89][0];
+    return std::hypot(end.x() - goal.root.x(), end.z() - goal.root.z());
+  };
+  PhKimodoRequest free = walk;
+  free.constraints.clear();
+  const PhKimodoResult wandered = runtime.generate(config, free);
+  ASSERT_TRUE(wandered.error.empty()) << wandered.error;
+  EXPECT_LT(off(walked), 0.5f) << walked.take.positions[89][0].transpose();
+  EXPECT_LT(off(walked), off(wandered) / 2)
+      << "free: " << wandered.take.positions[89][0].transpose();
+
+  // Continue from where the walk ends, made canonical.
+  PhKimodoRequest wave;
+  wave.seed = 4;
+  wave.segments = {{"a person waves with the right hand", 2.0}};
+  wave.constraints = {phKimodoPoseConstraint(
+      walked.take, 89, 0.0, PhKimodoConstraintKind::FullBody, true)};
+  const PhKimodoResult waved = runtime.generate(config, wave);
+  ASSERT_TRUE(waved.error.empty()) << waved.error;
+  const PhVector3f start = waved.take.positions[0][0];
+  EXPECT_NEAR(start.x(), 0.0f, 0.1f);
+  EXPECT_NEAR(start.z(), 0.0f, 0.1f);
+  EXPECT_NEAR(start.y(), wave.constraints[0].root.y(), 0.05f);
+  // The limbs where they were: a full-body keyframe holds joint positions.
+  const auto where = [&](const std::vector<PhQuaternionf> &rotations,
+                         const PhVector3f &root, std::string_view name) {
+    const PhBvhTake &t = waved.take;
+    std::vector<PhQuaternionf> global(t.joints.size());
+    std::vector<PhVector3f> at(t.joints.size());
+    for (size_t j = 0; j < t.joints.size(); ++j) {
+      const int parent = t.joints[j].parent;
+      global[j] = parent < 0 ? rotations[j] : global[parent] * rotations[j];
+      at[j] =
+          parent < 0 ? root : at[parent] + global[parent] * t.joints[j].offset;
+    }
+    return at[static_cast<size_t>(jointNamed(t, name))];
+  };
+  for (const char *joint : {"leftFoot", "rightFoot", "leftHand", "rightHand"}) {
+    const PhVector3f wanted =
+        where(wave.constraints[0].rotations, wave.constraints[0].root, joint);
+    const PhVector3f got = where(waved.take.rotations[0], start, joint);
+    EXPECT_LT((wanted - got).norm(), 0.1f)
+        << joint << ": wanted " << wanted.transpose() << ", got "
+        << got.transpose();
+  }
+
+  // Several parts with constraints: not yet.
+  wave.segments.push_back({"the person sits down", 2.0});
+  EXPECT_FALSE(runtime.generate(config, wave).error.empty());
+}
+
 // Generates with real weights: KIMODO_TEST_MOTION_MODEL (a SOMA checkpoint)
 // and KIMODO_TEST_TEXT_ENCODER. Few steps, so it is about the plumbing, not
 // the motion.

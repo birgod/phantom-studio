@@ -37,6 +37,7 @@ struct PhKimodoMotionResource::Impl {
   double seconds = 4.0;
   int seed = 0;
   int diffusionSteps = 0;
+  std::vector<PhVector2f> waypoints;
   std::string motion;
 
   std::shared_ptr<KimodoMotionJob> job = std::make_shared<KimodoMotionJob>();
@@ -91,6 +92,17 @@ void PhKimodoMotionResource::setSeed(int seed) {
   _impl->seed = seed;
   markDirty();
   notifyPropertyChanged("seed");
+}
+
+std::vector<PhVector2f> PhKimodoMotionResource::getWaypoints() const {
+  return _impl->waypoints;
+}
+void PhKimodoMotionResource::setWaypoints(std::vector<PhVector2f> waypoints) {
+  if (_impl->waypoints == waypoints)
+    return;
+  _impl->waypoints = std::move(waypoints);
+  markDirty();
+  notifyPropertyChanged("waypoints");
 }
 
 int PhKimodoMotionResource::getDiffusionSteps() const {
@@ -266,6 +278,22 @@ bool PhKimodoMotionResource::generate() {
     say("Say what the motion is: one line per part.");
     return false;
   }
+  if (!_impl->waypoints.empty()) {
+    if (request.segments.size() > 1) {
+      say("Waypoints hold a motion of one part (one line) only, for now.");
+      return false;
+    }
+    const double total = request.segments.front().seconds;
+    const auto count = static_cast<double>(_impl->waypoints.size());
+    for (size_t i = 0; i < _impl->waypoints.size(); ++i) {
+      PhKimodoConstraint waypoint;
+      waypoint.kind = PhKimodoConstraintKind::Root2d;
+      waypoint.seconds = total * static_cast<double>(i + 1) / count;
+      waypoint.root =
+          PhVector3f(_impl->waypoints[i].x(), 0.0f, _impl->waypoints[i].y());
+      request.constraints.push_back(waypoint);
+    }
+  }
   const PhKimodoConfig config = phKimodoConfig();
   // Written whole elsewhere, then put in place on the engine's thread.
   const fs::path staging = PhFilePath::cacheRoot() / "kimodo" / "out" / getId();
@@ -398,6 +426,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Denoising steps: more is finer and slower, in proportion. 0: the "
             "Kimodo settings'.")
+      .property("waypoints", &PhKimodoMotionResource::getWaypoints,
+                &PhKimodoMotionResource::setWaypoints)
+      .meta(PhMeta::Description,
+            "Where the figure passes on the ground (x, z each, metres): it "
+            "starts at the origin facing -Z and reaches them evenly in time, "
+            "the last at the end. A motion of one line only.")
       .property("motion", &PhKimodoMotionResource::getMotion,
                 &PhKimodoMotionResource::setMotion)
       .meta(PhMeta::Description,

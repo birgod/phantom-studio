@@ -1,0 +1,410 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d639afa..6267dff 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -12,7 +12,7 @@ set(KIMODO_ROOT_PARITY_FIXTURE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/smplx-zero-
+ set(KIMODO_LLM_TEXT_BUNDLE "${CMAKE_CURRENT_SOURCE_DIR}/generated/llm2vec-text-bundle" CACHE PATH "Native LLM2Vec GGUF component bundle required by text parity tests")
+ set(KIMODO_LLM_TEXT_FIXTURE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/llm2vec-real-prompt" CACHE PATH "Captured LLM2Vec fixture required by text parity tests")
+ set(KIMODO_MULTIPROMPT_FIXTURE "" CACHE PATH "Optional extracted upstream multi-prompt fixture for raw trajectory parity")
+-add_library(kimodo src/capi.cpp src/model.cpp src/gguf.cpp src/diffusion.cpp src/motion_rep.cpp src/motion_decode.cpp)
++add_library(kimodo src/capi.cpp src/model.cpp src/gguf.cpp src/diffusion.cpp src/motion_rep.cpp src/motion_decode.cpp src/constraints.cpp)
+ add_library(kimodo::kimodo ALIAS kimodo)
+ target_include_directories(kimodo PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
+ target_compile_definitions(kimodo PRIVATE KIMODO_BUILD)
+diff --git a/include/kimodo/kimodo.hpp b/include/kimodo/kimodo.hpp
+index 77c1313..486c85a 100644
+--- a/include/kimodo/kimodo.hpp
++++ b/include/kimodo/kimodo.hpp
+@@ -43,6 +43,26 @@ struct skeleton_info {
+     std::span<const std::array<float, 3>> offsets;
+ };
+ 
++// What a frame of the motion is held to, in the frame the model generates in:
++// the root starts at XZ = (0, 0) facing +Z (Y up, right handed, metres).
++//
++//   full_body   the whole pose: `local_rotations_xyzw` (one per joint, from the
++//               rest, as a motion's) with the root at `root_position`.
++//   root_2d     where the root is on the ground: `root_position` x and z, and
++//               its heading (radians, 0 = facing +Z) when `has_heading`.
++//   *_hand/foot that end of the pose given as for full_body: its position and
++//               rotation, where the root is and which way it faces.
++enum class constraint_kind { full_body, root_2d, left_hand, right_hand, left_foot, right_foot };
++
++struct constraint {
++    constraint_kind kind = constraint_kind::full_body;
++    unsigned frame = 0;
++    std::vector<float> local_rotations_xyzw; // [joints, 4]; not for root_2d
++    std::array<float, 3> root_position{};
++    bool has_heading = false; // root_2d only
++    float heading = 0.f;
++};
++
+ class KIMODO_API model {
+ public:
+     static std::expected<std::unique_ptr<model>, std::string> load(
+@@ -55,6 +75,11 @@ public:
+         std::span<const embedding_segment> segments, unsigned transition_frames,
+         unsigned steps, std::uint64_t seed, float text_cfg, float constraint_cfg) const;
+     skeleton_info skeleton() const;
++    // generate_embedding, held to `constraints` (several on one frame add up).
++    std::expected<motion_data, std::string> generate_embedding_constrained(
++        const std::array<float, embedding_width> &embedding,
++        std::span<const constraint> constraints, unsigned frames, unsigned steps,
++        std::uint64_t seed, float text_cfg, float constraint_cfg) const;
+     std::expected<motion_data, std::string> generate_embedding(
+         const std::array<float, embedding_width> &embedding,
+         unsigned frames, unsigned steps, std::uint64_t seed,
+diff --git a/include/kimodo/kimodo_capi.h b/include/kimodo/kimodo_capi.h
+index f141df4..1b46673 100644
+--- a/include/kimodo/kimodo_capi.h
++++ b/include/kimodo/kimodo_capi.h
+@@ -26,7 +26,7 @@
+ extern "C" {
+ #endif
+ 
+-#define KIMODO_CAPI_ABI_VERSION 2
++#define KIMODO_CAPI_ABI_VERSION 3
+ 
+ typedef struct kimodo_model kimodo_model;
+ typedef struct kimodo_motion kimodo_motion;
+@@ -138,6 +138,39 @@ KIMODO_API kimodo_motion *kimodo_generate_sequence_embedding(
+     char *err,
+     int err_len);
+ 
++/*
++ * What a frame of the motion is held to (kimodo::constraint), in the frame
++ * the model generates in: the root starts at XZ = (0, 0) facing +Z.
++ */
++typedef enum kimodo_constraint_kind {
++    KIMODO_CONSTRAINT_FULL_BODY = 1,  /* the whole pose */
++    KIMODO_CONSTRAINT_ROOT_2D = 2,    /* root x, z (and heading if has_heading) */
++    KIMODO_CONSTRAINT_LEFT_HAND = 3,  /* that end of the pose, and the root */
++    KIMODO_CONSTRAINT_RIGHT_HAND = 4,
++    KIMODO_CONSTRAINT_LEFT_FOOT = 5,
++    KIMODO_CONSTRAINT_RIGHT_FOOT = 6,
++} kimodo_constraint_kind;
++
++typedef struct kimodo_constraint {
++    uint32_t size;                      /* caller sets sizeof(kimodo_constraint) */
++    kimodo_constraint_kind kind;
++    uint32_t frame;
++    const float *local_rotations_xyzw;  /* borrowed [joints, 4]; NULL for ROOT_2D */
++    float root_position[3];
++    int32_t has_heading;                /* ROOT_2D only */
++    float heading;                      /* radians, 0 = facing +Z */
++} kimodo_constraint;
++
++/* kimodo_generate_embedding, held to `constraints`. */
++KIMODO_API kimodo_motion *kimodo_generate_constrained_embedding(
++    kimodo_model *model,
++    const kimodo_embedding *embedding,
++    const kimodo_constraint *constraints,
++    uint32_t count,
++    const kimodo_generation_options *options,
++    char *err,
++    int err_len);
++
+ /*
+  * The skeleton the motion model drives ("soma30", "g1skel34", "smplx22"):
+  * joint names, parents (-1 for the root, earlier joints otherwise) and rest
+diff --git a/src/capi.cpp b/src/capi.cpp
+index 14bde30..9ff42ee 100644
+--- a/src/capi.cpp
++++ b/src/capi.cpp
+@@ -111,6 +111,45 @@ kimodo_motion *kimodo_generate_sequence_embedding(kimodo_model *m, const kimodo_
+     } catch (const std::exception &x) { set_error(m, err, len, x.what()); return nullptr; }
+     catch (...) { set_error(m, err, len, "unknown C++ exception"); return nullptr; }
+ }
++kimodo_motion *kimodo_generate_constrained_embedding(kimodo_model *m, const kimodo_embedding *e, const kimodo_constraint *constraints, uint32_t count, const kimodo_generation_options *o, char *err, int len) {
++    try {
++        std::string error;
++        if (!m || !m->value) { set_error(m, err, len, "invalid model"); return nullptr; }
++        if (!e || !e->data || e->values != kimodo::embedding_width) { set_error(m, err, len, "embedding must contain exactly 4096 values"); return nullptr; }
++        if (!valid_options(o, error)) { set_error(m, err, len, error); return nullptr; }
++        if (count && !constraints) { set_error(m, err, len, "constraints are missing"); return nullptr; }
++        const size_t joints = m->joint_names.size();
++        std::vector<kimodo::constraint> converted(count);
++        for (uint32_t i = 0; i < count; ++i) {
++            const kimodo_constraint &c = constraints[i];
++            if (c.size != sizeof(kimodo_constraint)) { set_error(m, err, len, "invalid kimodo_constraint"); return nullptr; }
++            auto &out = converted[i];
++            switch (c.kind) {
++            case KIMODO_CONSTRAINT_FULL_BODY: out.kind = kimodo::constraint_kind::full_body; break;
++            case KIMODO_CONSTRAINT_ROOT_2D: out.kind = kimodo::constraint_kind::root_2d; break;
++            case KIMODO_CONSTRAINT_LEFT_HAND: out.kind = kimodo::constraint_kind::left_hand; break;
++            case KIMODO_CONSTRAINT_RIGHT_HAND: out.kind = kimodo::constraint_kind::right_hand; break;
++            case KIMODO_CONSTRAINT_LEFT_FOOT: out.kind = kimodo::constraint_kind::left_foot; break;
++            case KIMODO_CONSTRAINT_RIGHT_FOOT: out.kind = kimodo::constraint_kind::right_foot; break;
++            default: set_error(m, err, len, "unknown constraint kind"); return nullptr;
++            }
++            out.frame = c.frame;
++            std::copy_n(c.root_position, 3, out.root_position.data());
++            out.has_heading = c.has_heading != 0;
++            out.heading = c.heading;
++            if (out.kind != kimodo::constraint_kind::root_2d) {
++                if (!c.local_rotations_xyzw) { set_error(m, err, len, "a pose constraint needs its rotations"); return nullptr; }
++                out.local_rotations_xyzw.assign(c.local_rotations_xyzw, c.local_rotations_xyzw + joints * 4);
++            }
++        }
++        std::array<float, kimodo::embedding_width> values;
++        std::copy_n(e->data, values.size(), values.data());
++        auto generated = m->value->generate_embedding_constrained(values, converted, o->frames, o->diffusion_steps, o->seed, o->text_cfg_weight, o->constraint_cfg_weight);
++        if (!generated) { set_error(m, err, len, generated.error()); return nullptr; }
++        m->last_error.clear(); return new kimodo_motion{std::move(*generated)};
++    } catch (const std::exception &x) { set_error(m, err, len, x.what()); return nullptr; }
++    catch (...) { set_error(m, err, len, "unknown C++ exception"); return nullptr; }
++}
+ const char *kimodo_model_skeleton(const kimodo_model *m) { return m ? m->skeleton.c_str() : ""; }
+ int kimodo_model_joint_count(const kimodo_model *m) { return m ? static_cast<int>(m->joint_names.size()) : 0; }
+ const char *kimodo_model_joint_name(const kimodo_model *m, int joint) {
+diff --git a/src/constraints.cpp b/src/constraints.cpp
+new file mode 100644
+index 0000000..6789842
+--- /dev/null
++++ b/src/constraints.cpp
+@@ -0,0 +1,133 @@
++#include "constraints.hpp"
++#include "skeleton.hpp"
++
++#include <array>
++#include <cmath>
++
++namespace kimodo::detail {
++namespace {
++
++using mat3 = std::array<double, 9>; // row-major
++
++mat3 mul(const mat3 &a, const mat3 &b) {
++    mat3 r{};
++    for (int i = 0; i < 3; ++i)
++        for (int j = 0; j < 3; ++j)
++            for (int k = 0; k < 3; ++k) r[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j];
++    return r;
++}
++
++std::array<double, 3> rotate(const mat3 &m, const std::array<float, 3> &v) {
++    return {m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
++            m[6] * v[0] + m[7] * v[1] + m[8] * v[2]};
++}
++
++mat3 from_xyzw(const float *q) {
++    double x = q[0], y = q[1], z = q[2], w = q[3];
++    const double n = std::sqrt(x * x + y * y + z * z + w * w);
++    if (n > 0) { x /= n; y /= n; z /= n; w /= n; }
++    return {1 - 2 * (y * y + z * z), 2 * (x * y - z * w),     2 * (x * z + y * w),
++            2 * (x * y + z * w),     1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
++            2 * (x * z - y * w),     2 * (y * z + x * w),     1 - 2 * (x * x + y * y)};
++}
++
++struct posed {
++    std::vector<mat3> global;
++    std::vector<std::array<double, 3>> position;
++};
++
++// Forward kinematics of a pose: local rotations from the rest, the root at
++// `root`.
++posed forward(const skeleton_spec &s, std::span<const float> local_xyzw,
++              const std::array<float, 3> &root) {
++    const std::size_t J = s.joints();
++    posed p{std::vector<mat3>(J), std::vector<std::array<double, 3>>(J)};
++    for (std::size_t j = 0; j < J; ++j) {
++        const mat3 local = from_xyzw(local_xyzw.data() + j * 4);
++        const int parent = s.parents[j];
++        if (parent < 0) {
++            p.global[j] = local;
++            p.position[j] = {root[0], root[1], root[2]};
++        } else {
++            const auto up = static_cast<std::size_t>(parent);
++            p.global[j] = mul(p.global[up], local);
++            const auto offset = rotate(p.global[up], s.offsets[j]);
++            for (int k = 0; k < 3; ++k) p.position[j][k] = p.position[up][k] + offset[k];
++        }
++    }
++    return p;
++}
++
++} // namespace
++
++std::expected<constraint_rows, std::string> build_constraint_rows(
++    const skeleton_spec &s, std::size_t frames, std::span<const constraint> constraints) {
++    const std::size_t J = s.joints(), D = s.motion_dim();
++    const std::size_t positions = 5, rotations = 5 + 3 * J;
++    constraint_rows rows{std::vector<float>(frames * D, 0.f), std::vector<float>(frames * D, 0.f)};
++
++    for (const constraint &c : constraints) {
++        if (c.frame >= frames) return std::unexpected("constraint frame is past the motion's end");
++        float *value = rows.observed.data() + c.frame * D;
++        float *mask = rows.mask.data() + c.frame * D;
++        const auto set = [&](std::size_t dim, double v) {
++            value[dim] = static_cast<float>(v);
++            mask[dim] = 1.f;
++        };
++
++        if (c.kind == constraint_kind::root_2d) {
++            set(0, c.root_position[0]);
++            set(2, c.root_position[2]);
++            if (c.has_heading) {
++                set(3, std::cos(c.heading));
++                set(4, std::sin(c.heading));
++            }
++            continue;
++        }
++
++        if (c.local_rotations_xyzw.size() != J * 4)
++            return std::unexpected("a pose constraint needs one rotation per joint");
++        for (float v : c.local_rotations_xyzw)
++            if (!std::isfinite(v)) return std::unexpected("constraint pose is not finite");
++        const posed p = forward(s, c.local_rotations_xyzw, c.root_position);
++
++        // The smooth root, for a single pose, is the pelvis's xz; its height
++        // the pelvis's.
++        const double rootX = p.position[0][0], rootZ = p.position[0][2];
++        set(0, rootX);
++        set(1, p.position[0][1]);
++        set(2, rootZ);
++        const auto right = s.hips[0], left = s.hips[1];
++        const double heading = std::atan2(p.position[right][2] - p.position[left][2],
++                                          -(p.position[right][0] - p.position[left][0]));
++        set(3, std::cos(heading));
++        set(4, std::sin(heading));
++
++        const auto write_position = [&](std::size_t j) {
++            set(positions + j * 3, p.position[j][0] - rootX);
++            set(positions + j * 3 + 1, p.position[j][1]);
++            set(positions + j * 3 + 2, p.position[j][2] - rootZ);
++        };
++        if (c.kind == constraint_kind::full_body) {
++            for (std::size_t j = 0; j < J; ++j) write_position(j);
++            continue;
++        }
++
++        std::size_t effector = 0;
++        switch (c.kind) {
++        case constraint_kind::left_foot: effector = s.end_effectors[0]; break;
++        case constraint_kind::right_foot: effector = s.end_effectors[1]; break;
++        case constraint_kind::left_hand: effector = s.end_effectors[2]; break;
++        case constraint_kind::right_hand: effector = s.end_effectors[3]; break;
++        default: return std::unexpected("unknown constraint kind");
++        }
++        write_position(effector);
++        for (std::size_t j = 0; j < J; ++j)
++            if (s.parents[j] == static_cast<int>(effector)) write_position(j);
++        const mat3 &g = p.global[effector];
++        for (int d = 0; d < 6; ++d) set(rotations + effector * 6 + d, g[(d % 3) * 3 + d / 3]);
++    }
++    return rows;
++}
++
++} // namespace kimodo::detail
+diff --git a/src/constraints.hpp b/src/constraints.hpp
+new file mode 100644
+index 0000000..fe0e3ed
+--- /dev/null
++++ b/src/constraints.hpp
+@@ -0,0 +1,37 @@
++#pragma once
++
++#include <kimodo/kimodo.hpp>
++
++#include <cstddef>
++#include <expected>
++#include <span>
++#include <string>
++#include <vector>
++
++namespace kimodo::detail {
++
++struct skeleton_spec;
++
++// Raw (unnormalized) observed motion and its feature mask, [frames, motion_dim]
++// each, as upstream KimodoMotionRep.create_conditions writes them:
++//
++//   full body    smooth root xz (the pelvis's), root height, heading, every
++//                joint's position -- no rotations;
++//   root 2d      smooth root xz, and the heading when one is given;
++//   end effector smooth root xz, root height, heading, the effector's and its
++//                children's positions (wrist and hand ends, heel and toe) and
++//                the effector's global rotation.
++//
++// Joint positions are relative to the smooth root's xz, global rotations are
++// 6D (the first two columns). Constraints are in the canonical frame the model
++// generates in: the root starts at XZ = (0, 0) facing +Z.
++struct constraint_rows {
++    std::vector<float> observed;
++    std::vector<float> mask;
++};
++
++std::expected<constraint_rows, std::string> build_constraint_rows(
++    const skeleton_spec &skeleton, std::size_t frames,
++    std::span<const constraint> constraints);
++
++} // namespace kimodo::detail
+diff --git a/src/model.cpp b/src/model.cpp
+index 4b68fcc..e52bfd8 100644
+--- a/src/model.cpp
++++ b/src/model.cpp
+@@ -1,6 +1,7 @@
+ #include <kimodo/kimodo.hpp>
+ #include "gguf.hpp"
+ #include "skeleton.hpp"
++#include "constraints.hpp"
+ #ifdef KIMODO_HAVE_GGML
+ #include "ggml_weights.hpp"
+ #include "denoiser.hpp"
+@@ -117,6 +118,56 @@ std::expected<motion_data, std::string> model::generate_embedding(
+ #endif
+ }
+ 
++std::expected<motion_data, std::string> model::generate_embedding_constrained(
++    const std::array<float, embedding_width> &embedding, std::span<const constraint> constraints,
++    unsigned frames, unsigned steps, std::uint64_t seed, float text_cfg, float constraint_cfg) const {
++    if (constraints.empty())
++        return generate_embedding(embedding, frames, steps, seed, text_cfg, constraint_cfg);
++    if (frames < 2 || frames > 10000) return std::unexpected("frames must be in 2..10000");
++    if (steps == 0 || steps > 1000) return std::unexpected("diffusion_steps must be in 1..1000");
++    if (!std::isfinite(text_cfg) || !std::isfinite(constraint_cfg)) return std::unexpected("CFG weights must be finite");
++    for (float value : embedding) if (!std::isfinite(value)) return std::unexpected("embedding contains a non-finite value");
++#ifdef KIMODO_HAVE_GGML
++    auto rows = detail::build_constraint_rows(*impl_->skeleton, frames, constraints);
++    if (!rows) return std::unexpected(rows.error());
++    const std::lock_guard inference_lock(impl_->inference_mutex);
++    if (!impl_->weights) {
++        auto loaded = detail::ggml_motion_weights::load(impl_->motion_path);
++        if (!loaded) return std::unexpected(loaded.error());
++        impl_->weights = std::move(*loaded);
++    }
++    auto gm=impl_->weights->f32_values("stats.global_root.mean"), gs=impl_->weights->f32_values("stats.global_root.std");
++    auto bm=impl_->weights->f32_values("stats.body.mean"), bs=impl_->weights->f32_values("stats.body.std");
++    if (!gm || !gs || !bm || !bs) return std::unexpected("motion GGUF lacks normalization statistics");
++    const size_t motion_dim=impl_->skeleton->motion_dim(), body_dim=impl_->skeleton->body_dim();
++    if (gm->size()!=5 || gs->size()!=5 || bm->size()!=body_dim || bs->size()!=body_dim)
++        return std::unexpected("motion GGUF lacks compatible motion statistics");
++    // The model reads observed motion as it reads its own: normalized.
++    for (size_t row=0; row<frames; ++row) {
++        auto *value=rows->observed.data()+row*motion_dim;
++        for (size_t d=0; d<5; ++d) value[d]=(value[d]-(*gm)[d])/std::sqrt((*gs)[d]*(*gs)[d]+1.e-5F);
++        for (size_t d=0; d<body_dim; ++d) value[5+d]=(value[5+d]-(*bm)[d])/std::sqrt((*bs)[d]*(*bs)[d]+1.e-5F);
++    }
++    std::mt19937_64 rng(seed);
++    std::normal_distribution<float> normal(0.f, 1.f);
++    std::vector<float> noise(static_cast<size_t>(frames)*motion_dim);
++    for (float &value : noise) value = normal(rng);
++    auto sampled = detail::sample_motion_from_noise_conditioned(*impl_->weights, noise, embedding, rows->observed,
++                                                                rows->mask, 0.f, frames, steps, text_cfg, constraint_cfg);
++    if (!sampled) return std::unexpected(sampled.error());
++    auto decoded=detail::decode_motion(*sampled,frames,*impl_->skeleton,*gm,*gs,*bm,*bs);
++    if (!decoded) return std::unexpected(decoded.error());
++    motion_data result;
++    result.frames=frames; result.joints=static_cast<unsigned>(impl_->skeleton->joints());
++    result.local_rotations_xyzw=std::move(decoded->local_xyzw);
++    result.root_positions=std::move(decoded->root_positions);
++    return result;
++#else
++    (void) seed;
++    return std::unexpected("Kimodo was built without GGML support");
++#endif
++}
++
+ skeleton_info model::skeleton() const {
+     if (!impl_->skeleton) return {};
+     return {impl_->skeleton->key, impl_->skeleton->names, impl_->skeleton->parents, impl_->skeleton->offsets};

@@ -1,8 +1,10 @@
 #pragma once
 
 #include <PhResource.hpp>
+#include <PhVector.hpp>
 #include <memory>
 #include <string>
+#include <vector>
 
 // A motion described in words: what Kimodo is asked for, kept as an asset of
 // the project so that it can be asked again. Generate writes the motion beside
@@ -31,6 +33,10 @@ public:
   // 0: the Kimodo settings'.
   int getDiffusionSteps() const;
   void setDiffusionSteps(int steps);
+  // Where the root passes on the ground (x, z in metres; the motion starts at
+  // the origin facing -Z), evenly in time, the last at the end.
+  std::vector<PhVector2f> getWaypoints() const;
+  void setWaypoints(std::vector<PhVector2f> waypoints);
   // The BVH asset the last generation wrote (its .asset path); empty before.
   const std::string &getMotion() const;
   void setMotion(const std::string &assetPath);
