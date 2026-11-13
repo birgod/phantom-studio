@@ -16,7 +16,7 @@
 #include <vector>
 
 class PhInputForwarder;
-class PhUnexposedWindowPause;
+class PhRhiSlotFlip;
 class PhMainWindow;
 class QDialog;
 class QQuickItem;
@@ -268,7 +268,7 @@ private:
   std::unique_ptr<PhMainWindow> _mainWindow;
   std::unique_ptr<QTimer> _engineUpdateTimer;
   std::unique_ptr<PhInputForwarder> _inputForwarder;
-  std::unique_ptr<PhUnexposedWindowPause> _windowPause;
+  std::unique_ptr<PhRhiSlotFlip> _rhiSlotFlip;
   PhEditorHost *_host = nullptr;
   std::vector<PhPanelDescriptor> _pendingPanels;
   QString _activeDrag;
