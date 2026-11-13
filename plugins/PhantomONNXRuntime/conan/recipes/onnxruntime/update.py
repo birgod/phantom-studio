@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the conandata.yml of the prebuilt ONNX Runtime recipe for one version.
 
-    python3 update.py 1.31.1
+    python3 update.py 1.32.0
 
 Every archive a GitHub release of microsoft/onnxruntime has for a platform
 the recipe knows, with the sha256 GitHub publishes for it -- nothing is

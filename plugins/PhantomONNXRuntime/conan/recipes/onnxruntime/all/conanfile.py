@@ -12,7 +12,7 @@ required_conan_version = ">=2.1"
 # abseil, boost, onnx, re2, ...). conandata.yml is written by ../update.py.
 #
 # device picks the build: "cpu", or a GPU line the release publishes ("cuda12",
-# "cuda13" for 1.31). The GPU archives carry the CUDA execution provider but
+# "cuda13" for 1.32). The GPU archives carry the CUDA execution provider but
 # not CUDA itself: the CUDA runtime and cuDNN of that major version must be
 # installed where it runs (the provider is opened at run time; without them
 # a session falls back to the CPU or is refused, see PhOnnxSession).
