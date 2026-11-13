@@ -13,6 +13,7 @@
 #include <PhSceneContainer3dResource.hpp>
 #include <PhTextResource.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -1343,6 +1344,80 @@ TEST(PhAssetSaveStateTest, AnImportedAssetNeedsSavingUntilItsOverridesAre) {
       << "the .asset still says ClampToEdge";
   session.as.saveAssets();
   EXPECT_FALSE(session.as.isAssetModified(assetFile));
+}
+
+namespace {
+// A resource that counts how often it is saved: every read of `value` is one.
+class SweepCountedResource : public PhResource {
+public:
+  static inline std::atomic<int> reads{0};
+  double getValue() const {
+    ++reads;
+    return _value;
+  }
+  void setValue(double value) {
+    _value = value;
+    notifyPropertyChanged("value");
+  }
+  // As a remote tool or a script that sets a member directly: nothing said.
+  void setQuietly(double value) { _value = value; }
+
+private:
+  double _value = 0.0;
+};
+} // namespace
+
+PH_REGISTRATION {
+  PhType<SweepCountedResource>("SweepCountedResource")
+      .base_class<PhResource>()
+      .constructor<>()
+      .property("value", &SweepCountedResource::getValue,
+                &SweepCountedResource::setValue);
+}
+
+// update() looks at every asset every second, and saving a model's baked
+// clips is a hundred megabytes: an asset whose resources say nothing changed
+// is not saved again. What a save writes, and asking directly, still compare.
+TEST(PhAssetSaveStateTest, AnAssetNothingTouchedIsNotSavedAgainEverySecond) {
+  TempProject p;
+  PhFilePath::setAssetsRoot(p.assets.string());
+  PhResourceServer rs;
+  rs.initialize();
+  PhAssetServer as;
+  as.setResourceServer(&rs);
+  as.initialize();
+  const std::string path = (p.assets / "Counted.asset").string();
+  ASSERT_TRUE(as.createAsset("SweepCountedResource", path));
+  auto res =
+      std::dynamic_pointer_cast<SweepCountedResource>(as.openAsset(path));
+  ASSERT_NE(res, nullptr);
+
+  std::vector<bool> told;
+  const size_t listener = as.addModifiedCallback(
+      [&](const std::string &, bool modified) { told.push_back(modified); });
+  const auto sweep = [&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    as.update();
+  };
+  as.update(); // the first look, owed since someone listens
+  const int afterFirst = SweepCountedResource::reads;
+  sweep();
+  sweep();
+  EXPECT_EQ(SweepCountedResource::reads, afterFirst)
+      << "saved again with nothing changed";
+
+  res->setValue(2.0);
+  sweep();
+  EXPECT_GT(SweepCountedResource::reads, afterFirst);
+  EXPECT_EQ(told, std::vector<bool>{true});
+
+  // An edit nothing announced is still found by whoever asks, and by a save.
+  ASSERT_TRUE(as.saveInstanceAsset(path));
+  as.update();
+  res->setQuietly(3.0);
+  EXPECT_TRUE(as.isAssetModified(path));
+  as.removeModifiedCallback(listener);
+  rs.finalize();
 }
 
 // Whoever shows it is told from update(), without asking -- an edit made

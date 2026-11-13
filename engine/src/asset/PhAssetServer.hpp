@@ -285,11 +285,16 @@ private:
   // A resource as its file holds it: what the next save diffs against. For a
   // source-backed one, what its file produced before its overrides; for an
   // instance-backed one, what its .res says. Keyed by asset id.
+  //
+  // Shared and never changed in place: pendingSave() takes the baseline out of
+  // the lock to compare against, and a model's animation clips save to
+  // hundreds of thousands of archive nodes.
   struct SourceBaseline {
     std::weak_ptr<PhResource> resource;
     bool instanceData = false;
-    PhArchive state;
-    std::unordered_map<std::string, PhArchive> subresources; // by local id
+    std::shared_ptr<const PhArchive> state;
+    std::unordered_map<std::string, std::shared_ptr<const PhArchive>>
+        subresources; // by local id
   };
   std::mutex _baselineMutex;
   std::unordered_map<std::string, SourceBaseline> _baselines;
@@ -305,4 +310,14 @@ private:
   std::atomic<bool> _modifiedCheckOwed{true};
   uint64_t _lastModifiedCheckNs = 0;
   size_t _historyCallback = 0;
+  // What update() last found for each asset, and the property revisions of
+  // its resource and subresources then. update() thread only.
+  struct SweepMemo {
+    uint64_t revisions = 0;
+    uint64_t checkedNs = 0;
+    bool modified = false;
+  };
+  std::unordered_map<std::string, SweepMemo> _sweepMemo; // canonical path
+  bool sweepFindsModified(const std::string &canonicalPath, uint64_t nowNs);
+  uint64_t revisionsOf(const std::string &canonicalPath);
 };

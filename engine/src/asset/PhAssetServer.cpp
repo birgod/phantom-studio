@@ -326,6 +326,7 @@ void PhAssetServer::finalize() {
   _byPath.clear();
   _importers.clear();
   _mounts.clear();
+  _sweepMemo.clear();
   std::lock_guard lock(_baselineMutex);
   _baselines.clear();
 }
@@ -817,7 +818,7 @@ void PhAssetServer::trackResource(const PhAsset &asset,
 
   SourceBaseline baseline;
   baseline.resource = resource;
-  baseline.state = editableState(*resource);
+  baseline.state = std::make_shared<const PhArchive>(editableState(*resource));
   // A .res holds the whole resource and has no overrides: what it says is
   // what was just read from it.
   if (isInstanceData(resolveSource(asset))) {
@@ -830,7 +831,8 @@ void PhAssetServer::trackResource(const PhAsset &asset,
   if (container)
     for (const auto &entry : container->getResourceEntries())
       if (entry.resource)
-        baseline.subresources[entry.id] = editableState(*entry.resource);
+        baseline.subresources[entry.id] =
+            std::make_shared<const PhArchive>(editableState(*entry.resource));
 
   applyArchive(*resource, asset.overrides);
   if (container && asset.subresourceOverrides.isObject())
@@ -933,7 +935,7 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) {
     SourceBaseline &baseline = _baselines[asset.id];
     baseline.resource = res;
     baseline.instanceData = true;
-    baseline.state = editableState(*res);
+    baseline.state = std::make_shared<const PhArchive>(editableState(*res));
   }
   _modifiedCheckOwed = true;
   return true;
@@ -966,13 +968,15 @@ PhAssetServer::pendingSave(const std::string &canonicalPath) {
   if (!resource || resource->getState() == ResourceState::Loading)
     return pending;
 
+  if (!baseline.state)
+    return pending;
   if (baseline.instanceData) {
     pending.modified = asset.mode == PhAssetMode::Internal &&
-                       !(editableState(*resource) == baseline.state);
+                       !(editableState(*resource) == *baseline.state);
     return pending;
   }
 
-  pending.overrides = changedMembers(baseline.state, editableState(*resource));
+  pending.overrides = changedMembers(*baseline.state, editableState(*resource));
   // Overrides of subresources the file no longer has are kept: the model may
   // be mid-way through being re-exported, and the next read may bring them
   // back.
@@ -980,10 +984,11 @@ PhAssetServer::pendingSave(const std::string &canonicalPath) {
   if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
     for (const auto &entry : container->getResourceEntries()) {
       const auto base = baseline.subresources.find(entry.id);
-      if (!entry.resource || base == baseline.subresources.end())
+      if (!entry.resource || base == baseline.subresources.end() ||
+          !base->second)
         continue;
       PhArchive changed =
-          changedMembers(base->second, editableState(*entry.resource));
+          changedMembers(*base->second, editableState(*entry.resource));
       if (changed.isNull())
         pending.subresources.remove(entry.id);
       else
@@ -1023,6 +1028,60 @@ void PhAssetServer::saveAssets() {
     saveInstanceAsset(path);
     saveOverrides(path);
   }
+}
+
+// The property revisions of the asset's open resource and its subresources,
+// folded into one; 0 when nothing of it is open to compare.
+uint64_t PhAssetServer::revisionsOf(const std::string &canonicalPath) {
+  const auto known = _byPath.find(canonicalPath);
+  if (known == _byPath.end())
+    return 0;
+  std::shared_ptr<PhResource> resource;
+  {
+    std::lock_guard lock(_baselineMutex);
+    const auto it = _baselines.find(known->second.id);
+    if (it == _baselines.end())
+      return 0;
+    resource = it->second.resource.lock();
+  }
+  if (!resource || resource->getState() == ResourceState::Loading)
+    return 0;
+  uint64_t folded = 1469598103934665603ull;
+  const auto fold = [&folded](uint64_t value) {
+    folded = (folded ^ value) * 1099511628211ull;
+  };
+  fold(reinterpret_cast<uintptr_t>(resource.get()));
+  fold(resource->getPropertyRevision());
+  if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
+    for (const auto &entry : container->getResourceEntries())
+      if (entry.resource) {
+        fold(reinterpret_cast<uintptr_t>(entry.resource.get()));
+        fold(entry.resource->getPropertyRevision());
+      }
+  return folded ? folded : 1;
+}
+
+// Saving a model whose clips are baked keys means saving hundreds of thousands
+// of archive nodes: every second, that was tens of milliseconds of the GUI
+// thread and a hundred megabytes allocated and dropped. An asset is compared
+// again when its resources say they changed, or after a while for the edits
+// that do not say so (a remote tool or a script setting a property directly).
+// What a save writes is always compared afresh (pendingSave).
+bool PhAssetServer::sweepFindsModified(const std::string &canonicalPath,
+                                       uint64_t nowNs) {
+  constexpr uint64_t kRecheckNs = 10'000'000'000;
+  const uint64_t revisions = revisionsOf(canonicalPath);
+  if (revisions == 0) {
+    _sweepMemo.erase(canonicalPath);
+    return pendingSave(canonicalPath).modified;
+  }
+  if (const auto memo = _sweepMemo.find(canonicalPath);
+      memo != _sweepMemo.end() && memo->second.revisions == revisions &&
+      nowNs - memo->second.checkedNs < kRecheckNs)
+    return memo->second.modified;
+  const bool modified = pendingSave(canonicalPath).modified;
+  _sweepMemo[canonicalPath] = {revisions, nowNs, modified};
+  return modified;
 }
 
 bool PhAssetServer::isAssetModified(const std::string &assetPath) {
@@ -1080,9 +1139,13 @@ void PhAssetServer::update() {
     return;
   _lastModifiedCheckNs = nowNs;
 
+  // Something was done through the commands (which set properties without
+  // telling the resource) or the set of assets changed: look at everything.
+  if (owed)
+    _sweepMemo.clear();
   std::set<std::string> now;
   for (const auto &[path, asset] : _byPath)
-    if (pendingSave(path).modified)
+    if (sweepFindsModified(path, nowNs))
       now.insert(path);
 
   std::vector<std::pair<std::string, bool>> changes;
@@ -1568,9 +1631,12 @@ void PhAssetServer::followSourceMove(const std::string &assetId,
   const PhArchive moved = changedMembers(before, editableState(resource));
   std::lock_guard lock(_baselineMutex);
   if (auto it = _baselines.find(assetId);
-      it != _baselines.end() && moved.isObject())
+      it != _baselines.end() && it->second.state && moved.isObject()) {
+    auto state = std::make_shared<PhArchive>(*it->second.state);
     for (const auto &[key, value] : moved.members())
-      it->second.state[key] = value;
+      (*state)[key] = value;
+    it->second.state = std::move(state);
+  }
 }
 
 void PhAssetServer::relocate(const std::string &oldPath,
