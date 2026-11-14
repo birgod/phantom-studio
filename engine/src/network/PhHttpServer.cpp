@@ -64,6 +64,8 @@ void installRoute(httplib::Server &server, const Route &route) {
     PhHttpServer::Reply reply;
     handler(toRequest(req), reply);
     res.status = reply.status;
+    for (const auto &[key, value] : reply.headers)
+      res.set_header(key, value);
     res.set_content(reply.body, reply.contentType);
   };
   if (route.method == "GET") {

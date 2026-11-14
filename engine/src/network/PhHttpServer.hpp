@@ -7,6 +7,8 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 class PhHttpSseSink;
 
@@ -30,6 +32,8 @@ public:
     int status = 200;
     std::string body;
     std::string contentType = "text/plain";
+    // More headers: a 401's WWW-Authenticate, a Location.
+    std::vector<std::pair<std::string, std::string>> headers;
 
     PH_API void set(int status, std::string body,
                     std::string contentType = "text/plain");

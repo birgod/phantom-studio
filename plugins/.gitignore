@@ -16,6 +16,8 @@
 !PhantomASIO/**
 !PhantomAssimp/
 !PhantomAssimp/**
+!PhantomAXIS/
+!PhantomAXIS/**
 !PhantomAzureKinect/
 !PhantomAzureKinect/**
 !PhantomBox2D/

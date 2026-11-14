@@ -1,0 +1,10 @@
+[plugin]
+id = "AXIS"
+name = "AXIS"
+version = "0.1.0"
+module = "AXIS"
+api = "1"
+author = "Phantom Studio contributors"
+description = "AXIS network cameras over VAPIX: the picture (Motion JPEG over HTTP, at the resolution and rate asked for) as a camera device, with the camera's model and AXIS OS version, behind Digest or Basic authentication."
+category = "Hardware"
+default_enabled = true
