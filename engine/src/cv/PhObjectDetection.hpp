@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhMlTypes.hpp"
+#include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -55,6 +56,28 @@ class PhTensor;
 
 enum class PhDetectorKind : uint8_t { Unknown, Yolox, Detr, DetrHead };
 
+// How a picture is fitted to the model's input. Each kind was trained one way
+// (Native), which is usually the best; the other is there to be tried.
+enum class PhDetectorResize : uint8_t {
+  Native,    // YOLOX letterboxed, a DETR stretched
+  Letterbox, // all of the picture, its aspect kept, in the top-left corner;
+             // the rest grey (114)
+  Stretch,   // all of the input, the aspect not kept
+};
+
+// How what was found -- by one model, or by several models, a mirrored
+// picture and a part looked at again (PhDetectionPlan) -- comes down to one
+// box for one thing. Class-blind: one car found as a car and as a truck is
+// one thing.
+enum class PhDetectionMerge : uint8_t {
+  Nms,     // of boxes overlapping more than the overlap, the surest
+  SoftNms, // each box's score lowered by how much a surer one overlaps it
+           // (Gaussian, Bodla et al. 2017): neighbours kept, less sure
+  Wbf,     // boxes overlapping more than the overlap averaged into one,
+           // weighted by score (Solovyev et al. 2021): what several looks
+           // agree on, surer than what one saw
+};
+
 struct PH_API PhDetection {
   // Pixels of the picture, (0, 0) its top-left corner.
   float x = 0.0f, y = 0.0f, width = 0.0f, height = 0.0f;
@@ -100,6 +123,62 @@ PH_API std::vector<PhDetection> phDecodeDetrHead(const PhTensor &logits,
 // The index of COCO's category id among the 80 classes (phCocoLabel's), or -1
 // for an id none of them has.
 PH_API int phCocoIndexOfCategory(int categoryId);
+
+// Soft-NMS, Gaussian: the surest first, each other box's score times
+// exp(-overlap^2 / sigma) for each surer one; less than minScore is left out.
+// Surest first.
+PH_API std::vector<PhDetection> phSoftNms(std::vector<PhDetection> found,
+                                          float sigma = 0.5f,
+                                          float minScore = 0.1f);
+
+// What one look found, and where it looked: a box whose centre is outside
+// `region` is not one this look could have seen, so it does not count against
+// it. `weight` is how much it is trusted next to the others.
+struct PhDetectionLook {
+  std::vector<PhDetection> found;
+  float x = 0.0f, y = 0.0f, width = 0.0f, height = 0.0f;
+  float weight = 1.0f;
+};
+
+// Weighted boxes fusion across looks, class-blind: boxes overlapping a fused
+// box more than `overlap` join it, its corners their score-weighted mean, its
+// class the one with the most score. Its score is their weighted mean score,
+// times the share of the looks that could have seen it that did -- one look
+// of two that saw something is half as sure. Less than minScore is left out.
+// Surest first.
+PH_API std::vector<PhDetection>
+phFuseBoxes(const std::vector<PhDetectionLook> &looks, float overlap = 0.55f,
+            float minScore = 0.1f);
+
+class PhObjectDetector;
+
+// What a picture is looked at with, and how what is found comes together.
+struct PhDetectionPlan {
+  float minScore = 0.1f;
+  // Boxes overlapping more than this are one thing (NMS, WBF; YOLOX's own
+  // NMS before a soft or a fused merge is not done).
+  float overlap = 0.45f;
+  PhDetectionMerge merge = PhDetectionMerge::Nms;
+  float softSigma = 0.5f;
+  // Also the picture mirrored left to right (test-time augmentation).
+  bool flip = false;
+  // A part of the picture looked at again on its own, filling the model's
+  // input: fractions of the picture, min and max corners. The same corners
+  // for none. Far things are larger there; boxes cut by its inner edges are
+  // left to the whole picture's look.
+  PhVector2f focusMin = PhVector2f(0.0f, 0.0f);
+  PhVector2f focusMax = PhVector2f(0.0f, 0.0f);
+  // Only the part, not the whole picture.
+  bool focusOnly = false;
+  // Lower-case class names kept, before merging; empty keeps all.
+  std::vector<std::string> classes;
+};
+
+// Each detector on each look the plan asks for, merged as it asks: the most
+// certain first, in the picture's pixels.
+PH_API std::vector<PhDetection>
+phDetect(const std::vector<PhObjectDetector *> &detectors,
+         const PhImage &picture, const PhDetectionPlan &plan);
 
 // Intersection over union of two boxes; 0 when either is empty.
 PH_API float phDetectionOverlap(const PhDetection &a, const PhDetection &b);
@@ -148,6 +227,8 @@ public:
   // preprocessor_config's: RF-DETR-S 512, -M 576); 0 is 640, what most are
   // trained at. A fixed size is the model's own whatever this says.
   void setFreeInputSize(int size);
+  void setResize(PhDetectorResize resize);
+  PhDetectorResize resize() const;
 
   // An RGB8 or RGBA8 picture; empty on failure. `overlap` is YOLOX's: a DETR
   // gives one box for one thing.

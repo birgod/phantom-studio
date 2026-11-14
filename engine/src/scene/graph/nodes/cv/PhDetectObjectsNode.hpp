@@ -2,7 +2,9 @@
 
 #include "PhApi.hpp"
 #include "PhAsyncGraphNode.hpp"
+#include "PhObjectDetection.hpp"
 #include "PhRef.hpp"
+#include "PhVector.hpp"
 #include <memory>
 #include <string>
 
@@ -29,6 +31,10 @@ public:
 
   PhRef<PhModelResource> getModel() const;
   void setModel(PhRef<PhModelResource> model);
+  // A second detector on the same looks, merged with the first's (an
+  // ensemble: WBF is the merge for it). None by default.
+  PhRef<PhModelResource> getExtraModel() const;
+  void setExtraModel(PhRef<PhModelResource> model);
   float getMinScore() const;
   void setMinScore(float score);
   float getOverlap() const;
@@ -43,6 +49,22 @@ public:
   // For a bare DETR head whose graph does not normalise the picture itself.
   bool getImageNetValues() const;
   void setImageNetValues(bool imageNet);
+  // How the picture is fitted to the model (PhDetectorResize), and how what
+  // is found comes together (PhDetectionMerge, PhDetectionPlan).
+  PhDetectorResize getResize() const;
+  void setResize(PhDetectorResize resize);
+  PhDetectionMerge getMerge() const;
+  void setMerge(PhDetectionMerge merge);
+  float getSoftSigma() const;
+  void setSoftSigma(float sigma);
+  bool getFlip() const;
+  void setFlip(bool flip);
+  PhVector2f getFocusMin() const;
+  void setFocusMin(PhVector2f corner);
+  PhVector2f getFocusMax() const;
+  void setFocusMax(PhVector2f corner);
+  bool getFocusOnly() const;
+  void setFocusOnly(bool only);
 
   bool prepareJob() override;
   void runJob() override;

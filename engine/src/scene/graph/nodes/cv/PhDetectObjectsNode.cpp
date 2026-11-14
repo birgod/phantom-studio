@@ -35,23 +35,47 @@ PhImagePainter::Colour colourOf(int label) {
 
 } // namespace
 
+// One model and the detector open on it.
+struct Slot {
+  std::string loadedPath;
+  std::unique_ptr<PhObjectDetector> detector;
+
+  // Empty when it is ready, or when there is no model and none is needed.
+  std::string load(const std::shared_ptr<PhModelResource> &model) {
+    const std::string path = model ? model->path() : std::string();
+    if (path != loadedPath || (!path.empty() && !detector)) {
+      loadedPath = path;
+      detector.reset();
+      if (path.empty())
+        return {};
+      auto session = model->openWorkerSession();
+      if (!session)
+        return "The model does not load (an ML backend such as ONNX Runtime "
+               "may be off).";
+      detector = std::make_unique<PhObjectDetector>(std::move(session));
+    }
+    if (detector && !detector->isValid())
+      return detector->problem();
+    return {};
+  }
+};
+
 struct PhDetectObjectsNode::Impl {
   PhRef<PhModelResource> model;
-  float minScore = 0.1f;
-  float overlap = 0.45f;
+  PhRef<PhModelResource> extraModel;
+  PhDetectionPlan plan;
   std::string classes;
   int inputSize = 0;
   bool imageNet = false;
+  PhDetectorResize resize = PhDetectorResize::Native;
 
   // The job's.
-  std::shared_ptr<PhModelResource> jobModel;
-  float jobMinScore = 0.1f;
-  float jobOverlap = 0.45f;
+  std::shared_ptr<PhModelResource> jobModel, jobExtraModel;
+  PhDetectionPlan jobPlan;
   int jobInputSize = 0;
   bool jobImageNet = false;
-  std::vector<std::string> jobClasses;
-  std::string loadedPath;
-  std::unique_ptr<PhObjectDetector> detector;
+  PhDetectorResize jobResize = PhDetectorResize::Native;
+  Slot main, extra;
   std::shared_ptr<PhImage> picture;
   const PhImage *lastPicture = nullptr;
   uint64_t lastRevision = 0;
@@ -85,22 +109,43 @@ void PhDetectObjectsNode::setModel(PhRef<PhModelResource> model) {
   _impl->model = std::move(model);
   notifyPropertyChanged("model");
 }
-float PhDetectObjectsNode::getMinScore() const { return _impl->minScore; }
-void PhDetectObjectsNode::setMinScore(float score) {
-  score = std::clamp(score, 0.0f, 1.0f);
-  if (_impl->minScore == score)
-    return;
-  _impl->minScore = score;
-  notifyPropertyChanged("minScore");
+PhRef<PhModelResource> PhDetectObjectsNode::getExtraModel() const {
+  return _impl->extraModel;
 }
-float PhDetectObjectsNode::getOverlap() const { return _impl->overlap; }
-void PhDetectObjectsNode::setOverlap(float overlap) {
-  overlap = std::clamp(overlap, 0.0f, 1.0f);
-  if (_impl->overlap == overlap)
+void PhDetectObjectsNode::setExtraModel(PhRef<PhModelResource> model) {
+  if (_impl->extraModel.shared() == model.shared())
     return;
-  _impl->overlap = overlap;
-  notifyPropertyChanged("overlap");
+  _impl->extraModel = std::move(model);
+  notifyPropertyChanged("extraModel");
 }
+
+#define PH_DETECT_FIELD(Type, Getter, Setter, member, name, limit)             \
+  Type PhDetectObjectsNode::Getter() const { return _impl->member; }           \
+  void PhDetectObjectsNode::Setter(Type value) {                               \
+    value = limit;                                                             \
+    if (_impl->member == value)                                                \
+      return;                                                                  \
+    _impl->member = value;                                                     \
+    notifyPropertyChanged(name);                                               \
+  }
+PH_DETECT_FIELD(float, getMinScore, setMinScore, plan.minScore, "minScore",
+                std::clamp(value, 0.0f, 1.0f))
+PH_DETECT_FIELD(float, getOverlap, setOverlap, plan.overlap, "overlap",
+                std::clamp(value, 0.0f, 1.0f))
+PH_DETECT_FIELD(PhDetectorResize, getResize, setResize, resize, "resize",
+                value)
+PH_DETECT_FIELD(PhDetectionMerge, getMerge, setMerge, plan.merge, "merge",
+                value)
+PH_DETECT_FIELD(float, getSoftSigma, setSoftSigma, plan.softSigma,
+                "softSigma", std::max(value, 0.01f))
+PH_DETECT_FIELD(bool, getFlip, setFlip, plan.flip, "flip", value)
+PH_DETECT_FIELD(PhVector2f, getFocusMin, setFocusMin, plan.focusMin,
+                "focusMin", value)
+PH_DETECT_FIELD(PhVector2f, getFocusMax, setFocusMax, plan.focusMax,
+                "focusMax", value)
+PH_DETECT_FIELD(bool, getFocusOnly, setFocusOnly, plan.focusOnly, "focusOnly",
+                value)
+#undef PH_DETECT_FIELD
 const std::string &PhDetectObjectsNode::getClasses() const {
   return _impl->classes;
 }
@@ -138,11 +183,12 @@ bool PhDetectObjectsNode::prepareJob() {
   _impl->lastRevision = revision;
   _impl->picture = std::move(picture);
   _impl->jobModel = _impl->model.shared();
-  _impl->jobMinScore = _impl->minScore;
-  _impl->jobOverlap = _impl->overlap;
-  _impl->jobClasses = classList(_impl->classes);
+  _impl->jobExtraModel = _impl->extraModel.shared();
+  _impl->jobPlan = _impl->plan;
+  _impl->jobPlan.classes = classList(_impl->classes);
   _impl->jobInputSize = _impl->inputSize;
   _impl->jobImageNet = _impl->imageNet;
+  _impl->jobResize = _impl->resize;
   return true;
 }
 
@@ -151,29 +197,25 @@ void PhDetectObjectsNode::runJob() {
   _impl->shown = nullptr;
   _impl->count = 0;
   _impl->error.clear();
-  const std::string path =
-      _impl->jobModel ? _impl->jobModel->path() : std::string();
-  if (path != _impl->loadedPath || !_impl->detector) {
-    _impl->loadedPath = path;
-    _impl->detector.reset();
-    if (path.empty()) {
-      _impl->error = "Choose a detector model (.onnx: YOLOX or RT-DETR).";
-      return;
-    }
-    auto session = _impl->jobModel->openWorkerSession();
-    if (!session) {
-      _impl->error = "The model does not load (an ML backend such as ONNX "
-                     "Runtime may be off).";
-      return;
-    }
-    _impl->detector = std::make_unique<PhObjectDetector>(std::move(session));
-  }
-  if (!_impl->detector->isValid()) {
-    _impl->error = _impl->detector->problem();
+  if (!_impl->jobModel || _impl->jobModel->path().empty()) {
+    _impl->error = "Choose a detector model (.onnx: YOLOX or RT-DETR).";
     return;
   }
-  _impl->detector->setFreeInputSize(_impl->jobInputSize);
-  _impl->detector->setImageNetValues(_impl->jobImageNet);
+  if (_impl->error = _impl->main.load(_impl->jobModel); !_impl->error.empty())
+    return;
+  if (_impl->error = _impl->extra.load(_impl->jobExtraModel);
+      !_impl->error.empty()) {
+    _impl->error = "The extra model: " + _impl->error;
+    return;
+  }
+  std::vector<PhObjectDetector *> detectors;
+  for (Slot *slot : {&_impl->main, &_impl->extra})
+    if (slot->detector) {
+      slot->detector->setFreeInputSize(_impl->jobInputSize);
+      slot->detector->setImageNetValues(_impl->jobImageNet);
+      slot->detector->setResize(_impl->jobResize);
+      detectors.push_back(slot->detector.get());
+    }
   const PhPixelFormat format = _impl->picture->format();
   const auto picture =
       format == PhPixelFormat::RGB8 || format == PhPixelFormat::RGBA8
@@ -185,26 +227,34 @@ void PhDetectObjectsNode::runJob() {
   }
 
   const auto began = std::chrono::steady_clock::now();
-  std::vector<PhDetection> found =
-      _impl->detector->detect(*picture, _impl->jobMinScore, _impl->jobOverlap);
+  const std::vector<PhDetection> kept =
+      phDetect(detectors, *picture, _impl->jobPlan);
   _impl->milliseconds = std::chrono::duration<double, std::milli>(
                             std::chrono::steady_clock::now() - began)
                             .count();
-  if (!_impl->jobClasses.empty())
-    std::erase_if(found, [&](const PhDetection &d) {
-      return std::ranges::find(_impl->jobClasses,
-                               std::string(phCocoLabel(d.label))) ==
-             _impl->jobClasses.end();
-    });
-  // Of boxes on one thing only the surest: YOLOX's decode has done so
-  // already, a DETR's queries have not.
-  const std::vector<PhDetection> kept =
-      phKeepSurest(std::move(found), _impl->jobOverlap);
 
   const int w = picture->width(), h = picture->height();
   std::vector<float> rows;
   rows.reserve(kept.size() * kColumns);
   _impl->shown = PhImageOps::convert(*picture, PhPixelFormat::RGBA8);
+  // The part looked at again, as a frame.
+  if (const PhDetectionPlan &p = _impl->jobPlan;
+      _impl->shown && p.focusMin != p.focusMax) {
+    const PhImagePainter paint{_impl->shown->data(), w, h};
+    const float x0 = std::clamp(std::min(p.focusMin.x(), p.focusMax.x()),
+                                0.0f, 1.0f) * (w - 1);
+    const float y0 = std::clamp(std::min(p.focusMin.y(), p.focusMax.y()),
+                                0.0f, 1.0f) * (h - 1);
+    const float x1 = std::clamp(std::max(p.focusMin.x(), p.focusMax.x()),
+                                0.0f, 1.0f) * (w - 1);
+    const float y1 = std::clamp(std::max(p.focusMin.y(), p.focusMax.y()),
+                                0.0f, 1.0f) * (h - 1);
+    const PhImagePainter::Colour grey{160, 160, 160};
+    paint.line(x0, y0, x1, y0, 1, grey);
+    paint.line(x1, y0, x1, y1, 1, grey);
+    paint.line(x1, y1, x0, y1, 1, grey);
+    paint.line(x0, y1, x0, y0, 1, grey);
+  }
   for (const PhDetection &d : kept) {
     rows.insert(rows.end(), {d.x, d.y, d.width, d.height, d.score,
                              static_cast<float>(d.label)});
@@ -248,6 +298,17 @@ void PhDetectObjectsNode::onAsyncReset() {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhDetectorResize>("DetectorResize")
+      .module("SceneGraph")
+      .value("Native", PhDetectorResize::Native)
+      .value("Letterbox", PhDetectorResize::Letterbox)
+      .value("Stretch", PhDetectorResize::Stretch);
+  PhEnum<PhDetectionMerge>("DetectionMerge")
+      .module("SceneGraph")
+      .value("NMS", PhDetectionMerge::Nms)
+      .value("Soft-NMS", PhDetectionMerge::SoftNms)
+      .value("WBF", PhDetectionMerge::Wbf);
+
   PhType<PhDetectObjectsNode>("DetectObjectsNode")
       .module("SceneGraph")
       .constructor<>()
@@ -261,6 +322,13 @@ PH_REGISTRATION {
             "The detector (.onnx): YOLOX as Megvii's export_onnx.py exports "
             "it, or the RT-DETR family (RT-DETRv2 / v4, D-FINE, DEIM) with "
             "the postprocessor in the graph.")
+      .property("extraModel", &PhDetectObjectsNode::getExtraModel,
+                &PhDetectObjectsNode::setExtraModel)
+      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::Description,
+            "A second detector on the same pictures, its boxes merged with "
+            "the first's: an ensemble (WBF is the merge for it). Empty for "
+            "none.")
       .property("minScore", &PhDetectObjectsNode::getMinScore,
                 &PhDetectObjectsNode::setMinScore)
       .meta(PhMeta::Min, 0.0)
@@ -294,5 +362,45 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "For a bare DETR head whose graph does not normalise the picture "
             "(preprocessor_config's do_normalize true): less ImageNet's mean "
-            "over its deviation, not 0..1.");
+            "over its deviation, not 0..1.")
+      .property("resize", &PhDetectObjectsNode::getResize,
+                &PhDetectObjectsNode::setResize)
+      .meta(PhMeta::Description,
+            "How the picture is fitted to the model. Native: as it was "
+            "trained (YOLOX letterboxed, a DETR stretched). Letterbox: its "
+            "aspect kept, the rest grey. Stretch: the aspect not kept.")
+      .property("merge", &PhDetectObjectsNode::getMerge,
+                &PhDetectObjectsNode::setMerge)
+      .meta(PhMeta::Description,
+            "How overlapping boxes become one, whatever class each says. "
+            "NMS: the surest. Soft-NMS: the others kept, less sure the more "
+            "they overlap it. WBF: averaged, surer the more looks (models, "
+            "mirror, focus) agree.")
+      .property("softSigma", &PhDetectObjectsNode::getSoftSigma,
+                &PhDetectObjectsNode::setSoftSigma)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "Soft-NMS: how gently overlap lowers a score (larger is "
+            "gentler).")
+      .property("flip", &PhDetectObjectsNode::getFlip,
+                &PhDetectObjectsNode::setFlip)
+      .meta(PhMeta::Description,
+            "Also look at the picture mirrored left to right, and merge: "
+            "twice the time.")
+      .property("focusMin", &PhDetectObjectsNode::getFocusMin,
+                &PhDetectObjectsNode::setFocusMin)
+      .meta(PhMeta::Description,
+            "A part of the picture looked at again on its own, filling the "
+            "model's input -- far things are larger there: its top-left "
+            "corner, as fractions of the picture. The same as Focus Max for "
+            "none.")
+      .property("focusMax", &PhDetectObjectsNode::getFocusMax,
+                &PhDetectObjectsNode::setFocusMax)
+      .meta(PhMeta::Description,
+            "The part's bottom-right corner, as fractions of the picture.")
+      .property("focusOnly", &PhDetectObjectsNode::getFocusOnly,
+                &PhDetectObjectsNode::setFocusOnly)
+      .meta(PhMeta::Description,
+            "Look at the part only, not the whole picture.");
 }

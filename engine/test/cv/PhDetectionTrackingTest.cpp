@@ -488,10 +488,14 @@ TEST(PhTrackDetectionsNode, DrawsItsTracksAndSaysWhoCameAndWent) {
 // sizes of one view share them. forward / backward are the fewest and most
 // crossings that are right (a car still on its way when the clip ends may or
 // may not be over the line).
-// Optional: "inputSize" and "imageNet" for a DETR (PhObjectDetector's free
-// input size and values), "options" for the backend ({"intraOpThreads":
-// "1"}), "stride" to track every stride-th of the pictures detected, and
-// "cache", a folder keeping what was detected for the next run.
+// Optional: "model2", a second detector merged with the first; "inputSize"
+// and "imageNet" for a DETR (PhObjectDetector's free input size and values);
+// "resize" ("native", "letterbox", "stretch"); "merge" ("nms", "soft", "wbf")
+// and "softSigma"; "flip"; "focus" [x0, y0, x1, y1] as fractions and
+// "focusOnly" (PhDetectionPlan); "options" for the backend
+// ({"intraOpThreads": "1"}); "stride" to track every stride-th of the
+// pictures detected; and "cache", a folder keeping what was detected for the
+// next run.
 // Relative paths are from the JSON's folder. PHANTOM_GATE_LOG, a folder, gets
 // each clip's tracks as CSV, a file for each method.
 TEST(PhGateClips, CountWhatWasCountedByEye) {
@@ -510,40 +514,75 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
   ASSERT_TRUE(PhEngine::getInstance().initialize());
   auto *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
   ASSERT_NE(ml, nullptr);
-  PhModelDesc desc;
-  desc.path = resolve(j.at("model").get<std::string>()).string();
-  // Backend options as the manifest gives them ({"intraOpThreads": "1"}).
-  if (j.contains("options"))
-    for (const auto &[key, value] : j["options"].items())
-      desc.options[key] = value.get<std::string>();
-  {
-    const auto session = ml->createSession(desc);
-    ASSERT_TRUE(session);
-    const auto print = [](const char *what, const PhTensorSpec &spec) {
-      std::cout << "  " << what << " " << spec.name << " [";
-      for (const int64_t d : spec.shape)
-        std::cout << " " << d;
-      std::cout << " ]\n";
-    };
-    for (const auto &spec : session->inputSpecs())
-      print("in ", spec);
-    for (const auto &spec : session->outputSpecs())
-      print("out", spec);
-  }
-  // Gone before the engine is: its session is the ONNX plugin's.
-  auto detector = std::make_unique<PhObjectDetector>(ml->createSession(desc));
-  ASSERT_TRUE(detector->isValid()) << detector->problem();
-  detector->setImageNetValues(j.value("imageNet", false));
-  detector->setFreeInputSize(j.value("inputSize", 0));
-  std::cout << "detector: " << desc.path << std::endl;
-
-  const float minScore = j.value("minScore", 0.1f);
-  const float overlapLimit = j.value("overlap", 0.45f);
-  std::set<std::string> keep;
+  // How the pictures are looked at, as the manifest says.
+  PhDetectionPlan plan;
+  plan.minScore = j.value("minScore", 0.1f);
+  plan.overlap = j.value("overlap", 0.45f);
   for (const auto part : PhString::split(j.value("classes", ""), ','))
     if (const auto name = PhString::trim(part); !name.empty())
-      keep.insert(PhString::toLower(name));
+      plan.classes.push_back(PhString::toLower(name));
+  const std::string resize = j.value("resize", "native");
+  const PhDetectorResize resizeMode =
+      resize == "letterbox" ? PhDetectorResize::Letterbox
+      : resize == "stretch" ? PhDetectorResize::Stretch
+                            : PhDetectorResize::Native;
+  const std::string merge = j.value("merge", "nms");
+  plan.merge = merge == "soft"  ? PhDetectionMerge::SoftNms
+               : merge == "wbf" ? PhDetectionMerge::Wbf
+                                : PhDetectionMerge::Nms;
+  plan.softSigma = j.value("softSigma", 0.5f);
+  plan.flip = j.value("flip", false);
+  if (j.contains("focus")) {
+    const auto &f = j["focus"];
+    plan.focusMin = PhVector2f(f[0].get<float>(), f[1].get<float>());
+    plan.focusMax = PhVector2f(f[2].get<float>(), f[3].get<float>());
+  }
+  plan.focusOnly = j.value("focusOnly", false);
   const int every = std::max(1, j.value("every", 1));
+
+  // "model", and "model2" for an ensemble. Gone before the engine is: their
+  // sessions are the ONNX plugin's.
+  std::vector<std::unique_ptr<PhObjectDetector>> owned;
+  std::vector<PhObjectDetector *> detectors;
+  std::string tag;
+  for (const char *key : {"model", "model2"}) {
+    if (!j.contains(key))
+      continue;
+    PhModelDesc desc;
+    desc.path = resolve(j[key].get<std::string>()).string();
+    // Backend options as the manifest gives them ({"intraOpThreads": "1"}).
+    if (j.contains("options"))
+      for (const auto &[option, value] : j["options"].items())
+        desc.options[option] = value.get<std::string>();
+    auto detector = std::make_unique<PhObjectDetector>(ml->createSession(desc));
+    ASSERT_TRUE(detector->isValid()) << desc.path << ": " << detector->problem();
+    detector->setImageNetValues(j.value("imageNet", false));
+    detector->setFreeInputSize(j.value("inputSize", 0));
+    detector->setResize(resizeMode);
+    std::cout << "detector: " << desc.path << std::endl;
+    tag += std::filesystem::path(desc.path).stem().string() +
+           (detector->imageNetValues() ? "-imagenet" : "") +
+           (j.contains("inputSize")
+                ? "-" + std::to_string(detector->inputSize())
+                : std::string()) +
+           "-";
+    detectors.push_back(detector.get());
+    owned.push_back(std::move(detector));
+  }
+  // What else changes what is found, for the cache's name.
+  if (resizeMode != PhDetectorResize::Native)
+    tag += resize + "-";
+  if (plan.merge != PhDetectionMerge::Nms)
+    tag += merge + "-";
+  if (plan.flip)
+    tag += "flip-";
+  if (plan.focusMin != plan.focusMax) {
+    char focus[64];
+    std::snprintf(focus, sizeof focus, "focus%.2f_%.2f_%.2f_%.2f%s-",
+                  plan.focusMin.x(), plan.focusMin.y(), plan.focusMax.x(),
+                  plan.focusMax.y(), plan.focusOnly ? "only" : "");
+    tag += focus;
+  }
 
   struct Clip {
     std::string name;
@@ -568,12 +607,7 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
     std::filesystem::path cached;
     if (j.contains("cache")) {
       cached = resolve(j["cache"].get<std::string>()) /
-               (std::filesystem::path(desc.path).stem().string() +
-                (detector->imageNetValues() ? "-imagenet-" : "-") +
-                (j.contains("inputSize")
-                     ? std::to_string(detector->inputSize()) + "-"
-                     : std::string()) +
-                clip.name + "-" + std::to_string(every) + ".txt");
+               (tag + clip.name + "-" + std::to_string(every) + ".txt");
       if (std::ifstream in(cached); in) {
         size_t frames = 0;
         in >> clip.width >> clip.height >> clip.frameTime >> frames;
@@ -605,17 +639,11 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
       clip.width = frame->width();
       clip.height = frame->height();
       const auto began = std::chrono::steady_clock::now();
-      std::vector<PhDetection> found =
-          detector->detect(*frame, minScore, overlapLimit);
+      clip.frames.push_back(phDetect(detectors, *frame, plan));
       detecting += std::chrono::duration<double>(
                        std::chrono::steady_clock::now() - began)
                        .count();
       ++pictures;
-      if (!keep.empty())
-        std::erase_if(found, [&](const PhDetection &d) {
-          return !keep.contains(std::string(phCocoLabel(d.label)));
-        });
-      clip.frames.push_back(phKeepSurest(std::move(found), overlapLimit));
     }
     std::cout << clip.name << ": " << clip.frames.size() << " pictures of "
               << clip.width << "x" << clip.height << std::endl;
@@ -634,7 +662,8 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
     }
     clips.push_back(std::move(clip));
   }
-  detector.reset();
+  detectors.clear();
+  owned.clear();
   std::cout << "detector: " << pictures << " pictures, "
             << 1000.0 * detecting / std::max(pictures, 1) << " ms each\n";
 

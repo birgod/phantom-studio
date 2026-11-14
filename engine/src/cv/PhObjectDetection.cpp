@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <limits>
 
@@ -159,6 +160,68 @@ std::shared_ptr<PhTensor> phDetectorInput(const PhImage &rgb, int size,
   return tensor;
 }
 
+namespace {
+
+// As phDetectorInput, but the picture fills the square, each axis scaled by
+// its own factor (the square's side over the picture's).
+std::shared_ptr<PhTensor> yoloxStretched(const PhImage &rgb, int size,
+                                         float &sx, float &sy) {
+  int r = 0, g = 1, b = 2;
+  switch (rgb.format()) {
+  case PhPixelFormat::RGB8:
+  case PhPixelFormat::RGBA8:
+    break;
+  case PhPixelFormat::BGR8:
+  case PhPixelFormat::BGRA8:
+    r = 2;
+    b = 0;
+    break;
+  default:
+    return nullptr;
+  }
+  const uint8_t *data = rgb.data();
+  const int width = rgb.width(), height = rgb.height();
+  const int step = rgb.bytesPerPixel();
+  if (!data || width <= 0 || height <= 0 || size <= 0)
+    return nullptr;
+  sx = static_cast<float>(size) / width;
+  sy = static_cast<float>(size) / height;
+  auto tensor = PhTensor::zeros({1, 3, size, size});
+  float *out = tensor->floatData();
+  const size_t plane = static_cast<size_t>(size) * size;
+  for (int y = 0; y < size; ++y) {
+    const float fy =
+        std::clamp((y + 0.5f) / sy - 0.5f, 0.0f, height - 1.0f);
+    const int y0 = static_cast<int>(fy);
+    const int y1 = std::min(y0 + 1, height - 1);
+    const float ay = fy - y0;
+    for (int x = 0; x < size; ++x) {
+      const float fx =
+          std::clamp((x + 0.5f) / sx - 0.5f, 0.0f, width - 1.0f);
+      const int x0 = static_cast<int>(fx);
+      const int x1 = std::min(x0 + 1, width - 1);
+      const float ax = fx - x0;
+      const auto at = [&](int px, int py) {
+        return data + (static_cast<size_t>(py) * width + px) * step;
+      };
+      const uint8_t *p00 = at(x0, y0), *p10 = at(x1, y0), *p01 = at(x0, y1),
+                    *p11 = at(x1, y1);
+      const auto mix = [&](int c) {
+        return (1 - ax) * (1 - ay) * p00[c] + ax * (1 - ay) * p10[c] +
+               (1 - ax) * ay * p01[c] + ax * ay * p11[c];
+      };
+      const size_t i = static_cast<size_t>(y) * size + x;
+      out[i] = mix(b);
+      out[plane + i] = mix(g);
+      out[2 * plane + i] = mix(r);
+    }
+  }
+  tensor->setLayout(PhTensorLayout::NCHW);
+  return tensor;
+}
+
+} // namespace
+
 float phDetectionOverlap(const PhDetection &a, const PhDetection &b) {
   const float x0 = std::max(a.x, b.x), y0 = std::max(a.y, b.y);
   const float x1 = std::min(a.x + a.width, b.x + b.width);
@@ -178,6 +241,262 @@ std::vector<PhDetection> phKeepSurest(std::vector<PhDetection> found,
         }))
       kept.push_back(d);
   return kept;
+}
+
+std::vector<PhDetection> phSoftNms(std::vector<PhDetection> found,
+                                   float sigma, float minScore) {
+  sigma = std::max(sigma, 1e-6f);
+  std::vector<PhDetection> kept;
+  while (!found.empty()) {
+    const auto best = std::ranges::max_element(found, {}, &PhDetection::score);
+    const PhDetection top = *best;
+    found.erase(best);
+    // The rest are no surer, and only get less sure.
+    if (top.score < minScore)
+      break;
+    kept.push_back(top);
+    for (PhDetection &d : found) {
+      const float iou = phDetectionOverlap(top, d);
+      d.score *= std::exp(-iou * iou / sigma);
+    }
+  }
+  return kept;
+}
+
+std::vector<PhDetection> phFuseBoxes(const std::vector<PhDetectionLook> &looks,
+                                     float overlap, float minScore) {
+  struct Entry {
+    PhDetection d;
+    size_t look = 0;
+    float weight = 1.0f;
+  };
+  std::vector<Entry> all;
+  for (size_t l = 0; l < looks.size(); ++l)
+    for (const PhDetection &d : looks[l].found)
+      all.push_back({d, l, std::max(looks[l].weight, 0.0f)});
+  std::ranges::stable_sort(all, std::ranges::greater{}, [](const Entry &e) {
+    return e.d.score * e.weight;
+  });
+
+  struct Cluster {
+    std::vector<const Entry *> members;
+    PhDetection fused;
+  };
+  std::vector<Cluster> clusters;
+  for (const Entry &e : all) {
+    int best = -1;
+    float bestOverlap = overlap;
+    for (size_t c = 0; c < clusters.size(); ++c)
+      if (const float iou = phDetectionOverlap(clusters[c].fused, e.d);
+          iou > bestOverlap) {
+        best = static_cast<int>(c);
+        bestOverlap = iou;
+      }
+    if (best < 0) {
+      clusters.push_back({{&e}, e.d});
+      continue;
+    }
+    Cluster &c = clusters[static_cast<size_t>(best)];
+    c.members.push_back(&e);
+    // The corners, weighted by how sure each is.
+    double sum = 0.0, x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0;
+    for (const Entry *m : c.members) {
+      const double w = static_cast<double>(m->d.score) * m->weight;
+      sum += w;
+      x0 += w * m->d.x;
+      y0 += w * m->d.y;
+      x1 += w * (m->d.x + m->d.width);
+      y1 += w * (m->d.y + m->d.height);
+    }
+    if (sum > 0.0) {
+      c.fused.x = static_cast<float>(x0 / sum);
+      c.fused.y = static_cast<float>(y0 / sum);
+      c.fused.width = static_cast<float>(x1 / sum) - c.fused.x;
+      c.fused.height = static_cast<float>(y1 / sum) - c.fused.y;
+    }
+  }
+
+  std::vector<PhDetection> fused;
+  for (const Cluster &c : clusters) {
+    double scoreSum = 0.0, weightSum = 0.0, sawWeight = 0.0;
+    std::vector<std::pair<int, double>> byLabel;
+    std::vector<size_t> saw;
+    for (const Entry *m : c.members) {
+      scoreSum += static_cast<double>(m->d.score) * m->weight;
+      weightSum += m->weight;
+      auto it = std::ranges::find(byLabel, m->d.label,
+                                  &std::pair<int, double>::first);
+      if (it == byLabel.end())
+        it = byLabel.emplace(byLabel.end(), m->d.label, 0.0);
+      it->second += static_cast<double>(m->d.score) * m->weight;
+      if (std::ranges::find(saw, m->look) == saw.end()) {
+        saw.push_back(m->look);
+        sawWeight += m->weight;
+      }
+    }
+    // The looks that could have seen it: those whose region holds its centre
+    // (a look with no region saw everything).
+    const float cx = c.fused.x + 0.5f * c.fused.width;
+    const float cy = c.fused.y + 0.5f * c.fused.height;
+    double could = 0.0;
+    for (const PhDetectionLook &look : looks) {
+      const bool anywhere = look.width <= 0.0f || look.height <= 0.0f;
+      if (anywhere || (cx >= look.x && cx < look.x + look.width &&
+                       cy >= look.y && cy < look.y + look.height))
+        could += std::max(look.weight, 0.0f);
+    }
+    PhDetection out = c.fused;
+    const double mean = weightSum > 0.0 ? scoreSum / weightSum : 0.0;
+    const double share =
+        could > 0.0 ? std::min(sawWeight, could) / could : 1.0;
+    out.score = static_cast<float>(mean * share);
+    out.label = std::ranges::max_element(byLabel, {},
+                                         &std::pair<int, double>::second)
+                    ->first;
+    if (out.score >= minScore)
+      fused.push_back(out);
+  }
+  std::ranges::stable_sort(fused, std::ranges::greater{}, &PhDetection::score);
+  return fused;
+}
+
+namespace {
+
+// The picture mirrored left to right.
+std::shared_ptr<PhImage> mirrored(const PhImage &src) {
+  const int w = src.width(), h = src.height(), step = src.bytesPerPixel();
+  auto out = std::make_shared<PhImage>(w, h, src.format());
+  if (!out->isValid() || !src.data())
+    return nullptr;
+  const size_t row = static_cast<size_t>(w) * step;
+  for (int y = 0; y < h; ++y) {
+    const uint8_t *in = src.data() + y * row;
+    uint8_t *o = out->data() + y * row;
+    for (int x = 0; x < w; ++x)
+      std::memcpy(o + static_cast<size_t>(x) * step,
+                  in + static_cast<size_t>(w - 1 - x) * step,
+                  static_cast<size_t>(step));
+  }
+  return out;
+}
+
+} // namespace
+
+std::vector<PhDetection>
+phDetect(const std::vector<PhObjectDetector *> &detectors,
+         const PhImage &picture, const PhDetectionPlan &plan) {
+  std::shared_ptr<const PhImage> rgb;
+  switch (picture.format()) {
+  case PhPixelFormat::RGB8:
+  case PhPixelFormat::RGBA8:
+  case PhPixelFormat::BGR8:
+  case PhPixelFormat::BGRA8:
+    rgb = std::shared_ptr<const PhImage>(std::shared_ptr<const PhImage>(),
+                                         &picture);
+    break;
+  default:
+    rgb = PhImageOps::convert(picture, PhPixelFormat::RGB8);
+  }
+  if (!rgb || !rgb->isValid())
+    return {};
+  const int W = rgb->width(), H = rgb->height();
+
+  // The looks: the whole picture, the part, each mirrored too when asked.
+  struct View {
+    std::shared_ptr<const PhImage> image;
+    int x = 0, y = 0, width = 0, height = 0; // where in the picture
+    bool mirror = false;
+    bool part = false;
+  };
+  std::vector<View> views;
+  const float fx0 = std::clamp(std::min(plan.focusMin.x(), plan.focusMax.x()),
+                               0.0f, 1.0f);
+  const float fy0 = std::clamp(std::min(plan.focusMin.y(), plan.focusMax.y()),
+                               0.0f, 1.0f);
+  const float fx1 = std::clamp(std::max(plan.focusMin.x(), plan.focusMax.x()),
+                               0.0f, 1.0f);
+  const float fy1 = std::clamp(std::max(plan.focusMin.y(), plan.focusMax.y()),
+                               0.0f, 1.0f);
+  const int px = static_cast<int>(std::floor(fx0 * W));
+  const int py = static_cast<int>(std::floor(fy0 * H));
+  const int pw = static_cast<int>(std::ceil(fx1 * W)) - px;
+  const int ph = static_cast<int>(std::ceil(fy1 * H)) - py;
+  const bool focus = pw >= 8 && ph >= 8 && (pw < W || ph < H);
+  if (!focus || !plan.focusOnly)
+    views.push_back({rgb, 0, 0, W, H, false, false});
+  if (focus)
+    if (auto part = PhImageOps::crop(*rgb, px, py, pw, ph))
+      views.push_back({std::move(part), px, py, pw, ph, false, true});
+  if (plan.flip) {
+    const size_t unmirrored = views.size();
+    for (size_t v = 0; v < unmirrored; ++v)
+      if (auto m = mirrored(*views[v].image)) {
+        View flipped = views[v];
+        flipped.image = std::move(m);
+        flipped.mirror = true;
+        views.push_back(std::move(flipped));
+      }
+  }
+
+  // YOLOX's own NMS only when the merge is NMS: a soft or a fused merge wants
+  // every box.
+  const float ownOverlap = plan.merge == PhDetectionMerge::Nms ? plan.overlap
+                                                               : 1.01f;
+  std::vector<PhDetectionLook> looks;
+  for (PhObjectDetector *detector : detectors) {
+    if (!detector || !detector->isValid())
+      continue;
+    for (const View &view : views) {
+      PhDetectionLook look;
+      look.x = static_cast<float>(view.x);
+      look.y = static_cast<float>(view.y);
+      look.width = static_cast<float>(view.width);
+      look.height = static_cast<float>(view.height);
+      for (PhDetection d :
+           detector->detect(*view.image, plan.minScore, ownOverlap)) {
+        if (!plan.classes.empty() &&
+            std::ranges::find(plan.classes, std::string(phCocoLabel(
+                                                d.label))) ==
+                plan.classes.end())
+          continue;
+        if (view.mirror)
+          d.x = view.width - d.x - d.width;
+        if (view.part) {
+          // Cut by an edge of the part that is not the picture's: the whole
+          // picture's look has all of it.
+          constexpr float kEdge = 2.0f;
+          if ((view.x > 0 && d.x <= kEdge) ||
+              (view.y > 0 && d.y <= kEdge) ||
+              (view.x + view.width < W &&
+               d.x + d.width >= view.width - kEdge) ||
+              (view.y + view.height < H &&
+               d.y + d.height >= view.height - kEdge))
+            continue;
+        }
+        d.x += static_cast<float>(view.x);
+        d.y += static_cast<float>(view.y);
+        look.found.push_back(d);
+      }
+      looks.push_back(std::move(look));
+    }
+  }
+
+  switch (plan.merge) {
+  case PhDetectionMerge::Wbf:
+    for (PhDetectionLook &look : looks)
+      look.found = phKeepSurest(std::move(look.found), plan.overlap);
+    return phFuseBoxes(looks, plan.overlap, plan.minScore);
+  case PhDetectionMerge::SoftNms:
+  case PhDetectionMerge::Nms: {
+    std::vector<PhDetection> all;
+    for (PhDetectionLook &look : looks)
+      all.insert(all.end(), look.found.begin(), look.found.end());
+    return plan.merge == PhDetectionMerge::Nms
+               ? phKeepSurest(std::move(all), plan.overlap)
+               : phSoftNms(std::move(all), plan.softSigma, plan.minScore);
+  }
+  }
+  return {};
 }
 
 std::vector<PhDetection> phDecodeYolox(const PhTensor &output, int inputWidth,
@@ -313,6 +632,7 @@ struct PhObjectDetector::Impl {
   // A bare head's.
   std::string logitsName;
   bool imageNet = false;
+  PhDetectorResize resize = PhDetectorResize::Native;
   // Whether the export leaves the picture's size free.
   bool freeWidth = false, freeHeight = false;
 
@@ -505,25 +825,67 @@ std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
       return {};
     rgb = converted.get();
   }
+  // A DETR's picture: stretched to the input as their dataloaders resize it
+  // (averaged when shrinking), or letterboxed into its top-left corner. The
+  // canvas the input stands for, in the picture's pixels: the picture itself
+  // when stretched, a larger one when letterboxed -- the boxes come back in
+  // its units, which from the top-left are the picture's.
+  int canvasWidth = rgb->width(), canvasHeight = rgb->height();
+  const auto detrInput = [&]() -> std::shared_ptr<PhTensor> {
+    const PhMattingValues values =
+        _impl->imageNet ? PhMattingValues::ImageNet : PhMattingValues::Unit;
+    const int w = _impl->width, h = _impl->height;
+    if (_impl->resize != PhDetectorResize::Letterbox)
+      return phMattingInput(*rgb, w, h, false, values);
+    const float scale =
+        std::min(static_cast<float>(w) / rgb->width(),
+                 static_cast<float>(h) / rgb->height());
+    const int rw = std::clamp(
+        static_cast<int>(std::lround(rgb->width() * scale)), 1, w);
+    const int rh = std::clamp(
+        static_cast<int>(std::lround(rgb->height() * scale)), 1, h);
+    auto inner = phMattingInput(*rgb, rw, rh, false, values);
+    auto canvas = PhTensor::zeros({1, 3, h, w});
+    if (!inner || !canvas)
+      return nullptr;
+    constexpr float kMean[3] = {0.485f, 0.456f, 0.406f};
+    constexpr float kDeviation[3] = {0.229f, 0.224f, 0.225f};
+    const size_t plane = static_cast<size_t>(w) * h;
+    const size_t innerPlane = static_cast<size_t>(rw) * rh;
+    for (int c = 0; c < 3; ++c) {
+      const float grey = 114.0f / 255.0f;
+      const float pad = _impl->imageNet ? (grey - kMean[c]) / kDeviation[c]
+                                        : grey;
+      float *out = canvas->floatData() + c * plane;
+      std::fill(out, out + plane, pad);
+      const float *in = inner->floatData() + c * innerPlane;
+      for (int y = 0; y < rh; ++y)
+        std::copy(in + static_cast<size_t>(y) * rw,
+                  in + static_cast<size_t>(y + 1) * rw,
+                  out + static_cast<size_t>(y) * w);
+    }
+    canvas->setLayout(PhTensorLayout::NCHW);
+    canvasWidth = static_cast<int>(std::lround(w / scale));
+    canvasHeight = static_cast<int>(std::lround(h / scale));
+    return canvas;
+  };
+
   if (_impl->kind == PhDetectorKind::Detr) {
-    // Stretched to the model's size as their dataloader resizes it, averaged
-    // when shrinking; the boxes come back in the picture's own pixels.
-    auto input = phMattingInput(*rgb, _impl->width, _impl->height, false,
-                                PhMattingValues::Unit);
+    auto input = detrInput();
     auto sizes = PhTensor::zeros({1, 2}, _impl->sizesType);
     if (!input || !sizes)
       return {};
     if (_impl->sizesType == PhTensorDType::Int32) {
       auto *v = reinterpret_cast<int32_t *>(sizes->data());
-      v[0] = rgb->width();
-      v[1] = rgb->height();
+      v[0] = canvasWidth;
+      v[1] = canvasHeight;
     } else if (_impl->sizesType == PhTensorDType::Float32) {
-      sizes->floatData()[0] = static_cast<float>(rgb->width());
-      sizes->floatData()[1] = static_cast<float>(rgb->height());
+      sizes->floatData()[0] = static_cast<float>(canvasWidth);
+      sizes->floatData()[1] = static_cast<float>(canvasHeight);
     } else {
       auto *v = reinterpret_cast<int64_t *>(sizes->data());
-      v[0] = rgb->width();
-      v[1] = rgb->height();
+      v[0] = canvasWidth;
+      v[1] = canvasHeight;
     }
     const PhTensorMap out = _impl->session->run(
         {{_impl->inputName, input}, {_impl->sizesName, sizes}});
@@ -539,11 +901,9 @@ std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
     return phDecodeDetr(*labels, *boxes, *scores, minScore);
   }
   if (_impl->kind == PhDetectorKind::DetrHead) {
-    // Stretched, RGB 0..1, as Hugging Face's RT-DETR image processor makes
-    // it; the boxes are fractions of it, so of the picture.
-    auto input = phMattingInput(*rgb, _impl->width, _impl->height, false,
-                                _impl->imageNet ? PhMattingValues::ImageNet
-                                                : PhMattingValues::Unit);
+    // RGB 0..1, as Hugging Face's RT-DETR image processor makes it; the boxes
+    // are fractions of the input, so of the canvas.
+    auto input = detrInput();
     if (!input)
       return {};
     const PhTensorMap out = _impl->session->run({{_impl->inputName, input}});
@@ -552,8 +912,31 @@ std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
     if (logits == out.end() || boxes == out.end() || !logits->second ||
         !boxes->second)
       return {};
-    return phDecodeDetrHead(*logits->second, *boxes->second, rgb->width(),
-                            rgb->height(), minScore);
+    return phDecodeDetrHead(*logits->second, *boxes->second, canvasWidth,
+                            canvasHeight, minScore);
+  }
+
+  if (_impl->resize == PhDetectorResize::Stretch) {
+    // The square filled, each axis scaled on its own; decoded in the square's
+    // pixels, then each axis back.
+    float sx = 1.0f, sy = 1.0f;
+    auto input = yoloxStretched(*rgb, _impl->size, sx, sy);
+    if (!input)
+      return {};
+    const PhTensorMap found =
+        _impl->session->run({{_impl->inputName, input}});
+    const auto it = found.find(_impl->outputName);
+    if (it == found.end() || !it->second)
+      return {};
+    auto boxes = phDecodeYolox(*it->second, _impl->size, _impl->size, 1.0f,
+                               minScore, overlap);
+    for (PhDetection &d : boxes) {
+      d.x /= sx;
+      d.width /= sx;
+      d.y /= sy;
+      d.height /= sy;
+    }
+    return boxes;
   }
 
   float scale = 1.0f;
@@ -567,6 +950,11 @@ std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
   return phDecodeYolox(*it->second, _impl->size, _impl->size, scale, minScore,
                        overlap);
 }
+
+void PhObjectDetector::setResize(PhDetectorResize resize) {
+  _impl->resize = resize;
+}
+PhDetectorResize PhObjectDetector::resize() const { return _impl->resize; }
 
 PH_REGISTRATION {
   PhType<PhDetection>("Detection")
