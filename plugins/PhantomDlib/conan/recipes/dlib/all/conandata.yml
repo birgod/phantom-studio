@@ -1,4 +1,4 @@
 sources:
-  20.0.1:
-    sha256: dab5b4ec4b68bd7dc128a1fb7900723f89d2da107e44cd5def7d38fc57252a9d
-    url: https://github.com/davisking/dlib/archive/v20.0.1.tar.gz
+  "20.1":
+    sha256: fbbc5f5819c598c54cc682b78813226467f36c0c0ffa19ad527412d87970fdb8
+    url: https://github.com/davisking/dlib/archive/v20.1.tar.gz

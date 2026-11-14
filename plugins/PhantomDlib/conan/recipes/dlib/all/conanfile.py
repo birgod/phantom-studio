@@ -54,12 +54,23 @@ class DlibConan(ConanFile):
     def _min_cppstd(self):
         if Version(self.version) < "19.24.2":
             return 11
-        return 14
+        if Version(self.version) < "20.1":
+            return 14
+        return 17
 
     @property
     def _compilers_minimum_version(self):
         if Version(self.version) < "19.24.2":
             return {}
+        if Version(self.version) >= "20.1":
+            # Phantom: dlib 20.1 requires C++17 (cxx_std_17 on its target).
+            return {
+                "Visual Studio": "15",
+                "msvc": "191",
+                "gcc": "7",
+                "clang": "5",
+                "apple-clang": "10",
+            }
         return {
             "Visual Studio": "15",
             "msvc": "191",

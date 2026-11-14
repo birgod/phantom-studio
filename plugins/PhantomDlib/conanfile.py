@@ -6,7 +6,7 @@ class PhantomDlibConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
     def requirements(self):
-        self.requires("dlib/20.0.1")
+        self.requires("dlib/20.1")
 
     def configure(self):
         o = self.options["dlib"]
