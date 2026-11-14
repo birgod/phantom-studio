@@ -33,6 +33,8 @@ PH_REGISTRATION {
       .base_class<PhSensorSourceResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
+      // A property that reads sensors wants a device or a processor.
+      .type_meta(PhMeta::OfferedByName, true)
       .readonly_property("steps", &PhWorkflowResource::getSteps)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)

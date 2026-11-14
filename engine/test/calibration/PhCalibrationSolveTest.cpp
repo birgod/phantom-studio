@@ -566,6 +566,29 @@ TEST(PhCalibrationCommands, EveryCardCommandCanBeMadeByName) {
   EXPECT_GE(commands, 2u);
 }
 
+// Tools are sensor sources (they show what they see), but a property that reads
+// a device's sensors does not offer them: only one that asks for a tool does.
+TEST(PhCalibrationCommands, ToolsAreOfferedOnlyWhereAToolIsAsked) {
+  auto type = [](const char *name) {
+    PhTypeInfo *found = PhTypeRegistry::getTypeByName(name);
+    EXPECT_NE(found, nullptr) << name;
+    return found;
+  };
+  PhTypeInfo *lensCalibrator = type("LensCalibratorResource");
+  EXPECT_FALSE(
+      PhTypeChain::offeredFor(lensCalibrator, type("SensorSourceResource")));
+  EXPECT_FALSE(PhTypeChain::offeredFor(lensCalibrator, type("Resource")));
+  EXPECT_TRUE(
+      PhTypeChain::offeredFor(lensCalibrator, type("WorkflowResource")));
+  EXPECT_TRUE(PhTypeChain::offeredFor(lensCalibrator, lensCalibrator));
+  EXPECT_TRUE(PhTypeChain::offeredFor(type("WebCameraResource"),
+                                      type("SensorSourceResource")));
+  EXPECT_TRUE(PhTypeChain::offeredFor(type("BodyTrackerResource"),
+                                      type("SensorSourceResource")));
+  EXPECT_FALSE(PhTypeChain::offeredFor(type("WebCameraResource"),
+                                       type("WorkflowResource")));
+}
+
 // A tool's steps name commands made from {workflow, target}: each must exist
 // and take them, and say what it applies to.
 TEST(PhCalibrationCommands, EveryWorkflowCommandCanBeMadeByName) {

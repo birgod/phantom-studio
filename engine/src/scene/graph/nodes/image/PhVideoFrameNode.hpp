@@ -5,12 +5,15 @@
 #include "PhRef.hpp"
 #include "PhTransportProvider.hpp"
 #include <memory>
+#include <string>
 
-class PhMovieResource;
+class PhResource;
 
-// Source node: references a media file and owns a PhMediaPlayer that decodes
-// it, emitting the current frame as a CPU image (plus playing/position). Drives
-// the player's lifecycle so the graph can play video on its own.
+// Source node: the picture of a movie or of a device (a webcam, a stream, a
+// capture card, a processor's picture) as a CPU image, with playing / position.
+// Reads through PhMediaPlayback, as a Media Player does, so it takes the same
+// sources. A movie's playhead is its own and the graph drives it; a live input
+// has no playhead, and the transport ports do nothing for it.
 class PH_API PhVideoFrameNode : public PhGraphNode, public PhTransportProvider {
 private:
   struct Impl;
@@ -20,15 +23,23 @@ public:
   PhVideoFrameNode();
   ~PhVideoFrameNode() override;
 
-  PhRef<PhMovieResource> source() const;
-  void setSource(PhRef<PhMovieResource> source);
+  PhRef<PhResource> source() const;
+  void setSource(PhRef<PhResource> source);
+  // Which of a device's sensors, when the device is read through its sensors;
+  // empty, the first with a picture.
+  const std::string &sensor() const;
+  void setSensor(const std::string &name);
+  std::string getSourceChoices() const;
+  std::string getSensorChoices() const;
+  bool hasDeviceSource() const;
 
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);
 
   void process() override;
 
-  // The owned player, so a Transport node or a timeline can drive it.
+  // The movie's playhead, so a Transport node or a timeline can drive it. Null
+  // for a live input.
   PhTransport *transport() override;
 
 protected:

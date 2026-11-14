@@ -497,13 +497,15 @@ void PhBodyTrackerResource::setPoseModel(PhRef<PhModelResource> model) {
   notifyPropertyChanged("poseModel");
 }
 
-float PhBodyTrackerResource::getThreshold() const { return _impl->threshold; }
-void PhBodyTrackerResource::setThreshold(float threshold) {
+float PhBodyTrackerResource::getKeypointThreshold() const {
+  return _impl->threshold;
+}
+void PhBodyTrackerResource::setKeypointThreshold(float threshold) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->threshold = std::clamp(threshold, 0.0f, 1.0f);
   }
-  notifyPropertyChanged("threshold");
+  notifyPropertyChanged("keypointThreshold");
 }
 float PhBodyTrackerResource::getCameraHeight() const {
   return _impl->cameraHeight;
@@ -601,8 +603,9 @@ PH_REGISTRATION {
             "MediaPipe's BlazePose from opencv_zoo "
             "(pose_estimation_mediapipe, which gives the body in 3D, so a "
             "webcam is enough).")
-      .property("threshold", &PhBodyTrackerResource::getThreshold,
-                &PhBodyTrackerResource::setThreshold)
+      .property("keypointThreshold",
+                &PhBodyTrackerResource::getKeypointThreshold,
+                &PhBodyTrackerResource::setKeypointThreshold)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,

@@ -92,6 +92,8 @@ public:
   // Rises once per published frame. Compare this against what was last shown:
   // it is an integer, and it stays right when a pool hands the same buffer back
   // at the address an earlier frame had.
+  // It never repeats across sources: another source (or the same one opened
+  // again) continues above everything the last one counted.
   uint64_t frameCount() const;
 
   // The playhead, when the open source has one. Null for a live input — there
@@ -135,4 +137,10 @@ public:
   // arrives meanwhile is kept for when it is let go.
   void setSuspended(bool suspended);
   bool isSuspended() const;
+
+  // Whether frames may come as GPU-ready blocks (HAP) or a decoder's YUV
+  // rather than RGBA8 (default true: a texture takes them as they are). A
+  // reader of pixels on the CPU turns it off. Takes effect for what is opened
+  // next.
+  void setAcceptCompressedVideo(bool accept);
 };

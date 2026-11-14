@@ -29,6 +29,10 @@ struct PhMediaPlayback::Impl {
   bool playing = false;
 
   bool suspended = false;
+  bool acceptCompressed = true;
+  // Rises with every source opened, so frameCount() never repeats a number an
+  // earlier source gave (each counts from its own start).
+  uint64_t generation = 0;
   bool resumePlaying = false; // what letting go of a suspension resumes
 
   PhTransport *transport() const {
@@ -55,11 +59,12 @@ struct PhMediaPlayback::Impl {
 
   void adopt(std::shared_ptr<PhMediaSource> next) {
     opened = std::move(next);
+    ++generation;
     if (!opened)
       return;
     // Frames go straight into a texture, so neither GPU-ready blocks (HAP) nor
     // a decoder's YUV should be expanded to RGBA on the CPU on the way.
-    opened->setAcceptCompressedVideo(true);
+    opened->setAcceptCompressedVideo(acceptCompressed);
     opened->setAudioBus(audioBus);
 
     auto *transport = opened->transport();
@@ -226,7 +231,11 @@ PhVideoFrame PhMediaPlayback::acquire() {
 }
 
 uint64_t PhMediaPlayback::frameCount() const {
-  return _impl->opened ? _impl->opened->frameCount() : 0;
+  // The source's count under the generation: a consumer that compares it with
+  // what it last showed sees the first frame of another source as new, even
+  // when that source has counted to the same number.
+  return _impl->opened ? (_impl->generation << 40) + _impl->opened->frameCount()
+                       : 0;
 }
 
 PhTransport *PhMediaPlayback::transport() const { return _impl->transport(); }
@@ -345,3 +354,7 @@ void PhMediaPlayback::setSuspended(bool suspended) {
 }
 
 bool PhMediaPlayback::isSuspended() const { return _impl->suspended; }
+
+void PhMediaPlayback::setAcceptCompressedVideo(bool accept) {
+  _impl->acceptCompressed = accept;
+}

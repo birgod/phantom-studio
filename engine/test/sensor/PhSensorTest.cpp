@@ -1,9 +1,12 @@
 #include <PhDepthCamera.hpp>
 #include <PhDepthColorizeNode.hpp>
 #include <PhDepthToPointCloudNode.hpp>
+#include <PhDeviceResource.hpp>
 #include <PhGraphPort.hpp>
+#include <PhGraphScene.hpp>
 #include <PhImage.hpp>
 #include <PhMediaPlayback.hpp>
+#include <PhMediaService.hpp>
 #include <PhMediaSource.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhRange.hpp>
@@ -18,6 +21,8 @@
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <PhVariant.hpp>
+#include <PhVideoFrame.hpp>
+#include <PhVideoFrameNode.hpp>
 #include <PhWebCameraResource.hpp>
 #include <chrono>
 #include <cmath>
@@ -580,6 +585,85 @@ TEST(PhSensorPictureSource, ShowsTheNamedSensorAsRGBA) {
   EXPECT_EQ(frame.width, 4);
 }
 
+// A stream that hands over 2x2 frames, as a capture card's would.
+class TestFeed : public PhMediaSource {
+public:
+  bool open() override { return true; }
+  void close() override {}
+  bool isOpen() const override { return true; }
+  uint64_t frameCount() const override { return count; }
+  PhVideoFrame acquireFrame() override { return latest; }
+  void push() {
+    auto image = std::make_shared<PhImage>(2, 2, PhPixelFormat::RGBA8);
+    std::fill_n(image->data(), image->totalBytes(), uint8_t{200});
+    latest = phVideoFrameFromImage(image);
+    latest.sequence = ++count;
+  }
+  PhVideoFrame latest;
+  uint64_t count = 0;
+};
+
+// A stream or a capture card: a device whose picture comes as a media source,
+// with no picture sensor.
+class TestInput : public PhDeviceResource {
+public:
+  std::shared_ptr<TestFeed> feed = std::make_shared<TestFeed>();
+  TestInput() {
+    setServices({std::make_shared<PhMediaService>([feed = feed] {
+      return std::static_pointer_cast<PhMediaSource>(feed);
+    })});
+  }
+};
+
+TEST(PhMediaPlayback, TakesADevicesMediaServiceBeforeItsSensors) {
+  auto input = std::make_shared<TestInput>();
+  PhMediaPlayback playback;
+  ASSERT_TRUE(playback.setSource(std::static_pointer_cast<PhResource>(input)));
+  // Read through its service, so there is no sensor to choose.
+  EXPECT_FALSE(playback.isDeviceSource());
+  EXPECT_TRUE(playback.sensorChoices().empty());
+  EXPECT_FALSE(playback.isPositioned());
+  playback.setActive(true);
+  input->feed->push();
+  const PhVideoFrame frame = playback.acquire();
+  ASSERT_TRUE(frame.isValid());
+  EXPECT_EQ(frame.width, 2);
+  EXPECT_EQ(playback.transport(), nullptr);
+  playback.setActive(false);
+}
+
+// The Video Frame node takes what a Media Player takes: a device's picture
+// sensor and a stream's media service as well as a movie.
+TEST(PhVideoFrameNode, PutsADevicesPictureIntoTheGraph) {
+  auto device = std::make_shared<TestDevice>();
+  auto input = std::make_shared<TestInput>();
+  PhGraphScene scene;
+  auto *video = static_cast<PhVideoFrameNode *>(
+      scene.addNode(std::make_shared<PhVideoFrameNode>()));
+  const auto shown = [&] {
+    auto image = video->getOutputs()[0]->value().getAs<PhImage>();
+    return image ? image->width() : 0;
+  };
+
+  video->setSource(
+      PhRef<PhResource>(std::static_pointer_cast<PhResource>(device)));
+  EXPECT_TRUE(video->hasDeviceSource());
+  scene.load();
+  device->publishColor();
+  scene.process();
+  EXPECT_EQ(shown(), 4);
+
+  video->setSource(
+      PhRef<PhResource>(std::static_pointer_cast<PhResource>(input)));
+  EXPECT_FALSE(video->hasDeviceSource());
+  input->feed->push();
+  scene.process();
+  EXPECT_EQ(shown(), 2);
+  // Live: nothing for the transport ports to drive.
+  EXPECT_EQ(video->transport(), nullptr);
+  scene.unload();
+}
+
 TEST(PhMediaPlayback, TakesADeviceAsItsSource) {
   auto device = std::make_shared<TestDevice>();
   PhMediaPlayback playback;
@@ -594,14 +678,18 @@ TEST(PhMediaPlayback, TakesADeviceAsItsSource) {
   PhVideoFrame frame = playback.acquire();
   ASSERT_TRUE(frame.isValid());
   EXPECT_EQ(frame.width, 4);
-  EXPECT_EQ(playback.frameCount(), 1u);
+  const uint64_t colourCount = playback.frameCount();
+  EXPECT_NE(colourCount, 0u);
   EXPECT_EQ(playback.transport(), nullptr); // live: nothing to position
 
+  // Another sensor counts its frames from its own start, and its first is
+  // still new to whoever showed the last of the colour ones.
   ASSERT_TRUE(playback.setSensor("Depth"));
   device->publishDepth(1.0f);
   frame = playback.acquire();
   ASSERT_TRUE(frame.isValid());
   EXPECT_EQ(frame.format, PhPixelFormat::RGBA8);
+  EXPECT_NE(playback.frameCount(), colourCount);
 
   playback.setActive(false);
   EXPECT_FALSE(device->isStreaming());

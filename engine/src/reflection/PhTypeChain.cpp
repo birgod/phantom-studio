@@ -93,4 +93,23 @@ bool derivesFrom(const std::string &typeName, std::string_view baseName) {
   return type == base || PhTypeRegistry::isDerivedFrom(type, base);
 }
 
+bool offeredFor(PhTypeInfo *type, PhTypeInfo *asked) {
+  if (!type || !asked)
+    return false;
+  if (type == asked)
+    return true;
+  if (!PhTypeRegistry::isDerivedFrom(type, asked))
+    return false;
+  // A type between the two that asks to be named: asking for a base of it is
+  // not asking for it.
+  bool offered = true;
+  walk(type, [&](PhTypeInfo *each) {
+    if (each != asked && each->hasMetadata("offeredByName") &&
+        PhTypeRegistry::isDerivedFrom(each, asked))
+      offered = false;
+    return !offered;
+  });
+  return offered;
+}
+
 } // namespace PhTypeChain

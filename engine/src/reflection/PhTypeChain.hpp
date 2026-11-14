@@ -45,6 +45,11 @@ PH_API bool metadataBool(const std::string &typeName, std::string_view key,
 // names on either side.
 PH_API bool derivesFrom(const std::string &typeName, std::string_view baseName);
 
+// Whether an object of `type` is offered where a reference asks for `asked`:
+// it is `asked` or derives from it, and no type on the way up to `asked` says
+// it is offered only by its own name (PhMeta::OfferedByName). The one answer
+// for the property panel's picker, its drops and an agent's candidates.
+PH_API bool offeredFor(PhTypeInfo *type, PhTypeInfo *asked);
 // Adjust a pointer of type `type` up to `target`, composing the per-level
 // base-class casts so multi-level (and multiple) inheritance works. Returns
 // null when `target` is not an ancestor. Needed whenever reflection creates an

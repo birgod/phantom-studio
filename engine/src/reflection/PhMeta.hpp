@@ -150,6 +150,11 @@ inline constexpr std::string_view ComponentCommands = "componentCommands";
 // belongs to (PhWorkflowStep::name). The editor groups the rows and the actions
 // by it; whatever names none is shown above the steps.
 inline constexpr std::string_view WorkflowStep = "workflowStep";
+// Type-level. A reference that asks for a base of this type does not offer it:
+// only one that asks for this type, or one between it and its derived types.
+// Tools are sensor sources (they show what they see), but a property that reads
+// sensors wants a device or a processor, not a calibration session.
+inline constexpr std::string_view OfferedByName = "offeredByName";
 // An overlay the editor attaches by itself (gizmo, shape editor). Reflected so
 // it can be created by name, but never offered in Add Component.
 inline constexpr std::string_view EditorOnly = "editorOnly";

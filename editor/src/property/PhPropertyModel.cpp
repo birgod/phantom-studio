@@ -11,6 +11,7 @@
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneServer.hpp"
 #include "PhScriptCreate.hpp"
+#include "PhTypeChain.hpp"
 #include "PhWorkflowResource.hpp"
 #include <PhAddComponentCommand.hpp>
 #include <PhAsset.hpp>
@@ -5096,8 +5097,7 @@ QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
     auto *resType = resource->getTypeInfo();
     if (!resType)
       continue;
-    if (targetType &&
-        (resType == targetType || resType->isDerivedFrom(targetType))) {
+    if (PhTypeChain::offeredFor(resType, targetType)) {
       QVariantMap entry;
       entry["id"] = QString::fromStdString(resource->getId());
       const auto &name = resource->getName();
@@ -5116,8 +5116,7 @@ QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
       if (!asset || !asset->isValid() || seen.count(asset->id))
         continue;
       auto *assetType = PhTypeRegistry::getTypeByName(asset->typeName);
-      if (!assetType ||
-          (assetType != targetType && !assetType->isDerivedFrom(targetType)))
+      if (!PhTypeChain::offeredFor(assetType, targetType))
         continue;
       QVariantMap entry;
       entry["id"] = QString::fromStdString(asset->id);
@@ -5199,8 +5198,7 @@ static bool resourceMatchesRefType(PhPropertyInfo *prop, const char *meta,
   auto *target =
       PhTypeRegistry::getTypeByName(prop->getMetadata(meta).toString());
   auto *actual = resource.getTypeInfo();
-  return target && actual &&
-         (actual == target || actual->isDerivedFrom(target));
+  return PhTypeChain::offeredFor(actual, target);
 }
 
 static std::optional<PhScenePropertyEdit>

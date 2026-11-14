@@ -48,8 +48,8 @@ public:
   void setPoseModel(PhRef<PhModelResource> model);
 
   // How sure the pose model must be of a keypoint for it to count.
-  float getThreshold() const;
-  void setThreshold(float threshold);
+  float getKeypointThreshold() const;
+  void setKeypointThreshold(float threshold);
   // Where the camera stands: metres above the floor, degrees pitched down.
   float getCameraHeight() const;
   void setCameraHeight(float metres);
