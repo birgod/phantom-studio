@@ -174,6 +174,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Close enough, in metres.")
       .property("angleTolerance", &PhInverseKinematicsNode::angleTolerance,
                 &PhInverseKinematicsNode::setAngleTolerance)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Close enough for the rotation, in degrees, when it is asked for.")

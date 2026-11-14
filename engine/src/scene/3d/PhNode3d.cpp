@@ -249,6 +249,7 @@ PH_REGISTRATION {
           [](PhNode3d &n, const PhVector3f &v) { n.transform().setScale(v); })
       .property("eulerAngles", &PhNode3d::eulerAngles,
                 &PhNode3d::setEulerAngles)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Transient, true)
       .meta("label", "Rotation")
       .meta(PhMeta::Decimals, 2)
@@ -258,6 +259,7 @@ PH_REGISTRATION {
       .property(
           "eulerHint", [](const PhNode3d &n) { return n.eulerHint(); },
           [](PhNode3d &n, const PhVector3f &v) { n.setEulerHint(v); })
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "The Euler angles the rotation was last typed as, in degrees; "

@@ -16,7 +16,7 @@ PhFundamentalMatrixNode::PhFundamentalMatrixNode()
   setName("Fundamental Matrix");
   setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("matches", "tensor");
-  addOutput("F", "tensor");
+  addOutput("fundamental", "tensor");
   addOutput("inliers", "tensor");
   addOutput("count", "number");
   addOutput("rms", "number");
@@ -50,7 +50,7 @@ void PhFundamentalMatrixNode::process() {
   auto *input = findInput("matches");
   const auto matches = input ? input->value().getAs<PhTensor>() : nullptr;
   const auto clear = [&](const std::string &error) {
-    findOutput("F")->setValue(PhVariant());
+    findOutput("fundamental")->setValue(PhVariant());
     findOutput("inliers")->setValue(PhVariant());
     findOutput("count")->setValue(0.0);
     findOutput("rms")->setValue(0.0);
@@ -85,7 +85,8 @@ void PhFundamentalMatrixNode::process() {
       kept.insert(kept.end(), values + 4 * static_cast<int64_t>(i),
                   values + 4 * static_cast<int64_t>(i) + 4);
   const auto count = static_cast<int64_t>(kept.size() / 4);
-  findOutput("F")->setValue(PhVariant(PhTensor::fromFloats({3, 3}, F)));
+  findOutput("fundamental")
+      ->setValue(PhVariant(PhTensor::fromFloats({3, 3}, F)));
   findOutput("inliers")->setValue(
       count ? PhVariant(PhTensor::fromFloats({count, 4}, kept.data()))
             : PhVariant());

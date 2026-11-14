@@ -86,8 +86,8 @@ PH_ZONE_FIELD(float, float, getHeight, setHeight, height, "height",
 PH_ZONE_FIELD(float, float, getFromAngle, setFromAngle, fromAngle,
               "fromAngle", )
 PH_ZONE_FIELD(float, float, getToAngle, setToAngle, toAngle, "toAngle", )
-PH_ZONE_FIELD(float, float, getDwellTime, setDwellTime, dwellTime,
-              "dwellTime", fixed = std::max(fixed, 0.0f))
+PH_ZONE_FIELD(float, float, getDwellTime, setDwellTime, dwellTime, "dwellTime",
+              fixed = std::max(fixed, 0.0f))
 #undef PH_ZONE_FIELD
 
 bool PhTrackingZoneResource::isBox() const {
@@ -133,6 +133,7 @@ PH_REGISTRATION {
             "Its middle on the floor and its bottom: x, the height it starts "
             "at, and z, in metres.")
       .property("yaw", &R::getYaw, &R::setYaw)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "How it is turned, in degrees: 0 has its depth along +z, and yaw "
             "turns that towards +x.")
@@ -159,11 +160,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "How high, in metres.")
       .property("fromAngle", &R::getFromAngle, &R::setFromAngle)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::EditorVisibleWhen, "isRing")
       .meta(PhMeta::Description,
             "Where round it starts, in degrees: 0 along its +z, growing "
             "towards +x. The same as To Angle is all the way round.")
       .property("toAngle", &R::getToAngle, &R::setToAngle)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::EditorVisibleWhen, "isRing")
       .meta(PhMeta::Description, "Where round it ends, in degrees.")
       .property("mask", &R::getMask, &R::setMask)

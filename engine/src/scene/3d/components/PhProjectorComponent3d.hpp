@@ -141,11 +141,14 @@ public:
   void setOpacity(float opacity);
   float getOpacity() const;
 
-  void setAngleFadeStart(float angleFadeStart);
-  float getAngleFadeStart() const;
+  // Where a surface turned away from the beam starts to lose the light, and
+  // where it has none: the angle between the surface and the beam's
+  // direction, in degrees (90 is grazing).
+  void setFadeStartAngle(float degrees);
+  float getFadeStartAngle() const;
 
-  void setAngleFadeEnd(float angleFadeEnd);
-  float getAngleFadeEnd() const;
+  void setFadeEndAngle(float degrees);
+  float getFadeEndAngle() const;
 
   void setOcclusionBias(float bias);
   float getOcclusionBias() const;

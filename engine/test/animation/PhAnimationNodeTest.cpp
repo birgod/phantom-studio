@@ -13,7 +13,8 @@ namespace {
 PhAnimationClip scalarClip(double target) {
   PhAnimationClip clip;
   clip.setKeyframe("v", "double", 0, PhKeyframe(0.0, 0.0, PhKeyInterp::Linear));
-  clip.setKeyframe("v", "double", 0, PhKeyframe(1.0, target, PhKeyInterp::Linear));
+  clip.setKeyframe("v", "double", 0,
+                   PhKeyframe(1.0, target, PhKeyInterp::Linear));
   return clip;
 }
 } // namespace
@@ -38,7 +39,7 @@ TEST(PhAnimationNodeTest, AutoPlayAdvancesAndOutputs) {
   node.process();
   EXPECT_NEAR(node.findOutput("value")->value().toReal(), 10.0, 1e-4);
   EXPECT_FALSE(node.running()); // non-looping clip finishes
-  EXPECT_GT(node.findOutput("finished")->value().toReal(), 0.0);
+  EXPECT_GT(node.findOutput("done")->value().toReal(), 0.0);
 }
 
 TEST(PhAnimationNodeTest, ExternalTimeInputOverrides) {

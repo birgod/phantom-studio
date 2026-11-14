@@ -121,7 +121,7 @@ TEST(PhFundamentalMatrixNode, KeepsThePairsThatAgreeAndTheirGeometry) {
   node.findInput("matches")->setValue(PhVariant(scene.matches(wrong)));
   node.process();
   ASSERT_EQ(node.findOutput("error")->value().toString(), "");
-  const auto F = node.findOutput("F")->value().getAs<PhTensor>();
+  const auto F = node.findOutput("fundamental")->value().getAs<PhTensor>();
   const auto inliers = node.findOutput("inliers")->value().getAs<PhTensor>();
   ASSERT_NE(F, nullptr);
   ASSERT_NE(inliers, nullptr);
@@ -152,7 +152,7 @@ TEST(PhFundamentalMatrixNode, SaysWhatItIsGiven) {
       PhVariant(PhTensor::zeros({5, 3}, PhTensorDType::Float32)));
   node.process();
   EXPECT_NE(node.findOutput("error")->value().toString(), "");
-  EXPECT_FALSE(node.findOutput("F")->value().getAs<PhTensor>());
+  EXPECT_FALSE(node.findOutput("fundamental")->value().getAs<PhTensor>());
 }
 
 // The lines drawn: the right pairs' dots lie on their lines, wrong ones do not.
@@ -161,7 +161,7 @@ TEST(PhEpipolarLinesNode, TheRightPairsAreOnTheirLines) {
   PhFundamentalMatrixNode fit;
   fit.findInput("matches")->setValue(PhVariant(scene.matches(0)));
   fit.process();
-  const auto F = fit.findOutput("F")->value().getAs<PhTensor>();
+  const auto F = fit.findOutput("fundamental")->value().getAs<PhTensor>();
   ASSERT_NE(F, nullptr);
 
   auto picture = std::make_shared<PhImage>(1280, 720, PhPixelFormat::RGBA8);
@@ -170,7 +170,7 @@ TEST(PhEpipolarLinesNode, TheRightPairsAreOnTheirLines) {
     PhEpipolarLinesNode lines;
     lines.setSide(side);
     lines.findInput("image")->setValue(PhVariant(picture));
-    lines.findInput("F")->setValue(PhVariant(F));
+    lines.findInput("fundamental")->setValue(PhVariant(F));
     lines.findInput("matches")->setValue(PhVariant(scene.matches(0)));
     lines.process();
     const auto drawn = lines.findOutput("image")->value().getAs<PhImage>();
@@ -222,7 +222,7 @@ TEST(PhCameraFromPointsNode, FindsTheLensAndWhereTheCameraIs) {
       ->setValue(PhVariant(PhTensor::fromFloats({n, 2}, pixels.data())));
   node.process();
   ASSERT_EQ(node.findOutput("error")->value().toString(), "");
-  const auto K = node.findOutput("K")->value().getAs<PhTensor>();
+  const auto K = node.findOutput("intrinsics")->value().getAs<PhTensor>();
   ASSERT_NE(K, nullptr);
   EXPECT_NEAR(K->floatData()[0], k.fx, k.fx * 0.01f);
   EXPECT_NEAR(K->floatData()[4], k.fy, k.fy * 0.01f);

@@ -18,7 +18,7 @@ PhEpipolarLinesNode::PhEpipolarLinesNode() : _impl(std::make_unique<Impl>()) {
   setName("Epipolar Lines");
   setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
   addInput("image", "image");
-  addInput("F", "tensor");
+  addInput("fundamental", "tensor");
   addInput("matches", "tensor");
   addOutput("image", "image");
   addOutput("distance", "number");
@@ -47,7 +47,7 @@ void PhEpipolarLinesNode::setMostLines(int lines) {
 
 void PhEpipolarLinesNode::process() {
   auto *imageIn = findInput("image");
-  auto *fIn = findInput("F");
+  auto *fIn = findInput("fundamental");
   auto *matchesIn = findInput("matches");
   const auto picture = imageIn ? imageIn->value().getAs<PhImage>() : nullptr;
   const auto F = fIn ? fIn->value().getAs<PhTensor>() : nullptr;

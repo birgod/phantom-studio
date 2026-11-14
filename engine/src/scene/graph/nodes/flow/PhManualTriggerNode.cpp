@@ -9,7 +9,7 @@ struct PhManualTriggerNode::Impl {
 PhManualTriggerNode::PhManualTriggerNode() : _impl(std::make_unique<Impl>()) {
   setName("Manual Trigger");
   setExecutionPolicy(PhGraphExecutionPolicy::Manual);
-  addExecOutput("trigger");
+  addExecOutput("fired");
 }
 
 PhManualTriggerNode::~PhManualTriggerNode() = default;

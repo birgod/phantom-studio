@@ -28,7 +28,7 @@ PhAnimationNode::PhAnimationNode() : _impl(std::make_unique<Impl>()) {
   addOutput("time", "number");
   addOutput("progress", "number");
   addExecOutput("updated");
-  addExecOutput("finished");
+  addExecOutput("done");
 }
 
 PhAnimationNode::~PhAnimationNode() = default;
@@ -147,7 +147,7 @@ void PhAnimationNode::process() {
   _impl->pendingSample = false;
 
   if (_impl->pendingFinished)
-    if (auto *pulse = findOutput("finished"))
+    if (auto *pulse = findOutput("done"))
       pulse->setValue(++_impl->finishedCount);
   _impl->pendingFinished = false;
 }

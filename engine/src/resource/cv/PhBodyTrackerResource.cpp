@@ -617,6 +617,7 @@ PH_REGISTRATION {
             "body stands is measured from the floor.")
       .property("cameraTilt", &PhBodyTrackerResource::getCameraTilt,
                 &PhBodyTrackerResource::setCameraTilt)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, -90.0)
       .meta(PhMeta::Max, 90.0)
       .meta(PhMeta::Description,

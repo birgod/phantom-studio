@@ -773,6 +773,7 @@ PH_REGISTRATION {
             "something to the middle.")
       .property("maxAngle", &PhCameraRigResource::getMaxAngle,
                 &PhCameraRigResource::setMaxAngle)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 180.0f)
       .meta(PhMeta::Description,

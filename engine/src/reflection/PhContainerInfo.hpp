@@ -82,6 +82,12 @@ public:
   PhTypeInfo *getElementType() const;
   PhTypeInfo *getKeyType() const;
   PhTypeInfo *getValueType() const;
+  // For elements (or mapped values) that are pointers -- T*, shared_ptr<T>,
+  // PhRef<T> -- the type of what they point at; null otherwise. The element's
+  // own typeid is the pointer, which reflection does not name, so without this
+  // a list of nodes reads as a list of unknowns to bindings and to the API.
+  PhTypeInfo *getElementObjectType() const;
+  PhTypeInfo *getValueObjectType() const;
 
   // Setters for template implementation
   void setType(PhContainerType type);
@@ -89,6 +95,8 @@ public:
   void setElementTypeId(const std::type_info *typeId);
   void setKeyTypeId(const std::type_info *typeId);
   void setValueTypeId(const std::type_info *typeId);
+  void setElementObjectTypeId(const std::type_info *typeId);
+  void setValueObjectTypeId(const std::type_info *typeId);
 
   // Operation setters
   void setGetSize(std::function<size_t(void *)> func);
@@ -147,6 +155,9 @@ PhContainerInfo PhContainerInfo::createSequential() {
   info.setType(PhContainerType::Sequential);
   info.setContainerType(&typeid(Container));
   info.setElementTypeId(&typeid(ValueType));
+  if constexpr (PhTypeTraits::AnyPointer<ValueType>)
+    info.setElementObjectTypeId(
+        &typeid(PhTypeTraits::pointer_element_type_t<ValueType>));
 
   info.setGetSize([](void *ptr) -> size_t {
     return static_cast<Container *>(ptr)->size();
@@ -272,6 +283,9 @@ PhContainerInfo PhContainerInfo::createAssociative() {
   info.setContainerType(&typeid(Container));
   info.setKeyTypeId(&typeid(KeyType));
   info.setValueTypeId(&typeid(MappedType));
+  if constexpr (PhTypeTraits::AnyPointer<MappedType>)
+    info.setValueObjectTypeId(
+        &typeid(PhTypeTraits::pointer_element_type_t<MappedType>));
 
   info.setGetSize([](void *ptr) -> size_t {
     return static_cast<Container *>(ptr)->size();

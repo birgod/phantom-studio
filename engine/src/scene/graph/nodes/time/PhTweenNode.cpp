@@ -27,7 +27,7 @@ PhTweenNode::PhTweenNode() : _impl(std::make_unique<Impl>()) {
   addOutput("value", "number");
   addOutput("progress", "number");
   addExecOutput("updated");
-  addExecOutput("finished");
+  addExecOutput("done");
 }
 
 PhTweenNode::~PhTweenNode() = default;

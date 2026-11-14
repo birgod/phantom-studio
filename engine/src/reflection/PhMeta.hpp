@@ -42,6 +42,11 @@ inline constexpr std::string_view Min = "min";
 inline constexpr std::string_view Max = "max";
 inline constexpr std::string_view Step = "step";
 inline constexpr std::string_view Decimals = "decimals";
+// The unit a number is in, for whoever reads or writes it without the code:
+// "deg", "rad", "m", "s", "px". Every reflected angle says it (the API lint
+// asks), and every one is in degrees; radians belong to kinematic
+// coordinates, which are tensors, not properties.
+inline constexpr std::string_view Unit = "unit";
 
 // --- References and containers ---------------------------------------------
 // Marks a property as a reference and names the referenced type.

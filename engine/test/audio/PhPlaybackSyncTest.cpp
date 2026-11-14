@@ -348,9 +348,9 @@ TEST_F(PhPlaybackSyncTest, AManualTriggerPlaysAnAudioPlayerNode) {
   auto *player = static_cast<PhAudioPlayerNode *>(
       graph.addNode(std::make_shared<PhAudioPlayerNode>()));
   player->setClip(rampClip(rate));
-  ASSERT_NE(graph.connect(trigger->findOutput("trigger"),
-                          player->findInput("restart")),
-            nullptr);
+  ASSERT_NE(
+      graph.connect(trigger->findOutput("fired"), player->findInput("restart")),
+      nullptr);
 
   for (int run = 0; run < 2; ++run) {
     graph.load();
@@ -588,20 +588,20 @@ TEST_F(PhPlaybackSyncTest, OnePulseStartsAClipAndAMediaTextureTogether) {
     player = static_cast<PhAudioPlayerNode *>(
         graph.addNode(std::make_shared<PhAudioPlayerNode>()));
     player->setClip(rampClip(rate));
-    ASSERT_NE(graph.connect(trigger->findOutput("trigger"),
-                            player->findInput("play")),
-              nullptr);
+    ASSERT_NE(
+        graph.connect(trigger->findOutput("fired"), player->findInput("play")),
+        nullptr);
   }
   auto *video = static_cast<PhTransportNode *>(
       graph.addNode(std::make_shared<PhTransportNode>()));
   video->setTargetId(texture->getId());
   ASSERT_NE(
-      graph.connect(trigger->findOutput("trigger"), video->findInput("play")),
+      graph.connect(trigger->findOutput("fired"), video->findInput("play")),
       nullptr);
   graph.load();
   graph.start();
 
-  EXPECT_TRUE(trigger->trigger("trigger")); // as a remote tool would
+  EXPECT_TRUE(trigger->trigger("fired")); // as a remote tool would
   const double moment = graph.startMoment();
   const int64_t start = std::llround(moment * rate);
   while (server->mixFrame() < start + 4 * kBlock) {

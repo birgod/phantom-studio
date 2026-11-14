@@ -281,6 +281,7 @@ PH_REGISTRATION {
                 &PhColliderComponent2d::setOffset)
       .property("angle", &PhColliderComponent2d::getAngle,
                 &PhColliderComponent2d::setAngle)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description, "Degrees, counter-clockwise")
       .property("density", &PhColliderComponent2d::getDensity,
                 &PhColliderComponent2d::setDensity)

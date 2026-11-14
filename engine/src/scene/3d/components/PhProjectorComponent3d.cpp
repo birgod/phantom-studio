@@ -7,6 +7,7 @@
 #include "PhGpuTexture.hpp"
 #include "PhLensResource.hpp"
 #include "PhLensedOptics.hpp"
+#include "PhMath.hpp"
 #include "PhNode3d.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
@@ -199,8 +200,8 @@ struct PhProjectorComponent3d::Impl {
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
   float opacity = 1.0f;
-  float angleFadeStart = 0.05f;
-  float angleFadeEnd = 0.25f;
+  float fadeStartAngle = 75.0f;
+  float fadeEndAngle = 87.0f;
   float occlusionBias = 0.001f;
   // What a projector is. Decal is the other way of looking at the same device.
   PhProjectorComponent3d::ShadingMode shadingMode =
@@ -517,26 +518,26 @@ void PhProjectorComponent3d::setOpacity(float opacity) {
 
 float PhProjectorComponent3d::getOpacity() const { return _impl->opacity; }
 
-void PhProjectorComponent3d::setAngleFadeStart(float angleFadeStart) {
-  if (_impl->angleFadeStart == angleFadeStart)
+void PhProjectorComponent3d::setFadeStartAngle(float degrees) {
+  if (_impl->fadeStartAngle == degrees)
     return;
-  _impl->angleFadeStart = angleFadeStart;
-  notifyPropertyChanged("angleFadeStart");
+  _impl->fadeStartAngle = degrees;
+  notifyPropertyChanged("fadeStartAngle");
 }
 
-float PhProjectorComponent3d::getAngleFadeStart() const {
-  return _impl->angleFadeStart;
+float PhProjectorComponent3d::getFadeStartAngle() const {
+  return _impl->fadeStartAngle;
 }
 
-void PhProjectorComponent3d::setAngleFadeEnd(float angleFadeEnd) {
-  if (_impl->angleFadeEnd == angleFadeEnd)
+void PhProjectorComponent3d::setFadeEndAngle(float degrees) {
+  if (_impl->fadeEndAngle == degrees)
     return;
-  _impl->angleFadeEnd = angleFadeEnd;
-  notifyPropertyChanged("angleFadeEnd");
+  _impl->fadeEndAngle = degrees;
+  notifyPropertyChanged("fadeEndAngle");
 }
 
-float PhProjectorComponent3d::getAngleFadeEnd() const {
-  return _impl->angleFadeEnd;
+float PhProjectorComponent3d::getFadeEndAngle() const {
+  return _impl->fadeEndAngle;
 }
 
 void PhProjectorComponent3d::setOcclusionBias(float bias) {
@@ -629,8 +630,10 @@ bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
   out.color = _impl->color;
   out.intensity = _impl->intensity;
   out.opacity = _impl->opacity;
-  out.angleFadeStart = _impl->angleFadeStart;
-  out.angleFadeEnd = _impl->angleFadeEnd;
+  // The shader ramps on how squarely the beam meets the surface (a cosine):
+  // from none at the end angle to all of it at the start angle.
+  out.angleFadeStart = std::cos(deg2rad(_impl->fadeEndAngle));
+  out.angleFadeEnd = std::cos(deg2rad(_impl->fadeStartAngle));
   out.occlusionBias = _impl->occlusionBias;
   out.blendMode = static_cast<int>(_impl->blendMode);
   out.texture = texture->getGpuTexture();
@@ -768,6 +771,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("fieldOfView", &PhProjectorComponent3d::getTypedFieldOfView,
                 &PhProjectorComponent3d::setFieldOfView)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Step, 1.0f)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Max, 179.0f)
@@ -829,16 +833,22 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 1.0f)
-      .property("angleFadeStart", &PhProjectorComponent3d::getAngleFadeStart,
-                &PhProjectorComponent3d::setAngleFadeStart)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, -1.0f)
-      .meta(PhMeta::Max, 1.0f)
-      .property("angleFadeEnd", &PhProjectorComponent3d::getAngleFadeEnd,
-                &PhProjectorComponent3d::setAngleFadeEnd)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, -1.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .property("fadeStartAngle", &PhProjectorComponent3d::getFadeStartAngle,
+                &PhProjectorComponent3d::setFadeStartAngle)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 180.0f)
+      .meta(PhMeta::Description,
+            "How far a surface can turn from the beam before it starts to "
+            "lose the light, in degrees (0 facing it, 90 grazing).")
+      .property("fadeEndAngle", &PhProjectorComponent3d::getFadeEndAngle,
+                &PhProjectorComponent3d::setFadeEndAngle)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 180.0f)
+      .meta(PhMeta::Description,
+            "Where a surface turned away from the beam has no light left, in "
+            "degrees.")
       .property("occlusionBias", &PhProjectorComponent3d::getOcclusionBias,
                 &PhProjectorComponent3d::setOcclusionBias)
       .meta(PhMeta::Step, 0.0001f)

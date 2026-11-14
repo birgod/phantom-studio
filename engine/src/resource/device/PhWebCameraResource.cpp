@@ -208,6 +208,7 @@ PH_REGISTRATION {
       .readonly_property("hasPermission", &PhWebCameraResource::hasPermission)
       .property("horizontalFov", &PhWebCameraResource::getHorizontalFov,
                 &PhWebCameraResource::setHorizontalFov)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Horizontal field of view in degrees, from the camera's data "
             "sheet. Used when no calibration is entered.")

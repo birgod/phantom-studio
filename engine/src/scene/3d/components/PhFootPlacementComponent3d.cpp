@@ -360,6 +360,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Tip a planted foot to lie on a slope.")
       .property("maxFootAngle", &PhFootPlacementComponent3d::getMaxFootAngle,
                 &PhFootPlacementComponent3d::setMaxFootAngle)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 89.0)
       .meta(PhMeta::Description, "The steepest slope a foot tips to (deg).")

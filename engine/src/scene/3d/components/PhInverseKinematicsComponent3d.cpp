@@ -364,6 +364,7 @@ PH_REGISTRATION {
       .property("angleTolerance",
                 &PhInverseKinematicsComponent3d::getAngleTolerance,
                 &PhInverseKinematicsComponent3d::setAngleTolerance)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Close enough for the rotation, in degrees, when it is asked for.")

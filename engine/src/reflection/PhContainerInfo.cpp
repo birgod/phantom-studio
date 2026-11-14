@@ -12,6 +12,8 @@ struct PhContainerInfo::Impl {
   PhTypeInfo *elementType = nullptr;
   PhTypeInfo *keyType = nullptr;
   PhTypeInfo *valueType = nullptr;
+  const std::type_info *elementObjectTypeId = nullptr;
+  const std::type_info *valueObjectTypeId = nullptr;
 
   std::function<size_t(void *)> getSize;
   std::function<bool(void *)> isEmpty;
@@ -232,4 +234,24 @@ PhTypeInfo *PhContainerInfo::getValueType() const {
   if (!_impl->valueType && _impl->valueTypeId)
     _impl->valueType = PhTypeRegistry::getType(_impl->valueTypeId);
   return _impl->valueType;
+}
+
+void PhContainerInfo::setElementObjectTypeId(const std::type_info *typeId) {
+  _impl->elementObjectTypeId = typeId;
+}
+
+void PhContainerInfo::setValueObjectTypeId(const std::type_info *typeId) {
+  _impl->valueObjectTypeId = typeId;
+}
+
+PhTypeInfo *PhContainerInfo::getElementObjectType() const {
+  return _impl->elementObjectTypeId
+             ? PhTypeRegistry::getType(_impl->elementObjectTypeId)
+             : nullptr;
+}
+
+PhTypeInfo *PhContainerInfo::getValueObjectType() const {
+  return _impl->valueObjectTypeId
+             ? PhTypeRegistry::getType(_impl->valueObjectTypeId)
+             : nullptr;
 }

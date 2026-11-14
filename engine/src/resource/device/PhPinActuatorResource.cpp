@@ -370,9 +370,11 @@ PH_REGISTRATION {
   registerPinActuator<PhServoResource>("ServoResource")
       .property("minAngle", &PhServoResource::getMinAngle,
                 &PhServoResource::setMinAngle)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description, "One end of the travel, in degrees.")
       .property("maxAngle", &PhServoResource::getMaxAngle,
                 &PhServoResource::setMaxAngle)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description, "The other end of the travel, in degrees.")
       .property("minPulse", &PhServoResource::getMinPulse,
                 &PhServoResource::setMinPulse)

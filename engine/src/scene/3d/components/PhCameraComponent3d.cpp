@@ -702,6 +702,7 @@ PH_REGISTRATION {
           "fieldOfView",
           [](const PhCameraComponent3d &c) { return c.getTypedFieldOfView(); },
           [](PhCameraComponent3d &c, float v) { c.setFieldOfView(v); })
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Step, 1.0f)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Max, 179.0f)

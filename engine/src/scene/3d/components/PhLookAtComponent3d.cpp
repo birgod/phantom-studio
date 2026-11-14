@@ -169,6 +169,7 @@ PH_REGISTRATION {
             "all of it.")
       .property("maxAngle", &PhLookAtComponent3d::getMaxAngle,
                 &PhLookAtComponent3d::setMaxAngle)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 180.0)
       .meta(PhMeta::Description,

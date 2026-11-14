@@ -196,6 +196,7 @@ PH_REGISTRATION {
                 &PhEnvironmentComponent3d::setTint)
       .property("rotation", &PhEnvironmentComponent3d::getRotation,
                 &PhEnvironmentComponent3d::setRotation)
+      .meta(PhMeta::Unit, "deg")
       .begin_enum<PhToneMapping>("ToneMapping")
       .value("None", PhToneMapping::None)
       .value("Reinhard", PhToneMapping::Reinhard)

@@ -2330,12 +2330,12 @@ TEST(PhGraphDataflowTest, TriggerFromOutsideReachesWhatIsWired) {
   ASSERT_NE(scene.connect(trigger->getOutputs()[0], counterPtr->getInputs()[0]),
             nullptr);
 
-  EXPECT_TRUE(trigger->trigger("trigger")); // graph not even started
+  EXPECT_TRUE(trigger->trigger("fired")); // graph not even started
   EXPECT_EQ(counterPtr->processCount, 1);
   scene.start();
   scene.update(0.016);
   EXPECT_EQ(counterPtr->processCount, 1) << "sent once, not again next frame";
-  EXPECT_TRUE(trigger->trigger("trigger"));
+  EXPECT_TRUE(trigger->trigger("fired"));
   EXPECT_EQ(counterPtr->processCount, 2);
   scene.stop();
 }

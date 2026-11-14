@@ -217,6 +217,7 @@ PH_REGISTRATION {
       .property(
           "rotation", [](const PhLayer &n) { return n.rotation(); },
           [](PhLayer &n, float v) { n.setRotation(v); })
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Decimals, 2)
       .meta(PhMeta::Step, 1.0)
       .property(

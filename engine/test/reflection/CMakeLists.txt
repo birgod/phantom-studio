@@ -45,3 +45,15 @@ set_target_properties(PhDynamicTypeTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhDynamicTypeTest)
+
+add_executable(PhApiSnapshotTest ${CMAKE_CURRENT_SOURCE_DIR}/PhApiSnapshotTest.cpp)
+target_link_libraries(PhApiSnapshotTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+# The committed snapshot is compared with what this build registers.
+target_compile_definitions(PhApiSnapshotTest PRIVATE
+    PH_API_SNAPSHOT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/PhEngine.api")
+set_target_properties(PhApiSnapshotTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhApiSnapshotTest)

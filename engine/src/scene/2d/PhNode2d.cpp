@@ -116,6 +116,7 @@ PH_REGISTRATION {
       .property(
           "rotation", [](const PhNode2d &n) { return n.rotation(); },
           [](PhNode2d &n, float v) { n.setRotation(v); })
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Decimals, 2)
       .meta(PhMeta::Step, 1.0)
       .meta(PhMeta::Description, "Degrees, counter-clockwise")

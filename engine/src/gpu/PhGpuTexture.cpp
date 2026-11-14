@@ -920,6 +920,13 @@ PH_REGISTRATION {
       .value("Cube", PhGpuTextureType::Cube)
       .value("CubeArray", PhGpuTextureType::CubeArray);
 
+  PhEnum<PhGpuSampleCount>("GpuSampleCount")
+      .module("Gpu")
+      .value("Count1", PhGpuSampleCount::Count1)
+      .value("Count2", PhGpuSampleCount::Count2)
+      .value("Count4", PhGpuSampleCount::Count4)
+      .value("Count8", PhGpuSampleCount::Count8);
+
   PhEnum<PhGpuTextureFormat>("GpuTextureFormat")
       .module("Gpu")
       .value("Unknown", PhGpuTextureFormat::Unknown)

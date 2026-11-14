@@ -1,7 +1,7 @@
 #include "PhLightComponent3d.hpp"
 #include "PhComponent3d.hpp"
-#include "PhPrimitiveBatch.hpp"
 #include "PhNode3d.hpp"
+#include "PhPrimitiveBatch.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <cmath>
@@ -475,10 +475,12 @@ PH_REGISTRATION {
           "spotAngle",
           [](const PhLightComponent3d &l) { return l.getSpotAngle(); },
           [](PhLightComponent3d &l, float v) { l.setSpotAngle(v); })
+      .meta(PhMeta::Unit, "deg")
       .property(
           "innerSpotAngle",
           [](const PhLightComponent3d &l) { return l.getInnerSpotAngle(); },
           [](PhLightComponent3d &l, float v) { l.setInnerSpotAngle(v); })
+      .meta(PhMeta::Unit, "deg")
       .property(
           "castShadows",
           [](const PhLightComponent3d &l) { return l.getCastShadows(); },

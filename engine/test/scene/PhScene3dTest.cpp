@@ -934,12 +934,12 @@ TEST(PhProjectorComponent3dTest, DerivesAspectRatioFromResolution) {
 TEST(PhProjectorComponent3dTest, StoresProjectionMaskControls) {
   PhProjectorComponent3d projector;
 
-  projector.setAngleFadeStart(0.2f);
-  projector.setAngleFadeEnd(0.6f);
+  projector.setFadeStartAngle(60.0f);
+  projector.setFadeEndAngle(80.0f);
   projector.setOcclusionBias(0.005f);
 
-  EXPECT_FLOAT_EQ(projector.getAngleFadeStart(), 0.2f);
-  EXPECT_FLOAT_EQ(projector.getAngleFadeEnd(), 0.6f);
+  EXPECT_FLOAT_EQ(projector.getFadeStartAngle(), 60.0f);
+  EXPECT_FLOAT_EQ(projector.getFadeEndAngle(), 80.0f);
   EXPECT_FLOAT_EQ(projector.getOcclusionBias(), 0.005f);
 }
 

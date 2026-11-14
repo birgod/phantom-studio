@@ -311,6 +311,7 @@ PH_REGISTRATION {
       .property("position", &PhSceneCaptureRequest::position)
       .property("target", &PhSceneCaptureRequest::target)
       .property("fieldOfView", &PhSceneCaptureRequest::fieldOfView)
+      .meta(PhMeta::Unit, "deg")
       .property("region", &PhSceneCaptureRequest::region)
       .property("size", &PhSceneCaptureRequest::size)
       .property("overlays", &PhSceneCaptureRequest::overlays);
@@ -325,6 +326,7 @@ PH_REGISTRATION {
       .property("forward", &PhSceneCaptureResult::forward)
       .property("up", &PhSceneCaptureResult::up)
       .property("fieldOfView", &PhSceneCaptureResult::fieldOfView)
+      .meta(PhMeta::Unit, "deg")
       .property("aspect", &PhSceneCaptureResult::aspect)
       .property("lensShift", &PhSceneCaptureResult::lensShift)
       .property("region", &PhSceneCaptureResult::region)

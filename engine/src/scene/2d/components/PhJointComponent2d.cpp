@@ -163,6 +163,7 @@ PH_REGISTRATION {
             "world's with none)")
       .property("axisAngle", &PhJointComponent2d::getAxisAngle,
                 &PhJointComponent2d::setAxisAngle)
+      .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Prismatic, Wheel: the axis, degrees from the node's x")
       .property("collideConnected", &PhJointComponent2d::getCollideConnected,

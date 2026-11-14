@@ -1,0 +1,5278 @@
+type AI.AiServer : Subsystem, Object
+  method getProviderNames() -> List<string>
+  method hasProvider(name: string) -> bool
+  method setDefaultProvider(name: string) -> void
+  method unregisterProvider(name: string) -> void [internal]
+type AI.McpServer : Subsystem
+  method httpPort() -> unsigned short
+  method isServing() -> bool
+  method serveHttp(port: unsigned short, host: string) -> bool [internal]
+  method setAuthToken(token: string) -> void [internal]
+  method setToolAllowlist(tools: List<string>) -> void [internal]
+  method stop() -> void [internal]
+type Animation.AnimationBinding
+  constructor()
+  property objectId: string
+  property path: string
+type Animation.AnimationChannel
+  constructor()
+  property keys: List<Keyframe>
+type Animation.AnimationClip
+  constructor()
+  property duration: double
+  property frameRate: FrameRate
+  property loop: bool
+  property tracks: List<AnimationTrack>
+type Animation.AnimationTrack
+  constructor()
+  property channels: List<AnimationChannel>
+  property path: string
+  property typeName: string
+type Animation.Keyframe
+  constructor()
+  property inTangent: double
+  property interp: KeyInterp
+  property outTangent: double
+  property time: double
+  property value: double
+type Animation.Timeline
+  constructor()
+  property duration: double
+  property frameRate: FrameRate
+  property tracks: List<TimelineTrack>
+type Animation.TimelineClip
+  constructor()
+  property animation: AnimationClip
+  property duration: double
+  property reference: string
+  property start: double
+  property timeScale: double
+type Animation.TimelineTrack
+  constructor()
+  property clips: List<TimelineClip>
+  property kind: TimelineTrackKind
+  property muted: bool
+  property name: string
+  property target: string
+type Asset.Asset
+  constructor()
+  method isValid() -> bool
+  method ownsSource() -> bool
+  property id: string
+  property importOptions: string
+  property importer: string
+  property mode: AssetMode
+  property originalName: string
+  property source: string
+  property type: string
+type Asset.AssetServer : Subsystem
+  method allAssets() -> List<Asset> [reads]
+  method assetById(id: string) -> Asset [reads]
+  method assetByPath(assetPath: string) -> Asset [reads]
+  method assetPaths() -> List<string> [reads]
+  method assetPathsOfType(typeName: string) -> List<string> [reads]
+  method availableAssetTypes() -> List<string> [reads]
+  method canImport(sourcePath: string) -> bool [reads]
+  method createAsset(typeName: string, assetPath: string, sourceExtension: string, baseTypeName: string) -> bool
+  method createFolder(parentDir: string, name: string) -> bool
+  method deleteAsset(assetPath: string) -> bool
+  method deleteFolder(dirPath: string) -> bool
+  method getModifiedAssets() -> List<string> [reads]
+  method importAsset(sourcePath: string, assetDir: string, mode: AssetMode, options: string) -> ImportResult
+  method isAssetModified(assetPath: string) -> bool [reads]
+  method loadAsset(assetPath: string) -> bool
+  method openAsset(assetPath: string) -> Resource
+  method openAssetById(id: string) -> Resource
+  method preloadAll() -> void
+  method reimport(assetPath: string) -> bool
+  method renameAsset(assetPath: string, newBaseName: string) -> bool
+  method renameFolder(dirPath: string, newName: string) -> bool
+  method saveAssets() -> void
+  method saveOverrides(assetPath: string) -> bool
+  method scanDirectory(rootPath: string) -> int
+  method unloadAsset(assetPath: string) -> void
+  method update() -> void [internal]
+type Asset.ImportResult
+  constructor()
+  property assets: List<ImportedAsset>
+  property mainAssetId: string
+  property succeeded: bool
+type Asset.ImportedAsset
+  constructor()
+  property asset: Asset
+  property assetPath: string
+type Asset.PreviewServer : Subsystem
+  method invalidate(assetId: string) -> void
+  method thumbnail(asset: string, size: int = default) -> Image [reads]
+  method update() -> void [internal]
+type Audio.AudioBuffer
+type Audio.AudioBusConfig
+  constructor()
+  property channels: int
+  property gain: float
+  property name: string
+  property toMaster: bool
+type Audio.AudioDeviceInfo
+  constructor()
+  property channels: int
+  property host: string
+  property id: string
+  property isDefault: bool
+  property name: string
+  property sampleRate: int
+type Audio.AudioInputBinding
+  constructor()
+  property device: string
+  property input: string
+type Audio.AudioInputInfo
+  constructor()
+  property channels: int
+  property device: string
+  property duplex: bool
+  property input: string
+  property listening: bool
+  property open: bool
+  property wanted: string
+type Audio.AudioMixSettings : Settings
+  constructor()
+  property buses: List<AudioBusConfig>
+  property masterGain: float
+  property outputs: List<string>
+  property routes: List<AudioRoute>
+type Audio.AudioOutputBinding
+  constructor()
+  property device: string
+  property output: string
+type Audio.AudioOutputInfo
+  constructor()
+  property channels: int
+  property device: string
+  property inputChannels: int
+  property name: string
+  property open: bool
+  property wanted: string
+type Audio.AudioRoute
+  constructor()
+  property bus: string
+  property channel: int
+  property gain: float
+  property output: string
+type Audio.AudioServer : Subsystem, Object
+  method getBackendNames() -> List<string> [reads]
+  method getBusLevels(bus: string) -> List<float> [reads]
+  method getBusNames() -> List<string> [reads]
+  method getInput(input: string) -> AudioInputInfo [reads]
+  method getInputDevices() -> List<AudioDeviceInfo> [reads]
+  method getInputLevels(input: string) -> List<float> [reads]
+  method getOutputDevices() -> List<AudioDeviceInfo> [reads]
+  method getOutputLevels(output: string) -> List<float> [reads]
+  method getOutputs() -> List<AudioOutputInfo> [reads]
+  method isDeviceOpen() -> bool [reads]
+  method mixTime() -> double [reads]
+  method playTestTone(channel: int, seconds: double, output: string) -> void
+  method showControlPanel(output: string) -> bool
+  property channels: int [readonly]
+  property outputChannels: int [readonly]
+  property outputDeviceName: string [readonly]
+  property sampleRate: int [readonly]
+type Audio.AudioSettings : Settings
+  constructor()
+  property blockSize: int
+  property channels: int
+  property inputs: List<AudioInputBinding>
+  property outputDevice: string
+  property outputs: List<AudioOutputBinding>
+  property sampleRate: int
+type CV.BoxTrackingServer : Subsystem, Object
+  method getMethodNames() -> List<string> [reads]
+  method getProviderNames() -> List<string> [reads]
+  method unregisterProvider(name: string) -> void [internal]
+type CV.Detection
+  constructor()
+  property height: float
+  property label: int
+  property name: string [readonly]
+  property score: float
+  property width: float
+  property x: float
+  property y: float
+type CV.FaceMeasures
+  constructor()
+  property browInnerLeft: float
+  property browInnerRight: float
+  property browOuterLeft: float
+  property browOuterRight: float
+  property eyeOpenLeft: float
+  property eyeOpenRight: float
+  property mouthOpen: float
+  property mouthWidth: float
+  property smileLeft: float
+  property smileRight: float
+type CV.FacePerson
+  constructor()
+  property descriptor: List<float>
+  property name: string
+  property space: string
+type CV.FaceServer : Subsystem, Object
+  method getMethodNames(stage: FaceStage) -> List<string> [reads]
+  method getProviderNames() -> List<string> [reads]
+  method unregisterProvider(name: string) -> void [internal]
+type CV.OpticalFlowServer : Subsystem, Object
+  method getMethodNames() -> List<string> [reads]
+  method getProviderNames() -> List<string> [reads]
+  method unregisterProvider(name: string) -> void [internal]
+type Calibration.AlignPoint
+  constructor()
+  property anchor: string
+  property pixel: Vector2f
+  property position: Vector3f
+type Calibration.BoardView
+  constructor()
+  property height: int
+  property ids: List<int>
+  property pixels: List<float>
+  property width: int
+type Calibration.CalibrationServer : Subsystem, Object
+  method getProviderNames() -> List<string> [reads]
+  method unregisterProvider(name: string) -> void [internal]
+type Calibration.CameraGroupView
+  constructor()
+  property cameras: List<BoardView>
+type Calibration.HandEyeView
+  constructor()
+  property board: BoardView
+  property position: Vector3f
+  property rotation: Quaternionf
+type Calibration.LensCurvePoint
+  constructor()
+  property at: float
+  property value: float
+type Calibration.LensPoint
+  constructor()
+  property coeffs: List<float>
+  property cx: float
+  property cy: float
+  property focus: float
+  property fx: float
+  property fy: float
+  property nodalOffset: float
+  property zoom: float
+type Calibration.LidarCameraView
+  constructor()
+  property board: BoardView
+  property distance: float
+  property normal: Vector3f
+type Calibration.ProjectionSamples
+  constructor()
+  property height: int
+  property left: int
+  property pictureHeight: int
+  property pictureWidth: int
+  property projectorHeight: int
+  property projectorWidth: int
+  property spacing: int
+  property top: int
+  property values: List<float>
+  property width: int
+type Calibration.ProjectorView
+  constructor()
+  property printed: BoardView
+  property projected: BoardView
+  property scanHeight: int
+  property scanWidth: int
+  property scanned: List<float>
+type Calibration.ZoomStopView
+  constructor()
+  property board: BoardView
+  property focus: float
+  property zoom: float
+type Codec.AudioCodecInterface [abstract]
+type Codec.BvhCodec : Ph3dCodecInterface
+  constructor()
+type Codec.FbxCodec : Ph3dCodecInterface
+  constructor()
+type Codec.GltfCodec : Ph3dCodecInterface
+  constructor()
+type Codec.ImageCodecInterface [abstract]
+type Codec.JpegCodec : ImageCodecInterface
+  constructor()
+type Codec.Ph3dCodecInterface [abstract]
+type Codec.PngCodec : ImageCodecInterface
+  constructor()
+type Codec.PointCloudCodecInterface [abstract]
+type Codec.VideoCodecInterface [abstract]
+type Codec.WavCodec : AudioCodecInterface
+  constructor()
+type Command.AddComponentCommand : Command
+  constructor(node: SceneNode, componentType: string)
+type Command.AddGroupSlotCommand : Command
+  constructor(graph: GraphScene, groupId: string, direction: GraphPortDirection, name: string, dataType: string = default, kind: GraphPortKind = default)
+type Command.ApplyLensCalibrationCommand : Command
+  constructor(workflow: Object, target: Object)
+type Command.ApplyProjectorCalibrationCommand : PlaceFromCalibratorCommand
+  constructor(workflow: Object, target: Object)
+type Command.ApplyTrackingDelayCommand : Command
+  constructor(workflow: Object, target: Object)
+type Command.BakeScanToUvCommand : Command
+  constructor(workflow: Object, target: Object)
+type Command.Command [abstract]
+type Command.CommandServer : Subsystem
+  method canRedo() -> bool
+  method canUndo() -> bool
+  method clear() -> void
+  method endGroup() -> void
+  method getCursorPosition() -> unsigned long
+  method getHistoryNames() -> List<string>
+  method redo() -> void
+  method undo() -> void
+type Command.ConnectGraphCommand : Command
+  constructor(graph: GraphScene, from: GraphPort, to: GraphPort, groupId: string = default)
+type Command.CreateFullBodyTargetsCommand : Command
+  constructor(component: Object)
+type Command.CreateGraphNodeCommand : Command
+  constructor(graph: GraphScene, nodeType: string, x: float = default, y: float = default, groupId: string = default)
+type Command.CreateIkTargetCommand : Command
+  constructor(component: Object)
+type Command.CreateNodeCommand : Command
+  constructor(parent: SceneNode, name: string, insertIndex: unsigned long = default)
+type Command.CreatePoleTargetCommand : Command
+  constructor(component: Object)
+type Command.DeleteNodeCommand : Command
+  constructor(node: SceneNode)
+type Command.DisconnectGraphCommand : Command
+  constructor(graph: GraphScene, connection: GraphConnection, groupId: string = default)
+type Command.EditGroupSlotCommand : Command
+  constructor(graph: GraphScene, groupId: string, slotId: string, name: string, dataType: string, kind: GraphPortKind)
+type Command.FitWarpToScanCommand : Command
+  constructor(workflow: Object, target: Object)
+type Command.GroupNodesCommand : Command
+  constructor(graph: GraphScene, groupId: string, nodeIds: List<string>, groupName: string = default)
+type Command.InstantiateAsset3dCommand : Command
+  constructor(parent: Node3d, asset: string)
+type Command.MoveComponentCommand : Command
+  constructor(node: SceneNode, from: unsigned long, to: unsigned long)
+type Command.MoveNodeCommand : Command
+  constructor(node: SceneNode, newParent: SceneNode, newIndex: unsigned long)
+type Command.PasteComponentValuesCommand : Command
+  constructor(component: Object, copy: string)
+type Command.PlaceCameraFromBoardCommand : Command
+  constructor(workflow: Object, target: Object)
+type Command.PlaceCameraFromGroupCommand : PlaceFromCalibratorCommand
+  constructor(workflow: Object, target: Object)
+type Command.PlaceCameraFromPairCommand : PlaceFromCalibratorCommand
+  constructor(workflow: Object, target: Object)
+type Command.PlaceCameraOnCarrierCommand : PlaceFromCalibratorCommand
+  constructor(workflow: Object, target: Object)
+type Command.PlaceFromCalibratorCommand : Command [abstract]
+type Command.PlaceFromPointsCommand : Command
+  constructor(workflow: Object, target: Object)
+type Command.PlaceProjectorFromScanCommand : PlaceFromCalibratorCommand
+  constructor(workflow: Object, target: Object)
+type Command.PlaceScannerFromCalibratorCommand : PlaceFromCalibratorCommand
+  constructor(workflow: Object, target: Object)
+type Command.PropertyPinCommand : Command
+  constructor(node: GraphNode, property: string, exposed: bool = default)
+type Command.RemoveComponentCommand : Command
+  constructor(node: SceneNode, componentIndex: unsigned long)
+type Command.RemoveGraphNodeCommand : Command
+  constructor(graph: GraphScene, node: GraphNode, groupId: string = default)
+type Command.RemoveGroupSlotCommand : Command
+  constructor(graph: GraphScene, groupId: string, slotId: string)
+type Command.ResetComponentCommand : Command
+  constructor(component: Object)
+type Command.SetScanCameraCommand : Command
+  constructor(workflow: Object, target: Object)
+type Command.UngroupNodesCommand : Command
+  constructor(graph: GraphScene, containerId: string, targetId: string)
+type Core.ByteArray
+  constructor()
+  constructor(arg0: unsigned long)
+  method append(arg0: ByteArray) -> void
+  method append(arg0: unsigned char, arg1: unsigned long) -> void
+  method clear() -> void
+  method fill(arg0: unsigned char) -> void
+  method reserve(arg0: unsigned long) -> void
+  method resize(arg0: unsigned long) -> void
+  method shrinkToFit() -> void
+  property empty: bool [readonly]
+  property size: unsigned long [readonly]
+type Core.Color
+  constructor()
+  constructor(arg0: float, arg1: float, arg2: float)
+  constructor(arg0: float, arg1: float, arg2: float, arg3: float)
+  constructor(arg0: unsigned char, arg1: unsigned char, arg2: unsigned char)
+  constructor(arg0: unsigned char, arg1: unsigned char, arg2: unsigned char, arg3: unsigned char)
+  method add(arg0: Color) -> Color
+  method clamp() -> Color
+  method lerp(arg0: Color, arg1: float) -> Color
+  method multiply(arg0: Color) -> Color
+  method toHex(arg0: bool) -> string
+  method toRGBA8() -> unsigned int
+  method withAlpha(arg0: float) -> Color
+  property a: float
+  property b: float
+  property g: float
+  property r: float
+type Core.DateTime
+  constructor()
+  constructor(arg0: int, arg1: int, arg2: int, arg3: int, arg4: int, arg5: int)
+  method fromString(arg0: string) -> DateTime [static]
+  method fromUnixSeconds(arg0: long) -> DateTime [static]
+  method now() -> DateTime [static]
+  method toIso8601() -> string
+  method toUnixSeconds() -> long
+  property day: int
+  property hour: int
+  property minute: int
+  property month: int
+  property second: int
+  property year: int
+type Core.Image
+  constructor()
+  constructor(arg0: int, arg1: int, arg2: PixelFormat)
+  constructor(arg0: string)
+  method clear() -> void
+  method createSolid(arg0: int, arg1: int, arg2: Color) -> Image [static]
+  method fill(arg0: Color) -> void
+  method fill(arg0: unsigned char, arg1: unsigned char, arg2: unsigned char, arg3: unsigned char) -> void
+  method getPixel(arg0: int, arg1: int) -> Color
+  method load(arg0: string, arg1: Map<string, Variant>) -> bool
+  method resize(arg0: int, arg1: int, arg2: PixelFormat) -> void
+  method save(arg0: string, arg1: Map<string, Variant>) -> bool
+  method setPixel(arg0: int, arg1: int, arg2: Color) -> void
+  property bytesPerPixel: int [readonly]
+  property channels: int [readonly]
+  property format: PixelFormat [readonly]
+  property height: int [readonly]
+  property totalBytes: unsigned long [readonly]
+  property valid: bool [readonly]
+  property width: int [readonly]
+type Core.Object
+  constructor()
+  constructor(arg0: string)
+  method getMethodParameterNames(name: string) -> List<string>
+  method getMethodParameterTypeNames(name: string) -> List<string>
+  method getMethodReturnTypeName(name: string) -> string
+  method getProperty(name: string) -> Variant
+  method getPropertyTypeName(name: string) -> string
+  method hasMethod(name: string) -> bool
+  method hasProperty(name: string) -> bool
+  method invoke(name: string, args: List<Variant> = default) -> Variant
+  method isA(typeName: string) -> bool
+  method reloadScript() -> bool
+  method setProperty(name: string, value: Variant) -> bool
+  property id: string
+  property methodNames: List<string> [readonly]
+  property name: string
+  property propertyNames: List<string> [readonly]
+  property runtimeId: long [readonly]
+  property script: ScriptSource
+  property scriptDiagnostic: string [readonly]
+  property typeName: string [readonly]
+  signal propertyChanged(PropertyChangeEvent)
+type Core.PropertyChangeEvent
+  property propertyPath: string
+  property revision: unsigned long [readonly]
+type Core.Subsystem [abstract]
+  method finalize() -> void [internal]
+  method initialize() -> bool [internal]
+type Core.Timecode
+  constructor()
+  constructor(arg0: int, arg1: int, arg2: int, arg3: int)
+  method framesSince(arg0: Timecode) -> long
+  method fromFrameNumber(arg0: long, arg1: FrameRate, arg2: bool, arg3: float) -> Timecode [static]
+  method fromSeconds(arg0: double, arg1: FrameRate, arg2: bool, arg3: float) -> Timecode [static]
+  method fromString(arg0: string, arg1: FrameRate, arg2: bool) -> Timecode [static]
+  method isValid() -> bool
+  method nominalFps() -> int
+  method plusFrames(arg0: long) -> Timecode
+  method toFrameNumber() -> long
+  method toSeconds() -> double
+  method toString() -> string
+  property customFps: float
+  property dropFrame: bool
+  property frames: int
+  property hours: int
+  property minutes: int
+  property rate: FrameRate
+  property seconds: int
+  property userBits: long
+type Core.Variant
+type Core.Version
+  method commit() -> string [static]
+  method copyright() -> string [static]
+  method full() -> string [static]
+  method name() -> string [static]
+  method version() -> string [static]
+type Event.EventServer : Subsystem
+type Gpu.GpuBuffer
+  constructor()
+  method destroy() -> void
+  method isValid() -> bool
+  property size: unsigned int [readonly]
+type Gpu.GpuCommandBuffer
+  constructor()
+  method endRenderPass() -> void
+  method isValid() -> bool
+type Gpu.GpuDevice
+  constructor()
+  method finalize() -> void
+  method getDeviceName() -> string
+  method getDriverName() -> string
+  method initialize(arg0: bool) -> bool
+  method isInitialized() -> bool
+type Gpu.GpuPipeline
+  constructor()
+  method destroy() -> void
+  method isValid() -> bool
+type Gpu.GpuServer : Object, Subsystem
+  constructor()
+  method finalize() -> void
+  method getMsaaSampleCount() -> GpuSampleCount
+  method initialize() -> bool
+  method isInitialized() -> bool
+type Gpu.GpuSettings : Settings
+  constructor()
+  property msaa: MsaaMode
+type Gpu.GpuShader
+  constructor()
+  method destroy() -> void
+  method isValid() -> bool
+type Gpu.GpuTexture
+  constructor()
+  method depthOrLayers() -> unsigned int
+  method destroy() -> void
+  method format() -> GpuTextureFormat
+  method height() -> unsigned int
+  method isValid() -> bool
+  method mipLevels() -> unsigned int
+  method sampleCount() -> GpuSampleCount
+  method type() -> GpuTextureType
+  method usage() -> GpuTextureUsage
+  method width() -> unsigned int
+type Input.GamepadInfo
+  constructor()
+  property hasLight: bool
+  property hasMotion: bool
+  property hasRumble: bool
+  property id: unsigned int
+  property isVirtual: bool
+  property name: string
+  property type: string
+type Input.InputServer : Subsystem, Object
+  method connectVirtualGamepad(name: string) -> unsigned int
+  method disconnectVirtualGamepad(pad: unsigned int) -> void
+  method getGamepadAxis(pad: unsigned int, axis: GamepadAxis) -> float [reads]
+  method getGamepadListStr() -> string [reads]
+  method getGamepads() -> List<GamepadInfo> [reads]
+  method getGlobalInputDevices() -> List<string> [reads]
+  method getGlobalInputStatus() -> string [reads]
+  method isGamepadButtonDown(pad: unsigned int, button: GamepadButton) -> bool [reads]
+  method isGlobalInputActive() -> bool [reads]
+  method isKeyDown(key: Key, scope: InputScope) -> bool [internal]
+  method isMouseButtonDown(button: MouseButton, scope: InputScope) -> bool [internal]
+  method setGamepadRumble(pad: unsigned int, low: float, high: float) -> void
+type Input.InputSettings : Settings
+  constructor()
+  property globalInput: bool
+  property grabDevices: List<string>
+type Kinematics.KinematicsServer : Subsystem, Object
+  method getProviderNames() -> List<string> [reads]
+  method unregisterProvider(name: string) -> void [internal]
+type ML.MlServer : Subsystem, Object
+  method getBackendNames() -> List<string>
+  method hasBackend(name: string) -> bool
+  method setDefaultBackend(name: string) -> void
+  method unregisterBackend(name: string) -> void [internal]
+type Math.AABB
+  constructor()
+  property center: Vector3f [readonly]
+  property max: Vector3f
+  property min: Vector3f
+  property size: Vector3f [readonly]
+  property valid: bool
+type Math.CameraIntrinsics
+  constructor()
+  method deproject(u: float, v: float, z: float) -> Vector3f [reads]
+  method filling(width: int, height: int) -> CameraIntrinsics [reads]
+  method project(point: Vector3f) -> Vector2f [reads]
+  method resized(width: int, height: int) -> CameraIntrinsics [reads]
+  property coeffs: List<float>
+  property cx: float
+  property cy: float
+  property distortion: LensDistortion
+  property fx: float
+  property fy: float
+  property height: int
+  property width: int
+type Math.Matrix2f
+  constructor()
+  method at(row: int, col: int) -> float
+  method determinant() -> float
+  method inverse() -> Matrix2f
+  method norm() -> float
+  method setAt(row: int, col: int, value: float) -> void
+  method trace() -> float
+  method transpose() -> Matrix2f
+  property cols: int [readonly]
+  property rows: int [readonly]
+type Math.Matrix3f
+  constructor()
+  method at(row: int, col: int) -> float
+  method determinant() -> float
+  method inverse() -> Matrix3f
+  method norm() -> float
+  method setAt(row: int, col: int, value: float) -> void
+  method trace() -> float
+  method transpose() -> Matrix3f
+  property cols: int [readonly]
+  property rows: int [readonly]
+type Math.Matrix4f
+  constructor()
+  method at(row: int, col: int) -> float
+  method determinant() -> float
+  method inverse() -> Matrix4f
+  method norm() -> float
+  method setAt(row: int, col: int, value: float) -> void
+  method trace() -> float
+  method transpose() -> Matrix4f
+  property cols: int [readonly]
+  property rows: int [readonly]
+type Math.Quaternionf
+  constructor()
+  constructor(w: float, x: float, y: float, z: float)
+  method conjugate() -> Quaternionf
+  method inverse() -> Quaternionf
+  method norm() -> float
+  method normalize() -> void
+  method normalized() -> Quaternionf
+  method rotate(arg0: Vector3f) -> Vector3f
+  method slerp(arg0: Quaternionf, arg1: float) -> Quaternionf
+  method toEuler() -> Vector3f
+  property w: float
+  property x: float
+  property y: float
+  property z: float
+type Math.Rectf
+  constructor()
+  constructor(x: float, y: float, width: float, height: float)
+  method area() -> float
+  method center() -> Vector2f
+  method isEmpty() -> bool
+  property position: Vector2f
+  property size: Vector2f
+type Math.Recti
+  constructor()
+  constructor(arg0: int, arg1: int, arg2: int, arg3: int)
+  property position: Vector2i
+  property size: Vector2i
+type Math.Spline2f
+  constructor()
+  property closed: bool
+  property interpolation: SplineInterpolation
+  property knots: List<SplineKnot2f>
+type Math.Spline3f
+  constructor()
+  property closed: bool
+  property interpolation: SplineInterpolation
+  property knots: List<SplineKnot3f>
+type Math.SplineKnot2f
+  constructor()
+  property inTangent: Vector2f
+  property outTangent: Vector2f
+  property position: Vector2f
+type Math.SplineKnot3f
+  constructor()
+  property inTangent: Vector3f
+  property outTangent: Vector3f
+  property position: Vector3f
+type Math.Transformf
+  constructor()
+  constructor(arg0: Vector3f, arg1: Quaternionf, arg2: Vector3f)
+  method forward() -> Vector3f
+  method inverse() -> Transformf
+  method lerp(arg0: Transformf, arg1: float) -> Transformf
+  method right() -> Vector3f
+  method rotate(arg0: Quaternionf) -> void
+  method translate(arg0: Vector3f) -> void
+  method up() -> Vector3f
+  method worldPosition() -> Vector3f
+  property position: Vector3f
+  property rotation: Quaternionf
+  property scale: Vector3f
+type Math.Vector2f
+  constructor()
+  constructor(x: float, y: float)
+  method distance(arg0: Vector2f) -> float
+  method dot(arg0: Vector2f) -> float
+  method length() -> float
+  method lengthSquared() -> float
+  method lerp(arg0: Vector2f, arg1: float) -> Vector2f
+  method normalize() -> void
+  method normalized() -> Vector2f
+  property x: float
+  property y: float
+type Math.Vector2i
+  constructor()
+  constructor(arg0: int, arg1: int)
+  property x: int
+  property y: int
+type Math.Vector3f
+  constructor()
+  constructor(x: float, y: float, z: float)
+  method cross(arg0: Vector3f) -> Vector3f
+  method distance(arg0: Vector3f) -> float
+  method dot(arg0: Vector3f) -> float
+  method length() -> float
+  method lengthSquared() -> float
+  method lerp(arg0: Vector3f, arg1: float) -> Vector3f
+  method normalize() -> void
+  method normalized() -> Vector3f
+  property x: float
+  property y: float
+  property z: float
+type Math.Vector3i
+  constructor()
+  constructor(arg0: int, arg1: int, arg2: int)
+  property x: int
+  property y: int
+  property z: int
+type Math.Vector4f
+  constructor()
+  constructor(x: float, y: float, z: float, w: float)
+  method dot(arg0: Vector4f) -> float
+  method length() -> float
+  method lengthSquared() -> float
+  method lerp(arg0: Vector4f, arg1: float) -> Vector4f
+  method normalize() -> void
+  method normalized() -> Vector4f
+  property w: float
+  property x: float
+  property y: float
+  property z: float
+type Math.Vector4i
+  constructor()
+  constructor(arg0: int, arg1: int, arg2: int, arg3: int)
+  property w: int
+  property x: int
+  property y: int
+  property z: int
+type Network.NetworkServer : Subsystem
+type Os.Window : Object
+  constructor()
+  constructor(arg0: int, arg1: int)
+  constructor(arg0: int, arg1: int, arg2: string)
+  constructor(arg0: int, arg1: int, arg2: string, arg3: bool)
+  method create(arg0: int, arg1: int, arg2: string, arg3: bool) -> void
+  method destroy() -> void
+  method hide() -> void
+  method resize(arg0: int, arg1: int) -> void
+  method setTitle(arg0: string) -> void
+  method show() -> void
+  property height: int [readonly]
+  property title: string [readonly]
+  property valid: bool [readonly]
+  property visible: bool [readonly]
+  property width: int [readonly]
+type Output.OutputBinding
+  constructor()
+  property deviceId: string
+  property target: string
+type Output.OutputBindings : Settings
+  constructor()
+  property bindings: List<OutputBinding>
+  property outputEnabled: bool
+type Output.OutputLayout
+  constructor()
+  property blend: EdgeBlend
+  property cropH: float
+  property cropW: float
+  property cropX: float
+  property cropY: float
+  property dstH: float
+  property dstW: float
+  property dstX: float
+  property dstY: float
+  property signal: OutputSignal
+type Output.OutputServer : Subsystem
+  method clear() -> void
+  method getOutputStats() -> List<OutputStats> [reads]
+  method outputCount() -> unsigned long
+  method present() -> void [internal]
+  method removeOutput(outputId: unsigned long) -> void
+  method resetOutputStats() -> void
+type Output.OutputStats
+  constructor()
+  property canvasId: string
+  property framesNeverShown: unsigned long
+  property framesShown: unsigned long
+  property handoverAvgMs: double
+  property intervalAvgMs: double
+  property intervalJitterMs: double
+  property intervalMaxMs: double
+  property latencyAvgMs: double
+  property latencyMaxMs: double
+  property originSceneId: string
+  property outputId: unsigned long
+  property refreshHz: double
+  property refreshMarginAvgMs: double
+  property refreshMarginMinMs: double
+  property refreshesRepeated: unsigned long
+  property repeatedFrames: unsigned long
+  property retriedPresents: unsigned long
+  property sceneId: string
+  property skippedFrames: unsigned long
+type Physics.PhysicsDeformableControlPin
+  constructor()
+  property bodyId: string
+  property controlPoint: unsigned int
+type Physics.PhysicsDeformablePin
+  constructor()
+  property bodyId: string
+  property localAnchor: Vector3f
+  property vertex: unsigned int
+type Physics.PhysicsMuscleDesc
+  constructor()
+  property activationTimeConstant: float
+  property activeForceMax: float
+  property deactivationTimeConstant: float
+  property lengthRangeMax: float
+  property lengthRangeMin: float
+  property normalizedLengthMax: float
+  property normalizedLengthMin: float
+  property normalizedVelocityMax: float
+  property operatingRangeMax: float
+  property operatingRangeMin: float
+  property passiveForceMax: float
+  property peakForce: float
+  property smoothingWidth: float
+type Physics.PhysicsProviderInfo
+  constructor()
+  property features: List<string>
+  property isDefault: bool
+  property name: string
+type Physics.PhysicsServer : Subsystem, Object
+  constructor()
+  method finalize() -> void
+  method get2dProviderNames() -> List<string> [reads]
+  method getProviderNames() -> List<string> [reads]
+  method getProviders() -> List<PhysicsProviderInfo> [reads]
+  method hasProvider(arg0: string) -> bool [reads]
+  method initialize() -> bool
+  method setDefaultProvider(arg0: string) -> void
+  method unregister2dProvider(arg0: string) -> void [internal]
+type Physics.PhysicsSliderCrankDesc
+  constructor()
+  property crankBodyId: string
+  property crankLength: float
+  property crankLocalAnchor: Vector3f
+  property sliderBodyId: string
+  property sliderLocalAnchor: Vector3f
+  property sliderLocalAxis: Vector3f
+type Physics.PhysicsTendonAttachment
+  constructor()
+  property bodyId: string
+  property colliderId: string
+  property localAnchor: Vector3f
+  property localExitAnchor: Vector3f
+  property pulleyDivisor: float
+  property sideBodyId: string
+  property sideLocalAnchor: Vector3f
+  property type: PhysicsTendonAttachmentType
+  property wrappingActive: bool
+type Physics.PhysicsTendonJointTerm
+  constructor()
+  property coefficient: float
+  property jointId: string
+type Physics.RayHit2d
+  constructor()
+  property body: string
+  property fraction: float
+  property hit: bool
+  property normal: Vector2f
+  property point: Vector2f
+  property shape: string
+type Plugin.LocalPluginSettings : Settings
+  constructor()
+  property disabled: List<string>
+  property enabled: List<string>
+  property quarantined: List<string>
+type Plugin.Plugin [abstract]
+  method finalize() -> void
+  method initialize() -> bool
+type Plugin.PluginDependency
+  constructor()
+  property id: string
+  property link: bool
+  property optional: bool
+  property version: string
+type Plugin.PluginInfo
+  constructor()
+  method isActive() -> bool
+  property author: string
+  property bundleDir: string
+  property category: string
+  property defaultEnabled: bool
+  property depends: List<string>
+  property description: string
+  property enabled: bool
+  property icon: string
+  property id: string
+  property licenses: List<PluginLicense>
+  property name: string
+  property providedTypes: List<string>
+  property state: PluginState
+  property statusMessage: string
+  property version: string
+type Plugin.PluginLicense
+  constructor()
+  property file: string
+  property name: string
+  property spdx: string
+type Plugin.PluginManifest
+  constructor()
+  property api: string
+  property assetRoot: string
+  property author: string
+  property category: string
+  property defaultEnabled: bool
+  property depends: List<PluginDependency>
+  property description: string
+  property icon: string
+  property id: string
+  property licenses: List<PluginLicense>
+  property module: string
+  property name: string
+  property version: string
+type Plugin.PluginServer : Subsystem, Object
+  constructor()
+  method bundleDir(arg0: string) -> string [reads]
+  method discoverPlugins(arg0: string) -> void [internal]
+  method extension(arg0: string, arg1: string) -> string [reads]
+  method finalize() -> void
+  method finalizePlugins() -> void [internal]
+  method initialize() -> bool
+  method initializePlugins() -> void [internal]
+  method isLoaded(arg0: string) -> bool [reads]
+  method loadBundle(arg0: string) -> Plugin [internal]
+  method loadDiscoveredPlugins() -> void [internal]
+  method loadPluginsFromDirectory(arg0: string) -> void [internal]
+  method loadedPluginCount() -> unsigned long [reads]
+  method pluginInfo(id: string) -> PluginInfo [reads]
+  method plugins() -> List<PluginInfo> [reads]
+  method unloadPlugin(arg0: string) -> void [internal]
+type Plugin.PluginSettings : Settings
+  constructor()
+  property disabled: List<string>
+type RFID.RfidSettings : Settings
+  constructor()
+  property keys: Map<string, string>
+type Reflection.CreateResult
+  constructor()
+  property diagnostic: string
+  property success: bool
+  property value: Variant
+type Reflection.InvokeResult
+  constructor()
+  property diagnostic: string
+  property success: bool
+  property value: Variant
+type Reflection.PropertyResult
+  constructor()
+  property diagnostic: string
+  property success: bool
+  property value: Variant
+type Render.ColorAdjust
+  constructor()
+  property brightness: float
+  property contrast: float
+  property gain: Color
+  property gamma: float
+  property hue: float
+  property saturation: float
+type Render.EdgeBlend
+  constructor()
+  property gammaB: float
+  property gammaL: float
+  property gammaR: float
+  property gammaT: float
+  property widthB: float
+  property widthL: float
+  property widthR: float
+  property widthT: float
+type Render.MeshProjection
+  constructor()
+  property down: Vector3f
+  property forward: Vector3f
+  property image: Image
+  property origin: Vector3f
+  property pixelSize: float
+  property probes: List<MeshProjectionHit>
+  property region: AABB
+  property right: Vector3f
+type Render.MeshProjectionHit
+  constructor()
+  property hit: bool
+  property normal: Vector3f
+  property pixel: Vector2f
+  property position: Vector3f
+type Render.MeshProjectionView
+  constructor()
+  property direction: Vector3f
+  property grid: bool
+  property region: AABB
+  property shading: MeshProjectionShading
+  property size: int
+  property up: Vector3f
+type Render.TextureCrop2d
+  constructor()
+  property bottom: float
+  property left: float
+  property right: float
+  property top: float
+type Render.VectorShape2d
+  constructor()
+  property fadeGamma: float
+  property fadeWidth: float
+  property interpolation: SplineInterpolation
+  property knots: List<SplineKnot2f>
+  property tessellation: int
+type Render.Warp2d
+  constructor()
+  property controlPoints: List<Vector2f>
+  property grid: Vector2i
+  property interpolation: SplineInterpolation
+  property mode: WarpMode
+  property tessellation: int
+type Resource.AiModelResource : Resource
+  property filePath: string [readonly]
+type Resource.AnimationClipResource : Resource
+  constructor()
+  property clip: AnimationClip
+  property duration: double [readonly]
+type Resource.ArtNetTimecodeResource : DeviceResource
+  constructor()
+  property freewheel: double
+  property port: int
+  property status: string [readonly] [transient]
+  property stream: int
+  property timecode: string [readonly] [transient]
+type Resource.AudioClipResource : Resource
+  constructor()
+  property duration: double [readonly]
+  property sourcePath: string
+type Resource.BoardCalibratorResource : WorkflowResource [abstract]
+  method getSensorListStr() -> string
+  property camera: Ref<SensorSourceResource>
+  property lensCalibrator: Ref<LensCalibratorResource>
+  property sensor: string
+  property status: string [readonly] [transient]
+type Resource.BodyTrackerResource : ProcessorResource
+  constructor()
+  method getSensorListStr() -> string
+  property camera: Ref<SensorSourceResource>
+  property cameraHeight: float
+  property cameraTilt: float [deg]
+  property detector: Ref<ModelResource>
+  property keypointThreshold: float
+  property mirror: bool
+  property poseModel: Ref<ModelResource>
+  property rate: float [readonly] [transient]
+  property sensor: string
+  property smoothing: float
+  property status: string [readonly] [transient]
+type Resource.BoxMesh3dResource : PrimitiveMesh3dResource
+  constructor()
+  property size: Vector3f
+type Resource.CalibrationBoardResource : TextureResource
+  constructor()
+  method exportImage() -> bool
+  property circleDiameter: float
+  property columns: int
+  property dictionary: ArucoDictionary
+  property drawnAtItsOwnPixels: bool [readonly] [transient]
+  property exportPath: string
+  property hasCircles: bool [readonly] [transient]
+  property landscape: bool
+  property lightOnDark: bool
+  property margin: float
+  property markerLength: float
+  property paper: PaperSize
+  property pattern: BoardPattern
+  property pixelsPerCell: int
+  property rows: int
+  property screenHeight: int
+  property screenWidth: int
+  property screenWidthMm: float
+  property sizing: CalibrationBoardSizing
+  property spacing: float
+  property status: string [readonly] [transient]
+  property typesCircle: bool [readonly] [transient]
+  property typesMarker: bool [readonly] [transient]
+type Resource.CameraPairCalibratorResource : WorkflowResource
+  constructor()
+  method solve() -> bool
+  property baseline: float
+  property firstLens: Ref<LensCalibratorResource>
+  property secondCamera: int
+  property secondLens: Ref<LensCalibratorResource>
+  property solution: string [readonly] [transient]
+  property status: string [readonly] [transient]
+  property structuredLight: Ref<StructuredLightResource>
+type Resource.CameraRigResource : ProcessorResource
+  constructor()
+  method captureAndWait() -> bool
+  method clearCaptures() -> void
+  method getSensorListStr() -> string
+  method solveAndWait() -> bool
+  method startCapture() -> void
+  method startSolve() -> void
+  property board: Ref<CalibrationBoardResource>
+  property cameras: List<Ref<SensorSourceResource>>
+  property isBusy: bool [readonly] [transient]
+  property isSolved: bool [readonly] [transient]
+  property layout: EnvironmentLayout
+  property lenses: List<Ref<LensCalibratorResource>>
+  property matchExposure: bool
+  property matches: List<float>
+  property maxAngle: float [deg]
+  property orientation: Vector3f
+  property outputHeight: int
+  property pictureSizes: List<int>
+  property report: string [readonly] [transient]
+  property rmsDegrees: float [readonly] [transient]
+  property rotations: List<float>
+  property seamSharpness: float
+  property sensor: string
+  property status: string [readonly] [transient]
+  property tolerance: float
+type Resource.CanvasTextureResource : TextureResource
+type Resource.CapsuleMesh3dResource : PrimitiveMesh3dResource
+  constructor()
+  property height: float
+  property radius: float
+  property rings: int
+  property segments: int
+type Resource.CollisionShapeResource : Resource
+  constructor()
+  property halfExtents: Vector3f
+  property height: float
+  property mesh: Ref<Mesh3dResource>
+  property radius: float
+  property shapeType: CollisionShapeType
+  property simplifyError: float
+type Resource.ColorLutResource : Resource
+  constructor()
+  property lutSize: int [readonly]
+  property sourcePath: string
+  property title: string [readonly]
+type Resource.ConeMesh3dResource : PrimitiveMesh3dResource
+  constructor()
+  property height: float
+  property radius: float
+  property segments: int
+type Resource.CylinderMesh3dResource : PrimitiveMesh3dResource
+  constructor()
+  property height: float
+  property radius: float
+  property segments: int
+type Resource.DepthCameraResource : DeviceResource [abstract]
+  method getColorModeListStr() -> string [reads]
+  method getDepthModeListStr() -> string [reads]
+  method getDeviceListStr() -> string [reads]
+  property alignDepthToColor: bool
+  property color: bool
+  property colorMode: string
+  property depth: bool
+  property depthMode: string
+  property deviceName: string [readonly] [transient]
+  property imu: bool
+  property infrared: bool
+  property registerColor: bool
+  property serial: string
+  property status: string [readonly] [transient]
+type Resource.DeviceResource : SensorSourceResource
+type Resource.DigitalOutputResource : PinActuatorResource
+  constructor()
+  method getPinListStr() -> string
+  property activeLow: bool
+  property header: Ref<SensorSourceResource>
+  property pin: int
+type Resource.DummyObjectsResource : ProcessorResource
+  constructor()
+  property areaMax: Vector2f
+  property areaMin: Vector2f
+  property fixed: List<Vector2f>
+  property lifetime: float
+  property rate: float
+  property seed: int
+  property size: float
+  property speed: float
+  property wanderers: int
+  property zones: List<Ref<TrackingZoneResource>>
+type Resource.EllipsoidMesh3dResource : PrimitiveMesh3dResource
+  constructor()
+  property rings: int
+  property segments: int
+  property size: Vector3f
+type Resource.FaceTrackerResource : ProcessorResource
+  constructor()
+  method detectorChoices() -> string [reads]
+  method detectorModelChoices() -> string [reads]
+  method enroll() -> void
+  method enrollAs(name: string) -> bool
+  method forget() -> void
+  method getSensorListStr() -> string
+  method landmarkChoices() -> string [reads]
+  method landmarkModelChoices() -> string [reads]
+  method recogniserChoices() -> string [reads]
+  method recogniserModelChoices() -> string [reads]
+  method resetNeutralFace() -> void
+  method setNeutralFace() -> void
+  property camera: Ref<SensorSourceResource>
+  property detector: string
+  property detectorModel: Ref<Resource>
+  property known: string [readonly] [transient]
+  property landmarkModel: Ref<Resource>
+  property landmarks: string
+  property matchDistance: float
+  property maxFaces: int
+  property minScore: float
+  property mirror: bool
+  property neutral: FaceMeasures
+  property people: List<FacePerson>
+  property personName: string [transient]
+  property picturesSeen: unsigned long [readonly] [transient]
+  property rate: float [readonly] [transient]
+  property recogniser: string
+  property recogniserModel: Ref<Resource>
+  property sensor: string
+  property smallestFace: int
+  property smoothing: float
+  property status: string [readonly] [transient]
+type Resource.FileFontResource : FontResource
+  constructor()
+  property sourcePath: string
+type Resource.FontResource : Resource [abstract]
+  property faceReady: bool [readonly]
+type Resource.GamepadResource : DeviceResource
+  constructor()
+  method getControllerListStr() -> string
+  property connectedName: string [readonly] [transient]
+  property controller: string
+  property index: int
+  property stickDeadZone: float
+  property triggerDeadZone: float
+type Resource.HandEyeCalibratorResource : BoardCalibratorResource
+  constructor()
+  method capture() -> bool
+  method captureAt(position: Vector3f, rotation: Quaternionf) -> bool
+  method clearViews() -> void
+  method getPoseSensorListStr() -> string
+  method solve() -> bool
+  property board: Ref<CalibrationBoardResource>
+  property minCorners: int
+  property poseSensor: string
+  property solution: string [readonly] [transient]
+  property tracker: Ref<SensorSourceResource>
+  property viewCount: int [readonly] [transient]
+  property views: List<HandEyeView>
+type Resource.HoldoutMaterial3dResource : SurfaceMaterial3dResource
+  constructor()
+type Resource.ImageTextureResource : TextureResource
+  constructor()
+  method getImage() -> Image
+  method prepareGpuResources() -> void
+  method setImage(arg0: Image) -> void
+  property sourcePath: string
+type Resource.KnowledgeBaseResource : Resource
+  constructor()
+  property provider: string
+type Resource.LensCalibratorResource : WorkflowResource
+  constructor()
+  method addToLens() -> bool
+  method capture() -> bool
+  method clearViews() -> void
+  method getSensorListStr() -> string
+  method isSolving() -> bool [reads]
+  method removeWorstView() -> void
+  method solve() -> void
+  method solveAndWait() -> bool
+  property autoCapture: bool
+  property board: Ref<CalibrationBoardResource>
+  property boardSeen: string [readonly] [transient]
+  property camera: Ref<SensorSourceResource>
+  property cornersInView: int [readonly] [transient]
+  property coverage: float [readonly] [transient]
+  property fixAspectRatio: bool
+  property fixPrincipalPoint: bool
+  property intrinsics: CameraIntrinsics
+  property lens: Ref<LensResource>
+  property lensFocus: float
+  property lensZoom: float
+  property minCorners: int
+  property model: LensModel
+  property rms: double
+  property sensor: string
+  property showUndistorted: bool
+  property solution: string [readonly] [transient]
+  property status: string [readonly] [transient]
+  property viewCount: int [readonly] [transient]
+  property viewErrors: List<double> [readonly] [transient]
+  property views: List<BoardView>
+  property zeroTangent: bool
+type Resource.LensResource : Resource
+  constructor()
+  method addMeasurement(zoom: float, focus: float, intrinsics: CameraIntrinsics, arg3: float) -> bool
+  method intrinsicsAt(zoom: float, focus: float) -> CameraIntrinsics [reads]
+  property apertures: List<LensCurvePoint>
+  property distortion: LensDistortion
+  property focusDistances: List<LensCurvePoint>
+  property height: int
+  property points: List<LensPoint>
+  property status: string [readonly] [transient]
+  property width: int
+type Resource.LidarCameraCalibratorResource : BoardCalibratorResource
+  constructor()
+  method capture() -> bool
+  method clearViews() -> void
+  method getPointSensorListStr() -> string
+  method solve() -> bool
+  property board: Ref<CalibrationBoardResource>
+  property minCorners: int
+  property minPoints: int
+  property pointSensor: string
+  property regionMax: Vector3f
+  property regionMin: Vector3f
+  property scanner: Ref<SensorSourceResource>
+  property solution: string [readonly] [transient]
+  property tolerance: float
+  property viewCount: int [readonly] [transient]
+  property views: List<LidarCameraView>
+type Resource.LidarResource : DeviceResource [abstract]
+  property capturePath: string
+  property captureRate: float
+  property captureRepeat: bool
+  property input: LidarInput
+  property maxDistance: float
+  property minDistance: float
+  property serialNumber: string [readonly] [transient]
+  property status: string [readonly] [transient]
+type Resource.LitMaterial3dResource : SurfaceMaterial3dResource
+  constructor()
+  property baseColor: Color
+  property baseColorMap: Ref<TextureResource>
+  property emissionColor: Color
+  property emissionColorMap: Ref<TextureResource>
+  property emissionLuminance: float
+  property normalMap: Ref<TextureResource>
+  property shininess: float
+  property specular: float
+  property uvScale: Vector2f
+type Resource.LtcReaderResource : ProcessorResource
+  constructor()
+  property detectRate: bool
+  property freewheel: double
+  property input: Ref<MicrophoneResource>
+  property latency: double
+  property rate: TimecodeRate
+  property speed: double [readonly] [transient]
+  property status: string [readonly] [transient]
+  property timecode: string [readonly] [transient]
+type Resource.Material3dResource : Resource [abstract]
+  property blendMode: BlendMode
+  property cullMode: CullMode
+  property depthTest: bool
+  property depthWrite: bool
+  property transparent: bool [readonly]
+type Resource.MattingResource : ProcessorResource
+  constructor()
+  method sensorChoices() -> string [reads]
+  method sourceChoices() -> string [reads]
+  property clipBlack: float
+  property clipWhite: float
+  property decontaminate: bool
+  property hasDeviceSource: bool [readonly]
+  property model: Ref<ModelResource>
+  property rate: float [readonly] [transient]
+  property resolution: int
+  property sensor: string
+  property source: Ref<Resource>
+  property status: string [readonly] [transient]
+  property values: MattingValues
+type Resource.MediaResource : Resource [abstract]
+type Resource.MediaTextureResource : TextureResource
+  constructor()
+  method getSensorChoices() -> string [reads]
+  method getSourceChoices() -> string [reads]
+  method pause() -> void
+  method play() -> void
+  method prepareGpuResources() -> void
+  method seek(arg0: double) -> void
+  method stop() -> void
+  method update() -> void
+  property audioBus: string
+  property autoPlay: bool
+  property duration: double [readonly]
+  property hasDeviceSource: bool [readonly]
+  property loop: bool
+  property mute: bool
+  property playing: bool [transient]
+  property sensor: string
+  property source: Ref<Resource>
+  property volume: float
+type Resource.Mesh3dResource : Resource
+  constructor()
+  method prepareGpuResources() -> void
+  method project(view: MeshProjectionView = default, probes: List<Vector2f> = default) -> MeshProjection [reads]
+  property bounds: AABB [readonly] [transient]
+  property indexCount: unsigned int [readonly]
+  property isGpuReady: bool [readonly]
+  property primitiveCount: unsigned int [readonly] [transient]
+  property topology: MeshTopology [readonly] [transient]
+  property vertexCount: unsigned int [readonly]
+type Resource.MicrophoneResource : DeviceResource
+  constructor()
+  property channel: int
+  property channels: int
+  property device: string [transient]
+  property deviceChannels: int [readonly]
+  property deviceName: string [readonly]
+  property isCapturing: bool [readonly]
+type Resource.ModelResource : Resource
+  constructor()
+  property backend: string
+  property device: MlDevice
+  property inputs: string [readonly]
+  property outputs: string [readonly]
+type Resource.MovieResource : MediaResource
+  constructor()
+  property duration: double [readonly]
+  property frameRate: double [readonly]
+  property hasAudio: bool [readonly]
+  property hasVideo: bool [readonly]
+  property height: int [readonly]
+  property sourcePath: string
+  property width: int [readonly]
+type Resource.MultiCameraCalibratorResource : WorkflowResource
+  constructor()
+  method captureAndWait() -> bool
+  method clearViews() -> void
+  method getFromFirst(arg0: int) -> Matrix4f [reads]
+  method removeWorstView() -> void
+  method solve() -> bool
+  method startCapture() -> void
+  property board: Ref<CalibrationBoardResource>
+  property cameraErrors: List<double> [readonly] [transient]
+  property cameras: List<Ref<SensorSourceResource>>
+  property lenses: List<Ref<LensCalibratorResource>>
+  property minCorners: int
+  property placements: List<float>
+  property rms: double
+  property sensor: string
+  property solution: string [readonly] [transient]
+  property status: string [readonly] [transient]
+  property viewCount: int [readonly] [transient]
+  property viewErrors: List<double> [readonly] [transient]
+  property views: List<CameraGroupView>
+type Resource.ObjectTrackerResource : ProcessorResource
+  constructor()
+  method clearBackground() -> void
+  method getSensorListStr() -> string
+  method learnBackground() -> void
+  property appearTime: float
+  property areaMax: Vector2f
+  property areaMin: Vector2f
+  property background: List<float>
+  property backgroundMargin: float
+  property fewestPoints: int
+  property flipped: List<bool>
+  property groupDistance: float
+  property isLearning: bool [readonly] [transient]
+  property largestObject: float
+  property lostTime: float
+  property manoeuvre: float
+  property measurementNoise: float
+  property placements: List<Vector3f>
+  property sensor: string
+  property settleTime: float
+  property sources: List<Ref<SensorSourceResource>>
+  property status: string [readonly] [transient]
+  property stopSpeed: float
+  property stopTime: float
+  property trackDistance: float
+  property zones: List<Ref<TrackingZoneResource>>
+type Resource.OpticalFlowResource : ProcessorResource
+  constructor()
+  method methodChoices() -> string [reads]
+  method modelChoices() -> string [reads]
+  method sensorChoices() -> string [reads]
+  method sourceChoices() -> string [reads]
+  property colours: FlowColours
+  property hasDeviceSource: bool [readonly]
+  property maxMotion: float
+  property method: string
+  property methodNeedsModel: bool [readonly]
+  property model: Ref<Resource>
+  property modelValues: FlowModelValues
+  property quality: FlowQuality
+  property rate: float [readonly] [transient]
+  property resolution: int
+  property sensor: string
+  property source: Ref<Resource>
+  property status: string [readonly] [transient]
+type Resource.OutputResource : Resource [abstract]
+  property audioBus: string
+  property occupiesDisplay: bool [readonly]
+  property timecode: Ref<SensorSourceResource>
+type Resource.PaintMaskResource : TextureResource
+  constructor()
+  method fillBlack() -> void
+  method fillWhite() -> void
+  method filled(white: bool) -> string [reads]
+  method paintedWith(points: List<Vector2f>, black: bool) -> string [reads]
+  method valueAt(uv: Vector2f) -> float [reads]
+  property brushSize: float
+  property brushSoftness: float
+  property height: int
+  property picture: string
+  property width: int
+type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
+  constructor()
+  property baseColor: Color
+  property baseColorMap: Ref<TextureResource>
+  property baseDiffuseRoughness: float
+  property baseMetalness: float
+  property coatIor: float
+  property coatRoughness: float
+  property coatWeight: float
+  property emissionColor: Color
+  property emissionColorMap: Ref<TextureResource>
+  property emissionLuminance: float
+  property geometryOcclusion: float
+  property geometryOcclusionMap: Ref<TextureResource>
+  property metalnessRoughnessMap: Ref<TextureResource>
+  property normalMap: Ref<TextureResource>
+  property specularColor: Color
+  property specularIor: float
+  property specularRoughness: float
+  property specularWeight: float
+  property uvScale: Vector2f
+type Resource.PhysicsMaterialResource : Resource
+  constructor()
+  property contactDimensions: int
+  property density: float
+  property friction: float
+  property restitution: float
+  property rollingFriction: float
+  property settings: Ref<PhysicsSettingsResource>
+  property torsionalFriction: float
+type Resource.PhysicsSettingsResource : Resource
+type Resource.PinActuatorResource : DeviceResource [abstract]
+type Resource.PinHeaderResource : DeviceResource [abstract]
+  method getPinListStr() -> string
+type Resource.PlaneMesh3dResource : PrimitiveMesh3dResource
+  constructor()
+  property size: Vector2f
+type Resource.PointAlignResource : WorkflowResource
+  constructor()
+  method addPoint() -> void
+  method clearPoints() -> void
+  method removeLastPoint() -> void
+  property cursor: Vector2f [transient]
+  property cursorAnchor: string [transient]
+  property cursorPosition: Vector3f [transient]
+  property height: int
+  property pattern: Ref<TestPatternResource>
+  property pointList: string [readonly] [transient]
+  property points: List<AlignPoint>
+  property solveLens: bool
+  property status: string [readonly] [transient]
+  property width: int
+type Resource.PointCloudResource : Resource
+  constructor()
+  method prepareGpuResources() -> void
+  method saveSource(arg0: string) -> bool
+  property dynamic: bool
+  property isGpuReady: bool [readonly]
+  property pointCount: unsigned int [readonly]
+  property sourcePath: string
+type Resource.PointCloudTrackerResource : ProcessorResource
+  constructor()
+  method clearBackground() -> void
+  method findFloor() -> void
+  method getSensorListStr() -> string
+  method learnBackground() -> void
+  property appearTime: float
+  property areaMax: Vector2f
+  property areaMin: Vector2f
+  property background: List<float>
+  property backgroundMargin: float
+  property cellSize: float
+  property fewestPoints: int
+  property groupDistance: float
+  property highest: float
+  property isLearning: bool [readonly] [transient]
+  property largestObject: float
+  property lostTime: float
+  property lowest: float
+  property manoeuvre: float
+  property mapView: TrackingMapView
+  property measurementNoise: float
+  property positions: List<Vector3f>
+  property rotations: List<Vector3f>
+  property sensor: string
+  property settleTime: float
+  property smallestObject: float
+  property sources: List<Ref<SensorSourceResource>>
+  property status: string [readonly] [transient]
+  property stopSpeed: float
+  property stopTime: float
+  property stride: int
+  property trackDistance: float
+  property zones: List<Ref<TrackingZoneResource>>
+type Resource.PrimitiveMesh3dResource : Mesh3dResource [abstract]
+type Resource.ProcessorResource : SensorSourceResource
+type Resource.ProjectorCalibratorResource : BoardCalibratorResource
+  constructor()
+  method capture() -> bool
+  method clearViews() -> void
+  method removeWorstView() -> void
+  method scanView() -> bool
+  method solve() -> bool
+  method solveFromScan() -> bool
+  property baseline: float
+  property lensShift: Vector2f
+  property minCorners: int
+  property printedBoard: Ref<CalibrationBoardResource>
+  property projectedBoard: Ref<CalibrationBoardResource>
+  property solution: string [readonly] [transient]
+  property solveDistortion: bool
+  property solveShift: bool
+  property structuredLight: Ref<StructuredLightResource>
+  property throwRatio: float
+  property viewCount: int [readonly] [transient]
+  property viewErrors: List<double> [readonly] [transient]
+  property views: List<ProjectorView>
+type Resource.ProjectorColorCalibratorResource : WorkflowResource
+  constructor()
+  method bakeLut() -> bool
+  method cancelMeasure() -> void
+  method clearMeasurements() -> void
+  method getSensorListStr() -> string
+  method measureAndWait() -> bool
+  method startMeasure() -> void
+  property camera: Ref<SensorSourceResource>
+  property cameraGamma: float
+  property framesPerStep: int
+  property gridLevels: int
+  property isMeasuring: bool [readonly] [transient]
+  property lutPath: string
+  property lutSize: int
+  property matchBlack: bool
+  property matchWith: List<Ref<ProjectorColorCalibratorResource>>
+  property measuredPixels: int
+  property measuredSettle: float [readonly] [transient]
+  property measurements: List<float>
+  property minContrast: float
+  property pattern: Ref<TestPatternResource>
+  property progress: float [readonly] [transient]
+  property rampLevels: int
+  property result: string [readonly] [transient]
+  property sensor: string
+  property settle: float
+  property status: string [readonly] [transient]
+  property targetGamma: float
+type Resource.PtzCameraResource : DeviceResource [abstract]
+  property status: string [readonly] [transient]
+type Resource.PwmOutputResource : PinActuatorResource
+  constructor()
+  method getPinListStr() -> string
+  property frequency: int
+  property header: Ref<SensorSourceResource>
+  property pin: int
+type Resource.RenderTextureResource : TextureResource
+  constructor()
+  property clearColor: Color
+  property format: RenderTextureFormat
+  property height: int
+  property mipmaps: bool
+  property width: int
+type Resource.Resource : Object
+  constructor()
+  method clearDirty() -> void
+  method disable() -> void
+  method enable() -> void
+  method finalizeOnMainThread() -> void
+  method load() -> void
+  method loadSource(path: string) -> bool
+  method markDirty() -> void
+  method reload() -> void
+  method unload() -> void
+  property dirty: bool [readonly]
+  property enableCount: int [readonly]
+  property enabled: bool [readonly]
+  property failed: bool [readonly]
+  property loaded: bool [readonly]
+  property ready: bool [readonly]
+  property size: unsigned long [transient]
+  property version: unsigned long [readonly]
+type Resource.ResourceContainer : Resource
+  constructor()
+  method getResourceCount() -> unsigned long
+  property resources: List<ResourceEntry> [readonly] [transient]
+type Resource.ResourceEntry
+  constructor()
+  property id: string
+  property name: string
+  property typeName: string
+type Resource.ResourceServer : Subsystem, Object
+  constructor()
+  method create(typeName: string, id: string) -> Resource
+  method createAsync(typeName: string, id: string) -> Resource
+  method destroy(arg0: string) -> void [internal]
+  method destroyAll() -> void [internal]
+  method finalize() -> void
+  method getById(id: string) -> Resource
+  method getCacheSize() -> unsigned long
+  method getCreatedIds() -> List<string>
+  method initialize() -> bool
+  method isCreated(arg0: string) -> bool
+  method processPendingLoads() -> void [internal]
+  method processQueuedReloads() -> void [internal]
+  method processRuntimeSafePoint() -> void [internal]
+  method queueReload(arg0: string) -> void
+  method waitAll() -> void [internal]
+type Resource.RfidReaderResource : DeviceResource [abstract]
+type Resource.ScanSurfaceResource : PrimitiveMesh3dResource
+  constructor()
+  method build() -> bool
+  property cameraLens: CameraIntrinsics
+  property cameraPair: Ref<CameraPairCalibratorResource>
+  property edgeLimit: float
+  property projectorCalibrator: Ref<ProjectorCalibratorResource>
+  property projectorFromCamera: List<float>
+  property projectorLens: CameraIntrinsics
+  property samples: ProjectionSamples
+  property status: string [readonly] [transient]
+  property structuredLight: Ref<StructuredLightResource>
+  property tolerance: float
+type Resource.SceneContainer3dResource : ResourceContainer
+  constructor()
+  method getCameraCount() -> unsigned long
+  method getLightCount() -> unsigned long
+  method getMaterialCount() -> unsigned long
+  method getMeshCount() -> unsigned long
+  method getNodeCount() -> unsigned long
+  method getPrimitiveCount() -> unsigned long
+  method getTextureCount() -> unsigned long
+  method loadFromFile(arg0: string) -> bool
+  method prepareGpuResources() -> void
+  property isGpuReady: bool [readonly]
+  property isLoaded: bool [readonly]
+type Resource.ScriptResource : TextResource
+  constructor()
+  method complete(cursor: long = default) -> ScriptCompletionResult
+  method inferLanguageForPath(path: string) -> string [static]
+  method languageOptions() -> string
+  method run() -> ScriptResult
+  method runWithContext(context: ScriptContext) -> ScriptResult
+  property language: string
+  property sourcePath: string
+type Resource.SensorPlaybackResource : ProcessorResource
+  constructor()
+  method reload() -> void
+  property duration: float [readonly] [transient]
+  property path: string
+  property position: float [readonly] [transient]
+  property rate: float
+  property recordedDevice: string [readonly] [transient]
+  property repeat: bool
+  property status: string [readonly] [transient]
+type Resource.SensorRecorderResource : Resource
+  constructor()
+  method startRecording() -> void
+  method stopRecording() -> void
+  property device: Ref<SensorSourceResource>
+  property lastTake: string [readonly] [transient]
+  property path: string
+  property recording: bool [transient]
+  property status: string [readonly] [transient]
+type Resource.SensorSourceResource : Resource
+  method commandActuator(name: string, value: float) -> bool
+  property actuatorNames: List<string> [readonly] [transient]
+  property isSimulated: bool [readonly]
+  property isStreaming: bool [readonly]
+  property sensorNames: List<string> [readonly] [transient]
+  property serviceNames: List<string> [readonly] [transient]
+type Resource.ServoResource : PinActuatorResource
+  constructor()
+  method getPinListStr() -> string
+  property frequency: int
+  property header: Ref<SensorSourceResource>
+  property maxAngle: float [deg]
+  property maxPulse: float
+  property minAngle: float [deg]
+  property minPulse: float
+  property pin: int
+type Resource.ShaderMaterial3dResource : Material3dResource
+  constructor()
+  property textureOrder: List<string>
+  property textures: List<Ref<TextureResource>>
+type Resource.ShadowCatcherMaterial3dResource : SurfaceMaterial3dResource
+  constructor()
+  property shadowColor: Color
+  property shadowStrength: float
+type Resource.Skin3dResource : Resource
+  property jointCount: unsigned long [readonly]
+  property jointPaths: List<string> [readonly]
+type Resource.SphereMesh3dResource : PrimitiveMesh3dResource
+  constructor()
+  property radius: float
+  property rings: int
+  property segments: int
+type Resource.StillCameraControl
+  constructor()
+  property choices: List<string>
+  property label: string
+  property name: string
+  property readOnly: bool
+  property value: string
+type Resource.StillCameraResource : DeviceResource [abstract]
+  method getApertureListStr() -> string [reads]
+  method getCameraListStr() -> string [reads]
+  method getControls() -> List<StillCameraControl> [reads]
+  method getExposureCompensationListStr() -> string [reads]
+  method getIsoListStr() -> string [reads]
+  method getShutterSpeedListStr() -> string [reads]
+  method getWhiteBalanceListStr() -> string [reads]
+  method setControl(name: string, value: string) -> bool
+  method takePhoto() -> string
+  property aperture: string
+  property camera: string
+  property exposureCompensation: string
+  property iso: string
+  property keepOnCamera: bool
+  property liveView: bool
+  property saveDirectory: string
+  property shutterSpeed: string
+  property status: string [readonly] [transient]
+  property whiteBalance: string
+type Resource.StructuredLightResource : WorkflowResource
+  constructor()
+  method cancelScan() -> void
+  method clearScan() -> void
+  method getSensorListStr() -> string
+  method scanAndWait() -> bool
+  method startScan() -> void
+  property camera: Ref<SensorSourceResource>
+  property framesPerStep: int
+  property isScanning: bool [readonly] [transient]
+  property measuredSettle: float [readonly] [transient]
+  property minContrast: float
+  property otherCameras: List<Ref<SensorSourceResource>>
+  property otherSamples: List<ProjectionSamples>
+  property pattern: Ref<TestPatternResource>
+  property progress: float [readonly] [transient]
+  property sampleSpacing: int
+  property samples: ProjectionSamples
+  property scanCamera: string
+  property scanSolvesLens: bool
+  property sensor: string
+  property settle: float
+  property showMap: bool
+  property status: string [readonly] [transient]
+  property surfacePoints: List<float>
+  property warpFit: WarpScanFit
+  property warpRegion: Vector4f
+  property window: int
+type Resource.SurfaceMaterial3dResource : Material3dResource [abstract]
+  property doubleSided: bool
+  property transparent: bool
+type Resource.SystemFontResource : FontResource
+  constructor()
+  method familyOptions() -> string
+  method styleOptions() -> string
+  property family: string
+  property style: string
+type Resource.TestPatternResource : TextureResource
+  constructor()
+  method next() -> void
+  method previous() -> void
+  property area: TestPatternArea
+  property circleColumns: int
+  property circleDiameter: float
+  property circleRows: int
+  property color: Color
+  property cursor: Vector2f [transient]
+  property darkOnLight: bool
+  property height: int
+  property marks: List<Vector2f> [transient]
+  property pattern: TestPatternKind
+  property status: string [readonly] [transient]
+  property step: int
+  property stepCount: int [readonly] [transient]
+  property width: int
+type Resource.TextResource : Resource
+  constructor()
+  method saveSource(path: string = default) -> bool
+  property empty: bool [readonly]
+  property lineCount: unsigned long [readonly]
+  property sourcePath: string
+  property text: string
+type Resource.TextureResource : Resource [abstract]
+  method prepareGpuResources() -> void
+  property anisotropicFiltering: bool
+  property isGpuReady: bool [readonly]
+  property magFilter: TextureFilter
+  property minFilter: TextureFilter
+  property wrapU: TextureWrap
+  property wrapV: TextureWrap
+type Resource.TimelineResource : Resource
+  constructor()
+  property duration: double [readonly]
+  property timeline: Timeline
+type Resource.TorusMesh3dResource : PrimitiveMesh3dResource
+  constructor()
+  property radius: float
+  property rings: int
+  property segments: int
+  property tubeRadius: float
+type Resource.TrackingDelayResource : WorkflowResource
+  constructor()
+  method cancel() -> void
+  method getLensSensorListStr() -> string
+  method getPictureChoices() -> string
+  method getPictureSensorChoices() -> string
+  method getPoseSensorListStr() -> string
+  method measure() -> bool
+  method measureAndWait() -> bool
+  property lensDelay: double [readonly] [transient]
+  property lensMatch: double [readonly] [transient]
+  property lensSensor: string
+  property longestDelay: float
+  property picture: Ref<Resource>
+  property pictureSensor: string
+  property poseDelay: double [readonly] [transient]
+  property poseMatch: double [readonly] [transient]
+  property poseSensor: string
+  property seconds: float
+  property status: string [readonly] [transient]
+  property tracker: Ref<SensorSourceResource>
+type Resource.TrackingZoneResource : Resource
+  constructor()
+  property dwellTime: float
+  property fromAngle: float [deg]
+  property height: float
+  property innerRadius: float
+  property isBox: bool [readonly]
+  property isRing: bool [readonly]
+  property mask: Ref<PaintMaskResource>
+  property number: int
+  property position: Vector3f
+  property radius: float
+  property shape: ZoneShape
+  property size: Vector3f
+  property toAngle: float [deg]
+  property use: ZoneUse
+  property yaw: float [deg]
+type Resource.UnlitMaterial3dResource : SurfaceMaterial3dResource
+  constructor()
+  property baseColor: Color
+  property baseColorMap: Ref<TextureResource>
+type Resource.VideoTimecodeResource : ProcessorResource
+  constructor()
+  method sourceChoices() -> string [reads]
+  property detectRate: bool
+  property freewheel: double
+  property rate: TimecodeRate
+  property source: Ref<Resource>
+  property status: string [readonly] [transient]
+  property timecode: string [readonly] [transient]
+type Resource.WebCameraResource : DeviceResource
+  constructor()
+  method getDeviceListStr() -> string
+  method getFormatListStr() -> string
+  property cx: float
+  property cy: float
+  property deviceName: string
+  property formatKey: string
+  property fx: float
+  property fy: float
+  property hasPermission: bool [readonly]
+  property horizontalFov: float [deg]
+  property k1: float
+  property k2: float
+  property k3: float
+  property p1: float
+  property p2: float
+type Resource.WindowOutputResource : OutputResource
+  constructor()
+  method getScreenOptions() -> string
+  property fullscreen: bool
+  property screen: string [transient]
+  property screenName: string
+  property screenPort: string
+  property windowSize: Vector2i
+type Resource.WorkflowResource : SensorSourceResource
+  property appliedTo: string
+  property steps: List<WorkflowStep> [readonly] [transient]
+type Resource.WorkflowStep
+  constructor()
+  property commands: List<string>
+  property help: string
+  property name: string
+  property state: WorkflowState
+  property targetType: string
+  property title: string
+type Resource.ZoomSweepCalibratorResource : BoardCalibratorResource
+  constructor()
+  method capture() -> bool
+  method captureAt(zoom: float, focus: float) -> bool
+  method clearViews() -> void
+  method getEncoderSensorListStr() -> string
+  method solve() -> bool
+  property autoCapture: bool
+  property baseNodalOffset: float
+  property board: Ref<CalibrationBoardResource>
+  property encoder: Ref<SensorSourceResource>
+  property encoderSensor: string
+  property lens: Ref<LensResource>
+  property minCorners: int
+  property restSeconds: float
+  property solution: string [readonly] [transient]
+  property stopSpacing: float
+  property viewCount: int [readonly] [transient]
+  property views: List<ZoomStopView>
+type Scene.DropServer : Subsystem
+  method hasFileImporter3d(extension: string) -> bool
+  method unregisterFileImporter3d(extension: string) -> void
+type Scene.NodeComponent : SceneObject
+type Scene.Scene : Object
+  method collectObjects() -> List<Object>
+  method findObjectById(id: string) -> Object
+  method flushPendingDeletions() -> void
+  method getRenderTargetHeight() -> unsigned int
+  method getRenderTargetWidth() -> unsigned int
+  method getSceneState() -> SceneState
+  method getSceneType() -> SceneType
+  method isLoaded() -> bool
+  method isRunning() -> bool
+  method load() -> void
+  method loadFromFile(path: string) -> bool
+  method pause() -> void
+  method resume() -> void
+  method saveToFile(path: string) -> bool
+  method setRenderTargetSize(width: unsigned int, height: unsigned int) -> void
+  method start() -> void
+  method step(deltaTime: double = default) -> void
+  method stop() -> void
+  method unload() -> void
+  method update(deltaTime: double) -> void
+  property autoStart: bool
+  property customFrameRate: float
+  property followDisplay: bool
+  property frameRate: FrameRate
+  property loaded: bool [readonly]
+  property renderTargetHeight: long [readonly]
+  property renderTargetWidth: long [readonly]
+  property resolvedFps: float [readonly]
+  property sceneState: SceneState [readonly]
+  property sceneType: SceneType [readonly]
+  property waitForSources: bool
+type Scene.SceneCaptureRequest
+  constructor()
+  property fieldOfView: float [deg]
+  property overlays: bool
+  property position: Vector3f
+  property region: Rectf
+  property sceneId: string
+  property size: int
+  property target: Vector3f
+  property viewId: string
+type Scene.SceneCaptureResult
+  constructor()
+  property aspect: float
+  property canvas: string
+  property fieldOfView: float [deg]
+  property forward: Vector3f
+  property image: Image
+  property lensShift: Vector2f
+  property position: Vector3f
+  property projection: string
+  property region: Rectf
+  property source: string
+  property up: Vector3f
+type Scene.SceneDependency
+  constructor()
+  property downstreamSceneId: string
+  property inLoop: bool
+  property kind: SceneDependencyKind
+  property latestReason: string
+  property policy: SceneSyncPolicy
+  property upstreamSceneId: string
+  property viaId: string
+  property viaName: string
+type Scene.SceneInfo
+  constructor()
+  property currentFps: float
+  property id: string
+  property loaded: bool
+  property modified: bool
+  property name: string
+  property state: SceneState
+  property targetFps: float
+  property type: SceneType
+type Scene.SceneNode : SceneObject [abstract]
+  method getChildCount() -> unsigned long
+  method getComponentCount() -> unsigned long
+  method getComponentIndex(component: NodeComponent) -> unsigned long
+  method moveComponent(component: NodeComponent, index: unsigned long) -> bool
+  property active: bool
+  property activeInHierarchy: bool [readonly]
+  property childCount: int [readonly]
+  property componentCount: int [readonly]
+  property flags: int
+  property tag: string
+  property transformLocked: bool
+type Scene.SceneObject : Object
+  constructor()
+  method load() -> void
+  method onLoad() -> void
+  method onStart() -> void
+  method onStop() -> void
+  method onUnload() -> void
+  method onUpdate(deltaTime: double) -> void
+  method onUpdateContent() -> void
+  method unload() -> void
+  property enabled: bool
+  property loaded: bool [readonly]
+  property locked: bool
+  property started: bool [readonly]
+type Scene.SceneObjectDirectory
+  constructor()
+  property objects: List<SceneObjectDirectoryEntry>
+  property rootId: string
+type Scene.SceneObjectDirectoryEntry
+  constructor()
+  property active: bool
+  property editableProperties: List<string>
+  property error: string
+  property id: string
+  property kind: string
+  property locked: bool
+  property name: string
+  property parentId: string
+  property ports: List<SceneObjectPort>
+  property properties: Map<string, Variant>
+  property scriptClass: string
+  property siblingIndex: int
+  property tag: string
+  property transformLocked: bool
+  property type: string
+  property unsupportedFeature: string
+  property unsupportedProperties: Map<string, string>
+type Scene.SceneObjectPort
+  constructor()
+  property dataType: string
+  property direction: GraphPortDirection
+  property drivesProperty: string
+  property id: string
+  property kind: GraphPortKind
+  property name: string
+type Scene.SceneResourceReference
+  constructor()
+  property elementIndex: int
+  property propertyName: string
+  property refTypeName: string
+  property resourceId: string
+  property resourceName: string
+type Scene.SceneServer : Subsystem, Object
+  method capture(request: SceneCaptureRequest) -> SceneCaptureResult [reads]
+  method getModifiedScenes() -> List<string> [reads]
+  method getObjectDirectory(sceneId: string) -> SceneObjectDirectory [reads]
+  method getScene(sceneId: string) -> Scene [reads]
+  method getSceneCount() -> unsigned long [reads]
+  method getSceneDependencies() -> List<SceneDependency> [reads]
+  method getSceneId(name: string) -> string [reads]
+  method getSceneInfos() -> List<SceneInfo> [reads]
+  method hasSceneId(sceneId: string) -> bool [reads]
+  method isSceneModified(assetPath: string) -> bool [reads]
+  method loadScene(sceneId: string) -> bool
+  method openSceneAsset(assetPath: string) -> string
+  method pauseScene(sceneId: string) -> bool
+  method renameScene(oldName: string, newName: string) -> bool [internal]
+  method resumeScene(sceneId: string) -> bool
+  method saveSceneAsset(assetPath: string) -> bool
+  method startScene(sceneId: string) -> bool
+  method stopScene(sceneId: string) -> bool
+  method unloadScene(sceneId: string) -> bool
+  method unregisterScene(name: string) -> bool [internal]
+type Scene.SceneSettings : Settings
+  constructor()
+  property defaultFrameRate: FrameRate
+type Scene2d.CameraComponent2d : Component2d
+  constructor()
+  method pictureToWorld(uv: Vector2f, pictureAspect: float) -> Vector2f [reads]
+  method pixelToWorld(pixel: Vector2f) -> Vector2f [reads]
+  method worldToPixel(world: Vector2f) -> Vector2f [reads]
+  property backgroundColor: Color
+  property resolution: Vector2i
+  property size: float
+type Scene2d.ColliderComponent2d : PhysicsComponent2d
+  constructor()
+  property angle: float [deg]
+  property density: float
+  property friction: float
+  property hasRadius: bool [readonly] [transient]
+  property layer: unsigned int
+  property length: float
+  property mask: unsigned int
+  property offset: Vector2f
+  property points: List<Vector2f>
+  property radius: float
+  property restitution: float
+  property sensor: bool
+  property shape: Shape2dType
+  property size: Vector2f
+type Scene2d.Component2d : NodeComponent [scriptable]
+  constructor()
+  method getNode() -> Node2d
+  method onContactBegin(other: Node2d) -> void
+  method onContactEnd(other: Node2d) -> void
+  method onPointerDown(event: PointerEvent2d) -> void
+  method onPointerEnter(event: PointerEvent2d) -> void
+  method onPointerExit(event: PointerEvent2d) -> void
+  method onPointerMove(event: PointerEvent2d) -> void
+  method onPointerScroll(event: PointerEvent2d) -> void
+  method onPointerUp(event: PointerEvent2d) -> void
+  method onSensorEnter(other: Node2d) -> void
+  method onSensorExit(other: Node2d) -> void
+  property node: Node2d [readonly]
+type Scene2d.JointComponent2d : PhysicsComponent2d
+  constructor()
+  property anchor: Vector2f
+  property axisAngle: float [deg]
+  property collideConnected: bool
+  property connected: Ref<Node2d>
+  property connectedAnchor: Vector2f
+  property dampingRatio: float
+  property enableLimit: bool
+  property enableMotor: bool
+  property enableSpring: bool
+  property hertz: float
+  property length: float
+  property lower: float
+  property maxMotorForce: float
+  property motorSpeed: float
+  property type: Joint2dType
+  property upper: float
+type Scene2d.Node2d : SceneNode [scriptable]
+  constructor()
+  constructor(arg0: string)
+  method createChild(name: string = default) -> Node2d
+  method createComponent(typeName: string) -> Component2d
+  method createComponentWithProperties(typeName: string, properties: Map<string, Variant>) -> Component2d
+  method findByPath(path: string) -> Node2d [reads]
+  method findChild(name: string, recursive: bool = default) -> Node2d
+  method findComponent(typeName: string) -> Component2d
+  method findComponentInChildren(typeName: string) -> Component2d
+  method findComponentInParent(typeName: string) -> Component2d
+  method findComponents(typeName: string) -> List<Component2d>
+  method getAllComponents() -> List<Component2d>
+  method getChild(index: unsigned long) -> Node2d
+  method getChildren() -> List<Node2d>
+  method getComponentShared(index: unsigned long) -> Component2d
+  method getParent() -> Node2d
+  method worldPosition() -> Vector2f [reads]
+  property children: List<Node2d> [readonly]
+  property components: List<Component2d> [readonly]
+  property parent: Node2d [readonly]
+  property position: Vector2f
+  property rotation: float [deg]
+  property scale: Vector2f
+type Scene2d.ObjectDetectorComponent2d : Component2d
+  constructor()
+  method detections() -> List<Detection> [reads]
+  property classes: string
+  property count: int [readonly] [transient]
+  property framesDetected: int [readonly] [transient]
+  property minScore: float
+  property model: Ref<ModelResource>
+  property overlap: float
+  property showBoxes: bool
+  property status: string [readonly] [transient]
+  property summary: string [readonly] [transient]
+type Scene2d.PhysicsComponent2d : Component2d
+type Scene2d.PhysicsWorldComponent2d : PhysicsComponent2d
+  constructor()
+  method getProviderOptions() -> string [reads]
+  property gravity: Vector2f
+  property providerName: string
+  property status: string [readonly] [transient]
+  property subSteps: int
+  property timeStep: float
+type Scene2d.PointerEvent2d
+  constructor()
+  property button: int
+  property pointer: int
+  property position: Vector2f
+  property scroll: Vector2f
+type Scene2d.RigidBodyComponent2d : PhysicsComponent2d
+  constructor()
+  method applyAngularImpulse(impulse: float) -> void
+  method applyForce(force: Vector2f) -> void
+  method applyForceAt(force: Vector2f, point: Vector2f) -> void
+  method applyImpulse(impulse: Vector2f) -> void
+  method applyImpulseAt(impulse: Vector2f, point: Vector2f) -> void
+  method applyTorque(torque: float) -> void
+  property angularDamping: float
+  property angularVelocity: float
+  property awake: bool [readonly] [transient]
+  property bullet: bool
+  property contactCount: int [readonly] [transient]
+  property fixedRotation: bool
+  property gravityScale: float
+  property linearDamping: float
+  property linearVelocity: Vector2f
+  property mass: float
+  property motion: Body2dMotion
+  property sleepEnabled: bool
+type Scene2d.Scene2d : Scene
+  constructor()
+  method createNode(name: string = default) -> Node2d
+  method createNodeWithComponent(componentTypeName: string, name: string = default) -> Node2d
+  method createNodeWithComponentProperties(componentTypeName: string, properties: Map<string, Variant>, name: string = default) -> Node2d
+  method describeComponentType(typeName: string) -> Map<string, Variant>
+  method fitView(coverage: float = default) -> void
+  method getCameras() -> List<CameraComponent2d>
+  method getComponentTypeCatalog() -> List<Variant>
+  method getComponentTypeNames() -> List<string>
+  method getRootNode() -> Node2d
+  method isPhysicsRunning() -> bool [reads]
+  method raycast(origin: Vector2f, direction: Vector2f, distance: float, mask: unsigned int = default) -> RayHit2d [reads]
+  method setViewportSize(width: int, height: int) -> void
+  property cameras: List<CameraComponent2d> [readonly]
+  property componentTypeCatalog: List<Variant> [readonly]
+  property componentTypeNames: List<string> [readonly]
+  property rootNode: Node2d [readonly]
+  property viewCenter: Vector2f [transient]
+  property viewScale: float [transient]
+type Scene2d.SpriteComponent2d : Component2d
+  constructor()
+  property color: Color
+  property flipX: bool
+  property flipY: bool
+  property pivot: Vector2f
+  property pixelsPerUnit: float
+  property size: Vector2f [readonly]
+  property sortingOrder: int
+  property texture: Ref<TextureResource>
+type Scene2d.TransformGizmoComponent2d : Component2d
+  constructor()
+type Scene2d.ViewControllerComponent2d : Component2d
+  constructor()
+  method beginGesture() -> void
+  method panBy(dxPixels: float, dyPixels: float) -> void
+  method zoomBy(dyPixels: float) -> void
+type Scene3d.ActuatorComponent3d : Component3d
+  constructor()
+  property actuatorType: PhysicsActuatorType
+  property bias: float
+  property control: float
+  property controlMax: float
+  property controlMin: float
+  property damping: float
+  property forceGear: Vector3f
+  property forceMax: float
+  property forceMin: float
+  property gain: float
+  property gear: float
+  property muscle: PhysicsMuscleDesc
+  property settings: Ref<PhysicsSettingsResource>
+  property sliderCrank: PhysicsSliderCrankDesc
+  property targetBody: Ref<RigidBodyComponent3d>
+  property targetDeformable: Ref<DeformableComponent3d>
+  property targetJoint: Ref<JointComponent3d>
+  property targetTendon: Ref<TendonComponent3d>
+  property torqueGear: Vector3f
+  property twistEdge: int
+type Scene3d.AnimationComponent3d : Component3d
+  constructor()
+  method pause() -> void
+  method play() -> void
+  method stop() -> void
+  property autoPlay: bool
+  property bindings: List<AnimationBinding>
+  property clip: AnimationClip
+  property clipResource: Ref<AnimationClipResource>
+  property playing: bool [readonly]
+  property speed: double
+  property targetId: string
+type Scene3d.AudioListenerComponent3d : Component3d
+  constructor()
+type Scene3d.AudioSourceComponent3d : Component3d
+  constructor()
+  property bus: string
+  property clip: Ref<AudioClipResource>
+  property duration: double [readonly]
+  property loop: bool
+  property mute: bool
+  property playOnStart: bool
+  property playing: bool
+  property volume: float
+type Scene3d.BonesComponent3d : Component3d
+  constructor()
+type Scene3d.CalibrationBoardComponent3d : Component3d
+  constructor()
+  property board: Ref<CalibrationBoardResource>
+type Scene3d.CameraComponent3d : Component3d
+  constructor()
+  property antiAliasing: CameraAntiAliasing
+  property aperture: float [readonly] [transient]
+  property aspectRatio: float [readonly]
+  property cullingEnabled: bool
+  property distortion: LensDistortion
+  property distortionCoefficients: List<float>
+  property drawDistortion: bool
+  property farPlane: float
+  property fieldOfView: float [deg]
+  property focus: float
+  property focusDistance: float [readonly] [transient]
+  property hasLens: bool [readonly] [transient]
+  property intrinsics: CameraIntrinsics [transient]
+  property iris: float
+  property lens: Ref<LensResource>
+  property lensShift: Vector2f
+  property nearPlane: float
+  property pixelAspect: float
+  property projectionType: ProjectionType
+  property resolution: Vector2i
+  property targetTexture: Ref<RenderTextureResource>
+  property withoutLens: bool [readonly] [transient]
+  property zoom: float
+type Scene3d.ColliderComponent3d : Component3d
+  constructor()
+  property contactMargin: float
+  property layer: unsigned int
+  property localTransform: Transformf
+  property mask: unsigned int
+  property material: Ref<PhysicsMaterialResource>
+  property settings: Ref<PhysicsSettingsResource>
+  property shape: Ref<CollisionShapeResource>
+  property surfaceAngularVelocity: Vector3f
+  property surfaceLinearVelocity: Vector3f
+  property trigger: bool
+type Scene3d.Component3d : NodeComponent [scriptable]
+  constructor()
+  method getNode() -> Node3d
+  property node: Node3d [readonly]
+type Scene3d.DeformableComponent3d : Component3d
+  constructor()
+  property cellCount: Vector3i
+  property contactDimensions: int
+  property contactGap: float
+  property contactMargin: float
+  property contactPriority: int
+  property contactSolimp: List<float>
+  property contactSolmix: float
+  property contactSolref: List<float>
+  property controlPins: List<PhysicsDeformableControlPin>
+  property dimension: int
+  property dof: PhysicsDeformableDof
+  property edgeDamping: float
+  property edgeSolimp: List<float>
+  property edgeSolref: List<float>
+  property edgeStiffness: float
+  property elastic2d: PhysicsDeformableElastic2d
+  property elasticDamping: float
+  property elementTextureCoordinates: List<unsigned int>
+  property elements: List<unsigned int>
+  property equality: PhysicsDeformableEquality
+  property fixedVertices: List<unsigned int>
+  property friction: Vector3f
+  property internalCollision: bool
+  property layer: unsigned int
+  property mask: unsigned int
+  property mass: float
+  property passiveContact: bool
+  property pins: List<PhysicsDeformablePin>
+  property planar: bool
+  property poisson: float
+  property radius: float
+  property section: PhysicsDeformableSection
+  property sectionSize: Vector2f
+  property selfCollision: PhysicsDeformableSelfCollision
+  property shear: float
+  property softControlPins: List<unsigned int>
+  property softPinSolimp: List<float>
+  property softPinSolref: List<float>
+  property softPins: List<unsigned int>
+  property textureCoordinates: List<Vector2f>
+  property thickness: float
+  property vertexDamping: float
+  property vertices: List<Vector3f>
+  property yieldStrain: Vector2f
+  property young: float
+type Scene3d.EnvironmentComponent3d : Component3d
+  constructor()
+  property exposure: float
+  property intensity: float
+  property layout: EnvironmentLayout
+  property lightingIntensity: float
+  property rotation: float [deg]
+  property showBackground: bool
+  property texture: Ref<TextureResource>
+  property tint: Color
+  property toneMapping: ToneMapping
+type Scene3d.ExpressionsComponent3d : Component3d
+  constructor()
+  method getSensorListStr() -> string
+  property device: Ref<SensorSourceResource>
+  property sensor: string
+  property status: string [readonly] [transient]
+  property targets: Map<string, string>
+  property weight: double
+type Scene3d.FootPlacementComponent3d : Component3d
+  constructor()
+  property alignFeet: bool
+  property maxFootAngle: double [deg]
+  property moveHips: bool
+  property plantFeet: bool
+  property smoothing: double
+  property status: string [readonly] [transient]
+  property stepDepth: double
+  property stepHeight: double
+  property weight: double
+type Scene3d.FullBodyIkComponent3d : Component3d
+  constructor()
+  property headTarget: Ref<Node3d>
+  property hipsTarget: Ref<Node3d>
+  property leftFootTarget: Ref<Node3d>
+  property leftHandTarget: Ref<Node3d>
+  property matchRotation: bool
+  property maxStretch: double
+  property moveHips: bool
+  property pinFeet: bool
+  property provider: string
+  property rightFootTarget: Ref<Node3d>
+  property rightHandTarget: Ref<Node3d>
+  property status: string [readonly] [transient]
+  property weight: double
+type Scene3d.GridRendererComponent3d : Component3d
+  constructor()
+  property axisAligned: bool
+  property farFade: float
+  property nearFade: float
+  property plane: int
+type Scene3d.HumanoidComponent3d : Component3d
+  constructor()
+  method retakeRest() -> void
+  property bones: Map<string, string>
+  property mapping: Map<string, string> [readonly] [transient]
+  property status: string [readonly] [transient]
+type Scene3d.InverseKinematicsComponent3d : Component3d
+  constructor()
+  property angleTolerance: double [deg]
+  property bones: int
+  property coordinates: Map<string, double> [readonly] [transient]
+  property driveDevice: bool
+  property provider: string
+  property reached: bool [readonly] [transient]
+  property rotationWeight: double
+  property status: string [readonly] [transient]
+  property target: Ref<Node3d>
+  property tip: Ref<Node3d>
+  property tolerance: double
+type Scene3d.JointComponent3d : Component3d
+  constructor()
+  property anchor: Vector3f
+  property armature: float
+  property axis: Vector3f
+  property connectedBody: Ref<RigidBodyComponent3d>
+  property damping: float
+  property frictionLoss: float
+  property initialPosition: float
+  property jointType: PhysicsJointType
+  property lowerLimit: float
+  property motorEnabled: bool
+  property motorStrength: float
+  property motorTarget: float
+  property settings: Ref<PhysicsSettingsResource>
+  property springReference: float
+  property springYield: float
+  property stiffness: float
+  property upperLimit: float
+type Scene3d.JointCouplingComponent3d : Component3d
+  constructor()
+  property jointA: Ref<JointComponent3d>
+  property jointB: Ref<JointComponent3d>
+  property polycoef: List<float>
+  property settings: Ref<PhysicsSettingsResource>
+type Scene3d.LightComponent3d : LightSource3d
+  constructor()
+  property castShadows: bool
+  property color: Color
+  property innerSpotAngle: float [deg]
+  property intensity: float
+  property lightType: LightType
+  property range: float
+  property spotAngle: float [deg]
+type Scene3d.LightSource3d : Component3d [abstract]
+type Scene3d.LookAtComponent3d : Component3d
+  constructor()
+  property axis: Vector3f
+  property bone: Ref<Node3d>
+  property maxAngle: double [deg]
+  property status: string [readonly] [transient]
+  property target: Ref<Node3d>
+  property weight: double
+type Scene3d.MediaPlayerComponent3d : Component3d
+  constructor()
+  method getSensorChoices() -> string [reads]
+  method getSourceChoices() -> string [reads]
+  method pause() -> void
+  method play() -> void
+  method seek(arg0: double) -> void
+  method stop() -> void
+  property audioBus: string
+  property duration: double [readonly]
+  property hasDeviceSource: bool [readonly]
+  property hasPositionedSource: bool [readonly]
+  property loop: bool
+  property mute: bool
+  property playOnStart: bool
+  property playing: bool [transient]
+  property sensor: string
+  property source: Ref<Resource>
+  property volume: float
+type Scene3d.MeshComponent3d : Component3d
+  constructor()
+  property mesh: Ref<Mesh3dResource>
+type Scene3d.MeshRendererComponent3d : Component3d
+  constructor()
+  property castShadows: bool
+  property materials: List<Ref<Material3dResource>>
+  property receiveProjectors: bool
+  property receiveShadows: bool
+type Scene3d.MorphTargetsComponent3d : Component3d
+  constructor()
+  method getWeight(target: string) -> double [reads]
+  method setWeight(target: string, weight: double) -> void
+  property status: string [readonly] [transient]
+  property weights: Map<string, double>
+type Scene3d.MotionRecorderComponent3d : Component3d
+  constructor()
+  property frameCount: int [readonly] [transient]
+  property frameRate: double
+  property path: string
+  property recording: bool [transient]
+  property status: string [readonly] [transient]
+type Scene3d.Node3d : SceneNode [scriptable]
+  constructor()
+  constructor(arg0: string)
+  method createChild(name: string = default) -> Node3d
+  method createComponent(typeName: string) -> Component3d
+  method createComponentWithProperties(typeName: string, properties: Map<string, Variant>) -> Component3d
+  method findByPath(path: string) -> Node3d [reads]
+  method findChild(name: string, recursive: bool = default) -> Node3d
+  method findComponent(typeName: string) -> Component3d
+  method findComponentInChildren(typeName: string) -> Component3d
+  method findComponentInParent(typeName: string) -> Component3d
+  method findComponents(typeName: string) -> List<Component3d>
+  method getAllComponents() -> List<Component3d>
+  method getChild(index: unsigned long) -> Node3d
+  method getChildren() -> List<Node3d>
+  method getComponentShared(index: unsigned long) -> Component3d
+  method getParent() -> Node3d
+  property children: List<Node3d> [readonly]
+  property components: List<Component3d> [readonly]
+  property eulerAngles: Vector3f [deg] [transient]
+  property eulerHint: Vector3f [deg]
+  property layer: int
+  property parent: Node3d [readonly]
+  property position: Vector3f
+  property rotation: Quaternionf
+  property scale: Vector3f
+type Scene3d.PanoramicCameraComponent3d : Component3d
+  constructor()
+  property backgroundColor: Color
+  property faceSize: int
+  property farPlane: float
+  property layout: EnvironmentLayout
+  property nearPlane: float
+  property targetTexture: Ref<RenderTextureResource>
+type Scene3d.PanoramicProjectorComponent3d : LightSource3d
+  constructor()
+  property blendMode: PanoramicProjectorBlendMode
+  property color: Color
+  property intensity: float
+  property layout: EnvironmentLayout
+  property occlusionBias: float
+  property opacity: float
+  property range: float
+  property shadingMode: PanoramicProjectorShadingMode
+  property texture: Ref<TextureResource>
+type Scene3d.PhysicsWorldComponent3d : Component3d
+  constructor()
+  method getProviderOptions() -> string
+  property collisionFilterMode: PhysicsCollisionFilterMode
+  property deterministic: bool
+  property fluidDensity: float
+  property fluidVelocity: Vector3f
+  property fluidViscosity: float
+  property gravity: Vector3f
+  property providerName: string
+  property settings: Ref<PhysicsSettingsResource>
+  property substeps: int
+type Scene3d.PointCloudRendererComponent3d : Component3d
+  constructor()
+  property colorMode: ColorMode
+  property constantColor: Color
+  property maxIntensity: float
+  property minIntensity: float
+  property pickRadius: float
+  property pointCloud: Ref<PointCloudResource>
+  property pointSize: float
+type Scene3d.ProjectorComponent3d : LightSource3d
+  constructor()
+  property aspectRatio: float [readonly]
+  property blendMode: ProjectorBlendMode
+  property color: Color
+  property distortion: LensDistortion
+  property distortionCoefficients: List<float>
+  property drawDistortion: bool
+  property fadeEndAngle: float [deg]
+  property fadeStartAngle: float [deg]
+  property farPlane: float
+  property fieldOfView: float [deg]
+  property focus: float
+  property hasLens: bool [readonly] [transient]
+  property intensity: float
+  property intrinsics: CameraIntrinsics [transient]
+  property lens: Ref<LensResource>
+  property lensShift: Vector2f
+  property nearPlane: float
+  property occlusionBias: float
+  property opacity: float
+  property pixelAspect: float
+  property projectionType: ProjectorProjectionType
+  property resolution: Vector2i
+  property shadingMode: ProjectorShadingMode
+  property texture: Ref<TextureResource>
+  property withoutLens: bool [readonly] [transient]
+  property zoom: float
+type Scene3d.RetargetComponent3d : Component3d
+  constructor()
+  method getSensorListStr() -> string
+  property device: Ref<SensorSourceResource>
+  property fit: RetargetFit
+  property forearmTwist: double
+  property lostFade: double
+  property lostHold: double
+  property lowerBody: RetargetLowerBody
+  property matchSize: bool
+  property maxStretch: double
+  property reachHands: double
+  property scaleTravel: bool
+  property sensor: string
+  property source: Ref<Node3d>
+  property status: string [readonly] [transient]
+  property tracking: bool [readonly] [transient]
+  property translateHips: bool
+  property unseenHipsHeight: RetargetHipsHeight
+  property weight: double
+  property whenLost: RetargetWhenLost
+type Scene3d.RigidBodyComponent3d : Component3d
+  constructor()
+  property angularDamping: float
+  property angularVelocity: Vector3f
+  property bluntDrag: float
+  property buoyancyScale: float
+  property centerOfMass: Vector3f
+  property collisionExclusions: List<string>
+  property continuousCollision: bool
+  property fluidAngularDrag: float
+  property fluidCenter: Vector3f
+  property fluidDensity: float
+  property fluidModel: PhysicsFluidModel
+  property fluidRotation: Quaternionf
+  property fluidSemiAxes: Vector3f
+  property fluidViscosity: float
+  property gravityScale: float
+  property inertiaDiagonal: Vector3f
+  property inertiaRotation: Quaternionf
+  property kuttaLift: float
+  property linearDamping: float
+  property linearVelocity: Vector3f
+  property lockFlags: unsigned int
+  property magnusLift: float
+  property mass: float
+  property motionType: PhysicsBodyMotion
+  property settings: Ref<PhysicsSettingsResource>
+  property sleepEnabled: bool
+  property slenderDrag: float
+  property startAsleep: bool
+type Scene3d.RobotComponent3d : Component3d
+  constructor()
+  property device: Ref<SensorSourceResource>
+  property mode: RobotMode
+  property status: string [readonly] [transient]
+type Scene3d.Scene3d : Scene
+  constructor()
+  method createNode(name: string = default) -> Node3d
+  method createNodeWithComponent(componentTypeName: string, name: string = default) -> Node3d
+  method createNodeWithComponentProperties(componentTypeName: string, properties: Map<string, Variant>, name: string = default) -> Node3d
+  method describeComponentType(typeName: string) -> Map<string, Variant>
+  method getComponentTypeCatalog() -> List<Variant>
+  method getComponentTypeNames() -> List<string>
+  method getLights() -> List<LightComponent3d>
+  method getPlateChoices() -> string [reads]
+  method getPlateSensorChoices() -> string [reads]
+  method getRootNode() -> Node3d
+  method getRuntimeCamera() -> CameraComponent3d
+  method getStepSensorChoices() -> string [reads]
+  method setRuntimeCamera(camera: CameraComponent3d) -> void
+  property ambientLight: Color
+  property clearColor: Color
+  property componentTypeCatalog: List<Variant> [readonly]
+  property componentTypeNames: List<string> [readonly]
+  property hasPlateDevice: bool [readonly]
+  property hasStepDevice: bool [readonly]
+  property lights: List<LightComponent3d> [readonly]
+  property plate: Ref<Resource>
+  property plateSensor: string
+  property rootNode: Node3d [readonly]
+  property stepDevice: Ref<SensorSourceResource>
+  property stepSensor: string
+type Scene3d.SensorComponent3d : Component3d
+  constructor()
+  method getSensorListStr() -> string
+  property actuatorSize: float
+  property colorMode: ColorMode
+  property constantColor: Color
+  property device: Ref<SensorSourceResource>
+  property frustumDepth: float
+  property maxDepth: float
+  property pointCount: unsigned int [readonly] [transient]
+  property pointSize: float
+  property sensor: string
+  property showActuators: bool
+  property showFrustums: bool
+  property showPoints: bool
+  property stride: int
+type Scene3d.SkinComponent3d : Component3d
+  constructor()
+  property gpu: bool
+  property method: SkinMethod
+  property skeleton: Ref<Node3d>
+  property skin: Ref<Skin3dResource>
+  property status: string [readonly] [transient]
+type Scene3d.TactileSensorComponent3d : Component3d
+  constructor()
+  property taxelNormals: List<Vector3f>
+  property taxelPositions: List<Vector3f>
+  property taxelTangent1: List<Vector3f>
+  property taxelTangent2: List<Vector3f>
+  property triangles: List<unsigned int>
+  property values: List<float> [readonly] [transient]
+type Scene3d.TendonComponent3d : Component3d
+  constructor()
+  property attachments: List<PhysicsTendonAttachment>
+  property damping: float
+  property jointTerms: List<PhysicsTendonJointTerm>
+  property maxLength: float
+  property minLength: float
+  property settings: Ref<PhysicsSettingsResource>
+  property springMaxLength: float
+  property springMinLength: float
+  property springYield: float
+  property stiffness: float
+type Scene3d.TimelineComponent3d : Component3d
+  constructor()
+  method cue(time: double) -> void
+  method pause() -> void
+  method play() -> void
+  method stop() -> void
+  property autoPlay: bool
+  property chaseDevice: Ref<SensorSourceResource>
+  property chaseOffset: string
+  property chaseStatus: string [readonly] [transient]
+  property chaseTolerance: double
+  property lastMarker: string [readonly] [transient]
+  property loop: bool
+  property markerCount: long [readonly] [transient]
+  property playing: bool [readonly]
+  property speed: double
+  property timeline: Timeline
+  property timelineResource: Ref<TimelineResource>
+type Scene3d.TrackedLensComponent3d : Component3d
+  constructor()
+  method getSensorListStr() -> string
+  property delay: double
+  property device: Ref<SensorSourceResource>
+  property sensor: string
+  property status: string [readonly] [transient]
+type Scene3d.TrackedPoseComponent3d : Component3d
+  constructor()
+  method getSensorListStr() -> string
+  property delay: double
+  property device: Ref<SensorSourceResource>
+  property sensor: string
+  property status: string [readonly] [transient]
+type Scene3d.TwoBoneIkComponent3d : Component3d
+  constructor()
+  property matchRotation: bool
+  property maxStretch: double
+  property pole: Ref<Node3d>
+  property status: string [readonly] [transient]
+  property target: Ref<Node3d>
+  property tip: Ref<Node3d>
+  property weight: double
+type SceneComposite.AnimationLayerComponent : LayerComponent
+  constructor()
+  method pause() -> void
+  method play() -> void
+  method stop() -> void
+  property autoPlay: bool
+  property bindings: List<AnimationBinding>
+  property clip: AnimationClip
+  property clipResource: Ref<AnimationClipResource>
+  property playing: bool [readonly]
+  property speed: double
+  property targetId: string
+type SceneComposite.AudioInputLayerComponent : LayerComponent
+  constructor()
+  property bus: string
+  property input: Ref<MicrophoneResource>
+  property isOpen: bool [readonly]
+  property mute: bool
+  property volume: float
+type SceneComposite.AudioPlayerLayerComponent : LayerComponent
+  constructor()
+  method pause() -> void
+  method play() -> void
+  method seek(arg0: double) -> void
+  method stop() -> void
+  property bus: string
+  property clip: Ref<AudioClipResource>
+  property duration: double [readonly]
+  property loop: bool
+  property mute: bool
+  property playOnStart: bool
+  property playing: bool [transient]
+  property volume: float
+type SceneComposite.CameraSourceLayerComponent : LayerComponent
+  constructor()
+  method getSourceCameraOptions() -> string
+  property fitMode: CameraSourceFitMode
+  property resolutionMode: CameraSourceResolutionMode
+  property sourceCamera: string
+type SceneComposite.CanvasLayerComponent : LayerComponent
+  constructor()
+  property backgroundColor: Color
+  property targetTexture: Ref<RenderTextureResource>
+type SceneComposite.CanvasSourceLayerComponent : LayerComponent
+  constructor()
+  method getSourceCanvasOptions() -> string
+  property sourceCanvas: string
+type SceneComposite.ColorAdjustLayerComponent : LayerComponent
+  constructor()
+  property adjust: ColorAdjust
+  property brightness: float [transient]
+  property contrast: float [transient]
+  property gain: Color [transient]
+  property gamma: float [transient]
+  property hue: float [transient]
+  property lut: Ref<ColorLutResource>
+  property lutAmount: float
+  property saturation: float [transient]
+type SceneComposite.CropEditLayerComponent : LayerComponent
+  constructor()
+type SceneComposite.EdgeBlendLayerComponent : LayerComponent
+  constructor()
+  property blend: EdgeBlend
+  property gammaBottom: float [transient]
+  property gammaLeft: float [transient]
+  property gammaRight: float [transient]
+  property gammaTop: float [transient]
+  property widthBottom: float [transient]
+  property widthLeft: float [transient]
+  property widthRight: float [transient]
+  property widthTop: float [transient]
+type SceneComposite.GuideLayerComponent : LayerComponent
+  constructor()
+  property color: Color
+  property columns: int
+  property rows: int
+type SceneComposite.Layer : SceneNode [scriptable]
+  constructor()
+  constructor(arg0: string)
+  method createChild(name: string = default) -> Layer
+  method createComponent(typeName: string) -> LayerComponent
+  method createComponentWithProperties(typeName: string, properties: Map<string, Variant>) -> LayerComponent
+  method findChild(name: string, recursive: bool = default) -> Layer
+  method findComponent(typeName: string) -> LayerComponent
+  method findComponentInChildren(typeName: string) -> LayerComponent
+  method findComponentInParent(typeName: string) -> LayerComponent
+  method findComponents(typeName: string) -> List<LayerComponent>
+  method getAllComponents() -> List<LayerComponent>
+  method getChild(index: unsigned long) -> Layer
+  method getChildren() -> List<Layer>
+  method getComponentShared(index: unsigned long) -> LayerComponent
+  method getParent() -> Layer
+  property children: List<Layer> [readonly]
+  property components: List<LayerComponent> [readonly]
+  property opacity: float
+  property parent: Layer [readonly]
+  property pivot: Vector2f
+  property position: Vector2f
+  property rotation: float [deg]
+  property scale: Vector2f
+  property size: Vector2f
+type SceneComposite.LayerComponent : NodeComponent [scriptable]
+  constructor()
+  method getLayer() -> Layer
+  property layer: Layer [readonly]
+type SceneComposite.MediaPlayerLayerComponent : LayerComponent
+  constructor()
+  method getSensorChoices() -> string [reads]
+  method getSourceChoices() -> string [reads]
+  method pause() -> void
+  method play() -> void
+  method seek(arg0: double) -> void
+  method stop() -> void
+  property audioBus: string
+  property crop: TextureCrop2d
+  property cropBottom: float [transient]
+  property cropLeft: float [transient]
+  property cropRight: float [transient]
+  property cropTop: float [transient]
+  property duration: double [readonly]
+  property flipHorizontal: bool
+  property flipVertical: bool
+  property hasDeviceSource: bool [readonly]
+  property hasPositionedSource: bool [readonly]
+  property loop: bool
+  property mute: bool
+  property playOnStart: bool
+  property playing: bool
+  property sensor: string
+  property source: Ref<Resource>
+  property volume: float
+type SceneComposite.NoiseLayerComponent : LayerComponent
+  constructor()
+  property highColor: Color
+  property lowColor: Color
+  property octaves: int
+  property roughness: float
+  property scale: float
+  property seed: int
+  property speed: float
+  property type: NoiseType
+type SceneComposite.OutputLayerComponent : LayerComponent
+  constructor()
+  property outputEnabled: bool
+  property signal: OutputSignal
+  property target: Ref<OutputResource>
+type SceneComposite.PlateSourceLayerComponent : LayerComponent
+  constructor()
+  method getCameraLayerOptions() -> string [reads]
+  property cameraLayer: string
+  property shownSequence: unsigned long [readonly] [transient]
+  property skippedFrames: unsigned long [readonly] [transient]
+  property status: string [readonly] [transient]
+type SceneComposite.RendererLayerComponent : LayerComponent
+  constructor()
+  property blendMode: Renderer2dBlendMode
+  property tint: Color
+type SceneComposite.SceneComposite : Scene
+  constructor()
+  method createLayer(name: string = default) -> Layer
+  method createLayerWithComponent(componentTypeName: string, name: string = default) -> Layer
+  method createLayerWithComponentProperties(componentTypeName: string, properties: Map<string, Variant>, name: string = default) -> Layer
+  method describeComponentType(typeName: string) -> Map<string, Variant>
+  method fitView(coverage: float = default) -> void
+  method getCanvases() -> List<Layer>
+  method getComponentTypeCatalog() -> List<Variant>
+  method getComponentTypeNames() -> List<string>
+  method getRootLayer() -> Layer
+  method getViewportHeight() -> int
+  method getViewportWidth() -> int
+  method setViewOffset(x: float, y: float) -> void
+  method setViewZoom(zoom: float) -> void
+  method setViewportSize(width: int, height: int) -> void
+  property canvases: List<Layer> [readonly]
+  property clearColor: Color
+  property componentTypeCatalog: List<Variant> [readonly]
+  property componentTypeNames: List<string> [readonly]
+  property rootLayer: Layer [readonly]
+  property snapEnabled: bool [transient]
+  property viewOffsetX: float [readonly]
+  property viewOffsetY: float [readonly]
+  property viewZoom: float [transient]
+  property viewportHeight: int [readonly]
+  property viewportWidth: int [readonly]
+type SceneComposite.SolidColorLayerComponent : LayerComponent
+  constructor()
+  property color: Color
+type SceneComposite.SpriteLayerComponent : LayerComponent
+  constructor()
+  property crop: TextureCrop2d
+  property cropBottom: float [transient]
+  property cropLeft: float [transient]
+  property cropRight: float [transient]
+  property cropTop: float [transient]
+  property flipHorizontal: bool
+  property flipVertical: bool
+  property texture: Ref<TextureResource>
+type SceneComposite.SwitcherLayerComponent : LayerComponent
+  constructor()
+  property duration: double
+  property easing: TweenEasing
+  property index: int
+  property restartOnSelect: bool
+  property transition: Transition
+  property transitioning: bool [readonly]
+type SceneComposite.TextLayerComponent : LayerComponent
+  constructor()
+  property align: TextAlign
+  property color: Color
+  property contentSize: Vector2f [readonly] [transient]
+  property font: Ref<FontResource>
+  property fontSize: int
+  property lineSpacing: float
+  property text: string
+type SceneComposite.TimelineLayerComponent : LayerComponent
+  constructor()
+  method cue(time: double) -> void
+  method pause() -> void
+  method play() -> void
+  method stop() -> void
+  property autoPlay: bool
+  property chaseDevice: Ref<SensorSourceResource>
+  property chaseOffset: string
+  property chaseStatus: string [readonly] [transient]
+  property chaseTolerance: double
+  property lastMarker: string [readonly] [transient]
+  property loop: bool
+  property markerCount: long [readonly] [transient]
+  property playing: bool [readonly]
+  property speed: double
+  property timeline: Timeline
+  property timelineResource: Ref<TimelineResource>
+type SceneComposite.VectorShapeEditLayerComponent : LayerComponent
+  constructor()
+type SceneComposite.VectorShapeLayerComponent : LayerComponent
+  constructor()
+  property fadeGamma: float [transient]
+  property fadeWidth: float [transient]
+  property fillColor: Color
+  property interpolation: SplineInterpolation [transient]
+  property vectorShape: VectorShape2d
+type SceneComposite.WarpEditLayerComponent : LayerComponent
+  constructor()
+type SceneComposite.WarpLayerComponent : LayerComponent
+  constructor()
+  property grid: Vector2i [transient]
+  property interpolation: SplineInterpolation [transient]
+  property tessellation: int [transient]
+  property warp: Warp2d
+  property warpMode: WarpMode [transient]
+type SceneGraph.ActuatorArrayNode : GraphNode
+  constructor()
+  property actuators: string
+  property count: int [readonly] [transient]
+  property device: Ref<SensorSourceResource>
+  property normalized: bool
+type SceneGraph.ActuatorNode : GraphNode
+  constructor()
+  method getActuatorListStr() -> string
+  property actuator: string
+  property device: Ref<SensorSourceResource>
+type SceneGraph.AgentActionNode : GraphNode
+  constructor()
+  property defaultValue: string
+  property description: string
+  property hold: double
+  property valueType: AgentValueType
+type SceneGraph.AgentNode : AsyncGraphNode
+  constructor()
+  property instructions: string
+  property interval: double
+  property keptImages: int
+  property maxIterations: int
+  property memory: AgentMemory
+  property mode: AgentRunMode
+  property onFailure: AgentFailureAction
+  property timeout: double
+  property toolAccess: AgentToolAccess
+type SceneGraph.AgentObservationNode : GraphNode
+  constructor()
+  property description: string
+  property maxImageSize: int
+  property shown: AgentObservationShown
+  property wakesAgent: bool
+type SceneGraph.AgentToolNode : GraphNode
+  constructor()
+  property description: string
+  property parameters: List<string>
+  property timeout: double
+type SceneGraph.AgentToolResultNode : GraphNode
+  constructor()
+type SceneGraph.AnimationNode : GraphNode
+  constructor()
+  property autoPlay: bool
+  property clip: AnimationClip
+  property loop: bool
+  property running: bool [readonly]
+  property speed: double
+  property time: double [readonly]
+  property trackIndex: int
+type SceneGraph.AssetNode : GraphNode
+  constructor()
+  property asset: Ref<Resource>
+type SceneGraph.AsyncGraphNode : GraphNode [scriptable]
+  constructor()
+  method onAsyncReset() -> void
+  method onProcessTick() -> void
+  method prepareJob() -> bool
+  method publishResult() -> void
+  method runJob() -> void
+  property deferredTriggerPending: bool [readonly]
+  property running: bool [readonly]
+  property triggerPolicy: AsyncTriggerPolicy
+type SceneGraph.AtTimecodeNode : SensorNode
+  constructor()
+  property at: string
+  property window: int
+type SceneGraph.AudioClipNode : GraphNode
+  constructor()
+  property clip: Ref<AudioClipResource>
+type SceneGraph.AudioGainNode : GraphNode
+  constructor()
+  property gain: float
+type SceneGraph.AudioLevelNode : GraphNode
+  constructor()
+  property decay: float
+type SceneGraph.AudioOutNode : GraphNode
+  constructor()
+  property bus: string
+  property volume: float
+type SceneGraph.AudioPlayerNode : GraphNode
+  constructor()
+  property bus: string
+  property clip: Ref<AudioClipResource>
+  property loop: bool
+  property playOnStart: bool
+  property volume: float
+type SceneGraph.AudioToTensorNode : GraphNode
+  constructor()
+  property planar: bool
+type SceneGraph.BoolNode : GraphNode
+  constructor()
+  property operation: BoolOperation
+type SceneGraph.CameraFromPointsNode : GraphNode
+  constructor()
+  property allowStrays: bool
+  property height: int
+  property tolerance: float
+  property width: int
+type SceneGraph.CameraSensorNode : SensorNode
+  constructor()
+type SceneGraph.ChatModelNode : GraphNode [abstract]
+type SceneGraph.ClampNode : GraphNode
+  constructor()
+  property max: double
+  property min: double
+type SceneGraph.CompareNode : GraphNode
+  constructor()
+  property epsilon: double
+  property operation: CompareOperation
+type SceneGraph.DateTimeFromTextNode : GraphNode
+  constructor()
+  property text: string
+type SceneGraph.DateTimeNode : GraphNode
+  constructor()
+type SceneGraph.DebounceNode : GraphNode
+  constructor()
+  property delaySeconds: double
+  property pulseCount: unsigned long [readonly]
+  property waiting: bool [readonly]
+type SceneGraph.DelayNode : GraphNode
+  constructor()
+  property delaySeconds: double
+  property pulseCount: unsigned long [readonly]
+type SceneGraph.DepthColorizeNode : GraphNode
+  constructor()
+  property maxDepth: float
+  property minDepth: float
+type SceneGraph.DepthSensorNode : SensorNode
+  constructor()
+type SceneGraph.DepthToPointCloudNode : GraphNode
+  constructor()
+  property axes: SensorAxes
+  property maxDepth: float
+  property minDepth: float
+  property stride: int
+type SceneGraph.DetectFacesNode : AsyncGraphNode
+  constructor()
+  method detectorChoices() -> string [reads]
+  method detectorModelChoices() -> string [reads]
+  method landmarkChoices() -> string [reads]
+  method landmarkModelChoices() -> string [reads]
+  method recogniserChoices() -> string [reads]
+  method recogniserModelChoices() -> string [reads]
+  property detector: string
+  property detectorModel: Ref<Resource>
+  property landmarkModel: Ref<Resource>
+  property landmarks: string
+  property maxFaces: int
+  property minScore: float
+  property recogniser: string
+  property recogniserModel: Ref<Resource>
+  property smallestFace: int
+type SceneGraph.DetectPeopleNode : AsyncGraphNode
+  constructor()
+  property maxPeople: int
+  property model: Ref<ModelResource>
+  property threshold: float
+type SceneGraph.DoNNode : GraphNode
+  constructor()
+  property blockedCount: unsigned long [readonly]
+  property pulseCount: unsigned long [readonly]
+  property resetCount: unsigned long [readonly]
+type SceneGraph.EmbedNode : AsyncGraphNode
+  constructor()
+type SceneGraph.EmbedderNode : GraphNode [abstract]
+type SceneGraph.EncodePointCloudNode : GraphNode
+  constructor()
+  property colors: bool
+  property encoding: PointCloudEncoding
+  property frameId: string
+  property intensities: bool
+type SceneGraph.EnergyDetectorNode : VoiceDetectorNode
+  constructor()
+type SceneGraph.EpipolarLinesNode : GraphNode
+  constructor()
+  property mostLines: int
+  property side: EpipolarSide
+type SceneGraph.FaceSensorNode : SensorNode
+  constructor()
+type SceneGraph.FlipFlopNode : GraphNode
+  constructor()
+  property aCount: unsigned long [readonly]
+  property bCount: unsigned long [readonly]
+  property nextIsA: bool [readonly]
+  property resetCount: unsigned long [readonly]
+type SceneGraph.FlowColorizeNode : GraphNode
+  constructor()
+  property colours: FlowColours
+  property maxMotion: float
+type SceneGraph.FlowStatsNode : GraphNode
+  constructor()
+  property columns: int
+  property regionHeight: float
+  property regionWidth: float
+  property regionX: float
+  property regionY: float
+  property rows: int
+  property threshold: float
+  property trigger: float
+type SceneGraph.ForwardKinematicsNode : KinematicsNode
+  constructor()
+type SceneGraph.FundamentalMatrixNode : GraphNode
+  constructor()
+  property attempts: int
+  property tolerance: float
+type SceneGraph.GamepadButtonNode : SensorNode
+  constructor()
+  property button: GamepadButton
+type SceneGraph.GamepadNode : SensorNode
+  constructor()
+type SceneGraph.GateNode : GraphNode
+  constructor()
+  property blockedCount: unsigned long [readonly]
+  property pulseCount: unsigned long [readonly]
+type SceneGraph.GetPropertyNode : GraphNode
+  constructor()
+  property property: string
+  property targetId: string
+type SceneGraph.GpioReadNode : PinNode
+  constructor()
+  method getPinListStr() -> string
+  property activeLow: bool
+  property pin: int
+  property pull: PinPull
+type SceneGraph.GpioWriteNode : PinNode
+  constructor()
+  method getPinListStr() -> string
+  property activeLow: bool
+  property pin: int
+type SceneGraph.GraphConnection : Object
+  constructor()
+  property fromPort: GraphPort [readonly]
+  property fromPortId: string
+  property toPort: GraphPort [readonly]
+  property toPortId: string
+  property valid: bool [readonly]
+type SceneGraph.GraphInterfaceNode : GraphNode
+  constructor()
+  property outputSide: bool
+type SceneGraph.GraphNode : SceneObject [scriptable]
+  constructor()
+  constructor(arg0: string)
+  method addDataInput(name: string, dataType: string = default) -> GraphPort
+  method addDataOutput(name: string, dataType: string = default) -> GraphPort
+  method addExecInput(name: string) -> GraphPort
+  method addExecOutput(name: string) -> GraphPort
+  method findInput(arg0: string) -> GraphPort
+  method findOutput(arg0: string) -> GraphPort
+  method findPort(arg0: string) -> GraphPort
+  method findPortByName(arg0: string) -> GraphPort
+  method getAllPorts() -> List<GraphPort>
+  method getInputs() -> List<GraphPort>
+  method getOutputs() -> List<GraphPort>
+  method process() -> void
+  method removePort(port: GraphPort) -> void
+  method removePortByName(name: string) -> bool
+  method trigger(name: string) -> bool
+  property collapsed: bool
+  property executionPolicy: int
+  property inputCount: long [readonly]
+  property inputs: List<GraphPort> [readonly]
+  property outputCount: long [readonly]
+  property outputs: List<GraphPort> [readonly]
+  property paramsVisible: bool
+  property portCount: long [readonly]
+  property ports: List<GraphPort> [readonly]
+  property position: Vector2f
+  property previewPort: string
+  property previewVisible: bool
+  property width: float
+type SceneGraph.GraphPort : Object
+  constructor()
+  method isData() -> bool
+  method isExec() -> bool
+  method isInput() -> bool
+  method isOutput() -> bool
+  property allowsMultiple: bool
+  property dataType: string
+  property direction: int
+  property drivesProperty: string
+  property kind: int
+  property node: GraphNode [readonly]
+  property revision: long [readonly]
+  property value: Variant
+type SceneGraph.GraphScene : Scene
+  constructor()
+  method connect(arg0: GraphPort, arg1: GraphPort) -> GraphConnection
+  method connectByPortIds(arg0: string, arg1: string) -> GraphConnection
+  method connectByPortNames(arg0: GraphNode, arg1: string, arg2: GraphNode, arg3: string) -> GraphConnection
+  method connectionsForNode(arg0: GraphNode) -> List<GraphConnection>
+  method createNode(arg0: string) -> GraphNode
+  method createNodeInGroup(arg0: string, arg1: string) -> GraphNode
+  method describeNodeType(typeName: string) -> Map<string, Variant>
+  method dumpArchive(format: string = default) -> string
+  method findConnection(arg0: string) -> GraphConnection
+  method findNode(arg0: string) -> GraphNode
+  method findNodeRecursive(arg0: string) -> GraphNode
+  method findPort(arg0: string) -> GraphPort
+  method getInputValue(node: GraphNode, portName: string) -> Variant
+  method getInputValueByNodeId(nodeId: string, portName: string) -> Variant
+  method getNodeTypeCatalog() -> List<Variant>
+  method getNodeTypeNames() -> List<string>
+  method getOutputValue(node: GraphNode, portName: string) -> Variant
+  method getOutputValueByNodeId(nodeId: string, portName: string) -> Variant
+  method getPortValueById(portId: string) -> Variant
+  method loadArchiveText(text: string, format: string = default) -> bool
+  method process() -> void
+  method processNode(node: GraphNode) -> void
+  method processUntilIdle(maxTicks: long = default, sleepMilliseconds: long = default) -> long
+  method setInputValue(node: GraphNode, portName: string, value: Variant) -> bool
+  method setInputValueByNodeId(nodeId: string, portName: string, value: Variant) -> bool
+  method setOutputValue(node: GraphNode, portName: string, value: Variant) -> bool
+  method setOutputValueByNodeId(nodeId: string, portName: string, value: Variant) -> bool
+  method setPortValueById(portId: string, value: Variant) -> bool
+  property allConnections: List<GraphConnection> [readonly]
+  property allNodes: List<GraphNode> [readonly]
+  property connectionCount: long [readonly]
+  property connections: List<GraphConnection> [readonly]
+  property nodeCount: long [readonly]
+  property nodeTypeCatalog: List<Variant> [readonly]
+  property nodeTypeNames: List<string> [readonly]
+  property nodes: List<GraphNode> [readonly]
+type SceneGraph.GroupNode : GraphNode
+  constructor()
+  constructor(arg0: string)
+type SceneGraph.HttpRequestNode : AsyncGraphNode
+  constructor()
+  property contentType: string
+  property method: HttpMethod
+  property url: string
+type SceneGraph.HttpServerNode : GraphNode
+  constructor()
+  property contentType: string
+  property path: string
+  property port: int
+  property responseBody: string
+  property status: int
+type SceneGraph.I2cNode : PinNode
+  constructor()
+  property address: int
+  property bus: int
+  property readLength: int
+type SceneGraph.IfNode : GraphNode
+  constructor()
+  property falseCount: unsigned long [readonly]
+  property trueCount: unsigned long [readonly]
+type SceneGraph.ImageBlendNode : GraphNode
+  constructor()
+  property mode: ImageBlendMode
+  property opacity: float
+type SceneGraph.ImageConvertNode : GraphNode
+  constructor()
+  property targetFormat: PixelFormat
+type SceneGraph.ImageCropNode : GraphNode
+  constructor()
+  property height: int
+  property width: int
+  property x: int
+  property y: int
+type SceneGraph.ImageLoadNode : GraphNode
+  constructor()
+  property path: string
+type SceneGraph.ImagePreviewNode : GraphNode
+  constructor()
+  property hasImage: bool [readonly]
+  property imageHeight: int [readonly]
+  property imageWidth: int [readonly]
+type SceneGraph.ImageResizeNode : GraphNode
+  constructor()
+  property filter: ResizeFilter
+  property height: int
+  property width: int
+type SceneGraph.ImageSaveNode : GraphNode
+  constructor()
+  property path: string
+type SceneGraph.ImageToBase64Node : GraphNode
+  constructor()
+  property format: Base64Format
+type SceneGraph.ImageToTensorNode : GraphNode
+  constructor()
+  property channels: int
+  property layout: TensorLayout
+  property mean: float
+  property std: float
+type SceneGraph.ImageToTextureNode : GraphNode
+  constructor()
+  property texture: Ref<TextureResource>
+type SceneGraph.ImuSensorNode : SensorNode
+  constructor()
+type SceneGraph.InverseKinematicsNode : KinematicsNode
+  constructor()
+  property angleTolerance: double [deg]
+  property provider: string
+  property rotationWeight: double
+  property tolerance: double
+type SceneGraph.KeyboardNode : GraphNode
+  constructor()
+  method getDeviceListStr() -> string
+  property device: string
+  property key: Key
+  property scope: InputScope
+type SceneGraph.KinematicsNode : GraphNode
+  property joints: string
+  property robot: string
+  property tip: string
+type SceneGraph.LaserScanSensorNode : SensorNode
+  constructor()
+type SceneGraph.LensEncoderSensorNode : SensorNode
+  constructor()
+type SceneGraph.LerpNode : GraphNode
+  constructor()
+type SceneGraph.LlmNode : AsyncGraphNode
+  constructor()
+type SceneGraph.LogNode : GraphNode
+  constructor()
+  property lastValue: string [readonly]
+  property logOnChange: bool
+type SceneGraph.LookupNode : GraphNode
+  constructor()
+  property fallback: string
+  property table: Map<string, string>
+type SceneGraph.ManualTriggerNode : GraphNode
+  constructor()
+  property pulseCount: unsigned long [readonly]
+type SceneGraph.MapNode : GraphNode
+  constructor()
+  property inMax: double
+  property inMin: double
+  property outMax: double
+  property outMin: double
+type SceneGraph.MatchFeaturesNode : AsyncGraphNode
+  constructor()
+type SceneGraph.MathNode : GraphNode
+  constructor()
+  property operation: MathOperation
+type SceneGraph.MattingNode : AsyncGraphNode
+  constructor()
+  property clipBlack: float
+  property clipWhite: float
+  property decontaminate: bool
+  property model: Ref<ModelResource>
+  property resolution: int
+  property values: MattingValues
+type SceneGraph.MediaAudioNode : GraphNode
+  constructor()
+  property playOnStart: bool
+  property source: Ref<MovieResource>
+type SceneGraph.MicrophoneNode : GraphNode
+  constructor()
+  property microphone: Ref<MicrophoneResource>
+type SceneGraph.ModelInferNode : AsyncGraphNode
+  constructor()
+  property model: Ref<ModelResource>
+type SceneGraph.MouseNode : GraphNode
+  constructor()
+  method getDeviceListStr() -> string
+  property button: MouseButton
+  property device: string
+  property scope: InputScope
+type SceneGraph.NextTickNode : GraphNode
+  constructor()
+  property pulseCount: unsigned long [readonly]
+type SceneGraph.ObjectOscSendNode : GraphNode
+  constructor()
+  property address: string
+  property areaMax: Vector2f
+  property areaMin: Vector2f
+  property arguments: string
+  property host: string
+  property normalized: bool
+  property port: int
+type SceneGraph.ObjectSensorNode : SensorNode
+  constructor()
+type SceneGraph.ObjectsFilterNode : GraphNode
+  constructor()
+  property areaMax: Vector2f
+  property areaMin: Vector2f
+  property maxObjects: int
+  property minAge: float
+  property normalized: bool
+  property onlySeen: bool
+  property useArea: bool
+  property zones: List<Ref<TrackingZoneResource>>
+type SceneGraph.OmniBaseNode : GraphNode
+  constructor()
+  method moveBy(forward: float, left: float, turn: float) -> bool
+  method stopMove() -> void
+  property baseRadius: float
+  property maxMoveDistance: float
+  property maxMoveTurn: float
+  property maxSpeed: float
+  property maxTurn: float
+  property maxWheelSpeed: float
+  property moveHoldoff: float
+  property moveSpeed: float
+  property moveTurnSpeed: float
+  property moving: bool [readonly] [transient]
+  property normalized: bool
+  property reverseWheels: bool
+  property wheelAngles: string
+  property wheelRadius: float
+type SceneGraph.OnceNode : GraphNode
+  constructor()
+  property armed: bool [readonly]
+  property blockedCount: unsigned long [readonly]
+  property pulseCount: unsigned long [readonly]
+  property resetCount: unsigned long [readonly]
+type SceneGraph.OneEuroNode : GraphNode
+  constructor()
+  property beta: float
+  property minCutoff: float
+type SceneGraph.OpticalFlowNode : AsyncGraphNode
+  constructor()
+  method methodChoices() -> string [reads]
+  method modelChoices() -> string [reads]
+  property colours: FlowColours
+  property maxMotion: float
+  property method: string
+  property methodNeedsModel: bool [readonly]
+  property model: Ref<Resource>
+  property modelValues: FlowModelValues
+  property quality: FlowQuality
+  property resolution: int
+type SceneGraph.OscReceiveNode : GraphNode
+  constructor()
+  property address: string
+  property port: int
+type SceneGraph.OscSendNode : GraphNode
+  constructor()
+  property address: string
+  property host: string
+  property port: int
+  property sendOnChange: bool
+type SceneGraph.PackBinaryNode : GraphNode
+  constructor()
+  property format: string
+type SceneGraph.PinNode : GraphNode
+  property device: Ref<SensorSourceResource>
+type SceneGraph.PointCloudSensorNode : SensorNode
+  constructor()
+type SceneGraph.PointCloudToResourceNode : GraphNode
+  constructor()
+  property pointCloud: Ref<PointCloudResource>
+type SceneGraph.PoseSensorNode : SensorNode
+  constructor()
+type SceneGraph.ProcessNode : AsyncGraphNode
+  constructor()
+  property arguments: string
+  property environment: string
+  property maxOutputBytes: int
+  property program: string
+  property timeoutSeconds: double
+  property workingDirectory: string
+type SceneGraph.ProviderChatModelNode : ChatModelNode
+type SceneGraph.ProviderEmbedderNode : EmbedderNode
+type SceneGraph.PwmWriteNode : PinNode
+  constructor()
+  method getPwmPinListStr() -> string
+  property frequency: int
+  property pin: int
+type SceneGraph.RandomNode : GraphNode
+  constructor()
+  property lastValue: double [readonly]
+  property pulseCount: unsigned long [readonly]
+type SceneGraph.RangeSensorNode : SensorNode
+  constructor()
+type SceneGraph.RetrieveNode : AsyncGraphNode
+  constructor()
+  property documents: string
+  property knowledgeBase: Ref<KnowledgeBaseResource>
+  property topK: int
+type SceneGraph.RfidAccessNode : AsyncGraphNode
+  property device: Ref<SensorSourceResource>
+  property keyKind: RfidKeyKind
+  property keyName: string
+type SceneGraph.RfidBlockReadNode : RfidAccessNode
+  constructor()
+type SceneGraph.RfidBlockWriteNode : RfidAccessNode
+  constructor()
+type SceneGraph.RfidNdefReadNode : RfidAccessNode
+  constructor()
+type SceneGraph.RfidNdefWriteNode : RfidAccessNode
+  constructor()
+  property language: string
+type SceneGraph.RfidReadNode : SensorNode
+  constructor()
+type SceneGraph.SelectNode : GraphNode
+  constructor()
+type SceneGraph.SensorNode : GraphNode
+  method getSensorListStr() -> string
+  property device: Ref<SensorSourceResource>
+  property sensor: string
+type SceneGraph.SequenceNode : GraphNode
+  constructor()
+  property pulseCount: unsigned long [readonly]
+type SceneGraph.SerialReadNode : GraphNode
+  constructor()
+  property baud: int
+  property dataBits: int
+  property flowControl: SerialFlowControl
+  property parity: SerialParity
+  property path: string
+  property stopBits: SerialStopBits
+type SceneGraph.SerialWriteNode : GraphNode
+  constructor()
+  property appendNewline: bool
+  property baud: int
+  property path: string
+type SceneGraph.SetPropertyNode : GraphNode
+  constructor()
+  property property: string
+  property targetId: string
+type SceneGraph.SharedMemoryReadNode : GraphNode
+  constructor()
+  property memoryName: string
+type SceneGraph.SharedMemoryWriteNode : GraphNode
+  constructor()
+  property header: bool
+  property memoryName: string
+  property size: int
+type SceneGraph.SignalAbsoluteNode : GraphNode
+  constructor()
+type SceneGraph.SignalAddNode : GraphNode
+  constructor()
+type SceneGraph.SignalBiquadNode : GraphNode
+  constructor()
+  property filterType: SignalFilterType
+  property frequency: float
+  property resonance: float
+type SceneGraph.SignalConstantNode : GraphNode
+  constructor()
+  property value: float
+type SceneGraph.SignalCosineNode : GraphNode
+  constructor()
+type SceneGraph.SignalDelayNode : GraphNode
+  constructor()
+type SceneGraph.SignalDivideNode : GraphNode
+  constructor()
+type SceneGraph.SignalGainNode : GraphNode
+  constructor()
+  property gain: float
+type SceneGraph.SignalMaxNode : GraphNode
+  constructor()
+type SceneGraph.SignalMinNode : GraphNode
+  constructor()
+type SceneGraph.SignalMixInputNode : GraphNode
+  constructor()
+type SceneGraph.SignalMultiplyNode : GraphNode
+  constructor()
+type SceneGraph.SignalNegateNode : GraphNode
+  constructor()
+type SceneGraph.SignalOscillatorNode : GraphNode
+  constructor()
+  property amplitude: float
+  property frequency: float
+  property waveform: SignalWaveform
+type SceneGraph.SignalOutputNode : GraphNode
+  constructor()
+type SceneGraph.SignalScriptNode : GraphNode
+  constructor()
+  property bound: bool [readonly]
+  property className: string
+  property language: string
+type SceneGraph.SignalSineNode : GraphNode
+  constructor()
+type SceneGraph.SignalSpatializeNode : GraphNode
+  constructor()
+  property azimuth: float
+  property distance: float
+  property elevation: float
+  property gain: float
+type SceneGraph.SignalSubtractNode : GraphNode
+  constructor()
+type SceneGraph.SignalTanhNode : GraphNode
+  constructor()
+type SceneGraph.SineNode : GraphNode
+  constructor()
+  property amplitude: double
+  property frequency: double
+type SceneGraph.SpeechToTextNode : AsyncGraphNode
+  constructor()
+type SceneGraph.SpiNode : PinNode
+  constructor()
+  property bus: int
+  property chipSelect: int
+  property mode: int
+  property speed: int
+type SceneGraph.SplitVec2Node : GraphNode
+  constructor()
+type SceneGraph.StillCaptureNode : AsyncGraphNode
+  constructor()
+  property device: Ref<SensorSourceResource>
+type SceneGraph.SwitchNode : GraphNode
+  constructor()
+  property lastIndex: int [readonly]
+  property pulseCount: unsigned long [readonly]
+type SceneGraph.TcpClientNode : GraphNode
+  constructor()
+  property address: string
+  property port: int
+type SceneGraph.TcpServerNode : GraphNode
+  constructor()
+  property port: int
+type SceneGraph.TensorArgmaxNode : GraphNode
+  constructor()
+  property softmax: bool
+type SceneGraph.TensorReshapeNode : GraphNode
+  constructor()
+  property shape: string
+type SceneGraph.TensorToImageNode : GraphNode
+  constructor()
+  property layout: TensorLayout
+  property mean: float
+  property std: float
+type SceneGraph.TextNode : GraphNode
+  constructor()
+  property text: string
+type SceneGraph.TextToSpeechNode : AsyncGraphNode
+  constructor()
+  property whenBusy: SpeechWhenBusy
+type SceneGraph.TextureSourceNode : GraphNode
+  constructor()
+  property texture: Ref<TextureResource>
+type SceneGraph.ThrottleNode : GraphNode
+  constructor()
+  property blockedCount: unsigned long [readonly]
+  property intervalSeconds: double
+  property pulseCount: unsigned long [readonly]
+type SceneGraph.TickNode : GraphNode
+  constructor()
+  property tickCount: unsigned long [readonly]
+type SceneGraph.TimeNode : GraphNode
+  constructor()
+  property time: double [readonly]
+type SceneGraph.TimecodeCuesNode : SensorNode
+  constructor()
+  property cues: Map<string, string>
+type SceneGraph.TimecodeGeneratorNode : GraphNode
+  constructor()
+  property artNetHost: string
+  property artNetStream: int
+  property bus: string
+  property device: Ref<SensorSourceResource>
+  property level: float
+  property offset: string
+  property playOnStart: bool
+  property rate: TimecodeRate
+  property sendArtNet: bool
+  property sendLtc: bool
+  property source: TimecodeGeneratorSource
+  property start: string
+  property target: string
+type SceneGraph.TimecodeSensorNode : SensorNode
+  constructor()
+type SceneGraph.TimelineMarkerNode : GraphNode
+  constructor()
+  property markerName: string
+  property targetId: string
+type SceneGraph.TimerNode : GraphNode
+  constructor()
+  property intervalSeconds: double
+  property repeat: bool
+  property tickCount: unsigned long [readonly]
+type SceneGraph.TrackBoxNode : AsyncGraphNode
+  constructor()
+  method methodChoices() -> string [reads]
+  method modelChoices() -> string [reads]
+  property autoStart: bool
+  property method: string
+  property methodNeedsModel: bool [readonly]
+  property methodNeedsSecondModel: bool [readonly]
+  property methodNeedsThirdModel: bool [readonly]
+  property methodScores: bool [readonly]
+  property minScore: float
+  property model: Ref<Resource>
+  property row: int
+  property secondModel: Ref<Resource>
+  property thirdModel: Ref<Resource>
+type SceneGraph.TrackObjectsNode : GraphNode
+  constructor()
+  property appearTime: float
+  property lostTime: float
+  property stopSpeed: float
+  property trackDistance: float
+type SceneGraph.TrackPointsNode : AsyncGraphNode
+  constructor()
+  method methodChoices() -> string [reads]
+  method modelChoices() -> string [reads]
+  property levels: int
+  property maxError: float
+  property method: string
+  property methodNeedsModel: bool [readonly]
+  property minPoints: int
+  property model: Ref<Resource>
+  property quality: FlowQuality
+  property window: int
+type SceneGraph.TrainNode : AsyncGraphNode
+  constructor()
+  property backend: string
+  property iterations: int
+  property objective: string
+  property savePath: string
+type SceneGraph.TranscriberNode : GraphNode [abstract]
+type SceneGraph.TransportNode : GraphNode
+  constructor()
+  property targetId: string
+type SceneGraph.TweenNode : GraphNode
+  constructor()
+  property durationSeconds: double
+  property easing: TweenEasing
+  property finishedCount: unsigned long [readonly]
+  property lastValue: double [readonly]
+  property progress: double [readonly]
+  property pulseCount: unsigned long [readonly]
+  property running: bool [readonly]
+type SceneGraph.UdpReceiveNode : GraphNode
+  constructor()
+  property port: int
+type SceneGraph.UdpSendNode : GraphNode
+  constructor()
+  property address: string
+  property port: int
+type SceneGraph.UndistortNode : GraphNode
+  constructor()
+  method lensChoices() -> string [reads]
+  property fit: UndistortFit
+  property focus: float
+  property lens: Ref<Resource>
+  property readsRings: bool [readonly] [transient]
+  property zoom: float
+type SceneGraph.ValueNode : GraphNode
+  constructor()
+  property value: double
+type SceneGraph.Vec2Node : GraphNode
+  constructor()
+type SceneGraph.Vec3Node : GraphNode
+  constructor()
+type SceneGraph.VideoFrameNode : GraphNode
+  constructor()
+  method getSensorChoices() -> string [reads]
+  method getSourceChoices() -> string [reads]
+  property hasDeviceSource: bool [readonly]
+  property playOnStart: bool
+  property sensor: string
+  property source: Ref<Resource>
+type SceneGraph.VisionNode : AsyncGraphNode
+  constructor()
+  property format: VisionFormat
+type SceneGraph.VoiceActivityNode : GraphNode
+  constructor()
+  property maxSeconds: double
+  property minSpeech: double
+  property mode: VoiceActivityMode
+  property preRoll: double
+  property silence: double
+type SceneGraph.VoiceDetectorNode : GraphNode [abstract]
+  property threshold: float
+type SceneGraph.VoiceNode : GraphNode [abstract]
+type SceneGraph.WebSocketClientNode : GraphNode
+  constructor()
+  property url: string
+type SceneGraph.WebSocketServerNode : GraphNode
+  constructor()
+  property port: int
+type Scripting.ConsoleEntry
+  constructor()
+  property diagnostic: string
+  property error: string
+  property input: string
+  property language: string
+  property output: string
+  property sequence: unsigned long
+  property success: bool
+  property value: Variant
+type Scripting.ConsoleServer : Subsystem, Object
+  constructor()
+  method closeAllSessions() -> void
+  method closeSession(id: string) -> void
+  method createSession(id: string) -> ConsoleSession
+  method finalize() -> void
+  method getSession(id: string) -> ConsoleSession
+  method initialize() -> bool
+  method sessionIds() -> List<string>
+type Scripting.ConsoleSession : Object
+  constructor()
+  method clear() -> void
+  method complete(code: string, cursor: long = default) -> ScriptCompletionResult
+  method lastEntry() -> ConsoleEntry
+  method runPrelude() -> ScriptResult
+  method snapshot() -> ConsoleSnapshot
+  method submit(code: string) -> ConsoleEntry
+  method submitWithContext(code: string, context: ScriptContext) -> ConsoleEntry
+  property entries: List<ConsoleEntry> [readonly]
+  property language: string
+  property maxEntries: unsigned long
+  property prelude: string
+  property prompt: string
+type Scripting.ConsoleSnapshot
+  constructor()
+  property entries: List<ConsoleEntry>
+  property nextSequence: unsigned long
+type Scripting.ScriptClass
+  constructor()
+  method hasMethod(name: string) -> bool
+  property baseTypeName: string
+  property moduleId: string
+  property name: string
+type Scripting.ScriptCompletion
+  constructor()
+  property detail: string
+  property display: string
+  property kind: string
+  property replacementEnd: long
+  property replacementStart: long
+  property text: string
+type Scripting.ScriptCompletionResult
+  constructor()
+  property diagnostic: string
+  property items: List<ScriptCompletion>
+  property success: bool
+type Scripting.ScriptContext
+  constructor()
+  method clear() -> void
+  method hasValue(name: string) -> bool
+  method names() -> List<string>
+  method removeValue(name: string) -> bool
+  method setValue(name: string, value: Variant) -> void
+  method value(name: string) -> Variant
+  property empty: bool [readonly]
+  property size: unsigned long [readonly]
+  property values: List<ScriptContextValue>
+type Scripting.ScriptContextValue
+  constructor()
+  property name: string
+  property value: Variant
+type Scripting.ScriptLanguageInfo
+  constructor()
+  property extension: string
+  property name: string
+type Scripting.ScriptMethod
+  constructor()
+  property name: string
+  property parameterCount: unsigned long
+type Scripting.ScriptModuleResult
+  constructor()
+  property diagnostic: string
+  property moduleId: string
+  property success: bool
+type Scripting.ScriptModuleSource
+  constructor()
+  property code: string
+  property id: string
+  property path: string
+type Scripting.ScriptPort
+  constructor()
+  property dataType: string
+  property defaultValue: Variant
+  property exec: bool
+  property name: string
+  property output: bool
+type Scripting.ScriptProperty
+  constructor()
+  property defaultValue: Variant
+  property name: string
+  property readOnly: bool
+type Scripting.ScriptResult
+  constructor()
+  property diagnostic: string
+  property error: string
+  property output: string
+  property success: bool
+  property value: Variant
+type Scripting.ScriptSource
+  constructor()
+  property asset: Ref<ScriptResource>
+  property className: string
+  property code: string
+  property empty: bool [readonly]
+  property language: string
+  property mode: ScriptSourceMode
+type Scripting.ScriptingLanguage [abstract]
+  method complete(code: string, cursor: long = default) -> ScriptCompletionResult
+  method completeWithContext(code: string, cursor: long, context: ScriptContext) -> ScriptCompletionResult
+  method getExtension() -> string
+  method getName() -> string
+  method runFile(path: string) -> ScriptResult
+  method runString(code: string) -> ScriptResult
+  method runStringWithContext(code: string, context: ScriptContext) -> ScriptResult
+type Scripting.ScriptingServer : Subsystem, Object
+  constructor()
+  method complete(code: string, languageName: string, cursor: long = default) -> ScriptCompletionResult
+  method completeWithContext(code: string, languageName: string, cursor: long, context: ScriptContext) -> ScriptCompletionResult
+  method finalize() -> void
+  method getLanguageForExtension(extension: string) -> string
+  method getLanguageForPath(path: string) -> string
+  method getRegisteredLanguageInfos() -> List<ScriptLanguageInfo>
+  method getRegisteredLanguages() -> List<string>
+  method hasLanguage(languageName: string) -> bool
+  method initialize() -> bool
+  method registerLanguage(backend: ScriptingLanguage) -> void [internal]
+  method runFile(path: string) -> ScriptResult
+  method runString(code: string, languageName: string) -> ScriptResult
+  method runStringWithContext(code: string, languageName: string, context: ScriptContext) -> ScriptResult
+  method unregisterLanguage(languageName: string) -> void [internal]
+type Serial.SerialServer : Subsystem
+  method send(path: string, data: string) -> bool
+type Settings.Settings
+type Settings.SettingsPropertyInfo
+  constructor()
+  property description: string
+  property name: string
+  property readOnly: bool
+  property secret: bool
+  property type: string
+type Settings.SettingsSectionInfo
+  constructor()
+  property description: string
+  property domain: string
+  property properties: List<SettingsPropertyInfo>
+  property scope: string
+  property section: string
+type Settings.SettingsServer : Subsystem
+  method discoverSections() -> void [internal]
+  method loadAll() -> void
+  method saveAll() -> void
+  method sections() -> List<SettingsSectionInfo> [reads]
+enum ActuatorMotion: Rotary=0 Linear=1
+enum ActuatorType: Position=0 Velocity=1 Effort=2 Level=3 Switch=4
+enum AgentFailureAction: Hold=0 Reset=1
+enum AgentMemory: Auto=0 Conversation=1 PerRun=2
+enum AgentObservationShown: EveryRun=0 OnRequest=1
+enum AgentRunMode: Trigger=0 Interval=1 OnChange=2
+enum AgentToolAccess: None=0 ReadOnly=1 Full=2
+enum AgentValueType: Number=0 Integer=1 Bool=2 Text=3 Json=4 Pulse=5
+enum ArucoDictionary: Dict4x4_50=0 Dict4x4_100=1 Dict4x4_250=2 Dict4x4_1000=3 Dict5x5_50=4 Dict5x5_100=5 Dict5x5_250=6 Dict5x5_1000=7 Dict6x6_50=8 Dict6x6_100=9 Dict6x6_250=10 Dict6x6_1000=11 Dict7x7_50=12 Dict7x7_100=13 Dict7x7_250=14 Dict7x7_1000=15
+enum AssetMode: Copy=0 Reference=1 Internal=2
+enum AsyncTriggerPolicy: IgnoreWhileRunning=0 RunAfterFinish=1
+enum Base64Format: PNG=0 JPEG=1
+enum BlendMode: Opaque=0 Transparent=1 Additive=2
+enum BoardPattern: ChArUco=0 Chessboard=1 Circles=2 AsymmetricCircles=3
+enum Body2dMotion: Static=0 Kinematic=1 Dynamic=2
+enum BoolOperation: And=0 Or=1 Xor=2 Not=3
+enum CalibrationBoardSizing: Paper=0 Screen=1 Custom=2
+enum CameraAntiAliasing: None=0 FXAA=1 MSAA2x=2 MSAA4x=3 MSAA8x=4
+enum CameraSourceFitMode: Fill=0 Fit=1 Stretch=2
+enum CameraSourceResolutionMode: Camera=0 Layer=1
+enum CollisionShapeType: Box=0 Sphere=1 Capsule=2 Cylinder=3 Ellipsoid=4 Plane=5 ConvexHull=6 TriangleMesh=7 HeightField=8
+enum ColorMode: Attribute=0 Constant=1 Intensity=2 Height=3
+enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEqual=5 ApproximatelyEqual=6 ApproximatelyNotEqual=7
+enum ComponentFlag [flags]: EditorOnly=1
+enum ContainerType: Sequential=0 Associative=1 Set=2
+enum CullMode: Back=0 Front=1 None=2
+enum EnvironmentLayout: Equirectangular=0 CubemapCross=1 Domemaster=2
+enum EpipolarSide: First=0 Second=1
+enum FaceLandmarks: None=0 EyeCorners5=1 Points5=2 Ibug68=3
+enum FaceStage: Detect=0 Landmarks=1 Describe=2
+enum FlowColours: Wheel=0 Dark=1
+enum FlowKind: Dense=0 Points=1
+enum FlowModelValues: Auto=0 Byte=1 Unit=2 Centered=3
+enum FlowQuality: Fast=0 Balanced=1 Fine=2
+enum FrameRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997=3 Fps_30=4 Fps_4795=5 Fps_48=6 Fps_50=7 Fps_5994=8 Fps_60=9 Fps_9590=10 Fps_96=11 Fps_100=12 Fps_11988=13 Fps_120=14 Fps_Custom=15
+enum FullBodyEffector: Hips=0 Head=1 LeftHand=2 RightHand=3 LeftFoot=4 RightFoot=5
+enum GamepadAxis: LeftX=0 LeftY=1 RightX=2 RightY=3 LeftTrigger=4 RightTrigger=5
+enum GamepadButton: South=0 East=1 West=2 North=3 Back=4 Guide=5 Start=6 LeftStick=7 RightStick=8 LeftShoulder=9 RightShoulder=10 DpadUp=11 DpadDown=12 DpadLeft=13 DpadRight=14 Misc1=15 RightPaddle1=16 LeftPaddle1=17 RightPaddle2=18 LeftPaddle2=19 Touchpad=20 LeftTrigger=32 RightTrigger=33
+enum GpuSampleCount: Count1=0 Count2=1 Count4=2 Count8=3
+enum GpuTextureFormat: Unknown=0 R8=1 RG8=2 RGBA8=3 BGRA8=4 R16F=8 RG16F=9 RGBA16F=10 R32F=11 RG32F=12 RGBA32F=13 D16=14 D24S8=15 D32F=16 D32FS8=17
+enum GpuTextureType: Texture2D=0 Texture2DArray=1 Texture3D=2 Cube=3 CubeArray=4
+enum GpuTextureUsage: None=0 Sampler=1 ColorTarget=2 DepthStencilTarget=4 GraphicsStorage=8 ComputeStorageRead=16 ComputeStorageWrite=32
+enum GraphPortDirection: Input=0 Output=1
+enum GraphPortKind: Data=0 Exec=1
+enum HttpMethod: GET=0 POST=1
+enum HumanoidBone: Hips=0 Spine=1 Chest=2 UpperChest=3 Neck=4 Head=5 LeftEye=6 RightEye=7 Jaw=8 LeftUpperLeg=9 LeftLowerLeg=10 LeftFoot=11 LeftToes=12 RightUpperLeg=13 RightLowerLeg=14 RightFoot=15 RightToes=16 LeftShoulder=17 LeftUpperArm=18 LeftLowerArm=19 LeftHand=20 RightShoulder=21 RightUpperArm=22 RightLowerArm=23 RightHand=24 LeftThumbMetacarpal=25 LeftThumbProximal=26 LeftThumbDistal=27 LeftIndexProximal=28 LeftIndexIntermediate=29 LeftIndexDistal=30 LeftMiddleProximal=31 LeftMiddleIntermediate=32 LeftMiddleDistal=33 LeftRingProximal=34 LeftRingIntermediate=35 LeftRingDistal=36 LeftLittleProximal=37 LeftLittleIntermediate=38 LeftLittleDistal=39 RightThumbMetacarpal=40 RightThumbProximal=41 RightThumbDistal=42 RightIndexProximal=43 RightIndexIntermediate=44 RightIndexDistal=45 RightMiddleProximal=46 RightMiddleIntermediate=47 RightMiddleDistal=48 RightRingProximal=49 RightRingIntermediate=50 RightRingDistal=51 RightLittleProximal=52 RightLittleIntermediate=53 RightLittleDistal=54
+enum ImageBlendMode: Normal=0 Add=1 Multiply=2 Screen=3
+enum InputScope: View=0 Application=1 System=2
+enum Joint2dType: Revolute=0 Prismatic=1 Distance=2 Weld=3 Wheel=4
+enum Key: None=0 A=4 B=5 C=6 D=7 E=8 F=9 G=10 H=11 I=12 J=13 K=14 L=15 M=16 N=17 O=18 P=19 Q=20 R=21 S=22 T=23 U=24 V=25 W=26 X=27 Y=28 Z=29 Digit1=30 Digit2=31 Digit3=32 Digit4=33 Digit5=34 Digit6=35 Digit7=36 Digit8=37 Digit9=38 Digit0=39 Enter=40 Escape=41 Backspace=42 Tab=43 Space=44 Minus=45 Equal=46 BracketLeft=47 BracketRight=48 Backslash=49 Semicolon=51 Quote=52 Backquote=53 Comma=54 Period=55 Slash=56 CapsLock=57 F1=58 F2=59 F3=60 F4=61 F5=62 F6=63 F7=64 F8=65 F9=66 F10=67 F11=68 F12=69 PrintScreen=70 ScrollLock=71 Pause=72 Insert=73 Home=74 PageUp=75 Delete=76 End=77 PageDown=78 ArrowRight=79 ArrowLeft=80 ArrowDown=81 ArrowUp=82 NumLock=83 NumpadDivide=84 NumpadMultiply=85 NumpadSubtract=86 NumpadAdd=87 NumpadEnter=88 Numpad1=89 Numpad2=90 Numpad3=91 Numpad4=92 Numpad5=93 Numpad6=94 Numpad7=95 Numpad8=96 Numpad9=97 Numpad0=98 NumpadDecimal=99 IntlBackslash=100 ContextMenu=101 NumpadEqual=103 F13=104 F14=105 F15=106 F16=107 F17=108 F18=109 F19=110 F20=111 F21=112 F22=113 F23=114 F24=115 Help=117 AudioVolumeMute=127 AudioVolumeUp=128 AudioVolumeDown=129 NumpadComma=133 IntlRo=135 KanaMode=136 IntlYen=137 Convert=138 NonConvert=139 Lang1=144 Lang2=145 ControlLeft=224 ShiftLeft=225 AltLeft=226 MetaLeft=227 ControlRight=228 ShiftRight=229 AltRight=230 MetaRight=231 MediaTrackNext=267 MediaTrackPrevious=268 MediaStop=269 MediaPlayPause=271
+enum KeyInterp: Constant=0 Linear=1 Bezier=2 Auto=3
+enum KinematicJointType: Fixed=0 Revolute=1 Prismatic=2 Ball=3
+enum LensDistortion: None=0 BrownConrady=1 InverseBrownConrady=2 KannalaBrandt4=3
+enum LensModel: Radial2=0 Radial3=1 Rational=2 Fisheye=3
+enum LidarInput: Network=0 Capture=1
+enum LightType: Directional=0 Point=1 Spot=2
+enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 Max=7
+enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
+enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2
+enum MeshTopology: Triangles=0 Lines=1
+enum MlDevice: Auto=0 Cpu=1 Cuda=2 Metal=3 DirectML=4
+enum MouseButton: Left=0 Right=1 Middle=2 Back=3 Forward=4
+enum MsaaMode: Auto=0 Off=1 X2=2 X4=3 X8=4
+enum NodeFlag [flags]: EditorOnly=1 HiddenInHierarchy=2 NotSerializable=4 NotSelectable=8
+enum NoiseType: White=0 Value=1 Perlin=2 Cellular=3
+enum ObjectMotion: Moving=0 Settling=1 Stopped=2
+enum OutputSignal: Picture=0 Fill=1 UnshapedFill=2 Key=3
+enum PanoramicProjectorBlendMode: Normal=0 Additive=1 Multiply=2
+enum PanoramicProjectorShadingMode: Light=0 Decal=1
+enum PaperSize: A5=0 A4=1 A3=2 A2=3 A1=4 A0=5 Letter=6 Tabloid=7
+enum ParameterDirection: In=0 Out=1 InOut=2
+enum PhysicsActuatorType: Motor=0 Position=1 Velocity=2 Muscle=3
+enum PhysicsBodyMotion: Static=0 Kinematic=1 Dynamic=2
+enum PhysicsCollisionFilterMode: Mutual=0 Either=1
+enum PhysicsDeformableDof: Vertex=0 Radial=1 Trilinear=2 Quadratic=3
+enum PhysicsDeformableElastic2d: None=0 Bend=1 Stretch=2 Both=3
+enum PhysicsDeformableEquality: None=0 Edge=1 Vertex=2 Strain=3
+enum PhysicsDeformableSection: Circle=0 Box=1
+enum PhysicsDeformableSelfCollision: None=0 Narrow=1 Bvh=2 Sap=3 Automatic=4
+enum PhysicsFluidModel: Disabled=0 Drag=1 Aerodynamic=2
+enum PhysicsJointType: Fixed=0 Hinge=1 Slider=2 Ball=3 Generic6Dof=4
+enum PhysicsLockFlag: None=0 PositionX=1 PositionY=2 PositionZ=4 RotationX=8 RotationY=16 RotationZ=32
+enum PhysicsTendonAttachmentType: Point=0 GeometryWrap=1
+enum PinDirection: Input=0 Output=1
+enum PinDrive: PushPull=0 OpenDrain=1 OpenSource=2
+enum PinEdge: None=0 Rising=1 Falling=2 Both=3
+enum PinPull: None=0 Up=1 Down=2
+enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA16F=8 R32F=9 RG32F=10 RGBA32F=11 BC1_RGB=12 BC3_RGBA=13 BC3_YCoCg=14 BC4_R=15 BC3_YCoCg_BC4_A=16 NV12=17
+enum PlaybackState: Stopped=0 Playing=1 Paused=2 Ended=3
+enum PluginState: Discovered=0 Disabled=1 Unsupported=2 Incompatible=3 Unresolved=4 Failed=5 Loaded=6 Active=7
+enum PointCloudEncoding: Raw=0 PointCloud2=1 Pcd=2
+enum ProjectionType: Perspective=0 Orthographic=1
+enum ProjectorBlendMode: Normal=0 Additive=1 Multiply=2
+enum ProjectorProjectionType: Perspective=0 Orthographic=1
+enum ProjectorShadingMode: Light=0 Decal=1
+enum RenderTextureFormat: RGBA8=0 RGBA16F=1 RGBA32F=2
+enum Renderer2dBlendMode: Normal=0 Additive=1 Multiply=2
+enum ResizeFilter: Nearest=0 Bilinear=1
+enum RetargetFit: Turns=0 Points=1
+enum RetargetHipsHeight: Held=0 PoseUnder=1
+enum RetargetLowerBody: Auto=0 Follow=1 Ignore=2
+enum RetargetWhenLost: Return=0 Hold=1
+enum RfidKeyKind: None=0 MifareA=1 MifareB=2 NtagPassword=3 DesFireAes=4
+enum RfidTechnology: Unknown=0 Iso14443A=1 Iso14443B=2 Iso15693=3 Felica=4 LowFrequency=5
+enum RobotMode: Drive=0 Follow=1
+enum SceneDependencyKind: CameraFeed=0 RenderTexture=1
+enum SceneState: Stopped=0 Running=1 Paused=2
+enum SceneSyncPolicy: Wait=0 Latest=1
+enum SceneType: Scene3D=0 Scene2D=1 SceneComposite=2 SceneGraph=3 Custom=4
+enum ScriptSourceMode: Asset=0 Embedded=1
+enum SensorAxes: Optical=0 Scene=1
+enum SerialFlowControl: None=0 RtsCts=1 XonXoff=2
+enum SerialParity: None=0 Even=1 Odd=2
+enum SerialStopBits: One=0 Two=1
+enum SettingsDomain: Runtime=0 Editor=1
+enum SettingsScope: Project=0 User=1
+enum Shape2dType: Circle=0 Box=1 Capsule=2 Polygon=3
+enum SignalFilterType: LowPass=0 HighPass=1 BandPass=2 Notch=3
+enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
+enum SkinMethod: Linear=0 DualQuaternion=1
+enum SpeechWhenBusy: Queue=0 Interrupt=1
+enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3
+enum TensorLayout: NCHW=1 NHWC=2
+enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
+enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
+enum TextAlign: Left=0 Center=1 Right=2
+enum TextureFilter: Nearest=0 Linear=1
+enum TextureWrap: Repeat=0 ClampToEdge=1 MirroredRepeat=2
+enum TimecodeGeneratorSource: Internal=0 TimeOfDay=1 Transport=2 Timecode=3
+enum TimecodeRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997_Drop=3 Fps_2997=4 Fps_30=5
+enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4
+enum ToneMapping: None=0 Reinhard=1 ACES=2
+enum TrackingMapView: Top=0 Around=1
+enum Transition: Cut=0 Crossfade=1
+enum TweenEasing: Linear=0 SmoothStep=1 SmootherStep=2 EaseInQuad=3 EaseOutQuad=4 EaseInOutQuad=5 EaseInCubic=6 EaseOutCubic=7 EaseInOutCubic=8
+enum TypeKind: Primitive=0 Class=1 Enum=2 Container=3
+enum UndistortFit: SameLens=0 Inside=1 Whole=2
+enum VisionFormat: PNG=0 JPEG=1
+enum VoiceActivityMode: Voice=0 Hold=1
+enum WarpMode: Keystone=0 Warp=1
+enum WarpScanFit: CameraView=0 ModelUv=1
+enum WorkflowState: NotReady=0 Ready=1 Done=2
+enum ZoneShape: Box=0 Cylinder=1
+enum ZoneUse: Include=0 Exclude=1
+module Math
+  constant EPSILON: double
+  constant HALF_PI: double
+  constant PI: double
+  constant QUARTER_PI: double
+  constant TAU: double
+  function deg2rad(degrees: double) -> double
+  function fuzzyEqual(a: double, b: double) -> bool
+  function rad2deg(radians: double) -> double
+node ActuatorArrayNode
+  input command: tensor
+  output feedback: tensor
+  output feedbackMask: tensor
+  output target: tensor
+node ActuatorNode
+  input value: float
+  output feedback: float
+  output hasFeedback: bool
+  output target: float
+node AgentActionNode
+  input agent: agent
+  output changed: exec
+  output value: number
+node AgentNode
+  input model: chatModel
+  input prompt: string
+  input stop: exec
+  input trigger: exec
+  output agent: agent
+  output busy: bool
+  output done: exec
+  output error: string
+  output failed: exec
+  output response: string
+node AgentObservationNode
+  input agent: agent
+  input value: any
+node AgentToolNode
+  input agent: agent
+  output arguments: string
+  output call: agentCall
+  output called: exec
+node AgentToolResultNode
+  input call: agentCall
+  input result: any
+  input return: exec
+node AnimationNode
+  input play: exec
+  input stop: exec
+  input time: number
+  output done: exec
+  output progress: number
+  output time: number
+  output updated: exec
+  output value: any
+node AssetNode
+  output id: string
+node AsyncGraphNode
+node AtTimecodeNode
+  output error: string
+  output fired: exec
+  output passed: bool
+  output remaining: number
+node AudioClipNode
+  output audio: audio
+  output duration: number
+node AudioGainNode
+  input audio: audio
+  output audio: audio
+node AudioLevelNode
+  input audio: audio
+  output peak: number
+  output rms: number
+node AudioOutNode
+  input audio: audio
+  input stop: exec
+  output ended: exec
+  output playing: bool
+  output started: exec
+node AudioPlayerNode
+  input cue: exec
+  input from: number
+  input mute: bool
+  input pause: exec
+  input play: exec
+  input restart: exec
+  input stop: exec
+  output ended: exec
+  output playing: bool
+  output position: number
+node AudioToTensorNode
+  input audio: audio
+  output tensor: tensor
+node BoolNode
+  input a: bool
+  input b: bool
+  output out: bool
+node CameraFromPointsNode
+  input image: image
+  input imagePoints: tensor
+  input objectPoints: tensor
+  output centre: vec3
+  output error: string
+  output intrinsics: tensor
+  output pose: tensor
+  output rms: number
+node CameraSensorNode
+  output image: image
+  output received: exec
+  output timestamp: number
+node ClampNode
+  input x: number
+  output out: number
+node CompareNode
+  input a: any
+  input b: any
+  output out: bool
+node DateTimeFromTextNode
+  input text: string
+  output datetime: datetime
+  output unix: number
+node DateTimeNode
+  output datetime: datetime
+  output unix: number
+node DebounceNode
+  input in: exec
+  output out: exec
+node DelayNode
+  input in: exec
+  output out: exec
+node DepthColorizeNode
+  input depth: image
+  output image: image
+node DepthSensorNode
+  output color: image
+  output depth: image
+  output frame: depthFrame
+  output received: exec
+  output timestamp: number
+node DepthToPointCloudNode
+  input frame: depthFrame
+  output count: number
+  output pointCloud: pointCloud
+node DetectFacesNode
+  input image: image
+  output count: number
+  output descriptor: tensor
+  output done: exec
+  output error: string
+  output faces: tensor
+  output image: image
+  output landmarks: tensor
+node DetectPeopleNode
+  input image: image
+  output count: number
+  output done: exec
+  output error: string
+  output image: image
+  output mask: image
+  output people: tensor
+node DoNNode
+  input count: number
+  input in: exec
+  input reset: exec
+  output out: exec
+node EmbedNode
+  input embedder: embedder
+  input text: string
+  input trigger: exec
+  output done: exec
+  output embedding: tensor
+  output error: string
+  output failed: exec
+node EncodePointCloudNode
+  input pointCloud: pointCloud
+  output count: number
+  output data: string
+  output encoded: exec
+  output size: number
+node EnergyDetectorNode
+  output detector: voiceDetector
+node EpipolarLinesNode
+  input fundamental: tensor
+  input image: image
+  input matches: tensor
+  output distance: number
+  output image: image
+node FaceSensorNode
+  output appeared: exec
+  output count: number
+  output disappeared: exec
+  output faces: tensor
+  output frame: faceFrame
+  output id: number
+  output landmarks: tensor
+  output name: string
+  output people: string
+  output person: string
+  output pointCloud: pointCloud
+  output received: exec
+  output recognized: exec
+  output timestamp: number
+node FlipFlopNode
+  input in: exec
+  input reset: exec
+  output a: exec
+  output b: exec
+node FlowColorizeNode
+  input flow: image
+  output image: image
+node FlowStatsNode
+  input flow: image
+  output activity: number
+  output direction: number
+  output grid: tensor
+  output motion: vec2
+  output moving: bool
+  output speed: number
+  output started: exec
+  output stopped: exec
+node ForwardKinematicsNode
+  input joints: tensor
+  output error: string
+  output position: vec3
+  output rotation: vec3
+node FundamentalMatrixNode
+  input matches: tensor
+  output count: number
+  output error: string
+  output flat: bool
+  output fundamental: tensor
+  output inliers: tensor
+  output rms: number
+node GamepadButtonNode
+  output down: bool
+  output pressed: exec
+  output released: exec
+  output value: number
+node GamepadNode
+  output connected: bool
+  output dpad: vec2
+  output leftStick: vec2
+  output leftTrigger: number
+  output received: exec
+  output rightStick: vec2
+  output rightTrigger: number
+node GateNode
+  input in: exec
+  input open: bool
+  output out: exec
+node GetPropertyNode
+  output value: any
+node GpioReadNode
+  output falling: exec
+  output level: bool
+  output rising: exec
+node GpioWriteNode
+  input level: bool
+  output state: bool
+node GraphInterfaceNode
+node GroupNode
+node HttpRequestNode
+  input body: string
+  input trigger: exec
+  output done: exec
+  output failed: exec
+  output response: string
+  output status: number
+node HttpServerNode
+  input response: string
+  output method: string
+  output path: string
+  output request: string
+node I2cNode
+  input trigger: exec
+  input tx: string
+  output done: exec
+  output failed: exec
+  output rx: string
+  output success: bool
+node IfNode
+  input condition: bool
+  input in: exec
+  output false: exec
+  output true: exec
+node ImageBlendNode
+  input base: image
+  input over: image
+  output image: image
+node ImageConvertNode
+  input image: image
+  output image: image
+node ImageCropNode
+  input image: image
+  output image: image
+node ImageLoadNode
+  output height: number
+  output image: image
+  output width: number
+node ImagePreviewNode
+  input image: image
+node ImageResizeNode
+  input image: image
+  output image: image
+node ImageSaveNode
+  input image: image
+  input trigger: exec
+  output done: exec
+  output failed: exec
+  output success: bool
+node ImageToBase64Node
+  input image: image
+  output base64: string
+  output dataUri: string
+  output mediaType: string
+node ImageToTensorNode
+  input image: image
+  output tensor: tensor
+node ImageToTextureNode
+  input image: image
+node ImuSensorNode
+  output accel: vec3
+  output gyro: vec3
+  output received: exec
+  output samples: number
+  output timestamp: number
+node InverseKinematicsNode
+  input position: vec3
+  input rotation: vec3
+  input seed: tensor
+  output error: string
+  output joints: tensor
+  output positionError: number
+  output reached: bool
+  output rotationError: number
+node KeyboardNode
+  output down: bool
+  output key: string
+  output pressed: exec
+  output released: exec
+node LaserScanSensorNode
+  output frame: laserScanFrame
+  output pointCloud: pointCloud
+  output ranges: tensor
+  output received: exec
+  output timestamp: number
+node LensEncoderSensorNode
+  output focus: number
+  output iris: number
+  output received: exec
+  output timestamp: number
+  output zoom: number
+node LerpNode
+  input a: number
+  input b: number
+  input t: number
+  output out: number
+node LlmNode
+  input model: chatModel
+  input prompt: string
+  input system: string
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output response: string
+node LogNode
+  input in: any
+node LookupNode
+  input in: exec
+  input key: string
+  output found: exec
+  output matched: bool
+  output notFound: exec
+  output value: string
+node ManualTriggerNode
+  output fired: exec
+node MapNode
+  input x: number
+  output out: number
+node MatchFeaturesNode
+  input first: image
+  input second: image
+  output count: number
+  output done: exec
+  output error: string
+  output image: image
+  output matches: tensor
+node MathNode
+  input a: number
+  input b: number
+  output out: number
+node MattingNode
+  input image: image
+  output done: exec
+  output error: string
+  output image: image
+  output matte: image
+node MediaAudioNode
+  input cue: exec
+  input from: number
+  input mute: bool
+  input pause: exec
+  input play: exec
+  input restart: exec
+  input stop: exec
+  output audio: audio
+  output playing: bool
+  output position: number
+node MicrophoneNode
+  output audio: audio
+  output capturing: bool
+node ModelInferNode
+node MouseNode
+  output delta: vec2
+  output down: bool
+  output position: vec2
+  output pressed: exec
+  output released: exec
+  output surface: string
+  output wheel: vec2
+node NextTickNode
+  input in: exec
+  output out: exec
+node ObjectOscSendNode
+  input frame: objectFrame
+  output failed: exec
+  output sent: exec
+  output success: bool
+node ObjectSensorNode
+  output appeared: exec
+  output count: number
+  output disappeared: exec
+  output dwelled: exec
+  output frame: objectFrame
+  output id: number
+  output objects: tensor
+  output pointCloud: pointCloud
+  output received: exec
+  output timestamp: number
+  output zone: number
+node ObjectsFilterNode
+  input frame: objectFrame
+  output count: number
+  output frame: objectFrame
+node OmniBaseNode
+  input forward: number
+  input left: number
+  input move: exec
+  input moveForward: number
+  input moveLeft: number
+  input moveTurn: number
+  input stopMove: exec
+  input turn: number
+  input wheelFeedback: tensor
+  output interrupted: exec
+  output measuredForward: number
+  output measuredLeft: number
+  output measuredTurn: number
+  output moveEnded: exec
+  output moveResult: string
+  output scale: number
+  output wheels: tensor
+node OnceNode
+  input in: exec
+  input reset: exec
+  output out: exec
+node OneEuroNode
+  input value: any
+  output out: any
+node OpticalFlowNode
+  input image: image
+  input reset: exec
+  output done: exec
+  output error: string
+  output flow: image
+  output image: image
+node OscReceiveNode
+  output address: string
+  output arguments: string
+  output count: number
+  output received: exec
+  output value: any
+node OscSendNode
+  input arguments: string
+  input send: exec
+  input value: any
+  output failed: exec
+  output sent: exec
+  output success: bool
+node PackBinaryNode
+  input a: number
+  input b: number
+  input c: number
+  input d: number
+  input frame: objectFrame
+  input pack: exec
+  input rows: tensor
+  input text: string
+  output data: string
+  output error: string
+  output failed: exec
+  output packed: exec
+  output size: number
+node PointCloudSensorNode
+  output frame: pointCloudFrame
+  output pointCloud: pointCloud
+  output received: exec
+  output timestamp: number
+node PointCloudToResourceNode
+  input pointCloud: pointCloud
+node PoseSensorNode
+  output position: vec3
+  output received: exec
+  output rotation: vec3
+  output timestamp: number
+node ProcessNode
+  input stdin: string
+  input trigger: exec
+  output done: exec
+  output exitCode: number
+  output failed: exec
+  output output: string
+  output running: bool
+  output status: string
+  output timedOut: bool
+node PwmWriteNode
+  input duty: float
+  output duty: float
+node RandomNode
+  input in: exec
+  input max: number
+  input min: number
+  output out: exec
+  output value: number
+node RangeSensorNode
+  output range: number
+  output received: exec
+  output timestamp: number
+  output valid: bool
+node RetrieveNode
+  input embedder: embedder
+  input query: string
+  input trigger: exec
+  output context: string
+  output count: number
+  output done: exec
+  output error: string
+  output failed: exec
+node RfidBlockReadNode
+  input block: number
+  input count: number
+  input read: exec
+  output data: string
+  output done: exec
+  output failed: exec
+node RfidBlockWriteNode
+  input block: number
+  input data: string
+  input write: exec
+  output done: exec
+  output failed: exec
+node RfidNdefReadNode
+  input read: exec
+  output done: exec
+  output failed: exec
+  output records: number
+  output text: string
+  output uri: string
+node RfidNdefWriteNode
+  input text: string
+  input uri: string
+  input write: exec
+  output done: exec
+  output failed: exec
+node RfidReadNode
+  output cardType: string
+  output detected: exec
+  output present: bool
+  output removed: exec
+  output uid: string
+node SelectNode
+  input a: any
+  input b: any
+  input cond: bool
+  output out: any
+node SequenceNode
+  input in: exec
+  output first: exec
+  output second: exec
+node SerialReadNode
+  output data: string
+  output line: string
+  output lineReceived: exec
+  output received: exec
+node SerialWriteNode
+  input data: string
+  input trigger: exec
+  output done: exec
+  output failed: exec
+  output success: bool
+node SetPropertyNode
+  input trigger: exec
+  input value: any
+  output done: exec
+  output failed: exec
+  output success: bool
+node SharedMemoryReadNode
+  output data: string
+  output open: bool
+  output received: exec
+  output sequence: number
+node SharedMemoryWriteNode
+  input data: string
+  input write: exec
+  output error: string
+  output failed: exec
+  output success: bool
+  output written: exec
+node SignalAbsoluteNode
+  input in: signal
+  output out: signal
+node SignalAddNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalBiquadNode
+  input in: signal
+  output out: signal
+node SignalConstantNode
+  output out: signal
+node SignalCosineNode
+  input in: signal
+  output out: signal
+node SignalDelayNode
+  input in: signal
+  output out: signal
+node SignalDivideNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalGainNode
+  input in: signal
+  output out: signal
+node SignalMaxNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalMinNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalMixInputNode
+  output out: signal
+node SignalMultiplyNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalNegateNode
+  input in: signal
+  output out: signal
+node SignalOscillatorNode
+  output out: signal
+node SignalOutputNode
+  input in: signal
+node SignalScriptNode
+  input in: signal
+  output out: signal
+node SignalSineNode
+  input in: signal
+  output out: signal
+node SignalSpatializeNode
+  input in: signal
+  output out: signal
+node SignalSubtractNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalTanhNode
+  input in: signal
+  output out: signal
+node SineNode
+  input x: number
+  output out: number
+node SpeechToTextNode
+  input audio: audio
+  input transcriber: transcriber
+  output busy: bool
+  output error: string
+  output failed: exec
+  output heard: exec
+  output text: string
+node SpiNode
+  input trigger: exec
+  input tx: string
+  output done: exec
+  output failed: exec
+  output rx: string
+  output success: bool
+node SplitVec2Node
+  input vec: vec2
+  output x: number
+  output y: number
+node StillCaptureNode
+  input autofocus: exec
+  input capture: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output image: image
+  output path: string
+node SwitchNode
+  input in: exec
+  input index: number
+  output 0: exec
+  output 1: exec
+  output 2: exec
+  output 3: exec
+node TcpClientNode
+  input data: string
+  input trigger: exec
+  output data: string
+  output done: exec
+  output failed: exec
+  output success: bool
+node TcpServerNode
+  input data: string
+  input trigger: exec
+  output data: string
+  output done: exec
+  output failed: exec
+  output success: bool
+node TensorArgmaxNode
+  input tensor: tensor
+  output index: number
+  output score: number
+node TensorReshapeNode
+  input tensor: tensor
+  output tensor: tensor
+node TensorToImageNode
+  input tensor: tensor
+  output image: image
+node TextNode
+  output out: string
+node TextToSpeechNode
+  input speak: exec
+  input stop: exec
+  input text: string
+  input voice: voice
+  output audio: audio
+  output busy: bool
+  output done: exec
+  output error: string
+  output failed: exec
+  output started: exec
+  output stopped: exec
+node TextureSourceNode
+  output image: image
+node ThrottleNode
+  input in: exec
+  output out: exec
+node TickNode
+  output tick: exec
+node TimeNode
+  output time: number
+node TimecodeCuesNode
+  output changed: exec
+  output cue: string
+  output error: string
+  output fired: exec
+  output index: number
+  output next: string
+  output untilNext: number
+node TimecodeGeneratorNode
+  input locate: exec
+  input locateTo: string
+  input play: exec
+  input stop: exec
+  output running: bool
+  output timecode: string
+node TimecodeSensorNode
+  output frame: exec
+  output frameNumber: number
+  output frames: number
+  output hours: number
+  output minutes: number
+  output running: bool
+  output seconds: number
+  output speed: number
+  output started: exec
+  output stopped: exec
+  output time: number
+  output timecode: string
+node TimelineMarkerNode
+  output fired: exec
+  output marker: string
+  output time: number
+node TimerNode
+  input restart: exec
+  output tick: exec
+node TrackBoxNode
+  input box: tensor
+  input image: image
+  input start: exec
+  input stop: exec
+  output box: tensor
+  output done: exec
+  output error: string
+  output found: bool
+  output image: image
+  output lost: exec
+  output score: number
+  output started: exec
+node TrackObjectsNode
+  input boxes: tensor
+  output appeared: exec
+  output count: number
+  output disappeared: exec
+  output frame: objectFrame
+  output id: number
+  output objects: tensor
+node TrackPointsNode
+  input image: image
+  input points: tensor
+  input seed: exec
+  output count: number
+  output done: exec
+  output error: string
+  output image: image
+  output points: tensor
+node TrainNode
+  input features: tensor
+  input labels: tensor
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output metric: number
+  output modelPath: string
+node TransportNode
+  input cue: exec
+  input from: number
+  input mute: bool
+  input pause: exec
+  input play: exec
+  input restart: exec
+  input stop: exec
+  output ended: exec
+  output playing: bool
+  output position: number
+node TweenNode
+  input from: number
+  input in: exec
+  input to: number
+  output done: exec
+  output progress: number
+  output updated: exec
+  output value: number
+node UdpReceiveNode
+  output data: string
+  output from: string
+node UdpSendNode
+  input data: string
+  input trigger: exec
+  output done: exec
+  output failed: exec
+  output success: bool
+node UndistortNode
+  input image: image
+  output error: string
+  output image: image
+node ValueNode
+  output out: number
+node Vec2Node
+  input x: number
+  input y: number
+  output vec: vec2
+node Vec3Node
+  input x: number
+  input y: number
+  input z: number
+  output vec: vec3
+node VideoFrameNode
+  input cue: exec
+  input from: number
+  input mute: bool
+  input pause: exec
+  input play: exec
+  input restart: exec
+  input stop: exec
+  output image: image
+  output playing: bool
+  output position: number
+node VisionNode
+  input image: image
+  input model: chatModel
+  input prompt: string
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output response: string
+node VoiceActivityNode
+  input audio: audio
+  input detector: voiceDetector
+  input listen: bool
+  output ended: exec
+  output error: string
+  output probability: number
+  output speaking: bool
+  output started: exec
+  output utterance: audio
+node WebSocketClientNode
+  input data: string
+  input trigger: exec
+  output data: string
+  output done: exec
+  output failed: exec
+  output success: bool
+node WebSocketServerNode
+  input data: string
+  input trigger: exec
+  output data: string
+  output done: exec
+  output failed: exec
+  output success: bool

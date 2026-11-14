@@ -20,7 +20,7 @@ PhCameraFromPointsNode::PhCameraFromPointsNode()
   addInput("objectPoints", "tensor");
   addInput("imagePoints", "tensor");
   addInput("image", "image");
-  addOutput("K", "tensor");
+  addOutput("intrinsics", "tensor");
   addOutput("pose", "tensor");
   addOutput("centre", "vec3");
   addOutput("rms", "number");
@@ -59,7 +59,7 @@ void PhCameraFromPointsNode::process() {
   const auto picture =
       imagePort ? imagePort->value().getAs<PhImage>() : nullptr;
   const auto fail = [&](const std::string &error) {
-    findOutput("K")->setValue(PhVariant());
+    findOutput("intrinsics")->setValue(PhVariant());
     findOutput("pose")->setValue(PhVariant());
     findOutput("centre")->setValue(PhVariant());
     findOutput("rms")->setValue(0.0);
@@ -103,7 +103,8 @@ void PhCameraFromPointsNode::process() {
   const Eigen::Matrix4f m = solved.opticalFromObject.toEigen();
   const Eigen::Vector3f centre =
       -(m.topLeftCorner<3, 3>().transpose() * m.topRightCorner<3, 1>());
-  findOutput("K")->setValue(PhVariant(PhTensor::fromFloats({3, 3}, K)));
+  findOutput("intrinsics")
+      ->setValue(PhVariant(PhTensor::fromFloats({3, 3}, K)));
   findOutput("pose")->setValue(PhVariant(PhTensor::fromFloats({4, 4}, pose)));
   findOutput("centre")->setValue(PhVariant(std::make_shared<PhVector3f>(
       PhVector3f(centre.x(), centre.y(), centre.z()))));

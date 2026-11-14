@@ -3871,10 +3871,14 @@ QString phRowTypeLabel(const QVariantMap &row, const PhPropertyInfo *prop) {
     return element.isEmpty() ? QString("List")
                              : QStringLiteral("List<%1>").arg(element);
   }
-  const QString declared = phDeclaredTypeName(prop);
-  if (!declared.isEmpty())
-    return declared;
-  return kind == "stringOptions" ? QString("string") : kind;
+  QString declared = phDeclaredTypeName(prop);
+  if (declared.isEmpty())
+    declared = kind == "stringOptions" ? QString("string") : kind;
+  // The unit a number is in (PhMeta::Unit): what a script writes it in.
+  if (prop && prop->hasMetadata(PhMeta::Unit))
+    declared += QStringLiteral(" (%1)").arg(
+        QString::fromStdString(prop->metaString(PhMeta::Unit)));
+  return declared;
 }
 
 // Every row says its type, so the panel and the graph canvas name it the same.
