@@ -62,6 +62,13 @@ public:
   bool start();
   void stop();
   void update();
+  // update() over and over, a millisecond apart, until quitting is asked for:
+  // the loop of a front end with none of its own (the runtime).
+  void run();
+  // Ask run() to return. Safe from a signal handler and from any thread; the
+  // engine's own windows ask it on SDL's quit (SIGINT / SIGTERM).
+  static void requestQuit();
+  static bool isQuitRequested();
 
   // Runs `task` on the thread that calls update(), at the start of the next
   // one: for work a worker thread finishes that must happen where assets and

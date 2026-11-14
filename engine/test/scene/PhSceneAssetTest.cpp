@@ -4,11 +4,13 @@
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhFrameRate.hpp>
+#include <PhLaunchSettings.hpp>
 #include <PhNode3d.hpp>
 #include <PhScene.hpp>
 #include <PhScene3d.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
+#include <PhSettingsServer.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
 #include <chrono>
@@ -278,4 +280,48 @@ TEST_F(PhSceneAssetTest, WhoeverListensIsToldWhenASceneComesToNeedSaving) {
   EXPECT_EQ(told, (std::vector<std::pair<std::string, bool>>{{path, true},
                                                              {path, false}}));
   scenes->unregisterScene(path);
+}
+
+// What the project opens at launch is run as a show runs: on a thread of its
+// own, and playing if it was saved playing. A scene that does not open is
+// left out, not fatal.
+TEST_F(PhSceneAssetTest, TheLaunchScenesRunAsTheyWereSaved) {
+  auto &engine = PhEngine::getInstance();
+  const std::string project = PhFilePath::toUtf8(root / "phantom.toml");
+  ASSERT_TRUE(PhEngine::createProject(project, "Show"));
+  ASSERT_TRUE(engine.load(project));
+
+  const auto make = [&](const std::string &name, bool playing) {
+    const std::string path =
+        PhFilePath::toUtf8(root / "assets" / (name + ".asset"));
+    EXPECT_TRUE(assets->createAsset("GraphScene", path));
+    const std::string id = scenes->openSceneAsset(path);
+    if (playing)
+      scenes->getRuntimeForSceneId(id)->start();
+    EXPECT_TRUE(scenes->saveSceneAsset(path));
+    EXPECT_TRUE(scenes->unregisterScene(path));
+    return path;
+  };
+  const std::string show = make("Show", true);
+  const std::string spare = make("Spare", false);
+
+  auto *launch = PhSettingsServer::section<PhLaunchSettings>();
+  ASSERT_NE(launch, nullptr);
+  launch->scenes = {"assets://Show.asset", "assets://Spare.asset",
+                    "assets://Missing.asset"};
+  EXPECT_EQ(scenes->runLaunchScenes(), 2u);
+
+  const auto running = scenes->getRuntimeForSceneId(scenes->getSceneId(show));
+  ASSERT_TRUE(running);
+  EXPECT_EQ(running->isThreaded(), PhSceneServer::threadsScenes());
+  EXPECT_EQ(running->lifecycleSnapshot().sceneState,
+            PhScene::SceneState::Running);
+  const auto stopped = scenes->getRuntimeForSceneId(scenes->getSceneId(spare));
+  ASSERT_TRUE(stopped);
+  EXPECT_EQ(stopped->lifecycleSnapshot().sceneState,
+            PhScene::SceneState::Stopped);
+
+  launch->scenes.clear();
+  scenes->unregisterScene(show);
+  scenes->unregisterScene(spare);
 }

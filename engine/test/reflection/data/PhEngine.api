@@ -10,6 +10,16 @@ type AI.McpServer : Subsystem
   method setAuthToken(token: string) -> void [internal]
   method setToolAllowlist(tools: List<string>) -> void [internal]
   method stop() -> void [internal]
+type AI.McpSettings : Settings
+  constructor()
+  property address: string
+  property inEditor: bool
+  property inRuntime: bool
+  property port: int
+  property runtimeActions: bool
+  property runtimeEdits: bool
+  property token: string
+  property tools: List<string>
 type Animation.AnimationBinding
   constructor()
   property objectId: string
@@ -2030,6 +2040,9 @@ type Resource.ZoomSweepCalibratorResource : BoardCalibratorResource
 type Scene.DropServer : Subsystem
   method hasFileImporter3d(extension: string) -> bool
   method unregisterFileImporter3d(extension: string) -> void
+type Scene.LaunchSettings : Settings
+  constructor()
+  property scenes: List<string>
 type Scene.NodeComponent : SceneObject
 type Scene.Scene : Object
   method collectObjects() -> List<Object>
@@ -2186,6 +2199,8 @@ type Scene.SceneServer : Subsystem, Object
   method pauseScene(sceneId: string) -> bool
   method renameScene(oldName: string, newName: string) -> bool [internal]
   method resumeScene(sceneId: string) -> bool
+  method runLaunchScenes() -> unsigned long [internal]
+  method runSceneAsset(assetPath: string) -> string
   method saveSceneAsset(assetPath: string) -> bool
   method startScene(sceneId: string) -> bool
   method stopScene(sceneId: string) -> bool
@@ -3389,6 +3404,10 @@ type SceneGraph.FlowStatsNode : GraphNode
   property rows: int
   property threshold: float
   property trigger: float
+type SceneGraph.FormatTextNode : GraphNode
+  constructor()
+  property format: string
+  property urlEncode: bool
 type SceneGraph.ForwardKinematicsNode : KinematicsNode
   constructor()
 type SceneGraph.FundamentalMatrixNode : GraphNode
@@ -3640,6 +3659,13 @@ type SceneGraph.MediaAudioNode : GraphNode
 type SceneGraph.MicrophoneNode : GraphNode
   constructor()
   property microphone: Ref<MicrophoneResource>
+type SceneGraph.MjpegServerNode : GraphNode
+  constructor()
+  property maxRate: float
+  property maxWidth: int
+  property path: string
+  property port: int
+  property quality: int
 type SceneGraph.ModelInferNode : AsyncGraphNode
   constructor()
   property model: Ref<ModelResource>
@@ -4621,6 +4647,12 @@ node FlowStatsNode
   output speed: number
   output started: exec
   output stopped: exec
+node FormatTextNode
+  input a: any
+  input b: any
+  input c: any
+  input d: any
+  output text: string
 node ForwardKinematicsNode
   input joints: tensor
   output error: string
@@ -4665,6 +4697,7 @@ node GroupNode
 node HttpRequestNode
   input body: string
   input trigger: exec
+  input url: string
   output done: exec
   output failed: exec
   output response: string
@@ -4813,6 +4846,10 @@ node MediaAudioNode
 node MicrophoneNode
   output audio: audio
   output capturing: bool
+node MjpegServerNode
+  input image: image
+  output clients: number
+  output error: string
 node ModelInferNode
 node MouseNode
   output delta: vec2

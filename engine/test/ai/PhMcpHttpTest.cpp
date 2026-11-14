@@ -8,6 +8,7 @@
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
 #include "PhVariant.hpp"
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
@@ -304,4 +305,53 @@ TEST_F(McpHttpFixture, ToolCallGateRunsBeforeDispatcherAndExpiresWithAgent) {
   server.unregisterAgent("cli-agent");
   EXPECT_TRUE(call().contains("error"));
   EXPECT_EQ(dispatched, 1);
+}
+
+// An endpoint that only lets a caller look (the runtime's, by default): the
+// edits are not listed and are refused, looking still works, and methods are
+// a switch of their own.
+TEST_F(McpHttpFixture, AnEndpointThatOnlyLooksRefusesEdits) {
+  widget->value = 5;
+  server.setAccess({false, false});
+  const auto names = [&] {
+    std::vector<std::string> out;
+    const Json reply = rpc({{"jsonrpc", "2.0"},
+                            {"id", 10},
+                            {"method", "tools/list"},
+                            {"params", {}}});
+    for (const auto &tool : reply["result"]["tools"])
+      out.push_back(tool["name"]);
+    return out;
+  };
+  const auto listed = names();
+  const auto has = [&](const std::string &name) {
+    return std::find(listed.begin(), listed.end(), name) != listed.end();
+  };
+  EXPECT_TRUE(has("object_get")) << ::testing::PrintToString(listed);
+  EXPECT_FALSE(has("object_set"));
+  EXPECT_FALSE(has("command_execute"));
+
+  const auto call = [&](const std::string &tool, const Json &arguments) {
+    return rpc(
+        {{"jsonrpc", "2.0"},
+         {"id", 11},
+         {"method", "tools/call"},
+         {"params", {{"name", tool}, {"arguments", arguments}}}})["result"];
+  };
+  Json set =
+      call("object_set",
+           {{"object", widget->getId()}, {"property", "value"}, {"value", 99}});
+  EXPECT_TRUE(set["isError"].get<bool>()) << set.dump();
+  EXPECT_NE(set.dump().find("not allowed"), std::string::npos) << set.dump();
+  EXPECT_EQ(widget->value, 5);
+  Json get =
+      call("object_get", {{"object", widget->getId()}, {"property", "value"}});
+  EXPECT_FALSE(get["isError"].get<bool>()) << get.dump();
+
+  const Json method = {{"object", widget->getId()}, {"method", "poke"}};
+  EXPECT_NE(call("object_call", method).dump().find("not allowed"),
+            std::string::npos);
+  server.setAccess({true, false});
+  EXPECT_EQ(call("object_call", method).dump().find("not allowed"),
+            std::string::npos);
 }

@@ -7,6 +7,7 @@
 #include "PhGraphNode.hpp"
 #include "PhGraphPort.hpp"
 #include "PhGraphScene.hpp"
+#include "PhLaunchSettings.hpp"
 #include "PhLayer.hpp"
 #include "PhLayerComponent.hpp"
 #include "PhLog.hpp"
@@ -18,7 +19,9 @@
 #include "PhScene.hpp"
 #include "PhSceneObjectDirectory.hpp"
 #include "PhSceneRuntime.hpp"
+#include "PhSettingsServer.hpp"
 #include <algorithm>
+#include <cstdlib>
 #include <mutex>
 #include <shared_mutex>
 #include <stdexcept>
@@ -393,6 +396,48 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   for (const auto &callback : callbacks)
     callback(assetPath, scene->getId());
   return scene->getId();
+}
+
+bool PhSceneServer::threadsScenes() {
+  static const bool threads = [] {
+    const char *value = std::getenv("PH_SCENE_THREADED");
+    return !(value && std::string_view(value) == "0");
+  }();
+  return threads;
+}
+
+std::string PhSceneServer::runSceneAsset(const std::string &assetPath) {
+  const std::string sceneId = openSceneAsset(assetPath);
+  auto runtime = getRuntimeForSceneId(sceneId);
+  if (!runtime)
+    return {};
+  // Threaded before it starts: a runtime picks how it runs once.
+  if (threadsScenes())
+    runtime->setThreaded(true);
+  if (runtime->lifecycleSnapshot().autoStart)
+    runtime->start();
+  return sceneId;
+}
+
+size_t PhSceneServer::runLaunchScenes() {
+  const auto *launch = PhSettingsServer::section<PhLaunchSettings>();
+  if (!launch)
+    return 0;
+  size_t running = 0;
+  for (const std::string &scene : launch->scenes) {
+    std::string path = scene;
+    if (PhFilePath::hasVirtualPrefix(scene)) {
+      path = PhFilePath::toUtf8(PhFilePath::resolve(scene).lexically_normal());
+      std::replace(path.begin(), path.end(), '\\', '/');
+    }
+    if (runSceneAsset(path).empty())
+      PH_LOG_ERROR("The scene '{}' this project opens at launch did not open "
+                   "(Settings > Startup > Scenes)",
+                   scene);
+    else
+      ++running;
+  }
+  return running;
 }
 
 size_t PhSceneServer::addOpenedCallback(OpenedCallback callback) {
@@ -813,6 +858,13 @@ PH_REGISTRATION {
             "Open a scene asset (by its path, as AssetServer names it) and "
             "return the scene's id; one already open is handed back. With the "
             "editor running, it opens as a document too.")
+      .method("runSceneAsset", &PhSceneServer::runSceneAsset)
+      .params({"assetPath"})
+      .meta(PhMeta::Description,
+            "Open a scene asset and run it as a show runs: on its own thread, "
+            "playing if it was saved playing. Returns the scene's id.")
+      .method("runLaunchScenes", &PhSceneServer::runLaunchScenes)
+      .meta(PhMeta::Internal, true)
       .method("saveSceneAsset", &PhSceneServer::saveSceneAsset)
       .params({"assetPath"})
       .meta(PhMeta::Description,

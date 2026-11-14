@@ -1,14 +1,22 @@
 #include "PhMcpServer.hpp"
+#include "PhEngine.hpp"
 #include "PhHttpServer.hpp"
 #include "PhIpAddress.hpp"
 #include "PhJsonRpcPeer.hpp"
+#include "PhLog.hpp"
+#include "PhMcpSettings.hpp"
 #include "PhReflection.hpp"
+#include "PhSettingsServer.hpp"
 #include "PhStdioTransport.hpp"
 #include "PhToolCatalog.hpp"
 #include "PhVersion.hpp"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <exception>
+#include <future>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 
 namespace {
@@ -36,6 +44,14 @@ struct PhMcpServer::Impl {
 
   std::string authToken;                  // empty = no HTTP auth
   std::vector<std::string> toolAllowlist; // empty = all tools allowed
+  PhMcpAccess access;
+
+  // Set by serveFor(): whose settings apply, and what they started (an
+  // agent's own ephemeral endpoint is not theirs to stop).
+  std::optional<PhMcpHost> host;
+  bool servedBySettings = false;
+  // Calls waiting on the engine's thread give up when the endpoint stops.
+  std::atomic<bool> stopping{false};
 
   bool initialized = false;
 
@@ -60,6 +76,20 @@ struct PhMcpServer::Impl {
       return true;
     return std::find(toolAllowlist.begin(), toolAllowlist.end(), name) !=
            toolAllowlist.end();
+  }
+
+  // Whether an outside caller may make this call: looking always, a method
+  // that changes something with actions, the rest (edits) with edits.
+  bool accessAllows(const std::string &name,
+                    const PhJsonRpcPeer::Json &args) const {
+    if (catalog.isReadOnly(name, args))
+      return true;
+    return name == "object_call" ? access.actions : access.edits;
+  }
+  // Whether the tool can do anything an outside caller is allowed.
+  bool accessLists(const std::string &name) const {
+    return access.edits || name == "object_call" ||
+           catalog.isReadOnly(name, PhJsonRpcPeer::Json::object());
   }
 
   void installProtocol(PhJsonRpcPeer &p) {
@@ -89,7 +119,8 @@ struct PhMcpServer::Impl {
           tools.push_back(tool.spec);
       if (!agent || agent->catalog)
         for (auto &tool : catalog.listJson())
-          if (toolAllowed(tool.value("name", std::string())))
+          if (const std::string name = tool.value("name", std::string());
+              toolAllowed(name) && (agent || accessLists(name)))
             tools.push_back(tool);
       return Json{{"tools", tools}};
     });
@@ -111,6 +142,11 @@ struct PhMcpServer::Impl {
             !toolAllowed(name))
           throw Error{
               PhJsonRpcPeer::kMethodNotFound, "unknown tool: " + name, {}};
+        if (!agent && !accessAllows(name, args))
+          return toolError("'" + name +
+                           "' is not allowed here: this endpoint only lets a "
+                           "caller look" +
+                           (access.actions ? " and call methods." : "."));
         execute = [&] { return callTool(name, args); };
       }
       return agent && agent->toolCall ? agent->toolCall(name, args, execute)
@@ -123,27 +159,35 @@ struct PhMcpServer::Impl {
     using Json = PhJsonRpcPeer::Json;
 
     // Run the tool through the dispatcher so it executes on the owning
-    // thread.
-    Json result;
-    std::exception_ptr error;
-    dispatcher([&] {
-      try {
-        result = catalog.call(name, args);
-      } catch (...) {
-        error = std::current_exception();
-      }
-    });
+    // thread. What the call shares lives on its own: a dispatcher that gave up
+    // waiting (the endpoint stopping) may still run it later.
+    struct Call {
+      Json result;
+      std::exception_ptr error;
+    };
+    auto call = std::make_shared<Call>();
+    try {
+      dispatcher([this, call, name, args] {
+        try {
+          call->result = catalog.call(name, args);
+        } catch (...) {
+          call->error = std::current_exception();
+        }
+      });
+    } catch (const std::exception &e) {
+      return toolError(e.what());
+    }
 
     // Tool execution failures are reported in-band (isError), not as protocol
     // errors, per MCP.
-    if (error) {
+    if (call->error) {
       try {
-        std::rethrow_exception(error);
+        std::rethrow_exception(call->error);
       } catch (const std::exception &e) {
         return toolError(e.what());
       }
     }
-    return toolResult(result);
+    return toolResult(call->result);
   }
 
   void stopHttp() {
@@ -188,6 +232,74 @@ void PhMcpServer::setDispatcher(
     std::function<void(std::function<void()>)> dispatcher) {
   if (dispatcher)
     _impl->dispatcher = std::move(dispatcher);
+}
+
+void PhMcpServer::setAccess(PhMcpAccess access) { _impl->access = access; }
+
+void PhMcpServer::serveFor(PhMcpHost host) {
+  _impl->host = host;
+  // On the thread that steps the engine, which is where the scenes' owners
+  // and the assets are edited; waited for, giving up when the endpoint stops.
+  setDispatcher([this](std::function<void()> task) {
+    auto done = std::make_shared<std::promise<void>>();
+    auto finished = done->get_future();
+    PhEngine::getInstance().post([task = std::move(task), done] {
+      task();
+      done->set_value();
+    });
+    while (finished.wait_for(std::chrono::milliseconds(100)) !=
+           std::future_status::ready)
+      if (_impl->stopping || !PhEngine::getInstance().isInitialized())
+        throw std::runtime_error("the engine is stopping");
+  });
+  applySettings();
+}
+
+void PhMcpServer::applySettings() {
+  if (!_impl->host)
+    return;
+  const auto *settings = PhSettingsServer::section<PhMcpSettings>();
+  if (!settings)
+    return;
+  const bool runtime = *_impl->host == PhMcpHost::Runtime;
+  const bool wanted = runtime ? settings->inRuntime : settings->inEditor;
+  const auto address = PhIpAddress::fromString(settings->address);
+  // Unreadable ("localhost") is served on loopback, as serveHttp does.
+  const bool loopback =
+      !address || address->toString().starts_with("127.") ||
+      *address == PhIpAddress::loopback(PhIpAddress::Family::IPv6);
+
+  setAuthToken(settings->token);
+  setToolAllowlist(settings->tools);
+  setAccess(runtime
+                ? PhMcpAccess{settings->runtimeActions, settings->runtimeEdits}
+                : PhMcpAccess{});
+
+  const auto port = static_cast<uint16_t>(settings->port);
+  if (!wanted) {
+    if (_impl->servedBySettings)
+      stop();
+    _impl->servedBySettings = false;
+    return;
+  }
+  if (!loopback && settings->token.empty()) {
+    PH_LOG_ERROR("MCP server: not served on {}: off this machine it needs a "
+                 "token (Settings > AI > MCP)",
+                 settings->address);
+    if (_impl->servedBySettings)
+      stop();
+    _impl->servedBySettings = false;
+    return;
+  }
+  if (_impl->servedBySettings && httpPort() == port)
+    return;
+  if (serveHttp(port, settings->address)) {
+    _impl->servedBySettings = true;
+    PH_LOG_INFO("MCP server: http://{}:{}/mcp", settings->address, httpPort());
+  } else {
+    _impl->servedBySettings = false;
+    PH_LOG_ERROR("MCP server: failed to bind {}:{}", settings->address, port);
+  }
 }
 
 void PhMcpServer::setAuthToken(const std::string &token) {
@@ -235,7 +347,9 @@ void PhMcpServer::serve(std::unique_ptr<PhRpcTransport> transport) {
 void PhMcpServer::serveStdio() { serve(std::make_unique<PhStdioTransport>()); }
 
 bool PhMcpServer::serveHttp(uint16_t port, const std::string &host) {
+  _impl->stopping = true;
   _impl->stopHttp();
+  _impl->stopping = false;
 
   _impl->httpPeer = std::make_unique<PhJsonRpcPeer>(); // dispatch-only
   _impl->installProtocol(*_impl->httpPeer);
@@ -265,8 +379,11 @@ bool PhMcpServer::serveHttp(uint16_t port, const std::string &host) {
 }
 
 void PhMcpServer::stop() {
+  _impl->stopping = true;
   _impl->stopStream();
   _impl->stopHttp();
+  _impl->servedBySettings = false;
+  _impl->stopping = false;
 }
 
 bool PhMcpServer::isServing() const {

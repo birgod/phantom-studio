@@ -36,8 +36,11 @@
 #include "PhThread.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -190,6 +193,12 @@ bool PhEngine::initialize() {
   // front -- and an output window is never what has focus: with one open,
   // every pad went silent the moment the editor was clicked.
   SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+
+  // Closing the last output window ends nothing: an output belongs to the
+  // show, and the show goes on (or stops) as it is told to. SDL's quit still
+  // comes from SIGINT / SIGTERM, which the input server turns into
+  // requestQuit().
+  SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
 
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA | SDL_INIT_GAMEPAD)) {
     PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());
@@ -379,6 +388,27 @@ void PhEngine::post(std::function<void()> task) {
     return;
   const std::lock_guard lock(_impl->postedMutex);
   _impl->posted.push_back(std::move(task));
+}
+
+namespace {
+// A plain atomic: a signal handler may set it.
+std::atomic<bool> g_quitRequested{false};
+static_assert(std::atomic<bool>::is_always_lock_free);
+} // namespace
+
+void PhEngine::requestQuit() {
+  g_quitRequested.store(true, std::memory_order_relaxed);
+}
+
+bool PhEngine::isQuitRequested() {
+  return g_quitRequested.load(std::memory_order_relaxed);
+}
+
+void PhEngine::run() {
+  while (!isQuitRequested()) {
+    update();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
 }
 
 void PhEngine::update() {

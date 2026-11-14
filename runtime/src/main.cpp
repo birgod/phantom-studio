@@ -1,0 +1,238 @@
+// PhantomRuntime: a project run as a show, with the engine alone -- no Qt, no
+// editor. What the project opens at launch (PhLaunchSettings) opens and plays
+// as it was saved; the outputs come up as this machine has them patched (the
+// same User settings the editor uses). It runs until SIGINT / SIGTERM (or the
+// console closing on Windows).
+//
+//   PhantomRuntime <project folder | phantom.toml>
+//                  [--scene <scene asset>]...  instead of the launch scenes
+//                  [--user-dir <folder>]   settings, logs and cache of
+//                                          this machine (default: the user's)
+//                  [--safe-mode] [--disable-plugin <id>]...
+//
+// Exit codes: 0 stopped as asked, 1 could not start, 2 nothing to run,
+// 64 not used right.
+
+#include <PhEngine.hpp>
+#include <PhFilePath.hpp>
+#include <PhLog.hpp>
+#include <PhMcpServer.hpp>
+#include <PhSceneServer.hpp>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <csignal>
+#endif
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr int kStopped = 0;
+constexpr int kCouldNotStart = 1;
+constexpr int kNothingToRun = 2;
+constexpr int kUsage = 64;
+
+struct Arguments {
+  std::string project;
+  std::vector<std::string> scenes;
+  std::vector<std::string> disabledPlugins;
+  std::string userDir;
+  bool safeMode = false;
+};
+
+void printUsage() {
+  std::fprintf(
+      stderr,
+      "Usage: PhantomRuntime <project folder | phantom.toml>\n"
+      "                      [--scene <scene asset>]...\n"
+      "                      [--user-dir <folder>]\n"
+      "                      [--safe-mode] [--disable-plugin <id>]...\n");
+}
+
+bool parse(int argc, char *argv[], Arguments &out) {
+  for (int i = 1; i < argc; ++i) {
+    const std::string argument = argv[i];
+    if (argument == "--scene" && i + 1 < argc)
+      out.scenes.push_back(argv[++i]);
+    else if (argument == "--user-dir" && i + 1 < argc)
+      out.userDir = argv[++i];
+    else if (argument == "--disable-plugin" && i + 1 < argc)
+      out.disabledPlugins.push_back(argv[++i]);
+    else if (argument == "--safe-mode")
+      out.safeMode = true;
+    else if (argument == "--help" || argument == "-h")
+      return false;
+    else if (!argument.starts_with("--") && out.project.empty())
+      out.project = argument;
+    else {
+      std::fprintf(stderr, "PhantomRuntime: what is '%s'?\n", argv[i]);
+      return false;
+    }
+  }
+  return !out.project.empty();
+}
+
+void setEnvironment(const char *name, const std::string &value) {
+#ifdef _WIN32
+  _putenv_s(name, value.c_str());
+#else
+  setenv(name, value.c_str(), 1);
+#endif
+}
+
+// The recovery flags, onto the variables the plugin server reads (as the
+// editor does with the same flags).
+void applyRecoveryFlags(const Arguments &arguments) {
+  if (arguments.safeMode)
+    setEnvironment("PH_SAFE_MODE", "1");
+  std::string disabled;
+  for (const auto &id : arguments.disabledPlugins)
+    disabled += (disabled.empty() ? "" : ",") + id;
+  if (!disabled.empty())
+    setEnvironment("PH_DISABLE_PLUGINS", disabled);
+}
+
+// The project file a folder or a file names; empty when there is none.
+fs::path projectFileOf(const std::string &given) {
+  const fs::path path = fs::absolute(PhFilePath::fromUtf8(given));
+  std::error_code error;
+  if (fs::is_directory(path, error)) {
+    const fs::path file = path / "phantom.toml";
+    return fs::exists(file, error) ? file : fs::path();
+  }
+  return fs::exists(path, error) ? path : fs::path();
+}
+
+// A scene named on the command line: assets://, a path inside the assets
+// folder, or one from here.
+std::string sceneAssetPath(const std::string &given) {
+  fs::path path;
+  if (PhFilePath::hasVirtualPrefix(given))
+    path = PhFilePath::resolve(given);
+  else {
+    path = PhFilePath::fromUtf8(given);
+    std::error_code error;
+    if (path.is_relative() &&
+        fs::exists(PhFilePath::assetsRoot() / path, error))
+      path = PhFilePath::assetsRoot() / path;
+    path = fs::absolute(path);
+  }
+  std::string text = PhFilePath::toUtf8(path.lexically_normal());
+  std::replace(text.begin(), text.end(), '\\', '/');
+  return text;
+}
+
+#ifdef _WIN32
+HANDLE g_finished = nullptr;
+
+// Ctrl+C, Ctrl+Break, the console window closed, the session ending. For the
+// last three Windows ends the process once this returns, so it waits (a few
+// seconds at most) for the engine to have stopped.
+BOOL WINAPI onConsoleEvent(DWORD event) {
+  PhEngine::requestQuit();
+  if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT && g_finished)
+    WaitForSingleObject(g_finished, 4500);
+  return TRUE;
+}
+#else
+void onSignal(int) { PhEngine::requestQuit(); }
+#endif
+
+// Before the engine starts SDL, so SDL keeps the handlers it finds here.
+void handleStopRequests() {
+#ifdef _WIN32
+  g_finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  SetConsoleCtrlHandler(onConsoleEvent, TRUE);
+#else
+  struct sigaction action{};
+  action.sa_handler = onSignal;
+  sigemptyset(&action.sa_mask);
+  sigaction(SIGINT, &action, nullptr);
+  sigaction(SIGTERM, &action, nullptr);
+  sigaction(SIGHUP, &action, nullptr);
+#endif
+}
+
+void finished() {
+#ifdef _WIN32
+  if (g_finished)
+    SetEvent(g_finished);
+#endif
+}
+
+} // namespace
+
+int main(int argc, char *argv[]) {
+  Arguments arguments;
+  if (!parse(argc, argv, arguments)) {
+    printUsage();
+    return kUsage;
+  }
+  const fs::path projectFile = projectFileOf(arguments.project);
+  if (projectFile.empty()) {
+    std::fprintf(stderr, "PhantomRuntime: no project at '%s'\n",
+                 arguments.project.c_str());
+    return kCouldNotStart;
+  }
+  applyRecoveryFlags(arguments);
+  if (!arguments.userDir.empty()) {
+    const fs::path dir = fs::absolute(PhFilePath::fromUtf8(arguments.userDir));
+    PhFilePath::setUserRoot(dir);
+    PhFilePath::setCacheRoot(dir / "cache");
+  }
+  handleStopRequests();
+
+  auto &engine = PhEngine::getInstance();
+  if (!engine.initialize()) {
+    std::fprintf(stderr, "PhantomRuntime: the engine did not start\n");
+    finished();
+    return kCouldNotStart;
+  }
+  int code = kStopped;
+  if (!engine.load(PhFilePath::toUtf8(projectFile))) {
+    PH_LOG_ERROR("PhantomRuntime: could not load the project '{}'",
+                 PhFilePath::toUtf8(projectFile));
+    code = kCouldNotStart;
+  } else {
+    // Remote management, if this machine's settings serve it (MCP > In the
+    // Runtime; off unless asked for).
+    if (auto *mcp = engine.getSubsystem<PhMcpServer>())
+      mcp->serveFor(PhMcpHost::Runtime);
+    auto *scenes = engine.getSubsystem<PhSceneServer>();
+    size_t running = 0;
+    if (scenes && arguments.scenes.empty())
+      running = scenes->runLaunchScenes();
+    else if (scenes)
+      for (const auto &scene : arguments.scenes) {
+        if (!scenes->runSceneAsset(sceneAssetPath(scene)).empty())
+          ++running;
+        else
+          PH_LOG_ERROR("PhantomRuntime: the scene '{}' did not open", scene);
+      }
+    if (running == 0) {
+      PH_LOG_ERROR(
+          "PhantomRuntime: nothing to run. Name the scenes the project opens "
+          "at launch (Settings > Startup > Scenes, or Window > Scenes > Open "
+          "These at Launch in the editor), or give --scene.");
+      code = kNothingToRun;
+    } else {
+      PH_LOG_INFO("PhantomRuntime: running '{}' ({} scene{})",
+                  engine.getProjectName(), running, running == 1 ? "" : "s");
+      engine.run();
+      PH_LOG_INFO("PhantomRuntime: stopping");
+    }
+  }
+  engine.finalize();
+  finished();
+  return code;
+}

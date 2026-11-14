@@ -12,6 +12,16 @@
 class PhToolCatalog;
 class PhRpcTransport;
 
+// Which front end the endpoint is served for (PhMcpSettings says whether each
+// serves it, and what the runtime's lets a caller do).
+enum class PhMcpHost { Editor, Runtime };
+
+// What a caller that is not an agent the engine launched may do besides look.
+struct PhMcpAccess {
+  bool actions = true; // object_call of a method that changes something
+  bool edits = true;   // object_set, object_set_many, command_execute
+};
+
 // Model Context Protocol server. Exposes the engine's PhToolCatalog to external
 // AI tools over a JSON-RPC transport. Built
 // on PhJsonRpcPeer; stdio today, HTTP/SSE later. initialize() only prepares the
@@ -47,6 +57,19 @@ public:
   // live-scene mutations stay on the owning thread. Default runs inline. The
   // dispatcher must run the task synchronously before returning.
   void setDispatcher(std::function<void(std::function<void()>)> dispatcher);
+
+  // The calls an outside caller may make (agents the engine launched answer to
+  // their own approval, AgentHooks). Refused calls answer as tool errors, and
+  // tools that can only edit are not listed.
+  void setAccess(PhMcpAccess access);
+
+  // From now on serve as PhMcpSettings says for this front end, and again
+  // whenever those settings change; tool calls run on the engine's update
+  // thread (PhEngine::post). Called once by the editor or the runtime.
+  void serveFor(PhMcpHost host);
+  // Bring the endpoint in line with PhMcpSettings: start, move, or stop it.
+  // Nothing before serveFor(). Stops only what the settings started.
+  void applySettings();
 
   // Names the agent a request comes from (a CLI agent the engine launched).
   // Requests that name a registered agent also see its AgentHooks.

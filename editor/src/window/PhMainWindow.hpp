@@ -59,7 +59,6 @@ public:
 
   // Start/stop/rebind the editor-hosted MCP server to match _session.mcp.
   // Tool execution is marshaled onto the GUI thread. Idempotent.
-  void applyMcpConfig();
 
   const PhEditorSession &session() const { return _session; }
 
@@ -310,7 +309,6 @@ private:
 
   PhEditorSession _session;
   QString _phantomTomlPath;
-  uint16_t _mcpServedPort = 0; // 0 = MCP server not currently serving
   bool _suspendScenePersist = false;
   QTimer *_persistTimer = nullptr; // debounces schedulePersist()
 

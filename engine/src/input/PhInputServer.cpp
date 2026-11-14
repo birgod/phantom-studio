@@ -612,6 +612,11 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
       submitKey(PhInputScope::View, static_cast<PhKey>(code), action);
   };
   switch (e.type) {
+  case SDL_EVENT_QUIT:
+    // SIGINT / SIGTERM, which SDL turns into this event. A front end that
+    // runs the engine's loop stops (PhEngine::run); the editor runs its own.
+    PhEngine::requestQuit();
+    break;
   case SDL_EVENT_GAMEPAD_ADDED:
     _impl->openSdlPad(e.gdevice.which);
     break;

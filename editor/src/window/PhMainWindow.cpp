@@ -16,7 +16,6 @@
 #include "PhLiveImageProvider.hpp"
 #include "PhLogPanelModel.hpp"
 #include "PhLspClient.hpp"
-#include "PhMcpSettings.hpp"
 #include "PhOutlinerModel.hpp"
 #include "PhPropertyModel.hpp"
 #include "PhQtLogSink.hpp"
@@ -42,6 +41,7 @@
 #include <PhGraphNode.hpp>
 #include <PhGraphScene.hpp>
 #include <PhGridRendererComponent3d.hpp>
+#include <PhLaunchSettings.hpp>
 #include <PhLayer.hpp>
 #include <PhLog.hpp>
 #include <PhMcpServer.hpp>
@@ -229,16 +229,8 @@ protected:
 // Per-scene threaded runtimes are the default: each opened scene runs on its
 // own runtime thread. Set PH_SCENE_THREADED=0 to opt out (fall back to driving
 // the scenes from the editor frame loop). Must be applied before start().
-bool sceneThreadingEnabled() {
-  static const bool enabled = [] {
-    const char *v = std::getenv("PH_SCENE_THREADED");
-    return !(v && std::string_view(v) == "0");
-  }();
-  return enabled;
-}
-
 void applySceneThreadingPolicy(const std::shared_ptr<PhSceneRuntime> &runtime) {
-  if (runtime && sceneThreadingEnabled())
+  if (runtime && PhSceneServer::threadsScenes())
     runtime->setThreaded(true);
 }
 
@@ -878,15 +870,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   refreshEditorState();
 
-  // Host the MCP server so external AI tools can drive the editor.
-  applyMcpConfig();
-
-  // Editing the MCP settings takes effect at once, like every other setting.
-  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
-    settings->addChangedCallback([this](PhTypeInfo *type, const std::string &) {
-      if (type == PhTypeRegistry::getType<PhMcpSettings>())
-        applyMcpConfig();
-    });
+  // Host the MCP server so external AI tools can drive the editor: as the
+  // settings say (they apply again when edited), calls on the engine's thread.
+  if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
+    mcp->serveFor(PhMcpHost::Editor);
 
   // PhEditor attaches this window as host after construction, once the dock
   // manager exists and plugin-contributed panels can be realized.
@@ -1943,18 +1930,18 @@ void PhMainWindow::rebuildWindowMenu() {
   }
 
   // What the project opens at launch: the scenes open now, or none. Kept in
-  // the project (PhStartupSettings), so a show machine opens them whatever
-  // became of its session.
+  // the project (PhLaunchSettings), so a show machine opens them whatever
+  // became of its session, and the runtime opens the same ones.
   scenesMenu->addSeparator();
-  const auto *startup = PhSettingsServer::section<PhStartupSettings>();
+  const auto *launch = PhSettingsServer::section<PhLaunchSettings>();
   const bool hasProject = !_phantomTomlPath.isEmpty();
   auto *atLaunch =
       scenesMenu->addAction(tr("Open These at Launch"), this,
                             [this] { setLaunchScenes(sceneTabOrder()); });
-  atLaunch->setEnabled(hasProject && startup && !_sceneEntries.empty());
+  atLaunch->setEnabled(hasProject && launch && !_sceneEntries.empty());
   QStringList launchNames;
-  if (startup)
-    for (const auto &scene : startup->scenes)
+  if (launch)
+    for (const auto &scene : launch->scenes)
       launchNames.push_back(
           QFileInfo(QString::fromStdString(scene)).completeBaseName());
   atLaunch->setToolTip(launchNames.isEmpty()
@@ -1963,7 +1950,7 @@ void PhMainWindow::rebuildWindowMenu() {
                                  .arg(launchNames.join(QStringLiteral(", "))));
   auto *noneAtLaunch = scenesMenu->addAction(tr("Open None at Launch"), this,
                                              [this] { setLaunchScenes({}); });
-  noneAtLaunch->setEnabled(hasProject && startup && !startup->scenes.empty());
+  noneAtLaunch->setEnabled(hasProject && launch && !launch->scenes.empty());
   scenesMenu->setToolTipsVisible(true);
 
   // Same entries as the corner button; the only access on platforms with a
@@ -2130,7 +2117,6 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   std::erase_if(_session.layout.templates, [](const auto &tpl) {
     return isNestedDocumentsLayout(QByteArray::fromStdString(tpl.state));
   });
-  applyMcpConfig();
 
   applyProjectToUi();
   // From the default arrangement, which is what a session without a layout of
@@ -2779,8 +2765,8 @@ void PhMainWindow::restoreOpenScenes(bool atLaunch) {
   // Then the ones the project says it opens at launch: a show machine's
   // scenes, whatever became of its session.
   if (atLaunch)
-    if (const auto *startup = PhSettingsServer::section<PhStartupSettings>())
-      for (const auto &scene : startup->scenes) {
+    if (const auto *launch = PhSettingsServer::section<PhLaunchSettings>())
+      for (const auto &scene : launch->scenes) {
         const QString path = QString::fromStdString(
             PhEditorSessionBackend::scenePathFromSaved(scene));
         if (!_sceneEntries.count(path))
@@ -2812,14 +2798,14 @@ void PhMainWindow::restoreOpenScenes(bool atLaunch) {
 
 void PhMainWindow::setLaunchScenes(const std::vector<std::string> &assetPaths) {
   auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
-  auto *startup = PhSettingsServer::section<PhStartupSettings>();
-  if (!settings || !startup)
+  auto *launch = PhSettingsServer::section<PhLaunchSettings>();
+  if (!settings || !launch)
     return;
   std::vector<std::string> scenes;
   for (const auto &path : assetPaths)
     scenes.push_back(PhEditorSessionBackend::savedScenePath(path));
-  startup->scenes = std::move(scenes);
-  settings->notifyChanged(PhTypeRegistry::getType<PhStartupSettings>(),
+  launch->scenes = std::move(scenes);
+  settings->notifyChanged(PhTypeRegistry::getType<PhLaunchSettings>(),
                           "scenes");
   settings->saveScope(PhSettingsScope::Project);
 }
@@ -3000,49 +2986,6 @@ void PhMainWindow::resizeEvent(QResizeEvent *event) {
   QMainWindow::resizeEvent(event);
   // The size the window was shown at, if it was waiting for it.
   drawAtShownSize();
-}
-
-void PhMainWindow::applyMcpConfig() {
-  auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>();
-  if (!mcp)
-    return;
-
-  const auto *settings = PhSettingsServer::section<PhMcpSettings>();
-  if (!settings)
-    return;
-  const PhMcpSettings &cfg = *settings;
-
-  if (!cfg.enabled) {
-    if (_mcpServedPort != 0) {
-      mcp->stop();
-      _mcpServedPort = 0;
-    }
-    return;
-  }
-
-  const auto port = static_cast<uint16_t>(cfg.port);
-  if (_mcpServedPort == port)
-    return; // already serving on the requested port
-  if (_mcpServedPort != 0)
-    mcp->stop(); // moved to another port: release the old one first
-
-  // Run tool handlers on the GUI thread (where the live scene is owned),
-  // blocking the HTTP worker until the call completes.
-  mcp->setDispatcher([](std::function<void()> task) {
-    QMetaObject::invokeMethod(
-        qApp, [task = std::move(task)]() { task(); },
-        Qt::BlockingQueuedConnection);
-  });
-  mcp->setAuthToken(cfg.token);
-  mcp->setToolAllowlist(cfg.tools);
-
-  if (mcp->serveHttp(port)) {
-    _mcpServedPort = mcp->httpPort();
-    PH_LOG_INFO("MCP server: http://127.0.0.1:{}/mcp", _mcpServedPort);
-  } else {
-    _mcpServedPort = 0;
-    PH_LOG_ERROR("MCP server: failed to bind port {}", port);
-  }
 }
 
 QQuickWidget *PhMainWindow::createQuickWidget(bool isolated) {

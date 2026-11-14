@@ -76,6 +76,16 @@ public:
   // path; asking again hands back the one already open. Returns its id, empty
   // when the asset is not a scene. The scene is named by the asset's file.
   std::string openSceneAsset(const std::string &assetPath);
+  // Open it and run it as a show runs: on a thread of its own (unless
+  // PH_SCENE_THREADED=0), and playing if its file was saved playing. Returns
+  // its id, empty when it did not open.
+  std::string runSceneAsset(const std::string &assetPath);
+  // Run the scenes the project opens at launch (PhLaunchSettings). Returns how
+  // many are running; each that did not open is logged.
+  size_t runLaunchScenes();
+  // Whether open scenes go on threads of their own: false only when
+  // PH_SCENE_THREADED=0, to drive them all from the caller's loop instead.
+  static bool threadsScenes();
   // Told when openSceneAsset() opens a scene that was not open, on the thread
   // that opened it: what a front end listens to so that a scene opened by
   // anyone -- a script, a remote tool -- is shown too.

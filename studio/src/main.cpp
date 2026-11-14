@@ -1,11 +1,22 @@
 #include <PhBranding.hpp>
 #include <PhEditor.hpp>
 #include <PhEngine.hpp>
+#include <PhFilePath.hpp>
 #include <PhLog.hpp>
 #include <QApplication>
 #include <QMessageBox>
 #include <QStringList>
 #include <QtGlobal>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -26,6 +37,41 @@ void applyRecoveryFlags(int argc, char *argv[]) {
   }
   if (!disabled.isEmpty())
     qputenv("PH_DISABLE_PLUGINS", disabled.join(QLatin1Char(',')).toUtf8());
+}
+
+// `--run <project> [...]`: the project played as a show, by PhantomRuntime
+// beside this executable -- the engine alone, no Qt started. Everything after
+// --run is its. On POSIX this process becomes it (signals and the terminal
+// reach the runtime as they are); Windows has no exec, so it is started and
+// waited for. Returns the runtime's exit code, or -1 when it is not asked.
+int runInsteadIfAsked(int argc, char *argv[]) {
+  if (argc < 2 || std::strcmp(argv[1], "--run") != 0)
+    return -1;
+#ifdef _WIN32
+  const auto program = PhFilePath::exeRoot() / "PhantomRuntime.exe";
+  std::vector<std::wstring> words{program.wstring()};
+  for (int i = 2; i < argc; ++i)
+    words.push_back(PhFilePath::fromUtf8(argv[i]).wstring());
+  std::vector<const wchar_t *> pointers;
+  for (auto &word : words)
+    pointers.push_back(word.c_str());
+  pointers.push_back(nullptr);
+  const intptr_t code = _wspawnv(_P_WAIT, words[0].c_str(), pointers.data());
+#else
+  const std::string program =
+      PhFilePath::toUtf8(PhFilePath::exeRoot() / "PhantomRuntime");
+  std::vector<char *> words{const_cast<char *>(program.c_str())};
+  for (int i = 2; i < argc; ++i)
+    words.push_back(argv[i]);
+  words.push_back(nullptr);
+  execv(program.c_str(), words.data());
+  const int code = -1; // only reached when it could not be started
+#endif
+  if (code < 0) {
+    std::fprintf(stderr, "PhantomStudio: could not start PhantomRuntime\n");
+    return 1;
+  }
+  return static_cast<int>(code);
 }
 
 // Qt's own messages -- above all a QML error in a panel -- belong in the Log
@@ -51,6 +97,8 @@ void routeQtMessagesToTheLog(QtMsgType type, const QMessageLogContext &context,
 } // namespace
 
 int main(int argc, char *argv[]) {
+  if (const int code = runInsteadIfAsked(argc, argv); code >= 0)
+    return code;
   qInstallMessageHandler(routeQtMessagesToTheLog);
   applyRecoveryFlags(argc, argv);
   PhEditor::configureQtQuickControlsStyle();
