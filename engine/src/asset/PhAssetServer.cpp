@@ -610,16 +610,8 @@ PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
     }
   }
 
-  if (!registered.empty()) {
-    std::vector<ImportedCallback> callbacks;
-    {
-      std::lock_guard lock(_modifiedMutex);
-      for (const auto &[id, callback] : _importedCallbacks)
-        callbacks.push_back(callback);
-    }
-    for (const auto &callback : callbacks)
-      callback(registered);
-  }
+  if (!registered.empty())
+    notifyChanged(registered);
   return result;
 }
 
@@ -750,7 +742,10 @@ bool PhAssetServer::createAsset(const std::string &typeName,
 
   if (!asset.save(assetPath))
     return false;
-  return loadAsset(assetPath);
+  if (!loadAsset(assetPath))
+    return false;
+  notifyChanged({assetPath});
+  return true;
 }
 
 std::string PhAssetServer::resolveSource(const PhAsset &asset) {
@@ -1125,17 +1120,28 @@ void PhAssetServer::removeModifiedCallback(size_t id) {
                 [id](const auto &entry) { return entry.first == id; });
 }
 
-size_t PhAssetServer::addImportedCallback(ImportedCallback callback) {
+size_t PhAssetServer::addChangedCallback(ChangedCallback callback) {
   std::lock_guard lock(_modifiedMutex);
-  const size_t id = _nextImportedId++;
-  _importedCallbacks.emplace_back(id, std::move(callback));
+  const size_t id = _nextChangedId++;
+  _changedCallbacks.emplace_back(id, std::move(callback));
   return id;
 }
 
-void PhAssetServer::removeImportedCallback(size_t id) {
+void PhAssetServer::removeChangedCallback(size_t id) {
   std::lock_guard lock(_modifiedMutex);
-  std::erase_if(_importedCallbacks,
+  std::erase_if(_changedCallbacks,
                 [id](const auto &entry) { return entry.first == id; });
+}
+
+void PhAssetServer::notifyChanged(const std::vector<std::string> &paths) {
+  std::vector<ChangedCallback> callbacks;
+  {
+    std::lock_guard lock(_modifiedMutex);
+    for (const auto &[id, callback] : _changedCallbacks)
+      callbacks.push_back(callback);
+  }
+  for (const auto &callback : callbacks)
+    callback(paths);
 }
 
 void PhAssetServer::update() {
@@ -1229,7 +1235,10 @@ bool PhAssetServer::deleteAsset(const std::string &assetPath) {
             PhEngine::getInstance().getSubsystem<PhScriptingServer>())
       scripting->forgetScriptAsset(id);
   unloadAsset(assetPath);
-  return PhFile::moveToTrash(assetPath);
+  if (!PhFile::moveToTrash(assetPath))
+    return false;
+  notifyChanged({assetPath});
+  return true;
 }
 
 bool PhAssetServer::renameAsset(const std::string &assetPath,
@@ -1283,7 +1292,10 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
       dir / PhFilePath::fromUtf8(newBaseName + ".asset");
   if (!PhFile::rename(assetPath, pathString(newAssetPath)))
     return false;
-  return loadAsset(pathString(newAssetPath));
+  if (!loadAsset(pathString(newAssetPath)))
+    return false;
+  notifyChanged({assetPath, pathString(newAssetPath)});
+  return true;
 }
 
 std::string
@@ -1315,7 +1327,10 @@ bool PhAssetServer::createFolder(const std::string &parentDir,
     return false;
   const fs::path target =
       PhFilePath::resolve(parentDir) / PhFilePath::fromUtf8(name);
-  return PhFile::makeDir(pathString(target));
+  if (!PhFile::makeDir(pathString(target)))
+    return false;
+  notifyChanged({pathString(target)});
+  return true;
 }
 
 bool PhAssetServer::deleteFolder(const std::string &dirPath) {
@@ -1339,7 +1354,10 @@ bool PhAssetServer::deleteFolder(const std::string &dirPath) {
       scripting->forgetScriptAsset(id);
   for (const std::string &p : contained)
     unloadAsset(p);
-  return PhFile::moveToTrash(dirPath);
+  if (!PhFile::moveToTrash(dirPath))
+    return false;
+  notifyChanged({dirPath});
+  return true;
 }
 
 bool PhAssetServer::renameFolder(const std::string &dirPath,
@@ -1359,6 +1377,7 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
     return false;
   // Picks up any .asset in there the registry did not know yet.
   scanDirectory(pathString(newDir));
+  notifyChanged({dirPath, pathString(newDir)});
   return true;
 }
 
@@ -1502,6 +1521,7 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
     PhFile::remove(target);
     return {};
   }
+  notifyChanged({target});
   return target;
 }
 
@@ -1606,6 +1626,7 @@ std::string PhAssetServer::moveAsset(const std::string &assetPath,
     return {};
   }
   relocate(assetPath, target, asset, pathString(newData));
+  notifyChanged({assetPath, target});
   return target;
 }
 

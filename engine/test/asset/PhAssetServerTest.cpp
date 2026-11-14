@@ -82,7 +82,7 @@ TEST(PhAssetServerTest, ImportTellsWhoListens) {
   std::vector<std::string> heard;
   int calls = 0;
   const size_t id =
-      as.addImportedCallback([&](const std::vector<std::string> &paths) {
+      as.addChangedCallback([&](const std::vector<std::string> &paths) {
         ++calls;
         heard = paths;
       });
@@ -92,11 +92,48 @@ TEST(PhAssetServerTest, ImportTellsWhoListens) {
   ASSERT_EQ(heard.size(), 1u);
   EXPECT_TRUE(fs::equivalent(heard.front(), p.assets / "balloons.asset"));
 
-  as.removeImportedCallback(id);
+  as.removeChangedCallback(id);
   ASSERT_TRUE(as.importAsset(p.externalXml.string(), p.assets.string(),
                              PhAssetMode::Reference)
                   .succeeded);
   EXPECT_EQ(calls, 1);
+}
+
+// Not only an import: whatever adds, removes or renames assets or folders
+// tells, so a view of the project follows a remote tool's or a script's edits
+// as it follows its own.
+TEST(PhAssetServerTest, EveryChangeTellsWhoListens) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  std::vector<std::vector<std::string>> heard;
+  const size_t id = as.addChangedCallback(
+      [&](const std::vector<std::string> &paths) { heard.push_back(paths); });
+  const auto told = [&](const fs::path &path) {
+    for (const auto &paths : heard)
+      for (const std::string &each : paths)
+        if (fs::path(each).lexically_normal() == path.lexically_normal())
+          return true;
+    return false;
+  };
+
+  const fs::path made = p.assets / "Made.asset";
+  ASSERT_TRUE(as.createAsset("TextResource", made.string(), "", ""));
+  EXPECT_TRUE(told(made));
+
+  heard.clear();
+  ASSERT_TRUE(as.renameAsset(made.string(), "Renamed"));
+  EXPECT_TRUE(told(p.assets / "Renamed.asset"));
+
+  heard.clear();
+  ASSERT_TRUE(as.createFolder(p.assets.string(), "Folder"));
+  EXPECT_TRUE(told(p.assets / "Folder"));
+
+  heard.clear();
+  ASSERT_TRUE(as.deleteAsset((p.assets / "Renamed.asset").string()));
+  EXPECT_TRUE(told(p.assets / "Renamed.asset"));
+
+  as.removeChangedCallback(id);
 }
 
 // The registry can be out of sync with what the browser shows (a scan/path

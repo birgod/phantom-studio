@@ -100,6 +100,12 @@ TEST(PhCommandTool, CreatesAndUndoesThroughTheCommandItNames) {
 
   f.commands->redo();
   ASSERT_NE(f.childNamed("Made"), nullptr);
+
+  // A parent by plain id, too: the reference type is a base (PhSceneNode).
+  f.catalog.call("command_execute",
+                 {{"type", "CreateNodeCommand"},
+                  {"kwargs", {{"parent", rootId}, {"name", "ByPlainId"}}}});
+  EXPECT_NE(f.childNamed("ByPlainId"), nullptr);
 }
 
 // Graph edits take the arguments a scene tool never had to carry: an enum, a

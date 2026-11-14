@@ -586,11 +586,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                                         modified);
           refreshWindowModified();
         });
-    // On whichever thread imported (a remote tool's, say): queued, and one
-    // refresh for however many imports came before it ran.
-    _assetImportedCallback =
-        as->addImportedCallback([self = QPointer<PhMainWindow>(this)](
-                                    const std::vector<std::string> &) {
+    // On whichever thread changed them (a remote tool's, say): queued, and one
+    // refresh for however many changes came before it ran.
+    _assetChangedCallback =
+        as->addChangedCallback([self = QPointer<PhMainWindow>(this)](
+                                   const std::vector<std::string> &) {
           PhMainWindow *window = self.data();
           if (!window)
             return;
@@ -936,7 +936,7 @@ PhMainWindow::~PhMainWindow() {
   }
   if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>()) {
     as->removeModifiedCallback(_assetModifiedCallback);
-    as->removeImportedCallback(_assetImportedCallback);
+    as->removeChangedCallback(_assetChangedCallback);
   }
 
   // Stop the MCP server first so no HTTP worker is blocked waiting on the GUI
