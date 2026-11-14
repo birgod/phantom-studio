@@ -554,13 +554,7 @@ struct PhRealsenseDeviceResource::Impl {
 PhRealsenseDeviceResource::PhRealsenseDeviceResource()
     : _impl(std::make_unique<Impl>()) {}
 
-PhRealsenseDeviceResource::~PhRealsenseDeviceResource() { stopCamera(); }
-
-void PhRealsenseDeviceResource::stopAll() {
-  PhDepthCameraResource::stopAll([](PhDepthCameraResource &camera) {
-    return dynamic_cast<PhRealsenseDeviceResource *>(&camera) != nullptr;
-  });
-}
+PhRealsenseDeviceResource::~PhRealsenseDeviceResource() { stopDriver(); }
 
 void PhRealsenseDeviceResource::onDisable() {
   PhDepthCameraResource::onDisable();
@@ -594,7 +588,7 @@ PhRealsenseDeviceResource::openCamera(const PhDepthCameraConfig &config,
   return Session::start(*_impl->context, config, sensors, why);
 }
 
-void PhRealsenseDeviceResource::applyLiveSettings(PhDepthCamera &camera) {
+void PhRealsenseDeviceResource::applyLiveCameraSettings(PhDepthCamera &camera) {
   Options options;
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
@@ -615,7 +609,7 @@ void PhRealsenseDeviceResource::setEmitterEnabled(bool enabled) {
       return;
     _impl->options.emitterEnabled = enabled;
   }
-  liveSettingsChanged();
+  applyLiveSettingsSoon();
   notifyPropertyChanged("emitterEnabled");
 }
 
@@ -631,7 +625,7 @@ void PhRealsenseDeviceResource::setSteadyColorRate(bool steady) {
       return;
     _impl->options.steadyColorRate = steady;
   }
-  liveSettingsChanged();
+  applyLiveSettingsSoon();
   notifyPropertyChanged("steadyColorRate");
 }
 
@@ -648,7 +642,7 @@ void PhRealsenseDeviceResource::setLaserPower(float milliwatts) {
       return;
     _impl->options.laserPower = milliwatts;
   }
-  liveSettingsChanged();
+  applyLiveSettingsSoon();
   notifyPropertyChanged("laserPower");
 }
 

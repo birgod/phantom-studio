@@ -581,11 +581,11 @@ TEST(PhStructuredLight, FindsOutHowLongItTakesAndReadsTheRoom) {
   constexpr double kDelay = 0.1;
   Rig rig(kDelay);
   rig.pattern->setPattern(PhTestPatternKind::White);
-  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus();
+  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus().message;
   EXPECT_FALSE(rig.scanner.isScanning());
   EXPECT_FLOAT_EQ(rig.scanner.getProgress(), 1.0f);
   std::cout << "measured " << rig.scanner.getMeasuredSettle() << " s; "
-            << rig.scanner.getStatus() << "\n";
+            << rig.scanner.getStatus().message << "\n";
   EXPECT_GE(rig.scanner.getMeasuredSettle(), kDelay);
   EXPECT_LT(rig.scanner.getMeasuredSettle(), kDelay + 1.5);
 
@@ -621,27 +621,29 @@ TEST(PhStructuredLight, ReadingTooSoonIsNotAGoodAnswer) {
               << a.wanted << "\n";
     EXPECT_TRUE(a.rms > 1.0 || a.known < a.wanted / 2);
   } else {
-    std::cout << "too soon: " << rig.scanner.getStatus() << "\n";
+    std::cout << "too soon: " << rig.scanner.getStatus().message << "\n";
   }
 }
 
 TEST(PhStructuredLight, SaysWhatIsMissing) {
   PhStructuredLightResource scanner;
   EXPECT_FALSE(scanner.scanAndWait());
-  EXPECT_NE(scanner.getStatus().find("camera"), std::string::npos);
+  EXPECT_NE(scanner.getStatus().message.find("camera"), std::string::npos);
 
   Rig rig(0.0);
   rig.scanner.setPattern(PhRef<PhTestPatternResource>());
   EXPECT_FALSE(rig.scanner.scanAndWait());
-  EXPECT_NE(rig.scanner.getStatus().find("Test Pattern"), std::string::npos);
+  EXPECT_NE(rig.scanner.getStatus().message.find("Test Pattern"),
+            std::string::npos);
 }
 
 TEST(PhStructuredLight, SaysWhenTheCameraSeesNoChange) {
   Rig rig(0.0);
   rig.camera->lookingAway = true;
   EXPECT_FALSE(rig.scanner.scanAndWait());
-  EXPECT_NE(rig.scanner.getStatus().find("changed nothing"), std::string::npos)
-      << rig.scanner.getStatus();
+  EXPECT_NE(rig.scanner.getStatus().message.find("changed nothing"),
+            std::string::npos)
+      << rig.scanner.getStatus().message;
   EXPECT_EQ(rig.scanner.getMap(), nullptr);
   EXPECT_EQ(rig.camera->getEnableCount(), 0);
 }
@@ -673,7 +675,7 @@ TEST(PhStructuredLight, CanBeStoppedAndPutsThePatternBack) {
 TEST(PhStructuredLight, WhatItFoundSurvivesAnAsset) {
   Rig rig(0.0);
   rig.scanner.setSettle(0.04f);
-  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus();
+  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus().message;
   const PhProjectionSamples samples = rig.scanner.getSamples();
   ASSERT_TRUE(samples.isValid());
   EXPECT_EQ(samples.projectorWidth, 256);
@@ -718,7 +720,7 @@ TEST(PhStructuredLight, ShowsTheCameraAndThenWhatItFound) {
     return condition();
   };
   ASSERT_TRUE(waitFor([&] { return picture->frameCount() > 0; }));
-  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus();
+  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus().message;
   const uint64_t after = picture->frameCount();
   ASSERT_TRUE(waitFor([&] { return picture->frameCount() > after + 1; }));
   const auto shown = picture->latest();
@@ -808,10 +810,10 @@ TEST(PhStructuredLight, OtherCamerasReadTheSameScanAtOnce) {
   const Sees otherSees = curvedWall(0.30f, 120.0f, 84.0f, 0.05f);
   auto other = std::make_shared<RoomCamera>(rig.pattern, otherSees, 0.25);
   rig.scanner.setOtherCameras({other});
-  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus();
-  std::cout << rig.scanner.getStatus() << "\n";
+  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus().message;
+  std::cout << rig.scanner.getStatus().message << "\n";
   EXPECT_GE(rig.scanner.getMeasuredSettle(), 0.25f);
-  EXPECT_NE(rig.scanner.getStatus().find("Other camera 1 read"),
+  EXPECT_NE(rig.scanner.getStatus().message.find("Other camera 1 read"),
             std::string::npos);
 
   const auto others = rig.scanner.getOtherSamples();
@@ -853,7 +855,8 @@ TEST(PhStructuredLight, SaysWhichOtherCameraSeesNothing) {
   other->lookingAway = true;
   rig.scanner.setOtherCameras({other});
   EXPECT_FALSE(rig.scanner.scanAndWait());
-  EXPECT_NE(rig.scanner.getStatus().find("other camera 1"), std::string::npos)
-      << rig.scanner.getStatus();
+  EXPECT_NE(rig.scanner.getStatus().message.find("other camera 1"),
+            std::string::npos)
+      << rig.scanner.getStatus().message;
   EXPECT_EQ(other->getEnableCount(), 0);
 }

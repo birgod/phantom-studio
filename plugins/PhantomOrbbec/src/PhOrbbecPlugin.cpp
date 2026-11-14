@@ -15,9 +15,9 @@ bool PhOrbbecPlugin::initialize() {
 void PhOrbbecPlugin::finalize() {
   if (!_initialized)
     return;
-  // The drivers' threads and the SDK's (enumeration, the IMU, playback) run
-  // this module's code or the SDK's, and both are unmapped right after.
-  PhOrbbecDeviceResource::stopAll();
+  // The SDK's threads (enumeration, the IMU, playback) run code that is
+  // unmapped right after. The cameras the engine has stopped already.
+  PhOrbbecDeviceResource::shutdown();
   _initialized = false;
 }
 

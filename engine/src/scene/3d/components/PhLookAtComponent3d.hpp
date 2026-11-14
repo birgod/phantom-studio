@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhKinematicTarget3d.hpp"
 #include "PhRef.hpp"
 #include "PhVector.hpp"
@@ -49,7 +50,7 @@ public:
   // A target a metre out along the axis, beside the bone.
   std::optional<PhKinematicTargetPlacement> targetPlacement() const override;
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   void onUpdateContent() override;
   void peelPose() override;

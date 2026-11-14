@@ -1,8 +1,8 @@
 #include "PhRdm6300.hpp"
 #include <PhLog.hpp>
 #include <PhSerial.hpp>
-#include <cctype>
 #include <PhSerialServer.hpp>
+#include <cctype>
 #include <mutex>
 #include <thread>
 

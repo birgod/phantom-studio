@@ -60,7 +60,7 @@ std::unique_ptr<PhEdsdkCamera> openFirst(std::string &error) {
 
 class CameraResource : public PhStillCameraResource {
 public:
-  ~CameraResource() override { stopCamera(); }
+  ~CameraResource() override { stopDriver(); }
 
 protected:
   std::vector<PhStillCameraInfo> listCameras() const override {
@@ -366,7 +366,7 @@ TEST_F(Fixture, ThroughTheAssetALiveViewAShotAndBackAfterAnUnplug) {
   auto sensor = camera.find<PhCameraSensor>("Live View");
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }))
-      << camera.getStatus();
+      << camera.getStatus().message;
   EXPECT_TRUE(waitFor([] { return property(kEdsPropID_ISOSpeed) == 0x58; }));
   EXPECT_EQ(camera.getIso(), "400");
 

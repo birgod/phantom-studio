@@ -23,7 +23,6 @@ struct PhTrackingDelayResource::Impl {
   std::string lensSensor;
   float seconds = 12.0f;
   float longest = 0.5f;
-  std::string status = "Press Measure, then pan, tilt and zoom unevenly.";
   std::jthread worker;
   std::atomic<bool> measuring{false};
   bool hasPose = false;
@@ -33,14 +32,8 @@ struct PhTrackingDelayResource::Impl {
   double lensDelay = 0.0;
   double lensMatch = 0.0;
 
-  void say(std::string text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = std::move(text);
-    }
-    owner->notifyPropertyChanged("status");
+  void say(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   void listen(std::stop_token stop) {
@@ -60,12 +53,12 @@ struct PhTrackingDelayResource::Impl {
       longestDelay = longest;
     }
     if (source.get() == nullptr) {
-      say("Choose the camera's picture.");
+      say(PhDiagnostic::info("Choose the camera's picture."));
       measuring = false;
       return;
     }
     if (!device.get()) {
-      say("Choose the tracker.");
+      say(PhDiagnostic::info("Choose the tracker."));
       measuring = false;
       return;
     }
@@ -111,17 +104,18 @@ struct PhTrackingDelayResource::Impl {
       const int64_t nowNs = PhFrameStamp::now();
       if (nowNs - saidNs > 500'000'000) {
         saidNs = nowNs;
-        say(std::format("Listening, {:.0f} s to go: {} pictures, {} tracker "
+        say(PhDiagnostic::info(
+            std::format("Listening, {:.0f} s to go: {} pictures, {} tracker "
                         "readings. Keep moving, unevenly.",
                         static_cast<double>(untilNs - nowNs) * 1e-9,
-                        steps.size(), turns.size() + rings.size()));
+                        steps.size(), turns.size() + rings.size())));
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     playback.setActive(false);
     device->disable();
     if (stop.stop_requested()) {
-      say("Cancelled.");
+      say(PhDiagnostic::info("Cancelled."));
       measuring = false;
       return;
     }
@@ -158,7 +152,10 @@ struct PhTrackingDelayResource::Impl {
       lensDelay = lens.seconds;
       lensMatch = lens.match;
     }
-    say(describe("Pan and tilt", pose) + "\n" + describe("Zoom", lens));
+    say(PhDiagnostic{
+        pose.solved || lens.solved ? PhSeverity::Ok : PhSeverity::Warning,
+        describe("Pan and tilt", pose) + "\n" + describe("Zoom", lens),
+        {}});
     measuring = false;
     owner->notifyPropertyChanged("poseDelay");
     owner->notifyPropertyChanged("lensDelay");
@@ -168,6 +165,7 @@ struct PhTrackingDelayResource::Impl {
 PhTrackingDelayResource::PhTrackingDelayResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
+  status().info("Press Measure, then pan, tilt and zoom unevenly.");
 }
 
 PhTrackingDelayResource::~PhTrackingDelayResource() {
@@ -326,10 +324,6 @@ double PhTrackingDelayResource::getLensMatch() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lensMatch;
 }
-std::string PhTrackingDelayResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
-}
 
 std::vector<PhWorkflowStep> PhTrackingDelayResource::getSteps() const {
   const bool setUp = getPicture().get() && getTracker().get();
@@ -417,8 +411,6 @@ PH_REGISTRATION {
                 &PhTrackingDelayResource::setLongestDelay)
       .meta(PhMeta::Min, 0.05)
       .meta(PhMeta::WorkflowStep, "measure")
-      .readonly_property("status", &PhTrackingDelayResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("poseDelay", &PhTrackingDelayResource::getPoseDelay)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::WorkflowStep, "measure")

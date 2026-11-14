@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhKinematicTarget3d.hpp"
 #include "PhRef.hpp"
 #include <map>
@@ -69,7 +70,7 @@ public:
   // name (radians, metres), and what happened in words.
   bool isReached() const;
   std::map<std::string, double> getCoordinates() const;
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   void onUpdateContent() override;
 

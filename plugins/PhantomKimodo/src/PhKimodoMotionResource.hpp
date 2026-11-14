@@ -1,5 +1,6 @@
 #pragma once
 
+#include <PhDiagnostic.hpp>
 #include <PhResource.hpp>
 #include <PhVector.hpp>
 #include <memory>
@@ -41,7 +42,7 @@ public:
   const std::string &getMotion() const;
   void setMotion(const std::string &assetPath);
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
   bool isGenerating() const;
 
   // Starts generating with the current seed. False when one is running

@@ -3,23 +3,13 @@
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <chrono>
-#include <condition_variable>
 #include <format>
 #include <mutex>
-#include <stop_token>
-#include <thread>
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// How long one frame pull blocks before the driver looks at its settings again:
-// the bound on how long a settings change waits to apply.
-constexpr auto kPollTimeout = std::chrono::milliseconds(100);
-// How long a camera that would not start waits before it is tried again: long
-// enough not to hammer a USB stack still enumerating it, short enough that
-// plugging it back in looks immediate.
-constexpr auto kRetryInterval = std::chrono::seconds(1);
 // A streaming camera silent for this long has gone (unplugged, or the link
 // reset), and is started again from scratch.
 constexpr auto kStallTimeout = std::chrono::seconds(3);
@@ -50,19 +40,13 @@ struct PhDepthCameraResource::Impl {
 
   mutable std::mutex mutex;
   PhDepthCameraConfig config;
-  uint64_t configRevision = 0;
-  uint64_t liveRevision = 0;
   PhDepthCameraSensors sensors;
   std::string deviceName;
-  std::string status = "Not in use";
   PhDepthCameraInfo offered; // what the camera last opened said it has
 
   mutable std::mutex listMutex;
   mutable std::vector<PhDepthCameraInfo> listed;
   mutable Clock::time_point listedAt{};
-
-  std::condition_variable_any wake;
-  std::jthread driver;
 
   PhDepthCameraConfig snapshot() const {
     std::lock_guard<std::mutex> lock(mutex);
@@ -81,31 +65,9 @@ struct PhDepthCameraResource::Impl {
       if (config.*field == value)
         return false;
       config.*field = std::move(value);
-      ++configRevision;
     }
-    wake.notify_all();
+    owner->restartDriver();
     return true;
-  }
-
-  void setStatus(std::string text) {
-    std::lock_guard<std::mutex> lock(mutex);
-    status = std::move(text);
-  }
-
-  void start() {
-    if (driver.joinable())
-      return;
-    driver = std::jthread([this](std::stop_token stop) { run(stop); });
-  }
-
-  void stop() {
-    if (!driver.joinable())
-      return;
-    driver.request_stop();
-    wake.notify_all();
-    driver.join();
-    driver = {};
-    setStatus("Not in use");
   }
 
   std::vector<PhDepthCameraInfo> cameras() const {
@@ -140,124 +102,6 @@ struct PhDepthCameraResource::Impl {
     if (info.colorModes.empty())
       info.colorModes = offered.colorModes;
     return info;
-  }
-
-  // The driver thread: (re)start the camera when its config changes or it goes
-  // away, apply live settings when they change, and pump frames in between.
-  void run(std::stop_token stop) {
-    std::unique_ptr<PhDepthCamera> camera;
-    uint64_t runningRevision = 0;
-    uint64_t appliedLive = 0;
-    bool failing = false;
-    std::string failure;
-    auto nextAttempt = Clock::time_point{};
-    auto lastFrame = Clock::now();
-
-    auto wait = [&](Clock::duration duration) {
-      std::unique_lock<std::mutex> lock(mutex);
-      wake.wait_for(lock, stop, duration, [] { return false; });
-    };
-    auto close = [&] {
-      camera.reset();
-      owner->setStreaming(false);
-    };
-
-    while (!stop.stop_requested()) {
-      PhDepthCameraConfig current;
-      PhDepthCameraSensors currentSensors;
-      uint64_t revision, live;
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        current = config;
-        currentSensors = sensors;
-        revision = configRevision;
-        live = liveRevision;
-      }
-
-      // An edit is tried at once, even while waiting out a failure.
-      if (revision != runningRevision) {
-        close();
-        nextAttempt = {};
-      }
-
-      if (camera && camera->ended()) {
-        close();
-        if (!owner->repeatsWhenEnded()) {
-          PH_LOG_INFO("depth camera: played to the end");
-          setStatus("Played to the end");
-          // Idle until the settings change.
-          runningRevision = revision;
-          while (!stop.stop_requested()) {
-            {
-              std::lock_guard<std::mutex> lock(mutex);
-              if (configRevision != runningRevision)
-                break;
-            }
-            wait(kPollTimeout);
-          }
-          continue;
-        }
-      }
-
-      if (!camera) {
-        if (Clock::now() < nextAttempt) {
-          wait(kPollTimeout);
-          continue;
-        }
-        std::string why;
-        try {
-          camera = owner->openCamera(current, currentSensors, why);
-        } catch (const std::exception &e) {
-          why = e.what();
-        }
-        runningRevision = revision;
-        if (!camera) {
-          // Once per reason: a camera that stays unplugged says so once, and a
-          // different failure after it is news again.
-          if (!failing || why != failure)
-            PH_LOG_WARN("depth camera: {} -- retrying every second", why);
-          failing = true;
-          failure = why;
-          setStatus(why);
-          nextAttempt = Clock::now() + kRetryInterval;
-          continue;
-        }
-        PH_LOG_INFO("depth camera: streaming {} ({})", camera->name(),
-                    camera->serial());
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          deviceName = camera->name();
-          offered = camera->modes();
-          status = std::format("{} ({})", camera->name(), camera->serial());
-        }
-        failing = false;
-        appliedLive = 0;
-        lastFrame = Clock::now();
-        owner->setStreaming(true);
-      }
-
-      if (appliedLive != live + 1) {
-        owner->applyLiveSettings(*camera);
-        appliedLive = live + 1; // 0 is "not yet applied to this camera"
-      }
-
-      bool got = false;
-      try {
-        got = camera->pump(kPollTimeout);
-      } catch (const std::exception &e) {
-        PH_LOG_WARN("depth camera: {} dropped a frame: {}", camera->serial(),
-                    e.what());
-      }
-      if (got) {
-        lastFrame = Clock::now();
-      } else if (Clock::now() - lastFrame > kStallTimeout && !camera->ended()) {
-        PH_LOG_WARN("depth camera: {} stopped sending frames -- restarting",
-                    camera->serial());
-        setStatus(std::format("{} stopped sending frames", camera->serial()));
-        close();
-      }
-    }
-    close();
   }
 
   void declareSensors() {
@@ -302,9 +146,33 @@ struct PhDepthCameraResource::Impl {
 
 namespace {
 
-// Every resource whose driver may be running, for stopAll().
-std::mutex g_liveMutex;
-std::vector<std::weak_ptr<PhDepthCameraResource::Impl>> g_live;
+// The camera as the device's thread runs it.
+class CameraDriver final : public PhDeviceResource::Driver {
+public:
+  explicit CameraDriver(std::unique_ptr<PhDepthCamera> camera)
+      : camera(std::move(camera)) {}
+
+  bool pump(std::chrono::milliseconds budget) override {
+    try {
+      if (camera->pump(budget))
+        last = Clock::now();
+    } catch (const std::exception &e) {
+      // A frame lost is not the camera lost; silence says that.
+      PH_LOG_WARN("depth camera: {} dropped a frame: {}", camera->serial(),
+                  e.what());
+    }
+    return true;
+  }
+  Clock::time_point lastHeard() const override { return last; }
+  bool ended() const override { return camera->ended(); }
+  std::string describe() const override {
+    return std::format("{} ({})", camera->name(), camera->serial());
+  }
+
+  std::unique_ptr<PhDepthCamera> camera;
+  // Counted from the start, so one that never sends is started again too.
+  Clock::time_point last = Clock::now();
+};
 
 } // namespace
 
@@ -312,47 +180,37 @@ PhDepthCameraResource::PhDepthCameraResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   _impl->declareSensors();
-  std::lock_guard<std::mutex> lock(g_liveMutex);
-  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
-  g_live.push_back(_impl);
 }
 
-PhDepthCameraResource::~PhDepthCameraResource() { _impl->stop(); }
+PhDepthCameraResource::~PhDepthCameraResource() { stopDriver(); }
 
-void PhDepthCameraResource::stopAll(
-    const std::function<bool(PhDepthCameraResource &)> &which) {
-  std::vector<std::shared_ptr<Impl>> live;
-  {
-    std::lock_guard<std::mutex> lock(g_liveMutex);
-    for (const auto &weak : g_live)
-      if (auto impl = weak.lock())
-        live.push_back(std::move(impl));
-  }
-  for (auto &impl : live)
-    if (which(*impl->owner))
-      impl->stop();
-}
-
-void PhDepthCameraResource::onEnable() { _impl->start(); }
-
-void PhDepthCameraResource::onDisable() { _impl->stop(); }
-
-void PhDepthCameraResource::stopCamera() { _impl->stop(); }
-
-void PhDepthCameraResource::restartCamera() {
+std::unique_ptr<PhDeviceResource::Driver>
+PhDepthCameraResource::openDriver(std::string &why) {
+  PhDepthCameraConfig config;
+  PhDepthCameraSensors sensors;
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
-    ++_impl->configRevision;
+    config = _impl->config;
+    sensors = _impl->sensors;
   }
-  _impl->wake.notify_all();
-}
-
-void PhDepthCameraResource::liveSettingsChanged() {
+  auto camera = openCamera(config, sensors, why);
+  if (!camera)
+    return nullptr;
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
-    ++_impl->liveRevision;
+    _impl->deviceName = camera->name();
+    _impl->offered = camera->modes();
   }
-  _impl->wake.notify_all();
+  notifyPropertyChanged("deviceName");
+  return std::make_unique<CameraDriver>(std::move(camera));
+}
+
+void PhDepthCameraResource::applyLiveSettings(Driver &driver) {
+  applyLiveCameraSettings(*static_cast<CameraDriver &>(driver).camera);
+}
+
+std::chrono::milliseconds PhDepthCameraResource::silenceTimeout() const {
+  return kStallTimeout;
 }
 
 std::string PhDepthCameraResource::getSerial() const {
@@ -377,11 +235,6 @@ std::string PhDepthCameraResource::getDeviceListStr() const {
 std::string PhDepthCameraResource::getDeviceName() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->deviceName;
-}
-
-std::string PhDepthCameraResource::getStatus() const {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  return _impl->status;
 }
 
 bool PhDepthCameraResource::getColor() const {
@@ -492,10 +345,6 @@ PH_REGISTRATION {
             "The camera's serial number. Empty takes the first one connected.")
       .readonly_property("deviceName", &PhDepthCameraResource::getDeviceName)
       .meta(PhMeta::Transient, true)
-      .readonly_property("status", &PhDepthCameraResource::getStatus)
-      .meta(PhMeta::Transient, true)
-      .meta(PhMeta::Description,
-            "The camera this asset has, or why it has none.")
       .property("color", &PhDepthCameraResource::getColor,
                 &PhDepthCameraResource::setColor)
       .property("depth", &PhDepthCameraResource::getDepth,

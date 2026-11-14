@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhKinematicTarget3d.hpp"
 #include "PhRef.hpp"
 #include <cstdint>
@@ -85,7 +86,7 @@ public:
   const std::string &getProvider() const;
   void setProvider(const std::string &name);
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   void onUpdateContent() override;
   void peelPose() override;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PhDiagnostic.hpp"
+
 #include "PhApi.hpp"
 #include "PhLensTable.hpp"
 #include "PhResource.hpp"
@@ -49,5 +51,5 @@ public:
                       float nodalOffset = 0.0f);
 
   int getPointCount() const;
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 };

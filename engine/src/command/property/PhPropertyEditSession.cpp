@@ -189,6 +189,7 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
                                                       afterApply});
     it->newValue = value;
     applyDirect(target, name, value); // live preview, no command yet
+    phPropertyEdited(target);
     if (afterApply)
       afterApply(target);
     return;
@@ -207,6 +208,7 @@ void PhPropertyEditSession::apply(PhCommandServer *cs, PhObject *target,
         target, std::move(name), std::move(value), 0, afterApply));
   else {
     applyDirect(target, name, value);
+    phPropertyEdited(target);
     if (afterApply)
       afterApply(target);
   }

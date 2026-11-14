@@ -476,13 +476,7 @@ PhOusterLidarResource::PhOusterLidarResource()
   declareImu(_impl->imu);
 }
 
-PhOusterLidarResource::~PhOusterLidarResource() { stopLidar(); }
-
-void PhOusterLidarResource::stopAll() {
-  PhLidarResource::stopAll([](PhLidarResource &lidar) {
-    return dynamic_cast<PhOusterLidarResource *>(&lidar) != nullptr;
-  });
-}
+PhOusterLidarResource::~PhOusterLidarResource() { stopDriver(); }
 
 std::unique_ptr<PhLidar>
 PhOusterLidarResource::openLidar(const PhLidarConfig &common,
@@ -509,13 +503,12 @@ PhOusterLidarResource::openLidar(const PhLidarConfig &common,
   return session;
 }
 
-std::chrono::seconds
-PhOusterLidarResource::retryInterval(const PhLidarConfig &config) const {
-  return config.input == PhLidarInput::Capture ? kRetryCapture : kRetryNetwork;
+std::chrono::milliseconds PhOusterLidarResource::retryInterval() const {
+  return getInput() == PhLidarInput::Capture ? kRetryCapture : kRetryNetwork;
 }
 
 void PhOusterLidarResource::configured(const char *property) {
-  restartLidar();
+  restartDriver();
   notifyPropertyChanged(property);
 }
 

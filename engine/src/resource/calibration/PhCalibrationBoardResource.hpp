@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PhDiagnostic.hpp"
+
 #include "PhApi.hpp"
 #include "PhBoardPrint.hpp"
 #include "PhCalibration.hpp"
@@ -68,7 +70,7 @@ public:
   const std::string &getExportPath() const;
   void setExportPath(const std::string &path);
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   // Where a point falls on a Screen board's own picture, in pixels with their
   // centres at whole coordinates: what a projector showing it throws from

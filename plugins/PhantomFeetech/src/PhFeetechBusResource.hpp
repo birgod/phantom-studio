@@ -70,17 +70,10 @@ public:
   float getCommandTimeout() const;
   void setCommandTimeout(float seconds);
 
-  // How the bus is doing: what answered, what did not, and why not.
-  std::string getStatus() const;
-
   // Calibrate: where each position servo is now becomes its zero, written into
   // the list. Pose the robot as its model is at zero -- limp, by hand -- and
   // call this. False when the bus is not running.
   bool captureZero();
-
-  // Stop every bus thread. The plugin calls this from finalize(): the threads
-  // run its code, which is unmapped right after.
-  static void stopAll();
 
 protected:
   // Open the line to the servos. On the driver thread; null when it cannot be
@@ -95,12 +88,10 @@ protected:
   startGuard(const std::string &port, int baud,
              const std::vector<PhFeetechServo> &servos);
 
-  // Stop the thread now. A derived type's destructor calls this first, since
-  // the thread calls openTransport().
-  void stopDriver();
-
-  void onEnable() override;
-  void onDisable() override;
+  // The thread and the retries are the device's (PhDeviceResource); a derived
+  // type's destructor calls stopDriver() first, since the thread calls
+  // openTransport().
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
 
 private:
   void rebuild();

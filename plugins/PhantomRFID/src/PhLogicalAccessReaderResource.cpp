@@ -3,7 +3,7 @@
 
 PhLogicalAccessReaderResource::~PhLogicalAccessReaderResource() {
   // The reader thread calls openReader() and the handle: this type's code.
-  stopReader();
+  stopDriver();
 }
 
 std::string PhLogicalAccessReaderResource::getReader() const {
@@ -18,7 +18,7 @@ void PhLogicalAccessReaderResource::setReader(const std::string &id) {
       return;
     _reader = id;
   }
-  readerChanged();
+  restartDriver();
   notifyPropertyChanged("reader");
 }
 

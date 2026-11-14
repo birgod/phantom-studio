@@ -14,8 +14,7 @@ bool PhAxisPlugin::initialize() {
 void PhAxisPlugin::finalize() {
   if (!_initialized)
     return;
-  // Their threads run this module's code, which is unmapped next.
-  PhAxisCameraResource::stopAll();
+  // The cameras' threads are stopped by the plugin server before this.
   _initialized = false;
 }
 

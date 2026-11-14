@@ -61,13 +61,13 @@ struct PhObjectDetectorComponent2d::Impl {
   uint64_t foundSequence = 0;
   // Feeds the worker held, to be let go of by the scene thread.
   std::vector<std::shared_ptr<PhCameraFeed>> retired;
-  std::string workerStatus = "Not in use.";
+  PhDiagnostic workerStatus = PhDiagnostic::notInUse();
 
   bool showBoxes = true;
   // The scene thread's: what the property says.
   std::vector<PhDetection> detections;
   uint64_t takenSequence = 0;
-  std::string status = "Not in use.";
+  PhStatus status;
   int framesDetected = 0;
 
   std::jthread worker;
@@ -87,9 +87,9 @@ struct PhObjectDetectorComponent2d::Impl {
     retired.clear();
   }
 
-  void report(std::string text) {
+  void report(PhDiagnostic diagnostic) {
     std::lock_guard lock(mutex);
-    workerStatus = std::move(text);
+    workerStatus = std::move(diagnostic);
   }
 
   void run(std::stop_token stop);
@@ -135,7 +135,7 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
       iou = overlap;
       keep = classes;
     }
-    const auto idle = [&](std::string why) {
+    const auto idle = [&](PhDiagnostic why) {
       report(std::move(why));
       std::this_thread::sleep_for(std::chrono::milliseconds(30));
     };
@@ -152,15 +152,16 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
             modelResource->openWorkerSession());
     }
     if (!detector) {
-      idle("Choose a detector model (.onnx: YOLOX or RT-DETR).");
+      idle(PhDiagnostic::info(
+          "Choose a detector model (.onnx: YOLOX or RT-DETR)."));
       continue;
     }
     if (!detector->isValid()) {
-      idle(detector->problem());
+      idle(PhDiagnostic::error(detector->problem()));
       continue;
     }
     if (!picture || !picture->hasFrame()) {
-      idle("Waiting for the camera's picture.");
+      idle(PhDiagnostic::info("Waiting for the camera's picture."));
       continue;
     }
     // Only a new picture is looked at again.
@@ -173,7 +174,7 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
 
     const auto image = picture->texture().acquireImage();
     if (!image || !image->isValid()) {
-      idle("The camera's picture could not be read.");
+      idle(PhDiagnostic::error("The camera's picture could not be read."));
       continue;
     }
     // ⚠️ The same picture drawn again is not new. Taking an answer redraws
@@ -204,15 +205,16 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
     std::lock_guard lock(mutex);
     this->found = std::move(found);
     ++foundSequence;
-    workerStatus =
+    workerStatus = PhDiagnostic::ok(
         std::format("{} found in {}x{}, {:.0f} ms.", this->found.size(),
-                    image->width(), image->height(), ms);
+                    image->width(), image->height(), ms));
   }
   letGo();
 }
 
 PhObjectDetectorComponent2d::PhObjectDetectorComponent2d()
     : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
   _impl->owner = this;
 }
 
@@ -295,8 +297,8 @@ std::string PhObjectDetectorComponent2d::getSummary() const {
   return summary;
 }
 
-const std::string &PhObjectDetectorComponent2d::getStatus() const {
-  return _impl->status;
+PhDiagnostic PhObjectDetectorComponent2d::getStatus() const {
+  return _impl->status.get();
 }
 
 int PhObjectDetectorComponent2d::getFramesDetected() const {
@@ -309,7 +311,7 @@ int PhObjectDetectorComponent2d::getFramesDetected() const {
 bool PhObjectDetectorComponent2d::hasLiveContent() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->foundSequence != _impl->takenSequence ||
-         _impl->workerStatus != _impl->status;
+         _impl->workerStatus != _impl->status.get();
 }
 
 void PhObjectDetectorComponent2d::onUpdateContent() {
@@ -332,12 +334,8 @@ void PhObjectDetectorComponent2d::onUpdateContent() {
       notifyPropertyChanged("count");
       notifyPropertyChanged("summary");
     }
-    const std::string why = !camera ? "Needs a camera on this node."
-                                    : "Choose a detector model (.onnx).";
-    if (_impl->status != why) {
-      _impl->status = why;
-      notifyPropertyChanged("status");
-    }
+    _impl->status.info(!camera ? "Needs a camera on this node."
+                               : "Choose a detector model (.onnx).");
     return;
   }
 
@@ -355,7 +353,7 @@ void PhObjectDetectorComponent2d::onUpdateContent() {
   }
   _impl->start();
 
-  std::string status;
+  PhDiagnostic status;
   bool changed = false;
   {
     std::lock_guard lock(_impl->mutex);
@@ -371,10 +369,7 @@ void PhObjectDetectorComponent2d::onUpdateContent() {
     notifyPropertyChanged("count");
     notifyPropertyChanged("summary");
   }
-  if (status != _impl->status) {
-    _impl->status = std::move(status);
-    notifyPropertyChanged("status");
-  }
+  _impl->status.report(std::move(status));
 }
 
 void PhObjectDetectorComponent2d::onUnload() {

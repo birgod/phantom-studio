@@ -14,8 +14,6 @@ bool PhOpenXrPlugin::initialize() {
 void PhOpenXrPlugin::finalize() {
   if (!_initialized)
     return;
-  // Their sessions are threads running this module's code, unmapped next.
-  PhOpenXrDeviceResource::stopAll();
   _initialized = false;
 }
 

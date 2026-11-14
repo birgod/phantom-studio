@@ -25,9 +25,9 @@ void PhRosPlugin::finalize() {
     return;
   if (auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>())
     drops->unregisterFileImporter3d("urdf");
-  // Devices and graph nodes first: their nodes and subscriptions call into
-  // this module, which is unmapped right after this returns. Then ROS itself.
-  PhRosDeviceResource::stopAll();
+  // Graph nodes first (the plugin server has already stopped the devices):
+  // their subscriptions call into this module, which is unmapped right after
+  // this returns. Then ROS itself.
   PhRosLink::releaseAll();
   PhRosRuntime::shutdown();
   _initialized = false;

@@ -46,9 +46,9 @@ float ringOf(int raw) {
 }
 
 int rawOf(float ring) {
-  return static_cast<int>(std::lround(
-      kRingLow +
-      static_cast<double>(std::clamp(ring, 0.0f, 1.0f)) * (kRingHigh - kRingLow)));
+  return static_cast<int>(
+      std::lround(kRingLow + static_cast<double>(std::clamp(ring, 0.0f, 1.0f)) *
+                                 (kRingHigh - kRingLow)));
 }
 
 // A turn as one of the 49 speeds each way around 50.
@@ -113,8 +113,7 @@ class PanasonicCamera : public PhPtzCamera {
   double _tilt = 0.0;
 
   // One command and its answer, no sooner than the gap after the last.
-  bool send(const std::string &command, std::string &body,
-            std::string &error) {
+  bool send(const std::string &command, std::string &body, std::string &error) {
     const auto due = _lastSent + std::chrono::milliseconds(_settings.gapMs);
     if (const auto now = Clock::now(); now < due)
       std::this_thread::sleep_until(due);
@@ -171,8 +170,8 @@ public:
     }
     if (command.panSpeed || command.tiltSpeed) {
       const double sense = _settings.unitsPerDegree < 0.0 ? -1.0 : 1.0;
-      const int pan = speedOf(sense * command.panSpeed.value_or(0.0),
-                              _settings.fastestPan);
+      const int pan =
+          speedOf(sense * command.panSpeed.value_or(0.0), _settings.fastestPan);
       const int tilt = speedOf(sense * command.tiltSpeed.value_or(0.0),
                                _settings.fastestTilt);
       if (!tell(std::format("PTS{:02d}{:02d}", pan, tilt), error))
@@ -201,7 +200,8 @@ public:
     if (round % 10 == 9) {
       if (!send("D1", body, error))
         return false;
-      if (auto data = PhPanasonicPtz::answer(body, "d1"); data && !data->empty())
+      if (auto data = PhPanasonicPtz::answer(body, "d1");
+          data && !data->empty())
         reading.autoFocus = (*data)[0] == '1';
       return true;
     }
@@ -251,7 +251,7 @@ struct PhPanasonicPtzResource::Impl {
 PhPanasonicPtzResource::PhPanasonicPtzResource()
     : _impl(std::make_unique<Impl>()) {}
 
-PhPanasonicPtzResource::~PhPanasonicPtzResource() { stopCamera(); }
+PhPanasonicPtzResource::~PhPanasonicPtzResource() { stopDriver(); }
 
 std::unique_ptr<PhPtzCamera>
 PhPanasonicPtzResource::openCamera(std::string &why) {
@@ -279,7 +279,7 @@ PhPanasonicPtzResource::openCamera(std::string &why) {
         return;                                                                \
       _impl->settings.field = value;                                           \
     }                                                                          \
-    restartCamera();                                                           \
+    restartDriver();                                                           \
     notifyPropertyChanged(property);                                           \
   }
 PH_PANASONIC_SETTING(int, getPort, setPort, port, "port")
@@ -303,7 +303,7 @@ void PhPanasonicPtzResource::setHost(const std::string &host) {
       return;
     _impl->settings.host = host;
   }
-  restartCamera();
+  restartDriver();
   notifyPropertyChanged("host");
 }
 
@@ -312,7 +312,7 @@ void PhPanasonicPtzResource::setCommandGap(int milliseconds) {
     std::lock_guard lock(_impl->mutex);
     _impl->settings.gapMs = std::max(milliseconds, 0);
   }
-  restartCamera();
+  restartDriver();
 }
 
 PH_REGISTRATION {
@@ -344,6 +344,5 @@ PH_REGISTRATION {
             "means.")
       .property("fastestTilt", &R::getFastestTilt, &R::setFastestTilt)
       .meta(PhMeta::Min, 1.0)
-      .meta(PhMeta::Description,
-            "The head's fastest tilt, degrees a second.");
+      .meta(PhMeta::Description, "The head's fastest tilt, degrees a second.");
 }

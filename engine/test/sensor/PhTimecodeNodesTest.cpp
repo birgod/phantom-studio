@@ -254,8 +254,9 @@ TEST_F(VideoTimecode, ReadsTheLabelsAFeedCarries) {
   EXPECT_TRUE(latest->running);
   EXPECT_NEAR(latest->speed, 1.0, 0.01);
   EXPECT_EQ(latest->stamp.hostTimeNs, clock) << "the frame's own time";
-  EXPECT_NE(reader->getStatus().find("29.97 drop-frame"), std::string::npos)
-      << reader->getStatus();
+  EXPECT_NE(reader->getStatus().message.find("29.97 drop-frame"),
+            std::string::npos)
+      << reader->getStatus().message;
 
   // Paused on a frame: the label stands, and the code has stopped.
   for (int i = 0; i < 5; ++i)
@@ -287,8 +288,9 @@ TEST_F(VideoTimecode, SaysWhenTheFramesCarryNone) {
   for (int i = 0; i < 40; ++i)
     frame(std::nullopt, 25.0);
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  EXPECT_NE(reader->getStatus().find("carry no timecode"), std::string::npos)
-      << reader->getStatus();
+  EXPECT_NE(reader->getStatus().message.find("carry no timecode"),
+            std::string::npos)
+      << reader->getStatus().message;
   EXPECT_FALSE(reader->find<PhTimecodeSensor>()->latest());
 }
 

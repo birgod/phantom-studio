@@ -78,8 +78,9 @@ public:
 
   // To every servo in `data` at once; nothing answers, so false only when the
   // transport failed.
-  bool syncWrite(uint8_t address, uint8_t length,
-                 const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> &data);
+  bool
+  syncWrite(uint8_t address, uint8_t length,
+            const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> &data);
 
   // `wheels` stopped, then all of `servos` limp. Sent twice: nothing answers a
   // broadcast, so a packet lost on the wire would go unnoticed. False only when
@@ -89,8 +90,7 @@ public:
 
   // `length` bytes at `address` from each of `ids`. What answered is in
   // `data` (and its error byte in `errors`); NoReply when some did not.
-  Result syncRead(uint8_t address, uint8_t length,
-                  std::span<const uint8_t> ids,
+  Result syncRead(uint8_t address, uint8_t length, std::span<const uint8_t> ids,
                   std::map<uint8_t, std::vector<uint8_t>> &data,
                   std::map<uint8_t, uint8_t> *errors = nullptr);
 

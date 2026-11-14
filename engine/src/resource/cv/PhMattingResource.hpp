@@ -57,7 +57,6 @@ public:
   bool getDecontaminate() const;
   void setDecontaminate(bool on);
 
-  std::string getStatus() const;
   // Frames matted per second.
   float getRate() const;
 

@@ -473,7 +473,7 @@ TEST(PhInverseKinematicsComponent3d, PosesTheArmOntoTheTargetAndKeepsItsZero) {
   IkArm arm;
   const PhVector3d goal = planarTip(0.5, -0.8);
   arm.aimAt(goal);
-  EXPECT_TRUE(arm.ik->isReached()) << arm.ik->getStatus();
+  EXPECT_TRUE(arm.ik->isReached()) << arm.ik->getStatus().message;
   EXPECT_LT(distance(worldOf(*arm.tip), goal + PhVector3d(5.0, 0.0, 0.0)),
             2e-3);
   const auto coordinates = arm.ik->getCoordinates();
@@ -508,8 +508,8 @@ TEST(PhInverseKinematicsComponent3d, SaysHowFarATargetOutOfReachIs) {
   IkArm arm;
   arm.aimAt(PhVector3d(0.0, 1.0, 0.0));
   EXPECT_FALSE(arm.ik->isReached());
-  EXPECT_NE(arm.ik->getStatus().find("450"), std::string::npos)
-      << arm.ik->getStatus();
+  EXPECT_NE(arm.ik->getStatus().message.find("450"), std::string::npos)
+      << arm.ik->getStatus().message;
 }
 
 TEST(PhCreateIkTargetCommand, PutsATargetOnTheTipAndTakesItBack) {
@@ -692,7 +692,7 @@ TEST(PhInverseKinematicsComponent3d, TurnsASkeletonsBones) {
   const PhVector3f goal(0.2f, 1.3f, 0.25f);
   s.aim(goal);
   component->updateContent();
-  EXPECT_TRUE(component->isReached()) << component->getStatus();
+  EXPECT_TRUE(component->isReached()) << component->getStatus().message;
   EXPECT_LT((worldPos(*s.hand) - goal).norm(), 2e-3f);
   // The pose saved is the one the author left.
   ASSERT_NE(s.upper->savedPose(), nullptr);
@@ -722,7 +722,8 @@ TEST(PhTwoBoneIkComponent3d, PutsTheHandOnTheTarget) {
   const PhVector3f goal(0.25f, 1.2f, 0.2f);
   s.aim(goal);
   s.ik->updateContent();
-  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-4f) << s.ik->getStatus();
+  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-4f)
+      << s.ik->getStatus().message;
   // The bones keep their lengths.
   EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f, 1e-5f);
   EXPECT_NEAR((worldPos(*s.hand) - worldPos(*s.fore)).norm(), 0.25f, 1e-5f);
@@ -763,7 +764,8 @@ TEST(PhTwoBoneIkComponent3d, StretchesToATargetOutOfReach) {
   s.aim(goal);
   s.ik->setMaxStretch(1.5);
   s.ik->updateContent();
-  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f) << s.ik->getStatus();
+  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f)
+      << s.ik->getStatus().message;
   EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f * 1.3f,
               1e-3f);
   EXPECT_NEAR((worldPos(*s.hand) - worldPos(*s.fore)).norm(), 0.25f * 1.3f,
@@ -796,7 +798,8 @@ TEST(PhTwoBoneIkComponent3d, SquashesToATargetNearerThanItFolds) {
   EXPECT_GT((worldPos(*s.hand) - goal).norm(), 0.01f) << "folded, not there";
   s.ik->setMaxStretch(2.0);
   s.ik->updateContent();
-  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f) << s.ik->getStatus();
+  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f)
+      << s.ik->getStatus().message;
   EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f * 0.6f,
               1e-3f);
   EXPECT_NEAR((worldPos(*s.hand) - worldPos(*s.fore)).norm(), 0.25f * 0.6f,

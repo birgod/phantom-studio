@@ -146,20 +146,22 @@ bool PhProjectorCalibratorResource::capture() {
     auto *projected = _impl->projected.get();
     if (printed && projected &&
         phBoardsConfusable(printed->getBoard(), projected->getBoard())) {
-      say("Each of the two boards would be read as the other. Give the "
-          "projected board another dictionary, or another pattern.");
+      say(PhDiagnostic::error(
+          "Each of the two boards would be read as the other. Give the "
+          "projected board another dictionary, or another pattern."));
       return false;
     }
     if (projected &&
         projected->getSizing() != PhCalibrationBoardSizing::Screen) {
-      say("The projected board has to be sized for a Screen, so its pixels are "
-          "known.");
+      say(PhDiagnostic::error(
+          "The projected board has to be sized for a Screen, so its pixels are "
+          "known."));
       return false;
     }
   }
   const std::vector<PhBoardDetection> found = detections();
   if (found.size() < 2) {
-    say("Choose both boards, and show them to the camera.");
+    say(PhDiagnostic::info("Choose both boards, and show them to the camera."));
     return false;
   }
   const auto corners = [](const PhBoardDetection &d) {
@@ -167,9 +169,10 @@ bool PhProjectorCalibratorResource::capture() {
   };
   const int least = _impl->minCorners;
   if (corners(found[0]) < least || corners(found[1]) < least) {
-    say(std::format("{} printed and {} projected corners in view; a view needs "
+    say(PhDiagnostic::warning(
+        std::format("{} printed and {} projected corners in view; a view needs "
                     "{} of each.",
-                    corners(found[0]), corners(found[1]), least));
+                    corners(found[0]), corners(found[1]), least)));
     return false;
   }
   size_t count;
@@ -178,11 +181,12 @@ bool PhProjectorCalibratorResource::capture() {
     _impl->views.push_back({phBoardViewOf(found[0]), phBoardViewOf(found[1])});
     count = _impl->views.size();
   }
-  say(count < kFewestViews
+  say(PhDiagnostic::info(
+      count < kFewestViews
           ? std::format("{} views. Move and tilt the surface between each.",
                         count)
           : std::format("{} views. Solve when there are enough angles.",
-                        count));
+                        count)));
   notifyPropertyChanged("views");
   return true;
 }
@@ -197,14 +201,16 @@ bool PhProjectorCalibratorResource::scanView() {
     hasPrinted = _impl->printed.get() != nullptr;
   }
   if (!server || !server->hasProvider()) {
-    say("Nothing here can find a board: enable the OpenCV plugin.");
+    say(PhDiagnostic::error(
+        "Nothing here can find a board: enable the OpenCV plugin."));
     return false;
   }
   if (!scanner.get() || !hasPrinted) {
-    say("Choose a printed board and a Structured Light asset.");
+    say(PhDiagnostic::info(
+        "Choose a printed board and a Structured Light asset."));
     return false;
   }
-  say("Scanning: hold the surface still.");
+  say(PhDiagnostic::info("Scanning: hold the surface still."));
   _impl->scanInProgress = true;
   auto *scanning = scanner.get();
   const bool started = scanning->scan([this, scanning](bool worked) {
@@ -226,9 +232,10 @@ bool PhProjectorCalibratorResource::scanView() {
         found.height = white->height();
       }
       if (static_cast<int>(found.ids.size()) < least) {
-        say(std::format("Scanned, but {} corners of the printed board could be "
+        say(PhDiagnostic::warning(
+            std::format("Scanned, but {} corners of the printed board could be "
                         "found; a view needs {}.",
-                        found.ids.size(), least));
+                        found.ids.size(), least)));
       } else {
         float left = found.pixels[0].x(), right = left;
         float top = found.pixels[0].y(), bottom = top;
@@ -276,19 +283,21 @@ bool PhProjectorCalibratorResource::scanView() {
           _impl->views.push_back(std::move(view));
           views = _impl->views.size();
         }
-        say(std::format("{} views, the last of {} points. Move and tilt the "
+        say(PhDiagnostic::info(
+            std::format("{} views, the last of {} points. Move and tilt the "
                         "surface between each.",
-                        views, count));
+                        views, count)));
         notifyPropertyChanged("views");
       }
     } else {
-      say("The scan did not work: " + scanning->getStatus());
+      say(PhDiagnostic::error("The scan did not work: " +
+                              scanning->getStatus().message));
     }
     _impl->scanInProgress = false;
   });
   if (!started) {
     _impl->scanInProgress = false;
-    say("A scan is already running.");
+    say(PhDiagnostic::warning("A scan is already running."));
     return false;
   }
   return true;
@@ -301,7 +310,7 @@ void PhProjectorCalibratorResource::clearViews() {
     _impl->viewErrors.clear();
     _impl->intrinsics = {};
   }
-  say("Views cleared.");
+  say(PhDiagnostic::info("Views cleared."));
   notifyPropertyChanged("views");
 }
 
@@ -322,12 +331,13 @@ void PhProjectorCalibratorResource::removeWorstView() {
     }
   }
   if (!worst) {
-    say("Solve first: that says which view fits worst.");
+    say(PhDiagnostic::info("Solve first: that says which view fits worst."));
     return;
   }
   notifyPropertyChanged("views");
   if (solve())
-    say(std::format("Dropped view {}. {}", worst, getSolution()));
+    say(PhDiagnostic::ok(
+        std::format("Dropped view {}. {}", worst, getSolution())));
 }
 
 std::vector<double> PhProjectorCalibratorResource::getViewErrors() const {
@@ -338,7 +348,8 @@ std::vector<double> PhProjectorCalibratorResource::getViewErrors() const {
 bool PhProjectorCalibratorResource::solve() {
   auto *server = calibrationServer();
   if (!server || !server->hasProvider()) {
-    say("Nothing here can solve: enable the OpenCV plugin.");
+    say(PhDiagnostic::error(
+        "Nothing here can solve: enable the OpenCV plugin."));
     return false;
   }
   PhCalibrationBoardResource *printedResource;
@@ -351,11 +362,12 @@ bool PhProjectorCalibratorResource::solve() {
     views = _impl->views;
   }
   if (!printedResource) {
-    say("Choose the printed board.");
+    say(PhDiagnostic::info("Choose the printed board."));
     return false;
   }
   if (views.size() < kFewestViews) {
-    say(std::format("Solving needs at least {} views.", kFewestViews));
+    say(PhDiagnostic::info(
+        std::format("Solving needs at least {} views.", kFewestViews)));
     return false;
   }
   const PhCalibrationBoard printed = printedResource->getBoard();
@@ -370,7 +382,7 @@ bool PhProjectorCalibratorResource::solve() {
       continue;
     }
     if (width != 0 && (width != view.scanWidth || height != view.scanHeight)) {
-      say("These views were scanned at different sizes.");
+      say(PhDiagnostic::error("These views were scanned at different sizes."));
       return false;
     }
     width = view.scanWidth;
@@ -378,16 +390,18 @@ bool PhProjectorCalibratorResource::solve() {
   }
   if (anyBoards) {
     if (!projectedResource) {
-      say("Choose the projected board.");
+      say(PhDiagnostic::info("Choose the projected board."));
       return false;
     }
     if (projectedResource->getSizing() != PhCalibrationBoardSizing::Screen) {
-      say("The projected board has to be sized to the projector's screen.");
+      say(PhDiagnostic::error(
+          "The projected board has to be sized to the projector's screen."));
       return false;
     }
     if (width != 0 && (width != projectedResource->getScreenWidth() ||
                        height != projectedResource->getScreenHeight())) {
-      say("The scans and the projected board are of different sizes.");
+      say(PhDiagnostic::error(
+          "The scans and the projected board are of different sizes."));
       return false;
     }
     width = projectedResource->getScreenWidth();
@@ -404,7 +418,8 @@ bool PhProjectorCalibratorResource::solve() {
     const PhCameraIntrinsics camera =
         cameraLens(view.printed.width, view.printed.height);
     if (!camera.isValid()) {
-      say("The camera's lens is not known: solve it with a Lens Calibrator.");
+      say(PhDiagnostic::info(
+          "The camera's lens is not known: solve it with a Lens Calibrator."));
       return false;
     }
     PhCalibrationView seen;
@@ -450,7 +465,8 @@ bool PhProjectorCalibratorResource::solve() {
     }
   }
   if (thrown.size() < kFewestViews) {
-    say("Too few views could be used: is the camera's lens the right one?");
+    say(PhDiagnostic::error(
+        "Too few views could be used: is the camera's lens the right one?"));
     return false;
   }
 
@@ -463,7 +479,7 @@ bool PhProjectorCalibratorResource::solve() {
   const PhIntrinsicsSolution lens =
       server->solveIntrinsics(thrown, width, height, options);
   if (!lens.solved) {
-    say("Could not solve: " + lens.error);
+    say(PhDiagnostic::error("Could not solve: " + lens.error));
     return false;
   }
   std::vector<PhMatrix4f> relations;
@@ -474,7 +490,7 @@ bool PhProjectorCalibratorResource::solve() {
                              opticalFromSurface[v].inverse().toEigen());
   }
   if (relations.empty()) {
-    say("Could not place the projector.");
+    say(PhDiagnostic::error("Could not place the projector."));
     return false;
   }
   std::vector<double> errors(views.size(), -1.0);
@@ -487,7 +503,8 @@ bool PhProjectorCalibratorResource::solve() {
     _impl->rms = lens.rms;
     _impl->viewErrors = std::move(errors);
   }
-  say(std::format("Solved: {:.3f} px from {} views.", lens.rms, thrown.size()));
+  say(PhDiagnostic::ok(std::format("Solved: {:.3f} px from {} views.", lens.rms,
+                                   thrown.size())));
   notifyPropertyChanged("solution");
   return true;
 }
@@ -567,23 +584,27 @@ bool PhProjectorCalibratorResource::solveFromScan() {
     solveShift = _impl->solveShift;
   }
   if (!scanner.get()) {
-    say("Choose a Structured Light asset, and scan something with depth: a "
-        "corner, a set.");
+    say(PhDiagnostic::info(
+        "Choose a Structured Light asset, and scan something with depth: a "
+        "corner, a set."));
     return false;
   }
   if (!(baseline > 0.0f)) {
-    say("Measure the distance between the camera's lens and the projector's "
-        "and give it as the Baseline: nothing seen says how big things are.");
+    say(PhDiagnostic::info(
+        "Measure the distance between the camera's lens and the projector's "
+        "and give it as the Baseline: nothing seen says how big things are."));
     return false;
   }
   const PhProjectionSamples samples = scanner->getSamples();
   if (!samples.isValid()) {
-    say("The Structured Light asset has no scan: scan first.");
+    say(PhDiagnostic::error(
+        "The Structured Light asset has no scan: scan first."));
     return false;
   }
   const PhCameraIntrinsics camera = cameraLens(samples.width, samples.height);
   if (!camera.isValid()) {
-    say("The camera's lens is not known: solve it with a Lens Calibrator.");
+    say(PhDiagnostic::info(
+        "The camera's lens is not known: solve it with a Lens Calibrator."));
     return false;
   }
 
@@ -617,7 +638,7 @@ bool PhProjectorCalibratorResource::solveFromScan() {
   options.baseline = baseline;
   const PhTwoViewSolution solution = phSolveTwoViews(seen, thrown, options);
   if (!solution.solved) {
-    say("Could not solve: " + solution.error + ".");
+    say(PhDiagnostic::error("Could not solve: " + solution.error + "."));
     return false;
   }
   {
@@ -627,7 +648,7 @@ bool PhProjectorCalibratorResource::solveFromScan() {
     _impl->rms = solution.rms;
   }
   const PhCameraIntrinsics &k = solution.second;
-  say(std::format(
+  say(PhDiagnostic::ok(std::format(
       "Solved from {} of {} places, {:.3f} px: throw ratio {:.3f}{}, lens "
       "shift {:.3f}{}.",
       solution.inliers, solution.pairs, solution.rms, k.fx / k.width,
@@ -637,7 +658,7 @@ bool PhProjectorCalibratorResource::solveFromScan() {
       2.0f * (k.cy + 0.5f) / k.height - 1.0f,
       options.solveCentreY
           ? std::format(" (±{:.1f} px)", solution.centreUncertainty)
-          : std::string(" (given)")));
+          : std::string(" (given)"))));
   notifyPropertyChanged("solution");
   return true;
 }

@@ -359,13 +359,13 @@ TEST(PhTrackingDelayResource, MeasuresARigAndGivesTheAnswersToWhatFollowsIt) {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
   });
-  ASSERT_TRUE(meter->measureAndWait()) << meter->getStatus();
+  ASSERT_TRUE(meter->measureAndWait()) << meter->getStatus().message;
   sender.request_stop();
   sender.join();
-  std::cout << meter->getStatus() << "\n";
-  ASSERT_TRUE(meter->hasPoseDelay()) << meter->getStatus();
+  std::cout << meter->getStatus().message << "\n";
+  ASSERT_TRUE(meter->hasPoseDelay()) << meter->getStatus().message;
   EXPECT_NEAR(meter->getPoseDelay(), poseTruth, 0.012);
-  ASSERT_TRUE(meter->hasLensDelay()) << meter->getStatus();
+  ASSERT_TRUE(meter->hasLensDelay()) << meter->getStatus().message;
   EXPECT_NEAR(meter->getLensDelay(), lensTruth, 0.03);
 
   auto pose = std::make_shared<PhTrackedPoseComponent3d>();
@@ -396,7 +396,7 @@ TEST(PhTrackingDelayResource, SaysWhatItNeeds) {
   for (int i = 0; i < 200 && meter.isMeasuring(); ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   EXPECT_FALSE(meter.isMeasuring());
-  EXPECT_NE(meter.getStatus().find("Choose"), std::string::npos)
-      << meter.getStatus();
+  EXPECT_NE(meter.getStatus().message.find("Choose"), std::string::npos)
+      << meter.getStatus().message;
   EXPECT_FALSE(meter.hasPoseDelay());
 }

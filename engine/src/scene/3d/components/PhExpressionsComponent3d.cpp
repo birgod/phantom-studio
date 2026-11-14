@@ -29,17 +29,14 @@ struct PhExpressionsComponent3d::Impl {
   std::map<std::string, std::string> targets;
   double weight = 1.0;
   bool driving = false; // live weights laid on the morph targets
-
-  mutable std::mutex statusMutex;
-  std::string status;
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
 };
 
 PhExpressionsComponent3d::PhExpressionsComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhExpressionsComponent3d::~PhExpressionsComponent3d() = default;
 
@@ -93,9 +90,8 @@ void PhExpressionsComponent3d::setWeight(double weight) {
   notifyPropertyChanged("weight");
 }
 
-std::string PhExpressionsComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhExpressionsComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 bool PhExpressionsComponent3d::hasLiveContent() const {
@@ -106,22 +102,24 @@ void PhExpressionsComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
   PhMorphTargetsComponent3d *morphs = morphsOf(getNode());
-  const auto letGo = [&](std::string why) {
+  const auto letGo = [&](PhDiagnostic why) {
     if (morphs && impl.driving)
       morphs->setLiveWeights({});
     impl.driving = false;
     impl.report(std::move(why));
   };
   if (!morphs)
-    return letGo("No blend shapes here: add Morph Targets beside it.");
+    return letGo(PhDiagnostic::error(
+        "No blend shapes here: add Morph Targets beside it."));
   auto *device = impl.device.get();
   if (!device)
-    return letGo("Choose a device with expressions.");
+    return letGo(PhDiagnostic::info("Choose a device with expressions."));
   auto sensor = device->find<PhExpressionSensor>(impl.sensor);
   auto frame = sensor ? sensor->latest() : nullptr;
   if (!frame)
-    return letGo(sensor ? "Waiting for the device's expressions."
-                        : "The device has no Expressions sensor.");
+    return letGo(
+        sensor ? PhDiagnostic::warning("Waiting for the device's expressions.")
+               : PhDiagnostic::error("The device has no Expressions sensor."));
 
   // The mesh's targets, to match the expressions' names against.
   std::vector<std::string> names;
@@ -155,8 +153,9 @@ void PhExpressionsComponent3d::onUpdateContent() {
   }
   morphs->setLiveWeights(std::move(live));
   impl.driving = true;
-  impl.report(std::format("{} of {} expressions on blend shapes.", matched,
-                          frame->weights.size()));
+  impl.report(
+      PhDiagnostic::ok(std::format("{} of {} expressions on blend shapes.",
+                                   matched, frame->weights.size())));
 }
 
 void PhExpressionsComponent3d::onLoad() { PhComponent3d::onLoad(); }

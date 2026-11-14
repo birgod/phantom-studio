@@ -69,7 +69,7 @@ TEST(PhantomAzureKinectBundle, RunsFromWhereverItIsCopied) {
       std::this_thread::sleep_for(300ms);
       if (connected.empty()) {
         EXPECT_FALSE(camera->isStreaming());
-        EXPECT_EQ(camera->getStatus(), "no camera connected");
+        EXPECT_EQ(camera->getStatus().message, "no camera connected");
       }
       camera->disable();
     }

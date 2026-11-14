@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhComponent3d.hpp>
+#include <PhDiagnostic.hpp>
 #include <memory>
 #include <string>
 
@@ -44,7 +45,7 @@ public:
   void clearQueue();
 
   int getQueued() const;
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   // Every performer's generation is let finish: the plugin is about to go.
   static void joinAll();

@@ -148,21 +148,13 @@ struct PhPointCloudTrackerResource::Impl {
   PhObjectTrackerOptions options;
   float backgroundMargin = 0.03f;
   std::vector<float> background;
-  std::string status = "Not in use.";
 
   std::atomic<bool> floorAsked{false};
   std::atomic<bool> learnAsked{false};
   std::atomic<bool> learning{false};
-  std::jthread worker;
 
-  void say(const std::string &text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = text;
-    }
-    owner->notifyPropertyChanged("status");
+  void say(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   // Height, tilt and roll from each source's floor, written into the
@@ -222,12 +214,12 @@ struct PhPointCloudTrackerResource::Impl {
       owner->notifyPropertyChanged("positions");
       owner->notifyPropertyChanged("rotations");
     }
-    say(report.empty() ? std::string("Nothing was seen to find a floor in.")
-                       : report);
+    say(report.empty()
+            ? PhDiagnostic::warning("Nothing was seen to find a floor in.")
+            : PhDiagnostic::ok(report));
   }
 
   void run(std::stop_token stop) {
-    PhThread::setCurrentThreadName("CloudTracker");
     PhObjectTracker tracker;
     PhZoneDwell dwell;
     PhVideoFramePool pool;
@@ -512,13 +504,14 @@ struct PhPointCloudTrackerResource::Impl {
       const double elapsed = secondsSince(lastReport);
       if (elapsed >= 1.0) {
         if (Clock::now() >= quietUntil)
-          say(sensors.empty() ? std::string("Choose the sensors.")
+          say(sensors.empty() ? PhDiagnostic::info("Choose the sensors.")
               : alive == 0
-                  ? std::string("No sensor is sending.")
-                  : std::format("{} of {} sensors, {} objects, {:.1f} steps "
-                                "a second, {} of {} points over the floor.",
-                                alive, sensors.size(), frame.objects.size(),
-                                steps / elapsed, kept.size(), total));
+                  ? PhDiagnostic::warning("No sensor is sending.")
+                  : PhDiagnostic::ok(std::format(
+                        "{} of {} sensors, {} objects, {:.1f} steps a second, "
+                        "{} of {} points over the floor.",
+                        alive, sensors.size(), frame.objects.size(),
+                        steps / elapsed, kept.size(), total)));
         lastReport = Clock::now();
         steps = 0;
       }
@@ -654,12 +647,7 @@ PhPointCloudTrackerResource::PhPointCloudTrackerResource()
   setSensors({_impl->objects, _impl->points, _impl->map});
 }
 
-PhPointCloudTrackerResource::~PhPointCloudTrackerResource() {
-  if (_impl->worker.joinable()) {
-    _impl->worker.request_stop();
-    _impl->worker.join();
-  }
-}
+PhPointCloudTrackerResource::~PhPointCloudTrackerResource() { stopWorker(); }
 
 std::vector<std::shared_ptr<PhSensorSourceResource>>
 PhPointCloudTrackerResource::getSources() const {
@@ -779,42 +767,32 @@ PH_CLOUD_TRACKER_VALUE(std::vector<float>, Background,
 
 void PhPointCloudTrackerResource::findFloor() {
   _impl->floorAsked = true;
-  _impl->say(isEnabled()
-                 ? std::string("Looking for the floor.")
-                 : std::string("It looks for the floor once it is in use."));
+  _impl->say(isEnabled() ? PhDiagnostic::info("Looking for the floor.")
+                         : PhDiagnostic::info(
+                               "It looks for the floor once it is in use."));
 }
 
 void PhPointCloudTrackerResource::learnBackground() {
   _impl->learnAsked = true;
-  _impl->say("Learning what is always there. Nothing should be in view.");
+  _impl->say(PhDiagnostic::info(
+      "Learning what is always there. Nothing should be in view."));
 }
 
 void PhPointCloudTrackerResource::clearBackground() {
   setBackground({});
-  _impl->say("Forgot the background.");
+  _impl->say(PhDiagnostic::ok("Forgot the background."));
 }
 
 bool PhPointCloudTrackerResource::isLearning() const {
   return _impl->learning || _impl->learnAsked;
 }
 
-std::string PhPointCloudTrackerResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
-}
-
 void PhPointCloudTrackerResource::onEnable() {
-  _impl->worker = std::jthread(
-      [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
+  startWorker("CloudTracker",
+              [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
 }
 
-void PhPointCloudTrackerResource::onDisable() {
-  if (_impl->worker.joinable()) {
-    _impl->worker.request_stop();
-    _impl->worker.join();
-  }
-  setStreaming(false);
-}
+void PhPointCloudTrackerResource::onDisable() { stopWorker(); }
 
 #define PH_CLOUD_TRACKER_PROPERTY(name, Name)                                  \
   property(name, &PhPointCloudTrackerResource::get##Name,                      \
@@ -967,8 +945,6 @@ PH_REGISTRATION {
             "Metres above what is always there that still counts as it.")
       .PH_CLOUD_TRACKER_PROPERTY("background", Background)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("status", &PhPointCloudTrackerResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("isLearning", &PhPointCloudTrackerResource::isLearning)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)

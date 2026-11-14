@@ -49,10 +49,6 @@ public:
   bool getUseLidarClock() const;
   void setUseLidarClock(bool enabled);
 
-  // Stop every scanner this module is driving. Called by the plugin before it
-  // is unloaded: the drivers' threads run this module's code.
-  static void stopAll();
-
 protected:
   std::unique_ptr<PhLidar> openLidar(const PhLidarConfig &config,
                                      const PhLidarSensors &sensors,

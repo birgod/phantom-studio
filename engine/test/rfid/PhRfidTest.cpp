@@ -135,7 +135,7 @@ public:
   std::atomic<int> opens{0};
   std::atomic<bool> openFails{false};
 
-  ~MockReaderDevice() override { stopReader(); }
+  ~MockReaderDevice() override { stopDriver(); }
 
   void presentTag(const PhRfidTag &tag, const std::string &memory = {}) {
     {
@@ -166,7 +166,7 @@ public:
   }
 
   // What a property setter does when the reader it names changes.
-  void retarget() { readerChanged(); }
+  void retarget() { restartDriver(); }
 
 protected:
   std::unique_ptr<PhRfidReader> openReader() override {
@@ -328,7 +328,7 @@ TEST(PhRfidReaderResource, AReaderThatFailsAtOnceDoesNotSpin) {
   };
   struct FailingDevice : PhRfidReaderResource {
     std::atomic<int> polls{0};
-    ~FailingDevice() override { stopReader(); }
+    ~FailingDevice() override { stopDriver(); }
     std::unique_ptr<PhRfidReader> openReader() override {
       return std::make_unique<FailingReader>(&polls);
     }
@@ -361,21 +361,20 @@ TEST(PhRfidReaderResource, ReopensWhenItsSettingsChange) {
   device.disable();
 }
 
-TEST(PhRfidReaderResource, StopAllStopsTheReadersAPluginPicks) {
-  MockReaderDevice picked, other;
-  picked.enable();
-  other.enable();
-  ASSERT_TRUE(
-      waitFor([&] { return picked.isStreaming() && other.isStreaming(); }));
+TEST(PhRfidReaderResource, TheEngineStopsTheReadersOfAPlugin) {
+  MockReaderDevice reader;
+  reader.enable();
+  ASSERT_TRUE(waitFor([&] { return reader.isStreaming(); }));
 
-  // What a plugin does from finalize(), right before it is unmapped: nothing of
-  // its may still be running when this returns.
-  PhRfidReaderResource::stopAll(
-      [&](PhRfidReaderResource &reader) { return &reader == &picked; });
-  EXPECT_FALSE(picked.isStreaming());
-  EXPECT_TRUE(other.isStreaming());
-  picked.disable();
-  other.disable();
+  // What the plugin server does for a plugin's types before finalize() and
+  // before the unmap: nothing of theirs may still run when this returns.
+  PhSensorSourceResource::stopWorkersOf(
+      [](const PhTypeInfo *) { return false; });
+  EXPECT_TRUE(reader.isStreaming());
+  PhSensorSourceResource::stopWorkersOf(
+      [](const PhTypeInfo *) { return true; });
+  EXPECT_FALSE(reader.isStreaming());
+  reader.disable();
 }
 
 // ── Read node ────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhComponent3d.hpp>
+#include <PhDiagnostic.hpp>
 #include <PhRef.hpp>
 #include <memory>
 
@@ -24,7 +25,7 @@ public:
   void setNearPlane(float nearPlane);
   float getFarPlane() const;
   void setFarPlane(float farPlane);
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   void onUpdateContent() override;
   bool hasLiveContent() const override;

@@ -59,7 +59,6 @@ public:
   PhFlowColours getColours() const;
   void setColours(PhFlowColours colours);
 
-  std::string getStatus() const;
   // Flows found per second.
   float getRate() const;
 

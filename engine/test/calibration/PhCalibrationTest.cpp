@@ -367,12 +367,12 @@ TEST_F(PhCalibrationFixture, WithNoProviderItSaysWhatIsMissing) {
   const auto solution = server->solveIntrinsics({}, 64, 48, {});
   EXPECT_FALSE(solution.solved);
   EXPECT_NE(solution.error.find("OpenCV"), std::string::npos);
-  EXPECT_NE(board->getStatus().find("OpenCV"), std::string::npos);
+  EXPECT_NE(board->getStatus().message.find("OpenCV"), std::string::npos);
   EXPECT_EQ(board->acquireImage(), nullptr);
 
   calibrator->enable();
   EXPECT_TRUE(waitFor([&] {
-    return calibrator->getStatus().find("OpenCV") != std::string::npos;
+    return calibrator->getStatus().message.find("OpenCV") != std::string::npos;
   }));
   calibrator->disable();
 }
@@ -435,12 +435,13 @@ TEST_F(PhCalibrationFixture, ItCapturesWhatIsInViewAndSaysWhenItCannot) {
 
   showAndWait(0);
   EXPECT_FALSE(calibrator->capture());
-  EXPECT_NE(calibrator->getStatus().find("no board"), std::string::npos);
+  EXPECT_NE(calibrator->getStatus().message.find("no board"),
+            std::string::npos);
 
   calibrator->setMinCorners(1000);
   showAndWait(10);
   EXPECT_FALSE(calibrator->capture());
-  EXPECT_NE(calibrator->getStatus().find("corners"), std::string::npos);
+  EXPECT_NE(calibrator->getStatus().message.find("corners"), std::string::npos);
   EXPECT_EQ(calibrator->getViewCount(), 0);
 
   calibrator->setMinCorners(12);
@@ -468,7 +469,8 @@ TEST_F(PhCalibrationFixture, WhyACaptureFailedStaysUpWhileItKeepsLooking) {
     camera->show(0);
     return output->frameCount() > before + 3;
   }));
-  EXPECT_NE(calibrator->getStatus().find("no board"), std::string::npos);
+  EXPECT_NE(calibrator->getStatus().message.find("no board"),
+            std::string::npos);
 }
 
 TEST_F(PhCalibrationFixture, AutoCaptureTakesAStillBoardOnlyWhereItIsNew) {
@@ -500,7 +502,8 @@ TEST_F(PhCalibrationFixture, SolvingAsksForTheBoardsPointsAndKeepsTheAnswer) {
   calibrator->enable();
 
   EXPECT_FALSE(calibrator->solveAndWait());
-  EXPECT_NE(calibrator->getStatus().find("at least"), std::string::npos);
+  EXPECT_NE(calibrator->getStatus().message.find("at least"),
+            std::string::npos);
 
   for (const int where : {4, 8, 12}) {
     showAndWait(where);
@@ -545,7 +548,7 @@ TEST_F(PhCalibrationFixture, ThePictureChangingSizeIsSaid) {
     return latest && latest->image->width() == 128;
   }));
   EXPECT_FALSE(calibrator->capture());
-  EXPECT_NE(calibrator->getStatus().find("128x96"), std::string::npos);
+  EXPECT_NE(calibrator->getStatus().message.find("128x96"), std::string::npos);
 }
 
 // Shot once, solved as often as you like: the views come back with the asset.
@@ -656,11 +659,11 @@ TEST_F(PhCalibrationFixture, ASolutionJoinsALensAtItsPosition) {
   calibrator->setAutoCapture(false);
   // Nothing to add to yet, then nothing to add.
   EXPECT_FALSE(calibrator->addToLens());
-  EXPECT_NE(calibrator->getStatus().find("lens"), std::string::npos);
+  EXPECT_NE(calibrator->getStatus().message.find("lens"), std::string::npos);
   auto lens = std::make_shared<PhLensResource>();
   calibrator->setLens(PhRef<PhLensResource>(lens));
   EXPECT_FALSE(calibrator->addToLens());
-  EXPECT_NE(calibrator->getStatus().find("Solve"), std::string::npos);
+  EXPECT_NE(calibrator->getStatus().message.find("Solve"), std::string::npos);
 
   calibrator->enable();
   for (const int where : {4, 8, 12}) {

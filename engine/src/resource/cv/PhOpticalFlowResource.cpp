@@ -49,35 +49,27 @@ struct PhOpticalFlowResource::Impl {
   float maxMotion = 0.02f;
   PhFlowColours colours = PhFlowColours::Wheel;
 
-  std::jthread worker;
   std::atomic<float> rate{0.0f};
 
-  mutable std::mutex statusMutex;
-  std::string status = "Not in use.";
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
+  void report(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   void start() {
-    stop();
-    worker = std::jthread([this](std::stop_token stop) { run(stop); });
+    owner->stopWorker();
+    owner->startWorker(
+        "Optical Flow", [this](std::stop_token stop) { run(stop); },
+        PhThread::Priority::Low);
   }
   void stop() {
-    if (worker.joinable()) {
-      worker.request_stop();
-      worker.join();
-    }
+    owner->stopWorker();
     rate = 0.0f;
-    owner->setStreaming(false);
   }
 
   void run(std::stop_token stop);
 };
 
 void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
-  PhThread::setCurrentThreadName("Optical Flow");
-  PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
 
   // The step is made here and lives here: it is a plugin's object, and goes
   // with this thread.
@@ -114,7 +106,7 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
       frameMaxMotion = maxMotion;
       frameColours = colours;
     }
-    const auto idle = [&](std::string why) {
+    const auto idle = [&](PhDiagnostic why) {
       report(std::move(why));
       if (streaming) {
         streaming = false;
@@ -123,8 +115,9 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     };
     if (!from) {
-      idle("Choose a source: a camera (a webcam, a depth camera's Color), a "
-           "movie, a stream or a capture card.");
+      idle(PhDiagnostic::info(
+          "Choose a source: a camera (a webcam, a depth camera's Color), a "
+          "movie, a stream or a capture card."));
       continue;
     }
 
@@ -146,7 +139,7 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
         sequence = std::make_unique<PhFlowSequence>(std::move(step));
     }
     if (!sequence) {
-      idle(makeError);
+      idle(PhDiagnostic::error(makeError));
       continue;
     }
     if (from != lastSource || frameResolution != lastResolution) {
@@ -166,7 +159,7 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
     std::string error;
     if (!sequence->push(frame.image, frameResolution, result, error)) {
       if (!error.empty())
-        idle(error);
+        idle(PhDiagnostic::error(error));
       continue;
     }
     PhCameraFrame flowFrame;
@@ -192,11 +185,11 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
       streaming = true;
       owner->setStreaming(true);
     }
-    report(std::format("{} at {}x{} ({:.0f} flows a second; {:.0f} ms a "
-                       "frame, the way {:.0f}).",
-                       methodName, result->width(), result->height(),
-                       rate.load(), static_cast<float>(now - start) * 1e-6f,
-                       sequence->milliseconds()));
+    report(PhDiagnostic::ok(std::format(
+        "{} at {}x{} ({:.0f} flows a second; {:.0f} ms a "
+        "frame, the way {:.0f}).",
+        methodName, result->width(), result->height(), rate.load(),
+        static_cast<float>(now - start) * 1e-6f, sequence->milliseconds())));
   }
 }
 
@@ -335,10 +328,6 @@ PH_FLOW_SETTING(float, getMaxMotion, setMaxMotion, maxMotion, "maxMotion",
 PH_FLOW_SETTING(PhFlowColours, getColours, setColours, colours, "colours", )
 #undef PH_FLOW_SETTING
 
-std::string PhOpticalFlowResource::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
-}
 float PhOpticalFlowResource::getRate() const { return _impl->rate; }
 
 std::string PhOpticalFlowResource::methodChoicesOf(bool points) {
@@ -396,7 +385,6 @@ void PhOpticalFlowResource::onDisable() {
     std::lock_guard lock(_impl->mutex);
     _impl->playback.setActive(false);
   }
-  _impl->report("Not in use.");
 }
 
 PH_REGISTRATION {
@@ -492,8 +480,6 @@ PH_REGISTRATION {
             "still is white) or Dark (hue the direction, brightness the "
             "speed, still is black -- nothing where nothing moves, as on a "
             "projector).")
-      .readonly_property("status", &PhOpticalFlowResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("rate", &PhOpticalFlowResource::getRate)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Flows found per second.");

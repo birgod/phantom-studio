@@ -42,7 +42,7 @@ public:
   void setTransport(PhFreeDTransport transport);
   int getPort() const;
   void setPort(int port);
-  const std::string &getSerialPort() const;
+  std::string getSerialPort() const;
   void setSerialPort(const std::string &path);
   // Which camera on the port to follow. 255, FreeD's own "any": the first
   // heard.
@@ -76,16 +76,13 @@ public:
   void markFocusNear();
   void markFocusFar();
 
-  std::string getStatus() const;
-
   // Testing: a network server other than the engine's.
   void setNetworkServer(PhNetworkServer *server);
   void setSerialServer(PhSerialServer *server);
 
-  // Every receiver stops listening: the plugin's code is about to go.
-  static void stopAll();
-
 protected:
-  void onEnable() override;
-  void onDisable() override;
+  // The thread and the retries are the device's (PhDeviceResource). It is not
+  // streaming while no packet has come for two seconds.
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
+  std::chrono::milliseconds silenceTimeout() const override;
 };

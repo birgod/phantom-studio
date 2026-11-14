@@ -50,9 +50,9 @@ inline constexpr int kPhFeetechMaxSpeed = 3000;
 
 // Parse a servo list. Lines that cannot be read are skipped, each described
 // in `errors`; an id or name used twice keeps the first.
-std::vector<PhFeetechServo> phFeetechParseServos(const std::string &text,
-                                                 std::vector<std::string> *errors =
-                                                     nullptr);
+std::vector<PhFeetechServo>
+phFeetechParseServos(const std::string &text,
+                     std::vector<std::string> *errors = nullptr);
 
 // The same list with each listed id's zero set to the given steps, comments
 // and everything else as they were.

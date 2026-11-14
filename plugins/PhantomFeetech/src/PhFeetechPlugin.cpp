@@ -14,9 +14,6 @@ bool PhFeetechPlugin::initialize() {
 void PhFeetechPlugin::finalize() {
   if (!_initialized)
     return;
-  // The bus threads run this module's code, which is unmapped right after
-  // this returns. Stopping them leaves the servos limp.
-  PhFeetechBusResource::stopAll();
   _initialized = false;
 }
 

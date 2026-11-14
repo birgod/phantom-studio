@@ -184,10 +184,6 @@ struct PhRosDeviceResource::Impl {
   Config config;
   uint64_t revision = 1;
   Sensors sensors;
-  std::string status = "not in use";
-
-  std::condition_variable_any wake;
-  std::jthread worker;
 
   template <typename T> T get(T Config::*field) const {
     std::lock_guard<std::mutex> lock(mutex);
@@ -204,24 +200,9 @@ struct PhRosDeviceResource::Impl {
     return true;
   }
 
-  void setStatus(std::string text) {
-    std::lock_guard<std::mutex> lock(mutex);
-    status = std::move(text);
-  }
-
   void startWorker() {
-    if (worker.joinable())
-      return;
-    worker = std::jthread([this](std::stop_token stop) { run(stop); });
-  }
-
-  void stopWorker() {
-    if (!worker.joinable())
-      return;
-    worker.request_stop();
-    wake.notify_all();
-    worker.join();
-    worker = {};
+    owner->startWorker("PhRosDevice",
+                       [this](std::stop_token stop) { run(stop); });
   }
 
   // Loads the nodes and starts the processes, then subscribes the topics --
@@ -367,15 +348,14 @@ struct PhRosDeviceResource::Impl {
     std::vector<Placement> placements;
     std::vector<std::unique_ptr<PhRosProcess>> processes;
     PhRosBackend *backend = nullptr;
-    std::string builtStatus;
+    PhDiagnostic builtStatus;
     bool built = false;
     uint64_t builtRevision = 0;
     std::string deviceFrame;
     auto nextAttempt = Clock::time_point{};
 
-    auto wait = [&](auto duration) {
-      std::unique_lock<std::mutex> lock(mutex);
-      wake.wait_for(lock, stop, duration, [] { return false; });
+    auto wait = [&](std::chrono::milliseconds duration) {
+      owner->waitWorker(stop, duration);
     };
     // Subscriptions before the nodes and processes they read from.
     auto teardown = [&] {
@@ -408,7 +388,7 @@ struct PhRosDeviceResource::Impl {
         }
         backend = PhRosRuntime::acquire();
         if (!backend) {
-          setStatus(PhRosRuntime::status());
+          owner->status().error(PhRosRuntime::status());
           nextAttempt = Clock::now() + kRetryInterval;
           continue;
         }
@@ -417,61 +397,43 @@ struct PhRosDeviceResource::Impl {
         built = true;
         builtRevision = currentRevision;
         deviceFrame = current.deviceFrame;
-        builtStatus = "running";
-        for (const auto &problem : problems)
-          builtStatus += "; " + problem;
+        builtStatus = PhDiagnostic::ok("Running.");
+        if (!problems.empty()) {
+          builtStatus = PhDiagnostic::warning("Running, but");
+          for (size_t i = 0; i < problems.size(); ++i)
+            builtStatus.message += (i ? "; " : " ") + problems[i];
+          builtStatus.message += ".";
+        }
         owner->setStreaming(true);
       }
       if (!deviceFrame.empty())
         place(*backend, deviceFrame, placements);
       // A process that ended by itself stays ended -- a crash loop would only
       // fill the log -- and says so until the settings change.
-      std::string text = builtStatus;
+      PhDiagnostic now = builtStatus;
       for (const auto &process : processes)
-        if (auto code = process->exitCode())
-          text += "; '" + process->command() + "' exited with code " +
-                  std::to_string(*code);
-      setStatus(std::move(text));
+        if (auto code = process->exitCode()) {
+          now.severity = PhSeverity::Warning;
+          now.message += " '" + process->command() + "' exited with code " +
+                         std::to_string(*code) + ".";
+        }
+      owner->status().report(std::move(now));
       wait(kPollInterval);
     }
     teardown();
-    setStatus("not in use");
   }
 };
-
-namespace {
-
-// Every device whose worker may be running, for stopAll().
-std::mutex g_liveMutex;
-std::vector<std::weak_ptr<PhRosDeviceResource::Impl>> g_live;
-
-} // namespace
 
 PhRosDeviceResource::PhRosDeviceResource() : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   declareSensors();
-  std::lock_guard<std::mutex> lock(g_liveMutex);
-  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
-  g_live.push_back(_impl);
 }
 
-PhRosDeviceResource::~PhRosDeviceResource() { _impl->stopWorker(); }
-
-void PhRosDeviceResource::stopAll() {
-  std::vector<std::shared_ptr<Impl>> live;
-  {
-    std::lock_guard<std::mutex> lock(g_liveMutex);
-    for (const auto &weak : g_live)
-      if (auto impl = weak.lock())
-        live.push_back(std::move(impl));
-  }
-  for (auto &impl : live)
-    impl->stopWorker();
-}
+PhRosDeviceResource::~PhRosDeviceResource() { stopWorker(); }
 
 void PhRosDeviceResource::onEnable() { _impl->startWorker(); }
 
-void PhRosDeviceResource::onDisable() { _impl->stopWorker(); }
+void PhRosDeviceResource::onDisable() { stopWorker(); }
 
 void PhRosDeviceResource::declareSensors() {
   Sensors sensors;
@@ -520,7 +482,7 @@ void PhRosDeviceResource::declareSensors() {
 void PhRosDeviceResource::configured(const char *property, bool redeclare) {
   if (redeclare)
     declareSensors();
-  _impl->wake.notify_all();
+  wakeWorker();
   notifyPropertyChanged(property);
 }
 
@@ -554,11 +516,6 @@ PhRosDeviceResource::siblingCameraInfo(const std::string &imageTopic) {
   if (slash == std::string::npos)
     return "camera_info";
   return imageTopic.substr(0, slash + 1) + "camera_info";
-}
-
-std::string PhRosDeviceResource::getStatus() const {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  return _impl->status;
 }
 
 std::string PhRosDeviceResource::getNodeListStr() const {
@@ -669,10 +626,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .readonly_property("status", &R::getStatus)
-      .meta(PhMeta::Transient, true)
-      .meta(PhMeta::Description,
-            "Whether the device is running, or what keeps it from it.")
       .method("getTfFrameListStr", &R::getTfFrameListStr)
       .property("deviceFrame", &R::getDeviceFrame, &R::setDeviceFrame)
       .meta("options_method", "getTfFrameListStr")

@@ -33,15 +33,6 @@ constexpr auto kRetry = std::chrono::seconds(2);
 // we do.
 constexpr XrDuration kRumbleNs = 500'000'000;
 
-std::mutex &allMutex() {
-  static std::mutex mutex;
-  return mutex;
-}
-std::vector<PhOpenXrDeviceResource::Impl *> &allDevices() {
-  static std::vector<PhOpenXrDeviceResource::Impl *> devices;
-  return devices;
-}
-
 std::string xrResultName(XrInstance instance, XrResult result) {
   char text[XR_MAX_RESULT_STRING_SIZE] = {};
   if (instance && XR_SUCCEEDED(xrResultToString(instance, result, text)))
@@ -82,7 +73,6 @@ struct PhOpenXrDeviceResource::Impl {
       std::make_shared<PhActuator>(PhActuatorType::Level, "Rumble Right")};
 
   mutable std::mutex mutex;
-  std::string status = "Not in use.";
   std::string runtimeName;
   float renderScale = 1.0f;
   int eyeWidth = 0;
@@ -99,54 +89,31 @@ struct PhOpenXrDeviceResource::Impl {
   std::atomic<uint64_t> framesBlank{0};
   std::atomic<uint64_t> framesRefused{0};
   std::atomic<uint64_t> bindingsRefused{0};
-  std::jthread thread;
+  // The engine could not open what it draws into: said until it can.
+  std::atomic<bool> refusedPictures{false};
 
-  Impl() {
-    std::lock_guard lock(allMutex());
-    allDevices().push_back(this);
-  }
-  ~Impl() {
-    stop();
-    std::lock_guard lock(allMutex());
-    std::erase(allDevices(), this);
-  }
-
-  void say(std::string text) {
-    std::lock_guard lock(mutex);
-    if (status == text)
-      return;
-    status = std::move(text);
+  void say(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   void start() {
-    if (thread.joinable())
-      return;
-    thread = std::jthread([this](std::stop_token stop) { run(stop); });
+    owner->startWorker("PhOpenXR", [this](std::stop_token stop) { run(stop); });
   }
-  void stop() {
-    if (!thread.joinable())
-      return;
-    thread.request_stop();
-    thread.join();
-    thread = std::jthread();
-    if (owner)
-      owner->setStreaming(false);
-    say("Not in use.");
-  }
+  void stop() { owner->stopWorker(); }
 
   // One open-run-close of a session at a time, for as long as the device is
   // used.
   void run(std::stop_token stop) {
-    PhThread::setCurrentThreadName("PhOpenXR");
     while (!stop.stop_requested()) {
       restart = false;
+      refusedPictures = false;
       std::string why;
       runSession(stop, why);
       owner->setStreaming(false);
       if (stop.stop_requested())
         break;
       if (!why.empty()) {
-        say(why);
+        say(PhDiagnostic::error(why));
         const auto until = std::chrono::steady_clock::now() + kRetry;
         while (!stop.stop_requested() && !restart &&
                std::chrono::steady_clock::now() < until)
@@ -852,9 +819,12 @@ void Session::frame() {
         break;
       std::this_thread::sleep_for(std::chrono::microseconds(200));
     }
-    if (eyes[0].shared.swapchain->rejected())
-      device.say("The engine could not open the pictures it is to draw: is it "
-                 "on the headset's GPU?");
+    if (eyes[0].shared.swapchain->rejected()) {
+      device.refusedPictures = true;
+      device.say(PhDiagnostic::error(
+          "The engine could not open the pictures it is to draw: is it on "
+          "the headset's GPU?"));
+    }
     shown = handIn(eyes[0], layerViews[0]) && handIn(eyes[1], layerViews[1]);
   }
 
@@ -894,10 +864,10 @@ void PhOpenXrDeviceResource::Impl::runSession(std::stop_token stop,
   Session session{*this};
   if (!session.open(why))
     return;
-  say(std::format("{}: waiting for the headset.", [&] {
+  say(PhDiagnostic::info(std::format("{}: waiting for the headset.", [&] {
     std::lock_guard lock(mutex);
     return runtimeName;
-  }()));
+  }())));
 
   bool sessionRunning = false;
   while (!stop.stop_requested() && !restart) {
@@ -923,7 +893,7 @@ void PhOpenXrDeviceResource::Impl::runSession(std::stop_token stop,
           xrEndSession(session.session);
           sessionRunning = false;
           session.forgetView();
-          say("The headset has stopped showing this.");
+          say(PhDiagnostic::info("The headset has stopped showing this."));
           break;
         case XR_SESSION_STATE_EXITING:
           why = "The OpenXR runtime asked this session to end.";
@@ -944,11 +914,14 @@ void PhOpenXrDeviceResource::Impl::runSession(std::stop_token stop,
       continue;
     }
     session.frame();
-    {
-      std::lock_guard lock(mutex);
-      if (status.find("engine could not") == std::string::npos)
-        status = std::format("{}: {}x{} per eye.", runtimeName, session.width,
-                             session.height);
+    if (!refusedPictures) {
+      std::string name;
+      {
+        std::lock_guard lock(mutex);
+        name = runtimeName;
+      }
+      say(PhDiagnostic::ok(std::format("{}: {}x{} per eye.", name,
+                                       session.width, session.height)));
     }
   }
 }
@@ -978,11 +951,6 @@ void PhOpenXrDeviceResource::setRenderScale(float scale) {
   }
   _impl->restart = true;
   notifyPropertyChanged("renderScale");
-}
-
-std::string PhOpenXrDeviceResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
 }
 
 std::string PhOpenXrDeviceResource::getRuntimeName() const {
@@ -1034,12 +1002,6 @@ void PhOpenXrDeviceResource::detachView(const std::string &anchorNodeId) {
   _impl->viewNode.clear();
 }
 
-void PhOpenXrDeviceResource::stopAll() {
-  std::lock_guard lock(allMutex());
-  for (Impl *impl : allDevices())
-    impl->stop();
-}
-
 void PhOpenXrDeviceResource::onEnable() { _impl->start(); }
 
 void PhOpenXrDeviceResource::onDisable() { _impl->stop(); }
@@ -1059,8 +1021,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The size of the pictures, against what the runtime recommends for "
             "its headset.")
-      .readonly_property("status", &PhOpenXrDeviceResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("runtimeName", &PhOpenXrDeviceResource::getRuntimeName)
       .meta(PhMeta::Transient, true)
       .readonly_property("eyeWidth", &PhOpenXrDeviceResource::getEyeWidth)

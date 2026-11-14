@@ -103,8 +103,7 @@ std::shared_ptr<PhPanasonicPtzResource> cameraAt(FakeHead &head,
 }
 
 float angleBetween(const PhQuaternionf &a, const PhQuaternionf &b) {
-  return static_cast<float>(a.toEigen().angularDistance(b.toEigen()) /
-                            kRadian);
+  return static_cast<float>(a.toEigen().angularDistance(b.toEigen()) / kRadian);
 }
 
 } // namespace
@@ -137,7 +136,7 @@ TEST(PhPanasonicPtzCamera, ReportsWhereTheHeadPoints) {
   auto pose = camera->find<PhPoseSensor>();
   auto lens = camera->find<PhLensEncoderSensor>();
   ASSERT_TRUE(waitFor([&] { return pose->frameCount() > 0; }))
-      << camera->getStatus();
+      << camera->getStatus().message;
   EXPECT_LT(angleBetween(pose->latest()->rotation, phPtzRotation(175.0, 90.0)),
             0.02f);
   ASSERT_TRUE(waitFor([&] { return lens->frameCount() > 0; }));
@@ -152,8 +151,8 @@ TEST(PhPanasonicPtzCamera, TheActuatorsMoveTheHead) {
   FakeHead head;
   auto camera = cameraAt(head);
   camera->enable();
-  ASSERT_TRUE(waitFor(
-      [&] { return camera->find<PhPoseSensor>()->frameCount() > 0; }));
+  ASSERT_TRUE(
+      waitFor([&] { return camera->find<PhPoseSensor>()->frameCount() > 0; }));
   camera->findActuator("Pan")->command(static_cast<float>(-90.0 * kRadian));
   camera->findActuator("Tilt")->command(static_cast<float>(30.0 * kRadian));
   EXPECT_TRUE(waitFor([&] {
@@ -168,8 +167,10 @@ TEST(PhPanasonicPtzCamera, TheActuatorsMoveTheHead) {
     return head.zoom == 0xAAA && head.autoFocus;
   }));
   // Half the fastest to the right and up: 25 steps past 50 each way.
-  camera->findActuator("Pan Speed")->command(static_cast<float>(30.0 * kRadian));
-  camera->findActuator("Tilt Speed")->command(static_cast<float>(30.0 * kRadian));
+  camera->findActuator("Pan Speed")
+      ->command(static_cast<float>(30.0 * kRadian));
+  camera->findActuator("Tilt Speed")
+      ->command(static_cast<float>(30.0 * kRadian));
   EXPECT_TRUE(waitFor([&] {
     for (const auto &command : head.sent())
       if (command == "#PTS7575")
@@ -198,8 +199,7 @@ TEST(PhPanasonicPtzCamera, KeepsTheGapBetweenCommands) {
   camera->disable();
   std::lock_guard lock(head.mutex);
   for (size_t i = 1; i < head.times.size(); ++i)
-    EXPECT_GE(head.times[i] - head.times[i - 1],
-              std::chrono::milliseconds(125))
+    EXPECT_GE(head.times[i] - head.times[i - 1], std::chrono::milliseconds(125))
         << "between " << head.commands[i - 1] << " and " << head.commands[i];
 }
 
@@ -210,8 +210,8 @@ TEST(PhPanasonicPtzCamera, NoCameraSaysSo) {
   camera->setPort(1);
   camera->enable();
   EXPECT_TRUE(waitFor([&] {
-    return camera->getStatus().find("no answer") != std::string::npos;
-  })) << camera->getStatus();
+    return camera->getStatus().message.find("no answer") != std::string::npos;
+  })) << camera->getStatus().message;
   EXPECT_FALSE(camera->isStreaming());
   camera->disable();
 }

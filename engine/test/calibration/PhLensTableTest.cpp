@@ -188,7 +188,7 @@ TEST(PhLensTable, TheRingsReadOffTheirCurves) {
 
 TEST(PhLensResource, AMeasurementJoinsItsFrameAndModel) {
   PhLensResource lens;
-  EXPECT_NE(lens.getStatus().find("Nothing"), std::string::npos);
+  EXPECT_NE(lens.getStatus().message.find("Nothing"), std::string::npos);
 
   PhCameraIntrinsics k = PhCameraIntrinsics::fromFovY(1280, 720, 0.6f);
   k.distortion = PhLensDistortion::BrownConrady;
@@ -208,7 +208,7 @@ TEST(PhLensResource, AMeasurementJoinsItsFrameAndModel) {
   fisheye.distortion = PhLensDistortion::KannalaBrandt4;
   EXPECT_FALSE(lens.addMeasurement(0.5f, 0.0f, fisheye));
   EXPECT_EQ(lens.getPointCount(), 2);
-  EXPECT_NE(lens.getStatus().find("2 points"), std::string::npos);
+  EXPECT_NE(lens.getStatus().message.find("2 points"), std::string::npos);
 }
 
 TEST(PhLensResource, ItComesBackFromItsAsset) {
@@ -375,7 +375,8 @@ TEST(PhLensedCamera, GivenOpticsCarryTheirBending) {
 
 TEST(PhLensedProjector, ItThrowsThroughTheLens) {
   PhScene3d scene;
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
   auto projector = std::make_shared<PhProjectorComponent3d>();
   node->addComponent(projector);
   projector->setFieldOfView(25.0f);

@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhRef.hpp"
 #include <memory>
 #include <string>
@@ -38,7 +39,7 @@ public:
   double getDelay() const;
   void setDelay(double seconds);
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   bool hasLiveContent() const override;
   void onUpdateContent() override;

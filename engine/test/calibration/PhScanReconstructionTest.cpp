@@ -496,7 +496,7 @@ TEST(PhScanSurfaceResource, KeepsWhatItWasBuiltFromAndBuildsAgainWhenOpened) {
 
   PhScanSurfaceResource built;
   EXPECT_FALSE(built.build()); // nothing to build from
-  EXPECT_FALSE(built.getStatus().empty());
+  EXPECT_FALSE(built.getStatus().message.empty());
   built.setSamples(scanOf(room, camera, projector, pose));
   built.setCameraLens(camera);
   built.setProjectorLens(projector);
@@ -507,7 +507,7 @@ TEST(PhScanSurfaceResource, KeepsWhatItWasBuiltFromAndBuildsAgainWhenOpened) {
   built.setProjectorFromCamera(values);
   built.load();
   const uint32_t triangles = built.getMesh()->getIndexCount() / 3;
-  ASSERT_GT(triangles, 10000u) << built.getStatus();
+  ASSERT_GT(triangles, 10000u) << built.getStatus().message;
 
   PhScanSurfaceResource opened;
   PhReflectionArchive::load(
@@ -677,11 +677,11 @@ TEST(PhScanSurfaceResource, ARoomComesBackFromOneScanAndATapeMeasure) {
 
   // Without the distance it says what is missing.
   EXPECT_FALSE(calibrator->solveFromScan());
-  EXPECT_NE(calibrator->getStatus().find("Baseline"), std::string::npos)
-      << calibrator->getStatus();
+  EXPECT_NE(calibrator->getStatus().message.find("Baseline"), std::string::npos)
+      << calibrator->getStatus().message;
   calibrator->setBaseline(static_cast<float>(baselineOf(truth)));
   calibrator->setLensShift(PhVector2f(0.0f, 0.0f)); // across: none
-  ASSERT_TRUE(calibrator->solveFromScan()) << calibrator->getStatus();
+  ASSERT_TRUE(calibrator->solveFromScan()) << calibrator->getStatus().message;
   ASSERT_TRUE(calibrator->hasSolution());
   EXPECT_NEAR(calibrator->getIntrinsics().fx, projector.fx,
               0.005f * projector.fx);
@@ -692,7 +692,7 @@ TEST(PhScanSurfaceResource, ARoomComesBackFromOneScanAndATapeMeasure) {
   surface.setStructuredLight(PhRef<PhStructuredLightResource>(scanner));
   surface.setProjectorCalibrator(
       PhRef<PhProjectorCalibratorResource>(calibrator));
-  ASSERT_TRUE(surface.build()) << surface.getStatus();
+  ASSERT_TRUE(surface.build()) << surface.getStatus().message;
   const MeshCheck result = check(*surface.getMesh(), room);
   EXPECT_LT(result.worstVertex, 0.004);
   EXPECT_LT(result.worstCentroid, 0.02);
@@ -769,17 +769,17 @@ TEST(PhCameraPairCalibrator, RelatesTwoCamerasThatWatchedOneScan) {
 
   // The scan has nothing from a second camera yet.
   EXPECT_FALSE(pair->solve());
-  EXPECT_NE(pair->getStatus().find("Other Cameras"), std::string::npos)
-      << pair->getStatus();
+  EXPECT_NE(pair->getStatus().message.find("Other Cameras"), std::string::npos)
+      << pair->getStatus().message;
   scanner->setOtherSamples({otherScanOf(room)});
-  ASSERT_TRUE(pair->solve()) << pair->getStatus();
+  ASSERT_TRUE(pair->solve()) << pair->getStatus().message;
   EXPECT_LT(turnBetween(pair->getSecondFromFirst(), truth),
             0.02 * std::numbers::pi / 180.0);
   EXPECT_LT(distanceBetween(pair->getSecondFromFirst(), truth), 0.002);
 
   PhScanSurfaceResource surface;
   surface.setCameraPair(PhRef<PhCameraPairCalibratorResource>(pair));
-  ASSERT_TRUE(surface.build()) << surface.getStatus();
+  ASSERT_TRUE(surface.build()) << surface.getStatus().message;
   const MeshCheck result = check(*surface.getMesh(), room);
   EXPECT_LT(result.worstVertex, 0.002);
   EXPECT_LT(result.worstCentroid, 0.02);

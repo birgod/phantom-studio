@@ -15,9 +15,6 @@ bool PhUrgPlugin::initialize() {
 void PhUrgPlugin::finalize() {
   if (!_initialized)
     return;
-  // The drivers' threads run this module's code, and it is unmapped right after
-  // this returns.
-  PhUrgResource::stopAll();
   _initialized = false;
 }
 

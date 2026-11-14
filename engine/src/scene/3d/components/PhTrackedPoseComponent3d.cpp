@@ -23,17 +23,14 @@ struct PhTrackedPoseComponent3d::Impl {
   std::string sensor;
   double delay = 0.0;
   PhPoseOverride3d pose;
-
-  mutable std::mutex statusMutex;
-  std::string status;
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
 };
 
 PhTrackedPoseComponent3d::PhTrackedPoseComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhTrackedPoseComponent3d::~PhTrackedPoseComponent3d() = default;
 
@@ -71,9 +68,8 @@ void PhTrackedPoseComponent3d::setDelay(double seconds) {
   notifyPropertyChanged("delay");
 }
 
-std::string PhTrackedPoseComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhTrackedPoseComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 bool PhTrackedPoseComponent3d::hasLiveContent() const {
@@ -89,17 +85,17 @@ void PhTrackedPoseComponent3d::onUpdateContent() {
   auto *device = impl.device.get();
   if (!device) {
     impl.pose.release();
-    return impl.report("Choose a device with a pose.");
+    return impl.report(PhDiagnostic::info("Choose a device with a pose."));
   }
   auto sensor = device->find<PhPoseSensor>(impl.sensor);
   if (!sensor) {
     impl.pose.release();
-    return impl.report("The device has no Pose sensor.");
+    return impl.report(PhDiagnostic::error("The device has no Pose sensor."));
   }
   const int64_t now = PhFrameStamp::now();
   const auto newest = sensor->latest();
   if (!newest)
-    return impl.report("Waiting for the device's pose.");
+    return impl.report(PhDiagnostic::info("Waiting for the device's pose."));
 
   // With a plate, its frame's time; without, the newest there is unless told to
   // hang back.
@@ -116,13 +112,15 @@ void PhTrackedPoseComponent3d::onUpdateContent() {
   }
   const int64_t shortNs = readNs - newest->stamp.hostTimeNs;
   if (now - newest->stamp.hostTimeNs > kQuietNs)
-    impl.report("The device has gone quiet: holding the last pose.");
+    impl.report(PhDiagnostic::warning(
+        "The device has gone quiet: holding the last pose."));
   else if (plateNs && shortNs > kPlateAheadNs)
-    impl.report(std::format("The picture is {:.1f} ms ahead of the tracker: "
-                            "raise Delay.",
-                            static_cast<double>(shortNs) * 1e-6));
+    impl.report(PhDiagnostic::warning(
+        std::format("The picture is {:.1f} ms ahead of the tracker: "
+                    "raise Delay.",
+                    static_cast<double>(shortNs) * 1e-6)));
   else
-    impl.report("Following.");
+    impl.report(PhDiagnostic::ok("Following."));
 }
 
 void PhTrackedPoseComponent3d::peelPose() { _impl->pose.peel(); }

@@ -15,11 +15,8 @@ bool PhEdsdkPlugin::initialize() {
 void PhEdsdkPlugin::finalize() {
   if (!_initialized)
     return;
-  // The camera threads run this module's code, then the SDK's own thread: all
-  // of it is unmapped right after.
-  PhStillCameraResource::stopAll([](PhStillCameraResource &camera) {
-    return dynamic_cast<PhEdsdkCameraResource *>(&camera) != nullptr;
-  });
+  // The SDK's own thread runs code unmapped right after. The cameras the
+  // engine has stopped already.
   PhEdsdkHost::instance().shutdown();
   _initialized = false;
 }

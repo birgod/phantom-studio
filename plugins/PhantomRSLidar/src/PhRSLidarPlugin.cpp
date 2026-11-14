@@ -15,9 +15,6 @@ bool PhRSLidarPlugin::initialize() {
 void PhRSLidarPlugin::finalize() {
   if (!_initialized)
     return;
-  // The drivers' threads -- ours and rs_driver's -- run this module's code,
-  // and it is unmapped right after this returns.
-  PhRSLidarResource::stopAll();
   _initialized = false;
 }
 

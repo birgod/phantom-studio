@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhRef.hpp"
 #include "PhResource.hpp"
 #include "PhSensorSourceResource.hpp"
@@ -40,5 +41,5 @@ public:
 
   // The last take written, to point a Sensor Playback at.
   std::string getLastTake() const;
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 };

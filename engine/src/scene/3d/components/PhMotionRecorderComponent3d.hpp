@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include <memory>
 #include <string>
 
@@ -45,7 +46,7 @@ public:
   void setFrameRate(double rate);
 
   int getFrameCount() const;
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   void onUpdateContent() override;
   void lateUpdateContent() override;

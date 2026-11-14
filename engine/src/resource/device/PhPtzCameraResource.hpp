@@ -3,7 +3,6 @@
 #include "PhApi.hpp"
 #include "PhDeviceResource.hpp"
 #include "PhPtzCamera.hpp"
-#include <functional>
 #include <memory>
 #include <string>
 
@@ -31,7 +30,7 @@
 // is asked again a second later; nothing else has to restart it.
 class PH_API PhPtzCameraResource : public PhDeviceResource {
 public:
-  // The driver thread and its state. Public so stopAll() can hold it.
+  // Opaque (defined in the .cpp).
   struct Impl;
 
 private:
@@ -41,28 +40,19 @@ public:
   PhPtzCameraResource();
   ~PhPtzCameraResource() override;
 
-  // What the driver is doing, or why it cannot, and how often the head
-  // answers.
-  std::string getStatus() const;
-
-  // Stop the driver threads of every live resource `which` picks: a plugin's
-  // finalize() does it for its own types, whose code the threads run.
-  static void stopAll(const std::function<bool(PhPtzCameraResource &)> &which);
-
 protected:
-  // Open a link to the head, on the driver thread. Null with the reason in
+  // Open a link to the head, on the device's thread. Null with the reason in
   // `why` when it cannot now; it is asked again after a second, and the reason
   // is logged once. A derived type reads its own settings here, so keeps them
   // safe to read from another thread. May throw.
   virtual std::unique_ptr<PhPtzCamera> openCamera(std::string &why) = 0;
 
-  // A setting of the derived type that changes the link: open it again.
-  void restartCamera();
-  // Stop the thread now. A derived type's destructor calls this first, since
-  // the thread calls openCamera() -- code that is gone once the derived part
-  // is.
-  void stopCamera();
-
-  void onEnable() override;
+  // The thread and the retries are the device's (PhDeviceResource): a setting
+  // of the derived type that changes the link calls restartDriver(), its
+  // destructor stopDriver(). The status says how often the head answers.
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
+  std::chrono::milliseconds silenceTimeout() const override {
+    return std::chrono::seconds(2);
+  }
   void onDisable() override;
 };

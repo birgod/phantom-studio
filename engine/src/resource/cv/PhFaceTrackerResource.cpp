@@ -51,7 +51,6 @@ struct PhFaceTrackerResource::Impl {
   std::vector<PhFacePerson> people;
   std::string personName;
   PhFaceMeasures neutral;
-  std::string status = "Not in use.";
 
   // Asked of the worker, answered on the next picture.
   std::condition_variable answered;
@@ -59,41 +58,29 @@ struct PhFaceTrackerResource::Impl {
   uint64_t enrolled = 0; // rises with each enrolment taken
   bool takeNeutral = false;
 
-  std::jthread worker;
   std::atomic<float> rate{0.0f};
   std::atomic<uint64_t> seen{0};
 
-  void report(std::string text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = std::move(text);
-    }
-    owner->notifyPropertyChanged("status");
+  void report(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   void start() {
-    stop();
-    worker = std::jthread([this](std::stop_token token) { run(token); });
+    owner->stopWorker();
+    // Tracking finishes when it does; the scene's steps have deadlines.
+    owner->startWorker(
+        "Face Tracker", [this](std::stop_token token) { run(token); },
+        PhThread::Priority::Low);
   }
   void stop() {
-    if (worker.joinable()) {
-      worker.request_stop();
-      worker.join();
-    }
+    owner->stopWorker();
     rate = 0.0f;
-    owner->setStreaming(false);
   }
 
   void run(std::stop_token stop);
 };
 
 void PhFaceTrackerResource::Impl::run(std::stop_token stop) {
-  PhThread::setCurrentThreadName("Face Tracker");
-  // Tracking finishes when it does; the scene's steps have deadlines.
-  PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
-
   PhFacePipeline pipeline;
   PhFaceTracker tracker;
   uint64_t looked = 0;
@@ -134,13 +121,13 @@ void PhFaceTrackerResource::Impl::run(std::stop_token stop) {
     }
     tracker.setOptions(options);
     if (!picture) {
-      report("Choose a camera.");
+      report(PhDiagnostic::info("Choose a camera."));
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
       continue;
     }
     std::string error;
     if (!pipeline.configure(settings, error)) {
-      report(error);
+      report(PhDiagnostic::error(error));
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
       continue;
     }
@@ -161,7 +148,7 @@ void PhFaceTrackerResource::Impl::run(std::stop_token stop) {
 
     std::vector<PhFace> found;
     if (!pipeline.detect(*image, found, error)) {
-      report(error);
+      report(PhDiagnostic::error(error));
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
       continue;
     }
@@ -299,9 +286,8 @@ void PhFaceTrackerResource::Impl::run(std::stop_token stop) {
                          names.empty() ? "" : " (" + names + ")",
                          pipeline.detectorName(), rate.load());
     }
-    report(said);
+    report(PhDiagnostic::ok(said));
   }
-  owner->setStreaming(false);
 }
 
 PhFaceTrackerResource::PhFaceTrackerResource()
@@ -456,12 +442,14 @@ void PhFaceTrackerResource::enroll() {
     name = _impl->personName;
   }
   if (name.empty()) {
-    _impl->report("Type the person's name first (Person Name).");
+    _impl->report(
+        PhDiagnostic::info("Type the person's name first (Person Name)."));
     return;
   }
-  if (!_impl->worker.joinable()) {
-    _impl->report("Not in use: show the tracker somewhere (its preview) "
-                  "first.");
+  if (!isWorkerRunning()) {
+    _impl->report(PhDiagnostic::info(
+        "Not in use: show the tracker somewhere (its preview) "
+        "first."));
     return;
   }
   std::lock_guard lock(_impl->mutex);
@@ -469,7 +457,7 @@ void PhFaceTrackerResource::enroll() {
 }
 
 bool PhFaceTrackerResource::enrollAs(const std::string &name) {
-  if (name.empty() || !_impl->worker.joinable())
+  if (name.empty() || !isWorkerRunning())
     return false;
   std::unique_lock lock(_impl->mutex);
   const uint64_t before = _impl->enrolled;
@@ -492,8 +480,9 @@ void PhFaceTrackerResource::forget() {
   }
   if (removed)
     notifyPropertyChanged("people");
-  _impl->report(removed ? std::format("Forgot {}.", name)
-                        : std::format("Nobody here is called '{}'.", name));
+  _impl->report(removed ? PhDiagnostic::ok(std::format("Forgot {}.", name))
+                        : PhDiagnostic::warning(std::format(
+                              "Nobody here is called '{}'.", name)));
 }
 
 std::string PhFaceTrackerResource::getKnown() const {
@@ -524,11 +513,6 @@ void PhFaceTrackerResource::setNeutralFace() {
   _impl->takeNeutral = true;
 }
 void PhFaceTrackerResource::resetNeutralFace() { setNeutral({}); }
-
-std::string PhFaceTrackerResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
-}
 
 float PhFaceTrackerResource::getRate() const { return _impl->rate; }
 
@@ -602,7 +586,7 @@ std::string PhFaceTrackerResource::recogniserModelChoices() const {
 }
 
 void PhFaceTrackerResource::onEnable() {
-  _impl->report("Looking.");
+  _impl->report(PhDiagnostic::info("Looking."));
   _impl->start();
 }
 
@@ -613,7 +597,6 @@ void PhFaceTrackerResource::onDisable() {
     _impl->toEnrol.clear();
   }
   _impl->answered.notify_all();
-  _impl->report("Not in use.");
 }
 
 PH_REGISTRATION {
@@ -797,8 +780,6 @@ PH_REGISTRATION {
             "mouth closed, brows down. Its expressions read from there.")
       .method("resetNeutralFace", &PhFaceTrackerResource::resetNeutralFace)
       .meta(PhMeta::AssetAction, "Reset Face At Rest")
-      .readonly_property("status", &PhFaceTrackerResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("rate", &PhFaceTrackerResource::getRate)
       .meta(PhMeta::Transient, true)
       .readonly_property("picturesSeen",

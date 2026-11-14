@@ -322,7 +322,7 @@ public:
       const double tilt = command.tilt.value_or(_tilt);
       if (!send(PhVisca::absolutePosition(_address, kFastestPan, kFastestTilt,
                                           panUnits(pan), tiltUnits(tilt)),
-                 error))
+                error))
         return false;
     }
     if (command.panSpeed || command.tiltSpeed) {
@@ -331,7 +331,8 @@ public:
       // Which way, in the head's own sense of right and up.
       const double right = pan * _settings.panUnitsPerDegree;
       const double up = tilt * _settings.tiltUnitsPerDegree;
-      const int panStep = std::min(phPtzSpeedStep(pan, kSpeeds, 24), kFastestPan);
+      const int panStep =
+          std::min(phPtzSpeedStep(pan, kSpeeds, 24), kFastestPan);
       const int tiltStep =
           std::min(phPtzSpeedStep(tilt, kSpeeds, 24), kFastestTilt);
       if (!send(PhVisca::drive(_address, panStep, tiltStep,
@@ -341,24 +342,24 @@ public:
         return false;
     }
     if (command.zoom &&
-        !send(PhVisca::zoomDirect(_address, rawOf(*command.zoom,
-                                                  _settings.zoomWide,
-                                                  _settings.zoomTele)),
+        !send(PhVisca::zoomDirect(
+                  _address,
+                  rawOf(*command.zoom, _settings.zoomWide, _settings.zoomTele)),
               error))
       return false;
     if (command.autoFocus &&
         !send(PhVisca::focusMode(_address, *command.autoFocus), error))
       return false;
     if (command.focus &&
-        !send(PhVisca::focusDirect(_address, rawOf(*command.focus,
-                                                   _settings.focusNear,
-                                                   _settings.focusFar)),
+        !send(PhVisca::focusDirect(_address,
+                                   rawOf(*command.focus, _settings.focusNear,
+                                         _settings.focusFar)),
               error))
       return false;
     if (command.iris &&
-        !send(PhVisca::irisDirect(_address, rawOf(*command.iris,
-                                                  _settings.irisClosed,
-                                                  _settings.irisOpen)),
+        !send(PhVisca::irisDirect(_address,
+                                  rawOf(*command.iris, _settings.irisClosed,
+                                        _settings.irisOpen)),
               error))
       return false;
     return true;
@@ -380,8 +381,8 @@ public:
 
     std::string ignored;
     if (auto zoom = ask(PhVisca::zoomInquiry(_address), ignored))
-      reading.zoom = ringOf(phViscaFromNibbles(*zoom, 0, 4),
-                            _settings.zoomWide, _settings.zoomTele);
+      reading.zoom = ringOf(phViscaFromNibbles(*zoom, 0, 4), _settings.zoomWide,
+                            _settings.zoomTele);
     if (auto focus = ask(PhVisca::focusInquiry(_address), ignored))
       reading.focus = ringOf(phViscaFromNibbles(*focus, 0, 4),
                              _settings.focusNear, _settings.focusFar);
@@ -409,7 +410,7 @@ struct PhViscaCameraResource::Impl {
 PhViscaCameraResource::PhViscaCameraResource()
     : _impl(std::make_unique<Impl>()) {}
 
-PhViscaCameraResource::~PhViscaCameraResource() { stopCamera(); }
+PhViscaCameraResource::~PhViscaCameraResource() { stopDriver(); }
 
 std::unique_ptr<PhPtzCamera>
 PhViscaCameraResource::openCamera(std::string &why) {
@@ -457,7 +458,7 @@ void PhViscaCameraResource::setSerialServer(PhSerialServer *server) {
         return;                                                                \
       _impl->settings.field = value;                                           \
     }                                                                          \
-    restartCamera();                                                           \
+    restartDriver();                                                           \
     notifyPropertyChanged(property);                                           \
   }
 PH_VISCA_SETTING(PhViscaTransport, getTransport, setTransport, transport,
@@ -489,7 +490,7 @@ void PhViscaCameraResource::setHost(const std::string &host) {
       return;
     _impl->settings.host = host;
   }
-  restartCamera();
+  restartDriver();
   notifyPropertyChanged("host");
 }
 const std::string &PhViscaCameraResource::getSerialPort() const {
@@ -502,7 +503,7 @@ void PhViscaCameraResource::setSerialPort(const std::string &path) {
       return;
     _impl->settings.serialPort = path;
   }
-  restartCamera();
+  restartDriver();
   notifyPropertyChanged("serialPort");
 }
 

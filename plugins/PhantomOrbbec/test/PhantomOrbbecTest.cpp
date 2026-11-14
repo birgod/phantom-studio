@@ -124,7 +124,7 @@ TEST(PhantomOrbbec, ModesReadBackAsWritten) {
 TEST(PhantomOrbbec, WithoutACameraItWaitsQuietly) {
   // The SDK writes its log to a "Log" folder in the working directory unless
   // told otherwise -- and decides where when it starts, so it starts here.
-  PhOrbbecDeviceResource::stopAll();
+  PhOrbbecDeviceResource::shutdown();
   const auto previous = std::filesystem::current_path();
   const auto scratch =
       std::filesystem::temp_directory_path() /
@@ -141,7 +141,7 @@ TEST(PhantomOrbbec, WithoutACameraItWaitsQuietly) {
     EXPECT_FALSE(device.isStreaming());
     device.disable();
   }
-  PhOrbbecDeviceResource::stopAll();
+  PhOrbbecDeviceResource::shutdown();
   EXPECT_FALSE(std::filesystem::exists(scratch / "Log"));
   std::filesystem::current_path(previous);
   std::filesystem::remove_all(scratch);

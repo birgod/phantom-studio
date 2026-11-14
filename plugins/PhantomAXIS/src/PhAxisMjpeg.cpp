@@ -1,6 +1,7 @@
 #include "PhAxisMjpeg.hpp"
 #include <PhString.hpp>
 #include <charconv>
+#include <cstdint>
 
 namespace {
 

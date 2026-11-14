@@ -22,13 +22,13 @@ struct PhPointAlignResource::Impl {
   bool solveLens = false;
   std::vector<PhAlignPoint> points;
   std::vector<double> errors;
-  std::string status = "Mark a pixel for each known place.";
 
   PhRef<PhTestPatternResource> pattern;
 };
 
-PhPointAlignResource::PhPointAlignResource()
-    : _impl(std::make_unique<Impl>()) {}
+PhPointAlignResource::PhPointAlignResource() : _impl(std::make_unique<Impl>()) {
+  status().info("Mark a pixel for each known place.");
+}
 
 PhPointAlignResource::~PhPointAlignResource() = default;
 
@@ -111,10 +111,9 @@ void PhPointAlignResource::addPoint() {
     _impl->points.push_back(
         {_impl->cursorAnchor, _impl->cursorPosition, _impl->cursor});
     _impl->errors.clear();
-    _impl->status = std::format("{} points.", _impl->points.size());
   }
+  status().info(std::format("{} points.", getPoints().size()));
   notifyPropertyChanged("points");
-  notifyPropertyChanged("status");
   show();
 }
 
@@ -125,10 +124,9 @@ void PhPointAlignResource::removeLastPoint() {
       return;
     _impl->points.pop_back();
     _impl->errors.clear();
-    _impl->status = std::format("{} points.", _impl->points.size());
   }
+  status().info(std::format("{} points.", getPoints().size()));
   notifyPropertyChanged("points");
-  notifyPropertyChanged("status");
   show();
 }
 
@@ -151,19 +149,13 @@ std::string PhPointAlignResource::getPointList() const {
   return list;
 }
 
-std::string PhPointAlignResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
-}
-
-void PhPointAlignResource::report(const std::string &status,
+void PhPointAlignResource::report(PhDiagnostic said,
                                   const std::vector<double> &errors) {
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->status = status;
     _impl->errors = errors;
   }
-  notifyPropertyChanged("status");
+  status().report(std::move(said));
 }
 
 PhRef<PhTestPatternResource> PhPointAlignResource::getPattern() const {
@@ -322,7 +314,5 @@ PH_REGISTRATION {
       .meta(PhMeta::WorkflowStep, "mark")
       .method("clearPoints", &PhPointAlignResource::clearPoints)
       .meta(PhMeta::AssetAction, "Clear Points")
-      .meta(PhMeta::WorkflowStep, "mark")
-      .readonly_property("status", &PhPointAlignResource::getStatus)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::WorkflowStep, "mark");
 }

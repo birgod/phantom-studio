@@ -37,7 +37,7 @@ struct PhKimodoPerformerComponent3d::Impl {
     PhKimodoPerformerComponent3d *owner = nullptr;
     PhKimodoPerformance performance;
     std::deque<std::string> queue;
-    std::string status = "Not playing.";
+    PhDiagnostic status = PhDiagnostic::info("Not playing.");
     // A copy of the settings, as of the last change.
     std::string idlePrompt;
     double seconds = 3.0;
@@ -64,7 +64,7 @@ struct PhKimodoPerformerComponent3d::Impl {
     shared->wake.notify_all();
   }
 
-  static void say(Shared &s, std::string status) {
+  static void say(Shared &s, PhDiagnostic status) {
     PhKimodoPerformerComponent3d *owner = nullptr;
     {
       const std::lock_guard lock(s.mutex);
@@ -105,7 +105,7 @@ struct PhKimodoPerformerComponent3d::Impl {
         config = s->config;
         base = s->performance.last();
       }
-      say(*s, std::format("Generating \"{}\"...", prompt));
+      say(*s, PhDiagnostic::info(std::format("Generating \"{}\"...", prompt)));
 
       PhKimodoPlacement placement;
       const bool continues = base.frameCount() > 0;
@@ -114,7 +114,7 @@ struct PhKimodoPerformerComponent3d::Impl {
             base, 0, 0.0, PhKimodoConstraintKind::FullBody, true, &placement)};
       PhKimodoResult result = runtime->generate(config, request);
       if (!result.error.empty()) {
-        say(*s, result.error);
+        say(*s, PhDiagnostic::error(result.error));
         // Not again at once: the same error would come back.
         std::unique_lock lock(s->mutex);
         s->wake.wait_for(lock, std::chrono::seconds(5),
@@ -127,7 +127,7 @@ struct PhKimodoPerformerComponent3d::Impl {
         const std::lock_guard lock(s->mutex);
         s->performance.append(result.take, continues);
       }
-      say(*s, std::format("Playing \"{}\".", prompt));
+      say(*s, PhDiagnostic::ok(std::format("Playing \"{}\".", prompt)));
     }
   }
 
@@ -259,7 +259,7 @@ int PhKimodoPerformerComponent3d::getQueued() const {
   return static_cast<int>(_impl->shared->queue.size());
 }
 
-std::string PhKimodoPerformerComponent3d::getStatus() const {
+PhDiagnostic PhKimodoPerformerComponent3d::getStatus() const {
   const std::lock_guard lock(_impl->shared->mutex);
   return _impl->shared->status;
 }
@@ -286,7 +286,7 @@ void PhKimodoPerformerComponent3d::onStart() {
 
 void PhKimodoPerformerComponent3d::onStop() {
   _impl->stopWorker();
-  Impl::say(*_impl->shared, "Not playing.");
+  Impl::say(*_impl->shared, PhDiagnostic::info("Not playing."));
 }
 
 void PhKimodoPerformerComponent3d::onUpdate(double deltaTime) {

@@ -19,10 +19,6 @@ bool PhGPhoto2Plugin::initialize() {
 void PhGPhoto2Plugin::finalize() {
   if (!_initialized)
     return;
-  // The camera threads run this module's code and hold libgphoto2's drivers.
-  PhStillCameraResource::stopAll([](PhStillCameraResource &camera) {
-    return dynamic_cast<PhGPhoto2CameraResource *>(&camera) != nullptr;
-  });
   _initialized = false;
 }
 

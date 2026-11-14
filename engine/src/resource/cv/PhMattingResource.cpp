@@ -31,37 +31,28 @@ struct PhMattingResource::Impl {
   PhRef<PhModelResource> model;
   PhMattingSettings settings;
 
-  std::jthread worker;
   std::atomic<float> rate{0.0f};
 
-  mutable std::mutex statusMutex;
-  std::string status = "Not in use.";
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
+  void report(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   void start() {
-    stop();
-    worker = std::jthread([this](std::stop_token stop) { run(stop); });
+    owner->stopWorker();
+    // Matting finishes when it does; the scene's steps have deadlines.
+    owner->startWorker(
+        "Matting", [this](std::stop_token stop) { run(stop); },
+        PhThread::Priority::Low);
   }
   void stop() {
-    if (worker.joinable()) {
-      worker.request_stop();
-      worker.join();
-    }
+    owner->stopWorker();
     rate = 0.0f;
-    owner->setStreaming(false);
   }
 
   void run(std::stop_token stop);
 };
 
 void PhMattingResource::Impl::run(std::stop_token stop) {
-  PhThread::setCurrentThreadName("Matting");
-  // Matting finishes when it does; the scene's steps have deadlines.
-  PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
-
   std::unique_ptr<PhMatting> matting;
   std::string modelPath;
   std::string modelError;
@@ -89,7 +80,7 @@ void PhMattingResource::Impl::run(std::stop_token stop) {
       modelRef = model;
       frameSettings = settings;
     }
-    const auto idle = [&](std::string why) {
+    const auto idle = [&](PhDiagnostic why) {
       report(std::move(why));
       if (streaming) {
         streaming = false;
@@ -98,8 +89,9 @@ void PhMattingResource::Impl::run(std::stop_token stop) {
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     };
     if (!from) {
-      idle("Choose a source: a camera (a webcam, a still camera's Live View, "
-           "a depth camera's Color), a movie, a stream or a capture card.");
+      idle(PhDiagnostic::info(
+          "Choose a source: a camera (a webcam, a still camera's Live View, "
+          "a depth camera's Color), a movie, a stream or a capture card."));
       continue;
     }
 
@@ -116,7 +108,8 @@ void PhMattingResource::Impl::run(std::stop_token stop) {
         modelError = matting->model().error;
     }
     if (!modelError.empty() || !matting) {
-      idle(modelError.empty() ? "Choose a matting model." : modelError);
+      idle(modelError.empty() ? PhDiagnostic::info("Choose a matting model.")
+                              : PhDiagnostic::error(modelError));
       continue;
     }
 
@@ -136,7 +129,7 @@ void PhMattingResource::Impl::run(std::stop_token stop) {
     if (image->format() != PhPixelFormat::RGB8)
       image = PhImageOps::convert(*image, PhPixelFormat::RGB8);
     if (!image) {
-      idle("The source's pictures cannot be read.");
+      idle(PhDiagnostic::error("The source's pictures cannot be read."));
       continue;
     }
 
@@ -144,12 +137,12 @@ void PhMattingResource::Impl::run(std::stop_token stop) {
     PhMatte result;
     std::string error;
     if (!matting->run(*image, frameSettings, result, error)) {
-      idle(error);
+      idle(PhDiagnostic::error(error));
       continue;
     }
     auto picture = phCutout(*image, result);
     if (!picture) {
-      idle("The picture cannot be cut out.");
+      idle(PhDiagnostic::error("The picture cannot be cut out."));
       continue;
     }
     PhCameraFrame cut;
@@ -175,10 +168,11 @@ void PhMattingResource::Impl::run(std::stop_token stop) {
       streaming = true;
       owner->setStreaming(true);
     }
-    report(std::format("Matting with {} ({:.0f} frames a second; {:.0f} ms a "
-                       "frame, the model {:.0f}).",
-                       matting->model().describe(), rate.load(), frameMs,
-                       matting->modelMilliseconds()));
+    report(PhDiagnostic::ok(
+        std::format("Matting with {} ({:.0f} frames a second; {:.0f} ms a "
+                    "frame, the model {:.0f}).",
+                    matting->model().describe(), rate.load(), frameMs,
+                    matting->modelMilliseconds())));
   }
 }
 
@@ -309,10 +303,6 @@ PH_MATTING_SETTING(bool, getDecontaminate, setDecontaminate, decontaminate,
                    "decontaminate", )
 #undef PH_MATTING_SETTING
 
-std::string PhMattingResource::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
-}
 float PhMattingResource::getRate() const { return _impl->rate; }
 
 void PhMattingResource::onEnable() {
@@ -330,7 +320,6 @@ void PhMattingResource::onDisable() {
     std::lock_guard lock(_impl->mutex);
     _impl->playback.setActive(false);
   }
-  _impl->report("Not in use.");
 }
 
 PH_REGISTRATION {
@@ -403,8 +392,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Take the background's colour out of the edges (hair, motion "
             "blur). Robust Video Matting gives the colour itself.")
-      .readonly_property("status", &PhMattingResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("rate", &PhMattingResource::getRate)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Frames matted per second.");

@@ -284,7 +284,7 @@ TEST(PhDdsNodes, BytesGoFromSendToReceive) {
   sender.setDomain(domain);
   sender.setTopic("phtest/bytes");
   sender.onStart();
-  ASSERT_EQ(sender.getStatus(), "sending on phtest/bytes");
+  ASSERT_EQ(sender.getStatus().message, "sending on phtest/bytes");
 
   const std::string payload("b\0y\xfftes", 7);
   sender.findInput("data")->setValue(PhVariant(payload));
@@ -298,7 +298,7 @@ TEST(PhDdsNodes, BytesGoFromSendToReceive) {
         got = text(receiver, "data");
         return !got.empty();
       }))
-      << receiver.getStatus();
+      << receiver.getStatus().message;
   EXPECT_EQ(got, payload);
   receiver.onStop();
   sender.onStop();
@@ -324,8 +324,8 @@ TEST(PhDdsNodes, ASubscriberLearnsTheTypeFromAnotherProgram) {
         subscriber.process();
       },
       [&] { return !text(subscriber, "message").empty(); }))
-      << subscriber.getStatus();
-  EXPECT_EQ(subscriber.getStatus(),
+      << subscriber.getStatus().message;
+  EXPECT_EQ(subscriber.getStatus().message,
             "subscribed to phtest/pose as phtest::Pose");
   EXPECT_DOUBLE_EQ(subscriber.findOutput("position.y")->value().toDouble(),
                    4.25);
@@ -376,7 +376,8 @@ TEST(PhDdsNodes, APublisherWithAnIdlReachesASubscriberHere) {
         got = nlohmann::json::parse(message);
         return true;
       }))
-      << publisher.getStatus() << " / " << subscriber.getStatus();
+      << publisher.getStatus().message << " / "
+      << subscriber.getStatus().message;
   EXPECT_EQ(got["count"], 3);
   EXPECT_DOUBLE_EQ(got["position"]["x"].get<double>(), 2.0);
   EXPECT_TRUE(text(publisher, "error").empty());
@@ -401,8 +402,8 @@ TEST(PhDdsRos, DISABLED_ASubscriberHearsARosTalker) {
   subscriber.onStart();
   ASSERT_TRUE(stepUntil([&] { subscriber.process(); },
                         [&] { return !text(subscriber, "data").empty(); }, 20))
-      << subscriber.getStatus();
-  std::cout << subscriber.getStatus() << "\n"
+      << subscriber.getStatus().message;
+  std::cout << subscriber.getStatus().message << "\n"
             << text(subscriber, "message") << "\n";
   EXPECT_NE(text(subscriber, "data").find("Hello"), std::string::npos);
   subscriber.onStop();
@@ -428,7 +429,7 @@ TEST(PhDdsRos, DISABLED_APublisherReachesARosListener) {
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
       },
       [&] { return published >= 10; }, 30))
-      << publisher.getStatus();
-  std::cout << publisher.getStatus() << "\n";
+      << publisher.getStatus().message;
+  std::cout << publisher.getStatus().message << "\n";
   publisher.onStop();
 }

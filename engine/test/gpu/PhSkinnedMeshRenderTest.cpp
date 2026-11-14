@@ -79,7 +79,8 @@ struct SceneFixture {
   PhScene3d scene;
 
   SceneFixture() {
-    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
@@ -160,7 +161,7 @@ TEST_F(PhSkinnedMeshRender, WhatTheBonesBendIsWhatIsDrawn) {
   bone->transform().setPosition({2.0f, 0.0f, 0.0f});
   Green after;
   ASSERT_TRUE(render(fixture.scene, after));
-  ASSERT_GT(after.count, 20) << skinComponent->getStatus();
+  ASSERT_GT(after.count, 20) << skinComponent->getStatus().message;
   EXPECT_GT(std::abs(after.column - before.column), 5.0f)
       << "before " << before.column << ", after " << after.column;
   EXPECT_NEAR(after.count, before.count, before.count / 4);
@@ -277,7 +278,8 @@ TEST_F(PhSkinnedMeshRender, TheGpuBendsAsTheCpuDoes) {
     if (onGpu.empty())
       GTEST_SKIP() << "offscreen render unavailable";
     if (!bend->getGpuSkinnedMesh())
-      GTEST_SKIP() << "no compute on this device: " << bend->getStatus();
+      GTEST_SKIP() << "no compute on this device: "
+                   << bend->getStatus().message;
     EXPECT_EQ(mesh->getRenderMesh(), bend->getGpuSkinnedMesh());
     // Read on the CPU, it is bent there.
     ASSERT_NE(mesh->getDrawnMesh(), nullptr);

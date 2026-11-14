@@ -33,7 +33,7 @@ bool waitFor(const std::function<bool()> &condition,
 // compiles the module's sources.
 class CameraResource : public PhStillCameraResource {
 public:
-  ~CameraResource() override { stopCamera(); }
+  ~CameraResource() override { stopDriver(); }
 
 protected:
   std::vector<PhStillCameraInfo> listCameras() const override {
@@ -168,7 +168,7 @@ TEST_F(VirtualCamera, TakesAPictureAndTheAssetSavesAndDecodesIt) {
   camera.setSaveDirectory((_dir / "saved").string());
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }))
-      << camera.getStatus();
+      << camera.getStatus().message;
 
   auto access = camera.findService<PhStillCameraAccess>();
   const auto result = access->capture();
@@ -220,7 +220,7 @@ TEST_F(RealCamera, ReadsItsSettings) {
   camera.setLiveView(false);
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }))
-      << camera.getStatus();
+      << camera.getStatus().message;
   for (const auto &control : camera.getControls())
     if (!control.readOnly && !control.choices.empty())
       std::cout << control.name << " = " << control.value << " ("
@@ -235,7 +235,7 @@ TEST_F(RealCamera, ShowsLiveViewAndHowFast) {
   auto sensor = camera.find<PhCameraSensor>("Live View");
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return sensor->frameCount() > 0; }))
-      << camera.getStatus();
+      << camera.getStatus().message;
   const uint64_t first = sensor->frameCount();
   const auto start = std::chrono::steady_clock::now();
   std::this_thread::sleep_for(std::chrono::seconds(4));
@@ -256,7 +256,7 @@ TEST_F(RealCamera, TakesAPictureWithLiveViewOnAndLiveViewContinues) {
   auto sensor = camera.find<PhCameraSensor>("Live View");
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return sensor->frameCount() > 0; }))
-      << camera.getStatus();
+      << camera.getStatus().message;
 
   auto access = camera.findService<PhStillCameraAccess>();
   std::string focusError;
@@ -291,7 +291,7 @@ TEST_F(RealCamera, HoldsASettingWithoutFightingItself) {
   auto sensor = camera.find<PhCameraSensor>("Live View");
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return sensor->frameCount() > 0; }))
-      << camera.getStatus();
+      << camera.getStatus().message;
 
   auto controls = camera.getControls();
   auto iso = std::ranges::find(controls, std::string(PhStillControl::kIso),

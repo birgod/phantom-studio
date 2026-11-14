@@ -30,8 +30,7 @@ std::string bytes(std::initializer_list<int> values) {
 }
 
 bool eventually(const std::function<bool()> &condition) {
-  const auto end =
-      std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
   while (std::chrono::steady_clock::now() < end) {
     if (condition())
       return true;
@@ -59,8 +58,8 @@ TEST(PhStsProtocol, PacketsAreFramedAndSummed) {
 
 // Whatever the reads cut it into, with noise and a damaged packet around it.
 TEST(PhStsProtocol, StatusPacketsComeOutOfAStream) {
-  const std::string good = bytes({0xFF, 0xFF, 0x03, 0x04, 0x00, 0x00, 0x08,
-                                  0xF0}); // id 3: position 2048
+  const std::string good = bytes(
+      {0xFF, 0xFF, 0x03, 0x04, 0x00, 0x00, 0x08, 0xF0}); // id 3: position 2048
   std::string damaged = good;
   damaged[6] = 0x09;
   const std::string stream = bytes({0x12, 0xFF}) + damaged + good;
@@ -272,7 +271,8 @@ TEST(PhFeetechBusResource, GuardsTheServosThatAnswered) {
   device.disable();
 }
 
-TEST(PhFeetechBusResource, AWheelNotToldAgainStopsAndATurnedOffTimeoutLetsItRun) {
+TEST(PhFeetechBusResource,
+     AWheelNotToldAgainStopsAndATurnedOffTimeoutLetsItRun) {
   VirtualBusResource device;
   device.servos->add(7);
   device.setPort("virtual");
@@ -297,7 +297,7 @@ TEST(PhFeetechBusResource, AWheelNotToldAgainStopsAndATurnedOffTimeoutLetsItRun)
   // Not renewed, it stops, says so, and the target still says what was asked.
   EXPECT_TRUE(eventually([&] { return goal() == 0; }));
   EXPECT_FLOAT_EQ(wheel->target(), 1.0f);
-  EXPECT_NE(device.getStatus().find("stopped, no command: 7"),
+  EXPECT_NE(device.getStatus().message.find("stopped, no command: 7"),
             std::string::npos);
 
   // A new command takes up again.
@@ -319,9 +319,8 @@ TEST(PhFeetechGuard, WaitsForAsLongAsTheProcessLives) {
 #else
   const auto self = static_cast<unsigned long>(getpid());
 #endif
-  ASSERT_TRUE(guard.start(PH_FEETECH_GUARD,
-                          {std::to_string(self), "no-such-port", "1000000",
-                           "w7"}));
+  ASSERT_TRUE(guard.start(PH_FEETECH_GUARD, {std::to_string(self),
+                                             "no-such-port", "1000000", "w7"}));
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   EXPECT_TRUE(guard.isRunning());
 }
@@ -447,14 +446,14 @@ TEST(PhFeetechBusResource, SaysWhatIsMissingAndComesBackAfterAnUnplug) {
   device.setServos("1 shoulder\n2 elbow\n");
   device.enable();
   ASSERT_TRUE(eventually([&] {
-    return device.getStatus().find("not found: 2") != std::string::npos;
-  })) << device.getStatus();
+    return device.getStatus().message.find("not found: 2") != std::string::npos;
+  })) << device.getStatus().message;
 
   device.servos->setUnplugged(true);
   ASSERT_TRUE(eventually([&] { return !device.isStreaming(); }));
   device.servos->setUnplugged(false);
   ASSERT_TRUE(eventually([&] { return device.isStreaming(); }))
-      << device.getStatus();
+      << device.getStatus().message;
   device.disable();
 }
 
@@ -476,7 +475,7 @@ TEST(PhFeetechHardware, WheelsTurnAtTheCommandedSpeedAndStop) {
                    "9 base_right_wheel velocity\n");
   device.enable();
   ASSERT_TRUE(eventually([&] { return device.isStreaming(); }))
-      << device.getStatus();
+      << device.getStatus().message;
   const auto wheels = device.getActuators();
   ASSERT_EQ(wheels.size(), 3u);
 
@@ -492,7 +491,7 @@ TEST(PhFeetechHardware, WheelsTurnAtTheCommandedSpeedAndStop) {
       EXPECT_NEAR(wheel->feedback(), speed, 0.2f + std::abs(speed) * 0.2f)
           << wheel->name();
     }
-    std::printf("\n  %s\n", device.getStatus().c_str());
+    std::printf("\n  %s\n", device.getStatus().message.c_str());
   };
   turnAt(1.0f);
   turnAt(-1.0f);

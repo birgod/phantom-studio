@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include <map>
 #include <memory>
 #include <string>
@@ -49,7 +50,7 @@ public:
   void morph();
   void lateUpdateContent() override { morph(); }
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
 protected:
   void onUnload() override;

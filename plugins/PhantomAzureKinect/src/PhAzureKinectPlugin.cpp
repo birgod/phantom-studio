@@ -15,9 +15,9 @@ bool PhAzureKinectPlugin::initialize() {
 void PhAzureKinectPlugin::finalize() {
   if (!_initialized)
     return;
-  // The drivers' threads, and the SDK's log callback, run this module's code,
-  // and it is unmapped right after this returns.
-  PhAzureKinectDeviceResource::stopAll();
+  // The SDK's log callback is this module's code, unmapped right after this
+  // returns. The cameras the engine has stopped already.
+  PhAzureKinectDeviceResource::shutdown();
   _initialized = false;
 }
 

@@ -11,12 +11,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <condition_variable>
 #include <cstdlib>
 #include <mutex>
 #include <numbers>
-#include <set>
-#include <thread>
 
 namespace {
 
@@ -58,8 +55,8 @@ PhCameraIntrinsics intrinsicsOf(int width, int height, float fov) {
   PhCameraIntrinsics k;
   k.width = width;
   k.height = height;
-  const float half = 0.5f * std::clamp(fov, 1.0f, 179.0f) *
-                     std::numbers::pi_v<float> / 180.0f;
+  const float half =
+      0.5f * std::clamp(fov, 1.0f, 179.0f) * std::numbers::pi_v<float> / 180.0f;
   k.fx = 0.5f * static_cast<float>(width) / std::tan(half);
   k.fy = k.fx;
   k.cx = 0.5f * static_cast<float>(width - 1);
@@ -77,26 +74,17 @@ struct PhAxisCameraResource::Impl {
   mutable std::mutex mutex;
   Settings settings;
   std::string model, firmware, serial;
-  std::string status = "Not in use.";
   std::atomic<uint64_t> frames{0};
   // Bumped by every setting: the capture lets its connection go and makes a
   // new one with what is set now.
   std::atomic<uint64_t> generation{0};
 
-  std::thread thread;
-  std::atomic<bool> running{false};
-  std::condition_variable wake;
+  PhStatus &status() const { return owner->status(); }
 
-  void setStatus(std::string text) {
-    std::lock_guard lock(mutex);
-    status = std::move(text);
-  }
-
-  // Until stopped, or `seconds` pass.
-  void pause(double seconds) {
-    std::unique_lock lock(mutex);
-    wake.wait_for(lock, std::chrono::duration<double>(seconds),
-                  [&] { return !running.load(); });
+  // Until stopped, a setting changes, or `seconds` pass.
+  void pause(std::stop_token stop, double seconds) {
+    owner->waitWorker(stop, std::chrono::milliseconds(
+                                static_cast<int64_t>(seconds * 1000.0)));
   }
 
   void publish(std::string_view jpeg, float fov) {
@@ -121,8 +109,8 @@ struct PhAxisCameraResource::Impl {
     owner->setStreaming(true);
   }
 
-  void run() {
-    while (running) {
+  void run(std::stop_token stop) {
+    while (!stop.stop_requested()) {
       Settings s;
       uint64_t made = 0;
       {
@@ -131,22 +119,22 @@ struct PhAxisCameraResource::Impl {
         made = generation;
       }
       if (s.host.empty()) {
-        setStatus("Set the camera's host.");
-        pause(1.0);
+        status().info("Set the camera's host.");
+        pause(stop, 1.0);
         continue;
       }
       PhAxisClient client(s.host, s.port, s.user, passwordFor(s.user, s.host));
       // Short, so a camera gone quiet is noticed, and stopping is not held up
       // by a read that waits.
       client.setTimeouts(2, 3);
-      setStatus("Connecting to " + s.host + "...");
+      status().info("Connecting to " + s.host + "...");
       const auto info = client.deviceInfo();
       if (!info) {
-        setStatus(!client.problem().empty()
-                      ? client.problem()
-                      : "The camera at " + s.host + " does not answer.");
+        status().error(!client.problem().empty()
+                           ? client.problem()
+                           : "The camera at " + s.host + " does not answer.");
         owner->setStreaming(false);
-        pause(2.0);
+        pause(stop, 2.0);
         continue;
       }
       {
@@ -162,99 +150,54 @@ struct PhAxisCameraResource::Impl {
 
       PhAxisMjpegParser parser(
           [&](std::string_view jpeg) { publish(jpeg, s.horizontalFov); });
-      setStatus("Receiving from " +
-                (info->model.empty() ? std::string("the camera") : info->model) +
-                " at " + s.host + ".");
+      status().ok(
+          "Receiving from " +
+          (info->model.empty() ? std::string("the camera") : info->model) +
+          " at " + s.host + ".");
       const int answered =
           client.stream(videoUriOf(s), [&](const char *data, size_t size) {
-            if (!running || generation != made)
+            if (stop.stop_requested() || generation != made)
               return false;
             parser.feed(data, size);
             return true;
           });
       owner->setStreaming(false);
-      if (!running)
+      if (stop.stop_requested())
         break;
       if (generation != made)
         continue; // new settings: at once
       if (answered == 401)
-        setStatus(client.problem().empty()
-                      ? "The camera refused the user and password."
-                      : client.problem());
+        status().error(client.problem().empty()
+                           ? "The camera refused the user and password."
+                           : client.problem());
       else if (answered == 0 || answered == 200)
-        setStatus("The connection to " + s.host + " dropped; trying again.");
+        status().warning("The connection to " + s.host +
+                         " dropped; trying again.");
       else
-        setStatus("The camera answered the picture's request with HTTP " +
-                  std::to_string(answered) + ".");
-      pause(1.0);
+        status().error("The camera answered the picture's request with HTTP " +
+                       std::to_string(answered) + ".");
+      pause(stop, 1.0);
     }
   }
-
-  void start();
-  void stop();
 };
 
-namespace {
-
-// Running captures, for the plugin's unload.
-std::mutex gRunningMutex;
-std::set<PhAxisCameraResource::Impl *> gRunning;
-
-} // namespace
-
-void PhAxisCameraResource::Impl::start() {
-  if (running)
-    return;
-  running = true;
-  frames = 0;
-  thread = std::thread([this] { run(); });
-  std::lock_guard lock(gRunningMutex);
-  gRunning.insert(this);
-}
-
-void PhAxisCameraResource::Impl::stop() {
-  {
-    std::lock_guard lock(gRunningMutex);
-    gRunning.erase(this);
-  }
-  if (!running && !thread.joinable())
-    return;
-  {
-    std::lock_guard lock(mutex);
-    running = false;
-  }
-  wake.notify_all();
-  if (thread.joinable())
-    thread.join();
-  owner->setStreaming(false);
-  setStatus("Not in use.");
-}
-
-PhAxisCameraResource::PhAxisCameraResource()
-    : _impl(std::make_shared<Impl>()) {
+PhAxisCameraResource::PhAxisCameraResource() : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->color});
 }
 
-PhAxisCameraResource::~PhAxisCameraResource() { _impl->stop(); }
-
-void PhAxisCameraResource::stopAll() {
-  std::vector<Impl *> running;
-  {
-    std::lock_guard lock(gRunningMutex);
-    running.assign(gRunning.begin(), gRunning.end());
-  }
-  for (Impl *impl : running)
-    impl->stop();
-}
+PhAxisCameraResource::~PhAxisCameraResource() { stopWorker(); }
 
 void PhAxisCameraResource::onEnable() {
-  _impl->start();
+  _impl->frames = 0;
+  startWorker("PhAxisCamera",
+              [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
   PhDeviceResource::onEnable();
 }
 
 void PhAxisCameraResource::onDisable() {
-  _impl->stop();
+  stopWorker();
+  setStreaming(false);
   PhDeviceResource::onDisable();
 }
 
@@ -272,14 +215,15 @@ void PhAxisCameraResource::onDisable() {
       _impl->settings.member = value;                                          \
     }                                                                          \
     ++_impl->generation;                                                       \
+    wakeWorker();                                                              \
     notifyPropertyChanged(name);                                               \
   }
 PH_AXIS_SETTING(int, getPort, setPort, port, "port",
                 std::clamp(value, 1, 65535))
 PH_AXIS_SETTING(int, getFrameRate, setFrameRate, fps, "frameRate",
                 std::clamp(value, 0, 60))
-PH_AXIS_SETTING(int, getCompression, setCompression, compression,
-                "compression", std::clamp(value, -1, 100))
+PH_AXIS_SETTING(int, getCompression, setCompression, compression, "compression",
+                std::clamp(value, -1, 100))
 PH_AXIS_SETTING(int, getChannel, setChannel, channel, "channel",
                 std::max(value, 1))
 PH_AXIS_SETTING(float, getHorizontalFov, setHorizontalFov, horizontalFov,
@@ -299,6 +243,7 @@ PH_AXIS_SETTING(float, getHorizontalFov, setHorizontalFov, horizontalFov,
       _impl->settings.member = value;                                          \
     }                                                                          \
     ++_impl->generation;                                                       \
+    wakeWorker();                                                              \
     notifyPropertyChanged(name);                                               \
   }
 PH_AXIS_TEXT(getHost, setHost, host, "host")
@@ -317,10 +262,6 @@ std::string PhAxisCameraResource::getFirmware() const {
 std::string PhAxisCameraResource::getSerial() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->serial;
-}
-std::string PhAxisCameraResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
 }
 uint64_t PhAxisCameraResource::getFrameCount() const { return _impl->frames; }
 
@@ -385,6 +326,5 @@ PH_REGISTRATION {
       .readonly_property("firmware", &PhAxisCameraResource::getFirmware)
       .meta(PhMeta::Description, "AXIS OS version, as the camera reports it.")
       .readonly_property("serial", &PhAxisCameraResource::getSerial)
-      .readonly_property("status", &PhAxisCameraResource::getStatus)
       .readonly_property("frameCount", &PhAxisCameraResource::getFrameCount);
 }

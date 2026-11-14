@@ -14,10 +14,6 @@ bool PhViscaPlugin::initialize() {
 void PhViscaPlugin::finalize() {
   if (!_initialized)
     return;
-  // Their threads run this module's code, which is unmapped next.
-  PhPtzCameraResource::stopAll([](PhPtzCameraResource &camera) {
-    return dynamic_cast<PhViscaCameraResource *>(&camera) != nullptr;
-  });
   _initialized = false;
 }
 

@@ -262,7 +262,7 @@ TEST(PhantomURG, AScanArrivesWithItsAnglesAndDistances) {
   useNetwork(urg, device);
   urg.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(urg)->frameCount() >= 3; }))
-      << urg.getStatus();
+      << urg.getStatus().message;
   EXPECT_TRUE(urg.isStreaming());
   EXPECT_EQ(urg.getProduct(), "UST-10LX");
   EXPECT_EQ(urg.getSerialNumber(), "H1234567");
@@ -290,19 +290,20 @@ TEST(PhantomURG, ItGoesOnScanningAtTheScannersRate) {
   useNetwork(urg, device);
   urg.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(urg)->frameCount() >= 1; }))
-      << urg.getStatus();
+      << urg.getStatus().message;
   const uint64_t from = scanOf(urg)->frameCount();
   bool stayed = true;
   for (int i = 0; i < 100; ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     stayed = stayed && urg.isStreaming();
   }
-  EXPECT_TRUE(stayed) << urg.getStatus();
+  EXPECT_TRUE(stayed) << urg.getStatus().message;
   // 25 ms a scan, over a second, allowing for the fake's own timing.
-  EXPECT_GT(scanOf(urg)->frameCount() - from, 25u) << urg.getStatus();
-  EXPECT_EQ(urg.getStatus().find("Lost"), std::string::npos) << urg.getStatus();
-  EXPECT_NE(urg.getStatus().find("UST-10LX"), std::string::npos)
-      << urg.getStatus();
+  EXPECT_GT(scanOf(urg)->frameCount() - from, 25u) << urg.getStatus().message;
+  EXPECT_EQ(urg.getStatus().message.find("Lost"), std::string::npos)
+      << urg.getStatus().message;
+  EXPECT_NE(urg.getStatus().message.find("UST-10LX"), std::string::npos)
+      << urg.getStatus().message;
   urg.disable();
 }
 
@@ -316,7 +317,7 @@ TEST(PhantomURG, ErrorCodesAreNoReturn) {
   useNetwork(urg, device);
   urg.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(urg)->frameCount() >= 1; }))
-      << urg.getStatus();
+      << urg.getStatus().message;
   const auto frame = scanOf(urg)->latest();
   EXPECT_EQ(frame->ranges[10], 0.0f);
   EXPECT_EQ(frame->ranges[20], 0.0f);
@@ -332,7 +333,7 @@ TEST(PhantomURG, StrengthsComeWhenAskedFor) {
   urg.setIntensity(true);
   urg.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(urg)->frameCount() >= 1; }))
-      << urg.getStatus();
+      << urg.getStatus().message;
   const auto frame = scanOf(urg)->latest();
   ASSERT_EQ(frame->intensities.size(), frame->ranges.size());
   EXPECT_FLOAT_EQ(frame->intensities[7], 1007.0f);
@@ -349,7 +350,7 @@ TEST(PhantomURG, PartOfTheScanCanBeKept) {
   urg.setMaxAngle(90.0f);
   urg.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(urg)->frameCount() >= 1; }))
-      << urg.getStatus();
+      << urg.getStatus().message;
   const auto frame = scanOf(urg)->latest();
   ASSERT_EQ(frame->ranges.size(), 541u); // 135 degrees, 4 steps a degree
   EXPECT_NEAR(frame->angleMin, -kPi / 4.0f, 1e-4f);
@@ -364,7 +365,7 @@ TEST(PhantomURG, StoppingTellsTheScannerSo) {
   useNetwork(urg, device);
   urg.enable();
   ASSERT_TRUE(waitFor([&] { return device.scip.scanning.load(); }))
-      << urg.getStatus();
+      << urg.getStatus().message;
   urg.disable();
   EXPECT_FALSE(urg.isStreaming());
   // Its laser is off, which a scanner left running would not be.
@@ -384,8 +385,8 @@ TEST(PhantomURG, NobodyThereIsSaidAndTriedAgain) {
   urg.setNetworkPort(port);
   urg.enable();
   ASSERT_TRUE(waitFor([&] {
-    return urg.getStatus().find("Could not open") != std::string::npos;
-  })) << urg.getStatus();
+    return urg.getStatus().message.find("Could not open") != std::string::npos;
+  })) << urg.getStatus().message;
   EXPECT_FALSE(urg.isStreaming());
 
   // It is plugged in.
@@ -393,7 +394,7 @@ TEST(PhantomURG, NobodyThereIsSaidAndTriedAgain) {
   device.stop();
   device.start(port);
   EXPECT_TRUE(waitFor([&] { return scanOf(urg)->frameCount() >= 1; }))
-      << urg.getStatus();
+      << urg.getStatus().message;
   urg.disable();
 }
 
@@ -404,18 +405,19 @@ TEST(PhantomURG, AScannerThatGoesAwayIsPickedUpAgain) {
   useNetwork(urg, *device);
   urg.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(urg)->frameCount() >= 1; }))
-      << urg.getStatus();
+      << urg.getStatus().message;
 
   device.reset();
-  EXPECT_TRUE(waitFor([&] { return !urg.isStreaming(); })) << urg.getStatus();
-  EXPECT_FALSE(urg.getStatus().empty());
+  EXPECT_TRUE(waitFor([&] { return !urg.isStreaming(); }))
+      << urg.getStatus().message;
+  EXPECT_FALSE(urg.getStatus().message.empty());
 
   device = std::make_unique<TcpUrg>();
   device->stop();
   device->start(port);
   const uint64_t before = scanOf(urg)->frameCount();
   EXPECT_TRUE(waitFor([&] { return scanOf(urg)->frameCount() > before + 2; }))
-      << urg.getStatus();
+      << urg.getStatus().message;
   EXPECT_TRUE(urg.isStreaming());
   urg.disable();
 }
@@ -431,7 +433,7 @@ TEST(PhantomURG, ChangingASettingTakesEffect) {
   EXPECT_TRUE(waitFor([&] {
     const auto frame = scanOf(urg)->latest();
     return frame && !frame->intensities.empty();
-  })) << urg.getStatus();
+  })) << urg.getStatus().message;
   urg.disable();
 }
 
@@ -445,8 +447,9 @@ TEST(PhantomURG, WithNoPortChosenOnlyAHokuyoIsOpened) {
   urg.setConnection(PhUrgConnection::Serial);
   urg.enable();
   EXPECT_TRUE(waitFor([&] {
-    return urg.getStatus().find("says it is a Hokuyo") != std::string::npos;
-  })) << urg.getStatus();
+    return urg.getStatus().message.find("says it is a Hokuyo") !=
+           std::string::npos;
+  })) << urg.getStatus().message;
   urg.disable();
 }
 
@@ -522,7 +525,7 @@ TEST(PhantomURG, OverASerialLine) {
   urg.setSerialPort(path);
   urg.enable();
   EXPECT_TRUE(waitFor([&] { return scanOf(urg)->frameCount() >= 2; }, 15.0))
-      << urg.getStatus();
+      << urg.getStatus().message;
   if (const auto frame = scanOf(urg)->latest()) {
     ASSERT_EQ(frame->ranges.size(), 1081u);
     EXPECT_NEAR(frame->ranges[100], 0.9f, 1e-4f);

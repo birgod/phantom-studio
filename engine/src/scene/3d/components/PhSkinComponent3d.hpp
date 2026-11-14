@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhRef.hpp"
 #include <memory>
 #include <string>
@@ -73,7 +74,7 @@ public:
   void lateUpdateContent() override { deform(); }
 
   // Why the mesh is not bent, or that it is.
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
 protected:
   void onLoad() override;

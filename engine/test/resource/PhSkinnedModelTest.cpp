@@ -201,7 +201,7 @@ TEST(PhSkinnedModel, AJointThatMovesBendsTheVerticesItHolds) {
 
   // At rest the deformed mesh is the mesh.
   skin->deform();
-  ASSERT_NE(skin->getSkinnedMesh(), nullptr) << skin->getStatus();
+  ASSERT_NE(skin->getSkinnedMesh(), nullptr) << skin->getStatus().message;
   EXPECT_EQ(mesh->getDrawnMesh(), skin->getSkinnedMesh());
   EXPECT_LT((vertex(*skin->getSkinnedMesh(), 2) - PhVector3f(0, 2, 0)).norm(),
             1e-5f);
@@ -254,7 +254,7 @@ TEST(PhSkinnedModel, ABlendShapeMovesTheMeshTheSkinBends) {
   // moved one.
   morphs->setWeight("Reach", 0.5);
   morphs->morph();
-  ASSERT_NE(morphs->getMorphedMesh(), nullptr) << morphs->getStatus();
+  ASSERT_NE(morphs->getMorphedMesh(), nullptr) << morphs->getStatus().message;
   EXPECT_LT(
       (vertex(*morphs->getMorphedMesh(), 2) - PhVector3f(0, 2.5f, 0)).norm(),
       1e-5f);
@@ -553,7 +553,7 @@ TEST(PhSkinnedModel, DualQuaternionsKeepTheSkinsVolumeThroughATwist) {
   bone1->transform().setRotation(
       PhQuaternionf(PhVector3f::UnitY(), std::numbers::pi_v<float>));
   skin->deform();
-  ASSERT_NE(skin->getSkinnedMesh(), nullptr) << skin->getStatus();
+  ASSERT_NE(skin->getSkinnedMesh(), nullptr) << skin->getStatus().message;
   const auto offAxis = [&] {
     const PhVector3f at = vertex(*skin->getSkinnedMesh(), 0);
     return std::hypot(at.x(), at.z());
@@ -602,12 +602,13 @@ TEST(PhExpressionsComponent3d, ADevicesExpressionsMoveTheBlendShapes) {
   device->face->publish(frame);
   expressions->updateContent();
   morphs->morph();
-  ASSERT_NE(morphs->getMorphedMesh(), nullptr) << expressions->getStatus();
+  ASSERT_NE(morphs->getMorphedMesh(), nullptr)
+      << expressions->getStatus().message;
   EXPECT_LT(
       (vertex(*morphs->getMorphedMesh(), 2) - PhVector3f(0, 2.5f, 0)).norm(),
       1e-5f);
-  EXPECT_NE(expressions->getStatus().find("1 of 2"), std::string::npos)
-      << expressions->getStatus();
+  EXPECT_NE(expressions->getStatus().message.find("1 of 2"), std::string::npos)
+      << expressions->getStatus().message;
   EXPECT_EQ(morphs->getWeight("Reach"), 0.0) << "the weight set, unchanged";
 
   // Mapped: "Joy" moves Reach; and switched off, the face as it was set.
@@ -649,7 +650,7 @@ TEST(PhSkinnedModel, AnFbxCharacterStandsBendsAndDances) {
 
   for (auto *skin : skins) {
     skin->deform();
-    ASSERT_NE(skin->getSkinnedMesh(), nullptr) << skin->getStatus();
+    ASSERT_NE(skin->getSkinnedMesh(), nullptr) << skin->getStatus().message;
     // At rest, the skin is where the mesh is: the bind matrices agree with
     // the skeleton as the file placed it.
     const auto &rest = *skin->getSkinnedMesh()->getMesh();

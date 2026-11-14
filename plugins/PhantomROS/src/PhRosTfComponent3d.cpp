@@ -32,16 +32,12 @@ struct PhRosTfComponent3d::Impl {
   std::string frame;
   std::string referenceFrame = "map";
 
-  mutable std::mutex statusMutex;
-  std::string status = "not following yet";
-
-  void setStatus(std::string text) {
-    std::lock_guard<std::mutex> lock(statusMutex);
-    status = std::move(text);
-  }
+  PhStatus status{nullptr, PhDiagnostic::info("Not following yet.")};
 };
 
-PhRosTfComponent3d::PhRosTfComponent3d() : _impl(std::make_unique<Impl>()) {}
+PhRosTfComponent3d::PhRosTfComponent3d() : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhRosTfComponent3d::~PhRosTfComponent3d() = default;
 
@@ -70,9 +66,8 @@ std::string PhRosTfComponent3d::getReferenceFrameListStr() const {
   return frameListStr(_impl->referenceFrame);
 }
 
-std::string PhRosTfComponent3d::getStatus() const {
-  std::lock_guard<std::mutex> lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhRosTfComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 PhMatrix4f PhRosTfComponent3d::rosToScene(const PhMatrix4f &rosPose) {
@@ -89,13 +84,13 @@ void PhRosTfComponent3d::onUpdateContent() {
     return;
   PhRosBackend *backend = PhRosRuntime::acquire();
   if (!backend) {
-    _impl->setStatus(PhRosRuntime::status());
+    _impl->status.error(PhRosRuntime::status());
     return;
   }
   auto pose = backend->lookupTransform(_impl->referenceFrame, _impl->frame);
   if (!pose) {
-    _impl->setStatus(_impl->frame + " is not connected to " +
-                     _impl->referenceFrame + " in TF yet");
+    _impl->status.info(_impl->frame + " is not connected to " +
+                       _impl->referenceFrame + " in TF yet.");
     return;
   }
   const PhMatrix4f local = rosToScene(*pose);
@@ -109,8 +104,8 @@ void PhRosTfComponent3d::onUpdateContent() {
   const PhQuaternionf rotation(turn);
   if (!transform.rotation().isApprox(rotation, 1e-6f))
     transform.setRotation(rotation);
-  _impl->setStatus("following " + _impl->frame + " in " +
-                   _impl->referenceFrame);
+  _impl->status.ok("Following " + _impl->frame + " in " +
+                   _impl->referenceFrame + ".");
 }
 
 PH_REGISTRATION {

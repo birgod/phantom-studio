@@ -14,8 +14,6 @@ bool PhVmcPlugin::initialize() {
 void PhVmcPlugin::finalize() {
   if (!_initialized)
     return;
-  // Their subscriptions call this module's code, which is unmapped next.
-  PhVmcReceiverResource::stopAll();
   _initialized = false;
 }
 

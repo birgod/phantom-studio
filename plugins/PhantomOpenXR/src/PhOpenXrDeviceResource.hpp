@@ -40,7 +40,6 @@ public:
   float getRenderScale() const;
   void setRenderScale(float scale);
 
-  std::string getStatus() const;
   std::string getRuntimeName() const;
   // Both eyes' size, as drawn.
   int getEyeWidth() const;
@@ -58,9 +57,6 @@ public:
                   const std::string &anchorNodeId, float nearPlane,
                   float farPlane);
   void detachView(const std::string &anchorNodeId);
-
-  // Every session's thread: they run this module's code.
-  static void stopAll();
 
 protected:
   void onEnable() override;

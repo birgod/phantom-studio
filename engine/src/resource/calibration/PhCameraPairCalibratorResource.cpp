@@ -15,7 +15,6 @@ struct PhCameraPairCalibratorResource::Impl {
   PhRef<PhLensCalibratorResource> firstLens;
   PhRef<PhLensCalibratorResource> secondLens;
   float baseline = 0.0f;
-  std::string status = "Not solved.";
   bool solved = false;
   PhMatrix4f secondFromFirst = PhMatrix4f::Identity();
   PhCameraIntrinsics first;
@@ -25,7 +24,9 @@ struct PhCameraPairCalibratorResource::Impl {
 };
 
 PhCameraPairCalibratorResource::PhCameraPairCalibratorResource()
-    : _impl(std::make_shared<Impl>()) {}
+    : _impl(std::make_shared<Impl>()) {
+  status().info("Not solved.");
+}
 
 PhCameraPairCalibratorResource::~PhCameraPairCalibratorResource() = default;
 
@@ -109,40 +110,41 @@ bool PhCameraPairCalibratorResource::solve() {
     second = _impl->second;
     baseline = _impl->baseline;
   }
-  const auto say = [this](const std::string &text) {
-    {
-      std::lock_guard lock(_impl->mutex);
-      _impl->status = text;
-    }
-    notifyPropertyChanged("status");
+  const auto say = [this](PhDiagnostic diagnostic) {
+    status().report(std::move(diagnostic));
   };
-  const auto fail = [&](const std::string &why) {
-    say(why);
+  const auto fail = [&](PhDiagnostic why) {
+    say(std::move(why));
     return false;
   };
   auto *scanner = scannerRef.get();
   if (!scanner)
-    return fail("Choose the Structured Light asset whose cameras these are.");
+    return fail(PhDiagnostic::info(
+        "Choose the Structured Light asset whose cameras these are."));
   if (!firstRef.get() || !firstRef->hasSolution() || !secondRef.get() ||
       !secondRef->hasSolution())
-    return fail("Each camera's lens has to be known: choose a solved Lens "
-                "Calibrator for each.");
+    return fail(PhDiagnostic::error(
+        "Each camera's lens has to be known: choose a solved Lens "
+        "Calibrator for each."));
   if (!(baseline > 0.0f))
-    return fail("Measure the distance between the two cameras' lenses and "
-                "give it as the Baseline: nothing seen says how big things "
-                "are.");
+    return fail(PhDiagnostic::info(
+        "Measure the distance between the two cameras' lenses and "
+        "give it as the Baseline: nothing seen says how big things "
+        "are."));
   const PhProjectionSamples first = scanner->getSamplesOf(0);
   const PhProjectionSamples other = scanner->getSamplesOf(second);
   if (!first.isValid())
-    return fail("The Structured Light asset has no scan: scan first.");
+    return fail(PhDiagnostic::error(
+        "The Structured Light asset has no scan: scan first."));
   if (!other.isValid())
-    return fail(std::format(
+    return fail(PhDiagnostic::error(std::format(
         "The scan has nothing from other camera {}: add it to the Structured "
         "Light asset's Other Cameras and scan again.",
-        second));
+        second)));
   const PhProjectionSamples crossed = phCrossScans(first, other);
   if (!crossed.isValid())
-    return fail("The two cameras did not watch the same scan.");
+    return fail(
+        PhDiagnostic::error("The two cameras did not watch the same scan."));
 
   std::vector<PhVector2f> seen;
   std::vector<PhVector2f> seenToo;
@@ -165,7 +167,8 @@ bool PhCameraPairCalibratorResource::solve() {
   options.baseline = baseline;
   const PhTwoViewSolution solution = phSolveTwoViews(seen, seenToo, options);
   if (!solution.solved)
-    return fail("Could not solve: " + solution.error + ".");
+    return fail(
+        PhDiagnostic::error("Could not solve: " + solution.error + "."));
   {
     std::lock_guard lock(_impl->mutex);
     _impl->solved = true;
@@ -175,8 +178,9 @@ bool PhCameraPairCalibratorResource::solve() {
     _impl->crossed = crossed;
     _impl->rms = solution.rms;
   }
-  say(std::format("Solved from {} of {} places seen by both, {:.3f} px.",
-                  solution.inliers, solution.pairs, solution.rms));
+  say(PhDiagnostic::ok(
+      std::format("Solved from {} of {} places seen by both, {:.3f} px.",
+                  solution.inliers, solution.pairs, solution.rms)));
   notifyPropertyChanged("solution");
   return true;
 }
@@ -204,10 +208,6 @@ PhProjectionSamples PhCameraPairCalibratorResource::getCrossedSamples() const {
 double PhCameraPairCalibratorResource::getRms() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->rms;
-}
-std::string PhCameraPairCalibratorResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
 }
 std::string PhCameraPairCalibratorResource::getSolution() const {
   std::lock_guard lock(_impl->mutex);
@@ -285,8 +285,6 @@ PH_REGISTRATION {
             "Metres between the two cameras' lenses, measured. Nothing seen "
             "says how big things are.")
       .meta(PhMeta::WorkflowStep, "setup")
-      .readonly_property("status", &PhCameraPairCalibratorResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("solution",
                          &PhCameraPairCalibratorResource::getSolution)
       .meta(PhMeta::Transient, true)

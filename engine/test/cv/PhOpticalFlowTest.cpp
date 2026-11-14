@@ -558,25 +558,26 @@ TEST_F(PhOpticalFlowFixture, AnAssetFollowsACamerasPicture) {
     camera->show(textured(64, 48, std::fmod(shift, 5.0f), 0.0f));
     const auto frame = data->latest();
     return frame && frame->image;
-  })) << flow->getStatus();
+  })) << flow->getStatus().message;
   const auto made = data->latest()->image;
   EXPECT_EQ(made->format(), PhPixelFormat::RG32F);
   EXPECT_EQ(made->width(), 64);
   ASSERT_TRUE(waitFor([&] { return shown->latest() != nullptr; }));
   EXPECT_EQ(shown->latest()->image->format(), PhPixelFormat::RGB8);
   EXPECT_TRUE(waitFor([&] {
-    return flow->getStatus().find("Fake Shift at 64x48") != std::string::npos;
-  })) << flow->getStatus();
+    return flow->getStatus().message.find("Fake Shift at 64x48") !=
+           std::string::npos;
+  })) << flow->getStatus().message;
   EXPECT_TRUE(flow->isStreaming());
 
   // A way that needs a model says so.
   flow->setMethod("Fake Model");
   EXPECT_TRUE(flow->methodNeedsModel());
   EXPECT_TRUE(waitFor([&] {
-    return flow->getStatus().find("needs a model") != std::string::npos;
-  })) << flow->getStatus();
+    return flow->getStatus().message.find("needs a model") != std::string::npos;
+  })) << flow->getStatus().message;
   flow->disable();
-  EXPECT_EQ(flow->getStatus(), "Not in use.");
+  EXPECT_EQ(flow->getStatus(), PhDiagnostic::notInUse());
 }
 
 TEST_F(PhOpticalFlowFixture, ItsSettingsSurviveAnAsset) {

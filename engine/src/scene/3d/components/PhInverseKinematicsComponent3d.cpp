@@ -50,12 +50,9 @@ struct PhInverseKinematicsComponent3d::Impl {
   mutable std::mutex resultMutex;
   bool reached = false;
   std::map<std::string, double> coordinates;
-  std::string status;
+  PhStatus status;
 
-  void report(std::string text) {
-    std::lock_guard lock(resultMutex);
-    status = std::move(text);
-  }
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
 
   // Back to their zeros, and saved as they stand again.
   void release() {
@@ -99,7 +96,9 @@ struct PhInverseKinematicsComponent3d::Impl {
 };
 
 PhInverseKinematicsComponent3d::PhInverseKinematicsComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhInverseKinematicsComponent3d::~PhInverseKinematicsComponent3d() = default;
 
@@ -189,9 +188,8 @@ PhInverseKinematicsComponent3d::getCoordinates() const {
   std::lock_guard lock(_impl->resultMutex);
   return _impl->coordinates;
 }
-std::string PhInverseKinematicsComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->resultMutex);
-  return _impl->status;
+PhDiagnostic PhInverseKinematicsComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 void PhInverseKinematicsComponent3d::onUpdateContent() {
@@ -212,7 +210,8 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
 
   if (!tip || !target) {
     impl.release();
-    impl.report("Choose the tip, and the target it is to reach.");
+    impl.report(
+        PhDiagnostic::info("Choose the tip, and the target it is to reach."));
     return;
   }
   // A skeleton's bones turn freely: the `bones` nodes above the tip, below
@@ -229,7 +228,7 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
   const int tipLink = tree.model.findLink(tip->getId());
   if (tipLink < 0) {
     impl.release();
-    impl.report("The tip must be a node under this one.");
+    impl.report(PhDiagnostic::error("The tip must be a node under this one."));
     return;
   }
 
@@ -250,8 +249,9 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
   }
   if (!impl.solver) {
     impl.release();
-    impl.report("No kinematics provider \"" + impl.provider +
-                "\" that can solve this robot.");
+    impl.report(PhDiagnostic::error("No kinematics provider \"" +
+                                    impl.provider +
+                                    "\" that can solve this robot."));
     return;
   }
 
@@ -304,7 +304,8 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
       std::lock_guard lock(impl.resultMutex);
       impl.reached = result.reached;
       impl.coordinates = named;
-      impl.status = text;
+      impl.status.report(result.reached ? PhDiagnostic::ok(text)
+                                        : PhDiagnostic::warning(text));
     }
 
     if (robotRuns && impl.driveDevice)

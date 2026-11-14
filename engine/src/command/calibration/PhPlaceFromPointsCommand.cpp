@@ -109,7 +109,7 @@ void PhPlaceFromPointsCommand::execute() {
       failure = server ? solved.error : "nothing here can solve a pose";
   }
   if (!failure.empty()) {
-    align->report("Not placed: " + failure + ".", {});
+    align->report(PhDiagnostic::error("Not placed: " + failure + "."), {});
     PH_LOG_WARN("Place From Points: {}", failure);
     return;
   }
@@ -127,10 +127,10 @@ void PhPlaceFromPointsCommand::execute() {
     errors.push_back(error);
     sum += error * error;
   }
-  align->report(
-      std::format("Placed from {} points: {:.2f} px.", errors.size(),
-                  std::sqrt(sum / static_cast<double>(errors.size()))),
-      errors);
+  align->report(PhDiagnostic::ok(std::format(
+                    "Placed from {} points: {:.2f} px.", errors.size(),
+                    std::sqrt(sum / static_cast<double>(errors.size())))),
+                errors);
 
   // The solution is where the lens's centre is; a node with a lens asset has it
   // some way along its axis.

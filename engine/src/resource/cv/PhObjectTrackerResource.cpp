@@ -60,20 +60,12 @@ struct PhObjectTrackerResource::Impl {
   PhObjectTrackerOptions options;
   float backgroundMargin = 0.05f;
   std::vector<float> background;
-  std::string status = "Not in use.";
 
   std::atomic<bool> learnAsked{false};
   std::atomic<bool> learning{false};
-  std::jthread worker;
 
-  void say(const std::string &text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = text;
-    }
-    owner->notifyPropertyChanged("status");
+  void say(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   // Each source's part of the flat list.
@@ -92,7 +84,6 @@ struct PhObjectTrackerResource::Impl {
   }
 
   void run(std::stop_token stop) {
-    PhThread::setCurrentThreadName("ObjectTracker");
     PhObjectTracker tracker;
     PhZoneDwell dwell;
     PhVideoFramePool pool;
@@ -283,13 +274,14 @@ struct PhObjectTrackerResource::Impl {
       const double elapsed = secondsSince(lastReport);
       if (elapsed >= 1.0) {
         say(alive == 0 && !sensors.empty()
-                ? std::string("No scanner is sending.")
+                ? PhDiagnostic::warning("No scanner is sending.")
             : sensors.empty()
-                ? std::string("Choose the scanners.")
-                : std::format("{} of {} scanners, {} objects, {:.1f} steps a "
-                              "second, {} points.",
-                              alive, sensors.size(), frame.objects.size(),
-                              steps / elapsed, points.size()));
+                ? PhDiagnostic::info("Choose the scanners.")
+                : PhDiagnostic::ok(std::format(
+                      "{} of {} scanners, {} objects, {:.1f} steps a second, "
+                      "{} points.",
+                      alive, sensors.size(), frame.objects.size(),
+                      steps / elapsed, points.size())));
         lastReport = Clock::now();
         steps = 0;
       }
@@ -369,12 +361,7 @@ PhObjectTrackerResource::PhObjectTrackerResource()
   setSensors({_impl->objects, _impl->returns, _impl->map});
 }
 
-PhObjectTrackerResource::~PhObjectTrackerResource() {
-  if (_impl->worker.joinable()) {
-    _impl->worker.request_stop();
-    _impl->worker.join();
-  }
-}
+PhObjectTrackerResource::~PhObjectTrackerResource() { stopWorker(); }
 
 std::vector<std::shared_ptr<PhSensorSourceResource>>
 PhObjectTrackerResource::getSources() const {
@@ -468,35 +455,25 @@ PH_TRACKER_VALUE(std::vector<float>, Background, const std::vector<float> &,
 
 void PhObjectTrackerResource::learnBackground() {
   _impl->learnAsked = true;
-  _impl->say("Learning what is always there. Nobody should be in view.");
+  _impl->say(PhDiagnostic::info(
+      "Learning what is always there. Nobody should be in view."));
 }
 
 void PhObjectTrackerResource::clearBackground() {
   setBackground({});
-  _impl->say("Forgot the background.");
+  _impl->say(PhDiagnostic::ok("Forgot the background."));
 }
 
 bool PhObjectTrackerResource::isLearning() const {
   return _impl->learning || _impl->learnAsked;
 }
 
-std::string PhObjectTrackerResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
-}
-
 void PhObjectTrackerResource::onEnable() {
-  _impl->worker = std::jthread(
-      [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
+  startWorker("ObjectTracker",
+              [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
 }
 
-void PhObjectTrackerResource::onDisable() {
-  if (_impl->worker.joinable()) {
-    _impl->worker.request_stop();
-    _impl->worker.join();
-  }
-  setStreaming(false);
-}
+void PhObjectTrackerResource::onDisable() { stopWorker(); }
 
 #define PH_TRACKER_PROPERTY(name, Name)                                        \
   property(name, &PhObjectTrackerResource::get##Name,                          \
@@ -612,8 +589,6 @@ PH_REGISTRATION {
             "Metres in front of what is always there that still counts as it.")
       .PH_TRACKER_PROPERTY("background", Background)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("status", &PhObjectTrackerResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("isLearning", &PhObjectTrackerResource::isLearning)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)

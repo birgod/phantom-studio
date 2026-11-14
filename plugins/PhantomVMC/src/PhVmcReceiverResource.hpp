@@ -34,15 +34,12 @@ public:
   // for an avatar whose bones are not unturned at rest (VRM 0.x's are).
   void calibrate();
 
-  std::string getStatus() const;
-
   // Testing: a network server other than the engine's.
   void setNetworkServer(PhNetworkServer *server);
 
-  // Every receiver stops listening: the plugin's code is about to go.
-  static void stopAll();
-
 protected:
-  void onEnable() override;
-  void onDisable() override;
+  // The thread and the silence are the source's: not streaming while no
+  // packet has come for two seconds.
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
+  std::chrono::milliseconds silenceTimeout() const override;
 };

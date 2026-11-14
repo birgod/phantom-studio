@@ -56,9 +56,7 @@ struct PhRobotComponent3d::Impl {
   std::vector<Joint> joints;
   // Bodies posed from outside to follow.
   std::vector<PhRef<PhRigidBodyComponent3d>> followers;
-
-  mutable std::mutex statusMutex;
-  std::string status;
+  PhStatus status;
 
   void collect(PhNode3d &root) {
     joints.clear();
@@ -144,13 +142,14 @@ struct PhRobotComponent3d::Impl {
       }
   }
 
-  void setStatus(std::string text) {
-    std::lock_guard<std::mutex> lock(statusMutex);
-    status = std::move(text);
+  void setStatus(PhDiagnostic diagnostic) {
+    status.report(std::move(diagnostic));
   }
 };
 
-PhRobotComponent3d::PhRobotComponent3d() : _impl(std::make_unique<Impl>()) {}
+PhRobotComponent3d::PhRobotComponent3d() : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhRobotComponent3d::~PhRobotComponent3d() = default;
 
@@ -183,9 +182,8 @@ void PhRobotComponent3d::setMode(PhRobotMode mode) {
   notifyPropertyChanged("mode");
 }
 
-std::string PhRobotComponent3d::getStatus() const {
-  std::lock_guard<std::mutex> lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhRobotComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 void PhRobotComponent3d::onStart() {
@@ -221,21 +219,31 @@ void PhRobotComponent3d::onStart() {
   }
 
   std::string status;
+  bool unconnected = false;
   auto *device = _impl->device.get();
   for (const auto &entry : _impl->joints) {
     const std::string &name = entry.joint->getName();
     status += name + "\t";
+    const bool connected =
+        device && device->findActuator(name) &&
+        !(_impl->mode == PhRobotMode::Drive && !entry.actuator);
     if (!device)
       status += "no device";
     else if (!device->findActuator(name))
       status += "the device has no actuator of this name";
-    else if (_impl->mode == PhRobotMode::Drive && !entry.actuator)
+    else if (!connected)
       status += "no actuator component drives this joint";
     else
       status += "connected";
     status += "\n";
+    unconnected = unconnected || !connected;
   }
-  _impl->setStatus(status.empty() ? "no hinge or slider joints below" : status);
+  _impl->setStatus(
+      status.empty()
+          ? PhDiagnostic::info("no hinge or slider joints below")
+          : PhDiagnostic{unconnected ? PhSeverity::Warning : PhSeverity::Ok,
+                         status,
+                         {}});
 }
 
 void PhRobotComponent3d::onStop() {

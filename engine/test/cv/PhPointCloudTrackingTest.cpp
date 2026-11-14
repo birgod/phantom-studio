@@ -491,7 +491,7 @@ TEST(PhPointCloudTrackerAsset, FollowsWhatStandsOnTheFloor) {
   placeAt(tracker, camera.place);
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).size() == 2; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   EXPECT_TRUE(tracker.isStreaming());
   const auto objects = objectsOf(tracker);
   const PhTrackedObject *low = nearestTo(objects, 0.9f, 1.2f);
@@ -535,9 +535,9 @@ TEST(PhPointCloudTrackerAsset, FollowsWhatStandsOnTheFloor) {
   ASSERT_TRUE(picture);
   EXPECT_EQ(picture->width(), picture->height());
   EXPECT_TRUE(waitFor([&] {
-    return tracker.getStatus().find("1 of 1 sensors, 2 objects") !=
+    return tracker.getStatus().message.find("1 of 1 sensors, 2 objects") !=
            std::string::npos;
-  })) << tracker.getStatus();
+  })) << tracker.getStatus().message;
   tracker.disable();
   EXPECT_FALSE(tracker.isStreaming());
 }
@@ -567,9 +567,10 @@ TEST(PhPointCloudTrackerAsset, FindFloorPlacesTheCamera) {
   ASSERT_TRUE(waitFor([&] {
     const auto rotations = tracker.getRotations();
     return !rotations.empty() && rotations[0].y() > 30.0f;
-  })) << tracker.getStatus();
-  EXPECT_NE(tracker.getStatus().find("over the floor"), std::string::npos)
-      << tracker.getStatus();
+  })) << tracker.getStatus().message;
+  EXPECT_NE(tracker.getStatus().message.find("over the floor"),
+            std::string::npos)
+      << tracker.getStatus().message;
   EXPECT_NEAR(tracker.getPositions()[0].y(), camera.place.height, 0.01f);
   EXPECT_FLOAT_EQ(tracker.getPositions()[0].x(), camera.place.x);
   EXPECT_NEAR(tracker.getRotations()[0].y(), camera.place.tilt, 0.5f);
@@ -581,7 +582,7 @@ TEST(PhPointCloudTrackerAsset, FindFloorPlacesTheCamera) {
   ASSERT_TRUE(waitFor([&] {
     const auto objects = objectsOf(tracker);
     return objects.size() == 1 && objects[0].height < 1.0f;
-  })) << tracker.getStatus();
+  })) << tracker.getStatus().message;
   const auto objects = objectsOf(tracker);
   EXPECT_NEAR(objects[0].position.x(), 1.0f, 0.06f);
   EXPECT_NEAR(objects[0].position.z(), 1.3f, 0.06f);
@@ -610,13 +611,13 @@ TEST(PhPointCloudTrackerAsset, TheBackgroundIsLearnedThenLeftOut) {
   tracker.enable();
   // The table is a thing until it knows better.
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).size() == 1; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   tracker.learnBackground();
   EXPECT_TRUE(tracker.isLearning());
   ASSERT_TRUE(waitFor([&] { return !tracker.isLearning(); }));
   EXPECT_FALSE(tracker.getBackground().empty());
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).empty(); }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
 
   {
     std::lock_guard lock(mutex);
@@ -624,7 +625,7 @@ TEST(PhPointCloudTrackerAsset, TheBackgroundIsLearnedThenLeftOut) {
         {PhVector3f(0.95f, 0.7f, 1.2f), PhVector3f(1.05f, 0.82f, 1.3f)});
   }
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).size() == 1; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   const auto cup = objectsOf(tracker)[0];
   EXPECT_NEAR(cup.position.x(), 1.0f, 0.05f);
   EXPECT_NEAR(cup.position.z(), 1.25f, 0.06f);
@@ -661,7 +662,7 @@ TEST(PhPointCloudTrackerAsset, AScannersPointsComeThroughItsPose) {
   placeAt(tracker, camera.place);
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).size() == 1; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   const auto object = objectsOf(tracker)[0];
   EXPECT_NEAR(object.position.x(), 0.9f, 0.06f);
   EXPECT_NEAR(object.position.z(), 1.2f, 0.06f);
@@ -684,7 +685,7 @@ TEST(PhPointCloudTrackerAsset, OutsideTheAreaOrTheHeightsIsNothing) {
   tracker.setAreaMax(PhVector2f(1.7f, 1.8f));
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).size() == 1; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   EXPECT_NEAR(objectsOf(tracker)[0].position.x(), 1.4f, 0.06f);
 
   // Only what is higher than the low box.
@@ -694,7 +695,7 @@ TEST(PhPointCloudTrackerAsset, OutsideTheAreaOrTheHeightsIsNothing) {
     const auto objects = objectsOf(tracker);
     return objects.size() == 1 &&
            std::abs(objects[0].position.x() - 1.4f) < 0.08f;
-  })) << tracker.getStatus();
+  })) << tracker.getStatus().message;
   tracker.disable();
 }
 
@@ -772,7 +773,7 @@ TEST(PhPointCloudTrackerAsset, ZonesLeaveOutAndSayWhereThingsAre) {
   ASSERT_TRUE(waitFor([&] {
     const auto objects = objectsOf(tracker);
     return objects.size() == 1 && objects[0].dwelling;
-  })) << tracker.getStatus();
+  })) << tracker.getStatus().message;
   const PhTrackedObject object = objectsOf(tracker)[0];
   EXPECT_NEAR(object.position.x(), 1.4f, 0.06f);
   EXPECT_EQ(object.zone, 2);

@@ -34,16 +34,13 @@ struct PhLookAtComponent3d::Impl {
   double maxAngle = 180.0;
 
   PhPoseOverride3d pose;
-
-  mutable std::mutex statusMutex;
-  std::string status;
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
 };
 
-PhLookAtComponent3d::PhLookAtComponent3d() : _impl(std::make_unique<Impl>()) {}
+PhLookAtComponent3d::PhLookAtComponent3d() : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhLookAtComponent3d::~PhLookAtComponent3d() = default;
 
@@ -75,9 +72,8 @@ void PhLookAtComponent3d::setMaxAngle(double degrees) {
   notifyPropertyChanged("maxAngle");
 }
 
-std::string PhLookAtComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhLookAtComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 std::optional<PhKinematicTargetPlacement>
@@ -101,11 +97,11 @@ void PhLookAtComponent3d::onUpdateContent() {
   const PhNode3d *target = impl.target.get();
   if (!bone || !target) {
     impl.pose.release();
-    return impl.report("Choose the target.");
+    return impl.report(PhDiagnostic::info("Choose the target."));
   }
   const Quat under = impl.pose.under(*bone).toEigen().cast<double>();
   if (impl.weight <= 0.0)
-    return impl.report("Weight 0: the pose under it.");
+    return impl.report(PhDiagnostic::info("Weight 0: the pose under it."));
 
   const Quat boneR = worldRotation(bone);
   const Vec3 from = boneR * impl.axis.toEigen().cast<double>();
@@ -113,7 +109,8 @@ void PhLookAtComponent3d::onUpdateContent() {
                    bone->getWorldMatrix().toEigen().topRightCorner<3, 1>())
                       .cast<double>();
   if (to.squaredNorm() < 1e-12)
-    return impl.report("The target is where the bone is.");
+    return impl.report(
+        PhDiagnostic::warning("The target is where the bone is."));
   Quat turn = Quat::FromTwoVectors(from, to);
   const double angle = Eigen::AngleAxisd(turn).angle();
   const double most = impl.maxAngle * kDegree;
@@ -125,7 +122,8 @@ void PhLookAtComponent3d::onUpdateContent() {
   impl.pose.write(
       *bone, PhQuaternionf(Eigen::Quaternionf(
                  under.slerp(impl.weight, solved).normalized().cast<float>())));
-  impl.report(limited ? "Turned as far as maxAngle lets it." : "Looking.");
+  impl.report(limited ? PhDiagnostic::info("Turned as far as maxAngle lets it.")
+                      : PhDiagnostic::ok("Looking."));
 }
 
 void PhLookAtComponent3d::peelPose() { _impl->pose.peel(); }

@@ -65,6 +65,4 @@ public:
   bool hasLensDelay() const;
   double getLensDelay() const;
   double getLensMatch() const;
-
-  std::string getStatus() const;
 };

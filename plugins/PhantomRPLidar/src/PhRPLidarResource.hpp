@@ -60,13 +60,11 @@ public:
   std::string getScanModeList() const;
   // Turns a second, measured from the scans.
   float getFrequency() const;
-  // What it is doing, or why it cannot.
-  std::string getStatus() const;
-
-  // Stop every driver thread, whose code is this module's.
-  static void stopAll();
 
 protected:
-  void onEnable() override;
-  void onDisable() override;
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
+  // A turn comes twice a second at least; one silent for two is not streaming.
+  std::chrono::milliseconds silenceTimeout() const override {
+    return std::chrono::seconds(2);
+  }
 };

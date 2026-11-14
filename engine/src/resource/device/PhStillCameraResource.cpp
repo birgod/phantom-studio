@@ -13,15 +13,12 @@
 #include <map>
 #include <mutex>
 #include <set>
-#include <stop_token>
-#include <thread>
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
 
 // How long a camera that would not open waits before it is tried again.
-constexpr auto kRetryInterval = std::chrono::seconds(1);
 // How long a loop with no live view sleeps between looks at the camera's
 // events.
 constexpr auto kIdlePoll = std::chrono::milliseconds(50);
@@ -153,7 +150,7 @@ struct PhStillCameraResource::Impl {
       bool ok = false;
       if (!impl->run(
               [&](PhStillCamera &camera) { ok = camera.autofocus(error); })) {
-        error = impl->notOpenReason();
+        error = impl->owner->getStatus().message;
         return false;
       }
       return ok;
@@ -174,7 +171,6 @@ struct PhStillCameraResource::Impl {
   std::condition_variable finished; // a request completed or was abandoned
   std::vector<std::shared_ptr<Request>> requests;
   bool open = false;
-  uint64_t revision = 0; // bumped when `camera` changes
 
   // Settings, read by the thread under the mutex.
   std::string camera;
@@ -187,41 +183,11 @@ struct PhStillCameraResource::Impl {
       refused; // the value last logged as refused
 
   // What the thread found out.
-  std::string status = "Not in use";
   std::vector<PhStillCameraControl> controls;
 
   mutable std::mutex listMutex;
   mutable std::vector<PhStillCameraInfo> listed;
   mutable Clock::time_point listedAt{};
-
-  std::jthread loop;
-
-  void start() {
-    if (loop.joinable())
-      return;
-    loop = std::jthread([this](std::stop_token stop) { runLoop(stop); });
-  }
-
-  void stop() {
-    if (!loop.joinable())
-      return;
-    loop.request_stop();
-    wake.notify_all();
-    loop.join();
-    loop = {};
-    std::lock_guard<std::mutex> lock(mutex);
-    status = "Not in use";
-  }
-
-  std::string notOpenReason() const {
-    std::lock_guard<std::mutex> lock(mutex);
-    return status;
-  }
-
-  void setStatus(std::string text) {
-    std::lock_guard<std::mutex> lock(mutex);
-    status = std::move(text);
-  }
 
   // Run on the camera thread and wait. False when it is not open, or closed
   // before the request could run.
@@ -261,7 +227,7 @@ struct PhStillCameraResource::Impl {
           result.ok = camera.capture(keep, photos, result.error);
         })) {
       result.ok = false;
-      result.error = notOpenReason();
+      result.error = owner->getStatus().message;
       return result;
     }
     if (!result.ok)
@@ -377,211 +343,12 @@ struct PhStillCameraResource::Impl {
         pendingControls.insert(name);
   }
 
-  void waitFor(std::stop_token stop, Clock::duration time, uint64_t wanted) {
+  // A request or a control to send cuts it short.
+  void waitFor(Clock::duration time) {
     std::unique_lock<std::mutex> lock(mutex);
-    wake.wait_for(lock, stop, time, [&] {
-      return !requests.empty() || !pendingControls.empty() ||
-             revision != wanted;
+    wake.wait_for(lock, time, [&] {
+      return !requests.empty() || !pendingControls.empty();
     });
-  }
-
-  // Requests first, then the camera's events, then one frame: a shutter press
-  // must not wait behind more than one live view frame.
-  void runLoop(std::stop_token stop) {
-    std::unique_ptr<PhStillCamera> handle;
-    std::string claimed;
-    uint64_t openedRevision = 0;
-    bool liveViewOn = false;
-    int liveViewFailures = 0;
-    auto nextLiveViewAttempt = Clock::time_point{};
-    std::string lastLiveViewError;
-    bool controlsDirty = false;
-    auto controlsReadAt = Clock::time_point{};
-    auto nextAttempt = Clock::time_point{};
-    std::string lastFailure;
-    std::vector<uint8_t> jpeg;
-    std::string cameraName;
-
-    auto close = [&] {
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        open = false;
-      }
-      abandonRequests();
-      handle.reset();
-      if (!claimed.empty())
-        unclaim(claimed);
-      claimed.clear();
-      liveViewOn = false;
-      owner->setStreaming(false);
-    };
-
-    while (!stop.stop_requested()) {
-      uint64_t wanted;
-      std::string wantedCamera;
-      bool wantLive;
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        wanted = revision;
-        wantedCamera = camera;
-        wantLive = wantLiveView;
-      }
-      if (handle && wanted != openedRevision)
-        close();
-
-      if (!handle) {
-        if (Clock::now() < nextAttempt) {
-          waitFor(stop, kIdlePoll, wanted);
-          continue;
-        }
-        nextAttempt = Clock::now() + kRetryInterval;
-
-        const auto cameras = owner->listCameras();
-        const PhStillCameraInfo *which = resolveCamera(cameras, wantedCamera);
-        std::string failure;
-        if (!which) {
-          failure = wantedCamera.empty()
-                        ? std::string("No camera connected")
-                        : std::format("{} is not connected", wantedCamera);
-        } else if (!claim(which->id)) {
-          failure = std::format("{} is used by another asset", which->name);
-        } else {
-          handle = owner->openCamera(*which, failure);
-          if (!handle)
-            unclaim(which->id);
-        }
-        if (!handle) {
-          // Every second while the camera is off: once per reason.
-          if (failure != lastFailure)
-            PH_LOG_WARN("still camera: {}", failure);
-          lastFailure = failure;
-          setStatus(std::move(failure));
-          continue;
-        }
-
-        lastFailure.clear();
-        claimed = which->id;
-        cameraName = which->name;
-        openedRevision = wanted;
-        liveViewFailures = 0;
-        nextLiveViewAttempt = {};
-        lastLiveViewError.clear();
-        requestAllControls();
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          open = true;
-          status = cameraName;
-        }
-        refreshControls(*handle);
-        controlsReadAt = Clock::now();
-        controlsDirty = false;
-        owner->setStreaming(true);
-        PH_LOG_INFO("still camera: {} opened", cameraName);
-      }
-
-      for (;;) {
-        std::shared_ptr<Request> request;
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          if (requests.empty())
-            break;
-          request = requests.front();
-          requests.erase(requests.begin());
-        }
-        request->fn(*handle);
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          request->done = true;
-          request->ran = true;
-        }
-        finished.notify_all();
-      }
-      if (stop.stop_requested())
-        break;
-
-      applyControls(*handle);
-
-      bool changed = false;
-      std::string error;
-      if (!handle->poll(changed, error)) {
-        PH_LOG_WARN("still camera: {} went away: {}", cameraName, error);
-        setStatus(std::format("{} went away: {}", cameraName, error));
-        close();
-        nextAttempt = Clock::now() + kRetryInterval;
-        continue;
-      }
-      controlsDirty = controlsDirty || changed;
-      if (controlsDirty &&
-          Clock::now() - controlsReadAt >= kControlRefreshInterval) {
-        controlsDirty = false;
-        controlsReadAt = Clock::now();
-        refreshControls(*handle);
-        // What was refused may be allowed now.
-        requestAllControls();
-      }
-
-      // Once per reason, since a stopped live view is asked again and again.
-      auto liveViewFailed = [&](const std::string &why) {
-        if (why != lastLiveViewError)
-          PH_LOG_WARN("still camera: {}: no live view: {}", cameraName, why);
-        lastLiveViewError = why;
-        liveViewFailures = 0;
-        nextLiveViewAttempt = Clock::now() + kLiveViewRetryInterval;
-      };
-
-      if (wantLive != liveViewOn &&
-          (!wantLive || Clock::now() >= nextLiveViewAttempt)) {
-        const bool ok = handle->setLiveView(wantLive, error);
-        if (ok)
-          liveViewFailures = 0;
-        else if (wantLive)
-          liveViewFailed(error);
-        liveViewOn = wantLive && ok;
-      }
-
-      if (!liveViewOn) {
-        waitFor(stop, kIdlePoll, wanted);
-        continue;
-      }
-
-      switch (handle->grabLiveView(jpeg, error)) {
-      case PhStillGrab::Frame:
-        liveViewFailures = 0;
-        lastLiveViewError.clear();
-        if (auto image = decodeJpeg(jpeg)) {
-          PhCameraFrame frame;
-          frame.intrinsics.width = image->width();
-          frame.intrinsics.height = image->height();
-          frame.image = std::move(image);
-          liveView->publish(std::move(frame));
-        }
-        break;
-      case PhStillGrab::NotReady:
-        waitFor(stop, kNotReadyWait, wanted);
-        break;
-      case PhStillGrab::Failed:
-        // Many bodies stop live view on their own (the shutter button on the
-        // body, a sensor clean), so off and on again rather than giving up.
-        if (++liveViewFailures >= kLiveViewFailures) {
-          liveViewFailed(error);
-          std::string ignored;
-          handle->setLiveView(false, ignored);
-          liveViewOn = false;
-        }
-        waitFor(stop, kIdlePoll, wanted);
-        break;
-      }
-    }
-
-    if (handle) {
-      if (liveViewOn) {
-        std::string ignored;
-        handle->setLiveView(false, ignored);
-      }
-      close();
-    }
-    abandonRequests();
-    owner->setStreaming(false);
   }
 
   std::string controlListStr(const char *name,
@@ -630,9 +397,156 @@ struct PhStillCameraResource::Impl {
 
 namespace {
 
-// Every resource whose camera thread may be running, for stopAll().
-std::mutex g_liveMutex;
-std::vector<std::weak_ptr<PhStillCameraResource::Impl>> g_live;
+// The camera as the device's thread runs it. A turn takes the requests first,
+// then the controls to send, then the camera's events, then one live view
+// frame: a shutter press waits behind no more than one frame.
+class StillDriver final : public PhDeviceResource::Driver {
+public:
+  using Impl = PhStillCameraResource::Impl;
+
+  StillDriver(Impl &impl, PhStatus &status,
+              std::unique_ptr<PhStillCamera> handle, std::string claimed,
+              std::string name)
+      : _impl(impl), _status(status), _handle(std::move(handle)),
+        _claimed(std::move(claimed)), _name(std::move(name)) {
+    _impl.requestAllControls();
+    {
+      std::lock_guard<std::mutex> lock(_impl.mutex);
+      _impl.open = true;
+    }
+    _impl.refreshControls(*_handle);
+    _controlsReadAt = Clock::now();
+  }
+
+  ~StillDriver() override {
+    if (_liveViewOn) {
+      std::string ignored;
+      _handle->setLiveView(false, ignored);
+    }
+    {
+      std::lock_guard<std::mutex> lock(_impl.mutex);
+      _impl.open = false;
+    }
+    _impl.abandonRequests();
+    _handle.reset();
+    unclaim(_claimed);
+  }
+
+  std::string describe() const override { return _name; }
+
+  bool pump(std::chrono::milliseconds) override {
+    bool wantLive;
+    {
+      std::lock_guard<std::mutex> lock(_impl.mutex);
+      wantLive = _impl.wantLiveView;
+    }
+    for (;;) {
+      std::shared_ptr<Impl::Request> request;
+      {
+        std::lock_guard<std::mutex> lock(_impl.mutex);
+        if (_impl.requests.empty())
+          break;
+        request = _impl.requests.front();
+        _impl.requests.erase(_impl.requests.begin());
+      }
+      request->fn(*_handle);
+      {
+        std::lock_guard<std::mutex> lock(_impl.mutex);
+        request->done = true;
+        request->ran = true;
+      }
+      _impl.finished.notify_all();
+    }
+
+    _impl.applyControls(*_handle);
+
+    bool changed = false;
+    std::string error;
+    if (!_handle->poll(changed, error)) {
+      _status.error(std::format("{} went away: {}", _name, error));
+      return false;
+    }
+    _controlsDirty = _controlsDirty || changed;
+    if (_controlsDirty &&
+        Clock::now() - _controlsReadAt >= kControlRefreshInterval) {
+      _controlsDirty = false;
+      _controlsReadAt = Clock::now();
+      _impl.refreshControls(*_handle);
+      // What was refused may be allowed now.
+      _impl.requestAllControls();
+    }
+
+    // Once per reason, since a stopped live view is asked again and again.
+    auto liveViewFailed = [&](const std::string &why) {
+      if (why != _lastLiveViewError)
+        PH_LOG_WARN("still camera: {}: no live view: {}", _name, why);
+      _lastLiveViewError = why;
+      _liveViewFailures = 0;
+      _nextLiveViewAttempt = Clock::now() + kLiveViewRetryInterval;
+      _status.warning(std::format("{}: no live view: {}", _name, why));
+    };
+
+    if (wantLive != _liveViewOn &&
+        (!wantLive || Clock::now() >= _nextLiveViewAttempt)) {
+      const bool ok = _handle->setLiveView(wantLive, error);
+      if (ok)
+        _liveViewFailures = 0;
+      else if (wantLive)
+        liveViewFailed(error);
+      _liveViewOn = wantLive && ok;
+    }
+
+    if (!_liveViewOn) {
+      _impl.waitFor(kIdlePoll);
+      return true;
+    }
+
+    switch (_handle->grabLiveView(_jpeg, error)) {
+    case PhStillGrab::Frame:
+      _liveViewFailures = 0;
+      if (!_lastLiveViewError.empty())
+        _status.ok(_name);
+      _lastLiveViewError.clear();
+      if (auto image = decodeJpeg(_jpeg)) {
+        PhCameraFrame frame;
+        frame.intrinsics.width = image->width();
+        frame.intrinsics.height = image->height();
+        frame.image = std::move(image);
+        _impl.liveView->publish(std::move(frame));
+      }
+      break;
+    case PhStillGrab::NotReady:
+      _impl.waitFor(kNotReadyWait);
+      break;
+    case PhStillGrab::Failed:
+      // Many bodies stop live view on their own (the shutter button on the
+      // body, a sensor clean), so off and on again rather than giving up.
+      if (++_liveViewFailures >= kLiveViewFailures) {
+        liveViewFailed(error);
+        std::string ignored;
+        _handle->setLiveView(false, ignored);
+        _liveViewOn = false;
+      }
+      _impl.waitFor(kIdlePoll);
+      break;
+    }
+    return true;
+  }
+
+private:
+  Impl &_impl;
+  PhStatus &_status;
+  std::unique_ptr<PhStillCamera> _handle;
+  std::string _claimed;
+  std::string _name;
+  bool _liveViewOn = false;
+  int _liveViewFailures = 0;
+  Clock::time_point _nextLiveViewAttempt{};
+  std::string _lastLiveViewError;
+  bool _controlsDirty = false;
+  Clock::time_point _controlsReadAt{};
+  std::vector<uint8_t> _jpeg;
+};
 
 } // namespace
 
@@ -641,12 +555,36 @@ PhStillCameraResource::PhStillCameraResource()
   _impl->owner = this;
   setSensors({_impl->liveView, _impl->photo});
   setServices({std::make_shared<Impl::Access>(_impl)});
-  std::lock_guard<std::mutex> lock(g_liveMutex);
-  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
-  g_live.push_back(_impl);
 }
 
-PhStillCameraResource::~PhStillCameraResource() { _impl->stop(); }
+PhStillCameraResource::~PhStillCameraResource() { stopDriver(); }
+
+std::unique_ptr<PhDeviceResource::Driver>
+PhStillCameraResource::openDriver(std::string &why) {
+  std::string wanted;
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    wanted = _impl->camera;
+  }
+  const auto cameras = listCameras();
+  const PhStillCameraInfo *which = resolveCamera(cameras, wanted);
+  if (!which) {
+    why = wanted.empty() ? std::string("No camera connected")
+                         : std::format("{} is not connected", wanted);
+    return nullptr;
+  }
+  if (!claim(which->id)) {
+    why = std::format("{} is used by another asset", which->name);
+    return nullptr;
+  }
+  auto handle = openCamera(*which, why);
+  if (!handle) {
+    unclaim(which->id);
+    return nullptr;
+  }
+  return std::make_unique<StillDriver>(*_impl, status(), std::move(handle),
+                                       which->id, which->name);
+}
 
 std::string PhStillCameraResource::getCamera() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
@@ -659,9 +597,8 @@ void PhStillCameraResource::setCamera(const std::string &id) {
     if (_impl->camera == id)
       return;
     _impl->camera = id;
-    ++_impl->revision;
   }
-  _impl->wake.notify_all();
+  restartDriver();
   notifyPropertyChanged("camera");
 }
 
@@ -686,11 +623,6 @@ std::string PhStillCameraResource::getCameraListStr() const {
   if (!found)
     list += "\n" + chosen + "\t" + chosen + " (not connected)";
   return list;
-}
-
-std::string PhStillCameraResource::getStatus() const {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  return _impl->status;
 }
 
 bool PhStillCameraResource::getLiveView() const {
@@ -806,7 +738,7 @@ bool PhStillCameraResource::setControl(const std::string &name,
         if (ok)
           _impl->refreshControls(camera);
       })) {
-    PH_LOG_WARN("still camera: {} not set: {}", name, _impl->notOpenReason());
+    PH_LOG_WARN("still camera: {} not set: {}", name, getStatus().message);
     return false;
   }
   if (!ok)
@@ -822,26 +754,6 @@ std::string PhStillCameraResource::takePhoto() {
   }
   return result.paths.empty() ? std::string() : result.paths.front();
 }
-
-void PhStillCameraResource::stopAll(
-    const std::function<bool(PhStillCameraResource &)> &which) {
-  std::vector<std::shared_ptr<Impl>> live;
-  {
-    std::lock_guard<std::mutex> lock(g_liveMutex);
-    for (const auto &weak : g_live)
-      if (auto impl = weak.lock())
-        live.push_back(std::move(impl));
-  }
-  for (auto &impl : live)
-    if (which(*impl->owner))
-      impl->stop();
-}
-
-void PhStillCameraResource::stopCamera() { _impl->stop(); }
-
-void PhStillCameraResource::onEnable() { _impl->start(); }
-
-void PhStillCameraResource::onDisable() { _impl->stop(); }
 
 PH_REGISTRATION {
   // No constructor: what can be created is a plugin's camera type.
@@ -861,10 +773,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which camera. Empty takes the first one that no other asset is "
             "using.")
-      .readonly_property("status", &PhStillCameraResource::getStatus)
-      .meta(PhMeta::Transient, true)
-      .meta(PhMeta::Description,
-            "The camera this asset has, or why it has none.")
       .property("liveView", &PhStillCameraResource::getLiveView,
                 &PhStillCameraResource::setLiveView)
       .meta(PhMeta::Description,

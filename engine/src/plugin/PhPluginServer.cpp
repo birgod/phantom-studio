@@ -9,6 +9,7 @@
 #include "PhPlugin.hpp"
 #include "PhPluginSettings.hpp"
 #include "PhReflection.hpp"
+#include "PhSensorSourceResource.hpp"
 #include "PhSettingsServer.hpp"
 #include "PhTypeRegistry.hpp"
 #include <SDL3/SDL.h>
@@ -241,6 +242,7 @@ struct PhPluginServer::Impl {
     // Codecs found by reflection are objects of this module's classes; they go
     // before its code does, or their destructors run in unmapped memory.
     PhRefreshCodecs();
+    stopWorkers(plugin);
 
     // ⚠️ And so do its types. The registry is process-global and outlives every
     // plugin, but a PhTypeInfo is little more than pointers into the module
@@ -270,10 +272,23 @@ struct PhPluginServer::Impl {
     plugin.preloadHandles.clear();
   }
 
+  // A device or processor of its types runs the module's code on a thread of
+  // its own. Those stop before the plugin finalizes (so none runs on while the
+  // engine is taken down around it) and again before it is unmapped (one
+  // enabled since).
+  static void stopWorkers(const Plugin &plugin) {
+    PhSensorSourceResource::stopWorkersOf([&](const PhTypeInfo *type) {
+      return type &&
+             std::ranges::find(plugin.info.providedTypes, type->getName()) !=
+                 plugin.info.providedTypes.end();
+    });
+  }
+
   static void finalizeOne(Plugin &plugin) {
     if (!plugin.initialized)
       return;
     plugin.initialized = false;
+    stopWorkers(plugin);
     if (plugin.instance)
       plugin.instance->finalize();
     if (plugin.info.state == PhPluginState::Active)

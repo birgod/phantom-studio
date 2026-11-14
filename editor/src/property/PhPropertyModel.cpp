@@ -27,6 +27,7 @@
 #include <PhComponentValuesCommand.hpp>
 #include <PhContainerInfo.hpp>
 #include <PhDateTime.hpp>
+#include <PhDiagnostic.hpp>
 #include <PhDropServer.hpp>
 #include <PhEngine.hpp>
 #include <PhEnumInfo.hpp>
@@ -479,16 +480,6 @@ template <class T> PhVariant phWrap(const T &v) {
     return PhVariant(v);
 }
 
-void queueResourceRuntimeUpdate(PhResource *resource,
-                                PhResourceServer *server) {
-  if (!resource)
-    return;
-  if (auto *rs = server
-                     ? server
-                     : PhEngine::getInstance().getSubsystem<PhResourceServer>())
-    rs->queueReload(*resource);
-}
-
 struct PreviewShapeEntry {
   PhMaterialPreviewShape shape;
   const char *name;
@@ -644,12 +635,8 @@ void PhPropertyModel::finishEdit(bool refreshAfterCommit) {
 
 void PhPropertyModel::applyResourceProperty(PhObject *target, std::string name,
                                             PhVariant value) {
-  auto *resourceServer = _rs;
-  _editSession.apply(_cs, target, std::move(name), std::move(value),
-                     [resourceServer](PhObject *object) {
-                       ::queueResourceRuntimeUpdate(
-                           dynamic_cast<PhResource *>(object), resourceServer);
-                     });
+  // The resource's users follow: the edit session says so (phPropertyEdited).
+  _editSession.apply(_cs, target, std::move(name), std::move(value));
 }
 
 void PhPropertyModel::applySceneObjectProperty(
@@ -1275,16 +1262,10 @@ void PhPropertyModel::refreshFromResourceChange(uint64_t revision) {
   emitRevisionChanged();
 }
 
-void PhPropertyModel::refreshFromResourceLocalEdit(bool queueRuntimeUpdate) {
-  if (queueRuntimeUpdate)
-    queueResourceRuntimeUpdate(_resource.get());
+void PhPropertyModel::refreshFromResourceLocalEdit() {
   const uint64_t objectRevision =
       _resource ? _resource->getPropertyRevision() : 0;
   refreshFromResourceChange(std::max(_revision + 1, objectRevision));
-}
-
-void PhPropertyModel::queueResourceRuntimeUpdate(PhResource *resource) {
-  ::queueResourceRuntimeUpdate(resource, _rs);
 }
 
 void PhPropertyModel::scheduleResourceRefresh(uint64_t revision) {
@@ -2862,7 +2843,7 @@ void PhPropertyModel::paintStroke(const QVariantList &points, bool black) {
   // brings back.
   applyResourceProperty(_resource.get(), "picture",
                         PhVariant(mask->paintedWith(uv, black)));
-  refreshFromResourceLocalEdit(false);
+  refreshFromResourceLocalEdit();
 }
 
 quintptr PhPropertyModel::resourceKey() const {
@@ -2884,7 +2865,7 @@ void PhPropertyModel::setResourceProperty(const QString &name,
   if (!prop)
     return;
   applyResourceProperty(_resource.get(), name.toStdString(), phValue);
-  refreshFromResourceLocalEdit(false);
+  refreshFromResourceLocalEdit();
 }
 
 void PhPropertyModel::setResourceRefProperty(const QString &name,
@@ -3168,7 +3149,7 @@ void PhPropertyModel::runScriptResourceWithCode(const QString &code) {
     return;
   if (script->text() != code.toStdString()) {
     script->setText(code.toStdString());
-    refreshFromResourceLocalEdit(false);
+    refreshFromResourceLocalEdit();
   }
   runScriptResource();
 }
@@ -3394,6 +3375,8 @@ QString phVariantTypeName(const PhVariant &v) {
       return "Matrix3f";
     if (ti == typeid(PhMatrix4f))
       return "Matrix4f";
+    if (ti == typeid(PhDiagnostic))
+      return "Diagnostic";
     return "object";
   }
   default:
@@ -3498,6 +3481,19 @@ QVariant phVariantToQVariant(const PhVariant &v) {
         m["y"] = ptr->y();
         m["z"] = ptr->z();
         m["w"] = ptr->w();
+        return m;
+      }
+    }
+    if (ti == typeid(PhDiagnostic)) {
+      if (auto ptr = v.getAs<PhDiagnostic>()) {
+        static const char *kSeverity[] = {"Ok", "Info", "Warning", "Error"};
+        QVariantMap m;
+        m["severity"] = QString(kSeverity[static_cast<int>(ptr->severity)]);
+        m["message"] = QString::fromStdString(ptr->message);
+        QVariantList actions;
+        for (const std::string &action : ptr->actions)
+          actions.append(QString::fromStdString(action));
+        m["actions"] = actions;
         return m;
       }
     }

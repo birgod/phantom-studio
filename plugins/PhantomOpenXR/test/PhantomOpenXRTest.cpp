@@ -354,7 +354,7 @@ TEST_F(PhOpenXr, EachPictureShowsTheWorldFromThePlaceHandedInWithIt) {
   ASSERT_TRUE(within(30.0, [&] {
     std::lock_guard lock(control->mutex);
     return control->frames.size() >= 150;
-  })) << stage.headset->getStatus();
+  })) << stage.headset->getStatus().message;
   std::vector<PhFakeXrFrame> frames;
   {
     std::lock_guard lock(control->mutex);
@@ -401,7 +401,7 @@ TEST_F(PhOpenXr, APictureThatComesLateIsHandedInWithThePlaceItWasDrawnFrom) {
   ASSERT_TRUE(within(30.0, [&] {
     std::lock_guard lock(control->mutex);
     return control->frames.size() >= 200;
-  })) << stage.headset->getStatus();
+  })) << stage.headset->getStatus().message;
   std::vector<PhFakeXrFrame> frames;
   {
     std::lock_guard lock(control->mutex);
@@ -423,9 +423,9 @@ TEST_F(PhOpenXr, WithNoRuntimeItSaysSoAndTheSceneGoesOn) {
   XrStage stage;
   ASSERT_TRUE(stage.open());
   EXPECT_TRUE(within(5.0, [&] {
-    return stage.headset->getStatus().find("No OpenXR runtime") !=
+    return stage.headset->getStatus().message.find("No OpenXR runtime") !=
            std::string::npos;
-  })) << stage.headset->getStatus();
+  })) << stage.headset->getStatus().message;
   EXPECT_FALSE(stage.headset->isStreaming());
   // On its own clock, with nothing asking for its steps.
   EXPECT_TRUE(
@@ -440,14 +440,15 @@ TEST_F(PhOpenXr, AHeadsetSwitchedOnLaterIsPickedUp) {
   XrStage stage;
   ASSERT_TRUE(stage.open());
   EXPECT_TRUE(within(5.0, [&] {
-    return stage.headset->getStatus().find("No headset") != std::string::npos;
-  })) << stage.headset->getStatus();
+    return stage.headset->getStatus().message.find("No headset") !=
+           std::string::npos;
+  })) << stage.headset->getStatus().message;
   {
     std::lock_guard lock(control->mutex);
     control->hasHeadset = true;
   }
   EXPECT_TRUE(within(10.0, [&] { return stage.headset->getFramesShown() > 5; }))
-      << stage.headset->getStatus();
+      << stage.headset->getStatus().message;
   expectNoMisuse();
 }
 
@@ -455,7 +456,7 @@ TEST_F(PhOpenXr, ALostSessionComesBack) {
   XrStage stage;
   ASSERT_TRUE(stage.open());
   ASSERT_TRUE(within(10.0, [&] { return stage.headset->getFramesShown() > 5; }))
-      << stage.headset->getStatus();
+      << stage.headset->getStatus().message;
   {
     std::lock_guard lock(control->mutex);
     control->frames.clear();
@@ -464,7 +465,7 @@ TEST_F(PhOpenXr, ALostSessionComesBack) {
   EXPECT_TRUE(within(10.0, [&] {
     std::lock_guard lock(control->mutex);
     return control->instancesMade >= 2 && control->frames.size() > 5;
-  })) << stage.headset->getStatus();
+  })) << stage.headset->getStatus().message;
   // On the new session's images, and the same place as ever.
   std::vector<PhFakeXrFrame> frames;
   {
@@ -490,7 +491,7 @@ TEST_F(PhOpenXr, TheControllersAreAPadAndRumble) {
   EXPECT_TRUE(within(10.0, [&] {
     const auto frame = pad->latest();
     return frame && frame->isDown(PhGamepadButton::South);
-  })) << headset->getStatus();
+  })) << headset->getStatus().message;
   const auto frame = pad->latest();
   ASSERT_TRUE(frame);
   EXPECT_FLOAT_EQ(frame->axis(PhGamepadAxis::LeftTrigger), 0.75f);
@@ -528,8 +529,8 @@ TEST_F(PhOpenXr, ARuntimeWithoutSrgbIsRefusedAndSaysWhy) {
   auto headset = std::make_shared<PhOpenXrDeviceResource>();
   headset->enable();
   EXPECT_TRUE(within(5.0, [&] {
-    return headset->getStatus().find("sRGB") != std::string::npos;
-  })) << headset->getStatus();
+    return headset->getStatus().message.find("sRGB") != std::string::npos;
+  })) << headset->getStatus().message;
   headset->disable();
 }
 
@@ -537,7 +538,7 @@ TEST_F(PhOpenXr, TakingTheViewOffLeavesTheSceneAsItWas) {
   XrStage stage;
   ASSERT_TRUE(stage.open());
   ASSERT_TRUE(within(10.0, [&] { return stage.headset->getFramesShown() > 5; }))
-      << stage.headset->getStatus();
+      << stage.headset->getStatus().message;
   EXPECT_EQ(stage.runtime->renderRequests().size(), 2u);
 
   stage.runtime->runTaskSync([&](PhScene &) { stage.view->setEnabled(false); });
@@ -581,8 +582,8 @@ TEST(PhOpenXrRealRuntime, TakesWhatItIsGiven) {
               << stage.headset->getEyeHeight() << " per eye, "
               << stage.headset->getFramesShown() << " frames shown, " << blank
               << " blank; scene at " << stage.runtime->getCurrentFPS()
-              << " fps; " << stage.headset->getStatus() << "\n";
-    EXPECT_TRUE(shown) << stage.headset->getStatus();
+              << " fps; " << stage.headset->getStatus().message << "\n";
+    EXPECT_TRUE(shown) << stage.headset->getStatus().message;
     EXPECT_EQ(stage.headset->getFramesRefused(), 0u);
     EXPECT_EQ(stage.headset->getBindingsRefused(), 0u);
     EXPECT_TRUE(stage.headset->isStreaming());
@@ -602,7 +603,7 @@ TEST(PhOpenXrRealRuntime, TakesWhatItIsGiven) {
     const uint64_t before = stage.headset->getFramesShown();
     EXPECT_TRUE(within(20.0, [&] {
       return stage.headset->getFramesShown() > before + 60;
-    })) << stage.headset->getStatus();
+    })) << stage.headset->getStatus().message;
     std::cout << "at half size: " << stage.headset->getEyeWidth() << "x"
               << stage.headset->getEyeHeight() << "\n";
   }

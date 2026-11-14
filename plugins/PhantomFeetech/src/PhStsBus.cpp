@@ -59,8 +59,8 @@ PhStsBus::receive(const std::function<bool(const PhStsStatus &)> &take,
       if (take(status))
         return Result::Ok;
     }
-    const auto left = std::chrono::ceil<std::chrono::milliseconds>(
-        deadline - Clock::now());
+    const auto left =
+        std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
     if (left.count() <= 0)
       return _corrupt != corruptBefore ? Result::Corrupt : Result::NoReply;
     if (_transport.read(_buffer, left) < 0)
@@ -95,8 +95,8 @@ PhStsBus::Result PhStsBus::read(uint8_t id, uint8_t address, uint8_t length,
                                 std::vector<uint8_t> &data, uint8_t *error) {
   const uint8_t parameters[] = {address, length};
   PhStsStatus status;
-  const Result result = exchange(
-      id, phStsPacket(id, PhStsInstruction::Read, parameters), status);
+  const Result result =
+      exchange(id, phStsPacket(id, PhStsInstruction::Read, parameters), status);
   if (result != Result::Ok)
     return result;
   if (status.parameters.size() != length)
@@ -108,7 +108,8 @@ PhStsBus::Result PhStsBus::read(uint8_t id, uint8_t address, uint8_t length,
 }
 
 PhStsBus::Result PhStsBus::write(uint8_t id, uint8_t address,
-                                 std::span<const uint8_t> data, uint8_t *error) {
+                                 std::span<const uint8_t> data,
+                                 uint8_t *error) {
   std::vector<uint8_t> parameters = {address};
   parameters.insert(parameters.end(), data.begin(), data.end());
   // A new id may be answered by already.

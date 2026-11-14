@@ -3,7 +3,6 @@
 #include "PhApi.hpp"
 #include "PhDeviceResource.hpp"
 #include "PhStillCamera.hpp"
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,8 +30,7 @@
 // once the dial allows it.
 class PH_API PhStillCameraResource : public PhDeviceResource {
 public:
-  // The camera thread and its state. Public so the registry stopAll() walks can
-  // hold it; opaque (defined in the .cpp).
+  // Opaque (defined in the .cpp).
   struct Impl;
 
 private:
@@ -48,10 +46,6 @@ public:
   void setCamera(const std::string &id);
   // Connected cameras, "id\tname" per line, for the dropdown (options_method).
   std::string getCameraListStr() const;
-
-  // What the thread is doing, for the property panel: the camera it has, or why
-  // it has none.
-  std::string getStatus() const;
 
   bool getLiveView() const;
   void setLiveView(bool on);
@@ -95,12 +89,6 @@ public:
   // on failure or when nothing is saved. Waits for the camera.
   std::string takePhoto();
 
-  // Stop the camera threads of every live resource `which` picks. A plugin
-  // calls this from finalize() for its own types: the handles and the code
-  // their threads run are the plugin's, and it is unmapped right after.
-  static void
-  stopAll(const std::function<bool(PhStillCameraResource &)> &which);
-
 protected:
   // Cameras connected now. Asked from whichever thread shows the dropdown, and
   // while cameras are open, so it may not disturb them.
@@ -111,11 +99,7 @@ protected:
   virtual std::unique_ptr<PhStillCamera>
   openCamera(const PhStillCameraInfo &camera, std::string &error) = 0;
 
-  // Stop the thread now. A derived type's destructor calls this first, since
-  // the thread calls openCamera() and the handle's methods -- code that is gone
-  // once the derived part is destroyed.
-  void stopCamera();
-
-  void onEnable() override;
-  void onDisable() override;
+  // The thread and the retries are the device's (PhDeviceResource); a
+  // derived type's destructor calls stopDriver().
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
 };

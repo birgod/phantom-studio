@@ -56,7 +56,6 @@ struct PhStructuredLightResource::Impl {
   int window = 4;
   int sampleSpacing = 8;
   bool showMap = true;
-  std::string status = "Not in use.";
   std::shared_ptr<const PhGrayCodeMap> map;
   std::shared_ptr<const PhImage> mapPicture;
   std::shared_ptr<const PhImage> white;
@@ -75,14 +74,8 @@ struct PhStructuredLightResource::Impl {
   std::atomic<bool> scanning{false};
   std::atomic<float> progress{0.0f};
 
-  void say(const std::string &text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = text;
-    }
-    owner->notifyPropertyChanged("status");
+  void say(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   std::shared_ptr<PhCameraSensor> findPicture() {
@@ -123,17 +116,18 @@ struct PhStructuredLightResource::Impl {
     }
     auto *shown = patternRef.get();
     if (!watchers[0].holding.get()) {
-      say("Choose a camera.");
+      say(PhDiagnostic::info("Choose a camera."));
       return false;
     }
     for (size_t c = 1; c < watchers.size(); ++c)
       if (!watchers[c].holding.get()) {
-        say(std::format("Other camera {} is empty: choose one, or take it out.",
-                        c));
+        say(PhDiagnostic::warning(std::format(
+            "Other camera {} is empty: choose one, or take it out.", c)));
         return false;
       }
     if (!shown) {
-      say("Choose a Test Pattern, and show it through the projector's output.");
+      say(PhDiagnostic::info("Choose a Test Pattern, and show it through the "
+                             "projector's output."));
       return false;
     }
     for (Watcher &watcher : watchers)
@@ -148,8 +142,9 @@ struct PhStructuredLightResource::Impl {
     for (size_t c = 0; c < watchers.size(); ++c)
       if (!watchers[c].picture) {
         letGo();
-        say(c == 0 ? "This camera has no such picture."
-                   : std::format("Other camera {} has no picture.", c));
+        say(PhDiagnostic::error(
+            c == 0 ? std::string("This camera has no such picture.")
+                   : std::format("Other camera {} has no picture.", c)));
         return false;
       }
 
@@ -165,7 +160,8 @@ struct PhStructuredLightResource::Impl {
     const int steps = layout.stepCount();
 
     if (wait <= 0.0f) {
-      say("Measuring how long the projector and camera take.");
+      say(PhDiagnostic::info(
+          "Measuring how long the projector and camera take."));
       // The slowest camera's: every one has to have caught up.
       for (size_t c = 0; c < watchers.size() && wait >= 0.0f; ++c) {
         const float taken =
@@ -175,22 +171,24 @@ struct PhStructuredLightResource::Impl {
         wait = taken < 0.0f ? -1.0f : std::max(wait, taken);
         if (taken < 0.0f && c > 0 && !stop.stop_requested()) {
           putBack();
-          say(std::format("Showing the pattern changed nothing in other camera "
+          say(PhDiagnostic::error(
+              std::format("Showing the pattern changed nothing in other camera "
                           "{}'s picture. Is it looking at where it falls?",
-                          c));
+                          c)));
           return false;
         }
       }
       if (stop.stop_requested()) {
         putBack();
-        say("Stopped.");
+        say(PhDiagnostic::info("Stopped."));
         return false;
       }
       if (wait < 0.0f) {
         putBack();
-        say("Showing the pattern changed nothing in the camera's picture. Is "
+        say(PhDiagnostic::error(
+            "Showing the pattern changed nothing in the camera's picture. Is "
             "the Test Pattern on the projector's output, and the camera "
-            "looking at where it falls?");
+            "looking at where it falls?"));
         return false;
       }
       {
@@ -203,7 +201,8 @@ struct PhStructuredLightResource::Impl {
     for (Watcher &watcher : watchers)
       watcher.pictures.reserve(static_cast<size_t>(steps));
     for (int step = 0; step < steps; ++step) {
-      say(std::format("Scanning: {} of {}.", step + 1, steps));
+      say(PhDiagnostic::info(
+          std::format("Scanning: {} of {}.", step + 1, steps)));
       shown->setStep(step);
       std::this_thread::sleep_for(std::chrono::duration<float>(wait));
       for (Watcher &watcher : watchers) {
@@ -211,8 +210,10 @@ struct PhStructuredLightResource::Impl {
                                                  PhPixelFormat::R8);
         if (!taken) {
           putBack();
-          say(stop.stop_requested() ? "Stopped."
-                                    : "The camera stopped sending pictures.");
+          say(stop.stop_requested()
+                  ? PhDiagnostic::info("Stopped.")
+                  : PhDiagnostic::error(
+                        "The camera stopped sending pictures."));
           return false;
         }
         watcher.pictures.push_back(taken);
@@ -222,11 +223,12 @@ struct PhStructuredLightResource::Impl {
     }
     putBack();
 
-    say("Reading what was seen.");
+    say(PhDiagnostic::info("Reading what was seen."));
     auto found = std::make_shared<PhGrayCodeMap>(
         phDecodeGrayCode(layout, watchers[0].pictures, options));
     if (!found->error.empty()) {
-      say(std::format("Could not read it: {}.", found->error));
+      say(PhDiagnostic::error(
+          std::format("Could not read it: {}.", found->error)));
       return false;
     }
     // What the others saw, each in its own pictures. One that read nothing is
@@ -261,10 +263,10 @@ struct PhStructuredLightResource::Impl {
       surfacePoints.clear(); // of the last scan, which this one replaces
     }
     ++scans;
-    say(std::format(
+    say(PhDiagnostic::error(std::format(
         "Read {:.0f}% of the camera's picture. Finest stripes read: {} x {} "
         "projector pixels.{}",
-        share, found->columnStripe, found->rowStripe, othersSaid));
+        share, found->columnStripe, found->rowStripe, othersSaid)));
     owner->notifyPropertyChanged("samples");
     owner->notifyPropertyChanged("otherSamples");
     return true;
@@ -526,13 +528,8 @@ void PhStructuredLightResource::clearScan() {
     _impl->otherSamples.clear();
     _impl->surfacePoints.clear();
   }
-  _impl->say("Cleared.");
+  _impl->say(PhDiagnostic::info("Cleared."));
   notifyPropertyChanged("samples");
-}
-
-std::string PhStructuredLightResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
 }
 
 uint64_t PhStructuredLightResource::getScanCount() const {
@@ -765,8 +762,6 @@ PH_REGISTRATION {
       .readonly_property("progress", &PhStructuredLightResource::getProgress)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("status", &PhStructuredLightResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .method("startScan", &PhStructuredLightResource::startScan)
       .meta(PhMeta::AssetAction, "Scan")
       .meta(PhMeta::Description,

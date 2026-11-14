@@ -76,17 +76,16 @@ public:
   PhAzureKinectPowerline getPowerline() const;
   void setPowerline(PhAzureKinectPowerline frequency);
 
-  // Stop every camera this module is driving and let the SDK's log go. Called
-  // by the plugin before it is unloaded: the drivers' threads, and the log
-  // callback, run code that is unmapped right after.
-  static void stopAll();
+  // Let the SDK's log go. Called by the plugin before it is unloaded, once the
+  // engine has stopped the cameras: the log callback is this module's code.
+  static void shutdown();
 
 protected:
   std::vector<PhDepthCameraInfo> listCameras() const override;
   std::unique_ptr<PhDepthCamera> openCamera(const PhDepthCameraConfig &config,
                                             const PhDepthCameraSensors &sensors,
                                             std::string &why) override;
-  void applyLiveSettings(PhDepthCamera &camera) override;
+  void applyLiveCameraSettings(PhDepthCamera &camera) override;
   bool repeatsWhenEnded() const override;
 
 private:

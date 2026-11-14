@@ -22,9 +22,6 @@ using Clock = std::chrono::steady_clock;
 // this is the only place the number appears.
 constexpr auto kPollTimeout = std::chrono::milliseconds(100);
 
-// How long a reader that would not open waits before it is tried again.
-constexpr auto kRetryInterval = std::chrono::seconds(1);
-
 // Arrivals and departures kept on the Tag sensor: a graph that steps slower
 // than cards are tapped still sees each one.
 constexpr size_t kTagHistory = 64;
@@ -72,31 +69,13 @@ struct PhRfidReaderResource::Impl {
       std::make_shared<PhTagSensor>("Tag", kTagHistory);
 
   std::mutex mutex;
-  std::condition_variable_any wake; // a request or a reopen was asked for
+  std::condition_variable_any wake; // a request was asked for
   std::condition_variable finished; // a request completed or was abandoned
   std::vector<std::shared_ptr<Request>> requests;
   PhRfidReader *handle = nullptr; // the open reader, for run() on the loop
   std::thread::id loopThread;
   PhRfidTag current;
   bool present = false;
-  uint64_t revision = 0; // bumped by readerChanged()
-
-  std::jthread loop;
-
-  void start() {
-    if (loop.joinable())
-      return;
-    loop = std::jthread([this](std::stop_token stop) { runLoop(stop); });
-  }
-
-  void stop() {
-    if (!loop.joinable())
-      return;
-    loop.request_stop();
-    wake.notify_all();
-    loop.join();
-    loop = {};
-  }
 
   bool run(const std::function<void(PhRfidReader &)> &request) {
     if (!request)
@@ -160,119 +139,77 @@ struct PhRfidReaderResource::Impl {
     if (wasPresent)
       publish(false, last);
   }
-
-  // The reader thread: open as asked, then mailbox first, then one poll of
-  // the field. The order is PhSceneRuntime's -- work handed in from outside
-  // must not wait behind the step.
-  void runLoop(std::stop_token stop) {
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      loopThread = std::this_thread::get_id();
-    }
-    std::unique_ptr<PhRfidReader> reader;
-    uint64_t openedRevision = 0;
-    bool failing = false;
-    auto nextAttempt = Clock::time_point{};
-
-    while (!stop.stop_requested()) {
-      uint64_t wanted;
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        wanted = revision;
-      }
-      if (reader && wanted != openedRevision) {
-        close(reader);
-        owner->setStreaming(false);
-      }
-
-      if (!reader) {
-        if (Clock::now() < nextAttempt) {
-          std::unique_lock<std::mutex> lock(mutex);
-          wake.wait_for(lock, stop, kPollTimeout,
-                        [&] { return revision != wanted; });
-          continue;
-        }
-        reader = owner->openReader();
-        if (!reader) {
-          if (!failing)
-            PH_LOG_WARN("rfid: reader could not be opened -- retrying every "
-                        "second");
-          failing = true;
-          nextAttempt = Clock::now() + kRetryInterval;
-          continue;
-        }
-        if (failing)
-          PH_LOG_INFO("rfid: reader opened");
-        failing = false;
-        openedRevision = wanted;
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          handle = reader.get();
-        }
-        owner->setStreaming(true);
-      }
-
-      for (;;) {
-        std::shared_ptr<Request> request;
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          if (requests.empty())
-            break;
-          request = requests.front();
-          requests.erase(requests.begin());
-        }
-        request->fn(*reader);
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          request->done = true;
-          request->ran = true;
-        }
-        finished.notify_all();
-      }
-      if (stop.stop_requested())
-        break;
-
-      bool wasPresent;
-      PhRfidTag last;
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        wasPresent = present;
-        last = current;
-      }
-      const auto pollStart = Clock::now();
-      bool changed = false;
-      if (!wasPresent) {
-        PhRfidTag arrived;
-        if ((changed = reader->waitInsertion(kPollTimeout, arrived)))
-          publish(true, arrived);
-      } else if ((changed = reader->waitRemoval(kPollTimeout))) {
-        publish(false, last);
-      }
-      // ⚠️ A poll that came back early with nothing still takes its full
-      // time. A reader that fails at once -- a card it sees but cannot
-      // identify, an exception on every call -- otherwise turns this loop into
-      // a spin: 744 tries and as many log lines in a quarter of a second on an
-      // RC-S300. A request, a reopen or a stop still ends the wait.
-      if (!changed) {
-        std::unique_lock<std::mutex> lock(mutex);
-        wake.wait_until(lock, stop, pollStart + kPollTimeout, [&] {
-          return !requests.empty() || revision != wanted;
-        });
-      }
-    }
-
-    if (reader)
-      close(reader);
-    abandonRequests();
-    owner->setStreaming(false);
-  }
 };
 
 namespace {
 
-// Every resource whose reader thread may be running, for stopAll().
-std::mutex g_liveMutex;
-std::vector<std::weak_ptr<PhRfidReaderResource::Impl>> g_live;
+// The open reader, on its thread: the mailbox first, then one poll of the
+// field. The order is PhSceneRuntime's -- work handed in from outside must not
+// wait behind the step.
+class ReaderDriver final : public PhDeviceResource::Driver {
+public:
+  using Impl = PhRfidReaderResource::Impl;
+
+  ReaderDriver(Impl &impl, std::unique_ptr<PhRfidReader> reader)
+      : _impl(impl), _reader(std::move(reader)) {
+    std::lock_guard<std::mutex> lock(_impl.mutex);
+    _impl.loopThread = std::this_thread::get_id();
+    _impl.handle = _reader.get();
+  }
+  ~ReaderDriver() override { _impl.close(_reader); }
+
+  bool pump(std::chrono::milliseconds) override {
+    for (;;) {
+      std::shared_ptr<Impl::Request> request;
+      {
+        std::lock_guard<std::mutex> lock(_impl.mutex);
+        if (_impl.requests.empty())
+          break;
+        request = _impl.requests.front();
+        _impl.requests.erase(_impl.requests.begin());
+      }
+      request->fn(*_reader);
+      {
+        std::lock_guard<std::mutex> lock(_impl.mutex);
+        request->done = true;
+        request->ran = true;
+      }
+      _impl.finished.notify_all();
+    }
+
+    bool wasPresent;
+    PhRfidTag last;
+    {
+      std::lock_guard<std::mutex> lock(_impl.mutex);
+      wasPresent = _impl.present;
+      last = _impl.current;
+    }
+    const auto pollStart = Clock::now();
+    bool changed = false;
+    if (!wasPresent) {
+      PhRfidTag arrived;
+      if ((changed = _reader->waitInsertion(kPollTimeout, arrived)))
+        _impl.publish(true, arrived);
+    } else if ((changed = _reader->waitRemoval(kPollTimeout))) {
+      _impl.publish(false, last);
+    }
+    // ⚠️ A poll that came back early with nothing still takes its full time.
+    // A reader that fails at once -- a card it sees but cannot identify, an
+    // exception on every call -- otherwise turns this into a spin: 744 tries
+    // and as many log lines in a quarter of a second on an RC-S300. A request
+    // still ends the wait.
+    if (!changed) {
+      std::unique_lock<std::mutex> lock(_impl.mutex);
+      _impl.wake.wait_until(lock, pollStart + kPollTimeout,
+                            [&] { return !_impl.requests.empty(); });
+    }
+    return true;
+  }
+
+private:
+  Impl &_impl;
+  std::unique_ptr<PhRfidReader> _reader;
+};
 
 } // namespace
 
@@ -280,40 +217,20 @@ PhRfidReaderResource::PhRfidReaderResource() : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->tag});
   setServices({std::make_shared<Impl::Access>(_impl)});
-  std::lock_guard<std::mutex> lock(g_liveMutex);
-  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
-  g_live.push_back(_impl);
 }
 
-PhRfidReaderResource::~PhRfidReaderResource() { _impl->stop(); }
+PhRfidReaderResource::~PhRfidReaderResource() { stopDriver(); }
 
-void PhRfidReaderResource::stopAll(
-    const std::function<bool(PhRfidReaderResource &)> &which) {
-  std::vector<std::shared_ptr<Impl>> live;
-  {
-    std::lock_guard<std::mutex> lock(g_liveMutex);
-    for (const auto &weak : g_live)
-      if (auto impl = weak.lock())
-        live.push_back(std::move(impl));
+std::unique_ptr<PhDeviceResource::Driver>
+PhRfidReaderResource::openDriver(std::string &why) {
+  auto reader = openReader();
+  if (!reader) {
+    why = "The reader would not open: unplugged, or in use by another "
+          "program.";
+    return nullptr;
   }
-  for (auto &impl : live)
-    if (which(*impl->owner))
-      impl->stop();
+  return std::make_unique<ReaderDriver>(*_impl, std::move(reader));
 }
-
-void PhRfidReaderResource::readerChanged() {
-  {
-    std::lock_guard<std::mutex> lock(_impl->mutex);
-    ++_impl->revision;
-  }
-  _impl->wake.notify_all();
-}
-
-void PhRfidReaderResource::stopReader() { _impl->stop(); }
-
-void PhRfidReaderResource::onEnable() { _impl->start(); }
-
-void PhRfidReaderResource::onDisable() { _impl->stop(); }
 
 PH_REGISTRATION {
   // No constructor: what can be created is a plugin's reader type.

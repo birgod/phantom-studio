@@ -16,17 +16,14 @@ struct PhMorphTargetsComponent3d::Impl {
   std::shared_ptr<const PhMesh3d> source;
   std::vector<float> applied;
   bool current = false;
-
-  mutable std::mutex statusMutex;
-  std::string status;
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
 };
 
 PhMorphTargetsComponent3d::PhMorphTargetsComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhMorphTargetsComponent3d::~PhMorphTargetsComponent3d() = default;
 
@@ -72,9 +69,8 @@ PhMesh3dResource *PhMorphTargetsComponent3d::getMorphedMesh() const {
   return _impl->moved ? _impl->morphed.get() : nullptr;
 }
 
-std::string PhMorphTargetsComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhMorphTargetsComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 void PhMorphTargetsComponent3d::setLiveWeights(
@@ -88,8 +84,9 @@ void PhMorphTargetsComponent3d::morph() {
   if (!source || source->getMorphTargets().empty()) {
     impl.moved = false;
     impl.source.reset();
-    return impl.report(source ? "The mesh has no morph targets."
-                              : "No mesh to move: add a Mesh beside it.");
+    return impl.report(
+        source ? PhDiagnostic::info("The mesh has no morph targets.")
+               : PhDiagnostic::error("No mesh to move: add a Mesh beside it."));
   }
   const auto &targets = source->getMorphTargets();
   std::vector<float> weights(targets.size());
@@ -115,7 +112,8 @@ void PhMorphTargetsComponent3d::morph() {
     active += w != 0.0f ? 1 : 0;
   if (active == 0) {
     impl.moved = false;
-    return impl.report(std::format("{} targets, all at 0.", targets.size()));
+    return impl.report(PhDiagnostic::info(
+        std::format("{} targets, all at 0.", targets.size())));
   }
 
   const auto *in = reinterpret_cast<const PhMesh3d::Vertex *>(
@@ -158,8 +156,8 @@ void PhMorphTargetsComponent3d::morph() {
   // Uploaded here, outside any render pass, rather than at the first draw.
   impl.morphed->prepareGpuResources();
   impl.moved = true;
-  impl.report(
-      std::format("{} of {} targets moving it.", active, targets.size()));
+  impl.report(PhDiagnostic::ok(
+      std::format("{} of {} targets moving it.", active, targets.size())));
 }
 
 void PhMorphTargetsComponent3d::onUnload() {

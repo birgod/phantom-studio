@@ -451,7 +451,7 @@ TEST_F(PhCvOpticalFlowFixture, AMovieFlowsAsItPlays) {
   while (data->frameCount() == 0 &&
          std::chrono::steady_clock::now() - start < std::chrono::seconds(20))
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  ASSERT_GT(data->frameCount(), 0u) << flow->getStatus();
+  ASSERT_GT(data->frameCount(), 0u) << flow->getStatus().message;
   const uint64_t first = data->frameCount();
   PhFlowStatsNode stats;
   stats.onStart();
@@ -476,9 +476,9 @@ TEST_F(PhCvOpticalFlowFixture, AMovieFlowsAsItPlays) {
   EXPECT_EQ(shown->latest()->image->format(), PhPixelFormat::RGB8);
   // A hand-held camera: most of the picture moves most of the time.
   EXPECT_GT(activity / read, 0.3f);
-  EXPECT_GT(frames, 40u) << flow->getStatus();
+  EXPECT_GT(frames, 40u) << flow->getStatus().message;
   std::printf("%s; %.1f flows a second, %.0f%% of the picture moving\n",
-              flow->getStatus().c_str(), frames / 4.0,
+              flow->getStatus().message.c_str(), frames / 4.0,
               100.0f * activity / read);
   if (const char *dump = std::getenv("PHANTOM_FLOW_DUMP"))
     shown->latest()->image->save(

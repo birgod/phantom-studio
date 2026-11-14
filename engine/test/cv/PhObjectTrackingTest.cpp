@@ -659,7 +659,7 @@ TEST(PhObjectTrackerAsset, ScannersInTwoPlacesSeeOneRoom) {
   tracker.setGroupDistance(0.3f);
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) == 1; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   EXPECT_TRUE(tracker.isStreaming());
   const auto frame = objectsOf(tracker)->latest();
   EXPECT_NEAR(frame->objects[0].position.x(), 2.0f, 0.12f);
@@ -686,8 +686,8 @@ TEST(PhObjectTrackerAsset, ScannersInTwoPlacesSeeOneRoom) {
   EXPECT_GT(bright, 30);
 
   EXPECT_TRUE(waitFor([&] {
-    return tracker.getStatus().find("2 of 2") != std::string::npos;
-  })) << tracker.getStatus();
+    return tracker.getStatus().message.find("2 of 2") != std::string::npos;
+  })) << tracker.getStatus().message;
   tracker.disable();
   EXPECT_FALSE(tracker.isStreaming());
 }
@@ -703,7 +703,7 @@ TEST(PhObjectTrackerAsset, AFlippedScannerIsTheOtherWayRound) {
   tracker.setFlipped({true});
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) == 1; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   EXPECT_NEAR(objectsOf(tracker)->latest()->objects[0].position.x(), 2.0f,
               0.15f);
   tracker.disable();
@@ -725,12 +725,12 @@ TEST(PhObjectTrackerAsset, TheBackgroundIsLearnedThenLeftOut) {
   tracker.enable();
   // The walls are objects until it knows better.
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) >= 1; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
 
   tracker.learnBackground();
   EXPECT_TRUE(tracker.isLearning());
   ASSERT_TRUE(waitFor([&] { return !tracker.isLearning(); }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   EXPECT_FALSE(tracker.getBackground().empty());
   EXPECT_TRUE(waitFor([&] { return objectCount(tracker) == 0; }));
 
@@ -757,7 +757,7 @@ TEST(PhObjectTrackerAsset, OutsideTheAreaIsNothing) {
   tracker.setAreaMax(PhVector2f(3.0f, 5.0f));
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) >= 1; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   ASSERT_EQ(objectCount(tracker), 1u);
   EXPECT_NEAR(objectsOf(tracker)->latest()->objects[0].position.x(), 1.0f,
@@ -774,7 +774,7 @@ TEST(PhObjectTrackerAsset, TooBigToBeAnythingButAWallIsNothing) {
   tracker.setLargestObject(1.5f);
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) >= 1; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   EXPECT_EQ(objectCount(tracker), 1u);
   tracker.disable();
@@ -790,14 +790,14 @@ TEST(PhObjectTrackerAsset, WhenEveryScannerGoesQuietWhatItFollowedGoesToo) {
   tracker.setLostTime(0.2f);
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) == 1; }))
-      << tracker.getStatus();
+      << tracker.getStatus().message;
   scanning.reset();
   // The last scan stands in for what is there until it is a second old.
   EXPECT_TRUE(waitFor([&] { return objectCount(tracker) == 0; }));
   EXPECT_TRUE(waitFor([&] { return !tracker.isStreaming(); }));
   EXPECT_TRUE(waitFor([&] {
-    return tracker.getStatus().find("No scanner") != std::string::npos;
-  })) << tracker.getStatus();
+    return tracker.getStatus().message.find("No scanner") != std::string::npos;
+  })) << tracker.getStatus().message;
   tracker.disable();
 }
 
@@ -1193,7 +1193,7 @@ TEST(PhObjectTrackerAsset, AZoneLeavesOutAndSaysWhereOneStands) {
   ASSERT_TRUE(waitFor([&] {
     const auto frame = objectsOf(tracker)->latest();
     return frame && frame->objects.size() == 1 && frame->objects[0].dwelling;
-  })) << tracker.getStatus();
+  })) << tracker.getStatus().message;
   const PhTrackedObject seen = objectsOf(tracker)->latest()->objects[0];
   EXPECT_EQ(seen.zone, 3);
   EXPECT_NEAR(seen.position.x(), 1.0f, 0.15f);

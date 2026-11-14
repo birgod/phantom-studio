@@ -25,7 +25,7 @@ class PhRfidChipReaderBase : public PhRfidReaderResource {};
 template <typename Finder>
 class PhRfidChipReaderResource : public PhRfidChipReaderBase {
 public:
-  ~PhRfidChipReaderResource() override { stopReader(); }
+  ~PhRfidChipReaderResource() override { stopDriver(); }
 
   // The reader, as its finder names it ("054c:06c3/0876716", "/dev/ttyS0").
   // Empty takes the first one found.
@@ -41,7 +41,7 @@ public:
         return;
       _reader = id;
     }
-    readerChanged();
+    restartDriver();
     notifyPropertyChanged("reader");
   }
 

@@ -15,9 +15,8 @@ bool PhFreeDPlugin::initialize() {
 void PhFreeDPlugin::finalize() {
   if (!_initialized)
     return;
-  // Their subscriptions call this module's code, which is unmapped next.
-  PhFreeDReceiverResource::stopAll();
-  // Their threads run this module's code too.
+  // Their threads run this module's code, which is unmapped next. (The
+  // receivers the engine stops: they are devices.)
   PhFreeDSenderComponent3d::stopAll();
   _initialized = false;
 }

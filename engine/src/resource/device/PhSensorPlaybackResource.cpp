@@ -34,23 +34,11 @@ struct PhSensorPlaybackResource::Impl {
   std::atomic<float> rate{1.0f};
   float duration = 0.0f;
   std::string recordedDevice;
-  std::string status = "Choose a take.";
   std::atomic<float> position{0.0f};
 
-  std::jthread worker;
-
-  void say(const std::string &text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = text;
-    }
-    owner->notifyPropertyChanged("status");
-  }
+  PhStatus &status() const { return owner->status(); }
 
   void run(std::stop_token stop) {
-    PhThread::setCurrentThreadName("SensorPlayback");
     std::string file;
     {
       std::lock_guard lock(mutex);
@@ -59,7 +47,10 @@ struct PhSensorPlaybackResource::Impl {
     PhSensorRecordingReader reader;
     std::string error;
     if (file.empty() || !reader.open(PhFilePath::resolve(file), error)) {
-      say(file.empty() ? std::string("Choose a take.") : error);
+      if (file.empty())
+        status().info("Choose a take.");
+      else
+        status().error(error);
       return;
     }
 
@@ -115,15 +106,15 @@ struct PhSensorPlaybackResource::Impl {
         owner->setStreaming(true);
         if (Clock::now() - lastReport >= kBetweenReports) {
           lastReport = Clock::now();
-          say(std::format("Playing: {:.1f} of {:.1f} s.", position.load(),
-                          length));
+          status().ok(std::format("Playing: {:.1f} of {:.1f} s.",
+                                  position.load(), length));
         }
         return true;
       });
       if (stop.stop_requested())
         break;
       if (!ok) {
-        say("The take could not be read through: see the log.");
+        status().error("The take could not be read through: see the log.");
         break;
       }
       bool again;
@@ -133,7 +124,7 @@ struct PhSensorPlaybackResource::Impl {
       }
       if (!again) {
         owner->setStreaming(false);
-        say(std::format("Played to the end: {:.1f} s.", length));
+        status().info(std::format("Played to the end: {:.1f} s.", length));
         while (!stop.stop_requested())
           std::this_thread::sleep_for(kLongestWait);
         break;
@@ -142,20 +133,9 @@ struct PhSensorPlaybackResource::Impl {
         std::this_thread::sleep_for(kEmptyTakePause);
     }
     if (unread)
-      say(std::format("{} samples could not be read.", unread));
+      status().warning(std::format("{} samples could not be read.", unread));
     owner->setStreaming(false);
     position = 0.0f;
-  }
-
-  void startWorker() {
-    worker = std::jthread([this](std::stop_token stop) { run(stop); });
-  }
-  void stopWorker() {
-    if (worker.joinable()) {
-      worker.request_stop();
-      worker.join();
-      worker = {};
-    }
   }
 };
 
@@ -164,7 +144,12 @@ PhSensorPlaybackResource::PhSensorPlaybackResource()
   _impl->owner = this;
 }
 
-PhSensorPlaybackResource::~PhSensorPlaybackResource() { _impl->stopWorker(); }
+PhSensorPlaybackResource::~PhSensorPlaybackResource() { stopWorker(); }
+
+void PhSensorPlaybackResource::play() {
+  startWorker("SensorPlayback",
+              [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
+}
 
 const std::string &PhSensorPlaybackResource::getPath() const {
   return _impl->path;
@@ -184,19 +169,19 @@ void PhSensorPlaybackResource::reload() {
     std::lock_guard lock(_impl->mutex);
     path = _impl->path;
   }
-  const bool playing = _impl->worker.joinable();
-  _impl->stopWorker();
+  const bool playing = isEnabled();
+  stopWorker();
 
   PhSensorRecordingReader reader;
   std::string error;
   std::vector<std::shared_ptr<PhSensor>> sensors;
   float duration = 0.0f;
   std::string device;
-  std::string status;
+  PhDiagnostic said;
   if (path.empty()) {
-    status = "Choose a take.";
+    said = PhDiagnostic::info("Choose a take.");
   } else if (!reader.open(PhFilePath::resolve(path), error)) {
-    status = error;
+    said = PhDiagnostic::error(error);
   } else {
     std::string unreadable;
     for (const PhRecordedSensor &recorded : reader.sensors()) {
@@ -211,9 +196,13 @@ void PhSensorPlaybackResource::reload() {
     }
     duration = static_cast<float>(reader.endNs() - reader.startNs()) / 1e9f;
     device = reader.deviceType();
-    status = std::format("{} sensors, {:.1f} s.", sensors.size(), duration);
-    if (!unreadable.empty())
-      status += std::format(" Not played: {} (no format for it).", unreadable);
+    said = PhDiagnostic::info(
+        std::format("{} sensors, {:.1f} s.", sensors.size(), duration));
+    if (!unreadable.empty()) {
+      said.severity = PhSeverity::Warning;
+      said.message +=
+          std::format(" Not played: {} (no format for it).", unreadable);
+    }
   }
   setSensors(std::move(sensors));
   {
@@ -223,9 +212,9 @@ void PhSensorPlaybackResource::reload() {
   }
   notifyPropertyChanged("duration");
   notifyPropertyChanged("recordedDevice");
-  _impl->say(status);
+  status().report(said);
   if (playing)
-    _impl->startWorker();
+    play();
 }
 
 bool PhSensorPlaybackResource::getRepeat() const {
@@ -255,20 +244,9 @@ std::string PhSensorPlaybackResource::getRecordedDevice() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->recordedDevice;
 }
-std::string PhSensorPlaybackResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
-}
+void PhSensorPlaybackResource::onEnable() { play(); }
 
-void PhSensorPlaybackResource::onEnable() {
-  PhSensorSourceResource::onEnable();
-  _impl->startWorker();
-}
-
-void PhSensorPlaybackResource::onDisable() {
-  _impl->stopWorker();
-  PhSensorSourceResource::onDisable();
-}
+void PhSensorPlaybackResource::onDisable() { stopWorker(); }
 
 PH_REGISTRATION {
   PhType<PhSensorPlaybackResource>("SensorPlaybackResource")
@@ -305,7 +283,5 @@ PH_REGISTRATION {
       .readonly_property("recordedDevice",
                          &PhSensorPlaybackResource::getRecordedDevice)
       .meta(PhMeta::Transient, true)
-      .meta(PhMeta::Description, "The kind of device it was recorded from.")
-      .readonly_property("status", &PhSensorPlaybackResource::getStatus)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Description, "The kind of device it was recorded from.");
 }

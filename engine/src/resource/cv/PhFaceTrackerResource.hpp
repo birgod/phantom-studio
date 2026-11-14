@@ -97,7 +97,6 @@ public:
   void setNeutralFace();
   void resetNeutralFace();
 
-  std::string getStatus() const;
   // Pictures looked at per second.
   float getRate() const;
   // Pictures looked at so far: for whoever waits for one.

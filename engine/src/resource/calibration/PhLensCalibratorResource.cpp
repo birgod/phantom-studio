@@ -200,36 +200,51 @@ struct PhLensCalibratorResource::Impl {
   double rms = 0.0;
   std::vector<double> viewRms;
   PhBoardDetection latest;
+  // What the status says: the looking state (`status`), or for a while the
+  // answer to something asked (`note`).
   std::string status = "Not in use.";
+  PhSeverity statusSeverity = PhSeverity::Info;
   std::string note;
+  PhSeverity noteSeverity = PhSeverity::Info;
   int64_t noteUntilNs = 0;
   BoardSeen boardSeen = BoardSeen::None;
   int64_t flashUntilNs = 0;
 
-  std::jthread worker;
   std::jthread solver;
   std::atomic<bool> solving{false};
 
-  // Called with `mutex` held. Whether it changed: only then is anyone told,
-  // since telling rebuilds the rows in the property panel.
+  // Called with `mutex` held. A solved lens makes it good news.
   bool setStatus(std::string text) {
-    if (status == text)
+    const PhSeverity severity =
+        intrinsics.isValid() ? PhSeverity::Ok : PhSeverity::Info;
+    if (status == text && statusSeverity == severity)
       return false;
     status = std::move(text);
+    statusSeverity = severity;
     return true;
   }
-  void report(std::string text) {
-    bool changed;
+  // What it says now, onto the source's status. Without `mutex`: that tells.
+  void publish() {
+    PhDiagnostic now;
     {
       std::lock_guard lock(mutex);
-      changed = setStatus(std::move(text));
+      now = note.empty() ? PhDiagnostic{statusSeverity, status, {}}
+                         : PhDiagnostic{noteSeverity, note, {}};
     }
-    if (changed)
-      owner->notifyPropertyChanged("status");
+    owner->status().report(std::move(now));
+  }
+  void report(PhDiagnostic diagnostic) {
+    {
+      std::lock_guard lock(mutex);
+      status = std::move(diagnostic.message);
+      statusSeverity = diagnostic.severity;
+    }
+    publish();
   }
   // The answer to something asked for. Called with `mutex` held.
-  void say(std::string text, int64_t forNs = kNoteNs) {
-    note = std::move(text);
+  void say(PhDiagnostic diagnostic, int64_t forNs = kNoteNs) {
+    note = std::move(diagnostic.message);
+    noteSeverity = diagnostic.severity;
     noteUntilNs = forNs == kNoteUntilCleared ? kNoteUntilCleared
                                              : PhFrameStamp::now() + forNs;
   }
@@ -302,15 +317,14 @@ struct PhLensCalibratorResource::Impl {
   }
 
   void start() {
-    stop();
-    worker = std::jthread([this](std::stop_token stop) { run(stop); });
+    owner->stopWorker();
+    owner->startWorker(
+        "Lens Calibrator", [this](std::stop_token stop) { run(stop); },
+        PhThread::Priority::Low);
   }
   void stop() {
-    if (worker.joinable()) {
-      worker.request_stop();
-      worker.join();
-    }
-    owner->setStreaming(false);
+    owner->stopWorker();
+    report(PhDiagnostic::notInUse());
   }
 
   void run(std::stop_token stop);
@@ -318,9 +332,6 @@ struct PhLensCalibratorResource::Impl {
 };
 
 void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
-  PhThread::setCurrentThreadName("Lens Calibrator");
-  PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
-
   uint64_t seen = 0;
   bool streaming = false;
   PhBoardView previous;
@@ -347,7 +358,7 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
       }
     }
     if (ranOut)
-      owner->notifyPropertyChanged("status");
+      publish();
     auto *server = calibrationServer();
     const char *missing = !picture    ? "Choose a camera."
                           : !hasBoard ? "Choose a calibration board."
@@ -356,7 +367,8 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
                                 "OpenCV plugin."
                               : nullptr;
     if (missing) {
-      report(missing);
+      report(hasBoard && picture ? PhDiagnostic::error(missing)
+                                 : PhDiagnostic::info(missing));
       if (streaming) {
         streaming = false;
         owner->setStreaming(false);
@@ -431,8 +443,8 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
     }
     if (captured)
       owner->notifyPropertyChanged("views");
-    else if (changed)
-      owner->notifyPropertyChanged("status");
+    if (captured || changed)
+      publish();
 
     PhCameraFrame out;
     out.stamp = frame->stamp;
@@ -468,12 +480,13 @@ bool PhLensCalibratorResource::Impl::solveViews() {
   {
     std::lock_guard lock(mutex);
     if (views.size() < kFewestViews) {
-      say(std::format("Solving needs at least {} views.", kFewestViews));
+      say(PhDiagnostic::info(
+          std::format("Solving needs at least {} views.", kFewestViews)));
       return false;
     }
     auto *resource = board.get();
     if (!resource) {
-      say("Choose a calibration board.");
+      say(PhDiagnostic::info("Choose a calibration board."));
       return false;
     }
     input = views;
@@ -503,7 +516,7 @@ bool PhLensCalibratorResource::Impl::solveViews() {
 
   std::lock_guard lock(mutex);
   if (!solution.solved) {
-    say("Could not solve: " + solution.error);
+    say(PhDiagnostic::error("Could not solve: " + solution.error));
     return false;
   }
   intrinsics = solution.intrinsics;
@@ -511,7 +524,7 @@ bool PhLensCalibratorResource::Impl::solveViews() {
   viewRms = solution.viewRms;
   note.clear();
   noteUntilNs = 0;
-  status = viewsStatus();
+  setStatus(viewsStatus());
   return true;
 }
 
@@ -673,23 +686,24 @@ bool PhLensCalibratorResource::addToLens() {
     zoom = _impl->lensZoom;
     focus = _impl->lensFocus;
     if (!lens.get()) {
-      _impl->say("Choose a lens to add this to.");
+      _impl->say(PhDiagnostic::info("Choose a lens to add this to."));
     } else if (!intrinsics.isValid()) {
-      _impl->say("Solve first: there is nothing to add yet.");
+      _impl->say(
+          PhDiagnostic::info("Solve first: there is nothing to add yet."));
     }
   }
   bool added = false;
   if (lens.get() && intrinsics.isValid()) {
     added = lens->addMeasurement(zoom, focus, intrinsics);
     std::lock_guard lock(_impl->mutex);
-    _impl->say(added
-                   ? std::format("Added at zoom {:.3f}, focus {:.3f}. Now set "
-                                 "the next position and Clear Views.",
-                                 zoom, focus)
-                   : "The lens uses another distortion model: solve with the "
-                     "same one.");
+    _impl->say(added ? PhDiagnostic::ok(std::format(
+                           "Added at zoom {:.3f}, focus {:.3f}. Now set the "
+                           "next position and Clear Views.",
+                           zoom, focus))
+                     : PhDiagnostic::error("The lens uses another distortion "
+                                           "model: solve with the same one."));
   }
-  notifyPropertyChanged("status");
+  _impl->publish();
   return added;
 }
 
@@ -704,10 +718,12 @@ bool PhLensCalibratorResource::capture() {
       _impl->flashUntilNs = PhFrameStamp::now() + kFlashNs;
       taken = true;
     } else {
-      _impl->say(why);
+      _impl->say(PhDiagnostic::warning(why));
     }
   }
-  notifyPropertyChanged(taken ? "views" : "status");
+  if (taken)
+    notifyPropertyChanged("views");
+  _impl->publish();
   return taken;
 }
 
@@ -718,15 +734,16 @@ void PhLensCalibratorResource::solve() {
     _impl->solver.join();
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->say("Solving...", kNoteUntilCleared);
+    _impl->say(PhDiagnostic::info("Solving..."), kNoteUntilCleared);
   }
-  notifyPropertyChanged("status");
+  _impl->publish();
   // The resource outlives it: the destructor joins.
   _impl->solver = std::jthread([this] {
     PhThread::setCurrentThreadName("Lens Solver");
     PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
     _impl->solveViews();
     _impl->solving = false;
+    _impl->publish();
     notifyPropertyChanged();
   });
 }
@@ -736,6 +753,7 @@ bool PhLensCalibratorResource::solveAndWait() {
     return false;
   const bool solved = _impl->solveViews();
   _impl->solving = false;
+  _impl->publish();
   notifyPropertyChanged();
   return solved;
 }
@@ -743,17 +761,23 @@ bool PhLensCalibratorResource::solveAndWait() {
 bool PhLensCalibratorResource::isSolving() const { return _impl->solving; }
 
 void PhLensCalibratorResource::removeWorstView() {
+  bool removed = false;
   {
     std::lock_guard lock(_impl->mutex);
     if (_impl->viewRms.size() != _impl->views.size() || _impl->views.empty()) {
-      _impl->say("Solve first: that says which view fits worst.");
-      notifyPropertyChanged("status");
-      return;
+      _impl->say(
+          PhDiagnostic::info("Solve first: that says which view fits worst."));
+    } else {
+      const auto worst =
+          std::ranges::max_element(_impl->viewRms) - _impl->viewRms.begin();
+      _impl->views.erase(_impl->views.begin() + worst);
+      _impl->viewRms.clear();
+      removed = true;
     }
-    const auto worst =
-        std::ranges::max_element(_impl->viewRms) - _impl->viewRms.begin();
-    _impl->views.erase(_impl->views.begin() + worst);
-    _impl->viewRms.clear();
+  }
+  if (!removed) {
+    _impl->publish();
+    return;
   }
   notifyPropertyChanged("views");
   solve();
@@ -773,6 +797,7 @@ void PhLensCalibratorResource::clearViews() {
     _impl->rms = 0.0;
     _impl->setStatus(_impl->viewsStatus());
   }
+  _impl->publish();
   notifyPropertyChanged();
 }
 
@@ -807,11 +832,6 @@ PhPoseSolution PhLensCalibratorResource::solveBoardPose(
   }
   return server->solvePose(
       intrinsics.resized(detection.width, detection.height), view);
-}
-
-std::string PhLensCalibratorResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->note.empty() ? _impl->status : _impl->note;
 }
 
 std::string PhLensCalibratorResource::getSolution() const {
@@ -863,7 +883,6 @@ void PhLensCalibratorResource::onDisable() {
     std::lock_guard lock(_impl->mutex);
     _impl->latest = {};
   }
-  _impl->report("Not in use.");
 }
 
 std::vector<PhWorkflowStep> PhLensCalibratorResource::getSteps() const {
@@ -1002,8 +1021,6 @@ PH_REGISTRATION {
       .property("rms", &PhLensCalibratorResource::getRms,
                 &PhLensCalibratorResource::setRms)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("status", &PhLensCalibratorResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("solution", &PhLensCalibratorResource::getSolution)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::WorkflowStep, "solve")

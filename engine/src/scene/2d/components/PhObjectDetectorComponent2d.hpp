@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent2d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhObjectDetection.hpp"
 #include "PhRef.hpp"
 #include <memory>
@@ -50,7 +51,7 @@ public:
   int getCount() const;
   // "person 0.92, cup 0.61": the found, for a panel.
   std::string getSummary() const;
-  const std::string &getStatus() const;
+  PhDiagnostic getStatus() const;
   // How many pictures it has looked at: a test or a script waiting for the
   // next answer.
   int getFramesDetected() const;

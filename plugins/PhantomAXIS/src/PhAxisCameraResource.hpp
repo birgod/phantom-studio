@@ -63,17 +63,11 @@ public:
   std::string getModel() const;
   std::string getFirmware() const;
   std::string getSerial() const;
-  // What it is doing, or why it is not.
-  std::string getStatus() const;
   // Pictures received since it was opened.
   uint64_t getFrameCount() const;
 
   // The request the picture comes from, path and query.
   std::string videoUri() const;
-
-  // Stops every camera's capture, for the plugin's unload: their threads run
-  // this module's code.
-  static void stopAll();
 
 protected:
   void onEnable() override;

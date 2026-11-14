@@ -177,7 +177,7 @@ public:
                               std::string id = "Canon EOS 100D@3-7",
                               std::string name = "Canon EOS 100D")
       : body(std::move(body)), id(std::move(id)), model(std::move(name)) {}
-  ~FakeCameraResource() override { stopCamera(); }
+  ~FakeCameraResource() override { stopDriver(); }
 
   std::shared_ptr<Body> body;
   std::string id;
@@ -373,15 +373,15 @@ TEST(PhStillCameraResource, RetriesUntilTheCameraOpensAndSaysWhyItCannot) {
   FakeCameraResource camera(body);
   camera.setLiveView(false);
   camera.enable();
-  ASSERT_TRUE(
-      waitFor([&] { return camera.getStatus() == "held by another program"; }));
+  ASSERT_TRUE(waitFor(
+      [&] { return camera.getStatus().message == "held by another program"; }));
   EXPECT_FALSE(camera.isStreaming());
   {
     std::lock_guard<std::mutex> lock(body->mutex);
     body->openRefused = false;
   }
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }));
-  EXPECT_EQ(camera.getStatus(), "Canon EOS 100D");
+  EXPECT_EQ(camera.getStatus().message, "Canon EOS 100D");
   camera.disable();
 }
 
@@ -422,9 +422,8 @@ TEST(PhStillCameraResource, ACameraIsFoundOnAnotherPortByItsModel) {
   other.setCamera("Canon EOS 100D@3-7");
   other.setLiveView(false);
   other.enable();
-  ASSERT_TRUE(waitFor([&] {
-    return !other.getStatus().empty() && other.getStatus() != "Not in use";
-  }));
+  ASSERT_TRUE(
+      waitFor([&] { return other.getStatus() != PhDiagnostic::notInUse(); }));
   EXPECT_FALSE(other.isStreaming());
   other.disable();
 }
@@ -440,7 +439,7 @@ TEST(PhStillCameraResource, TwoAssetsCannotDriveOneCamera) {
   ASSERT_TRUE(waitFor([&] { return a.isStreaming(); }));
   b.enable();
   ASSERT_TRUE(waitFor([&] {
-    return b.getStatus().find("another asset") != std::string::npos;
+    return b.getStatus().message.find("another asset") != std::string::npos;
   }));
   EXPECT_FALSE(b.isStreaming());
   // Let go of it, and the other takes it.
@@ -561,9 +560,11 @@ TEST(PhStillCameraResource, StopAllStopsWhatItPicks) {
   camera.setLiveView(false);
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }));
-  PhStillCameraResource::stopAll([](PhStillCameraResource &) { return false; });
+  PhSensorSourceResource::stopWorkersOf(
+      [](const PhTypeInfo *) { return false; });
   EXPECT_TRUE(camera.isStreaming());
-  PhStillCameraResource::stopAll([](PhStillCameraResource &) { return true; });
+  PhSensorSourceResource::stopWorkersOf(
+      [](const PhTypeInfo *) { return true; });
   EXPECT_FALSE(camera.isStreaming());
   EXPECT_EQ(body->closed, 1);
 }

@@ -123,16 +123,16 @@ struct PhMotionRecorderComponent3d::Impl {
   std::vector<Sample> samples;
 
   mutable std::mutex statusMutex;
-  std::string status = "Not recording.";
+  PhStatus status;
   int frames = 0;
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
 };
 
 PhMotionRecorderComponent3d::PhMotionRecorderComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+  _impl->status.info("Not recording.");
+}
 
 PhMotionRecorderComponent3d::~PhMotionRecorderComponent3d() = default;
 
@@ -168,9 +168,8 @@ int PhMotionRecorderComponent3d::getFrameCount() const {
   return _impl->frames;
 }
 
-std::string PhMotionRecorderComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhMotionRecorderComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 void PhMotionRecorderComponent3d::start() {
@@ -186,8 +185,9 @@ void PhMotionRecorderComponent3d::start() {
     impl.frames = 0;
   }
   impl.report(impl.joints.empty()
-                  ? "Nothing under this node to record."
-                  : std::format("Recording {} joints.", impl.joints.size()));
+                  ? PhDiagnostic::warning("Nothing under this node to record.")
+                  : PhDiagnostic::ok(std::format("Recording {} joints.",
+                                                 impl.joints.size())));
 }
 
 void PhMotionRecorderComponent3d::onUpdateContent() {
@@ -220,9 +220,10 @@ void PhMotionRecorderComponent3d::finish() {
   impl.joints.clear();
   impl.samples.clear();
   if (joints.empty() || samples.empty())
-    return impl.report("Nothing was recorded.");
+    return impl.report(PhDiagnostic::warning("Nothing was recorded."));
   if (impl.path.empty())
-    return impl.report("Choose the path to write to, then record again.");
+    return impl.report(
+        PhDiagnostic::info("Choose the path to write to, then record again."));
 
   // BVH joints at rest are unturned: each one's turn in a frame is how far it
   // has turned from its rest, in its parent's frame as the parent turned from
@@ -300,11 +301,12 @@ void PhMotionRecorderComponent3d::finish() {
   if (!out) {
     PH_LOG_ERROR("PhMotionRecorderComponent3d: cannot write '{}'",
                  PhFilePath::toUtf8(file));
-    return impl.report(
-        std::format("Could not write {}.", PhFilePath::toUtf8(file)));
+    return impl.report(PhDiagnostic::error(
+        std::format("Could not write {}.", PhFilePath::toUtf8(file))));
   }
-  impl.report(std::format("Wrote {} frames ({:.1f} s) to {}.", frameCount,
-                          length, PhFilePath::toUtf8(file)));
+  impl.report(PhDiagnostic::ok(std::format("Wrote {} frames ({:.1f} s) to {}.",
+                                           frameCount, length,
+                                           PhFilePath::toUtf8(file))));
 }
 
 void PhMotionRecorderComponent3d::onLoad() {

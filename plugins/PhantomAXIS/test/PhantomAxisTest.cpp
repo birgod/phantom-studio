@@ -26,8 +26,7 @@
 TEST(PhAxisAuth, Md5IsRfc1321s) {
   EXPECT_EQ(phAxisMd5Hex(""), "d41d8cd98f00b204e9800998ecf8427e");
   EXPECT_EQ(phAxisMd5Hex("abc"), "900150983cd24fb0d6963f7d28e17f72");
-  EXPECT_EQ(phAxisMd5Hex("message digest"),
-            "f96b697d7cb7938d525a2f31aaf161d0");
+  EXPECT_EQ(phAxisMd5Hex("message digest"), "f96b697d7cb7938d525a2f31aaf161d0");
   EXPECT_EQ(phAxisMd5Hex("12345678901234567890123456789012345678901234567890"
                          "123456789012345678901234567890"),
             "57edf4a22be3c955ac49da2e2107b67a");
@@ -67,9 +66,9 @@ TEST(PhAxisAuth, BasicAndWhatCannotBeAnswered) {
   const auto basic = phAxisParseChallenge(R"(Basic realm="AXIS_ACCC8E")");
   ASSERT_TRUE(basic);
   EXPECT_TRUE(basic->basic());
-  EXPECT_EQ(phAxisAuthorization(*basic, "Aladdin", "open sesame", "GET", "/",
-                                1, ""),
-            "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+  EXPECT_EQ(
+      phAxisAuthorization(*basic, "Aladdin", "open sesame", "GET", "/", 1, ""),
+      "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
   const auto sha = phAxisParseChallenge(
       R"(Digest realm="x", nonce="n", algorithm=SHA-256, qop="auth")");
   ASSERT_TRUE(sha);
@@ -109,8 +108,8 @@ TEST(PhAxisMjpegParser, FindsEachPictureHoweverTheBytesCome) {
     // Without lengths, a picture ends where the next boundary starts.
     const std::string stream =
         multipart(pictures, sized) + (sized ? "" : "--myboundary\r\n");
-    for (const size_t piece : {size_t{1}, size_t{3}, size_t{7}, size_t{64},
-                               stream.size()}) {
+    for (const size_t piece :
+         {size_t{1}, size_t{3}, size_t{7}, size_t{64}, stream.size()}) {
       std::vector<std::string> found;
       PhAxisMjpegParser parser(
           [&](std::string_view jpeg) { found.emplace_back(jpeg); });
@@ -185,20 +184,20 @@ struct FakeCamera {
                               R"("SerialNumber":"B8A44F000001"}}})",
                               "application/json");
                 });
-    server.get("/axis-cgi/mjpg/video.cgi",
-               [this](const PhHttpServer::Request &request,
-                      PhHttpServer::Reply &reply) {
-                 if (!authorized(request, "GET", reply))
-                   return;
-                 {
-                   std::lock_guard lock(mutex);
-                   lastVideoQuery = "resolution=" + request.param("resolution") +
-                                    "&fps=" + request.param("fps");
-                 }
-                 ++streams;
-                 reply.set(200, video,
-                           "multipart/x-mixed-replace; boundary=myboundary");
-               });
+    server.get(
+        "/axis-cgi/mjpg/video.cgi", [this](const PhHttpServer::Request &request,
+                                           PhHttpServer::Reply &reply) {
+          if (!authorized(request, "GET", reply))
+            return;
+          {
+            std::lock_guard lock(mutex);
+            lastVideoQuery = "resolution=" + request.param("resolution") +
+                             "&fps=" + request.param("fps");
+          }
+          ++streams;
+          reply.set(200, video,
+                    "multipart/x-mixed-replace; boundary=myboundary");
+        });
     EXPECT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
   }
   ~FakeCamera() { server.stop(); }
@@ -217,8 +216,8 @@ struct FakeCamera {
     if (auto given = phAxisParseChallenge(request.header("Authorization"));
         given && given->digest()) {
       auto &p = given->params;
-      if (p["username"] == user && p["realm"] == realm &&
-          p["nonce"] == nonce && p["uri"].starts_with(request.path)) {
+      if (p["username"] == user && p["realm"] == realm && p["nonce"] == nonce &&
+          p["uri"].starts_with(request.path)) {
         const auto expected = phAxisParseChallenge(phAxisAuthorization(
             ours, user, password, method, p["uri"],
             static_cast<uint32_t>(std::stoul(p["nc"], nullptr, 16)),
@@ -229,9 +228,9 @@ struct FakeCamera {
     }
     ++refused;
     reply.set(401, "Unauthorized");
-    reply.headers.emplace_back(
-        "WWW-Authenticate", "Digest realm=\"" + realm + "\", nonce=\"" + nonce +
-                                "\", algorithm=MD5, qop=\"auth\"");
+    reply.headers.emplace_back("WWW-Authenticate",
+                               "Digest realm=\"" + realm + "\", nonce=\"" +
+                                   nonce + "\", algorithm=MD5, qop=\"auth\"");
     return false;
   }
 };
@@ -283,7 +282,7 @@ TEST(PhAxisCameraResource, PublishesTheCamerasPictures) {
 
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.getFrameCount() >= 3; }))
-      << camera.getStatus();
+      << camera.getStatus().message;
   const auto frame = color->latest();
   ASSERT_TRUE(frame);
   ASSERT_TRUE(frame->image);
@@ -299,7 +298,7 @@ TEST(PhAxisCameraResource, PublishesTheCamerasPictures) {
   }
 
   camera.disable();
-  EXPECT_EQ(camera.getStatus(), "Not in use.");
+  EXPECT_EQ(camera.getStatus().message, "Not in use.");
   const int streams = fake.streams;
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   EXPECT_EQ(fake.streams, streams);
@@ -313,9 +312,9 @@ TEST(PhAxisCameraResource, SaysWhenTheCameraIsNotThere) {
   camera.setPort(9); // discard: nothing listens
   camera.enable();
   ASSERT_TRUE(waitFor([&] {
-    return camera.getStatus().find("does not answer") != std::string::npos;
-  }))
-      << camera.getStatus();
+    return camera.getStatus().message.find("does not answer") !=
+           std::string::npos;
+  })) << camera.getStatus().message;
   const auto began = std::chrono::steady_clock::now();
   camera.disable();
   EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(4));

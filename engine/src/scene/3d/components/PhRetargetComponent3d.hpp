@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhRef.hpp"
 #include <cstdint>
 #include <memory>
@@ -138,7 +139,7 @@ public:
   // was less than `lostHold` ago.
   bool isTracking() const;
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   // Following a device: it moves on its own.
   bool hasLiveContent() const override;

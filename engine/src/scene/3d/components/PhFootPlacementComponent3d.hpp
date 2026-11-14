@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include <memory>
 #include <string>
 
@@ -58,7 +59,7 @@ public:
   double getSmoothing() const;
   void setSmoothing(double seconds);
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   void onUpdateContent() override;
   void peelPose() override;

@@ -556,7 +556,7 @@ TEST_F(Box2DScene, WithoutABackendItSaysSo) {
   run(0.5f);
   EXPECT_FALSE(scene.isPhysicsRunning());
   EXPECT_FLOAT_EQ(crate->position().y(), 3.0f);
-  EXPECT_NE(world->getStatus().find("PhantomBox2D"), std::string::npos);
+  EXPECT_NE(world->getStatus().message.find("PhantomBox2D"), std::string::npos);
   scene.stop();
   server->register2dProvider(std::make_shared<PhBox2dProvider>());
 }

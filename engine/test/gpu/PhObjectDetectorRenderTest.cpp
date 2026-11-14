@@ -219,7 +219,7 @@ bool PhObjectDetectorRender::_engineReady = false;
 // where the card is; the card moved is found where it went.
 TEST_F(PhObjectDetectorRender, FindsWhatTheCameraSeesWhereItIs) {
   ASSERT_TRUE(stepUntil([&] { return _detector->getCount() > 0; }))
-      << _detector->getStatus();
+      << _detector->getStatus().message;
   auto found = _detector->detections();
   ASSERT_EQ(found.size(), 1u);
   EXPECT_EQ(found[0].label, 0);
@@ -271,7 +271,7 @@ TEST_F(PhObjectDetectorRender, KeepsOnlyTheClassesAskedFor) {
   edit([&] { _detector->setModel({}); });
   steps(2);
   EXPECT_EQ(_detector->getCount(), 0);
-  EXPECT_NE(_detector->getStatus().find("model"), std::string::npos);
+  EXPECT_NE(_detector->getStatus().message.find("model"), std::string::npos);
 }
 
 // Megvii's yolox_s.onnx through the whole path -- the scene's runtime drawing
@@ -312,7 +312,7 @@ TEST_F(PhObjectDetectorRender, TheModelFindsInTheCameraWhatTheDemoFound) {
   ASSERT_TRUE(stepUntil([&] {
     return _detector->getCount() > 0 &&
            _detector->detections().front().width > 20.0f;
-  })) << _detector->getStatus();
+  })) << _detector->getStatus().message;
   // The red stand-in may have answered first; the real one's answer settles.
   steps(40);
 

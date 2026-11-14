@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhLayerComponent.hpp"
 #include "PhTextureProvider2d.hpp"
 #include <memory>
@@ -46,7 +47,7 @@ public:
   // frames were never shown, because no picture was drawn for them.
   uint64_t getShownSequence() const;
   uint64_t getSkippedFrames() const;
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   PhTextureResource *texture() const override;
   void renderOffscreen2d(PhGpuCommandBuffer &cb) override;

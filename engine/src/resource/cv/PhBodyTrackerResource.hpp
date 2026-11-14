@@ -63,7 +63,6 @@ public:
   float getSmoothing() const;
   void setSmoothing(float smoothing);
 
-  std::string getStatus() const;
   // Camera frames looked at per second (whether anyone was in them).
   float getRate() const;
 

@@ -120,7 +120,8 @@ bool PhHandEyeCalibratorResource::capture() {
   }
   const auto frame = sensor ? sensor->latest() : nullptr;
   if (!frame) {
-    say(sensor ? "The tracker has said nothing yet." : "Choose a tracker.");
+    say(sensor ? PhDiagnostic::warning("The tracker has said nothing yet.")
+               : PhDiagnostic::info("Choose a tracker."));
     return false;
   }
   return captureAt(frame->position, frame->rotation);
@@ -131,8 +132,8 @@ bool PhHandEyeCalibratorResource::captureAt(const PhVector3f &position,
   const std::vector<PhBoardDetection> found = detections();
   if (found.empty() ||
       static_cast<int>(found.front().ids.size()) < _impl->minCorners) {
-    say(std::format("A view needs {} corners of the board.",
-                    _impl->minCorners));
+    say(PhDiagnostic::warning(std::format(
+        "A view needs {} corners of the board.", _impl->minCorners)));
     return false;
   }
   size_t count;
@@ -141,7 +142,8 @@ bool PhHandEyeCalibratorResource::captureAt(const PhVector3f &position,
     _impl->views.push_back({phBoardViewOf(found.front()), position, rotation});
     count = _impl->views.size();
   }
-  say(std::format("{} views. Turn about different axes between each.", count));
+  say(PhDiagnostic::info(
+      std::format("{} views. Turn about different axes between each.", count)));
   notifyPropertyChanged("views");
   return true;
 }
@@ -152,14 +154,15 @@ void PhHandEyeCalibratorResource::clearViews() {
     _impl->views.clear();
     _impl->solved = false;
   }
-  say("Views cleared.");
+  say(PhDiagnostic::info("Views cleared."));
   notifyPropertyChanged("views");
 }
 
 bool PhHandEyeCalibratorResource::solve() {
   auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
   if (!server || !server->hasProvider()) {
-    say("Nothing here can solve: enable the OpenCV plugin.");
+    say(PhDiagnostic::error(
+        "Nothing here can solve: enable the OpenCV plugin."));
     return false;
   }
   PhCalibrationBoard board;
@@ -168,14 +171,15 @@ bool PhHandEyeCalibratorResource::solve() {
     std::lock_guard lock(_impl->mutex);
     auto *resource = _impl->board.get();
     if (!resource) {
-      say("Choose a calibration board.");
+      say(PhDiagnostic::info("Choose a calibration board."));
       return false;
     }
     board = resource->getBoard();
     views = _impl->views;
   }
   if (views.size() < kFewestViews) {
-    say(std::format("Solving needs at least {} views.", kFewestViews));
+    say(PhDiagnostic::info(
+        std::format("Solving needs at least {} views.", kFewestViews)));
     return false;
   }
   std::vector<PhMatrix4f> carrier, camera;
@@ -185,7 +189,8 @@ bool PhHandEyeCalibratorResource::solve() {
     const PhCameraIntrinsics lens =
         cameraLens(view.board.width, view.board.height);
     if (!lens.isValid()) {
-      say("The camera's lens is not known: solve it with a Lens Calibrator.");
+      say(PhDiagnostic::info(
+          "The camera's lens is not known: solve it with a Lens Calibrator."));
       return false;
     }
     PhCalibrationView seen;
@@ -205,7 +210,7 @@ bool PhHandEyeCalibratorResource::solve() {
   }
   const PhHandEyeSolution first = phSolveHandEye(carrier, camera);
   if (!first.solved) {
-    say("Could not solve: " + first.error + ".");
+    say(PhDiagnostic::error("Could not solve: " + first.error + "."));
     return false;
   }
   const PhHandEyeRefinement refined =
@@ -218,10 +223,10 @@ bool PhHandEyeCalibratorResource::solve() {
     _impl->boardInBase = mirrored(refined.solution.baseFromObject);
     _impl->rms = refined.rms;
   }
-  say(std::format(
+  say(PhDiagnostic::ok(std::format(
       "Solved from {} views: the board's corners land within {:.2f} "
       "px of where they were seen.",
-      carrier.size(), refined.rms));
+      carrier.size(), refined.rms)));
   notifyPropertyChanged("solution");
   return true;
 }

@@ -10,6 +10,12 @@
 
 class PhObject;
 
+// A property of `target` was edited as the person edits: a resource's users
+// follow it (the resource server reloads its runtime at the next safe point).
+// Every edit that goes through a command or an edit session says so; a script
+// or a graph writing a value does not.
+PH_API void phPropertyEdited(PhObject *target);
+
 // Generic reflection-driven property set command. Targets any reflected
 // PhObject (node, component, scene, resource) by id and sets a property via
 // reflection, capturing the previous value for undo.

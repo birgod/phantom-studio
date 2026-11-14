@@ -141,11 +141,12 @@ int PhLensResource::getPointCount() const {
   return static_cast<int>(_impl->table.points().size());
 }
 
-std::string PhLensResource::getStatus() const {
+PhDiagnostic PhLensResource::getStatus() const {
   std::lock_guard lock(_impl->mutex);
   const auto &points = _impl->table.points();
   if (points.empty())
-    return "Nothing measured yet. A Lens Calibrator adds to this.";
+    return PhDiagnostic::info(
+        "Nothing measured yet. A Lens Calibrator adds to this.");
   std::set<float> zooms, focuses;
   float narrowest = 1e9f, widest = 0.0f;
   for (const PhLensPoint &point : points) {
@@ -160,10 +161,10 @@ std::string PhLensResource::getStatus() const {
     narrowest = std::min(narrowest, fov);
     widest = std::max(widest, fov);
   }
-  return std::format("{} points: {} zoom, {} focus. {:.1f} to {:.1f} degrees "
-                     "high.",
-                     points.size(), zooms.size(), focuses.size(), widest,
-                     narrowest);
+  return PhDiagnostic::ok(std::format(
+      "{} points: {} zoom, {} focus. {:.1f} to {:.1f} degrees "
+      "high.",
+      points.size(), zooms.size(), focuses.size(), widest, narrowest));
 }
 
 PH_REGISTRATION {

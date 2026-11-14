@@ -45,8 +45,8 @@ std::string phStsErrorText(uint8_t error) {
       text += name;
     }
   const uint8_t unknown = error & ~(PhStsError::Voltage | PhStsError::Sensor |
-                                     PhStsError::Temperature |
-                                     PhStsError::Current | PhStsError::Load);
+                                    PhStsError::Temperature |
+                                    PhStsError::Current | PhStsError::Load);
   if (unknown) {
     if (!text.empty())
       text += ", ";
@@ -61,9 +61,9 @@ std::string phStsPacket(uint8_t id, PhStsInstruction instruction,
                   {parameters.begin(), parameters.end()});
 }
 
-std::string
-phStsSyncWrite(uint8_t address, uint8_t length,
-               const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> &data) {
+std::string phStsSyncWrite(
+    uint8_t address, uint8_t length,
+    const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> &data) {
   std::vector<uint8_t> parameters = {address, length};
   for (const auto &[id, bytes] : data) {
     parameters.push_back(id);
@@ -71,7 +71,8 @@ phStsSyncWrite(uint8_t address, uint8_t length,
       parameters.push_back(i < bytes.size() ? bytes[i] : 0);
   }
   return assemble(kPhStsBroadcast,
-                  static_cast<uint8_t>(PhStsInstruction::SyncWrite), parameters);
+                  static_cast<uint8_t>(PhStsInstruction::SyncWrite),
+                  parameters);
 }
 
 std::string phStsSyncRead(uint8_t address, uint8_t length,

@@ -427,6 +427,11 @@ type Core.DateTime
   property month: int
   property second: int
   property year: int
+type Core.Diagnostic
+  constructor()
+  property actions: List<string>
+  property message: string
+  property severity: Severity
 type Core.Image
   constructor()
   constructor(arg0: int, arg1: int, arg2: PixelFormat)
@@ -1054,7 +1059,6 @@ type Resource.ArtNetTimecodeResource : DeviceResource
   constructor()
   property freewheel: double
   property port: int
-  property status: string [readonly] [transient]
   property stream: int
   property timecode: string [readonly] [transient]
 type Resource.AudioClipResource : Resource
@@ -1066,7 +1070,6 @@ type Resource.BoardCalibratorResource : WorkflowResource [abstract]
   property camera: Ref<SensorSourceResource>
   property lensCalibrator: Ref<LensCalibratorResource>
   property sensor: string
-  property status: string [readonly] [transient]
 type Resource.BodyTrackerResource : ProcessorResource
   constructor()
   method getSensorListStr() -> string
@@ -1080,7 +1083,6 @@ type Resource.BodyTrackerResource : ProcessorResource
   property rate: float [readonly] [transient]
   property sensor: string
   property smoothing: float
-  property status: string [readonly] [transient]
 type Resource.BoxMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property size: Vector3f
@@ -1106,7 +1108,7 @@ type Resource.CalibrationBoardResource : TextureResource
   property screenWidthMm: float
   property sizing: CalibrationBoardSizing
   property spacing: float
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property typesCircle: bool [readonly] [transient]
   property typesMarker: bool [readonly] [transient]
 type Resource.CameraPairCalibratorResource : WorkflowResource
@@ -1117,7 +1119,6 @@ type Resource.CameraPairCalibratorResource : WorkflowResource
   property secondCamera: int
   property secondLens: Ref<LensCalibratorResource>
   property solution: string [readonly] [transient]
-  property status: string [readonly] [transient]
   property structuredLight: Ref<StructuredLightResource>
 type Resource.CameraRigResource : ProcessorResource
   constructor()
@@ -1144,7 +1145,6 @@ type Resource.CameraRigResource : ProcessorResource
   property rotations: List<float>
   property seamSharpness: float
   property sensor: string
-  property status: string [readonly] [transient]
   property tolerance: float
 type Resource.CanvasTextureResource : TextureResource
 type Resource.CapsuleMesh3dResource : PrimitiveMesh3dResource
@@ -1190,7 +1190,6 @@ type Resource.DepthCameraResource : DeviceResource [abstract]
   property infrared: bool
   property registerColor: bool
   property serial: string
-  property status: string [readonly] [transient]
 type Resource.DeviceResource : SensorSourceResource
 type Resource.DigitalOutputResource : PinActuatorResource
   constructor()
@@ -1249,7 +1248,6 @@ type Resource.FaceTrackerResource : ProcessorResource
   property sensor: string
   property smallestFace: int
   property smoothing: float
-  property status: string [readonly] [transient]
 type Resource.FileFontResource : FontResource
   constructor()
   property sourcePath: string
@@ -1316,7 +1314,6 @@ type Resource.LensCalibratorResource : WorkflowResource
   property sensor: string
   property showUndistorted: bool
   property solution: string [readonly] [transient]
-  property status: string [readonly] [transient]
   property viewCount: int [readonly] [transient]
   property viewErrors: List<double> [readonly] [transient]
   property views: List<BoardView>
@@ -1330,7 +1327,7 @@ type Resource.LensResource : Resource
   property focusDistances: List<LensCurvePoint>
   property height: int
   property points: List<LensPoint>
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property width: int
 type Resource.LidarCameraCalibratorResource : BoardCalibratorResource
   constructor()
@@ -1357,7 +1354,6 @@ type Resource.LidarResource : DeviceResource [abstract]
   property maxDistance: float
   property minDistance: float
   property serialNumber: string [readonly] [transient]
-  property status: string [readonly] [transient]
 type Resource.LitMaterial3dResource : SurfaceMaterial3dResource
   constructor()
   property baseColor: Color
@@ -1377,7 +1373,6 @@ type Resource.LtcReaderResource : ProcessorResource
   property latency: double
   property rate: TimecodeRate
   property speed: double [readonly] [transient]
-  property status: string [readonly] [transient]
   property timecode: string [readonly] [transient]
 type Resource.Material3dResource : Resource [abstract]
   property blendMode: BlendMode
@@ -1398,7 +1393,6 @@ type Resource.MattingResource : ProcessorResource
   property resolution: int
   property sensor: string
   property source: Ref<Resource>
-  property status: string [readonly] [transient]
   property values: MattingValues
 type Resource.MediaResource : Resource [abstract]
 type Resource.MediaTextureResource : TextureResource
@@ -1471,7 +1465,6 @@ type Resource.MultiCameraCalibratorResource : WorkflowResource
   property rms: double
   property sensor: string
   property solution: string [readonly] [transient]
-  property status: string [readonly] [transient]
   property viewCount: int [readonly] [transient]
   property viewErrors: List<double> [readonly] [transient]
   property views: List<CameraGroupView>
@@ -1497,7 +1490,6 @@ type Resource.ObjectTrackerResource : ProcessorResource
   property sensor: string
   property settleTime: float
   property sources: List<Ref<SensorSourceResource>>
-  property status: string [readonly] [transient]
   property stopSpeed: float
   property stopTime: float
   property trackDistance: float
@@ -1520,7 +1512,6 @@ type Resource.OpticalFlowResource : ProcessorResource
   property resolution: int
   property sensor: string
   property source: Ref<Resource>
-  property status: string [readonly] [transient]
 type Resource.OutputResource : Resource [abstract]
   property audioBus: string
   property occupiesDisplay: bool [readonly]
@@ -1587,7 +1578,6 @@ type Resource.PointAlignResource : WorkflowResource
   property pointList: string [readonly] [transient]
   property points: List<AlignPoint>
   property solveLens: bool
-  property status: string [readonly] [transient]
   property width: int
 type Resource.PointCloudResource : Resource
   constructor()
@@ -1625,7 +1615,6 @@ type Resource.PointCloudTrackerResource : ProcessorResource
   property settleTime: float
   property smallestObject: float
   property sources: List<Ref<SensorSourceResource>>
-  property status: string [readonly] [transient]
   property stopSpeed: float
   property stopTime: float
   property stride: int
@@ -1681,10 +1670,8 @@ type Resource.ProjectorColorCalibratorResource : WorkflowResource
   property result: string [readonly] [transient]
   property sensor: string
   property settle: float
-  property status: string [readonly] [transient]
   property targetGamma: float
 type Resource.PtzCameraResource : DeviceResource [abstract]
-  property status: string [readonly] [transient]
 type Resource.PwmOutputResource : PinActuatorResource
   constructor()
   method getPinListStr() -> string
@@ -1754,7 +1741,7 @@ type Resource.ScanSurfaceResource : PrimitiveMesh3dResource
   property projectorFromCamera: List<float>
   property projectorLens: CameraIntrinsics
   property samples: ProjectionSamples
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property structuredLight: Ref<StructuredLightResource>
   property tolerance: float
 type Resource.SceneContainer3dResource : ResourceContainer
@@ -1788,7 +1775,6 @@ type Resource.SensorPlaybackResource : ProcessorResource
   property rate: float
   property recordedDevice: string [readonly] [transient]
   property repeat: bool
-  property status: string [readonly] [transient]
 type Resource.SensorRecorderResource : Resource
   constructor()
   method startRecording() -> void
@@ -1797,7 +1783,7 @@ type Resource.SensorRecorderResource : Resource
   property lastTake: string [readonly] [transient]
   property path: string
   property recording: bool [transient]
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type Resource.SensorSourceResource : Resource
   method commandActuator(name: string, value: float) -> bool
   property actuatorNames: List<string> [readonly] [transient]
@@ -1805,6 +1791,7 @@ type Resource.SensorSourceResource : Resource
   property isStreaming: bool [readonly]
   property sensorNames: List<string> [readonly] [transient]
   property serviceNames: List<string> [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type Resource.ServoResource : PinActuatorResource
   constructor()
   method getPinListStr() -> string
@@ -1856,7 +1843,6 @@ type Resource.StillCameraResource : DeviceResource [abstract]
   property liveView: bool
   property saveDirectory: string
   property shutterSpeed: string
-  property status: string [readonly] [transient]
   property whiteBalance: string
 type Resource.StructuredLightResource : WorkflowResource
   constructor()
@@ -1881,7 +1867,6 @@ type Resource.StructuredLightResource : WorkflowResource
   property sensor: string
   property settle: float
   property showMap: bool
-  property status: string [readonly] [transient]
   property surfacePoints: List<float>
   property warpFit: WarpScanFit
   property warpRegion: Vector4f
@@ -1909,7 +1894,7 @@ type Resource.TestPatternResource : TextureResource
   property height: int
   property marks: List<Vector2f> [transient]
   property pattern: TestPatternKind
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property step: int
   property stepCount: int [readonly] [transient]
   property width: int
@@ -1957,7 +1942,6 @@ type Resource.TrackingDelayResource : WorkflowResource
   property poseMatch: double [readonly] [transient]
   property poseSensor: string
   property seconds: float
-  property status: string [readonly] [transient]
   property tracker: Ref<SensorSourceResource>
 type Resource.TrackingZoneResource : Resource
   constructor()
@@ -1987,7 +1971,6 @@ type Resource.VideoTimecodeResource : ProcessorResource
   property freewheel: double
   property rate: TimecodeRate
   property source: Ref<Resource>
-  property status: string [readonly] [transient]
   property timecode: string [readonly] [transient]
 type Resource.WebCameraResource : DeviceResource
   constructor()
@@ -2301,7 +2284,7 @@ type Scene2d.ObjectDetectorComponent2d : Component2d
   property model: Ref<ModelResource>
   property overlap: float
   property showBoxes: bool
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property summary: string [readonly] [transient]
 type Scene2d.PhysicsComponent2d : Component2d
 type Scene2d.PhysicsWorldComponent2d : PhysicsComponent2d
@@ -2309,7 +2292,7 @@ type Scene2d.PhysicsWorldComponent2d : PhysicsComponent2d
   method getProviderOptions() -> string [reads]
   property gravity: Vector2f
   property providerName: string
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property subSteps: int
   property timeStep: float
 type Scene2d.PointerEvent2d
@@ -2530,7 +2513,7 @@ type Scene3d.ExpressionsComponent3d : Component3d
   method getSensorListStr() -> string
   property device: Ref<SensorSourceResource>
   property sensor: string
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property targets: Map<string, string>
   property weight: double
 type Scene3d.FootPlacementComponent3d : Component3d
@@ -2540,7 +2523,7 @@ type Scene3d.FootPlacementComponent3d : Component3d
   property moveHips: bool
   property plantFeet: bool
   property smoothing: double
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property stepDepth: double
   property stepHeight: double
   property weight: double
@@ -2557,7 +2540,7 @@ type Scene3d.FullBodyIkComponent3d : Component3d
   property provider: string
   property rightFootTarget: Ref<Node3d>
   property rightHandTarget: Ref<Node3d>
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property weight: double
 type Scene3d.GridRendererComponent3d : Component3d
   constructor()
@@ -2570,7 +2553,7 @@ type Scene3d.HumanoidComponent3d : Component3d
   method retakeRest() -> void
   property bones: Map<string, string>
   property mapping: Map<string, string> [readonly] [transient]
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type Scene3d.InverseKinematicsComponent3d : Component3d
   constructor()
   property angleTolerance: double [deg]
@@ -2580,7 +2563,7 @@ type Scene3d.InverseKinematicsComponent3d : Component3d
   property provider: string
   property reached: bool [readonly] [transient]
   property rotationWeight: double
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property target: Ref<Node3d>
   property tip: Ref<Node3d>
   property tolerance: double
@@ -2624,7 +2607,7 @@ type Scene3d.LookAtComponent3d : Component3d
   property axis: Vector3f
   property bone: Ref<Node3d>
   property maxAngle: double [deg]
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property target: Ref<Node3d>
   property weight: double
 type Scene3d.MediaPlayerComponent3d : Component3d
@@ -2659,7 +2642,7 @@ type Scene3d.MorphTargetsComponent3d : Component3d
   constructor()
   method getWeight(target: string) -> double [reads]
   method setWeight(target: string, weight: double) -> void
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property weights: Map<string, double>
 type Scene3d.MotionRecorderComponent3d : Component3d
   constructor()
@@ -2667,7 +2650,7 @@ type Scene3d.MotionRecorderComponent3d : Component3d
   property frameRate: double
   property path: string
   property recording: bool [transient]
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type Scene3d.Node3d : SceneNode [scriptable]
   constructor()
   constructor(arg0: string)
@@ -2777,7 +2760,7 @@ type Scene3d.RetargetComponent3d : Component3d
   property scaleTravel: bool
   property sensor: string
   property source: Ref<Node3d>
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property tracking: bool [readonly] [transient]
   property translateHips: bool
   property unseenHipsHeight: RetargetHipsHeight
@@ -2817,7 +2800,7 @@ type Scene3d.RobotComponent3d : Component3d
   constructor()
   property device: Ref<SensorSourceResource>
   property mode: RobotMode
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type Scene3d.Scene3d : Scene
   constructor()
   method createNode(name: string = default) -> Node3d
@@ -2867,7 +2850,7 @@ type Scene3d.SkinComponent3d : Component3d
   property method: SkinMethod
   property skeleton: Ref<Node3d>
   property skin: Ref<Skin3dResource>
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type Scene3d.TactileSensorComponent3d : Component3d
   constructor()
   property taxelNormals: List<Vector3f>
@@ -2912,20 +2895,20 @@ type Scene3d.TrackedLensComponent3d : Component3d
   property delay: double
   property device: Ref<SensorSourceResource>
   property sensor: string
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type Scene3d.TrackedPoseComponent3d : Component3d
   constructor()
   method getSensorListStr() -> string
   property delay: double
   property device: Ref<SensorSourceResource>
   property sensor: string
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type Scene3d.TwoBoneIkComponent3d : Component3d
   constructor()
   property matchRotation: bool
   property maxStretch: double
   property pole: Ref<Node3d>
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
   property target: Ref<Node3d>
   property tip: Ref<Node3d>
   property weight: double
@@ -3081,7 +3064,7 @@ type SceneComposite.PlateSourceLayerComponent : LayerComponent
   property cameraLayer: string
   property shownSequence: unsigned long [readonly] [transient]
   property skippedFrames: unsigned long [readonly] [transient]
-  property status: string [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type SceneComposite.RendererLayerComponent : LayerComponent
   constructor()
   property blendMode: Renderer2dBlendMode
@@ -3289,6 +3272,17 @@ type SceneGraph.CompareNode : GraphNode
   constructor()
   property epsilon: double
   property operation: CompareOperation
+type SceneGraph.CountCrossingsNode : GraphNode
+  constructor()
+  property anchor: float
+  property backwardName: string
+  property classes: string
+  property forwardName: string
+  property lineEnd: Vector2f
+  property lineStart: Vector2f
+  property margin: float
+  property minHits: int
+  property minShare: float
 type SceneGraph.DateTimeFromTextNode : GraphNode
   constructor()
   property text: string
@@ -3332,6 +3326,22 @@ type SceneGraph.DetectFacesNode : AsyncGraphNode
   property recogniser: string
   property recogniserModel: Ref<Resource>
   property smallestFace: int
+type SceneGraph.DetectObjectsNode : AsyncGraphNode
+  constructor()
+  property classes: string
+  property extraModel: Ref<ModelResource>
+  property flip: bool
+  property focusMax: Vector2f
+  property focusMin: Vector2f
+  property focusOnly: bool
+  property imageNetValues: bool
+  property inputSize: int
+  property merge: DetectionMerge
+  property minScore: float
+  property model: Ref<ModelResource>
+  property overlap: float
+  property resize: DetectorResize
+  property softSigma: float
 type SceneGraph.DetectPeopleNode : AsyncGraphNode
   constructor()
   property maxPeople: int
@@ -3958,6 +3968,20 @@ type SceneGraph.TrackBoxNode : AsyncGraphNode
   property row: int
   property secondModel: Ref<Resource>
   property thirdModel: Ref<Resource>
+type SceneGraph.TrackDetectionsNode : GraphNode
+  constructor()
+  property appearanceDistance: float
+  property confirmHits: int
+  property fixedStep: float
+  property frameRate: float
+  property highScore: float
+  property inertia: float
+  property lostTime: float
+  property lowMatchOverlap: float
+  property lowScore: float
+  property matchOverlap: float
+  property method: DetectionTrackerMethod
+  property newTrackScore: float
 type SceneGraph.TrackObjectsNode : GraphNode
   constructor()
   property appearTime: float
@@ -4232,6 +4256,9 @@ enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEq
 enum ComponentFlag [flags]: EditorOnly=1
 enum ContainerType: Sequential=0 Associative=1 Set=2
 enum CullMode: Back=0 Front=1 None=2
+enum DetectionMerge: NMS=0 Soft-NMS=1 WBF=2
+enum DetectionTrackerMethod: ByteTrack=0 OC-SORT=1 BoT-SORT=2
+enum DetectorResize: Native=0 Letterbox=1 Stretch=2
 enum EnvironmentLayout: Equirectangular=0 CubemapCross=1 Domemaster=2
 enum EpipolarSide: First=0 Second=1
 enum FaceLandmarks: None=0 EyeCorners5=1 Points5=2 Ibug68=3
@@ -4322,6 +4349,7 @@ enum SerialParity: None=0 Even=1 Odd=2
 enum SerialStopBits: One=0 Two=1
 enum SettingsDomain: Runtime=0 Editor=1
 enum SettingsScope: Project=0 User=1
+enum Severity: Ok=0 Info=1 Warning=2 Error=3
 enum Shape2dType: Circle=0 Box=1 Capsule=2 Polygon=3
 enum SignalFilterType: LowPass=0 HighPass=1 BandPass=2 Notch=3
 enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
@@ -4467,6 +4495,21 @@ node CompareNode
   input a: any
   input b: any
   output out: bool
+node CountCrossingsNode
+  input image: image
+  input reset: exec
+  input step: exec
+  input tracks: tensor
+  output backward: exec
+  output backwardCount: number
+  output event: string
+  output forward: exec
+  output forwardCount: number
+  output id: number
+  output image: image
+  output label: string
+  output net: number
+  output summary: string
 node DateTimeFromTextNode
   input text: string
   output datetime: datetime
@@ -4502,6 +4545,14 @@ node DetectFacesNode
   output faces: tensor
   output image: image
   output landmarks: tensor
+node DetectObjectsNode
+  input image: image
+  output count: number
+  output detections: tensor
+  output done: exec
+  output error: string
+  output image: image
+  output milliseconds: number
 node DetectPeopleNode
   input image: image
   output count: number
@@ -5163,6 +5214,18 @@ node TrackBoxNode
   output lost: exec
   output score: number
   output started: exec
+node TrackDetectionsNode
+  input detections: tensor
+  input features: tensor
+  input image: image
+  input step: exec
+  output appeared: exec
+  output count: number
+  output disappeared: exec
+  output id: number
+  output image: image
+  output stepped: exec
+  output tracks: tensor
 node TrackObjectsNode
   input boxes: tensor
   output appeared: exec

@@ -425,8 +425,9 @@ TEST(PhPointAlign, APlacedProjectorThrowsEachPlaceOntoItsPixel) {
   const PhVector2f shiftBefore = projector->getLensShift();
   PhPlaceFromPointsCommand command(align.get(), projector);
   command.execute();
-  EXPECT_NE(align->getStatus().find("Placed from 9 points"), std::string::npos)
-      << align->getStatus();
+  EXPECT_NE(align->getStatus().message.find("Placed from 9 points"),
+            std::string::npos)
+      << align->getStatus().message;
   EXPECT_EQ(align->getAppliedTo(), projector->getId());
 
   const PhMatrix4f throwing = projector->getViewProjectionMatrix();
@@ -461,7 +462,7 @@ TEST(PhPointAlign, TooFewPointsSayWhyAndMoveNothing) {
   PhPlaceFromPointsCommand command(align.get(), component.get());
   command.execute();
   EXPECT_EQ(node->transform().position(), before);
-  EXPECT_NE(align->getStatus().find("Not placed"), std::string::npos);
+  EXPECT_NE(align->getStatus().message.find("Not placed"), std::string::npos);
 }
 
 // The crosshair is drawn by the Test Pattern the tool shows it on, which it

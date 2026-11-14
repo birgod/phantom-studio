@@ -40,21 +40,13 @@ struct PhSensorRecorderResource::Impl {
   std::shared_ptr<PhSensorSourceResource> device;
   std::string path;
   std::string lastTake;
-  std::string status = "Choose a device, then record.";
+  PhStatus status;
 
   // Touched only where the resource is edited.
   PhResourceClaim<PhSensorSourceResource> claim;
   std::jthread worker;
 
-  void say(const std::string &text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = text;
-    }
-    owner->notifyPropertyChanged("status");
-  }
+  void say(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
 
   void run(std::stop_token stop,
            std::shared_ptr<PhSensorSourceResource> recorded,
@@ -75,7 +67,7 @@ struct PhSensorRecorderResource::Impl {
       }
       if (Clock::now() - lastReport >= kBetweenReports) {
         lastReport = Clock::now();
-        say(report(writer, recording, left, false));
+        say(PhDiagnostic::ok(report(writer, recording, left, false)));
       }
       std::this_thread::sleep_for(kBetweenLooks);
     }
@@ -85,8 +77,9 @@ struct PhSensorRecorderResource::Impl {
       lastTake = PhFilePath::shorten(PhFilePath::toUtf8(file));
     }
     owner->notifyPropertyChanged("lastTake");
-    say(std::format("Wrote {}. {}", PhFilePath::toUtf8(file.filename()),
-                    report(writer, recording, left, true)));
+    say(PhDiagnostic::ok(std::format("Wrote {}. {}",
+                                     PhFilePath::toUtf8(file.filename()),
+                                     report(writer, recording, left, true))));
   }
 
   static std::string report(const PhSensorRecordingWriter &writer,
@@ -118,6 +111,8 @@ struct PhSensorRecorderResource::Impl {
 
 PhSensorRecorderResource::PhSensorRecorderResource()
     : _impl(std::make_shared<Impl>()) {
+  _impl->status.setOwner(this);
+  _impl->status.info("Choose a device, then record.");
   _impl->owner = this;
 }
 
@@ -168,7 +163,7 @@ void PhSensorRecorderResource::startRecording() {
     path = _impl->path;
   }
   if (!device) {
-    _impl->say("Choose the device to record.");
+    _impl->say(PhDiagnostic::info("Choose the device to record."));
     return;
   }
   if (path.empty()) {
@@ -185,7 +180,7 @@ void PhSensorRecorderResource::startRecording() {
   const PhTypeInfo *type = device->getTypeInfo();
   if (!writer->open(file, type ? type->getName() : std::string(),
                     device->getName(), error)) {
-    _impl->say(error);
+    _impl->say(PhDiagnostic::error(error));
     return;
   }
   _impl->claim = PhResourceClaim<PhSensorSourceResource>(device);
@@ -194,7 +189,7 @@ void PhSensorRecorderResource::startRecording() {
   // publish from here on is in it.
   for (const auto &sensor : device->getSensors())
     writer->record(*sensor);
-  _impl->say("Recording: starting.");
+  _impl->say(PhDiagnostic::ok("Recording: starting."));
   _impl->worker =
       std::jthread([impl = _impl, device, file,
                     taken = std::move(writer)](std::stop_token stop) mutable {
@@ -219,9 +214,8 @@ std::string PhSensorRecorderResource::getLastTake() const {
   return _impl->lastTake;
 }
 
-std::string PhSensorRecorderResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
+PhDiagnostic PhSensorRecorderResource::getStatus() const {
+  return _impl->status.get();
 }
 
 PH_REGISTRATION {

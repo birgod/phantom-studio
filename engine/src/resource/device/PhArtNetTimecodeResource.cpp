@@ -19,14 +19,14 @@ constexpr size_t kHistory = 64;
 
 struct PhArtNetTimecodeResource::Impl {
   PhArtNetTimecodeResource *owner = nullptr;
-  int port = kArtNetPort;
+  std::atomic<int> port{kArtNetPort};
   std::atomic<int> stream{-1};
   std::atomic<double> freewheel{0.5};
   PhNetworkServer *injected = nullptr;
   std::shared_ptr<PhTimecodeSensor> sensor =
       std::make_shared<PhTimecodeSensor>("Timecode", kHistory);
 
-  std::mutex mutex; // the stream below
+  mutable std::mutex mutex; // the stream below
   PhArrivalClock clock;
   bool running = false;
   PhTimecodeFrame last;
@@ -37,19 +37,6 @@ struct PhArtNetTimecodeResource::Impl {
 
   PhNetworkServer *server = nullptr;
   PhNetworkServer::UdpSubscription subscription = 0;
-  std::jthread watchdog;
-
-  mutable std::mutex statusMutex;
-  std::string status = "Not in use.";
-  void report(std::string text) {
-    {
-      std::lock_guard lock(statusMutex);
-      if (status == text)
-        return;
-      status = std::move(text);
-    }
-    owner->notifyPropertyChanged("status");
-  }
 
   void receive(const std::string &data) {
     const auto packet = phArtNetParseTimecode(data);
@@ -101,67 +88,84 @@ struct PhArtNetTimecodeResource::Impl {
     clock.reset();
   }
 
-  std::string describe() {
+  PhDiagnostic describe() {
     std::lock_guard lock(mutex);
     if (sequence == 0)
-      return std::format("Listening on UDP port {}; no timecode yet.", port);
+      return PhDiagnostic::info(std::format(
+          "Listening on UDP port {}; no timecode yet.", port.load()));
     if (!running)
-      return std::format("Stopped at {}.", last.timecode.toString());
-    return std::format("Receiving {} (stream {}).", timecode,
-                       stream.load() < 0 ? std::string("any")
-                                         : std::to_string(stream.load()));
+      return PhDiagnostic::info(
+          std::format("Stopped at {}.", last.timecode.toString()));
+    return PhDiagnostic::ok(std::format("Receiving {} (stream {}).", timecode,
+                                        stream.load() < 0
+                                            ? std::string("any")
+                                            : std::to_string(stream.load())));
   }
 
-  void start() {
-    stop();
+  // Listening, or why not.
+  bool listen(std::string &why) {
     server = injected ? injected
                       : PhEngine::getInstance().getSubsystem<PhNetworkServer>();
     if (!server) {
-      report("No network.");
-      return;
+      why = "No network.";
+      return false;
     }
     subscription = server->subscribeUdp(
-        static_cast<uint16_t>(port),
+        static_cast<uint16_t>(port.load()),
         [this](const std::string &data, const PhEndpoint &) { receive(data); });
     if (!subscription) {
-      report(std::format("Cannot listen on UDP port {}: another program may "
-                         "hold it.",
-                         port));
-      PH_LOG_WARN("Art-Net Timecode: cannot listen on UDP port {}", port);
-      return;
+      why = std::format("Cannot listen on UDP port {}: another program may "
+                        "hold it.",
+                        port.load());
+      return false;
     }
-    report(describe());
-    watchdog = std::jthread([this](std::stop_token stopping) {
-      while (!stopping.stop_requested()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        const int64_t now = PhFrameStamp::now();
-        bool streaming;
-        {
-          std::lock_guard lock(mutex);
-          if (running &&
-              now - lastPacketNs > static_cast<int64_t>(freewheel * 1e9))
-            stop(now);
-          streaming = running;
-        }
-        if (streaming != owner->isStreaming())
-          owner->setStreaming(streaming);
-        report(describe());
-      }
-    });
+    return true;
   }
 
-  void stop() {
-    if (watchdog.joinable()) {
-      watchdog.request_stop();
-      watchdog.join();
-    }
+  void unlisten() {
     if (server && subscription)
       server->unsubscribeUdp(subscription);
     server = nullptr;
     subscription = 0;
-    owner->setStreaming(false);
   }
 };
+
+namespace {
+
+// Packets arrive on the network's thread; a turn here, every 20 ms, stops a
+// code that has not been heard for `freewheel` and says what is heard.
+class ArtNetDriver final : public PhDeviceResource::Driver {
+public:
+  ArtNetDriver(PhArtNetTimecodeResource::Impl &impl, PhStatus &status)
+      : _impl(impl), _status(status) {}
+  ~ArtNetDriver() override { _impl.unlisten(); }
+
+  std::string describe() const override {
+    return std::format("UDP port {}", _impl.port.load());
+  }
+  bool streams() const override {
+    std::lock_guard lock(_impl.mutex);
+    return _impl.running;
+  }
+  bool pump(std::chrono::milliseconds) override {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const int64_t now = PhFrameStamp::now();
+    {
+      std::lock_guard lock(_impl.mutex);
+      if (_impl.running && now - _impl.lastPacketNs >
+                               static_cast<int64_t>(_impl.freewheel * 1e9))
+        _impl.stop(now);
+    }
+    _status.report(_impl.describe());
+    return true;
+  }
+
+private:
+  PhArtNetTimecodeResource::Impl &_impl;
+  PhStatus &_status;
+};
+
+} // namespace
 
 PhArtNetTimecodeResource::PhArtNetTimecodeResource()
     : _impl(std::make_shared<Impl>()) {
@@ -169,15 +173,21 @@ PhArtNetTimecodeResource::PhArtNetTimecodeResource()
   setSensors({_impl->sensor});
 }
 
-PhArtNetTimecodeResource::~PhArtNetTimecodeResource() { _impl->stop(); }
+PhArtNetTimecodeResource::~PhArtNetTimecodeResource() { stopDriver(); }
+
+std::unique_ptr<PhDeviceResource::Driver>
+PhArtNetTimecodeResource::openDriver(std::string &why) {
+  if (!_impl->listen(why))
+    return nullptr;
+  return std::make_unique<ArtNetDriver>(*_impl, status());
+}
 
 int PhArtNetTimecodeResource::getPort() const { return _impl->port; }
 void PhArtNetTimecodeResource::setPort(int port) {
   if (_impl->port == port)
     return;
   _impl->port = port;
-  if (_impl->subscription)
-    _impl->start();
+  restartDriver();
   notifyPropertyChanged("port");
 }
 
@@ -206,20 +216,8 @@ std::string PhArtNetTimecodeResource::getTimecode() const {
   return _impl->timecode;
 }
 
-std::string PhArtNetTimecodeResource::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
-}
-
 void PhArtNetTimecodeResource::setNetworkServer(PhNetworkServer *server) {
   _impl->injected = server;
-}
-
-void PhArtNetTimecodeResource::onEnable() { _impl->start(); }
-
-void PhArtNetTimecodeResource::onDisable() {
-  _impl->stop();
-  _impl->report("Not in use.");
 }
 
 PH_REGISTRATION {
@@ -247,7 +245,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds without a packet before the code counts as stopped.")
       .readonly_property("timecode", &PhArtNetTimecodeResource::getTimecode)
-      .meta(PhMeta::Transient, true)
-      .readonly_property("status", &PhArtNetTimecodeResource::getStatus)
       .meta(PhMeta::Transient, true);
 }

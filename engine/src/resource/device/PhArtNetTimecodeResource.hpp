@@ -35,12 +35,10 @@ public:
   void setFreewheel(double seconds);
 
   std::string getTimecode() const;
-  std::string getStatus() const;
 
   // Testing: a network server other than the engine's.
   void setNetworkServer(PhNetworkServer *server);
 
 protected:
-  void onEnable() override;
-  void onDisable() override;
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
 };

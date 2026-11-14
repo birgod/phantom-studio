@@ -35,14 +35,9 @@ struct PhFullBodyIkComponent3d::Impl {
 
   PhHumanoidMap3d map;
   PhPoseOverride3d pose;
-
-  mutable std::mutex statusMutex;
-  std::string status;
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
-  void stop(std::string why) {
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
+  void stop(PhDiagnostic why) {
     pose.release();
     report(std::move(why));
   }
@@ -54,8 +49,9 @@ void PhFullBodyIkComponent3d::Impl::solve(PhNode3d &root) {
   const PhHumanoidFigure3d &figure = phHumanoidFigureOf(root, map);
   const PhHumanoidNodes3d &nodes = figure.nodes;
   if (!nodes[index(Bone::Hips)])
-    return stop("No hips found under this node: name them in a Humanoid "
-                "component.");
+    return stop(PhDiagnostic::error(
+        "No hips found under this node: name them in a Humanoid "
+        "component."));
 
   // What is held: every effector with a target, and the feet with none when
   // they are pinned (where the pose under puts them, read below).
@@ -74,14 +70,15 @@ void PhFullBodyIkComponent3d::Impl::solve(PhNode3d &root) {
   }
   if (std::find_if(targetOf.begin(), targetOf.end(),
                    [](PhNode3d *t) { return t != nullptr; }) == targetOf.end())
-    return stop("Choose a target for a hand, a foot, the head or the hips.");
+    return stop(PhDiagnostic::info(
+        "Choose a target for a hand, a foot, the head or the hips."));
 
   const auto inPlay = phFullBodyBonesInPlay(figure, goals);
   for (size_t b = 0; b < kPhHumanoidBoneCount; ++b)
     if (inPlay[b])
       pose.under(*nodes[b]);
   if (weight <= 0.0)
-    return report("Weight 0: the pose under it.");
+    return report(PhDiagnostic::info("Weight 0: the pose under it."));
   for (size_t g = 0; g < goals.size(); ++g) {
     PhFullBodyGoal &goal = goals[g];
     goal.where = phFrameInRoot(
@@ -104,16 +101,19 @@ void PhFullBodyIkComponent3d::Impl::solve(PhNode3d &root) {
                             pose.write(node, rotation);
                         });
   if (!result.problem.empty())
-    return stop(result.problem);
+    return stop(PhDiagnostic::error(result.problem));
   if (result.reached)
-    report(std::format("Reached ({} held).", goals.size()));
+    report(PhDiagnostic::ok(std::format("Reached ({} held).", goals.size())));
   else
-    report(std::format("{:.1f} mm from the farthest target ({} held).",
-                       result.positionError * 1000.0, goals.size()));
+    report(PhDiagnostic::warning(
+        std::format("{:.1f} mm from the farthest target ({} held).",
+                    result.positionError * 1000.0, goals.size())));
 }
 
 PhFullBodyIkComponent3d::PhFullBodyIkComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhFullBodyIkComponent3d::~PhFullBodyIkComponent3d() = default;
 
@@ -203,9 +203,8 @@ void PhFullBodyIkComponent3d::setProvider(const std::string &name) {
   notifyPropertyChanged("provider");
 }
 
-std::string PhFullBodyIkComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhFullBodyIkComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 void PhFullBodyIkComponent3d::onUpdateContent() {

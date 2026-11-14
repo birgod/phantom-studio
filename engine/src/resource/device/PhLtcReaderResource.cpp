@@ -103,7 +103,6 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
 
   // ── The publisher ─────────────────────────────────────────────────────
   PhAudioServer *server = nullptr;
-  std::jthread publisher;
   uint64_t sequence = 0;
   bool running = false;
   PhTimecodeFrame last;
@@ -113,19 +112,9 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
   bool pulledDown = false;
 
   mutable std::mutex statusMutex;
-  std::string status = "Not in use.";
   std::string timecode;
   double speed = 0.0;
-
-  void report(std::string text) {
-    {
-      std::lock_guard lock(statusMutex);
-      if (status == text)
-        return;
-      status = std::move(text);
-    }
-    owner->notifyPropertyChanged("status");
-  }
+  int64_t lastLook = 0;
 
   void publish(const Heard &heard) {
     PhTimecode tc = heard.frame.timecode;
@@ -195,61 +184,64 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
     speed = 0.0;
   }
 
-  void run(std::stop_token stop) {
-    int64_t lastLook = 0;
-    std::string inputName;
-    while (!stop.stop_requested()) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(2));
-      const int to = written.load(std::memory_order_acquire);
-      for (int at = taken.load(); at < to; ++at) {
-        publish(ring[at % kRing]);
-        taken.store(at + 1, std::memory_order_release);
-      }
-      const int64_t now = PhFrameStamp::now();
-      if (running && now - lastEndNs > static_cast<int64_t>(freewheel * 1e9)) {
-        stopped();
-        lastLook = 0; // say so now
-      }
-      if (running != owner->isStreaming())
-        owner->setStreaming(running);
-      if (now - lastLook < 250'000'000)
-        continue;
-      lastLook = now;
-      PhRef<PhMicrophoneResource> in;
-      {
-        std::lock_guard lock(settingsMutex);
-        in = input;
-      }
-      PhMicrophoneResource *mic = in.get();
-      if (mic)
-        channel = mic->getChannel();
-      report(describe(mic));
+  // A turn of the publisher: what the audio thread decoded goes out, a code
+  // that has not been heard for `freewheel` stops, and four times a second the
+  // status says what is heard.
+  void turn() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    const bool wasRunning = running;
+    const int to = written.load(std::memory_order_acquire);
+    for (int at = taken.load(); at < to; ++at) {
+      publish(ring[at % kRing]);
+      taken.store(at + 1, std::memory_order_release);
     }
+    if (running != wasRunning)
+      lastLook = 0; // a code that starts is said at once
+    const int64_t now = PhFrameStamp::now();
+    if (running && now - lastEndNs > static_cast<int64_t>(freewheel * 1e9)) {
+      stopped();
+      lastLook = 0; // say so now
+    }
+    if (now - lastLook < 250'000'000)
+      return;
+    lastLook = now;
+    PhRef<PhMicrophoneResource> in;
+    {
+      std::lock_guard lock(settingsMutex);
+      in = input;
+    }
+    PhMicrophoneResource *mic = in.get();
+    if (mic)
+      channel = mic->getChannel();
+    owner->status().report(describe(mic));
   }
 
-  std::string describe(PhMicrophoneResource *mic) {
+  PhDiagnostic describe(PhMicrophoneResource *mic) {
     if (!mic)
-      return "Choose the input that carries the code.";
+      return PhDiagnostic::info("Choose the input that carries the code.");
     const auto info = server->getInput(mic->getId());
     if (!info.open)
-      return std::format("Waiting for {}'s device.", mic->getName());
+      return PhDiagnostic::warning(
+          std::format("Waiting for {}'s device.", mic->getName()));
     std::lock_guard lock(statusMutex);
     if (sequence == 0)
-      return std::format("Listening to {} on {}; no code heard yet.",
-                         mic->getName(), info.device);
+      return PhDiagnostic::info(
+          std::format("Listening to {} on {}; no code heard yet.",
+                      mic->getName(), info.device));
     if (!running)
-      return std::format("Stopped at {} ({}).", last.timecode.toString(),
-                         rateName(last.timecode));
-    return std::format("Reading {} at {}, speed {:.2f}.", timecode,
-                       rateName(last.timecode), speed);
+      return PhDiagnostic::info(std::format("Stopped at {} ({}).",
+                                            last.timecode.toString(),
+                                            rateName(last.timecode)));
+    return PhDiagnostic::ok(std::format("Reading {} at {}, speed {:.2f}.",
+                                        timecode, rateName(last.timecode),
+                                        speed));
   }
 
-  void start() {
-    stop();
+  bool start(std::string &why) {
     server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
     if (!server) {
-      report("No audio.");
-      return;
+      why = "No audio.";
+      return false;
     }
     PhRef<PhMicrophoneResource> in;
     {
@@ -264,34 +256,56 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
     running = false;
     lastLabel = INT64_MIN;
     starts.clear();
+    lastLook = 0;
     if (PhMicrophoneResource *mic = in.get()) {
       channel = mic->getChannel();
       server->addInputListener(this, mic->getId());
     }
-    publisher = std::jthread([this](std::stop_token s) { run(s); });
+    return true;
   }
 
   void stop() {
     if (server)
       server->removeInputListener(this); // returns once it is not called
-    if (publisher.joinable()) {
-      publisher.request_stop();
-      publisher.join();
-    }
     if (running)
       stopped();
     server = nullptr;
     decoder.reset();
-    owner->setStreaming(false);
   }
 };
+
+namespace {
+
+// Listening to the input, which the audio thread decodes.
+class LtcDriver final : public PhDeviceResource::Driver {
+public:
+  explicit LtcDriver(PhLtcReaderResource::Impl &impl) : _impl(impl) {}
+  ~LtcDriver() override { _impl.stop(); }
+  bool pump(std::chrono::milliseconds) override {
+    _impl.turn();
+    return true;
+  }
+  bool streams() const override { return _impl.running; }
+
+private:
+  PhLtcReaderResource::Impl &_impl;
+};
+
+} // namespace
 
 PhLtcReaderResource::PhLtcReaderResource() : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->sensor});
 }
 
-PhLtcReaderResource::~PhLtcReaderResource() { _impl->stop(); }
+PhLtcReaderResource::~PhLtcReaderResource() { stopDriver(); }
+
+std::unique_ptr<PhDeviceResource::Driver>
+PhLtcReaderResource::openDriver(std::string &why) {
+  if (!_impl->start(why))
+    return nullptr;
+  return std::make_unique<LtcDriver>(*_impl);
+}
 
 PhRef<PhMicrophoneResource> PhLtcReaderResource::getInput() const {
   std::lock_guard lock(_impl->settingsMutex);
@@ -305,8 +319,7 @@ void PhLtcReaderResource::setInput(PhRef<PhMicrophoneResource> input) {
       return;
     _impl->input = input;
   }
-  if (_impl->publisher.joinable())
-    _impl->start();
+  restartDriver();
   notifyPropertyChanged("input");
 }
 
@@ -354,18 +367,6 @@ double PhLtcReaderResource::getSpeed() const {
   return _impl->speed;
 }
 
-std::string PhLtcReaderResource::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
-}
-
-void PhLtcReaderResource::onEnable() { _impl->start(); }
-
-void PhLtcReaderResource::onDisable() {
-  _impl->stop();
-  _impl->report("Not in use.");
-}
-
 PH_REGISTRATION {
   PhType<PhLtcReaderResource>("LtcReaderResource")
       .module("Resource")
@@ -410,7 +411,5 @@ PH_REGISTRATION {
       .readonly_property("timecode", &PhLtcReaderResource::getTimecode)
       .meta(PhMeta::Transient, true)
       .readonly_property("speed", &PhLtcReaderResource::getSpeed)
-      .meta(PhMeta::Transient, true)
-      .readonly_property("status", &PhLtcReaderResource::getStatus)
       .meta(PhMeta::Transient, true);
 }

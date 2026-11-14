@@ -139,8 +139,9 @@ bool PhLidarCameraCalibratorResource::capture() {
   const std::vector<PhBoardDetection> found = detections();
   if (found.empty() ||
       static_cast<int>(found.front().ids.size()) < _impl->minCorners) {
-    say(std::format("A view needs {} corners of the board in the camera.",
-                    _impl->minCorners));
+    say(PhDiagnostic::warning(
+        std::format("A view needs {} corners of the board in the camera.",
+                    _impl->minCorners)));
     return false;
   }
   std::shared_ptr<PhPointCloudSensor> sensor;
@@ -151,7 +152,8 @@ bool PhLidarCameraCalibratorResource::capture() {
   }
   const auto frame = sensor ? sensor->latest() : nullptr;
   if (!frame || !frame->points) {
-    say(sensor ? "The scanner has sent nothing yet." : "Choose a scanner.");
+    say(sensor ? PhDiagnostic::warning("The scanner has sent nothing yet.")
+               : PhDiagnostic::info("Choose a scanner."));
     return false;
   }
   const PhVector3f low = _impl->regionMin;
@@ -168,8 +170,9 @@ bool PhLidarCameraCalibratorResource::capture() {
   }
   const PhPlaneFit fit = phFitPlane(inRegion, _impl->tolerance);
   if (!fit.found || static_cast<int>(fit.inliers) < _impl->minPoints) {
-    say(std::format("{} points on a plane in the Region; a view needs {}.",
-                    fit.found ? fit.inliers : 0, _impl->minPoints));
+    say(PhDiagnostic::warning(
+        std::format("{} points on a plane in the Region; a view needs {}.",
+                    fit.found ? fit.inliers : 0, _impl->minPoints)));
     return false;
   }
   size_t count;
@@ -180,10 +183,10 @@ bool PhLidarCameraCalibratorResource::capture() {
     _impl->scannerToDevice = sensor->toDevice();
     count = _impl->views.size();
   }
-  say(std::format(
+  say(PhDiagnostic::info(std::format(
       "{} views ({} points on the board, {:.1f} mm off it). Tilt it "
       "up and down as well as side to side.",
-      count, fit.inliers, fit.rms * 1000.0));
+      count, fit.inliers, fit.rms * 1000.0)));
   notifyPropertyChanged("views");
   return true;
 }
@@ -194,14 +197,15 @@ void PhLidarCameraCalibratorResource::clearViews() {
     _impl->views.clear();
     _impl->solved = false;
   }
-  say("Views cleared.");
+  say(PhDiagnostic::info("Views cleared."));
   notifyPropertyChanged("views");
 }
 
 bool PhLidarCameraCalibratorResource::solve() {
   auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
   if (!server || !server->hasProvider()) {
-    say("Nothing here can solve: enable the OpenCV plugin.");
+    say(PhDiagnostic::error(
+        "Nothing here can solve: enable the OpenCV plugin."));
     return false;
   }
   PhCalibrationBoard board;
@@ -210,14 +214,15 @@ bool PhLidarCameraCalibratorResource::solve() {
     std::lock_guard lock(_impl->mutex);
     auto *resource = _impl->board.get();
     if (!resource) {
-      say("Choose a calibration board.");
+      say(PhDiagnostic::info("Choose a calibration board."));
       return false;
     }
     board = resource->getBoard();
     views = _impl->views;
   }
   if (views.size() < kFewestViews) {
-    say(std::format("Solving needs at least {} views.", kFewestViews));
+    say(PhDiagnostic::info(
+        std::format("Solving needs at least {} views.", kFewestViews)));
     return false;
   }
   std::vector<PhPlane> inCamera, inScanner;
@@ -225,7 +230,8 @@ bool PhLidarCameraCalibratorResource::solve() {
     const PhCameraIntrinsics lens =
         cameraLens(view.board.width, view.board.height);
     if (!lens.isValid()) {
-      say("The camera's lens is not known: solve it with a Lens Calibrator.");
+      say(PhDiagnostic::info(
+          "The camera's lens is not known: solve it with a Lens Calibrator."));
       return false;
     }
     PhCalibrationView seen;
@@ -242,7 +248,7 @@ bool PhLidarCameraCalibratorResource::solve() {
   }
   const PhRigidSolution solution = phSolveFromPlanes(inCamera, inScanner);
   if (!solution.solved) {
-    say("Could not solve: " + solution.error + ".");
+    say(PhDiagnostic::error("Could not solve: " + solution.error + "."));
     return false;
   }
   {
@@ -251,10 +257,10 @@ bool PhLidarCameraCalibratorResource::solve() {
     _impl->cameraFromScanner = solution.toFromFrom;
     _impl->rms = solution.rms;
   }
-  say(std::format(
+  say(PhDiagnostic::ok(std::format(
       "Solved from {} views: {:.1f} mm between what each says. A "
       "scanner with few lines wants 30 or more, whatever this says.",
-      inCamera.size(), solution.rms * 1000.0));
+      inCamera.size(), solution.rms * 1000.0)));
   notifyPropertyChanged("solution");
   return true;
 }

@@ -796,7 +796,7 @@ TEST_F(PhCvCalibrationRender, AutoCaptureThroughToACamerasLens) {
   EXPECT_GE(calibrator->getViewCount(), 10);
   EXPECT_GT(calibrator->getCoverage(), 0.5f);
 
-  ASSERT_TRUE(calibrator->solveAndWait()) << calibrator->getStatus();
+  ASSERT_TRUE(calibrator->solveAndWait()) << calibrator->getStatus().message;
   EXPECT_LT(calibrator->getRms(), 0.3);
   EXPECT_LT(worstDisagreement(truth, calibrator->getIntrinsics()), 0.75f);
 
@@ -965,8 +965,8 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedThroughACamera) {
                          camera, projector, surface, projectorFromCamera));
     taken += calibrator->capture();
   }
-  EXPECT_GE(taken, 5) << calibrator->getStatus();
-  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  EXPECT_GE(taken, 5) << calibrator->getStatus().message;
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus().message;
   EXPECT_LT(calibrator->getRms(), 1.0);
 
   const PhCameraIntrinsics found = calibrator->getIntrinsics();
@@ -1083,7 +1083,7 @@ TEST_F(PhCvCalibrationRender, AProjectorsLensIsMeasuredWithItsBending) {
                          camera, projector, surface, projectorFromCamera));
     calibrator->capture();
   }
-  ASSERT_GE(calibrator->getViewCount(), 6) << calibrator->getStatus();
+  ASSERT_GE(calibrator->getViewCount(), 6) << calibrator->getStatus().message;
 
   // How far from where it really lands each place is thrown, worst of a
   // spread over the surface.
@@ -1113,10 +1113,10 @@ TEST_F(PhCvCalibrationRender, AProjectorsLensIsMeasuredWithItsBending) {
   };
 
   calibrator->setSolveDistortion(false);
-  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus().message;
   const float straight = worstThrow();
   calibrator->setSolveDistortion(true);
-  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus().message;
   const float bent = worstThrow();
   const PhCameraIntrinsics found = calibrator->getIntrinsics();
   std::cout << "straight: worst " << straight << " px; with its bending: worst "
@@ -1142,7 +1142,7 @@ TEST_F(PhCvCalibrationRender, AProjectorsLensIsMeasuredWithItsBending) {
   const int before = calibrator->getViewCount();
   calibrator->removeWorstView();
   EXPECT_EQ(calibrator->getViewCount(), before - 1);
-  EXPECT_TRUE(calibrator->hasSolution()) << calibrator->getStatus();
+  EXPECT_TRUE(calibrator->hasSolution()) << calibrator->getStatus().message;
   calibrator->disable();
 }
 
@@ -1156,14 +1156,15 @@ TEST_F(PhCvCalibrationRender, TwoBoardsAlikeAreRefused) {
   calibrator.setPrintedBoard(PhRef<PhCalibrationBoardResource>(printed));
   calibrator.setProjectedBoard(PhRef<PhCalibrationBoardResource>(thrown));
   EXPECT_FALSE(calibrator.capture());
-  EXPECT_NE(calibrator.getStatus().find("dictionary"), std::string::npos)
-      << calibrator.getStatus();
+  EXPECT_NE(calibrator.getStatus().message.find("dictionary"),
+            std::string::npos)
+      << calibrator.getStatus().message;
 
   thrown->setDictionary(PhArucoDictionary::Dict6x6_100);
   thrown->setSizing(PhCalibrationBoardSizing::Paper);
   EXPECT_FALSE(calibrator.capture());
-  EXPECT_NE(calibrator.getStatus().find("Screen"), std::string::npos)
-      << calibrator.getStatus();
+  EXPECT_NE(calibrator.getStatus().message.find("Screen"), std::string::npos)
+      << calibrator.getStatus().message;
 }
 
 TEST_F(PhCvCalibrationRender, TheProjectedBoardKnowsItsPixels) {
@@ -1240,8 +1241,8 @@ TEST_F(PhCvCalibrationRender, ACameraIsFoundOnWhatCarriesIt) {
                      photograph(*boardImage, board, lens, opticalFromBoard));
     taken += calibrator->captureAt(carrierAt, carrierTurn);
   }
-  EXPECT_GE(taken, 6) << calibrator->getStatus();
-  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  EXPECT_GE(taken, 6) << calibrator->getStatus().message;
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus().message;
   EXPECT_LT(calibrator->getRms(), 0.5);
 
   const PhMatrix4f found = calibrator->getCameraInCarrier();
@@ -1314,8 +1315,8 @@ TEST_F(PhCvCalibrationRender, PanAndTiltAloneFindTheCamera) {
                                 opticalFromBoard));
     taken += calibrator->captureAt(headAt, turn);
   }
-  EXPECT_EQ(taken, 9) << calibrator->getStatus();
-  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  EXPECT_EQ(taken, 9) << calibrator->getStatus().message;
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus().message;
   EXPECT_LT(calibrator->getRms(), 0.5);
   const PhMatrix4f found = calibrator->getCameraInCarrier();
   for (int r = 0; r < 3; ++r)
@@ -1341,8 +1342,9 @@ TEST_F(PhCvCalibrationRender, PanAndTiltAloneFindTheCamera) {
     panOnly->captureAt(headAt, turn);
   }
   EXPECT_FALSE(panOnly->solve());
-  EXPECT_NE(panOnly->getStatus().find("two different axes"), std::string::npos)
-      << panOnly->getStatus();
+  EXPECT_NE(panOnly->getStatus().message.find("two different axes"),
+            std::string::npos)
+      << panOnly->getStatus().message;
   panOnly->disable();
   calibrator->disable();
 }
@@ -1388,7 +1390,7 @@ TEST_F(PhCvCalibrationRender, ABumpedBoardShowsInWhatIsLeftOver) {
                                   opticalFromBoard));
       calibrator->captureAt(headAt, turn);
     }
-    EXPECT_TRUE(calibrator->solve()) << calibrator->getStatus();
+    EXPECT_TRUE(calibrator->solve()) << calibrator->getStatus().message;
     const double rms = calibrator->getRms();
     calibrator->disable();
     return rms;
@@ -1481,8 +1483,8 @@ TEST_F(PhCvCalibrationRender, AScannerIsFoundFromTheFaceOfABoard) {
                      photograph(*boardImage, board, lens, boardPose));
     taken += calibrator->capture();
   }
-  EXPECT_GE(taken, 6) << calibrator->getStatus();
-  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  EXPECT_GE(taken, 6) << calibrator->getStatus().message;
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus().message;
   EXPECT_LT(calibrator->getRms(), 0.01);
 
   // What counts: a point the scanner sees lands on the pixel the camera sees
@@ -1570,8 +1572,9 @@ TEST_F(PhCvCalibrationRender, PointsOnAWallPlaceACameraOfKnownLens) {
   }
   PhPlaceFromPointsCommand place(align.get(), camera.get());
   place.execute();
-  EXPECT_NE(align->getStatus().find("Placed from 5 points"), std::string::npos)
-      << align->getStatus();
+  EXPECT_NE(align->getStatus().message.find("Placed from 5 points"),
+            std::string::npos)
+      << align->getStatus().message;
   const PhMatrix4f expected =
       phCameraWorldFromPose(pose, PhMatrix4f::Identity());
   const PhMatrix4f got = node->getWorldMatrix();
@@ -1681,8 +1684,9 @@ TEST_F(PhCvCalibrationRender, TurningAZoomRingFillsTheLensTable) {
     // very picture are what is to be taken.
     rig.stopAt(zoom);
   }
-  EXPECT_EQ(rig.sweep->getViewCount(), kStops) << rig.sweep->getStatus();
-  ASSERT_TRUE(rig.sweep->solve()) << rig.sweep->getStatus();
+  EXPECT_EQ(rig.sweep->getViewCount(), kStops)
+      << rig.sweep->getStatus().message;
+  ASSERT_TRUE(rig.sweep->solve()) << rig.sweep->getStatus().message;
   std::cout << rig.sweep->getSolution() << "\n";
   EXPECT_EQ(rig.sweep->getStopsSolved(), kStops);
   EXPECT_EQ(rig.sweep->getStopsLeftOut(), 0);
@@ -1752,8 +1756,8 @@ TEST_F(PhCvCalibrationRender, ASweepLeavesOutStopsWhereTheCameraMoved) {
   const PhMatrix4f bumped = makePose(0.0f, 0.03f, 0.0f, 0.02f, 0.0f, 0.0f);
   rig.stopAt(0.6f, bumped);
   rig.stopAt(0.8f, bumped);
-  ASSERT_EQ(rig.sweep->getViewCount(), 5) << rig.sweep->getStatus();
-  ASSERT_TRUE(rig.sweep->solve()) << rig.sweep->getStatus();
+  ASSERT_EQ(rig.sweep->getViewCount(), 5) << rig.sweep->getStatus().message;
+  ASSERT_TRUE(rig.sweep->solve()) << rig.sweep->getStatus().message;
   std::cout << rig.sweep->getSolution() << "\n";
   EXPECT_EQ(rig.sweep->getStopsLeftOut(), 2);
   EXPECT_EQ(rig.lens->getPointCount(), 3);
@@ -1764,17 +1768,20 @@ TEST_F(PhCvCalibrationRender, ASweepSaysWhatItNeeds) {
   ZoomSweepRig rig(server);
   // Nothing taken yet.
   EXPECT_FALSE(rig.sweep->solve());
-  EXPECT_NE(rig.sweep->getStatus().find("at least 2"), std::string::npos);
+  EXPECT_NE(rig.sweep->getStatus().message.find("at least 2"),
+            std::string::npos);
   // No stop near where the lens is known.
   rig.stopAt(0.5f);
   rig.stopAt(0.7f);
   EXPECT_FALSE(rig.sweep->solve());
-  EXPECT_NE(rig.sweep->getStatus().find("take one there"), std::string::npos)
-      << rig.sweep->getStatus();
+  EXPECT_NE(rig.sweep->getStatus().message.find("take one there"),
+            std::string::npos)
+      << rig.sweep->getStatus().message;
   // No Lens Calibrator at all.
   rig.sweep->setLensCalibrator({});
   EXPECT_FALSE(rig.sweep->solve());
-  EXPECT_NE(rig.sweep->getStatus().find("Lens Calibrator"), std::string::npos);
+  EXPECT_NE(rig.sweep->getStatus().message.find("Lens Calibrator"),
+            std::string::npos);
   // Stops survive the asset, nested views and all.
   PhZoomSweepCalibratorResource back;
   ASSERT_TRUE(PhReflectionArchive::load(
@@ -2374,15 +2381,15 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedByScanningIt) {
     std::cout << "the board's middle is at " << middle.x() << "," << middle.y()
               << " in the camera\n";
     const int before = calibrator->getViewCount();
-    ASSERT_TRUE(calibrator->scanView()) << calibrator->getStatus();
+    ASSERT_TRUE(calibrator->scanView()) << calibrator->getStatus().message;
     while (scanner->isScanning())
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     taken += calibrator->getViewCount() - before;
-    std::cout << calibrator->getStatus() << "\n";
+    std::cout << calibrator->getStatus().message << "\n";
   }
-  EXPECT_GE(taken, 5) << calibrator->getStatus();
-  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
-  EXPECT_LT(calibrator->getRms(), 0.5) << calibrator->getStatus();
+  EXPECT_GE(taken, 5) << calibrator->getStatus().message;
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus().message;
+  EXPECT_LT(calibrator->getRms(), 0.5) << calibrator->getStatus().message;
 
   const PhCameraIntrinsics found = calibrator->getIntrinsics();
   const PhMatrix4f relation = calibrator->getOpticalFromCamera();
@@ -2625,8 +2632,8 @@ struct WallRig {
     room = std::make_shared<WallRoom>(pattern, width, height, origin, ray,
                                       truthLens, truthInverse);
     scanner->setCamera(PhRef<PhSensorSourceResource>(room));
-    ASSERT_TRUE(scanner->scanAndWait()) << scanner->getStatus();
-    std::cout << scanner->getStatus() << "\n";
+    ASSERT_TRUE(scanner->scanAndWait()) << scanner->getStatus().message;
+    std::cout << scanner->getStatus().message << "\n";
   }
 
   // The camera, facing the wall from the middle of the room.
@@ -2974,10 +2981,10 @@ TEST_F(PhCvCalibrationRender, CamerasThatSawABoardTogetherArePlaced) {
         !views.back().cameras[2].ids.empty())
       ++withFirstAndThird;
   }
-  ASSERT_GE(calibrator->getViewCount(), 10) << calibrator->getStatus();
+  ASSERT_GE(calibrator->getViewCount(), 10) << calibrator->getStatus().message;
   EXPECT_EQ(withFirstAndThird, 0) << "the third should not see with the first";
 
-  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus();
+  ASSERT_TRUE(calibrator->solve()) << calibrator->getStatus().message;
   std::cout << calibrator->getSolution() << "\n";
   EXPECT_LT(calibrator->getRms(), 0.5);
   for (size_t c = 1; c < truth.size(); ++c) {
@@ -3046,12 +3053,13 @@ TEST_F(PhCvCalibrationRender, CamerasThatSawABoardTogetherArePlaced) {
 TEST_F(PhCvCalibrationRender, AMultiCameraCalibratorSaysWhatIsMissing) {
   PhMultiCameraCalibratorResource calibrator;
   EXPECT_FALSE(calibrator.captureAndWait());
-  EXPECT_NE(calibrator.getStatus().find("board"), std::string::npos)
-      << calibrator.getStatus();
+  EXPECT_NE(calibrator.getStatus().message.find("board"), std::string::npos)
+      << calibrator.getStatus().message;
   EXPECT_FALSE(calibrator.solve());
   calibrator.removeWorstView();
-  EXPECT_NE(calibrator.getStatus().find("Solve first"), std::string::npos)
-      << calibrator.getStatus();
+  EXPECT_NE(calibrator.getStatus().message.find("Solve first"),
+            std::string::npos)
+      << calibrator.getStatus().message;
 }
 
 // ── Features, two views ────────────────────────────────────────────────────

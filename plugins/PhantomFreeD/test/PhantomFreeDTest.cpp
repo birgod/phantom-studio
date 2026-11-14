@@ -47,6 +47,17 @@ uint16_t freePort() {
   return probe.localEndpoint().port();
 }
 
+// A device opens on its own thread: until then it hears nothing.
+bool listening(const PhFreeDReceiverResource &receiver) {
+  for (int i = 0; i < 400; ++i) {
+    if (receiver.getStatus().message.find("waiting to hear") !=
+        std::string::npos)
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return false;
+}
+
 struct Loopback {
   PhNetworkServer server;
   std::shared_ptr<PhFreeDReceiverResource> receiver =
@@ -60,6 +71,7 @@ struct Loopback {
     receiver->setNetworkServer(&server);
     receiver->setPort(port);
     receiver->enable();
+    EXPECT_TRUE(listening(*receiver)) << receiver->getStatus().message;
     sender.open();
   }
   ~Loopback() {
@@ -242,7 +254,7 @@ TEST(PhFreeD, AllThreeTogetherPutTheOpticalAxisWhereItBelongs) {
 
 TEST(PhFreeDReceiver, PublishesThePoseAndTheLensAndSaysSo) {
   Loopback link;
-  EXPECT_NE(link.receiver->getStatus().find("nothing heard"),
+  EXPECT_NE(link.receiver->getStatus().message.find("waiting to hear"),
             std::string::npos);
   link.receiver->setZoomWide(1000);
   link.receiver->setZoomTele(3000);
@@ -272,13 +284,13 @@ TEST(PhFreeDReceiver, PublishesThePoseAndTheLensAndSaysSo) {
   for (int i = 0; i < 100 && !link.receiver->isStreaming(); ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   EXPECT_TRUE(link.receiver->isStreaming());
-  for (int i = 0; i < 100 && link.receiver->getStatus().find(
+  for (int i = 0; i < 100 && link.receiver->getStatus().message.find(
                                  "Receiving camera 4") == std::string::npos;
        ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  EXPECT_NE(link.receiver->getStatus().find("Receiving camera 4"),
+  EXPECT_NE(link.receiver->getStatus().message.find("Receiving camera 4"),
             std::string::npos)
-      << link.receiver->getStatus();
+      << link.receiver->getStatus().message;
 }
 
 TEST(PhFreeDReceiver, RingsPastTheirEndsStopThere) {
@@ -347,12 +359,13 @@ TEST(PhFreeDReceiver, FollowsOneCameraOfSeveralOnAPort) {
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   EXPECT_FLOAT_EQ(link.receiver->find<PhPoseSensor>()->latest()->position.x(),
                   1.0f);
-  for (int i = 0; i < 100 && link.receiver->getStatus().find("Also heard 2") ==
-                                 std::string::npos;
+  for (int i = 0; i < 100 && link.receiver->getStatus().message.find(
+                                 "Also heard 2") == std::string::npos;
        ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  EXPECT_NE(link.receiver->getStatus().find("Also heard 2"), std::string::npos)
-      << link.receiver->getStatus();
+  EXPECT_NE(link.receiver->getStatus().message.find("Also heard 2"),
+            std::string::npos)
+      << link.receiver->getStatus().message;
 
   // Named: that one.
   link.receiver->setCameraId(2);
@@ -375,14 +388,14 @@ TEST(PhFreeDReceiver, ADamagedMessageMovesNothingAndIsCounted) {
   std::string damaged = phFreeDEncode(p);
   damaged[12] = static_cast<char>(damaged[12] ^ 0x40);
   link.send(damaged);
-  for (int i = 0; i < 100 && link.receiver->getStatus().find(
+  for (int i = 0; i < 100 && link.receiver->getStatus().message.find(
                                  "failed the checksum") == std::string::npos;
        ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   EXPECT_EQ(pose->frameCount(), count);
-  EXPECT_NE(link.receiver->getStatus().find("failed the checksum"),
+  EXPECT_NE(link.receiver->getStatus().message.find("failed the checksum"),
             std::string::npos)
-      << link.receiver->getStatus();
+      << link.receiver->getStatus().message;
 }
 
 // ── All the way to a camera in a scene ─────────────────────────────────────
@@ -545,9 +558,10 @@ TEST(PhFreeDReceiver, ReadsAHeadOnASerialLine) {
   receiver->setTransport(PhFreeDTransport::Serial);
   receiver->setSerialPort(line.path);
   receiver->enable();
-  EXPECT_NE(receiver->getStatus().find("serial port " + line.path),
+  ASSERT_TRUE(listening(*receiver)) << receiver->getStatus().message;
+  EXPECT_NE(receiver->getStatus().message.find("serial port " + line.path),
             std::string::npos)
-      << receiver->getStatus();
+      << receiver->getStatus().message;
 
   PhFreeDPacket p;
   p.camera = 2;
@@ -664,13 +678,13 @@ TEST(PhFreeDSender, AReceiverReadsBackTheCameraItSent) {
   EXPECT_NEAR(lens->zoom, 0.25f, 1e-6f);
   EXPECT_NEAR(lens->focus, 0.75f, 1e-6f);
   EXPECT_EQ(scene.link.receiver->getRawZoom(), 0x400000);
-  for (int i = 0; i < 100 && scene.sender->getStatus().find("Sending to") ==
-                                 std::string::npos;
+  for (int i = 0; i < 100 && scene.sender->getStatus().message.find(
+                                 "Sending to") == std::string::npos;
        ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  EXPECT_NE(scene.sender->getStatus().find("Sending to 127.0.0.1"),
+  EXPECT_NE(scene.sender->getStatus().message.find("Sending to 127.0.0.1"),
             std::string::npos)
-      << scene.sender->getStatus();
+      << scene.sender->getStatus().message;
 }
 
 TEST(PhFreeDSender, SendsTheRingsAnEncoderTurns) {
@@ -713,7 +727,7 @@ TEST(PhFreeDSender, StopsWhenDisabled) {
   SentCamera scene;
   scene.step();
   scene.sender->setEnabled(false);
-  EXPECT_EQ(scene.sender->getStatus(), "Not in use.");
+  EXPECT_EQ(scene.sender->getStatus(), PhDiagnostic::notInUse());
   auto pose = scene.link.receiver->find<PhPoseSensor>();
   const uint64_t count = pose->frameCount();
   scene.sender->lateUpdateContent();

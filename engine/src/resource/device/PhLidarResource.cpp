@@ -3,22 +3,12 @@
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
 #include <format>
 #include <mutex>
-#include <stop_token>
-#include <thread>
 #include <vector>
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
-// How long one pump runs before the driver thread looks at its settings again:
-// the bound on how long a settings change waits to apply.
-constexpr auto kPollTimeout = std::chrono::milliseconds(100);
-// A source that failed while running is started again after this.
-constexpr auto kAfterFailure = std::chrono::seconds(1);
 // A scanner silent for this long is not streaming. Nothing is restarted.
 constexpr auto kSilence = std::chrono::seconds(2);
 // IMU samples kept on the sensor: a second at 200 Hz and then some, so a graph
@@ -32,16 +22,11 @@ struct PhLidarResource::Impl {
 
   mutable std::mutex mutex;
   PhLidarConfig config;
-  uint64_t revision = 0;
   bool imu = false;
   PhLidarSensors sensors;
   std::string serialNumber;
-  std::string status = "Not in use";
   std::atomic<float> minDistance{0.0f};
   std::atomic<float> maxDistance{0.0f};
-
-  std::condition_variable_any wake;
-  std::jthread driver;
 
   template <typename T> T get(T PhLidarConfig::*field) const {
     std::lock_guard<std::mutex> lock(mutex);
@@ -55,149 +40,9 @@ struct PhLidarResource::Impl {
       if (config.*field == value)
         return false;
       config.*field = std::move(value);
-      ++revision;
     }
-    wake.notify_all();
+    owner->restartDriver();
     return true;
-  }
-
-  void restart() {
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      ++revision;
-    }
-    wake.notify_all();
-  }
-
-  void setStatus(std::string text) {
-    std::lock_guard<std::mutex> lock(mutex);
-    status = std::move(text);
-  }
-
-  void start() {
-    if (driver.joinable())
-      return;
-    driver = std::jthread([this](std::stop_token stop) { run(stop); });
-  }
-
-  void stop() {
-    if (!driver.joinable())
-      return;
-    driver.request_stop();
-    wake.notify_all();
-    driver.join();
-    driver = {};
-    setStatus("Not in use");
-  }
-
-  // The driver thread: (re)start the source when the settings change or it
-  // fails, pump it in between, and say whether the scanner is being heard from.
-  void run(std::stop_token stop) {
-    std::unique_ptr<PhLidar> lidar;
-    uint64_t runningRevision = 0;
-    bool failing = false;
-    std::string failure;
-    bool streaming = false;
-    bool silenceReported = false;
-    auto nextAttempt = Clock::time_point{};
-    auto startedAt = Clock::now();
-
-    auto wait = [&](Clock::duration duration) {
-      std::unique_lock<std::mutex> lock(mutex);
-      wake.wait_for(lock, stop, duration, [] { return false; });
-    };
-    auto setStreaming = [&](bool now) {
-      if (streaming == now)
-        return;
-      streaming = now;
-      owner->setStreaming(now);
-    };
-    auto close = [&] {
-      lidar.reset();
-      setStreaming(false);
-    };
-
-    while (!stop.stop_requested()) {
-      PhLidarConfig current;
-      PhLidarSensors currentSensors;
-      uint64_t wanted;
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        current = config;
-        currentSensors = sensors;
-        wanted = revision;
-      }
-
-      // An edit is tried at once, even while waiting out a failure.
-      if (wanted != runningRevision) {
-        close();
-        nextAttempt = {};
-      }
-
-      if (!lidar) {
-        if (Clock::now() < nextAttempt) {
-          wait(kPollTimeout);
-          continue;
-        }
-        std::string why;
-        try {
-          lidar = owner->openLidar(current, currentSensors, why);
-        } catch (const std::exception &e) {
-          why = e.what();
-        }
-        runningRevision = wanted;
-        if (!lidar) {
-          // Once per reason: a file that stays missing says so once, and a
-          // different failure after it is news again.
-          if (!failing || why != failure)
-            PH_LOG_WARN("lidar: {} -- retrying", why);
-          failing = true;
-          failure = why;
-          setStatus(why);
-          nextAttempt = Clock::now() + owner->retryInterval(current);
-          continue;
-        }
-        PH_LOG_INFO("lidar: listening for {}", lidar->source());
-        setStatus(std::format("Listening for {}", lidar->source()));
-        failing = false;
-        silenceReported = false;
-        startedAt = Clock::now();
-      }
-
-      bool healthy = true;
-      try {
-        healthy = lidar->pump(kPollTimeout);
-      } catch (const std::exception &e) {
-        PH_LOG_WARN("lidar: {}: {}", lidar->source(), e.what());
-        healthy = false;
-      }
-      if (!healthy) {
-        setStatus(std::format("{} failed", lidar->source()));
-        close();
-        nextAttempt = Clock::now() + kAfterFailure;
-        continue;
-      }
-
-      const auto last = lidar->lastData();
-      const bool heard =
-          last != Clock::time_point{} && Clock::now() - last < kSilence;
-      setStreaming(heard);
-      if (heard) {
-        if (silenceReported)
-          setStatus(std::format("Hearing {}", lidar->source()));
-        silenceReported = false;
-        noteSerial(*lidar);
-      } else if (!silenceReported && !lidar->finished() &&
-                 Clock::now() - startedAt > kSilence) {
-        PH_LOG_WARN("lidar: nothing from {} yet -- is it sending here?",
-                    lidar->source());
-        setStatus(std::format("Nothing from {}", lidar->source()));
-        silenceReported = true;
-      } else if (lidar->finished()) {
-        setStatus(std::format("{} played to the end", lidar->source()));
-      }
-    }
-    close();
   }
 
   void noteSerial(PhLidar &lidar) {
@@ -209,9 +54,10 @@ struct PhLidarResource::Impl {
       if (serial == serialNumber)
         return;
       serialNumber = serial;
-      status = std::format("{} ({})", lidar.source(), serial);
     }
     PH_LOG_INFO("lidar: {} is serial number {}", lidar.source(), serial);
+    owner->status().ok(std::format("{} ({})", lidar.source(), serial));
+    owner->notifyPropertyChanged("serialNumber");
   }
 
   void declareSensors() {
@@ -243,43 +89,60 @@ struct PhLidarResource::Impl {
 
 namespace {
 
-// Every resource whose driver may be running, for stopAll().
-std::mutex g_liveMutex;
-std::vector<std::weak_ptr<PhLidarResource::Impl>> g_live;
+// The scanner as the device's thread runs it.
+using Clock = PhDeviceResource::Clock;
+
+class LidarDriver final : public PhDeviceResource::Driver {
+public:
+  LidarDriver(PhLidarResource::Impl &impl, std::unique_ptr<PhLidar> lidar)
+      : _impl(impl), _lidar(std::move(lidar)) {}
+
+  bool pump(std::chrono::milliseconds budget) override {
+    const bool healthy = _lidar->pump(budget);
+    if (healthy && lastHeard() != Clock::time_point{})
+      _impl.noteSerial(*_lidar);
+    return healthy;
+  }
+  Clock::time_point lastHeard() const override { return _lidar->lastData(); }
+  bool ended() const override { return _lidar->finished(); }
+  std::string describe() const override {
+    const std::string serial = _lidar->serialNumber();
+    return serial.empty() ? _lidar->source()
+                          : std::format("{} ({})", _lidar->source(), serial);
+  }
+
+private:
+  PhLidarResource::Impl &_impl;
+  std::unique_ptr<PhLidar> _lidar;
+};
 
 } // namespace
 
 PhLidarResource::PhLidarResource() : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   _impl->declareSensors();
-  std::lock_guard<std::mutex> lock(g_liveMutex);
-  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
-  g_live.push_back(_impl);
 }
 
-PhLidarResource::~PhLidarResource() { _impl->stop(); }
+PhLidarResource::~PhLidarResource() { stopDriver(); }
 
-void PhLidarResource::stopAll(
-    const std::function<bool(PhLidarResource &)> &which) {
-  std::vector<std::shared_ptr<Impl>> live;
+std::unique_ptr<PhDeviceResource::Driver>
+PhLidarResource::openDriver(std::string &why) {
+  PhLidarConfig config;
+  PhLidarSensors sensors;
   {
-    std::lock_guard<std::mutex> lock(g_liveMutex);
-    for (const auto &weak : g_live)
-      if (auto impl = weak.lock())
-        live.push_back(std::move(impl));
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    config = _impl->config;
+    sensors = _impl->sensors;
   }
-  for (auto &impl : live)
-    if (which(*impl->owner))
-      impl->stop();
+  auto lidar = openLidar(config, sensors, why);
+  if (!lidar)
+    return nullptr;
+  return std::make_unique<LidarDriver>(*_impl, std::move(lidar));
 }
 
-void PhLidarResource::onEnable() { _impl->start(); }
-
-void PhLidarResource::onDisable() { _impl->stop(); }
-
-void PhLidarResource::stopLidar() { _impl->stop(); }
-
-void PhLidarResource::restartLidar() { _impl->restart(); }
+std::chrono::milliseconds PhLidarResource::silenceTimeout() const {
+  return kSilence;
+}
 
 void PhLidarResource::declareImu(bool enabled) {
   {
@@ -289,7 +152,7 @@ void PhLidarResource::declareImu(bool enabled) {
     _impl->imu = enabled;
   }
   _impl->declareSensors();
-  _impl->restart();
+  restartDriver();
 }
 
 PhLidarInput PhLidarResource::getInput() const {
@@ -333,7 +196,7 @@ void PhLidarResource::setMinDistance(float metres) {
   if (_impl->minDistance.exchange(metres) == metres)
     return;
   if (distanceRestarts())
-    _impl->restart();
+    restartDriver();
   notifyPropertyChanged("minDistance");
 }
 
@@ -345,18 +208,13 @@ void PhLidarResource::setMaxDistance(float metres) {
   if (_impl->maxDistance.exchange(metres) == metres)
     return;
   if (distanceRestarts())
-    _impl->restart();
+    restartDriver();
   notifyPropertyChanged("maxDistance");
 }
 
 std::string PhLidarResource::getSerialNumber() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->serialNumber;
-}
-
-std::string PhLidarResource::getStatus() const {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  return _impl->status;
 }
 
 PH_REGISTRATION {
@@ -409,9 +267,5 @@ PH_REGISTRATION {
           "Returns further than this are dropped, in metres. 0: the scanner's "
           "own maximum.")
       .readonly_property("serialNumber", &PhLidarResource::getSerialNumber)
-      .meta(PhMeta::Transient, true)
-      .readonly_property("status", &PhLidarResource::getStatus)
-      .meta(PhMeta::Transient, true)
-      .meta(PhMeta::Description,
-            "What the driver is listening for, or why it cannot.");
+      .meta(PhMeta::Transient, true);
 }

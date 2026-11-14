@@ -15,9 +15,6 @@ bool PhRealsensePlugin::initialize() {
 void PhRealsensePlugin::finalize() {
   if (!_initialized)
     return;
-  // The drivers' threads run this module's code, and it is unmapped right
-  // after this returns.
-  PhRealsenseDeviceResource::stopAll();
   _initialized = false;
 }
 

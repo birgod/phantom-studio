@@ -40,9 +40,12 @@ public:
   float getDuration() const; // seconds
   float getPosition() const; // seconds into the take, while playing
   std::string getRecordedDevice() const;
-  std::string getStatus() const;
 
 protected:
   void onEnable() override;
   void onDisable() override;
+
+private:
+  // From the start, on the source's worker.
+  void play();
 };

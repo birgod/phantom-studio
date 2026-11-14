@@ -115,7 +115,6 @@ struct PhMultiCameraCalibratorResource::Impl {
   double rms = 0.0;
   std::vector<double> cameraErrors;
   std::vector<double> viewErrors;
-  std::string status = "Not solved.";
   std::string solution;
 
   std::jthread preview;
@@ -123,14 +122,8 @@ struct PhMultiCameraCalibratorResource::Impl {
   std::atomic<bool> busy{false};
   std::atomic<uint64_t> captured{0};
 
-  void say(const std::string &text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = text;
-    }
-    owner->notifyPropertyChanged("status");
+  void say(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   std::vector<std::shared_ptr<PhCameraSensor>> findPictures() {
@@ -156,20 +149,21 @@ struct PhMultiCameraCalibratorResource::Impl {
       }
     }
     if (!hasBoard) {
-      say("Choose the board.");
+      say(PhDiagnostic::info("Choose the board."));
       return false;
     }
     if (count < 2) {
-      say("Choose two cameras at least.");
+      say(PhDiagnostic::info("Choose two cameras at least."));
       return false;
     }
     auto *server = calibrationServer();
     if (!server || !server->hasProvider()) {
-      say("Nothing here can find a board: this needs a calibration plugin "
-          "(PhantomOpenCV).");
+      say(PhDiagnostic::error(
+          "Nothing here can find a board: this needs a calibration plugin "
+          "(PhantomOpenCV)."));
       return false;
     }
-    say("Waiting for every camera's picture.");
+    say(PhDiagnostic::info("Waiting for every camera's picture."));
     const auto frames =
         phNextCameraFrames(stop, findPictures(), kLongestWaitForPictures);
     if (stop.stop_requested())
@@ -200,14 +194,16 @@ struct PhMultiCameraCalibratorResource::Impl {
       view.cameras.push_back(phBoardViewOf(found));
     }
     if (!silent.empty()) {
-      say("No picture from camera " + listOf(silent) + ".");
+      say(PhDiagnostic::warning("No picture from camera " + listOf(silent) +
+                                "."));
       return false;
     }
     if (seeing.size() < 2) {
-      say(seeing.empty()
-              ? "No camera sees the board."
-              : "Only camera " + listOf(seeing) +
-                    " sees the board: hold it where two or more do.");
+      say(PhDiagnostic::warning(
+          seeing.empty() ? std::string("No camera sees the board.")
+                         : "Only camera " + listOf(seeing) +
+                               " sees the board: hold it where two or more "
+                               "do."));
       return false;
     }
     size_t total;
@@ -218,8 +214,9 @@ struct PhMultiCameraCalibratorResource::Impl {
     }
     ++captured;
     owner->notifyPropertyChanged("views");
-    say(std::format("Captured place {}: cameras {} see the board.", total,
-                    listOf(seeing)));
+    say(PhDiagnostic::ok(
+        std::format("Captured place {}: cameras {} see the board.", total,
+                    listOf(seeing))));
     return true;
   }
 
@@ -278,6 +275,7 @@ PhMultiCameraCalibratorResource::PhMultiCameraCalibratorResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->output});
+  status().info("Not solved.");
 }
 
 PhMultiCameraCalibratorResource::~PhMultiCameraCalibratorResource() {
@@ -418,17 +416,18 @@ bool PhMultiCameraCalibratorResource::solve() {
       asked = b->getBoard();
   }
   if (count < 2) {
-    _impl->say("Choose two cameras at least.");
+    _impl->say(PhDiagnostic::info("Choose two cameras at least."));
     return false;
   }
   if (views.empty()) {
-    _impl->say("Capture first.");
+    _impl->say(PhDiagnostic::info("Capture first."));
     return false;
   }
   auto *server = calibrationServer();
   if (!server || !server->hasProvider()) {
-    _impl->say("Nothing here can place a board: this needs a calibration "
-               "plugin (PhantomOpenCV).");
+    _impl->say(PhDiagnostic::error(
+        "Nothing here can place a board: this needs a calibration "
+        "plugin (PhantomOpenCV)."));
     return false;
   }
 
@@ -438,9 +437,9 @@ bool PhMultiCameraCalibratorResource::solve() {
     if (c < chosen.size() && chosen[c])
       lenses[c] = chosen[c]->getIntrinsics();
     if (!lenses[c].isValid()) {
-      _impl->say(std::format(
+      _impl->say(PhDiagnostic::error(std::format(
           "Camera {}'s lens is not known: choose its solved Lens Calibrator.",
-          c + 1));
+          c + 1)));
       return false;
     }
     for (const PhCameraGroupView &view : views)
@@ -476,7 +475,7 @@ bool PhMultiCameraCalibratorResource::solve() {
 
   const PhCameraGroupSolution found = phSolveCameraGroup(lenses, seen, poses);
   if (!found.solved) {
-    _impl->say("Could not solve: " + found.error + ".");
+    _impl->say(PhDiagnostic::error("Could not solve: " + found.error + "."));
     return false;
   }
   std::string said =
@@ -496,7 +495,7 @@ bool PhMultiCameraCalibratorResource::solve() {
     _impl->viewErrors = found.viewRms;
     _impl->solution = said;
   }
-  _impl->say("Solved: " + said);
+  _impl->say(PhDiagnostic::ok("Solved: " + said));
   notifyPropertyChanged("placements");
   notifyPropertyChanged("solution");
   return true;
@@ -508,7 +507,7 @@ void PhMultiCameraCalibratorResource::removeWorstView() {
     std::lock_guard lock(_impl->mutex);
     if (_impl->viewErrors.empty() ||
         _impl->viewErrors.size() != _impl->views.size()) {
-      _impl->status = "Solve first: which place fits worst is not known yet.";
+      status().info("Solve first: which place fits worst is not known yet.");
     } else {
       worst = static_cast<size_t>(
           std::max_element(_impl->viewErrors.begin(), _impl->viewErrors.end()) -
@@ -525,8 +524,8 @@ void PhMultiCameraCalibratorResource::removeWorstView() {
   }
   notifyPropertyChanged("views");
   if (solve())
-    _impl->say(
-        std::format("Dropped place {}. Solved: {}", worst, getSolution()));
+    _impl->say(PhDiagnostic::ok(
+        std::format("Dropped place {}. Solved: {}", worst, getSolution())));
 }
 
 void PhMultiCameraCalibratorResource::clearViews() {
@@ -535,7 +534,7 @@ void PhMultiCameraCalibratorResource::clearViews() {
     _impl->views.clear();
     _impl->viewErrors.clear();
   }
-  _impl->say("Cleared.");
+  _impl->say(PhDiagnostic::info("Cleared."));
   notifyPropertyChanged("views");
 }
 
@@ -609,11 +608,6 @@ int PhMultiCameraCalibratorResource::indexOfLens(
     if (_impl->lenses[i].get() == lens)
       return static_cast<int>(i);
   return -1;
-}
-
-std::string PhMultiCameraCalibratorResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
 }
 
 std::string PhMultiCameraCalibratorResource::getSolution() const {
@@ -724,8 +718,6 @@ PH_REGISTRATION {
       .readonly_property("solution", &R::getSolution)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::WorkflowStep, "solve")
-      .readonly_property("status", &R::getStatus)
-      .meta(PhMeta::Transient, true)
       .method("startCapture", &R::startCapture)
       .meta(PhMeta::AssetAction, "Capture")
       .meta(PhMeta::Description,

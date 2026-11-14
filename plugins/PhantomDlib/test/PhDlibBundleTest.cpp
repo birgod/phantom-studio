@@ -145,13 +145,13 @@ TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
         });
       };
       camera->show(tom);
-      ASSERT_TRUE(seen("")) << tracker.getStatus();
+      ASSERT_TRUE(seen("")) << tracker.getStatus().message;
       const PhFace face = faces->latest()->faces[0];
       EXPECT_EQ(face.layout, PhFaceLandmarks::Ibug68);
       EXPECT_TRUE(face.hasHead);
       EXPECT_FALSE(face.expressions.empty());
-      ASSERT_TRUE(tracker.enrollAs("Tom")) << tracker.getStatus();
-      EXPECT_TRUE(seen("Tom")) << tracker.getStatus();
+      ASSERT_TRUE(tracker.enrollAs("Tom")) << tracker.getStatus().message;
+      EXPECT_TRUE(seen("Tom")) << tracker.getStatus().message;
 
       // Tom in a mirror, as somebody new (another place in the picture):
       // still Tom.
@@ -161,7 +161,7 @@ TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
         const auto frame = faces->latest();
         return frame && frame->faces.size() == 1 &&
                frame->faces[0].id != face.id && frame->faces[0].person == "Tom";
-      })) << tracker.getStatus();
+      })) << tracker.getStatus().message;
 
       // Somebody else is nobody it knows.
       camera->show(picture("bald_guys.jpg"));
@@ -169,7 +169,7 @@ TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
         const auto frame = faces->latest();
         return frame && frame->faces.size() == 1 &&
                frame->faces[0].id != face.id && frame->faces[0].person.empty();
-      })) << tracker.getStatus();
+      })) << tracker.getStatus().message;
       tracker.disable();
     }
     // The models are the module's types: they go before it does.

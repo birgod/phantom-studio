@@ -37,39 +37,28 @@ struct PhBodyTrackerResource::Impl {
   float smoothing = 0.5f;
   bool enabled = false;
 
-  std::jthread worker;
   std::atomic<float> rate{0.0f};
 
-  mutable std::mutex statusMutex;
-  std::string status = "Not in use.";
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    if (status == text)
-      return;
-    status = std::move(text);
+  void report(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   void start() {
-    stop();
-    worker = std::jthread([this](std::stop_token stop) { run(stop); });
+    owner->stopWorker();
+    // Tracking finishes when it does; the scene's steps have deadlines.
+    owner->startWorker(
+        "Body Tracker", [this](std::stop_token stop) { run(stop); },
+        PhThread::Priority::Low);
   }
   void stop() {
-    if (worker.joinable()) {
-      worker.request_stop();
-      worker.join();
-    }
+    owner->stopWorker();
     rate = 0.0f;
-    owner->setStreaming(false);
   }
 
   void run(std::stop_token stop);
 };
 
 void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
-  PhThread::setCurrentThreadName("Body Tracker");
-  // Tracking finishes when it does; the scene's steps have deadlines.
-  PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
-
   struct Loaded {
     std::string path;
     std::unique_ptr<PhMlSession> session;
@@ -95,11 +84,12 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       }
     }
     if (!loaded.session || loaded.width <= 0 || loaded.height <= 0) {
-      report(path.empty() ? std::format("Choose the {} model.", what)
-                          : std::format("The {} model does not load (an ML "
-                                        "backend such as ONNX Runtime may be "
-                                        "off).",
-                                        what));
+      report(path.empty()
+                 ? PhDiagnostic::info(std::format("Choose the {} model.", what))
+                 : PhDiagnostic::error(
+                       std::format("The {} model does not load (an ML backend "
+                                   "such as ONNX Runtime may be off).",
+                                   what)));
       return false;
     }
     return true;
@@ -157,7 +147,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       mirrorIt = mirror;
       smooth = smoothing;
     }
-    const auto idle = [&](std::string why) {
+    const auto idle = [&](PhDiagnostic why) {
       report(std::move(why));
       if (streaming) {
         streaming = false;
@@ -166,19 +156,21 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     };
     if (!depth && !picture) {
-      idle("Choose a camera: a depth camera, or a webcam with a pose model "
-           "that gives 3D (BlazePose).");
+      idle(PhDiagnostic::info(
+          "Choose a camera: a depth camera, or a webcam with a pose model "
+          "that gives 3D (BlazePose)."));
       continue;
     }
     if (!load(detectorSession, detectorModel.get(), "person detector") ||
         !load(poseSession, poseModelRef.get(), "pose")) {
-      idle(status);
+      idle(owner->getStatus());
       continue;
     }
     const bool landmarkModel = isLandmarkModel(poseSession);
     if (!depth && !landmarkModel) {
-      idle("Without depth, the pose model has to give 3D: choose a "
-           "BlazePose model, or a depth camera.");
+      idle(PhDiagnostic::info(
+          "Without depth, the pose model has to give 3D: choose a "
+          "BlazePose model, or a depth camera."));
       continue;
     }
     const uint64_t count = depth ? depth->frameCount() : picture->frameCount();
@@ -202,8 +194,9 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
         if (!colorlessSince)
           colorlessSince = PhFrameStamp::now();
         if (PhFrameStamp::now() - colorlessSince > 2'000'000'000)
-          idle("The camera's depth frames carry no colour: turn on its "
-               "registerColor.");
+          idle(PhDiagnostic::warning(
+              "The camera's depth frames carry no colour: turn on its "
+              "registerColor."));
         continue;
       }
       colorlessSince = 0;
@@ -263,9 +256,10 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       body->publish(std::move(none));
       follow.reset();
       followRoi.reset();
-      report(std::format("No one in view ({:.0f} frames a second; the "
-                         "detector takes {:.0f} ms).",
-                         rate.load(), detectMs));
+      report(PhDiagnostic::info(
+          std::format("No one in view ({:.0f} frames a second; the "
+                      "detector takes {:.0f} ms).",
+                      rate.load(), detectMs)));
       for (auto &f : filters)
         f.primed = false;
     };
@@ -332,7 +326,8 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       std::vector<PhKeypoint2d> keypoints =
           phPoseKeypoints(out, crop, poseSession.width, poseSession.height);
       if (keypoints.size() < 17) {
-        idle("The pose model gives fewer than COCO's 17 keypoints.");
+        idle(PhDiagnostic::error(
+            "The pose model gives fewer than COCO's 17 keypoints."));
         continue;
       }
       follow = phPersonBoxFromKeypoints(keypoints, keypointThreshold);
@@ -418,9 +413,10 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       streaming = true;
       owner->setStreaming(true);
     }
-    report(std::format("Tracking ({:.0f} frames a second; detector {:.0f} "
-                       "ms, pose {:.0f} ms).",
-                       rate.load(), detectMs, poseMs));
+    report(PhDiagnostic::ok(
+        std::format("Tracking ({:.0f} frames a second; detector {:.0f} "
+                    "ms, pose {:.0f} ms).",
+                    rate.load(), detectMs, poseMs)));
   }
 }
 
@@ -542,10 +538,6 @@ void PhBodyTrackerResource::setSmoothing(float smoothing) {
   notifyPropertyChanged("smoothing");
 }
 
-std::string PhBodyTrackerResource::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
-}
 float PhBodyTrackerResource::getRate() const { return _impl->rate; }
 
 void PhBodyTrackerResource::onEnable() {
@@ -560,7 +552,6 @@ void PhBodyTrackerResource::onDisable() {
   {
     std::lock_guard lock(_impl->mutex);
   }
-  _impl->report("Not in use.");
 }
 
 PH_REGISTRATION {
@@ -634,8 +625,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much jitter is smoothed away: more is steadier and lags a "
             "slow move more.")
-      .readonly_property("status", &PhBodyTrackerResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("rate", &PhBodyTrackerResource::getRate)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Camera frames looked at per second.");

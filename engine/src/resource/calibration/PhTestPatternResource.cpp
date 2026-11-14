@@ -332,25 +332,27 @@ PhGrayCodeLayout PhTestPatternResource::getLayout() const {
   return _impl->layout();
 }
 
-std::string PhTestPatternResource::getStatus() const {
+PhDiagnostic PhTestPatternResource::getStatus() const {
   std::lock_guard lock(_impl->mutex);
   const std::string size = std::format("{} x {}", _impl->width, _impl->height);
   if (_impl->pattern != PhTestPatternKind::GrayCode)
-    return size + ". Show it on a canvas of this size, or the pixels are not "
-                  "the projector's.";
+    return PhDiagnostic::info(
+        size + ". Show it on a canvas of this size, or the pixels are not "
+               "the projector's.");
   const PhGrayCodeLayout where = _impl->layout();
   const PhGrayCodeStep step = where.step(_impl->step);
   const char *what = step.kind == PhGrayCodeStepKind::Black    ? "black"
                      : step.kind == PhGrayCodeStepKind::White  ? "white"
                      : step.kind == PhGrayCodeStepKind::Column ? "column bit"
                                                                : "row bit";
-  return step.kind == PhGrayCodeStepKind::Black ||
-                 step.kind == PhGrayCodeStepKind::White
-             ? std::format("{}: step {} of {}: {}.", size, _impl->step + 1,
-                           where.stepCount(), what)
-             : std::format("{}: step {} of {}: {} {}{}.", size, _impl->step + 1,
-                           where.stepCount(), what, step.bit,
-                           step.inverted ? ", inverted" : "");
+  return PhDiagnostic::info(
+      step.kind == PhGrayCodeStepKind::Black ||
+              step.kind == PhGrayCodeStepKind::White
+          ? std::format("{}: step {} of {}: {}.", size, _impl->step + 1,
+                        where.stepCount(), what)
+          : std::format("{}: step {} of {}: {} {}{}.", size, _impl->step + 1,
+                        where.stepCount(), what, step.bit,
+                        step.inverted ? ", inverted" : ""));
 }
 
 void PhTestPatternResource::prepareGpuResources() {

@@ -19,11 +19,14 @@ struct PhScanSurfaceResource::Impl {
   PhCameraIntrinsics camera;
   PhCameraIntrinsics projector;
   PhMatrix4f projectorFromCamera = PhMatrix4f::Identity();
-  mutable std::string status = "Not built.";
+  mutable PhStatus status;
 };
 
 PhScanSurfaceResource::PhScanSurfaceResource()
-    : _impl(std::make_shared<Impl>()) {}
+    : _impl(std::make_shared<Impl>()) {
+  _impl->status.setOwner(this);
+  _impl->status.info("Not built.");
+}
 
 PhScanSurfaceResource::~PhScanSurfaceResource() = default;
 
@@ -140,12 +143,8 @@ bool PhScanSurfaceResource::build() {
     calibratorRef = _impl->calibrator;
     pairRef = _impl->pair;
   }
-  const auto fail = [this](const std::string &why) {
-    {
-      std::lock_guard lock(_impl->mutex);
-      _impl->status = why;
-    }
-    notifyPropertyChanged("status");
+  const auto fail = [this](PhDiagnostic why) {
+    _impl->status.report(std::move(why));
     return false;
   };
 
@@ -156,8 +155,9 @@ bool PhScanSurfaceResource::build() {
   if (auto *pair = pairRef.get()) {
     // Between the two cameras: the second stands for the projector.
     if (!pair->hasSolution())
-      return fail("The Camera Pair Calibrator has no solution: solve it "
-                  "first.");
+      return fail(PhDiagnostic::info(
+          "The Camera Pair Calibrator has no solution: solve it "
+          "first."));
     samples = pair->getCrossedSamples();
     camera = pair->getFirstIntrinsics();
     second = pair->getSecondIntrinsics();
@@ -166,18 +166,22 @@ bool PhScanSurfaceResource::build() {
     auto *scanner = scannerRef.get();
     auto *calibrator = calibratorRef.get();
     if (!scanner || !calibrator)
-      return fail("Choose a Structured Light asset and the Projector "
-                  "Calibrator of its camera and projector, or a Camera Pair "
-                  "Calibrator.");
+      return fail(PhDiagnostic::info(
+          "Choose a Structured Light asset and the Projector "
+          "Calibrator of its camera and projector, or a Camera Pair "
+          "Calibrator."));
     samples = scanner->getSamples();
     if (!samples.isValid())
-      return fail("The Structured Light asset has no scan: scan first.");
+      return fail(PhDiagnostic::info(
+          "The Structured Light asset has no scan: scan first."));
     if (!calibrator->hasSolution())
-      return fail("The Projector Calibrator has no solution: solve it first.");
+      return fail(PhDiagnostic::info(
+          "The Projector Calibrator has no solution: solve it first."));
     camera = calibrator->getCameraIntrinsics(samples.width, samples.height);
     if (!camera.isValid())
-      return fail("The camera's lens is not known: solve it with a Lens "
-                  "Calibrator, and choose that in the Projector Calibrator.");
+      return fail(PhDiagnostic::info(
+          "The camera's lens is not known: solve it with a Lens "
+          "Calibrator, and choose that in the Projector Calibrator."));
     second = calibrator->getIntrinsics();
     secondFromCamera = calibrator->getOpticalFromCamera();
   }
@@ -190,7 +194,6 @@ bool PhScanSurfaceResource::build() {
   }
   regenerate();
   notifyPropertyChanged("samples");
-  notifyPropertyChanged("status");
   return getMesh()->getIndexCount() > 0;
 }
 
@@ -208,9 +211,8 @@ void PhScanSurfaceResource::setCameraPair(
   notifyPropertyChanged("cameraPair");
 }
 
-std::string PhScanSurfaceResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
+PhDiagnostic PhScanSurfaceResource::getStatus() const {
+  return _impl->status.get();
 }
 
 std::shared_ptr<PhMesh3d> PhScanSurfaceResource::buildGeometry() const {
@@ -228,28 +230,26 @@ std::shared_ptr<PhMesh3d> PhScanSurfaceResource::buildGeometry() const {
     options = _impl->options;
   }
   if (!samples.isValid()) {
-    std::lock_guard lock(_impl->mutex);
-    _impl->status = "Not built.";
+    _impl->status.info("Not built.");
     return nullptr;
   }
   const PhScanSurface surface =
       phReconstructScan(samples, camera, projector, pose, options);
   auto mesh =
       surface.error.empty() ? phScanSurfaceMesh(surface, options) : nullptr;
-  std::lock_guard lock(_impl->mutex);
   if (!surface.error.empty())
-    _impl->status = "Could not build: " + surface.error + ".";
+    _impl->status.error("Could not build: " + surface.error + ".");
   else if (!mesh)
-    _impl->status = std::format(
+    _impl->status.warning(std::format(
         "{} places, but none are neighbours close enough to join: raise the "
         "Edge Limit.",
-        surface.triangulated);
+        surface.triangulated));
   else
-    _impl->status = std::format(
+    _impl->status.ok(std::format(
         "{} places within {:.2f} px (rms), {} beyond the tolerance; {} "
         "triangles.",
         surface.triangulated, surface.rms, surface.refused,
-        mesh->getIndexCount() / 3);
+        mesh->getIndexCount() / 3));
   return mesh;
 }
 

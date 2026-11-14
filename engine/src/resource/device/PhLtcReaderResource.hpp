@@ -56,9 +56,7 @@ public:
   // As heard now.
   std::string getTimecode() const;
   double getSpeed() const;
-  std::string getStatus() const;
 
 protected:
-  void onEnable() override;
-  void onDisable() override;
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
 };

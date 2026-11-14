@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhRef.hpp"
 #include <memory>
 
@@ -54,7 +55,7 @@ public:
 
   // The joints found when the scene started and whether the device has an
   // actuator for each, "joint\tstate" per line: what is connected, or why not.
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
 protected:
   void onStart() override;

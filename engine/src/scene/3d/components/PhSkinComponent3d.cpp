@@ -219,15 +219,10 @@ struct PhSkinComponent3d::Impl {
     size_t jointCount = 0;
     bool current = false;
   } gpuState;
+  PhStatus status;
 
-  mutable std::mutex statusMutex;
-  std::string status;
-
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
-  void fail(std::string why) {
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
+  void fail(PhDiagnostic why) {
     valid = false;
     source.reset();
     report(std::move(why));
@@ -357,7 +352,9 @@ bool PhSkinComponent3d::Impl::bendOnGpu() {
   return true;
 }
 
-PhSkinComponent3d::PhSkinComponent3d() : _impl(std::make_unique<Impl>()) {}
+PhSkinComponent3d::PhSkinComponent3d() : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhSkinComponent3d::~PhSkinComponent3d() = default;
 
@@ -402,9 +399,8 @@ PhMesh3dResource *PhSkinComponent3d::getGpuSkinnedMesh() const {
                                                  : nullptr;
 }
 
-std::string PhSkinComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhSkinComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 void PhSkinComponent3d::deform() {
@@ -415,7 +411,8 @@ void PhSkinComponent3d::deform() {
   PhMesh3dResource *resource =
       meshComponent ? meshComponent->getMesh().get() : nullptr;
   if (!resource)
-    return impl.fail("No mesh to bend: add a Mesh beside it.");
+    return impl.fail(
+        PhDiagnostic::error("No mesh to bend: add a Mesh beside it."));
   // Blend shapes first: they are offsets of the mesh as it was bound.
   std::shared_ptr<const PhMesh3d> source = resource->getMesh();
   if (auto *morphs = node->getComponent<PhMorphTargetsComponent3d>();
@@ -425,14 +422,15 @@ void PhSkinComponent3d::deform() {
       source = moved->getMesh();
   }
   if (!source->isSkinned())
-    return impl.fail("The mesh has no influences: it is not a skinned mesh.");
+    return impl.fail(PhDiagnostic::error(
+        "The mesh has no influences: it is not a skinned mesh."));
   const PhSkin3dResource *skin = impl.skin.get();
   if (!skin)
-    return impl.fail("Choose the skin.");
+    return impl.fail(PhDiagnostic::info("Choose the skin."));
   const PhNode3d *skeleton = impl.skeleton.get();
   if (!skeleton)
-    return impl.fail(
-        "Choose the skeleton: the node the skin's joints are under.");
+    return impl.fail(PhDiagnostic::info(
+        "Choose the skeleton: the node the skin's joints are under."));
 
   // Each joint's matrix from where it was bound to where it is, brought into
   // this node's space -- the space the mesh is drawn in. The skeleton's own
@@ -443,7 +441,8 @@ void PhSkinComponent3d::deform() {
   for (const auto &joint : skin->joints()) {
     const PhNode3d *at = skeleton->findByPath(joint.path);
     if (!at)
-      return impl.fail("No joint \"" + joint.path + "\" under the skeleton.");
+      return impl.fail(PhDiagnostic::error("No joint \"" + joint.path +
+                                           "\" under the skeleton."));
     palette.push_back(toMesh * at->getWorldMatrix().toEigen() *
                       joint.inverseBind.toEigen());
   }
@@ -467,8 +466,9 @@ void PhSkinComponent3d::deform() {
     impl.cpuCurrent = true;
   }
   if (!wasValid)
-    impl.report(std::string("Bent ") + (onGpu ? "on the GPU" : "on the CPU") +
-                " by " + std::to_string(skin->joints().size()) + " joints.");
+    impl.report(PhDiagnostic::ok(
+        std::string("Bent ") + (onGpu ? "on the GPU" : "on the CPU") + " by " +
+        std::to_string(skin->joints().size()) + " joints."));
 }
 
 void PhSkinComponent3d::onLoad() { PhComponent3d::onLoad(); }

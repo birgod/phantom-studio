@@ -252,13 +252,8 @@ struct PhRetargetComponent3d::Impl {
   PhHumanoidMap3d sourceMap;
   SkeletonBones skeleton;
   PhPoseOverride3d pose;
-
-  mutable std::mutex statusMutex;
-  std::string status;
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
   // Every bone back to the pose under, at once, and nothing held.
   void letGo() {
     pose.release();
@@ -359,7 +354,9 @@ bool PhRetargetComponent3d::Impl::reachHand(const PhNode3d &root,
 }
 
 PhRetargetComponent3d::PhRetargetComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhRetargetComponent3d::~PhRetargetComponent3d() = default;
 
@@ -490,9 +487,8 @@ void PhRetargetComponent3d::setLostFade(double seconds) {
 
 bool PhRetargetComponent3d::isTracking() const { return _impl->tracking; }
 
-std::string PhRetargetComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhRetargetComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 bool PhRetargetComponent3d::hasLiveContent() const {
@@ -513,24 +509,27 @@ void PhRetargetComponent3d::onUpdateContent() {
     auto frame = sensor ? sensor->latest() : nullptr;
     if (!frame) {
       impl.letGo();
-      return impl.report(sensor ? "Waiting for the device's skeleton."
-                                : "The device has no Skeleton sensor.");
+      return impl.report(
+          sensor ? PhDiagnostic::warning("Waiting for the device's skeleton.")
+                 : PhDiagnostic::error("The device has no Skeleton sensor."));
     }
     source = poseOf(*frame, impl.skeleton);
   } else if (PhNode3d *figure = impl.source.get()) {
     if (figure == root) {
       impl.letGo();
-      return impl.report("A figure cannot follow itself.");
+      return impl.report(PhDiagnostic::error("A figure cannot follow itself."));
     }
     source =
         phHumanoidPoseOf(*figure, phHumanoidFigureOf(*figure, impl.sourceMap));
   } else {
     impl.letGo();
-    return impl.report("Choose the source figure, or a device.");
+    return impl.report(
+        PhDiagnostic::info("Choose the source figure, or a device."));
   }
   if (!source.has(PhHumanoidBone::Hips)) {
     impl.letGo();
-    return impl.report("The source has no hips to follow.");
+    return impl.report(
+        PhDiagnostic::error("The source has no hips to follow."));
   }
 
   // The pose under this one, then the target as it stands in it.
@@ -538,15 +537,16 @@ void PhRetargetComponent3d::onUpdateContent() {
   const PhHumanoidNodes3d &nodes = figure.nodes;
   if (!nodes[static_cast<size_t>(PhHumanoidBone::Hips)]) {
     impl.letGo();
-    return impl.report("No hips found under this node: name them in a "
-                       "Humanoid component.");
+    return impl.report(
+        PhDiagnostic::error("No hips found under this node: name them in a "
+                            "Humanoid component."));
   }
   std::array<PhQuaternionf, kPhHumanoidBoneCount> underTurn;
   for (size_t b = 0; b < kPhHumanoidBoneCount; ++b)
     if (nodes[b])
       underTurn[b] = impl.pose.under(*nodes[b]);
   if (impl.weight <= 0.0)
-    return impl.report("Weight 0: the pose under it.");
+    return impl.report(PhDiagnostic::info("Weight 0: the pose under it."));
   const PhHumanoidPose target = phHumanoidPoseOf(*root, figure);
 
   PhHumanoidRetargetOptions options;
@@ -831,9 +831,11 @@ void PhRetargetComponent3d::onUpdateContent() {
     resize(*impl.size);
 
   if (freeze)
-    return impl.report("No one seen: holding the last pose.");
+    return impl.report(
+        PhDiagnostic::info("No one seen: holding the last pose."));
   if (!present && followed == 0)
-    return impl.report("No one seen: back to the pose under.");
+    return impl.report(
+        PhDiagnostic::info("No one seen: back to the pose under."));
 
   // Fitted to the points: the joints on what the source has seen, the feet
   // planted where it has not seen them, from the pose just turned.
@@ -1056,7 +1058,7 @@ void PhRetargetComponent3d::onUpdateContent() {
     }
   }
   limitNeckAndHead();
-  impl.report(
+  impl.report(PhDiagnostic::ok(
       std::format("Following {} bones{}{}{}{}.", followed,
                   result.hipsPosition && lowerBody
                       ? std::format(", hips moved at {:.2f}x", result.scale)
@@ -1065,7 +1067,7 @@ void PhRetargetComponent3d::onUpdateContent() {
                   reaching ? std::format(", {} hand{} reaching", reaching,
                                          reaching > 1 ? "s" : "")
                            : std::string(),
-                  fitted));
+                  fitted)));
 }
 
 void PhRetargetComponent3d::onLoad() {

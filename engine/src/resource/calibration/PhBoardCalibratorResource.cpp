@@ -44,25 +44,14 @@ struct PhBoardCalibratorResource::Impl {
   PhRef<PhLensCalibratorResource> lensCalibrator;
   std::vector<PhBoardDetection> latest;
   PhCameraIntrinsics frameLens;
-  std::string status = "Not in use.";
   std::atomic<uint64_t> seen{0};
   std::shared_ptr<PhCameraSensor> output =
       std::make_shared<PhCameraSensor>("Annotated");
-  std::jthread worker;
-
-  void report(std::string text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = std::move(text);
-    }
-    owner->notifyPropertyChanged("status");
+  void report(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   void run(std::stop_token stop) {
-    PhThread::setCurrentThreadName("Board Calibrator");
-    PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
     uint64_t looked = 0;
     while (!stop.stop_requested()) {
       std::shared_ptr<PhCameraSensor> picture;
@@ -74,9 +63,9 @@ struct PhBoardCalibratorResource::Impl {
       auto *server =
           PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
       if (!picture || !server || !server->hasProvider()) {
-        report(!picture ? "Choose a camera."
-                        : "Nothing here can find a board: enable the OpenCV "
-                          "plugin.");
+        report(!picture ? PhDiagnostic::info("Choose a camera.")
+                        : PhDiagnostic::error("Nothing here can find a board: "
+                                              "enable the OpenCV plugin."));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         continue;
       }
@@ -122,12 +111,7 @@ PhBoardCalibratorResource::PhBoardCalibratorResource()
   setSensors({_impl->output});
 }
 
-PhBoardCalibratorResource::~PhBoardCalibratorResource() {
-  if (_impl->worker.joinable()) {
-    _impl->worker.request_stop();
-    _impl->worker.join();
-  }
-}
+PhBoardCalibratorResource::~PhBoardCalibratorResource() { stopWorker(); }
 
 PhRef<PhSensorSourceResource> PhBoardCalibratorResource::getCamera() const {
   return _impl->camera.shared();
@@ -170,11 +154,6 @@ void PhBoardCalibratorResource::setLensCalibrator(
   notifyPropertyChanged("lensCalibrator");
 }
 
-std::string PhBoardCalibratorResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
-}
-
 uint64_t PhBoardCalibratorResource::getPicturesSeen() const {
   return _impl->seen;
 }
@@ -194,23 +173,19 @@ PhCameraIntrinsics PhBoardCalibratorResource::cameraLens(int width,
                                     : PhCameraIntrinsics{};
 }
 
-void PhBoardCalibratorResource::say(const std::string &text) {
-  _impl->report(text);
+void PhBoardCalibratorResource::say(PhDiagnostic diagnostic) {
+  _impl->report(std::move(diagnostic));
 }
 
 void PhBoardCalibratorResource::onEnable() {
-  _impl->report("Looking.");
-  _impl->worker = std::jthread(
-      [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
+  _impl->report(PhDiagnostic::info("Looking."));
+  startWorker(
+      "Board Calibrator",
+      [impl = _impl.get()](std::stop_token stop) { impl->run(stop); },
+      PhThread::Priority::Low);
 }
 
-void PhBoardCalibratorResource::onDisable() {
-  if (_impl->worker.joinable()) {
-    _impl->worker.request_stop();
-    _impl->worker.join();
-  }
-  _impl->report("Not in use.");
-}
+void PhBoardCalibratorResource::onDisable() { stopWorker(); }
 
 PH_REGISTRATION {
   PhType<PhBoardCalibratorResource>("BoardCalibratorResource")
@@ -235,7 +210,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The Lens Calibrator that solved this camera's lens. With none, "
             "what the camera says of itself.")
-      .meta(PhMeta::WorkflowStep, "setup")
-      .readonly_property("status", &PhBoardCalibratorResource::getStatus)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::WorkflowStep, "setup");
 }

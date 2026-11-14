@@ -157,8 +157,7 @@ std::shared_ptr<PhViscaCameraResource> cameraAt(const NetworkHead &head) {
 }
 
 float angleBetween(const PhQuaternionf &a, const PhQuaternionf &b) {
-  return static_cast<float>(a.toEigen().angularDistance(b.toEigen()) /
-                            kRadian);
+  return static_cast<float>(a.toEigen().angularDistance(b.toEigen()) / kRadian);
 }
 
 } // namespace
@@ -168,9 +167,8 @@ float angleBetween(const PhQuaternionf &a, const PhQuaternionf &b) {
 TEST(PhVisca, WrapsAsTheListSays) {
   // A VISCA command 81 01 04 38 02 FF, sequence 1: payload type 01 00, length
   // 00 06, sequence 00 00 00 01.
-  const std::string data =
-      phViscaWrap({kPhViscaCommand, 1, bytes({0x81, 0x01, 0x04, 0x38, 0x02,
-                                              0xFF})});
+  const std::string data = phViscaWrap(
+      {kPhViscaCommand, 1, bytes({0x81, 0x01, 0x04, 0x38, 0x02, 0xFF})});
   EXPECT_EQ(data, bytes({0x01, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x01, 0x81,
                          0x01, 0x04, 0x38, 0x02, 0xFF}));
   const auto back = phViscaUnwrap(data);
@@ -218,9 +216,8 @@ TEST(PhVisca, ReadsTheReplies) {
 TEST(PhVisca, NibblesCarrySignedPositions) {
   EXPECT_EQ(phViscaNibbles(0xDE00, 4), bytes({0x0D, 0x0E, 0x00, 0x00}));
   // -170 degrees is DE00h.
-  EXPECT_EQ(phViscaSigned(phViscaFromNibbles(bytes({0x0D, 0x0E, 0x00, 0x00}),
-                                             0, 4),
-                          16),
+  EXPECT_EQ(phViscaSigned(
+                phViscaFromNibbles(bytes({0x0D, 0x0E, 0x00, 0x00}), 0, 4), 16),
             -8704);
   EXPECT_EQ(phViscaSigned(0x1200, 16), 4608);
 }
@@ -241,7 +238,7 @@ TEST(PhViscaCamera, ReportsWhereTheHeadPoints) {
   auto pose = camera->find<PhPoseSensor>();
   auto lens = camera->find<PhLensEncoderSensor>();
   ASSERT_TRUE(waitFor([&] { return pose->frameCount() > 0; }))
-      << camera->getStatus();
+      << camera->getStatus().message;
   EXPECT_LT(angleBetween(pose->latest()->rotation, phPtzRotation(45.0, -10.0)),
             1e-3f);
   ASSERT_TRUE(waitFor([&] { return lens->frameCount() > 0; }));
@@ -251,8 +248,8 @@ TEST(PhViscaCamera, ReportsWhereTheHeadPoints) {
   EXPECT_NEAR(lens->latest()->iris, 1.0f, 1e-4f);
   EXPECT_TRUE(waitFor([&] { return camera->isStreaming(); }));
   EXPECT_TRUE(waitFor([&] {
-    return camera->getStatus().find("answers at") != std::string::npos;
-  })) << camera->getStatus();
+    return camera->getStatus().message.find("answers at") != std::string::npos;
+  })) << camera->getStatus().message;
   camera->disable();
 }
 
@@ -296,10 +293,11 @@ TEST(PhViscaCamera, ASpeedThatIsNotRenewedStops) {
   NetworkHead head;
   auto camera = cameraAt(head);
   camera->enable();
-  ASSERT_TRUE(waitFor(
-      [&] { return camera->find<PhPoseSensor>()->frameCount() > 0; }));
+  ASSERT_TRUE(
+      waitFor([&] { return camera->find<PhPoseSensor>()->frameCount() > 0; }));
   // 45 degrees a second to the left: step 0Dh (47).
-  camera->findActuator("Pan Speed")->command(static_cast<float>(-45.0 * kRadian));
+  camera->findActuator("Pan Speed")
+      ->command(static_cast<float>(-45.0 * kRadian));
   const std::string left =
       bytes({0x81, 0x01, 0x06, 0x01, 0x0D, 0x01, 0x01, 0x03, 0xFF});
   const std::string stop =
@@ -326,13 +324,13 @@ TEST(PhViscaCamera, AHeadThatDoesNotAnswerSaysSo) {
   auto camera = cameraAt(head);
   camera->enable();
   EXPECT_TRUE(waitFor([&] {
-    return camera->getStatus().find("no answer") != std::string::npos;
-  })) << camera->getStatus();
+    return camera->getStatus().message.find("no answer") != std::string::npos;
+  })) << camera->getStatus().message;
   EXPECT_FALSE(camera->isStreaming());
   // And comes back when it does.
   head.quiet = false;
   EXPECT_TRUE(waitFor([&] { return camera->isStreaming(); }, 4000))
-      << camera->getStatus();
+      << camera->getStatus().message;
   camera->disable();
 }
 
@@ -389,7 +387,7 @@ TEST(PhViscaCamera, SpeaksBareVISCAOnASerialLine) {
   camera->enable();
   auto pose = camera->find<PhPoseSensor>();
   ASSERT_TRUE(waitFor([&] { return pose->frameCount() > 0; }))
-      << camera->getStatus();
+      << camera->getStatus().message;
   EXPECT_LT(angleBetween(pose->latest()->rotation, phPtzRotation(-50.0, 20.0)),
             1e-3f);
   camera->findActuator("Zoom")->command(1.0f);

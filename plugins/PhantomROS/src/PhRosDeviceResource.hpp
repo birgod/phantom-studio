@@ -41,8 +41,7 @@
 // stop.
 class PhRosDeviceResource : public PhDeviceResource {
 public:
-  // The running part and its settings. Public so the module's registry of
-  // live devices (stopAll) can hold it; opaque (defined in the .cpp).
+  // The running part and its settings, opaque (defined in the .cpp).
   struct Impl;
 
 private:
@@ -116,18 +115,11 @@ public:
   // stays as TF names it.
   static PhMatrix4f rosToDevice(const PhMatrix4f &sensorToBase);
 
-  // What the device is doing: running, or what keeps it from it.
-  std::string getStatus() const;
-
   // Splits one line of node arguments the way a shell would: on whitespace,
   // with double quotes keeping a value with spaces in one piece.
   static std::vector<std::string> splitArguments(const std::string &line);
   // The camera_info beside an image topic: its last name replaced.
   static std::string siblingCameraInfo(const std::string &imageTopic);
-
-  // Stop every device this module is running. Called by the plugin before it
-  // is unloaded: their subscriptions call into this module.
-  static void stopAll();
 
 protected:
   void onEnable() override;

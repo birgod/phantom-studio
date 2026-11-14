@@ -67,7 +67,8 @@ float PhFeetechServo::highest() const {
 }
 
 std::vector<PhFeetechServo>
-phFeetechParseServos(const std::string &text, std::vector<std::string> *errors) {
+phFeetechParseServos(const std::string &text,
+                     std::vector<std::string> *errors) {
   std::vector<PhFeetechServo> servos;
   std::set<int> ids;
   std::set<std::string> names;
@@ -106,8 +107,8 @@ phFeetechParseServos(const std::string &text, std::vector<std::string> *errors) 
         servo.velocity = true;
       } else if (word == "reverse") {
         servo.reversed = true;
-      } else if (key == "zero" && parse(value, servo.zero) &&
-                 servo.zero >= 0 && servo.zero <= kLastStep) {
+      } else if (key == "zero" && parse(value, servo.zero) && servo.zero >= 0 &&
+                 servo.zero <= kLastStep) {
       } else if (key == "min" && parse(value, angle)) {
         servo.min = angle;
       } else if (key == "max" && parse(value, angle)) {
@@ -143,10 +144,10 @@ std::string phFeetechSetZeros(const std::string &text,
       out += '\n';
     const auto words = wordsOf(line);
     int id = -1;
-    const auto zero = !words.empty() && parse(words[0], id) && id >= 0 &&
-                              id < 256
-                          ? zeros.find(static_cast<uint8_t>(id))
-                          : zeros.end();
+    const auto zero =
+        !words.empty() && parse(words[0], id) && id >= 0 && id < 256
+            ? zeros.find(static_cast<uint8_t>(id))
+            : zeros.end();
     if (zero == zeros.end()) {
       out += line;
       continue;

@@ -492,7 +492,7 @@ TEST_F(RosRuntimeTest, RunsACameraNodeAsADevice) {
     frame = camera->latest();
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
-  const std::string status = device->getStatus();
+  const std::string status = device->getStatus().message;
   device->disable();
   ASSERT_TRUE(frame) << "no frame; device status: " << status;
   ASSERT_TRUE(frame->image);
@@ -530,7 +530,7 @@ TEST_F(RosRuntimeTest, PlacesSensorsWhereTfSaysTheyAre) {
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
-  const std::string status = device->getStatus();
+  const std::string status = device->getStatus().message;
   device->disable();
   EXPECT_NEAR(pose(2, 3), 0.5f, 1e-4f) << "device status: " << status;
   EXPECT_NEAR(pose(0, 3), 0.0f, 1e-4f);
@@ -583,7 +583,7 @@ TEST_F(RosRuntimeTest, RunsACommandAsAChildProcessAndEndsItWithTheDevice) {
   while (std::chrono::steady_clock::now() < deadline &&
          camera->frameCount() < 3)
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  const std::string status = device->getStatus();
+  const std::string status = device->getStatus().message;
   EXPECT_GE(camera->frameCount(), 3u) << "device status: " << status;
   EXPECT_EQ(runningCount("cam2image"), before + 1);
 
@@ -619,7 +619,7 @@ TEST_F(RosRuntimeTest, RunsAPythonNodeAsAChildProcess) {
       std::chrono::steady_clock::now() + std::chrono::seconds(40);
   while (std::chrono::steady_clock::now() < deadline && !seen())
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  const std::string status = device->getStatus();
+  const std::string status = device->getStatus().message;
   device->disable();
   ASSERT_TRUE(seen()) << "device status: " << status;
 }
@@ -752,7 +752,7 @@ TEST_F(RosRuntimeTest, TfComponentMovesItsNodeToTheFrame) {
     follower->updateContent();
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
-  const std::string status = follower->getStatus();
+  const std::string status = follower->getStatus().message;
   follower->unload();
   device->disable();
 

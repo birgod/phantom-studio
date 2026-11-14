@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhDiagnostic.hpp"
 #include "PhFreeDReceiverResource.hpp"
 #include <PhComponent3d.hpp>
 #include <PhRef.hpp>
@@ -66,7 +67,7 @@ public:
   int getIrisClosed() const;
   void setIrisClosed(int raw);
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   void lateUpdateContent() override;
 

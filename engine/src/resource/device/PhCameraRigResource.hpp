@@ -91,7 +91,6 @@ public:
   bool isBusy() const;
   bool isSolved() const;
 
-  std::string getStatus() const;
   // What came of each overlap in the last solve, a line each.
   std::string getReport() const;
   float getRmsDegrees() const;

@@ -59,5 +59,4 @@ public:
   PhProjectionSamples getCrossedSamples() const;
   double getRms() const;
   std::string getSolution() const;
-  std::string getStatus() const;
 };

@@ -26,9 +26,6 @@ constexpr int64_t kQuietNs = 2'000'000'000;
 // Long enough to look a good second back at the field rate.
 constexpr size_t kHistory = 256;
 
-std::mutex gLiveMutex;
-std::set<PhFreeDReceiverResource *> gLive;
-
 float ringAt(int raw, int low, int high) {
   if (low == high)
     return 0.0f;
@@ -71,6 +68,8 @@ struct PhFreeDReceiverResource::Impl {
   std::atomic<int> rawFocus{0};
   std::atomic<int> rawSpare{0};
   std::atomic<int64_t> lastPacketNs{0};
+  // The same moment on the device's clock, for its silence.
+  std::atomic<PhDeviceResource::Clock::rep> lastHeard{0};
 
   std::mutex mutex; // the stream's state below
   PhArrivalClock clock;
@@ -85,17 +84,6 @@ struct PhFreeDReceiverResource::Impl {
   PhNetworkServer::UdpSubscription subscription = 0;
   PhSerialServer *serial = nullptr;
   PhSerialServer::Subscription serialSubscription = 0;
-  std::jthread watchdog;
-
-  mutable std::mutex statusMutex;
-  std::string status = "Not in use.";
-  bool report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    if (status == text)
-      return false;
-    status = std::move(text);
-    return true;
-  }
 
   void forgetStream() {
     std::lock_guard lock(mutex);
@@ -142,8 +130,10 @@ struct PhFreeDReceiverResource::Impl {
       following = packet.camera;
       publish(packet, clock.note(now));
     }
-    if (!packets.empty())
+    if (!packets.empty()) {
       lastPacketNs = now;
+      lastHeard = PhDeviceResource::Clock::now().time_since_epoch().count();
+    }
   }
 
   void publish(const PhFreeDPacket &packet, int64_t timeNs) {
@@ -194,95 +184,61 @@ struct PhFreeDReceiverResource::Impl {
     return text;
   }
 
-  bool listenToNetwork() {
+  // Listening, or why not in `why`; a step of the person's is said on the
+  // status, with `why` empty.
+  bool listenToNetwork(std::string &why) {
     server = injected ? injected
                       : PhEngine::getInstance().getSubsystem<PhNetworkServer>();
     if (!server) {
-      report("No network.");
+      why = "No network.";
       return false;
     }
     subscription = server->subscribeUdp(
         static_cast<uint16_t>(port),
         [this](const std::string &data, const PhEndpoint &) { receive(data); });
     if (!subscription) {
-      report(std::format("Cannot listen on UDP port {}: another program may "
-                         "hold it.",
-                         port));
-      PH_LOG_WARN("FreeD: cannot listen on UDP port {}", port);
+      why = std::format("Cannot listen on UDP port {}: another program may "
+                        "hold it.",
+                        port);
       return false;
     }
     return true;
   }
 
-  bool listenToSerial() {
+  bool listenToSerial(std::string &why) {
     if (serialPort.empty()) {
-      report("No serial port: Serial Port names the line the head is on.");
+      owner->status().info("Choose the serial port the head is on.");
       return false;
     }
     serial = injectedSerial
                  ? injectedSerial
                  : PhEngine::getInstance().getSubsystem<PhSerialServer>();
     if (!serial) {
-      report("No serial ports.");
+      why = "No serial ports.";
       return false;
     }
-    serialSubscription = serial->subscribe(
-        serialPort, phFreeDSerialLine(),
-        [this](const std::string &chunk) { receive(chunk); });
+    serialSubscription =
+        serial->subscribe(serialPort, phFreeDSerialLine(),
+                          [this](const std::string &chunk) { receive(chunk); });
     if (!serialSubscription) {
-      report(std::format("Cannot open serial port {}: it may not be there, or "
-                         "be open at another speed.",
-                         serialPort));
-      PH_LOG_WARN("FreeD: cannot open serial port {}", serialPort);
+      why = std::format("Cannot open serial port {}: it may not be there, or "
+                        "be open at another speed.",
+                        serialPort);
       return false;
     }
     return true;
   }
 
-  void start() {
-    stop();
+  bool start(std::string &why) {
     forgetStream();
     lastPacketNs = 0;
-    if (!(transport == PhFreeDTransport::Serial ? listenToSerial()
-                                                : listenToNetwork()))
-      return;
-    report(std::format("Listening on {}; nothing heard yet.", where()));
-    watchdog = std::jthread([this](std::stop_token stop) {
-      int64_t lastCleared = PhFrameStamp::now();
-      while (!stop.stop_requested()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        const int64_t last = lastPacketNs;
-        const int64_t now = PhFrameStamp::now();
-        const bool streaming = last != 0 && now - last < kQuietNs;
-        if (streaming != owner->isStreaming()) {
-          owner->setStreaming(streaming);
-          if (!streaming) {
-            // Whoever comes back is free to be someone else, and the gap is
-            // not the rhythm.
-            std::lock_guard lock(mutex);
-            following = -1;
-            clock.reset();
-          }
-        }
-        if (report(describe()))
-          owner->notifyPropertyChanged("status");
-        // A camera switched off stops being mentioned.
-        if (now - lastCleared >= kQuietNs) {
-          lastCleared = now;
-          std::lock_guard lock(mutex);
-          heard.clear();
-          if (following >= 0)
-            heard.insert(following);
-        }
-      }
-    });
+    lastHeard = 0;
+    std::lock_guard lock(mutex);
+    return transport == PhFreeDTransport::Serial ? listenToSerial(why)
+                                                 : listenToNetwork(why);
   }
 
   void stop() {
-    if (watchdog.joinable()) {
-      watchdog.request_stop();
-      watchdog.join();
-    }
     if (server && subscription)
       server->unsubscribeUdp(subscription);
     if (serial && serialSubscription)
@@ -291,63 +247,129 @@ struct PhFreeDReceiverResource::Impl {
     subscription = 0;
     serial = nullptr;
     serialSubscription = 0;
-    owner->setStreaming(false);
   }
 };
+
+namespace {
+
+using Clock = PhDeviceResource::Clock;
+
+// Listening: packets arrive on the network's or the serial port's thread, and
+// a turn here, four times a second, says what is being heard.
+class ReceiverDriver final : public PhDeviceResource::Driver {
+public:
+  ReceiverDriver(PhFreeDReceiverResource::Impl &impl, PhStatus &status)
+      : _impl(impl), _status(status) {}
+  ~ReceiverDriver() override { _impl.stop(); }
+
+  Clock::time_point lastHeard() const override {
+    const auto heard = _impl.lastHeard.load();
+    return heard ? Clock::time_point(Clock::duration(heard))
+                 : Clock::time_point{};
+  }
+  std::string describe() const override {
+    std::lock_guard lock(_impl.mutex);
+    return _impl.where();
+  }
+
+  bool pump(std::chrono::milliseconds) override {
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    const int64_t last = _impl.lastPacketNs;
+    const int64_t now = PhFrameStamp::now();
+    const bool heard = last != 0 && now - last < kQuietNs;
+    if (heard)
+      _status.ok(_impl.describe());
+    else if (_wasHeard) {
+      // Whoever comes back is free to be someone else, and the gap is not the
+      // rhythm.
+      std::lock_guard lock(_impl.mutex);
+      _impl.following = -1;
+      _impl.clock.reset();
+    }
+    _wasHeard = heard;
+    // A camera switched off stops being mentioned.
+    if (now - _lastCleared >= kQuietNs) {
+      _lastCleared = now;
+      std::lock_guard lock(_impl.mutex);
+      _impl.heard.clear();
+      if (_impl.following >= 0)
+        _impl.heard.insert(_impl.following);
+    }
+    return true;
+  }
+
+private:
+  PhFreeDReceiverResource::Impl &_impl;
+  PhStatus &_status;
+  bool _wasHeard = false;
+  int64_t _lastCleared = PhFrameStamp::now();
+};
+
+} // namespace
 
 PhFreeDReceiverResource::PhFreeDReceiverResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->pose, _impl->lens});
   _impl->pose->setToDevice(phSensorOpticalToScene());
-  std::lock_guard lock(gLiveMutex);
-  gLive.insert(this);
 }
 
-PhFreeDReceiverResource::~PhFreeDReceiverResource() {
-  {
-    std::lock_guard lock(gLiveMutex);
-    gLive.erase(this);
-  }
-  _impl->stop();
+PhFreeDReceiverResource::~PhFreeDReceiverResource() { stopDriver(); }
+
+std::unique_ptr<PhDeviceResource::Driver>
+PhFreeDReceiverResource::openDriver(std::string &why) {
+  if (!_impl->start(why))
+    return nullptr;
+  return std::make_unique<ReceiverDriver>(*_impl, status());
 }
 
+std::chrono::milliseconds PhFreeDReceiverResource::silenceTimeout() const {
+  return std::chrono::milliseconds(kQuietNs / 1'000'000);
+}
+
+// The listener reads these under the stream's lock, on its own thread.
 PhFreeDTransport PhFreeDReceiverResource::getTransport() const {
+  std::lock_guard lock(_impl->mutex);
   return _impl->transport;
 }
 void PhFreeDReceiverResource::setTransport(PhFreeDTransport transport) {
-  if (_impl->transport == transport)
-    return;
-  // receive() reads it on the listener's thread: no listener while it changes.
-  _impl->stop();
-  _impl->transport = transport;
-  if (isEnabled())
-    _impl->start();
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->transport == transport)
+      return;
+    _impl->transport = transport;
+  }
+  restartDriver();
   notifyPropertyChanged("transport");
 }
 
-int PhFreeDReceiverResource::getPort() const { return _impl->port; }
+int PhFreeDReceiverResource::getPort() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->port;
+}
 void PhFreeDReceiverResource::setPort(int port) {
-  if (_impl->port == port)
-    return;
-  // The watchdog reads it: nothing listens while it changes.
-  _impl->stop();
-  _impl->port = port;
-  if (isEnabled())
-    _impl->start();
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->port == port)
+      return;
+    _impl->port = port;
+  }
+  restartDriver();
   notifyPropertyChanged("port");
 }
 
-const std::string &PhFreeDReceiverResource::getSerialPort() const {
+std::string PhFreeDReceiverResource::getSerialPort() const {
+  std::lock_guard lock(_impl->mutex);
   return _impl->serialPort;
 }
 void PhFreeDReceiverResource::setSerialPort(const std::string &path) {
-  if (_impl->serialPort == path)
-    return;
-  _impl->stop();
-  _impl->serialPort = path;
-  if (isEnabled())
-    _impl->start();
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->serialPort == path)
+      return;
+    _impl->serialPort = path;
+  }
+  restartDriver();
   notifyPropertyChanged("serialPort");
 }
 
@@ -397,30 +419,12 @@ void PhFreeDReceiverResource::markZoomTele() { setZoomTele(_impl->rawZoom); }
 void PhFreeDReceiverResource::markFocusNear() { setFocusNear(_impl->rawFocus); }
 void PhFreeDReceiverResource::markFocusFar() { setFocusFar(_impl->rawFocus); }
 
-std::string PhFreeDReceiverResource::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
-}
-
 void PhFreeDReceiverResource::setNetworkServer(PhNetworkServer *server) {
   _impl->injected = server;
 }
 
 void PhFreeDReceiverResource::setSerialServer(PhSerialServer *server) {
   _impl->injectedSerial = server;
-}
-
-void PhFreeDReceiverResource::stopAll() {
-  std::lock_guard lock(gLiveMutex);
-  for (auto *receiver : gLive)
-    receiver->_impl->stop();
-}
-
-void PhFreeDReceiverResource::onEnable() { _impl->start(); }
-
-void PhFreeDReceiverResource::onDisable() {
-  _impl->stop();
-  _impl->report("Not in use.");
 }
 
 PH_REGISTRATION {
@@ -519,7 +523,5 @@ PH_REGISTRATION {
       .method("markFocusFar", &PhFreeDReceiverResource::markFocusFar)
       .meta(PhMeta::AssetAction, "Focus Is Far")
       .meta(PhMeta::Description,
-            "With the focus ring at its far end: makes this position 1.")
-      .readonly_property("status", &PhFreeDReceiverResource::getStatus)
-      .meta(PhMeta::Transient, true);
+            "With the focus ring at its far end: makes this position 1.");
 }

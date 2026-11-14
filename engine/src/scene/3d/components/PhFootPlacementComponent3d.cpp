@@ -71,14 +71,9 @@ struct PhFootPlacementComponent3d::Impl {
   Quat tilt[2] = {Quat::Identity(), Quat::Identity()};
   bool settled = false;
   Clock::time_point last;
-
-  mutable std::mutex statusMutex;
-  std::string status;
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
-  void stop(std::string why) {
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
+  void stop(PhDiagnostic why) {
     pose.release();
     settled = false;
     report(std::move(why));
@@ -86,7 +81,9 @@ struct PhFootPlacementComponent3d::Impl {
 };
 
 PhFootPlacementComponent3d::PhFootPlacementComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhFootPlacementComponent3d::~PhFootPlacementComponent3d() = default;
 
@@ -143,9 +140,8 @@ void PhFootPlacementComponent3d::setSmoothing(double seconds) {
   notifyPropertyChanged("smoothing");
 }
 
-std::string PhFootPlacementComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhFootPlacementComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 void PhFootPlacementComponent3d::onUpdateContent() {
@@ -154,7 +150,7 @@ void PhFootPlacementComponent3d::onUpdateContent() {
   PhNode3d *root = getNode();
   auto *scene = root ? dynamic_cast<PhScene3d *>(root->getScene()) : nullptr;
   if (!scene)
-    return impl.stop("Not in a 3D scene.");
+    return impl.stop(PhDiagnostic::error("Not in a 3D scene."));
 
   const PhHumanoidFigure3d &figure = phHumanoidFigureOf(*root, impl.map);
   const auto nodeOf = [&](PhHumanoidBone bone) {
@@ -163,12 +159,13 @@ void PhFootPlacementComponent3d::onUpdateContent() {
   PhNode3d *hips = nodeOf(PhHumanoidBone::Hips);
   for (const Leg &leg : kLegs)
     if (!nodeOf(leg.upper) || !nodeOf(leg.lower) || !nodeOf(leg.foot))
-      return impl.stop(std::format(
+      return impl.stop(PhDiagnostic::error(std::format(
           "No {} leg found (upper leg, lower leg, foot): name them in a "
           "Humanoid component.",
-          leg.name));
+          leg.name)));
   if (!hips)
-    return impl.stop("No hips found: name them in a Humanoid component.");
+    return impl.stop(PhDiagnostic::error(
+        "No hips found: name them in a Humanoid component."));
 
   // The pose under this one, with every bone it moves back where that puts it.
   impl.pose.under(*hips);
@@ -179,7 +176,7 @@ void PhFootPlacementComponent3d::onUpdateContent() {
   }
   if (impl.weight <= 0.0) {
     impl.settled = false;
-    return impl.report("Weight 0: the pose under it.");
+    return impl.report(PhDiagnostic::info("Weight 0: the pose under it."));
   }
 
   // How far to go towards where the ground says this step.
@@ -294,7 +291,9 @@ void PhFootPlacementComponent3d::onUpdateContent() {
                                                      : "right foot");
   if (missed > 1e-3)
     text += std::format("; a foot is {:.1f} cm short", missed * 100.0);
-  impl.report(text + ".");
+  impl.report(grounded[0] && grounded[1] && missed <= 1e-3
+                  ? PhDiagnostic::ok(text + ".")
+                  : PhDiagnostic::warning(text + "."));
 }
 
 void PhFootPlacementComponent3d::onLoad() {

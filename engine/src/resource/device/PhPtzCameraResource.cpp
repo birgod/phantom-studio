@@ -10,8 +10,6 @@
 #include <format>
 #include <mutex>
 #include <numbers>
-#include <stop_token>
-#include <thread>
 #include <vector>
 
 namespace {
@@ -19,7 +17,6 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr double kDegree = 180.0 / std::numbers::pi;
-constexpr auto kRetry = std::chrono::seconds(1);
 // A head that misses this many rounds in a row is opened again.
 constexpr int kMissesBeforeReopening = 3;
 // A speed not commanded again in this long stops.
@@ -58,14 +55,6 @@ struct PhPtzCameraResource::Impl {
   // When a non-zero speed was last commanded: it lapses.
   int64_t speedCommandedNs = 0;
   bool turning = false;
-  uint64_t revision = 1;
-  std::string status = "Not in use";
-  std::jthread driver;
-
-  void setStatus(std::string text) {
-    std::lock_guard lock(mutex);
-    status = std::move(text);
-  }
 
   void command(const std::function<void(PhPtzCommand &)> &change) {
     {
@@ -172,137 +161,74 @@ struct PhPtzCameraResource::Impl {
     if (known.autoFocus)
       autoFocus->setFeedback(*known.autoFocus ? 1.0f : 0.0f);
   }
-
-  void run(std::stop_token stop) {
-    std::unique_ptr<PhPtzCamera> camera;
-    uint64_t runningRevision = 0;
-    std::string failure;
-    auto nextAttempt = Clock::time_point{};
-    int misses = 0;
-    PhPtzReading known;
-    int answers = 0;
-    auto windowStart = Clock::now();
-    double rateHz = 0.0;
-
-    auto wait = [&](Clock::duration duration) {
-      std::unique_lock lock(mutex);
-      wake.wait_for(lock, stop, duration, [] { return false; });
-    };
-    auto close = [&] {
-      camera.reset();
-      owner->setStreaming(false);
-      misses = 0;
-    };
-
-    while (!stop.stop_requested()) {
-      uint64_t wanted;
-      {
-        std::lock_guard lock(mutex);
-        wanted = revision;
-      }
-      if (wanted != runningRevision) {
-        close();
-        nextAttempt = {};
-      }
-      if (!camera) {
-        if (Clock::now() < nextAttempt) {
-          wait(std::chrono::milliseconds(100));
-          continue;
-        }
-        std::string why;
-        try {
-          camera = owner->openCamera(why);
-        } catch (const std::exception &e) {
-          why = e.what();
-        }
-        runningRevision = wanted;
-        if (!camera) {
-          if (why != failure)
-            PH_LOG_WARN("PTZ: {} -- retrying", why);
-          failure = why;
-          setStatus(why);
-          nextAttempt = Clock::now() + kRetry;
-          continue;
-        }
-        failure.clear();
-        known = {};
-        answers = 0;
-        rateHz = 0.0;
-        windowStart = Clock::now();
-        setStatus(std::format("Asking {}", camera->source()));
-      }
-
-      const auto roundStart = Clock::now();
-      std::string error;
-      bool fine = true;
-      try {
-        if (PhPtzCommand command = take(); !command.empty())
-          fine = camera->apply(command, error);
-        PhPtzReading reading;
-        if (fine && camera->read(reading, error)) {
-          misses = 0;
-          ++answers;
-          owner->setStreaming(true);
-          publish(reading, known);
-        } else {
-          fine = ++misses < kMissesBeforeReopening;
-          owner->setStreaming(false);
-        }
-      } catch (const std::exception &e) {
-        error = e.what();
-        fine = false;
-      }
-      if (!fine) {
-        const std::string why =
-            std::format("{}: {}", camera->source(),
-                        error.empty() ? "no answer" : error);
-        if (why != failure)
-          PH_LOG_WARN("PTZ: {}", why);
-        failure = why;
-        setStatus(why);
-        close();
-        nextAttempt = Clock::now() + kRetry;
-        continue;
-      }
-
-      const auto now = Clock::now();
-      if (now - windowStart >= std::chrono::seconds(1)) {
-        rateHz = answers / std::chrono::duration<double>(now - windowStart)
-                               .count();
-        answers = 0;
-        windowStart = now;
-        setStatus(
-            std::format("{} answers at {:.1f} Hz", camera->source(), rateHz));
-      }
-      // The protocol's own pace; a command cuts the wait short.
-      const auto due = roundStart + camera->interval();
-      std::unique_lock lock(mutex);
-      wake.wait_until(lock, stop, due, [&] { return !pending.empty(); });
-    }
-    close();
-  }
-
-  void start() {
-    if (driver.joinable())
-      return;
-    driver = std::jthread([this](std::stop_token stop) { run(stop); });
-  }
-
-  void stop() {
-    if (!driver.joinable())
-      return;
-    driver.request_stop();
-    wake.notify_all();
-    driver.join();
-    driver = {};
-    setStatus("Not in use");
-  }
 };
 
 namespace {
 
-std::mutex g_liveMutex;
-std::vector<std::weak_ptr<PhPtzCameraResource::Impl>> g_live;
+// The head as the device's thread runs it: a round sends what was commanded
+// and reads where it got to, at the protocol's pace.
+class PtzDriver final : public PhDeviceResource::Driver {
+public:
+  PtzDriver(PhPtzCameraResource::Impl &impl, PhStatus &status,
+            std::unique_ptr<PhPtzCamera> camera)
+      : _impl(impl), _status(status), _camera(std::move(camera)) {}
+
+  bool pump(std::chrono::milliseconds) override {
+    const auto roundStart = Clock::now();
+    std::string error;
+    bool fine = true;
+    try {
+      if (PhPtzCommand command = _impl.take(); !command.empty())
+        fine = _camera->apply(command, error);
+      PhPtzReading reading;
+      if (fine && _camera->read(reading, error)) {
+        _misses = 0;
+        ++_answers;
+        _heard = Clock::now();
+        _impl.publish(reading, _known);
+      } else {
+        fine = ++_misses < kMissesBeforeReopening;
+      }
+    } catch (const std::exception &e) {
+      error = e.what();
+      fine = false;
+    }
+    if (!fine) {
+      _status.error(std::format("{}: {}", _camera->source(),
+                                error.empty() ? "no answer" : error));
+      return false;
+    }
+
+    const auto now = Clock::now();
+    if (now - _windowStart >= std::chrono::seconds(1)) {
+      const double rate =
+          _answers / std::chrono::duration<double>(now - _windowStart).count();
+      _answers = 0;
+      _windowStart = now;
+      _status.ok(
+          std::format("{} answers at {:.1f} Hz", _camera->source(), rate));
+    }
+    // The protocol's own pace; a command cuts the wait short.
+    const auto due = roundStart + _camera->interval();
+    std::unique_lock lock(_impl.mutex);
+    _impl.wake.wait_until(lock, due, [&] { return !_impl.pending.empty(); });
+    return true;
+  }
+  Clock::time_point lastHeard() const override { return _heard; }
+  std::string describe() const override {
+    return std::format("Asking {}", _camera->source());
+  }
+
+private:
+  PhPtzCameraResource::Impl &_impl;
+  PhStatus &_status;
+  std::unique_ptr<PhPtzCamera> _camera;
+  PhPtzReading _known;
+  int _misses = 0;
+  int _answers = 0;
+  Clock::time_point _heard{};
+  Clock::time_point _windowStart = Clock::now();
+};
 
 } // namespace
 
@@ -314,46 +240,20 @@ PhPtzCameraResource::PhPtzCameraResource() : _impl(std::make_shared<Impl>()) {
   setActuators({_impl->pan, _impl->tilt, _impl->panSpeed, _impl->tiltSpeed,
                 _impl->zoom, _impl->focus, _impl->iris, _impl->autoFocus});
   _impl->connectActuators();
-  std::lock_guard lock(g_liveMutex);
-  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
-  g_live.push_back(_impl);
 }
 
-PhPtzCameraResource::~PhPtzCameraResource() { _impl->stop(); }
+PhPtzCameraResource::~PhPtzCameraResource() { stopDriver(); }
 
-std::string PhPtzCameraResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
+std::unique_ptr<PhDeviceResource::Driver>
+PhPtzCameraResource::openDriver(std::string &why) {
+  auto camera = openCamera(why);
+  if (!camera)
+    return nullptr;
+  return std::make_unique<PtzDriver>(*_impl, status(), std::move(camera));
 }
-
-void PhPtzCameraResource::stopAll(
-    const std::function<bool(PhPtzCameraResource &)> &which) {
-  std::vector<std::shared_ptr<Impl>> live;
-  {
-    std::lock_guard lock(g_liveMutex);
-    for (const auto &weak : g_live)
-      if (auto impl = weak.lock())
-        live.push_back(std::move(impl));
-  }
-  for (const auto &impl : live)
-    if (impl->owner && which(*impl->owner))
-      impl->stop();
-}
-
-void PhPtzCameraResource::restartCamera() {
-  {
-    std::lock_guard lock(_impl->mutex);
-    ++_impl->revision;
-  }
-  _impl->wake.notify_all();
-}
-
-void PhPtzCameraResource::stopCamera() { _impl->stop(); }
-
-void PhPtzCameraResource::onEnable() { _impl->start(); }
 
 void PhPtzCameraResource::onDisable() {
-  _impl->stop();
+  PhDeviceResource::onDisable();
   // What it was told is not what it is doing when it next starts.
   for (const auto &actuator : getActuators())
     actuator->reset();
@@ -363,7 +263,5 @@ PH_REGISTRATION {
   PhType<PhPtzCameraResource>("PtzCameraResource")
       .module("Resource")
       .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .readonly_property("status", &PhPtzCameraResource::getStatus)
-      .meta(PhMeta::Transient, true);
+      .type_meta(PhMeta::Category, "Device");
 }

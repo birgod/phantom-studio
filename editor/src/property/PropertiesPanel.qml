@@ -40,10 +40,12 @@ Rectangle {
         editBegin: root.resourceHooks.editBegin
         editEnd: root.resourceHooks.editEnd
         rowMenu: root.resourceHooks.rowMenu
+        runAction: root.resourceHooks.runAction
     }
 
     readonly property var resourceHooks: ({
         commit: (n, v) => propertyModel.setResourceProperty(n, v),
+        runAction: method => propertyModel.runResourceAction(method),
         refCandidatesFor: t => propertyModel.getRefCandidates(t),
         commitRef: (n, id) => propertyModel.setResourceRefProperty(n, id),
         commitRefAsset: (n, p) => propertyModel.setResourceRefPropertyFromAsset(n, p),

@@ -5,7 +5,7 @@
 
 PhGPhoto2CameraResource::PhGPhoto2CameraResource() = default;
 
-PhGPhoto2CameraResource::~PhGPhoto2CameraResource() { stopCamera(); }
+PhGPhoto2CameraResource::~PhGPhoto2CameraResource() { stopDriver(); }
 
 std::vector<PhStillCameraInfo> PhGPhoto2CameraResource::listCameras() const {
   std::vector<PhStillCameraInfo> cameras;

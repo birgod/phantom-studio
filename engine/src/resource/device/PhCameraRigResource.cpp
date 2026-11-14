@@ -63,22 +63,14 @@ struct PhCameraRigResource::Impl {
   std::vector<float> matches;
   std::vector<int> pictureSizes;
   std::vector<float> rotations;
-  std::string status = "Not solved.";
   std::string report;
   float rmsDegrees = 0.0f;
 
-  std::jthread worker;
   std::jthread job;
   std::atomic<bool> busy{false};
 
-  void say(const std::string &text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = text;
-    }
-    owner->notifyPropertyChanged("status");
+  void say(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   std::vector<std::shared_ptr<PhCameraSensor>> findPictures() {
@@ -128,16 +120,17 @@ struct PhCameraRigResource::Impl {
       }
     }
     if (count < 2) {
-      say("A rig needs at least two cameras.");
+      say(PhDiagnostic::info("A rig needs at least two cameras."));
       return false;
     }
     auto *server = calibrationServer();
     if (!server || !server->hasProvider()) {
-      say("Nothing here can compare pictures: this needs a calibration plugin "
-          "(PhantomOpenCV).");
+      say(PhDiagnostic::error(
+          "Nothing here can compare pictures: this needs a calibration plugin "
+          "(PhantomOpenCV)."));
       return false;
     }
-    say("Waiting for every camera's picture.");
+    say(PhDiagnostic::info("Waiting for every camera's picture."));
     const auto frames = nextFrames(stop);
     if (stop.stop_requested())
       return false;
@@ -153,11 +146,11 @@ struct PhCameraRigResource::Impl {
       pictures.push_back(std::move(picture));
     }
     if (!missing.empty()) {
-      say("No picture from camera " + missing + ".");
+      say(PhDiagnostic::warning("No picture from camera " + missing + "."));
       return false;
     }
 
-    say("Comparing the pictures.");
+    say(PhDiagnostic::info("Comparing the pictures."));
     std::vector<float> added;
     size_t overlaps = 0;
     if (byBoard) {
@@ -204,13 +197,15 @@ struct PhCameraRigResource::Impl {
     }
     owner->notifyPropertyChanged("matches");
     if (added.empty())
-      say(byBoard ? "No two cameras see the board at once."
+      say(PhDiagnostic::warning(
+          byBoard ? "No two cameras see the board at once."
                   : "The pictures have nothing in common that can be told "
-                    "apart. Point the rig at something with detail.");
+                    "apart. Point the rig at something with detail."));
     else
-      say(std::format("Captured {} places across {} overlaps ({} in all). "
+      say(PhDiagnostic::ok(
+          std::format("Captured {} places across {} overlaps ({} in all). "
                       "Solve when every camera is covered.",
-                      added.size() / kFloatsPerMatch, overlaps, total));
+                      added.size() / kFloatsPerMatch, overlaps, total)));
     return !added.empty();
   }
 
@@ -256,14 +251,14 @@ struct PhCameraRigResource::Impl {
       allowed = tolerance;
     }
     if (places.empty()) {
-      say("Nothing has been captured yet.");
+      say(PhDiagnostic::info("Nothing has been captured yet."));
       return false;
     }
     std::vector<PhCameraIntrinsics> lensList;
     const int without = lensesFor(stop, lensList);
     if (without >= 0) {
-      say(std::format("Camera {} has no lens: choose its Lens Calibrator.",
-                      without + 1));
+      say(PhDiagnostic::info(std::format(
+          "Camera {} has no lens: choose its Lens Calibrator.", without + 1)));
       return false;
     }
 
@@ -319,14 +314,15 @@ struct PhCameraRigResource::Impl {
     }
     owner->notifyPropertyChanged("report");
     if (!solution.solved) {
-      say(solution.error);
+      say(PhDiagnostic::error(solution.error));
       return false;
     }
     owner->notifyPropertyChanged("rotations");
-    say(std::format("Solved {} cameras: {:.2f} degrees apart across {} places, "
+    say(PhDiagnostic::ok(
+        std::format("Solved {} cameras: {:.2f} degrees apart across {} places, "
                     "{} overlaps used of {}.",
                     count, solution.rmsDegrees, solution.pairsUsed, used,
-                    solution.overlaps.size()));
+                    solution.overlaps.size())));
     return true;
   }
 
@@ -368,7 +364,6 @@ struct PhCameraRigResource::Impl {
   }
 
   void run(std::stop_token stop) {
-    PhThread::setCurrentThreadName("CameraRig");
     PhPanoramaStitcher stitcher;
     PhVideoFramePool pool;
     std::vector<uint64_t> seen;
@@ -407,8 +402,9 @@ struct PhCameraRigResource::Impl {
           !sensors.empty() && solved.size() == sensors.size() * 4;
       if (!ready) {
         if (!solved.empty() && !busy)
-          say("The cameras have changed since this was solved: Capture and "
-              "Solve again.");
+          say(PhDiagnostic::warning(
+              "The cameras have changed since this was solved: Capture and "
+              "Solve again."));
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         continue;
       }
@@ -508,10 +504,11 @@ struct PhCameraRigResource::Impl {
         int sending = 0;
         for (const PhImage *picture : pictures)
           sending += picture ? 1 : 0;
-        say(std::format("{} of {} cameras, {:.1f} fps, {:.1f} ms each, up to "
+        say(PhDiagnostic::ok(
+            std::format("{} of {} cameras, {:.1f} fps, {:.1f} ms each, up to "
                         "{:.0f} ms between cameras.",
                         sending, sensors.size(), stitched / elapsed,
-                        spent / stitched * 1000.0, skew * 1000.0));
+                        spent / stitched * 1000.0, skew * 1000.0)));
         lastReport = Clock::now();
         spent = 0.0;
         skew = 0.0;
@@ -531,10 +528,7 @@ PhCameraRigResource::~PhCameraRigResource() {
     _impl->job.request_stop();
     _impl->job.join();
   }
-  if (_impl->worker.joinable()) {
-    _impl->worker.request_stop();
-    _impl->worker.join();
-  }
+  stopWorker();
 }
 
 std::vector<std::shared_ptr<PhSensorSourceResource>>
@@ -618,7 +612,6 @@ PH_RIG_VALUE(bool, MatchExposure, matchExposure)
 PH_RIG_VALUE(std::vector<float>, Matches, matches)
 PH_RIG_VALUE(std::vector<int>, PictureSizes, pictureSizes)
 PH_RIG_VALUE(std::vector<float>, Rotations, rotations)
-PH_RIG_VALUE(std::string, Status, status)
 PH_RIG_VALUE(std::string, Report, report)
 PH_RIG_VALUE(float, RmsDegrees, rmsDegrees)
 #undef PH_RIG_VALUE
@@ -692,7 +685,8 @@ void PhCameraRigResource::clearCaptures() {
     _impl->pictureSizes.clear();
   }
   notifyPropertyChanged("matches");
-  _impl->say("Cleared what was captured. What was solved stays.");
+  _impl->say(
+      PhDiagnostic::ok("Cleared what was captured. What was solved stays."));
 }
 
 bool PhCameraRigResource::isBusy() const { return _impl->busy; }
@@ -703,17 +697,11 @@ bool PhCameraRigResource::isSolved() const {
 }
 
 void PhCameraRigResource::onEnable() {
-  _impl->worker = std::jthread(
-      [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
+  startWorker("CameraRig",
+              [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
 }
 
-void PhCameraRigResource::onDisable() {
-  if (_impl->worker.joinable()) {
-    _impl->worker.request_stop();
-    _impl->worker.join();
-  }
-  setStreaming(false);
-}
+void PhCameraRigResource::onDisable() { stopWorker(); }
 
 PH_REGISTRATION {
   PhType<PhCameraRigResource>("CameraRigResource")
@@ -800,8 +788,6 @@ PH_REGISTRATION {
       .property("rotations", &PhCameraRigResource::getRotations,
                 &PhCameraRigResource::setRotations)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("status", &PhCameraRigResource::getStatus)
-      .meta(PhMeta::Transient, true)
       .readonly_property("report", &PhCameraRigResource::getReport)
       .meta(PhMeta::Transient, true)
       .readonly_property("rmsDegrees", &PhCameraRigResource::getRmsDegrees)

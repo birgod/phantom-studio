@@ -1,8 +1,10 @@
 #include "PhLog.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
@@ -12,9 +14,15 @@ namespace PhLog {
 
 namespace {
 std::shared_ptr<spdlog::logger> s_logger;
-}
+// What get() reads without the lock. ⚠️ Two threads logging before
+// initialize() (devices opening at once in a test) both made the stand-in,
+// and the second registration under the same name threw and ended the process.
+std::atomic<spdlog::logger *> s_current{nullptr};
+std::mutex s_mutex;
+} // namespace
 
 void initialize(const std::string &logFile) {
+  std::lock_guard lock(s_mutex);
   std::vector<spdlog::sink_ptr> sinks;
   sinks.push_back(std::make_shared<spdlog::sinks::stderr_color_sink_mt>());
   sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
@@ -36,10 +44,13 @@ void initialize(const std::string &logFile) {
   // initialization with it.
   spdlog::drop("phantom");
   spdlog::register_logger(s_logger);
+  s_current = s_logger.get();
   spdlog::flush_every(std::chrono::seconds(1));
 }
 
 void finalize() {
+  std::lock_guard lock(s_mutex);
+  s_current = nullptr;
   spdlog::drop_all();
   s_logger.reset();
 }
@@ -48,10 +59,14 @@ spdlog::logger &get() {
   // Fall back to a minimal stderr logger so headless/test usage (no explicit
   // initialize()) never dereferences a null logger. Diagnostics go to stderr so
   // stdout stays clean for protocol output (e.g. the MCP stdio server).
+  if (spdlog::logger *logger = s_current.load(std::memory_order_acquire))
+    return *logger;
+  std::lock_guard lock(s_mutex);
   if (!s_logger) {
     s_logger = spdlog::stderr_color_mt("phantom");
     s_logger->set_level(spdlog::level::trace);
   }
+  s_current = s_logger.get();
   return *s_logger;
 }
 

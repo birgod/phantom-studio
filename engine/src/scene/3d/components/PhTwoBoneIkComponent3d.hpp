@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhKinematicTarget3d.hpp"
 #include "PhRef.hpp"
 #include <memory>
@@ -60,7 +61,7 @@ public:
   // the upper bone is long.
   std::optional<PhKinematicTargetPlacement> polePlacement() const;
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   void onUpdateContent() override;
   void peelPose() override;

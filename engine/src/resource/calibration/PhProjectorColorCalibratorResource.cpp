@@ -160,7 +160,6 @@ struct PhProjectorColorCalibratorResource::Impl {
   std::string lutPath;
   std::vector<PhColorPatch> patches;
   int measuredPixels = 0;
-  std::string status = "Not measured.";
   std::string result;
   std::vector<uint8_t> area;
   int areaWidth = 0;
@@ -172,14 +171,8 @@ struct PhProjectorColorCalibratorResource::Impl {
   std::atomic<float> progress{0.0f};
   std::atomic<uint64_t> measured{0};
 
-  void say(const std::string &text) {
-    {
-      std::lock_guard lock(mutex);
-      if (status == text)
-        return;
-      status = text;
-    }
-    owner->notifyPropertyChanged("status");
+  void say(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   std::shared_ptr<PhCameraSensor> findPicture() {
@@ -210,18 +203,19 @@ struct PhProjectorColorCalibratorResource::Impl {
     }
     auto *shown = patternRef.get();
     if (!holding.get()) {
-      say("Choose a camera.");
+      say(PhDiagnostic::info("Choose a camera."));
       return false;
     }
     if (!shown) {
-      say("Choose a Test Pattern, and show it through the projector's output.");
+      say(PhDiagnostic::info("Choose a Test Pattern, and show it through the "
+                             "projector's output."));
       return false;
     }
     holding.setActive(true);
     const auto picture = findPicture();
     if (!picture) {
       holding.setActive(false);
-      say("This camera has no such picture.");
+      say(PhDiagnostic::error("This camera has no such picture."));
       return false;
     }
     const PhTestPatternKind wasKind = shown->getPattern();
@@ -234,21 +228,23 @@ struct PhProjectorColorCalibratorResource::Impl {
     shown->setPattern(PhTestPatternKind::Color);
 
     if (wait <= 0.0f) {
-      say("Measuring how long the projector and camera take.");
+      say(PhDiagnostic::info(
+          "Measuring how long the projector and camera take."));
       wait = phMeasureCameraSettle(stop, *picture, [&](bool light) {
         const float level = light ? 1.0f : 0.0f;
         shown->setColor(PhColor(level, level, level));
       });
       if (stop.stop_requested()) {
         putBack();
-        say("Stopped.");
+        say(PhDiagnostic::info("Stopped."));
         return false;
       }
       if (wait < 0.0f) {
         putBack();
-        say("Showing white changed nothing in the camera's picture. Is the "
+        say(PhDiagnostic::error(
+            "Showing white changed nothing in the camera's picture. Is the "
             "Test Pattern on the projector's output, and the camera looking "
-            "at where it falls?");
+            "at where it falls?"));
         return false;
       }
       {
@@ -276,21 +272,24 @@ struct PhProjectorColorCalibratorResource::Impl {
         const auto first = PhProjectorColorModel::fit(found, gamma, &why);
         if (!first.isValid()) {
           putBack();
-          say(std::format("Could not make sense of the ramps: {}.", why));
+          say(PhDiagnostic::error(
+              std::format("Could not make sense of the ramps: {}.", why)));
           return false;
         }
         const auto lattice = phProjectorColorLattice(first, latticeLevels);
         plan.insert(plan.end(), lattice.begin(), lattice.end());
       }
-      say(std::format("Measuring: {} of {}.", i + 1, total));
+      say(PhDiagnostic::info(
+          std::format("Measuring: {} of {}.", i + 1, total)));
       shown->setColor(plan[i]);
       std::this_thread::sleep_for(std::chrono::duration<float>(wait));
       const auto taken =
           phAverageCameraFrames(stop, *picture, frames, PhPixelFormat::RGB8);
       if (!taken) {
         putBack();
-        say(stop.stop_requested() ? "Stopped."
-                                  : "The camera stopped sending pictures.");
+        say(stop.stop_requested()
+                ? PhDiagnostic::info("Stopped.")
+                : PhDiagnostic::error("The camera stopped sending pictures."));
         return false;
       }
       if (i == 0) {
@@ -301,7 +300,8 @@ struct PhProjectorColorCalibratorResource::Impl {
       }
       if (taken->width() != width || taken->height() != height) {
         putBack();
-        say("The camera's picture changed size while measuring.");
+        say(PhDiagnostic::warning(
+            "The camera's picture changed size while measuring."));
         return false;
       }
       if (i == 1) {
@@ -309,9 +309,10 @@ struct PhProjectorColorCalibratorResource::Impl {
         pixels = static_cast<int>(std::ranges::count(lit, uint8_t(1)));
         if (pixels < kFewestPixels) {
           putBack();
-          say("The projector lights too little of the camera's picture to "
+          say(PhDiagnostic::error(
+              "The projector lights too little of the camera's picture to "
               "measure: point the camera at where it lands, or lower Min "
-              "Contrast.");
+              "Contrast."));
           return false;
         }
         found.push_back({plan[0], meanOver(*black, lit).color});
@@ -319,10 +320,11 @@ struct PhProjectorColorCalibratorResource::Impl {
       const Mean mean = meanOver(*taken, lit);
       if (i == 1 && mean.clipped > kMostClipped) {
         putBack();
-        say(std::format("White is at the top of the camera's range in {:.0f}% "
+        say(PhDiagnostic::error(
+            std::format("White is at the top of the camera's range in {:.0f}% "
                         "of what it sees: lower its exposure and measure "
                         "again.",
-                        100.0f * mean.clipped));
+                        100.0f * mean.clipped)));
         return false;
       }
       found.push_back({plan[i], mean.color});
@@ -335,7 +337,8 @@ struct PhProjectorColorCalibratorResource::Impl {
     const PhProjectorColorModel fitted =
         PhProjectorColorModel::fit(found, gamma, &error);
     if (!fitted.isValid()) {
-      say(std::format("Could not make sense of it: {}.", error));
+      say(PhDiagnostic::error(
+          std::format("Could not make sense of it: {}.", error)));
       return false;
     }
     const std::string said = describe(fitted, found.size(), pixels);
@@ -349,7 +352,7 @@ struct PhProjectorColorCalibratorResource::Impl {
       areaHeight = height;
     }
     ++measured;
-    say("Measured. Bake LUT writes the table.");
+    say(PhDiagnostic::ok("Measured. Bake LUT writes the table."));
     owner->notifyPropertyChanged("measurements");
     owner->notifyPropertyChanged("result");
     return true;
@@ -397,6 +400,7 @@ PhProjectorColorCalibratorResource::PhProjectorColorCalibratorResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->output});
+  status().info("Not measured.");
 }
 
 PhProjectorColorCalibratorResource::~PhProjectorColorCalibratorResource() {
@@ -721,7 +725,8 @@ PhProjectorColorCalibratorResource::writeLut(const PhColorLut &lut) {
   } else {
     const std::string own = assets ? assets->pathForId(getId()) : "";
     if (own.empty()) {
-      _impl->say("This asset is not in the project: set LUT Path.");
+      _impl->say(PhDiagnostic::error(
+          "This asset is not in the project: set LUT Path."));
       return {};
     }
     const fs::path asset = PhFilePath::fromUtf8(own);
@@ -733,7 +738,7 @@ PhProjectorColorCalibratorResource::writeLut(const PhColorLut &lut) {
   PhFile out(path);
   if (!out.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text) ||
       !out.write(lut.toCube())) {
-    _impl->say(std::format("Could not write {}.", path));
+    _impl->say(PhDiagnostic::error(std::format("Could not write {}.", path)));
     return {};
   }
   out.close();
@@ -767,7 +772,7 @@ bool PhProjectorColorCalibratorResource::bakeLut() {
   std::vector<PhProjectorColorTarget> targets;
   std::string error;
   if (!targetsOf(group, models, targets, &error)) {
-    _impl->say(error);
+    _impl->say(PhDiagnostic::error(error));
     return false;
   }
   std::vector<std::string> written;
@@ -777,8 +782,9 @@ bool PhProjectorColorCalibratorResource::bakeLut() {
     const std::string path = group[i]->writeLut(lut);
     if (path.empty()) {
       if (group[i] != this)
-        _impl->say(std::format("Could not write {}'s table: {}",
-                               group[i]->getName(), group[i]->getStatus()));
+        _impl->say(PhDiagnostic::error(
+            std::format("Could not write {}'s table: {}", group[i]->getName(),
+                        group[i]->getStatus().message)));
       return false;
     }
     written.push_back(PhFilePath::toUtf8(
@@ -788,8 +794,8 @@ bool PhProjectorColorCalibratorResource::bakeLut() {
   for (const std::string &name : written)
     names += (names.empty() ? "" : ", ") + name;
   if (group.size() == 1) {
-    _impl->say(std::format(
-        "Wrote {}. Put it in the Color Adjust before the projector.", names));
+    _impl->say(PhDiagnostic::ok(std::format(
+        "Wrote {}. Put it in the Color Adjust before the projector.", names)));
   } else {
     const auto own = models.front().white();
     double ownSize = 0.0;
@@ -798,22 +804,17 @@ bool PhProjectorColorCalibratorResource::bakeLut() {
       ownSize += own[r];
       matchedSize += targets.front().white[r] - targets.front().black[r];
     }
-    _impl->say(std::format(
+    _impl->say(PhDiagnostic::ok(std::format(
         "Wrote {}: {} projectors to one white, {:.0f}% of this one's own.",
         names, group.size(),
-        ownSize > 0.0 ? 100.0 * matchedSize / ownSize : 0.0));
+        ownSize > 0.0 ? 100.0 * matchedSize / ownSize : 0.0)));
   }
   return true;
 }
 
 void PhProjectorColorCalibratorResource::clearMeasurements() {
   setPatches({});
-  _impl->say("Cleared.");
-}
-
-std::string PhProjectorColorCalibratorResource::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
+  _impl->say(PhDiagnostic::info("Cleared."));
 }
 
 std::string PhProjectorColorCalibratorResource::getResult() const {
@@ -980,8 +981,6 @@ PH_REGISTRATION {
       .readonly_property("result", &R::getResult)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::WorkflowStep, "bake")
-      .readonly_property("status", &R::getStatus)
-      .meta(PhMeta::Transient, true)
       .method("startMeasure", &R::startMeasure)
       .meta(PhMeta::AssetAction, "Measure")
       .meta(PhMeta::Description,

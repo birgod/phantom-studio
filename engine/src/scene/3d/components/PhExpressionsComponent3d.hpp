@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhRef.hpp"
 #include <map>
 #include <memory>
@@ -45,7 +46,7 @@ public:
   double getWeight() const;
   void setWeight(double weight);
 
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   bool hasLiveContent() const override;
   void onUpdateContent() override;

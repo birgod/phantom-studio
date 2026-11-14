@@ -69,6 +69,9 @@ protected:
   void listen() {
     use.set(reader);
     use.setActive(true);
+    // It opens its input on its own thread.
+    for (int i = 0; i < 400 && !rack->last; ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
     ASSERT_TRUE(rack->last);
   }
 
@@ -141,8 +144,8 @@ TEST_F(PhLtcDeviceTest, AReaderHearsItsInputsChannelAndTellsTheRate) {
     buffer.assign(static_cast<size_t>(rate) * kInputs, 0.0f);
     rack->last->pump(rate);
   }
-  EXPECT_NE(reader->getStatus().find("Reading"), std::string::npos)
-      << reader->getStatus();
+  EXPECT_NE(reader->getStatus().message.find("Reading"), std::string::npos)
+      << reader->getStatus().message;
 }
 
 TEST_F(PhLtcDeviceTest, ARateCanBeSaidWhenTheCodeIsNotAtRealTime) {
@@ -168,8 +171,8 @@ TEST_F(PhLtcDeviceTest, TheCodeStoppingIsASample) {
   EXPECT_FALSE(frame->running);
   EXPECT_EQ(frame->speed, 0.0);
   EXPECT_FALSE(reader->isStreaming());
-  EXPECT_NE(reader->getStatus().find("Stopped"), std::string::npos)
-      << reader->getStatus();
+  EXPECT_NE(reader->getStatus().message.find("Stopped"), std::string::npos)
+      << reader->getStatus().message;
 }
 
 // Heard in real time, the code read now is the code arriving now: a frame's
@@ -332,7 +335,7 @@ TEST_F(PhLtcDeviceTest, AGeneratorsArtNetIsHeardByAReceiver) {
   hold.set(receiver);
   hold.setActive(true);
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  if (receiver->getStatus().find("Cannot listen") != std::string::npos)
+  if (receiver->getStatus().message.find("Cannot listen") != std::string::npos)
     GTEST_SKIP() << "port 6454 is held by another program";
 
   PhGraphScene scene;

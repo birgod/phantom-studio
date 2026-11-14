@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhComponent3d.hpp>
+#include <PhDiagnostic.hpp>
 #include <PhMatrix.hpp>
 #include <memory>
 #include <string>
@@ -39,7 +40,7 @@ public:
   std::string getReferenceFrameListStr() const;
 
   // Whether it is following, or why not.
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   // A pose in ROS's frames as a scene's local transform: the same motion,
   // seen through the change of axes (and of handedness) between the two.

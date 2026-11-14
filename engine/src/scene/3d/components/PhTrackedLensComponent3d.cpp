@@ -23,17 +23,14 @@ struct PhTrackedLensComponent3d::Impl {
   std::string sensor;
   double delay = 0.0;
   bool driving = false;
-
-  mutable std::mutex statusMutex;
-  std::string status;
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
 };
 
 PhTrackedLensComponent3d::PhTrackedLensComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhTrackedLensComponent3d::~PhTrackedLensComponent3d() = default;
 
@@ -72,9 +69,8 @@ void PhTrackedLensComponent3d::setDelay(double seconds) {
   notifyPropertyChanged("delay");
 }
 
-std::string PhTrackedLensComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhTrackedLensComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 bool PhTrackedLensComponent3d::hasLiveContent() const {
@@ -86,23 +82,23 @@ void PhTrackedLensComponent3d::onUpdateContent() {
   Impl &impl = *_impl;
   PhNode3d *node = getNode();
   auto *camera = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
-  const auto letGo = [&](std::string why) {
+  const auto letGo = [&](PhDiagnostic why) {
     if (camera && impl.driving)
       camera->clearLiveRings();
     impl.driving = false;
     impl.report(std::move(why));
   };
   if (!camera)
-    return letGo("No camera here: add one beside it.");
+    return letGo(PhDiagnostic::error("No camera here: add one beside it."));
   auto *device = impl.device.get();
   if (!device)
-    return letGo("Choose a device with a lens encoder.");
+    return letGo(PhDiagnostic::info("Choose a device with a lens encoder."));
   auto sensor = device->find<PhLensEncoderSensor>(impl.sensor);
   if (!sensor)
-    return letGo("The device has no LensEncoder sensor.");
+    return letGo(PhDiagnostic::error("The device has no LensEncoder sensor."));
   const auto newest = sensor->latest();
   if (!newest)
-    return impl.report("Waiting for the device's lens.");
+    return impl.report(PhDiagnostic::info("Waiting for the device's lens."));
 
   const int64_t now = PhFrameStamp::now();
   // With a plate, its frame's time; without, the newest there is unless told to
@@ -119,11 +115,13 @@ void PhTrackedLensComponent3d::onUpdateContent() {
                                    : std::nullopt);
   impl.driving = true;
   if (!camera->getLens())
-    return impl.report("The camera has no Lens asset to turn the rings of.");
-  impl.report(
-      now - newest->stamp.hostTimeNs > kQuietNs
-          ? "The device has gone quiet: holding the last reading."
-          : std::format("Zoom {:.3f}, focus {:.3f}.", at->zoom, at->focus));
+    return impl.report(PhDiagnostic::error(
+        "The camera has no Lens asset to turn the rings of."));
+  impl.report(now - newest->stamp.hostTimeNs > kQuietNs
+                  ? PhDiagnostic::warning(
+                        "The device has gone quiet: holding the last reading.")
+                  : PhDiagnostic::ok(std::format("Zoom {:.3f}, focus {:.3f}.",
+                                                 at->zoom, at->focus)));
 }
 
 void PhTrackedLensComponent3d::onLoad() { PhComponent3d::onLoad(); }

@@ -129,7 +129,6 @@ public:
   PhVector4f getWarpRegion() const;
   void setWarpRegion(const PhVector4f &region);
 
-  std::string getStatus() const;
   // Scans that have worked since this was opened.
   uint64_t getScanCount() const;
 

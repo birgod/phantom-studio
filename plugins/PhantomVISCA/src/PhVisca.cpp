@@ -54,8 +54,7 @@ std::optional<PhViscaMessage> phViscaUnwrap(const std::string &data) {
 PhViscaReply phViscaReadReply(const std::string &packet) {
   PhViscaReply reply;
   const auto *b = reinterpret_cast<const uint8_t *>(packet.data());
-  if (packet.size() < 3 || (b[0] & 0xF0) < 0x90 ||
-      b[packet.size() - 1] != 0xFF)
+  if (packet.size() < 3 || (b[0] & 0xF0) < 0x90 || b[packet.size() - 1] != 0xFF)
     return reply;
   const int kind = b[1] & 0xF0;
   reply.socket = b[1] & 0x0F;
@@ -112,10 +111,9 @@ int32_t phViscaSigned(uint32_t value, int bits) {
   const uint32_t sign = 1u << (bits - 1);
   const uint32_t mask = bits >= 32 ? ~0u : (1u << bits) - 1;
   value &= mask;
-  return value & sign ? static_cast<int32_t>(value) - static_cast<int32_t>(
-                                                         mask) -
-                            1
-                      : static_cast<int32_t>(value);
+  return value & sign
+             ? static_cast<int32_t>(value) - static_cast<int32_t>(mask) - 1
+             : static_cast<int32_t>(value);
 }
 
 namespace PhVisca {

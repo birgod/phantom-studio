@@ -3,7 +3,6 @@
 #include "PhApi.hpp"
 #include "PhDepthCamera.hpp"
 #include "PhDeviceResource.hpp"
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,8 +29,7 @@
 // camera at a time.
 class PH_API PhDepthCameraResource : public PhDeviceResource {
 public:
-  // The driver thread and its state. Public so the registry stopAll() walks can
-  // hold it; opaque (defined in the .cpp).
+  // Opaque (defined in the .cpp).
   struct Impl;
 
 private:
@@ -47,8 +45,6 @@ public:
   std::string getDeviceListStr() const;
   // What the camera says it is, once it has been seen.
   std::string getDeviceName() const;
-  // Why it is not streaming, or what it is streaming.
-  std::string getStatus() const;
 
   bool getColor() const;
   void setColor(bool enabled);
@@ -81,42 +77,33 @@ public:
   bool getAlignDepthToColor() const;
   void setAlignDepthToColor(bool enabled);
 
-  // Stop the driver threads of every live resource `which` picks. A plugin
-  // calls this from finalize() for its own types: the handles and the code
-  // their threads run are the plugin's, and it is unmapped right after.
-  static void
-  stopAll(const std::function<bool(PhDepthCameraResource &)> &which);
-
 protected:
   // Cameras connected now. Asked from whichever thread shows the dropdown, and
   // kept for a moment, so it need not be cheap, but it may not disturb them.
   virtual std::vector<PhDepthCameraInfo> listCameras() const = 0;
 
   // Start the camera these settings name, publishing into `sensors`. On the
-  // driver thread. Null with the reason in `why` when it cannot start now; it
+  // device's thread. Null with the reason in `why` when it cannot start now; it
   // is asked again a second later, and the reason is logged once. May throw.
   virtual std::unique_ptr<PhDepthCamera>
   openCamera(const PhDepthCameraConfig &config,
              const PhDepthCameraSensors &sensors, std::string &why) = 0;
 
   // Settings that apply to a running camera without restarting it. On the
-  // driver thread: after each start, and after each liveSettingsChanged().
-  virtual void applyLiveSettings(PhDepthCamera &camera) { (void)camera; }
+  // device's thread: after each start, and after each applyLiveSettingsSoon().
+  virtual void applyLiveCameraSettings(PhDepthCamera &camera) { (void)camera; }
 
-  // Whether a source that ended (PhDepthCamera::ended) starts again. If not,
-  // the thread waits for the settings to change.
-  virtual bool repeatsWhenEnded() const { return true; }
+  // A source that ended (PhDepthCamera::ended) starts again unless a derived
+  // type says otherwise.
+  bool repeatsWhenEnded() const override { return true; }
 
-  // A setting of the derived type that changes what streams: start again.
-  void restartCamera();
-  // A setting of the derived type that applies to the running camera.
-  void liveSettingsChanged();
-
-  // Stop the thread now. A derived type's destructor calls this first, since
-  // the thread calls openCamera() -- code that is gone once the derived part
-  // is.
-  void stopCamera();
-
-  void onEnable() override;
-  void onDisable() override;
+  // The thread, the retries and the stalls are the device's
+  // (PhDeviceResource): a setting of the derived type that changes what
+  // streams calls restartDriver(), one that applies to the running camera
+  // applyLiveSettingsSoon(), and its destructor stopDriver(). A camera silent
+  // for three seconds is started again.
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
+  void applyLiveSettings(Driver &driver) override;
+  std::chrono::milliseconds silenceTimeout() const override;
+  bool restartsWhenSilent() const override { return true; }
 };

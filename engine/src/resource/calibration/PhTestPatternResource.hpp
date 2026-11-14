@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PhDiagnostic.hpp"
+
 #include "PhApi.hpp"
 #include "PhColor.hpp"
 #include "PhGrayCode.hpp"
@@ -85,7 +87,7 @@ public:
 
   // Where the Gray code goes. Safe from any thread.
   PhGrayCodeLayout getLayout() const;
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   void prepareGpuResources() override;
   void update() override;

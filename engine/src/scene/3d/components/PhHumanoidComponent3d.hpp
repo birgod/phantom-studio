@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent3d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhHumanoid3d.hpp"
 #include <map>
 #include <memory>
@@ -36,7 +37,7 @@ public:
 
   // Bone -> node name, as resolved; what the property panel shows.
   std::map<std::string, std::string> getMapping() const;
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
   // Resolves each step, so the mapping shown is current.
   void onUpdateContent() override;

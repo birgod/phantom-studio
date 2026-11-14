@@ -39,7 +39,6 @@ public:
   PhRef<PhLensCalibratorResource> getLensCalibrator() const;
   void setLensCalibrator(PhRef<PhLensCalibratorResource> calibrator);
 
-  std::string getStatus() const;
   // Pictures looked at so far: for whoever has to wait for one to be seen.
   uint64_t getPicturesSeen() const;
 
@@ -56,5 +55,5 @@ protected:
   // The camera's lens for a picture of this size. Invalid when nothing says.
   PhCameraIntrinsics cameraLens(int width, int height) const;
   // Puts a sentence in the status, and it stays until the next.
-  void say(const std::string &text);
+  void say(PhDiagnostic diagnostic);
 };

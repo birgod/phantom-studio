@@ -45,10 +45,8 @@ struct PhDummyObjectsResource::Impl {
   std::vector<std::shared_ptr<PhTrackingZoneResource>> zones;
   float rate = 30.0f;
   int seed = 1;
-  std::jthread worker;
 
   void run(std::stop_token stop) {
-    PhThread::setCurrentThreadName("DummyObjects");
     std::mt19937 random;
     int seeded = -1;
     std::vector<Wanderer> walking;
@@ -185,12 +183,7 @@ PhDummyObjectsResource::PhDummyObjectsResource()
   setSensors({_impl->objects});
 }
 
-PhDummyObjectsResource::~PhDummyObjectsResource() {
-  if (_impl->worker.joinable()) {
-    _impl->worker.request_stop();
-    _impl->worker.join();
-  }
-}
+PhDummyObjectsResource::~PhDummyObjectsResource() { stopWorker(); }
 
 #define PH_DUMMY_VALUE(Type, Name, SetType, member, property, value)           \
   Type PhDummyObjectsResource::get##Name() const {                             \
@@ -225,17 +218,12 @@ PH_DUMMY_VALUE(int, Seed, int, seed, "seed", given)
 #undef PH_DUMMY_VALUE
 
 void PhDummyObjectsResource::onEnable() {
-  _impl->worker = std::jthread(
-      [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
+  startWorker("DummyObjects",
+              [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
+  status().ok("Making up objects.");
 }
 
-void PhDummyObjectsResource::onDisable() {
-  if (_impl->worker.joinable()) {
-    _impl->worker.request_stop();
-    _impl->worker.join();
-  }
-  setStreaming(false);
-}
+void PhDummyObjectsResource::onDisable() { stopWorker(); }
 
 #define PH_DUMMY_PROPERTY(name, Name)                                          \
   property(name, &PhDummyObjectsResource::get##Name,                           \

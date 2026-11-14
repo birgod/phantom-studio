@@ -1,13 +1,16 @@
 #include "PhToolCatalog.hpp"
+#include "PhAssetServer.hpp"
 #include "PhCommand.hpp"
 #include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
 #include "PhJsonRpcPeer.hpp"
+#include "PhMeta.hpp"
 #include "PhObjectRegistry.hpp"
 #include "PhPropertyEditSession.hpp"
 #include "PhPropertyInfo.hpp"
 #include "PhReflectedCommand.hpp"
 #include "PhReflectionRpc.hpp"
+#include "PhResource.hpp"
 #include "PhScene.hpp"
 #include "PhSceneObject.hpp"
 #include "PhSceneRuntime.hpp"
@@ -210,8 +213,29 @@ PhVariant valueFor(PhObject &target, const std::string &name,
       target.getTypeInfo()->findProperty(name, &target, &owner);
   if (!prop)
     throw std::runtime_error("no property: " + name);
+  // What the reflection RPC refuses, an edit refuses too.
+  if (prop->metaBool(PhMeta::Secret))
+    throw std::runtime_error(name +
+                             " is a secret and cannot be set from outside");
+  if (prop->metaBool(PhMeta::LocalOnly))
+    throw std::runtime_error(name + " can only be changed at this machine");
   return reflect(
       [&] { return PhReflectionRpc::fromJson(value, *prop, owner); });
+}
+
+// The resource an id names, opened and loaded if nobody had yet (as the
+// reflection RPC addresses it). Null for anything else.
+PhResource *resourceFor(const std::string &id) {
+  if (id.empty())
+    return nullptr;
+  PhObject *object = PhObjectRegistry::resolve(id);
+  if (!object &&
+      PhAssetServer::referenceResolver().resolve(id, nullptr).isValid()) {
+    object = PhObjectRegistry::resolve(id);
+    if (auto *resource = dynamic_cast<PhResource *>(object))
+      resource->load();
+  }
+  return dynamic_cast<PhResource *>(object);
 }
 
 void rethrowAsRuntimeError(std::exception_ptr error) {
@@ -222,20 +246,26 @@ void rethrowAsRuntimeError(std::exception_ptr error) {
   }
 }
 
-// Set a property as one undoable step. For a scene object the edit runs on the
-// owning runtime thread and is recorded in the command history via
-// PhPropertyEditSession (honoring the edit-lock); otherwise it falls back to a
-// direct reflection set (no undo).
+// Set a property as the property panel does: one undoable step through
+// PhPropertyEditSession. A scene object is edited on the thread that owns it
+// and honours its edit lock; a resource is edited here, and its users follow
+// (phPropertyEdited). A subsystem or a settings section is written directly.
 PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
   const std::string objectId = args.value("object", std::string());
+  const std::string propName = args.at("property").get<std::string>();
+  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
   std::shared_ptr<PhSceneRuntime> runtime;
   if (auto *server = sceneServer(); server && !objectId.empty())
     runtime = server->findRuntimeForObject(objectId);
-  if (!runtime)
-    return reflect([&] { return PhReflectionRpc::setProperty(args); });
-
-  const std::string propName = args.at("property").get<std::string>();
-  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  if (!runtime) {
+    PhResource *resource = resourceFor(objectId);
+    if (!resource)
+      return reflect([&] { return PhReflectionRpc::setProperty(args); });
+    PhPropertyEditSession session;
+    session.apply(commands, resource, propName,
+                  valueFor(*resource, propName, args.at("value")));
+    return true;
+  }
 
   bool applied = false;
   bool locked = false;
@@ -272,13 +302,23 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
   std::shared_ptr<PhSceneRuntime> runtime;
   if (auto *server = sceneServer(); server && !objectId.empty())
     runtime = server->findRuntimeForObject(objectId);
-  if (!runtime)
-    return reflect([&] { return PhReflectionRpc::setProperties(args); });
-
   if (!args.contains("values") || !args["values"].is_object())
     throw std::runtime_error("'values' must be an object");
-
   auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+
+  if (!runtime) {
+    PhResource *resource = resourceFor(objectId);
+    if (!resource)
+      return reflect([&] { return PhReflectionRpc::setProperties(args); });
+    PhCommandGroupScope group(commands, args["values"].size(),
+                              "Set properties");
+    for (auto it = args["values"].begin(); it != args["values"].end(); ++it) {
+      PhPropertyEditSession session;
+      session.apply(commands, resource, it.key(),
+                    valueFor(*resource, it.key(), it.value()));
+    }
+    return true;
+  }
 
   bool applied = false;
   bool locked = false;

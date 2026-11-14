@@ -27,11 +27,14 @@ struct PhHumanoidComponent3d::Impl {
   // What boneNodes() last found, for readers on other threads.
   mutable std::mutex mutex;
   std::map<std::string, std::string> mapping;
-  std::string status = "Not resolved yet.";
+  PhStatus status;
 };
 
 PhHumanoidComponent3d::PhHumanoidComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+  _impl->status.info("Not resolved yet.");
+}
 
 PhHumanoidComponent3d::~PhHumanoidComponent3d() = default;
 
@@ -72,14 +75,15 @@ const PhHumanoidFigure3d &PhHumanoidComponent3d::figure() {
     if (!nodes[static_cast<size_t>(bone)])
       missing +=
           (missing.empty() ? "" : ", ") + std::string(phHumanoidBoneName(bone));
-  std::string status =
-      missing.empty()
-          ? std::format("{} of {} bones.", found, kPhHumanoidBoneCount)
-          : std::format("{} of {} bones; missing {}. Name them in bones.",
-                        found, kPhHumanoidBoneCount, missing);
+  PhDiagnostic status =
+      missing.empty() ? PhDiagnostic::ok(std::format("{} of {} bones.", found,
+                                                     kPhHumanoidBoneCount))
+                      : PhDiagnostic::warning(std::format(
+                            "{} of {} bones; missing {}. Name them in bones.",
+                            found, kPhHumanoidBoneCount, missing));
   std::lock_guard lock(_impl->mutex);
   _impl->mapping = std::move(mapping);
-  _impl->status = std::move(status);
+  _impl->status.report(std::move(status));
   return figure;
 }
 
@@ -93,9 +97,8 @@ std::map<std::string, std::string> PhHumanoidComponent3d::getMapping() const {
   return _impl->mapping;
 }
 
-std::string PhHumanoidComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->mutex);
-  return _impl->status;
+PhDiagnostic PhHumanoidComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 PH_REGISTRATION {

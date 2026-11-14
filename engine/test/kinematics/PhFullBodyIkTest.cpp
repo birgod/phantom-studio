@@ -94,8 +94,8 @@ TEST(PhFullBodyIkComponent3d, AHandReachesAndTheFeetStay) {
   const float forearm = s.figure.length("LeftForeArm", "LeftHand");
   s.ik->setLeftHandTarget(PhRef<PhNode3d>(s.target(goal)));
   s.step();
-  EXPECT_NE(s.ik->getStatus().find("Reached"), std::string::npos)
-      << s.ik->getStatus();
+  EXPECT_NE(s.ik->getStatus().message.find("Reached"), std::string::npos)
+      << s.ik->getStatus().message;
   EXPECT_LT((s.figure.at("LeftHand") - goal).norm(), 1e-3f);
   EXPECT_LT((s.figure.at("LeftFoot") - left).norm(), 1e-3f);
   EXPECT_LT((s.figure.at("RightFoot") - right).norm(), 1e-3f);
@@ -115,7 +115,7 @@ TEST(PhFullBodyIkComponent3d, ReachingForTheFloorBendsTheKnees) {
   s.ik->setLeftHandTarget(PhRef<PhNode3d>(s.target(goal)));
   s.step();
   EXPECT_LT((s.figure.at("LeftHand") - goal).norm(), 0.01f)
-      << s.ik->getStatus();
+      << s.ik->getStatus().message;
   EXPECT_LT((s.figure.at("LeftFoot") - left).norm(), 2e-3f);
   EXPECT_LT((s.figure.at("RightFoot") - right).norm(), 2e-3f);
   EXPECT_LT(s.figure.at("Hips").y(), hips - 0.05f);
@@ -148,8 +148,9 @@ TEST(PhFullBodyIkComponent3d, LeavesThePoseUnderItAlone) {
   s.step(6);
   EXPECT_LT((s.figure.at("LeftHand") - goal).norm(), 1e-3f);
   ASSERT_NE(arm->savedPose(), nullptr);
-  EXPECT_GT(std::abs(arm->savedPose()->rotation().toEigen().dot(rest.toEigen())),
-            1.0f - 1e-6f);
+  EXPECT_GT(
+      std::abs(arm->savedPose()->rotation().toEigen().dot(rest.toEigen())),
+      1.0f - 1e-6f);
 
   // Half weight stays half.
   s.ik->setWeight(0.5);
@@ -169,8 +170,9 @@ TEST(PhFullBodyIkComponent3d, SaysHowFarShortItIs) {
   Stage s;
   s.ik->setRightHandTarget(PhRef<PhNode3d>(s.target(Vec3(-3, 1.2f, 0))));
   s.step();
-  EXPECT_NE(s.ik->getStatus().find("mm from the farthest"), std::string::npos)
-      << s.ik->getStatus();
+  EXPECT_NE(s.ik->getStatus().message.find("mm from the farthest"),
+            std::string::npos)
+      << s.ik->getStatus().message;
   EXPECT_LT(s.figure.at("RightHand").x(), -0.5f);
   for (const char *foot : {"LeftFoot", "RightFoot"})
     EXPECT_TRUE(s.figure.at(foot).allFinite());

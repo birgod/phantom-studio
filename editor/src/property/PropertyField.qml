@@ -50,6 +50,9 @@ RowLayout {
     // Optional row menu, from a right-click on the label: function(name,
     // editable) -- Reset to Default, Copy Value, Paste Value.
     property var rowMenu: null
+    // Optional: run one of a diagnostic's actions (a method of the object the
+    // row is of). Without it the actions are not offered.
+    property var runAction: null
 
     readonly property string pName: prop.name ?? ""
     // Friendly display name (PhNaming: "frameRate" -> "Frame Rate").
@@ -162,6 +165,9 @@ RowLayout {
     })
 
     function fullEditorFor() {
+        // How a thing is doing reads the same whether or not it can be edited.
+        if (pType === "Diagnostic")
+            return diagnosticEditor
         if (pType === "ref")
             return pRefEditable ? refEditor : readonlyEditor
         if (pType === "list")
@@ -298,6 +304,53 @@ RowLayout {
                // Say why it cannot be edited, when the reason is not obvious
                // from the value itself (an unsupported physics backend, say).
                PhToolTip { text: pUnsupportedReason } } }
+
+    // A diagnostic (PhDiagnostic): how bad, the sentence, and the actions that
+    // put it right.
+    Component { id: diagnosticEditor
+        RowLayout {
+            id: diagnostic
+            readonly property var d: prop.value ?? ({})
+            readonly property string severity: d.severity ?? "Info"
+            readonly property color tone:
+                severity === "Error" ? theme.color.error
+                : severity === "Warning" ? theme.color.warning
+                : severity === "Ok" ? theme.color.success
+                : theme.color.textSubtle
+            spacing: 6
+            Image {
+                Layout.alignment: Qt.AlignTop
+                Layout.topMargin: 1
+                width: 14; height: 14
+                sourceSize.width: 14; sourceSize.height: 14
+                smooth: true
+                source: "image://phicon/"
+                        + (diagnostic.severity === "Error" ? "circle-x"
+                           : diagnostic.severity === "Warning" ? "alert-triangle"
+                           : diagnostic.severity === "Ok" ? "circle-check"
+                           : "info-circle")
+                        + "?color=" + encodeURIComponent(diagnostic.tone)
+            }
+            Text {
+                Layout.fillWidth: true
+                text: diagnostic.d.message ?? ""
+                color: diagnostic.severity === "Info" ? theme.color.textSubtle
+                                                      : theme.color.text
+                font.pixelSize: theme.font.size.small
+                wrapMode: field.compact ? Text.NoWrap : Text.Wrap
+                elide: field.compact ? Text.ElideRight : Text.ElideNone
+                PhToolTip { text: diagnostic.d.message ?? "" }
+            }
+            Repeater {
+                model: field.compact || !field.runAction ? []
+                                                         : (diagnostic.d.actions ?? [])
+                PhButton {
+                    Layout.alignment: Qt.AlignTop
+                    text: field.naming.humanize(modelData)
+                    onClicked: field.runAction(modelData)
+                }
+            }
+        } }
 
     // A compact row's stand-in for an editor that needs several lines.
     Component { id: summaryEditor

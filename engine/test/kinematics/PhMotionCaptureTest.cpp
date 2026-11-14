@@ -385,16 +385,16 @@ TEST(PhHumanoidComponent3d, GuessesAndTakesCorrections) {
   EXPECT_EQ(h->figure().nodes[static_cast<size_t>(Bone::LeftUpperArm)],
             nodes[Bone::LeftUpperArm]);
   EXPECT_EQ(h->getMapping().at("leftUpperArm"), "mixamorig:LeftArm");
-  EXPECT_NE(h->getStatus().find("22 of 55"), std::string::npos)
-      << h->getStatus();
+  EXPECT_NE(h->getStatus().message.find("22 of 55"), std::string::npos)
+      << h->getStatus().message;
   // Told otherwise, it believes it; told nothing, it leaves a bone out.
   h->setBones({{"leftUpperArm", "mixamorig:LeftShoulder"}, {"head", ""}});
   EXPECT_EQ(h->figure().nodes[static_cast<size_t>(Bone::LeftUpperArm)],
             nodes[Bone::LeftShoulder]);
   EXPECT_EQ(h->figure().nodes[static_cast<size_t>(Bone::Head)], nullptr);
   h->updateContent();
-  EXPECT_NE(h->getStatus().find("missing head"), std::string::npos)
-      << h->getStatus();
+  EXPECT_NE(h->getStatus().message.find("missing head"), std::string::npos)
+      << h->getStatus().message;
   world.unload();
 }
 
@@ -425,8 +425,9 @@ TEST(PhRetargetComponent3d, AFigureOfOtherNamesAndJointsFollowsAnother) {
               Quat(Eigen::AngleAxisf(0.3f, Vec3::UnitX())));
   source[Bone::Hips]->transform().setPosition(PhVector3f(0.5f, 0.9f, 0));
   retarget->updateContent();
-  EXPECT_NE(retarget->getStatus().find("Following 22 bones"), std::string::npos)
-      << retarget->getStatus();
+  EXPECT_NE(retarget->getStatus().message.find("Following 22 bones"),
+            std::string::npos)
+      << retarget->getStatus().message;
 
   for (auto [from, to] : {std::pair{Bone::LeftUpperArm, Bone::LeftLowerArm},
                           std::pair{Bone::LeftLowerArm, Bone::LeftHand},
@@ -571,8 +572,9 @@ TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
   // Held out in a T, the arms stay straight with or without reaching.
   retarget->setReachHands(1.0);
   retarget->updateContent();
-  EXPECT_NE(retarget->getStatus().find("2 hands reaching"), std::string::npos)
-      << retarget->getStatus();
+  EXPECT_NE(retarget->getStatus().message.find("2 hands reaching"),
+            std::string::npos)
+      << retarget->getStatus().message;
   EXPECT_LT(
       straightness(Bone::LeftUpperArm, Bone::LeftLowerArm, Bone::LeftHand),
       0.02f);
@@ -672,8 +674,8 @@ TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
   EXPECT_EQ(retarget->getSensorListStr(), "Body");
   world.load();
   retarget->updateContent();
-  EXPECT_NE(retarget->getStatus().find("Following"), std::string::npos)
-      << retarget->getStatus();
+  EXPECT_NE(retarget->getStatus().message.find("Following"), std::string::npos)
+      << retarget->getStatus().message;
   EXPECT_LT(angle(bone(*targetRoot, target[Bone::LeftUpperArm],
                        target[Bone::LeftLowerArm]),
                   Vec3(0, -1, 0)),
@@ -855,8 +857,8 @@ TEST(PhRetargetComponent3d, WithNoOneSeenHoldKeepsTheLastPose) {
   f.step();
   sleepFor(300);
   f.step();
-  EXPECT_NE(f.retarget->getStatus().find("holding"), std::string::npos)
-      << f.retarget->getStatus();
+  EXPECT_NE(f.retarget->getStatus().message.find("holding"), std::string::npos)
+      << f.retarget->getStatus().message;
   EXPECT_LT(
       angle(f.direction(Bone::LeftLowerArm, Bone::LeftHand), Vec3(0, 1, 0)),
       1e-3f);
@@ -883,8 +885,8 @@ TEST(PhRetargetComponent3d, WithNoOneSeenHoldKeepsTheLastPose) {
   f.step();
   sleepFor(300);
   f.step();
-  EXPECT_NE(f.retarget->getStatus().find("holding"), std::string::npos)
-      << f.retarget->getStatus();
+  EXPECT_NE(f.retarget->getStatus().message.find("holding"), std::string::npos)
+      << f.retarget->getStatus().message;
   EXPECT_FALSE(f.retarget->isTracking());
   EXPECT_TRUE(sameTurn(f.nodes[Bone::RightUpperArm]->transform().rotation(),
                        heldRight));
@@ -901,7 +903,7 @@ TEST(PhRetargetComponent3d, WithNoOneSeenHoldKeepsTheLastPose) {
   EXPECT_LT(
       angle(f.direction(Bone::LeftLowerArm, Bone::LeftHand), Vec3(0, 1, 0)),
       1e-3f)
-      << f.retarget->getStatus();
+      << f.retarget->getStatus().message;
   sleepFor(200);
   f.step();
   EXPECT_TRUE(
@@ -983,8 +985,9 @@ TEST(PhRetargetComponent3d, WithNoKneeSeenTheHipsStayPut) {
   body.publish(at, {Bone::LeftLowerLeg, Bone::RightLowerLeg, Bone::LeftFoot,
                     Bone::RightFoot, Bone::LeftToes, Bone::RightToes});
   f.step();
-  EXPECT_NE(f.retarget->getStatus().find("upper body only"), std::string::npos)
-      << f.retarget->getStatus();
+  EXPECT_NE(f.retarget->getStatus().message.find("upper body only"),
+            std::string::npos)
+      << f.retarget->getStatus().message;
   // Not sunk: across the floor where the body is, at the height it stood.
   EXPECT_LT(
       (inFrame(*f.root, *f.nodes[Bone::Hips]) - (hipsRootAt + Vec3(0.2f, 0, 0)))
@@ -1027,7 +1030,7 @@ TEST(PhRetargetComponent3d, LostHipsGoWhereTheNeckGoes) {
   EXPECT_TRUE(f.retarget->isTracking());
   EXPECT_LT((f.nodes[Bone::Hips]->transform().position() - placed).norm(),
             1e-5f)
-      << f.retarget->getStatus();
+      << f.retarget->getStatus().message;
 
   // Moving on from the chest up, lower too (sitting): the hips go across the
   // floor as the neck does, at the height they were.
@@ -1078,7 +1081,7 @@ TEST(PhRetargetComponent3d, HipsNeverSeenArePlacedByTheNeck) {
       (inFrame(*f.root, *f.nodes[Bone::Hips]) - (hipsAt + Vec3(-0.6f, 0, 0.2f)))
           .norm(),
       1e-4f)
-      << f.retarget->getStatus();
+      << f.retarget->getStatus().message;
 }
 
 // Asked to, the hips while not followed are as high as the pose under has
@@ -1116,7 +1119,7 @@ TEST(PhRetargetComponent3d, UnseenHipsCanTakeTheirHeightFromThePoseUnder) {
   EXPECT_LT(
       (inFrame(*f.root, *hips) - (standingAt + Vec3(0.3f, -0.4f, 0))).norm(),
       1e-4f)
-      << f.retarget->getStatus();
+      << f.retarget->getStatus().message;
 }
 
 namespace {
@@ -1151,10 +1154,10 @@ TEST(PhRetargetComponent3d, PointsPutTheJointsOnWhatIsSeen) {
     p += Vec3(0.3f, 0, 0.2f);
   body.publish(at);
   f.step();
-  EXPECT_LT(farthestFrom(f, at), 0.01f) << f.retarget->getStatus();
-  EXPECT_NE(f.retarget->getStatus().find("fitted to 13 points"),
+  EXPECT_LT(farthestFrom(f, at), 0.01f) << f.retarget->getStatus().message;
+  EXPECT_NE(f.retarget->getStatus().message.find("fitted to 13 points"),
             std::string::npos)
-      << f.retarget->getStatus();
+      << f.retarget->getStatus().message;
   EXPECT_NEAR(f.nodes[Bone::Hips]->transform().scale().x(), 1.0f / 1.15f,
               1e-3f);
 
@@ -1174,10 +1177,10 @@ TEST(PhRetargetComponent3d, PointsStretchTheBonesOntoWhatTurningCannotReach) {
   std::map<Bone, Vec3> at = leftForearmUp(body.rest);
   body.publish(at);
   f.step();
-  EXPECT_GT(farthestFrom(f, at), 0.02f) << f.retarget->getStatus();
+  EXPECT_GT(farthestFrom(f, at), 0.02f) << f.retarget->getStatus().message;
   f.retarget->setMaxStretch(1.3);
   f.step();
-  EXPECT_LT(farthestFrom(f, at), 0.01f) << f.retarget->getStatus();
+  EXPECT_LT(farthestFrom(f, at), 0.01f) << f.retarget->getStatus().message;
 }
 
 // A point at a wrong depth (a wrist read off the wall behind): farther from
@@ -1193,10 +1196,11 @@ TEST(PhRetargetComponent3d, PointsLeaveOutAPointNoBoneReaches) {
   at[Bone::LeftHand] += Vec3(0, 0, 0.8f);
   body.publish(at);
   f.step();
-  EXPECT_NE(f.retarget->getStatus().find("1 left out"), std::string::npos)
-      << f.retarget->getStatus();
+  EXPECT_NE(f.retarget->getStatus().message.find("1 left out"),
+            std::string::npos)
+      << f.retarget->getStatus().message;
   EXPECT_LT(farthestFrom(f, at, {Bone::LeftHand}), 0.01f)
-      << f.retarget->getStatus();
+      << f.retarget->getStatus().message;
   EXPECT_GT(
       (inFrame(*f.root, *f.nodes[Bone::LeftHand]) - at[Bone::LeftHand]).norm(),
       0.5f)
@@ -1220,8 +1224,8 @@ TEST(PhRetargetComponent3d, MatchSizeFindsTheSizeThePointsFit) {
   body.publish(smaller);
   f.step();
   EXPECT_NEAR(f.nodes[Bone::Hips]->transform().scale().x(), 0.85f, 0.04f)
-      << f.retarget->getStatus();
-  EXPECT_LT(farthestFrom(f, smaller), 0.03f) << f.retarget->getStatus();
+      << f.retarget->getStatus().message;
+  EXPECT_LT(farthestFrom(f, smaller), 0.03f) << f.retarget->getStatus().message;
 }
 
 // The legs not seen, lower (crouched): the neck and arms on their points,
@@ -1244,7 +1248,8 @@ TEST(PhRetargetComponent3d, PointsWithTheLegsUnseenPlantTheFeet) {
   body.publish(at, legs);
   f.step();
   f.step();
-  EXPECT_LT(farthestFrom(f, at, legs), 0.01f) << f.retarget->getStatus();
+  EXPECT_LT(farthestFrom(f, at, legs), 0.01f)
+      << f.retarget->getStatus().message;
   EXPECT_LT((inFrame(*f.root, *f.nodes[Bone::LeftFoot]) - footAt).norm(), 0.01f)
       << "planted where it stood";
   // Bent: the knee in front of the line from the hip to the ankle.
@@ -1284,7 +1289,7 @@ TEST(PhRetargetComponent3d, WithTheHipsOutOfViewTheTrunkTurnsWithTheShoulders) {
   EXPECT_LT(angle(f.direction(Bone::RightUpperArm, Bone::LeftUpperArm),
                   turn * across),
             1e-3f)
-      << f.retarget->getStatus();
+      << f.retarget->getStatus().message;
 }
 
 // A head point far off (guessed above the frame): the neck turns towards it
@@ -1313,8 +1318,9 @@ TEST(PhRetargetComponent3d, ALostElbowBendsToTheHandItCanSee) {
   const auto up = leftForearmUp(body.rest);
   body.publish(up, {Bone::LeftLowerArm});
   f.step();
-  EXPECT_NE(f.retarget->getStatus().find("1 hand reaching"), std::string::npos)
-      << f.retarget->getStatus();
+  EXPECT_NE(f.retarget->getStatus().message.find("1 hand reaching"),
+            std::string::npos)
+      << f.retarget->getStatus().message;
   EXPECT_LT((inFrame(*f.root, *f.nodes[Bone::LeftHand]) - up.at(Bone::LeftHand))
                 .norm(),
             2e-3f);
@@ -1349,7 +1355,7 @@ TEST(PhMotionRecorderComponent3d, WritesABvhThatComesBackAsTheSameMotion) {
   recorder->lateUpdateContent();
   EXPECT_EQ(recorder->getFrameCount(), 1);
   recorder->setRecording(false);
-  ASSERT_TRUE(std::filesystem::exists(path)) << recorder->getStatus();
+  ASSERT_TRUE(std::filesystem::exists(path)) << recorder->getStatus().message;
 
   auto container = std::make_shared<PhSceneContainer3dResource>();
   ASSERT_TRUE(container->loadFromFile(PhFilePath::toUtf8(path)));
@@ -1468,7 +1474,7 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
     }
   }
   recorder->setRecording(false);
-  ASSERT_TRUE(std::filesystem::exists(bvh)) << recorder->getStatus();
+  ASSERT_TRUE(std::filesystem::exists(bvh)) << recorder->getStatus().message;
 
   auto take = std::make_shared<PhSceneContainer3dResource>();
   ASSERT_TRUE(take->loadFromFile(PhFilePath::toUtf8(bvh)));
@@ -1500,7 +1506,7 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
     player.setTime(time);
     player.evaluate(nullptr, findNode);
     retarget->updateContent();
-    EXPECT_NE(retarget->getStatus().find("2 hands reaching"),
+    EXPECT_NE(retarget->getStatus().message.find("2 hands reaching"),
               std::string::npos);
     for (Bone hand : {Bone::LeftHand, Bone::RightHand}) {
       const Vec3 middle =
@@ -1619,10 +1625,10 @@ TEST(PhRetargetComponent3d, UnderFootPlacementSavesTheFiguresOwnPose) {
       EXPECT_LT((saved.position().toEigen() - pose.position().toEigen()).norm(),
                 1e-5f)
           << node->getName() << " position at step " << step << " (phase "
-          << phase << "): " << retarget->getStatus();
+          << phase << "): " << retarget->getStatus().message;
       EXPECT_TRUE(sameTurn(saved.rotation(), pose.rotation()))
           << node->getName() << " rotation at step " << step << " (phase "
-          << phase << "): " << retarget->getStatus();
+          << phase << "): " << retarget->getStatus().message;
     }
   }
   world->unload();

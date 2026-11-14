@@ -74,19 +74,10 @@ struct PhVideoTimecodeResource::Impl {
   std::atomic<PhTimecodeRate> rate{PhTimecodeRate::Fps_30};
   std::atomic<double> freewheel{0.5};
 
-  std::jthread worker;
-
-  mutable std::mutex statusMutex;
-  std::string status = "Not in use.";
+  mutable std::mutex statusMutex; // the timecode
   std::string timecode;
-  void report(std::string text) {
-    {
-      std::lock_guard lock(statusMutex);
-      if (status == text)
-        return;
-      status = std::move(text);
-    }
-    owner->notifyPropertyChanged("status");
+  void report(PhDiagnostic diagnostic) {
+    owner->status().report(std::move(diagnostic));
   }
 
   // ── Worker state ────────────────────────────────────────────────────────
@@ -189,7 +180,6 @@ struct PhVideoTimecodeResource::Impl {
   }
 
   void run(std::stop_token stop) {
-    PhThread::setCurrentThreadName("Video Timecode");
     const PhResource *lastSource = nullptr;
     uint64_t seen = 0;
     int bare = 0;
@@ -211,7 +201,8 @@ struct PhVideoTimecodeResource::Impl {
       }
       const int64_t now = PhFrameStamp::now();
       if (!from) {
-        report("Choose the input: a capture card's or an NDI stream's.");
+        report(PhDiagnostic::info(
+            "Choose the input: a capture card's or an NDI stream's."));
         if (running)
           stopped(now);
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -243,35 +234,35 @@ struct PhVideoTimecodeResource::Impl {
         owner->setStreaming(running);
 
       if (lastFrameNs == 0)
-        report(std::format("Waiting for pictures from {}.", name));
+        report(PhDiagnostic::warning(
+            std::format("Waiting for pictures from {}.", name)));
       else if (bare >= kBareFrames)
-        report(std::format("{}'s pictures carry no timecode.", name));
+        report(PhDiagnostic::warning(
+            std::format("{}'s pictures carry no timecode.", name)));
       else if (sequence == 0)
-        report(std::format("Reading {}; no timecode yet.", name));
+        report(PhDiagnostic::info(
+            std::format("Reading {}; no timecode yet.", name)));
       else if (!running)
-        report(std::format("Stopped at {} ({}).", last.timecode.toString(),
-                           rateName(last.timecode)));
+        report(PhDiagnostic::info(std::format("Stopped at {} ({}).",
+                                              last.timecode.toString(),
+                                              rateName(last.timecode))));
       else
-        report(std::format("Reading {} at {} from {}.",
-                           last.timecode.toString(), rateName(last.timecode),
-                           name));
+        report(PhDiagnostic::ok(std::format("Reading {} at {} from {}.",
+                                            last.timecode.toString(),
+                                            rateName(last.timecode), name)));
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
   }
 
   void start() {
-    stopWorker();
+    stop();
     forget();
-    worker = std::jthread([this](std::stop_token s) { run(s); });
+    owner->startWorker("Video Timecode", [this](std::stop_token s) { run(s); });
   }
-  void stopWorker() {
-    if (worker.joinable()) {
-      worker.request_stop();
-      worker.join();
-    }
+  void stop() {
+    owner->stopWorker();
     if (running)
       stopped(PhFrameStamp::now());
-    owner->setStreaming(false);
   }
 };
 
@@ -282,7 +273,7 @@ PhVideoTimecodeResource::PhVideoTimecodeResource()
 }
 
 PhVideoTimecodeResource::~PhVideoTimecodeResource() {
-  _impl->stopWorker();
+  _impl->stop();
   std::lock_guard lock(_impl->mutex);
   _impl->playback.setActive(false);
 }
@@ -356,11 +347,6 @@ std::string PhVideoTimecodeResource::getTimecode() const {
   return _impl->timecode;
 }
 
-std::string PhVideoTimecodeResource::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
-}
-
 void PhVideoTimecodeResource::onEnable() {
   {
     // What starts a live input.
@@ -371,12 +357,11 @@ void PhVideoTimecodeResource::onEnable() {
 }
 
 void PhVideoTimecodeResource::onDisable() {
-  _impl->stopWorker();
+  _impl->stop();
   {
     std::lock_guard lock(_impl->mutex);
     _impl->playback.setActive(false);
   }
-  _impl->report("Not in use.");
 }
 
 PH_REGISTRATION {
@@ -415,7 +400,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds without a frame before the code counts as stopped.")
       .readonly_property("timecode", &PhVideoTimecodeResource::getTimecode)
-      .meta(PhMeta::Transient, true)
-      .readonly_property("status", &PhVideoTimecodeResource::getStatus)
       .meta(PhMeta::Transient, true);
 }

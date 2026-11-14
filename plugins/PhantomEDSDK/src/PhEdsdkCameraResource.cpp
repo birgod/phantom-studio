@@ -4,7 +4,7 @@
 
 PhEdsdkCameraResource::PhEdsdkCameraResource() = default;
 
-PhEdsdkCameraResource::~PhEdsdkCameraResource() { stopCamera(); }
+PhEdsdkCameraResource::~PhEdsdkCameraResource() { stopDriver(); }
 
 std::vector<PhStillCameraInfo> PhEdsdkCameraResource::listCameras() const {
   return PhEdsdkCamera::list();

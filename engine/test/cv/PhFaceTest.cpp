@@ -491,7 +491,7 @@ TEST_F(PhFaceFixture, ATrackerFollowsKnowsAndPublishes) {
   ASSERT_TRUE(waitFor([&] {
     const auto frame = faces->latest();
     return frame && frame->faces.size() == 1;
-  })) << tracker.getStatus();
+  })) << tracker.getStatus().message;
   const auto frame = faces->latest();
   EXPECT_EQ(frame->width, 320);
   const PhFace &face = frame->faces[0];
@@ -512,16 +512,16 @@ TEST_F(PhFaceFixture, ATrackerFollowsKnowsAndPublishes) {
   EXPECT_EQ(drawn->latest()->image->format(), PhPixelFormat::RGBA8);
 
   // Shown who it is, it knows them from then on.
-  ASSERT_TRUE(tracker.enrollAs("Ann")) << tracker.getStatus();
+  ASSERT_TRUE(tracker.enrollAs("Ann")) << tracker.getStatus().message;
   EXPECT_EQ(tracker.getPeople().size(), 1u);
   EXPECT_EQ(tracker.getKnown(), "Ann (1)");
   ASSERT_TRUE(waitFor([&] {
     const auto now = faces->latest();
     return now && now->faces.size() == 1 && now->faces[0].person == "Ann";
-  })) << tracker.getStatus();
+  })) << tracker.getStatus().message;
   EXPECT_TRUE(waitFor([&] {
-    return tracker.getStatus().find("(Ann)") != std::string::npos;
-  })) << tracker.getStatus();
+    return tracker.getStatus().message.find("(Ann)") != std::string::npos;
+  })) << tracker.getStatus().message;
 
   // Somebody else, somewhere else: a new face, and nobody it knows.
   camera->who = 200;
@@ -572,7 +572,7 @@ TEST_F(PhFaceFixture, AFaceSensorNodeTellsWhoCameAndWent) {
       return frame && frame->faces.size() == count;
     });
   };
-  ASSERT_TRUE(showUntilSeen(1)) << tracker->getStatus();
+  ASSERT_TRUE(showUntilSeen(1)) << tracker->getStatus().message;
   node.process();
   EXPECT_EQ(node.findOutput("count")->value().toDouble(), 1.0);
   const auto rows = node.findOutput("faces")->value().getAs<PhTensor>();

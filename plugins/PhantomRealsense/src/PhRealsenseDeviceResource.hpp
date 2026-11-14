@@ -22,16 +22,12 @@ public:
   bool getSteadyColorRate() const;
   void setSteadyColorRate(bool steady);
 
-  // Stop every camera this module is driving. Called by the plugin before it is
-  // unloaded: the drivers' threads run this module's code.
-  static void stopAll();
-
 protected:
   std::vector<PhDepthCameraInfo> listCameras() const override;
   std::unique_ptr<PhDepthCamera> openCamera(const PhDepthCameraConfig &config,
                                             const PhDepthCameraSensors &sensors,
                                             std::string &why) override;
-  void applyLiveSettings(PhDepthCamera &camera) override;
+  void applyLiveCameraSettings(PhDepthCamera &camera) override;
   void onDisable() override;
 
 private:

@@ -87,13 +87,13 @@ private:
 class FakeCameraResource : public PhDepthCameraResource {
 public:
   explicit FakeCameraResource(std::shared_ptr<Rig> rig) : rig(std::move(rig)) {}
-  ~FakeCameraResource() override { stopCamera(); }
+  ~FakeCameraResource() override { stopDriver(); }
 
   std::shared_ptr<Rig> rig;
   std::atomic<bool> repeat{true};
 
-  void changeOwnSetting() { restartCamera(); }
-  void changeLiveSetting() { liveSettingsChanged(); }
+  void changeOwnSetting() { restartDriver(); }
+  void changeLiveSetting() { applyLiveSettingsSoon(); }
 
 protected:
   std::vector<PhDepthCameraInfo> listCameras() const override {
@@ -133,7 +133,7 @@ protected:
     return std::make_unique<FakeCamera>(rig, serial, sensors);
   }
 
-  void applyLiveSettings(PhDepthCamera &) override { ++rig->liveApplied; }
+  void applyLiveCameraSettings(PhDepthCamera &) override { ++rig->liveApplied; }
   bool repeatsWhenEnded() const override { return repeat; }
 };
 
@@ -204,11 +204,11 @@ TEST(PhDepthCameraResource, StreamsWhileInUseAndClosesAfter) {
   ASSERT_TRUE(waitFor([&] { return depth->frameCount() > 2; }));
   EXPECT_TRUE(camera.isStreaming());
   EXPECT_EQ(camera.getDeviceName(), "Fake D435");
-  EXPECT_EQ(camera.getStatus(), "Fake D435 (A1)");
+  EXPECT_EQ(camera.getStatus().message, "Fake D435 (A1)");
   camera.disable();
   EXPECT_FALSE(camera.isStreaming());
   EXPECT_EQ(rig->closed, 1);
-  EXPECT_EQ(camera.getStatus(), "Not in use");
+  EXPECT_EQ(camera.getStatus(), PhDiagnostic::notInUse());
 }
 
 TEST(PhDepthCameraResource, AnEditRestartsWithTheNewSettings) {
@@ -262,8 +262,8 @@ TEST(PhDepthCameraResource, KeepsTryingAndSaysWhy) {
   rig->refuse = "held by another program";
   FakeCameraResource camera(rig);
   camera.enable();
-  ASSERT_TRUE(
-      waitFor([&] { return camera.getStatus() == "held by another program"; }));
+  ASSERT_TRUE(waitFor(
+      [&] { return camera.getStatus().message == "held by another program"; }));
   EXPECT_FALSE(camera.isStreaming());
   {
     std::lock_guard<std::mutex> lock(rig->mutex);
@@ -278,7 +278,8 @@ TEST(PhDepthCameraResource, AnEditIsTriedAtOnceEvenWhileWaitingOutAFailure) {
   rig->refuse = "no such camera";
   FakeCameraResource camera(rig);
   camera.enable();
-  ASSERT_TRUE(waitFor([&] { return camera.getStatus() == "no such camera"; }));
+  ASSERT_TRUE(
+      waitFor([&] { return camera.getStatus().message == "no such camera"; }));
   {
     std::lock_guard<std::mutex> lock(rig->mutex);
     rig->refuse.clear();
@@ -297,7 +298,8 @@ TEST(PhDepthCameraResource, AnSdkThatThrowsDoesNotTakeTheThreadDown) {
   FakeCameraResource camera(rig);
   auto depth = camera.find<PhDepthSensor>("Depth");
   camera.enable();
-  ASSERT_TRUE(waitFor([&] { return camera.getStatus() == "the SDK threw"; }));
+  ASSERT_TRUE(
+      waitFor([&] { return camera.getStatus().message == "the SDK threw"; }));
   {
     std::lock_guard<std::mutex> lock(rig->mutex);
     rig->throwOnOpen = false;
@@ -339,8 +341,10 @@ TEST(PhDepthCameraResource, ARecordingThatEndsPlaysAgainOrWaitsForAnEdit) {
   }
   ASSERT_TRUE(waitFor([&] { return rig->opened >= 2; }));
   camera.repeat = false;
-  ASSERT_TRUE(
-      waitFor([&] { return camera.getStatus() == "Played to the end"; }));
+  ASSERT_TRUE(waitFor([&] {
+    return camera.getStatus().message.find("played to the end") !=
+           std::string::npos;
+  }));
   const int opened = rig->opened;
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
   EXPECT_EQ(rig->opened, opened);
@@ -364,7 +368,7 @@ TEST(PhDepthCameraResource, TwoAssetsCannotDriveOneCamera) {
   ASSERT_TRUE(waitFor([&] { return a.isStreaming(); }));
   b.enable();
   ASSERT_TRUE(waitFor([&] {
-    return b.getStatus().find("another asset") != std::string::npos;
+    return b.getStatus().message.find("another asset") != std::string::npos;
   }));
   EXPECT_FALSE(b.isStreaming());
   a.disable();
@@ -420,9 +424,11 @@ TEST(PhDepthCameraResource, StopAllStopsWhatItPicks) {
   FakeCameraResource camera(rig);
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }));
-  PhDepthCameraResource::stopAll([](PhDepthCameraResource &) { return false; });
+  PhSensorSourceResource::stopWorkersOf(
+      [](const PhTypeInfo *) { return false; });
   EXPECT_TRUE(camera.isStreaming());
-  PhDepthCameraResource::stopAll([](PhDepthCameraResource &) { return true; });
+  PhSensorSourceResource::stopWorkersOf(
+      [](const PhTypeInfo *) { return true; });
   EXPECT_FALSE(camera.isStreaming());
   EXPECT_EQ(rig->closed, 1);
 }

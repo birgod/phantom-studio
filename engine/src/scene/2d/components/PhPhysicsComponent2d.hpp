@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhComponent2d.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhVector.hpp"
 #include <cstdint>
 #include <memory>
@@ -62,6 +63,6 @@ public:
   void setSubSteps(int count);
 
   // What runs, and why not.
-  const std::string &getStatus() const;
-  void setStatus(std::string status);
+  PhDiagnostic getStatus() const;
+  void setStatus(PhDiagnostic status);
 };

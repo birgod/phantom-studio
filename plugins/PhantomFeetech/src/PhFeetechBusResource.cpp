@@ -105,39 +105,15 @@ struct PhFeetechBusResource::Impl {
   PhFeetechBusResource *owner = nullptr;
 
   mutable std::mutex mutex;
-  std::condition_variable_any wake; // the settings changed, or stop
   std::string port;
   int baud = 1000000;
   std::string servos;
   float rate = 100.0f;
   float commandTimeout = 0.5f;
   std::vector<Entry> entries;
-  uint64_t revision = 0; // bumped when the bus must be opened again
-  std::string status = "Not in use";
   std::map<uint8_t, int> steps; // where each servo was last read, for zeroing
 
-  std::jthread loop;
-
-  void start() {
-    if (loop.joinable())
-      return;
-    loop = std::jthread([this](std::stop_token stop) { runLoop(stop); });
-  }
-
-  void stop() {
-    if (!loop.joinable())
-      return;
-    loop.request_stop();
-    wake.notify_all();
-    loop.join();
-    loop = {};
-    setStatus("Not in use");
-  }
-
-  void setStatus(std::string text) {
-    std::lock_guard<std::mutex> lock(mutex);
-    status = std::move(text);
-  }
+  void lost(std::string why) { owner->status().error(std::move(why)); }
 
   // ── Driver thread ──────────────────────────────────────────────────────
 
@@ -245,8 +221,8 @@ struct PhFeetechBusResource::Impl {
   // One cycle: goals out, positions in. False when the bus is gone.
   bool cycle(PhStsBus &bus, std::vector<Live> &live, int &silent,
              const std::string &where, double measured, float timeout) {
-    std::vector<std::pair<uint8_t, std::vector<uint8_t>>> positions,
-        velocities, holding;
+    std::vector<std::pair<uint8_t, std::vector<uint8_t>>> positions, velocities,
+        holding;
     std::vector<uint8_t> ids, stopped;
     for (Live &servo : live) {
       if (!servo.present)
@@ -340,174 +316,133 @@ struct PhFeetechBusResource::Impl {
       text += "; stopped, no command: " + listOf(stopped);
     {
       std::lock_guard<std::mutex> lock(mutex);
-      status = std::move(text);
       for (const auto &[id, at] : read)
         steps[id] = at;
     }
+    if (!absent.empty() || !quiet.empty() || !stopped.empty())
+      owner->status().warning(std::move(text));
+    else
+      owner->status().ok(std::move(text));
     return true;
-  }
-
-  void runLoop(std::stop_token stop) {
-    std::unique_ptr<PhStsTransport> transport;
-    std::unique_ptr<PhStsBus> bus;
-    std::unique_ptr<PhProcess> guard;
-    std::vector<Live> live;
-    uint64_t openedRevision = 0;
-    bool failing = false;
-    int silent = 0;
-    auto nextAttempt = Clock::time_point{};
-    // The rate the bus actually keeps, over the last second or so: what
-    // `rate` asks for is not what a slow adapter or a busy Pi delivers.
-    int cycles = 0;
-    double measured = 0.0;
-    auto counting = Clock::now();
-
-    const auto close = [&] {
-      if (bus)
-        shutdown(*bus, live);
-      guard.reset();
-      bus.reset();
-      transport.reset();
-      // What they were told is not what they are doing now: limp.
-      for (Live &servo : live)
-        servo.entry.actuator->reset();
-      live.clear();
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        steps.clear();
-      }
-      owner->setStreaming(false);
-    };
-
-    while (!stop.stop_requested()) {
-      std::string where;
-      int bps;
-      float hz;
-      float timeout;
-      uint64_t wanted;
-      std::vector<Entry> list;
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        where = port;
-        bps = baud;
-        hz = std::clamp(rate, 1.0f, 1000.0f);
-        timeout = commandTimeout;
-        wanted = revision;
-        list = entries;
-      }
-      const auto changed = [&] { return revision != wanted; };
-      if (bus && wanted != openedRevision)
-        close();
-
-      if (!bus) {
-        if (where.empty() || list.empty()) {
-          setStatus(where.empty() ? "No port chosen" : "No servos listed");
-          std::unique_lock<std::mutex> lock(mutex);
-          wake.wait(lock, stop, changed);
-          continue;
-        }
-        if (Clock::now() < nextAttempt) {
-          std::unique_lock<std::mutex> lock(mutex);
-          wake.wait_until(lock, stop, nextAttempt, changed);
-          continue;
-        }
-        nextAttempt = Clock::now() + kRetryInterval;
-        transport = owner->openTransport(where, bps);
-        if (!transport) {
-          if (!failing)
-            PH_LOG_WARN("Feetech: {} will not open -- retrying every second",
-                        where);
-          failing = true;
-          setStatus(std::format("{} will not open (unplugged, or in use)",
-                                where));
-          continue;
-        }
-        bus = std::make_unique<PhStsBus>(*transport);
-        live = openServos(*bus, list, where);
-        if (std::none_of(live.begin(), live.end(),
-                         [](const Live &s) { return s.present; })) {
-          if (!failing)
-            PH_LOG_WARN("Feetech: no servo answers on {} at {} bps -- is the "
-                        "servo power on? Retrying every second",
-                        where, bps);
-          failing = true;
-          setStatus(std::format("{}: no servo answers at {} bps (power?)",
-                                where, bps));
-          live.clear();
-          bus.reset();
-          transport.reset();
-          continue;
-        }
-        if (failing)
-          PH_LOG_INFO("Feetech: bus on {} open", where);
-        failing = false;
-        openedRevision = wanted;
-        silent = 0;
-        cycles = 0;
-        measured = 0.0;
-        counting = Clock::now();
-        std::vector<PhFeetechServo> present;
-        for (const Live &servo : live)
-          if (servo.present)
-            present.push_back(servo.entry.servo);
-        guard = owner->startGuard(where, bps, present);
-        owner->setStreaming(true);
-      }
-
-      const auto began = Clock::now();
-      if (const std::chrono::duration<double> span = began - counting;
-          span.count() >= 1.0) {
-        measured = cycles / span.count();
-        cycles = 0;
-        counting = began;
-      }
-      ++cycles;
-      if (!cycle(*bus, live, silent, where, measured, timeout)) {
-        PH_LOG_WARN("Feetech: lost the bus on {} -- retrying every second",
-                    where);
-        close();
-        failing = true;
-        nextAttempt = Clock::now() + kRetryInterval;
-        setStatus(std::format("{}: lost (unplugged, or power off)", where));
-        continue;
-      }
-      const auto period = std::chrono::duration_cast<Clock::duration>(
-          std::chrono::duration<double>(1.0 / hz));
-      std::unique_lock<std::mutex> lock(mutex);
-      wake.wait_until(lock, stop, began + period, changed);
-    }
-    close();
   }
 };
 
 namespace {
 
-// Every resource whose bus thread may be running, for stopAll().
-std::mutex g_liveMutex;
-std::vector<std::weak_ptr<PhFeetechBusResource::Impl>> g_live;
+using Clock = std::chrono::steady_clock;
+
+// The bus while it is open: a cycle commands every servo and reads where they
+// are, at `rate`.
+class BusDriver final : public PhDeviceResource::Driver {
+public:
+  using Impl = PhFeetechBusResource::Impl;
+
+  BusDriver(Impl &impl, std::string where)
+      : _impl(impl), _where(std::move(where)) {}
+
+  ~BusDriver() override {
+    if (bus)
+      _impl.shutdown(*bus, live);
+    guard.reset();
+    bus.reset();
+    transport.reset();
+    // What they were told is not what they are doing now: limp.
+    for (Impl::Live &servo : live)
+      servo.entry.actuator->reset();
+    std::lock_guard<std::mutex> lock(_impl.mutex);
+    _impl.steps.clear();
+  }
+
+  std::string describe() const override {
+    return std::format("Bus on {}", _where);
+  }
+
+  bool pump(std::chrono::milliseconds) override {
+    const auto began = Clock::now();
+    if (const std::chrono::duration<double> span = began - _counting;
+        span.count() >= 1.0) {
+      _measured = _cycles / span.count();
+      _cycles = 0;
+      _counting = began;
+    }
+    ++_cycles;
+    // Read each cycle: they apply to the open bus.
+    float hz, timeout;
+    {
+      std::lock_guard<std::mutex> lock(_impl.mutex);
+      hz = std::clamp(_impl.rate, 1.0f, 1000.0f);
+      timeout = _impl.commandTimeout;
+    }
+    if (!_impl.cycle(*bus, live, _silent, _where, _measured, timeout)) {
+      _impl.lost(std::format("{}: lost (unplugged, or power off)", _where));
+      return false;
+    }
+    std::this_thread::sleep_until(began +
+                                  std::chrono::duration_cast<Clock::duration>(
+                                      std::chrono::duration<double>(1.0 / hz)));
+    return true;
+  }
+
+  std::unique_ptr<PhStsTransport> transport;
+  std::unique_ptr<PhStsBus> bus;
+  std::unique_ptr<PhProcess> guard;
+  std::vector<Impl::Live> live;
+
+private:
+  Impl &_impl;
+  std::string _where;
+  int _silent = 0;
+  // The rate the bus actually keeps, over the last second or so: what `rate`
+  // asks for is not what a slow adapter or a busy Pi delivers.
+  int _cycles = 0;
+  double _measured = 0.0;
+  Clock::time_point _counting = Clock::now();
+};
 
 } // namespace
 
-PhFeetechBusResource::PhFeetechBusResource()
-    : _impl(std::make_shared<Impl>()) {
+PhFeetechBusResource::PhFeetechBusResource() : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
-  std::lock_guard<std::mutex> lock(g_liveMutex);
-  std::erase_if(g_live, [](const auto &weak) { return weak.expired(); });
-  g_live.push_back(_impl);
 }
 
-PhFeetechBusResource::~PhFeetechBusResource() { _impl->stop(); }
+PhFeetechBusResource::~PhFeetechBusResource() { stopDriver(); }
 
-void PhFeetechBusResource::stopAll() {
-  std::vector<std::shared_ptr<Impl>> live;
+std::unique_ptr<PhDeviceResource::Driver>
+PhFeetechBusResource::openDriver(std::string &why) {
+  std::string where;
+  int bps;
+  std::vector<Impl::Entry> list;
   {
-    std::lock_guard<std::mutex> lock(g_liveMutex);
-    for (const auto &weak : g_live)
-      if (auto impl = weak.lock())
-        live.push_back(std::move(impl));
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    where = _impl->port;
+    bps = _impl->baud;
+    list = _impl->entries;
   }
-  for (auto &impl : live)
-    impl->stop();
+  if (where.empty() || list.empty()) {
+    status().info(where.empty() ? "Choose the port the bus is on."
+                                : "List the servos on the bus.");
+    return nullptr;
+  }
+  auto driver = std::make_unique<BusDriver>(*_impl, where);
+  driver->transport = openTransport(where, bps);
+  if (!driver->transport) {
+    why = std::format("{} will not open (unplugged, or in use)", where);
+    return nullptr;
+  }
+  driver->bus = std::make_unique<PhStsBus>(*driver->transport);
+  driver->live = _impl->openServos(*driver->bus, list, where);
+  if (std::none_of(driver->live.begin(), driver->live.end(),
+                   [](const Impl::Live &s) { return s.present; })) {
+    driver->live.clear();
+    why = std::format("{}: no servo answers at {} bps (power?)", where, bps);
+    return nullptr;
+  }
+  std::vector<PhFeetechServo> present;
+  for (const Impl::Live &servo : driver->live)
+    if (servo.present)
+      present.push_back(servo.entry.servo);
+  driver->guard = startGuard(where, bps, present);
+  return driver;
 }
 
 std::string PhFeetechBusResource::getPort() const {
@@ -521,9 +456,8 @@ void PhFeetechBusResource::setPort(const std::string &port) {
     if (_impl->port == port)
       return;
     _impl->port = port;
-    ++_impl->revision;
   }
-  _impl->wake.notify_all();
+  restartDriver();
   notifyPropertyChanged("port");
 }
 
@@ -538,9 +472,8 @@ void PhFeetechBusResource::setBaud(int baud) {
     if (_impl->baud == baud)
       return;
     _impl->baud = baud;
-    ++_impl->revision;
   }
-  _impl->wake.notify_all();
+  restartDriver();
   notifyPropertyChanged("baud");
 }
 
@@ -588,11 +521,6 @@ void PhFeetechBusResource::setCommandTimeout(float seconds) {
     _impl->commandTimeout = seconds;
   }
   notifyPropertyChanged("commandTimeout");
-}
-
-std::string PhFeetechBusResource::getStatus() const {
-  std::lock_guard<std::mutex> lock(_impl->mutex);
-  return _impl->status;
 }
 
 bool PhFeetechBusResource::captureZero() {
@@ -643,12 +571,6 @@ PhFeetechBusResource::startGuard(const std::string &port, int baud,
   return guard;
 }
 
-void PhFeetechBusResource::stopDriver() { _impl->stop(); }
-
-void PhFeetechBusResource::onEnable() { _impl->start(); }
-
-void PhFeetechBusResource::onDisable() { _impl->stop(); }
-
 void PhFeetechBusResource::rebuild() {
   std::vector<std::string> errors;
   const auto servos = phFeetechParseServos(getServos(), &errors);
@@ -661,9 +583,8 @@ void PhFeetechBusResource::rebuild() {
   const auto previous = getActuators();
   std::vector<Impl::Entry> entries;
   std::vector<std::shared_ptr<PhActuator>> actuators;
-  constexpr float kMaxSpeed =
-      kPhFeetechMaxSpeed * 2.0f * std::numbers::pi_v<float> /
-      kPhStsStepsPerTurn;
+  constexpr float kMaxSpeed = kPhFeetechMaxSpeed * 2.0f *
+                              std::numbers::pi_v<float> / kPhStsStepsPerTurn;
   for (const PhFeetechServo &servo : servos) {
     const auto type =
         servo.velocity ? PhActuatorType::Velocity : PhActuatorType::Position;
@@ -684,9 +605,8 @@ void PhFeetechBusResource::rebuild() {
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
     _impl->entries = std::move(entries);
-    ++_impl->revision;
   }
-  _impl->wake.notify_all();
+  restartDriver();
   setActuators(std::move(actuators));
 }
 
@@ -725,9 +645,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A wheel at speed whose command has not been renewed for this "
             "many seconds is stopped: whatever drove it has hung or gone. 0 "
-            "lets it run on its last command.")
-      .readonly_property("status", &PhFeetechBusResource::getStatus)
-      .meta(PhMeta::Transient, true)
-      .meta(PhMeta::Description,
-            "What answered on the bus, what did not, and why not.");
+            "lets it run on its last command.");
 }

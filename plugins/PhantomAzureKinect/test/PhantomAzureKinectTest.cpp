@@ -361,10 +361,10 @@ TEST(PhantomAzureKinect, WithoutACameraItWaitsQuietly) {
     device.enable();
     std::this_thread::sleep_for(300ms);
     EXPECT_FALSE(device.isStreaming());
-    EXPECT_EQ(device.getStatus(), "no camera connected");
+    EXPECT_EQ(device.getStatus().message, "no camera connected");
     device.disable();
   }
-  PhAzureKinectDeviceResource::stopAll();
+  PhAzureKinectDeviceResource::shutdown();
   EXPECT_TRUE(fs::is_empty(scratch.path)) << "it wrote something here";
   fs::current_path(previous);
 }
@@ -376,7 +376,8 @@ TEST(PhantomAzureKinect, AMissingRecordingIsNotStreaming) {
   device.enable();
   std::this_thread::sleep_for(300ms);
   EXPECT_FALSE(device.isStreaming());
-  EXPECT_NE(device.getStatus().find("does not exist"), std::string::npos);
+  EXPECT_NE(device.getStatus().message.find("does not exist"),
+            std::string::npos);
   device.disable();
 }
 
@@ -389,7 +390,8 @@ TEST(PhantomAzureKinect, AFileThatIsNoRecordingIsNotStreaming) {
   device.enable();
   std::this_thread::sleep_for(300ms);
   EXPECT_FALSE(device.isStreaming());
-  EXPECT_NE(device.getStatus().find("failed to start"), std::string::npos);
+  EXPECT_NE(device.getStatus().message.find("failed to start"),
+            std::string::npos);
   device.disable();
 }
 
@@ -412,8 +414,12 @@ TEST(PhantomAzureKinect, PlaysEveryStreamOfARecording) {
 
   device.enable();
   ASSERT_TRUE(eventually(
-      [&] { return device.getStatus() == "Played to the end"; }, 10s))
-      << device.getStatus();
+      [&] {
+        return device.getStatus().message.find("played to the end") !=
+               std::string::npos;
+      },
+      10s))
+      << device.getStatus().message;
   EXPECT_FALSE(device.isStreaming());
 
   EXPECT_EQ(depth->frameCount(), uint64_t(Take::kFrames));
@@ -529,7 +535,7 @@ TEST(PhantomAzureKinect, ARecordingMayHaveAnyNameTheSystemCanSpell) {
   ASSERT_TRUE(depth);
   device.enable();
   EXPECT_TRUE(eventually([&] { return depth->frameCount() > 0; }, 5s))
-      << device.getStatus();
+      << device.getStatus().message;
   device.disable();
 }
 
@@ -547,8 +553,12 @@ TEST(PhantomAzureKinect, RegistersColourOntoDepth) {
   ASSERT_TRUE(depth);
   device.enable();
   ASSERT_TRUE(eventually(
-      [&] { return device.getStatus() == "Played to the end"; }, 15s))
-      << device.getStatus();
+      [&] {
+        return device.getStatus().message.find("played to the end") !=
+               std::string::npos;
+      },
+      15s))
+      << device.getStatus().message;
 
   const auto frame = depth->latest();
   ASSERT_TRUE(frame && frame->depth);
@@ -579,8 +589,12 @@ TEST(PhantomAzureKinect, AlignsDepthOntoColour) {
   ASSERT_TRUE(depth);
   device.enable();
   ASSERT_TRUE(eventually(
-      [&] { return device.getStatus() == "Played to the end"; }, 15s))
-      << device.getStatus();
+      [&] {
+        return device.getStatus().message.find("played to the end") !=
+               std::string::npos;
+      },
+      15s))
+      << device.getStatus().message;
 
   const auto frame = depth->latest();
   ASSERT_TRUE(frame && frame->depth);
@@ -616,7 +630,7 @@ TEST(PhantomAzureKinect, StreamsFromACamera) {
   ASSERT_TRUE(depth && imu);
   device.enable();
   ASSERT_TRUE(eventually([&] { return depth->frameCount() > 2; }, 15s))
-      << device.getStatus();
+      << device.getStatus().message;
   EXPECT_TRUE(eventually([&] { return imu->frameCount() > 10; }, 5s));
   const auto frame = depth->latest();
   ASSERT_TRUE(frame && frame->depth);

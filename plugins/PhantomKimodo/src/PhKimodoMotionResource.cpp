@@ -29,7 +29,7 @@ namespace fs = std::filesystem;
 struct KimodoMotionJob {
   std::mutex mutex;
   PhKimodoMotionResource *owner = nullptr;
-  std::string status;
+  PhDiagnostic status = PhDiagnostic::info("Not generated.");
 };
 
 struct PhKimodoMotionResource::Impl {
@@ -128,7 +128,7 @@ void PhKimodoMotionResource::setMotion(const std::string &assetPath) {
   notifyPropertyChanged("motion");
 }
 
-std::string PhKimodoMotionResource::getStatus() const {
+PhDiagnostic PhKimodoMotionResource::getStatus() const {
   const std::lock_guard lock(_impl->job->mutex);
   return _impl->job->status;
 }
@@ -142,7 +142,7 @@ std::atomic<bool> gDownloading = false;
 
 bool PhKimodoMotionResource::downloadModels() {
   const auto job = _impl->job;
-  const auto say = [this, job](std::string status) {
+  const auto say = [this, job](PhDiagnostic status) {
     {
       const std::lock_guard lock(job->mutex);
       job->status = std::move(status);
@@ -152,7 +152,7 @@ bool PhKimodoMotionResource::downloadModels() {
   if (_impl->generating)
     return false;
   if (gDownloading.exchange(true)) {
-    say("Kimodo's models are being downloaded already.");
+    say(PhDiagnostic::warning("Kimodo's models are being downloaded already."));
     return false;
   }
 
@@ -166,7 +166,7 @@ bool PhKimodoMotionResource::downloadModels() {
     _impl->worker.join();
   _impl->generating = true;
   notifyPropertyChanged("generating");
-  say("Downloading Kimodo's models...");
+  say(PhDiagnostic::info("Downloading Kimodo's models..."));
 
   _impl->worker = std::jthread([job, set, directory] {
     const PhKimodoModelFile files[] = {set.motion, set.tokenizer, set.text};
@@ -188,10 +188,10 @@ bool PhKimodoMotionResource::downloadModels() {
         PhKimodoMotionResource *owner = nullptr;
         {
           const std::lock_guard lock(job->mutex);
-          job->status = std::format(
+          job->status = PhDiagnostic::info(std::format(
               "Downloading {}: {:.1f} of {:.1f} GB in all ({:.0f}%).", names[i],
               (done + received) / gb, total / gb,
-              100.0 * (done + received) / total);
+              100.0 * (done + received) / total));
           owner = job->owner;
         }
         if (owner)
@@ -223,10 +223,12 @@ bool PhKimodoMotionResource::downloadModels() {
         }
         status = "Kimodo's models are ready: Generate.";
       }
+      const PhDiagnostic said = error.empty() ? PhDiagnostic::ok(status)
+                                              : PhDiagnostic::error(status);
       PhKimodoMotionResource *owner = nullptr;
       {
         const std::lock_guard lock(job->mutex);
-        job->status = status;
+        job->status = said;
         owner = job->owner;
       }
       if (owner) {
@@ -249,7 +251,7 @@ bool PhKimodoMotionResource::generateVariation() {
 
 bool PhKimodoMotionResource::generate() {
   const auto job = _impl->job;
-  const auto say = [this, job](std::string status) {
+  const auto say = [this, job](PhDiagnostic status) {
     {
       const std::lock_guard lock(job->mutex);
       job->status = std::move(status);
@@ -263,7 +265,8 @@ bool PhKimodoMotionResource::generate() {
   auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
   const std::string assetPath = assets ? assets->pathForId(getId()) : "";
   if (assetPath.empty()) {
-    say("Save this motion in the project first: the BVH goes beside it.");
+    say(PhDiagnostic::info(
+        "Save this motion in the project first: the BVH goes beside it."));
     return false;
   }
   const fs::path self = PhFilePath::fromUtf8(assetPath);
@@ -275,12 +278,13 @@ bool PhKimodoMotionResource::generate() {
   request.seed = static_cast<uint64_t>(_impl->seed);
   request.diffusionSteps = _impl->diffusionSteps;
   if (request.segments.empty()) {
-    say("Say what the motion is: one line per part.");
+    say(PhDiagnostic::info("Say what the motion is: one line per part."));
     return false;
   }
   if (!_impl->waypoints.empty()) {
     if (request.segments.size() > 1) {
-      say("Waypoints hold a motion of one part (one line) only, for now.");
+      say(PhDiagnostic::warning(
+          "Waypoints hold a motion of one part (one line) only, for now."));
       return false;
     }
     const double total = request.segments.front().seconds;
@@ -303,8 +307,9 @@ bool PhKimodoMotionResource::generate() {
     _impl->worker.join();
   _impl->generating = true;
   notifyPropertyChanged("generating");
-  say(std::format("Generating {} part{}...", request.segments.size(),
-                  request.segments.size() == 1 ? "" : "s"));
+  say(PhDiagnostic::info(std::format("Generating {} part{}...",
+                                     request.segments.size(),
+                                     request.segments.size() == 1 ? "" : "s")));
 
   _impl->worker = std::jthread([job, config, request, staging, staged, name,
                                 folder, current = _impl->motion] {
@@ -367,15 +372,18 @@ bool PhKimodoMotionResource::generate() {
             status = "Could not import the motion into the project.";
         }
       }
-      if (status.empty())
+      const bool failed = !status.empty();
+      if (!failed)
         status = std::format("{} frames in {:.0f} s.", frames, seconds);
+      const PhDiagnostic said =
+          failed ? PhDiagnostic::error(status) : PhDiagnostic::ok(status);
 
       // The owner goes only on this thread, so it outlives the lock; told
       // without it, as whoever listens reads the status back.
       PhKimodoMotionResource *owner = nullptr;
       {
         const std::lock_guard lock(job->mutex);
-        job->status = status;
+        job->status = said;
         owner = job->owner;
       }
       if (owner) {

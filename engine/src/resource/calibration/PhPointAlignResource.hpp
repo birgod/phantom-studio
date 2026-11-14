@@ -76,8 +76,7 @@ public:
   // How far the last solution was from each point, in pixels, for a list to
   // read.
   std::string getPointList() const;
-  std::string getStatus() const;
-  void report(const std::string &status, const std::vector<double> &errors);
+  void report(PhDiagnostic status, const std::vector<double> &errors);
 
   // The size of the picture the pixels are of: the pattern's area, or the
   // width and height above.

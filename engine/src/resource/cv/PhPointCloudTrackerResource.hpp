@@ -116,8 +116,6 @@ public:
   void clearBackground();
   bool isLearning() const;
 
-  std::string getStatus() const;
-
 protected:
   void onEnable() override;
   void onDisable() override;

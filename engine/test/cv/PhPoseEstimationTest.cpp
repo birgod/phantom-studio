@@ -612,14 +612,14 @@ TEST(PhBodyTrackerResource, TracksABodyWithAWebcam) {
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
-  std::cout << "status: " << tracker->getStatus()
+  std::cout << "status: " << tracker->getStatus().message
             << "  rate: " << tracker->getRate() << " /s" << std::endl;
   if (const auto snapshot = env("PHANTOM_BODY_TRACKER_SNAPSHOT");
       !snapshot.empty())
     if (auto colour = camera->find<PhCameraSensor>())
       if (auto last = colour->latest(); last && last->image)
         last->image->save(snapshot.string().c_str());
-  ASSERT_NE(frame, nullptr) << tracker->getStatus();
+  ASSERT_NE(frame, nullptr) << tracker->getStatus().message;
   ASSERT_FALSE(frame->confidence.empty());
   ASSERT_GT(frame->confidence[0], 0.0f) << "no one was seen";
   for (size_t j = 0; j < frame->joints->size(); ++j)
@@ -677,7 +677,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
-  std::cout << "status: " << tracker->getStatus()
+  std::cout << "status: " << tracker->getStatus().message
             << "  rate: " << tracker->getRate() << " /s" << std::endl;
   // What the camera saw, for a person to look at.
   if (const auto snapshot = env("PHANTOM_BODY_TRACKER_SNAPSHOT");
@@ -685,7 +685,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
     if (auto depth = realsense->find<PhDepthSensor>())
       if (auto last = depth->latest(); last && last->color)
         last->color->save(snapshot.string().c_str());
-  ASSERT_NE(frame, nullptr) << tracker->getStatus();
+  ASSERT_NE(frame, nullptr) << tracker->getStatus().message;
   ASSERT_FALSE(frame->confidence.empty());
   ASSERT_GT(frame->confidence[0], 0.0f) << "no one was seen";
   for (size_t j = 0; j < frame->joints->size(); ++j)

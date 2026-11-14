@@ -88,14 +88,14 @@ private:
 class FakeLidarResource : public PhLidarResource {
 public:
   explicit FakeLidarResource(std::shared_ptr<Rig> rig) : rig(std::move(rig)) {}
-  ~FakeLidarResource() override { stopLidar(); }
+  ~FakeLidarResource() override { stopDriver(); }
 
   std::shared_ptr<Rig> rig;
   std::atomic<bool> restarts{false};
   PhLidarSensors lastSensors;
 
   void wantImu(bool on) { declareImu(on); }
-  void changeOwnSetting() { restartLidar(); }
+  void changeOwnSetting() { restartDriver(); }
 
 protected:
   std::unique_ptr<PhLidar> openLidar(const PhLidarConfig &config,
@@ -153,14 +153,14 @@ TEST(PhLidarResource, DeclaresPointsAndAnImuWhenAskedInTheScannersFrame) {
 TEST(PhLidarResource, StreamsWhileHeardAndClosesAfter) {
   auto rig = std::make_shared<Rig>();
   FakeLidarResource lidar(rig);
-  EXPECT_EQ(lidar.getStatus(), "Not in use");
+  EXPECT_EQ(lidar.getStatus(), PhDiagnostic::notInUse());
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return lidar.isStreaming(); }));
-  EXPECT_NE(lidar.getStatus().find("fake:6699"), std::string::npos);
+  EXPECT_NE(lidar.getStatus().message.find("fake:6699"), std::string::npos);
   lidar.disable();
   EXPECT_FALSE(lidar.isStreaming());
   EXPECT_EQ(rig->closed, 1);
-  EXPECT_EQ(lidar.getStatus(), "Not in use");
+  EXPECT_EQ(lidar.getStatus(), PhDiagnostic::notInUse());
 }
 
 // Unplugged on the network: the sockets stay open and it streams again by
@@ -175,8 +175,9 @@ TEST(PhLidarResource, SilenceIsNotAFailure) {
   EXPECT_EQ(rig->opened, 1);
   EXPECT_EQ(rig->closed, 0);
   EXPECT_TRUE(waitFor([&] {
-    return lidar.getStatus().find("Nothing from") != std::string::npos;
+    return lidar.getStatus().message.find("gone quiet") != std::string::npos;
   }));
+  EXPECT_EQ(lidar.getStatus().severity, PhSeverity::Warning);
   set(rig, [](Rig &r) { r.silent = false; });
   ASSERT_TRUE(waitFor([&] { return lidar.isStreaming(); }));
   EXPECT_EQ(rig->opened, 1);
@@ -260,8 +261,9 @@ TEST(PhLidarResource, KeepsTryingAndSaysWhy) {
   rig->refuse = "no capture file chosen";
   FakeLidarResource lidar(rig);
   lidar.enable();
-  ASSERT_TRUE(
-      waitFor([&] { return lidar.getStatus() == "no capture file chosen"; }));
+  ASSERT_TRUE(waitFor(
+      [&] { return lidar.getStatus().message == "no capture file chosen"; }));
+  EXPECT_EQ(lidar.getStatus().severity, PhSeverity::Error);
   EXPECT_FALSE(lidar.isStreaming());
   set(rig, [](Rig &r) { r.refuse.clear(); });
   ASSERT_TRUE(waitFor([&] { return lidar.isStreaming(); }));
@@ -273,7 +275,8 @@ TEST(PhLidarResource, AnEditIsTriedAtOnceEvenWhileWaitingOutAFailure) {
   rig->refuse = "no such file";
   FakeLidarResource lidar(rig);
   lidar.enable();
-  ASSERT_TRUE(waitFor([&] { return lidar.getStatus() == "no such file"; }));
+  ASSERT_TRUE(
+      waitFor([&] { return lidar.getStatus().message == "no such file"; }));
   set(rig, [](Rig &r) { r.refuse.clear(); });
   const auto start = Clock::now();
   lidar.setCapturePath("there.pcap");
@@ -300,7 +303,8 @@ TEST(PhLidarResource, AnSdkThatThrowsDoesNotTakeTheThreadDown) {
   rig->throwOnOpen = true;
   FakeLidarResource lidar(rig);
   lidar.enable();
-  ASSERT_TRUE(waitFor([&] { return lidar.getStatus() == "the SDK threw"; }));
+  ASSERT_TRUE(
+      waitFor([&] { return lidar.getStatus().message == "the SDK threw"; }));
   set(rig, [](Rig &r) {
     r.throwOnOpen = false;
     r.throwOnPump = true;
@@ -322,20 +326,23 @@ TEST(PhLidarResource, ACaptureAtItsEndIsSaidAndNotComplainedAbout) {
   });
   ASSERT_TRUE(waitFor([&] { return !lidar.isStreaming(); }));
   EXPECT_TRUE(waitFor([&] {
-    return lidar.getStatus().find("played to the end") != std::string::npos;
+    return lidar.getStatus().message.find("played to the end") !=
+           std::string::npos;
   }));
   EXPECT_EQ(rig->opened, 1); // and it stays
   lidar.disable();
 }
 
-TEST(PhLidarResource, StopAllStopsWhatItPicks) {
+TEST(PhLidarResource, StoppingTheWorkersStopsWhatItPicks) {
   auto rig = std::make_shared<Rig>();
   FakeLidarResource lidar(rig);
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return lidar.isStreaming(); }));
-  PhLidarResource::stopAll([](PhLidarResource &) { return false; });
+  PhSensorSourceResource::stopWorkersOf(
+      [](const PhTypeInfo *) { return false; });
   EXPECT_TRUE(lidar.isStreaming());
-  PhLidarResource::stopAll([](PhLidarResource &) { return true; });
+  PhSensorSourceResource::stopWorkersOf(
+      [](const PhTypeInfo *) { return true; });
   EXPECT_FALSE(lidar.isStreaming());
   EXPECT_EQ(rig->closed, 1);
 }

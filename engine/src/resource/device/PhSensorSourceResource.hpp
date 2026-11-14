@@ -3,9 +3,14 @@
 #include "PhActuator.hpp"
 #include "PhApi.hpp"
 #include "PhDeviceService.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhResource.hpp"
 #include "PhSensors.hpp"
+#include "PhThread.hpp"
+#include <chrono>
+#include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -37,9 +42,12 @@
 // setActuators() / setServices().
 // Registering that type is all it takes for "New Asset" to offer it.
 class PH_API PhSensorSourceResource : public PhResource {
-private:
+public:
+  // Opaque; public so the live list can hold it.
   struct Impl;
-  std::unique_ptr<Impl> _impl;
+
+private:
+  std::shared_ptr<Impl> _impl;
 
 public:
   PhSensorSourceResource();
@@ -98,6 +106,35 @@ public:
   // Every service as "kind/Name", for scripts and the MCP tools.
   std::vector<std::string> getServiceNames() const;
 
+  // ── Running ────────────────────────────────────────────────────────────
+  // A source that runs on a thread of its own -- a device it opens, a
+  // processor reading its inputs -- says how to open it and how to take one
+  // turn, and the rest is here, once: the thread runs while the asset is in
+  // use; one that will not open says why (in its status, and in the log once
+  // per reason) and is tried again; an edit that needs it opened again is
+  // tried at once; one that goes quiet is not streaming, and is opened again
+  // if it says so.
+  using Clock = std::chrono::steady_clock;
+
+  // An open device, run on the device's thread.
+  class PH_API Driver {
+  public:
+    virtual ~Driver();
+    // A turn's work, back within about `budget`. False: it failed, and is
+    // opened again after retryInterval() (report why on status() first).
+    virtual bool pump(std::chrono::milliseconds budget) = 0;
+    // When it last heard from the device, for silenceTimeout(). Never (the
+    // default) counts as heard while it is open.
+    virtual Clock::time_point lastHeard() const { return {}; }
+    // A recording that played to its end.
+    virtual bool ended() const { return false; }
+    // What it is, for the status and the log ("RS16 at :6699", a serial).
+    virtual std::string describe() const { return {}; }
+    // Whether it streams now, for a device with no silence that says so itself
+    // (a timecode that stopped is open but not streaming).
+    virtual bool streams() const { return true; }
+  };
+
   // ── State ──────────────────────────────────────────────────────────────
   // Whether a scene, not hardware, carries out this device's commands and
   // measures what they did: a simulated robot (PhRobotComponent3d). Such a
@@ -115,7 +152,71 @@ public:
   // sensor.
   uint64_t getSensorsVersion() const;
 
+  // How it is doing, and what to press when it is not (PhDiagnostic).
+  PhDiagnostic getStatus() const;
+
+  // Stop the worker of every live source whose type `which` picks. The plugin
+  // server does it for a plugin's types before the plugin is unmapped: the
+  // code a worker runs is the plugin's.
+  static void
+  stopWorkersOf(const std::function<bool(const PhTypeInfo *)> &which);
+
 protected:
+  // Open it, on its thread. Null with the reason in `why` when it
+  // cannot now: an error, logged once. Null with `why` empty when what it
+  // waits for is a step of the person's ("Choose its port"), which it reports
+  // on status() itself. Either way it is asked again after retryInterval().
+  // May throw (the message is the reason).
+  virtual std::unique_ptr<Driver> openDriver(std::string &why);
+
+  // How long one that would not open (or failed) waits to be tried again.
+  virtual std::chrono::milliseconds retryInterval() const {
+    return std::chrono::seconds(1);
+  }
+  // Heard from nothing for this long, it is not streaming. 0: it streams
+  // while it is open.
+  virtual std::chrono::milliseconds silenceTimeout() const {
+    return std::chrono::milliseconds(0);
+  }
+  // Whether a device gone silent is opened again (a camera that stalls) or
+  // left listening until it is back (a scanner on the network).
+  virtual bool restartsWhenSilent() const { return false; }
+  // Whether a recording that ended plays again from the start, rather than
+  // waiting for an edit.
+  virtual bool repeatsWhenEnded() const { return false; }
+  // Settings that apply to an open device without opening it again, after
+  // applyLiveSettingsSoon(). On the device's thread.
+  virtual void applyLiveSettings(Driver &driver) { (void)driver; }
+
+  // A setting that changes what is opened: open it again, at once.
+  void restartDriver();
+  // A setting applyLiveSettings() applies.
+  void applyLiveSettingsSoon();
+  // The device's thread stops; a derived type's destructor calls this first.
+  void stopDriver();
+
+  // Run the driver while the asset is in use. A source with no driver of its
+  // own (it does not override openDriver) runs nothing.
+  void onEnable() override;
+  void onDisable() override;
+
+  // What getStatus() says; report on it from any thread.
+  PhStatus &status() const;
+
+  // A thread that runs `body` while the source is in use: started from
+  // onEnable (again after a stop), stopped by stopWorker(). The body returns
+  // when its token asks. A derived type's destructor calls stopWorker() first,
+  // since the body calls into the derived part.
+  void startWorker(std::string name, std::function<void(std::stop_token)> body,
+                   PhThread::Priority priority = PhThread::Priority::Normal);
+  // Asks the worker to stop and waits for it. Says "Not in use." after.
+  void stopWorker();
+  bool isWorkerRunning() const;
+  // Wakes a worker waiting in waitWorker() (a setting changed).
+  void wakeWorker();
+  // Waits up to `timeout`, or until woken or asked to stop. On the worker.
+  void waitWorker(std::stop_token stop, std::chrono::milliseconds timeout);
+
   // Declare what the device offers. A plugin does it whenever its settings
   // change, enabled or not, so the editor can offer them before anything
   // runs. Notifies, so call it where the resource is edited (its property
@@ -125,4 +226,7 @@ protected:
   void setServices(std::vector<std::shared_ptr<PhDeviceService>> services);
   // From any thread: the driver's own is the usual one.
   void setStreaming(bool streaming);
+
+private:
+  void runDriver(std::stop_token stop);
 };

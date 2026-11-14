@@ -39,10 +39,10 @@ public:
   bool getRecordingRepeat() const;
   void setRecordingRepeat(bool repeat);
 
-  // Stop every camera this module is driving and let the SDK go. Called by the
-  // plugin before it is unloaded: the drivers' threads, and the SDK's, run code
-  // that is unmapped right after.
-  static void stopAll();
+  // Let the SDK go. Called by the plugin before it is unloaded, once the
+  // engine has stopped the cameras: the SDK's threads run code that is
+  // unmapped right after.
+  static void shutdown();
 
 protected:
   std::vector<PhDepthCameraInfo> listCameras() const override;

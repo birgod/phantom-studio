@@ -188,12 +188,12 @@ TEST(PhTrackedPoseComponent3d, ANodeFollowsAndIsNotEdited) {
 
   // Nothing yet: it stays.
   tracked->updateContent();
-  EXPECT_NE(tracked->getStatus().find("Waiting"), std::string::npos);
+  EXPECT_NE(tracked->getStatus().message.find("Waiting"), std::string::npos);
   EXPECT_EQ(camera->transform().position(), left);
 
   tracker->at(PhVector3f(-2.0f, 1.5f, 4.0f), panned(30.0f));
   tracked->updateContent();
-  EXPECT_NE(tracked->getStatus().find("Following"), std::string::npos);
+  EXPECT_NE(tracked->getStatus().message.find("Following"), std::string::npos);
   EXPECT_EQ(camera->transform().position(), PhVector3f(-2.0f, 1.5f, 4.0f));
   EXPECT_NEAR(angleBetween(camera->transform().rotation(), panned(30.0f)), 0.0f,
               1e-3f);
@@ -251,7 +251,7 @@ TEST(PhTrackedPoseComponent3d, HoldsTheLastPoseWhenTheDeviceGoesQuiet) {
               PhFrameStamp::now() - 5 * kSecond);
   tracked->updateContent();
   EXPECT_FLOAT_EQ(node->transform().position().x(), 3.0f);
-  EXPECT_NE(tracked->getStatus().find("quiet"), std::string::npos);
+  EXPECT_NE(tracked->getStatus().message.find("quiet"), std::string::npos);
   world.unload();
 }
 
@@ -286,8 +286,8 @@ TEST(PhTrackedLensComponent3d, AnEncoderTurnsTheRingsAndTheSceneIsNotEdited) {
   tracker->rings(1.0f, 0.0f);
   tracked->updateContent();
   EXPECT_NEAR(camera->getIntrinsics().fy, tele.fy, 1.0f);
-  EXPECT_NE(tracked->getStatus().find("Zoom 1.000"), std::string::npos)
-      << tracked->getStatus();
+  EXPECT_NE(tracked->getStatus().message.find("Zoom 1.000"), std::string::npos)
+      << tracked->getStatus().message;
   // Its own ring is what is saved.
   EXPECT_EQ(camera->getZoom(), 0.25f);
 
@@ -311,11 +311,12 @@ TEST(PhTrackedLensComponent3d, SaysWhatItIsMissing) {
   node->addComponent(component);
   world.load();
   tracked->updateContent();
-  EXPECT_NE(tracked->getStatus().find("Choose"), std::string::npos);
+  EXPECT_NE(tracked->getStatus().message.find("Choose"), std::string::npos);
   tracked->setDevice(PhRef<PhSensorSourceResource>(tracker));
   tracker->rings(0.5f, 0.5f);
   tracked->updateContent();
-  EXPECT_NE(tracked->getStatus().find("no Lens asset"), std::string::npos);
+  EXPECT_NE(tracked->getStatus().message.find("no Lens asset"),
+            std::string::npos);
   world.unload();
 }
 

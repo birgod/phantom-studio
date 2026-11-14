@@ -224,27 +224,31 @@ void PhCalibrationBoardResource::setExportPath(const std::string &path) {
   notifyPropertyChanged("exportPath");
 }
 
-std::string PhCalibrationBoardResource::getStatus() const {
+PhDiagnostic PhCalibrationBoardResource::getStatus() const {
   const PhCalibrationBoard board = getBoard();
   const PhCalibrationBoardSizing sizing = getSizing();
   if (!board.isValid()) {
     if (board.columns == board.rows && board.pattern != PhBoardPattern::ChArUco)
-      return "This pattern looks the same turned a quarter when it is as many "
-             "across as down, so nothing could tell its rows from its columns. "
-             "Make the two different.";
+      return PhDiagnostic::error(
+          "This pattern looks the same turned a quarter when it is as many "
+          "across as down, so nothing could tell its rows from its columns. "
+          "Make the two different.");
     if (sizing != PhCalibrationBoardSizing::Custom)
-      return "This many do not fit, or the dictionary has too few markers for "
-             "them.";
-    return board.pattern == PhBoardPattern::ChArUco
-               ? "This board cannot exist: it needs at least 3 x 3 squares, a "
-                 "marker smaller than its square, and a dictionary with a "
-                 "marker for each white square."
-               : "This board cannot exist: it needs at least 3 x 3, and "
-                 "circles smaller than the spacing.";
+      return PhDiagnostic::error(
+          "This many do not fit, or the dictionary has too few markers for "
+          "them.");
+    return PhDiagnostic::error(
+        board.pattern == PhBoardPattern::ChArUco
+            ? "This board cannot exist: it needs at least 3 x 3 squares, a "
+              "marker smaller than its square, and a dictionary with a "
+              "marker for each white square."
+            : "This board cannot exist: it needs at least 3 x 3, and "
+              "circles smaller than the spacing.");
   }
   auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
   if (!server || !server->hasProvider())
-    return "Nothing here can draw it: enable the OpenCV plugin.";
+    return PhDiagnostic::error(
+        "Nothing here can draw it: enable the OpenCV plugin.");
   const float cell = board.spacing * 1000.0f;
   const bool squares = board.pattern == PhBoardPattern::ChArUco ||
                        board.pattern == PhBoardPattern::Chessboard;
@@ -266,7 +270,7 @@ std::string PhCalibrationBoardResource::getStatus() const {
   if (!board.hasWayUp())
     status += " It looks the same upside down: good for a lens, but to place "
               "anything from it keep it the way up.";
-  return status;
+  return PhDiagnostic::info(status);
 }
 
 bool PhCalibrationBoardResource::exportImage() {
@@ -280,7 +284,7 @@ bool PhCalibrationBoardResource::exportImage() {
   const PhCalibrationBoard board = getBoard();
   const PhCalibrationBoardSizing sizing = getSizing();
   if (!server || !board.isValid()) {
-    PH_LOG_WARN("Calibration board: {}", getStatus());
+    PH_LOG_WARN("Calibration board: {}", getStatus().message);
     return false;
   }
   const size_t dot = path.find_last_of('.');
@@ -305,7 +309,7 @@ bool PhCalibrationBoardResource::exportImage() {
     if (!image || sizing == PhCalibrationBoardSizing::Screen) {
       PH_LOG_WARN("Calibration board: {}",
                   image ? "a board for a screen is exported as a PNG."
-                        : getStatus());
+                        : getStatus().message);
       return false;
     }
     const std::string pdf = phBoardPdf(*image, board, page);
@@ -333,7 +337,7 @@ bool PhCalibrationBoardResource::exportImage() {
     image = _impl->drawn();
   }
   if (!image) {
-    PH_LOG_WARN("Calibration board: {}", getStatus());
+    PH_LOG_WARN("Calibration board: {}", getStatus().message);
     return false;
   }
   if (!image->save(path.c_str())) {

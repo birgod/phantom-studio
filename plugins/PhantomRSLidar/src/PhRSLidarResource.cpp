@@ -391,13 +391,7 @@ struct PhRSLidarResource::Impl {
 
 PhRSLidarResource::PhRSLidarResource() : _impl(std::make_unique<Impl>()) {}
 
-PhRSLidarResource::~PhRSLidarResource() { stopLidar(); }
-
-void PhRSLidarResource::stopAll() {
-  PhLidarResource::stopAll([](PhLidarResource &lidar) {
-    return dynamic_cast<PhRSLidarResource *>(&lidar) != nullptr;
-  });
-}
+PhRSLidarResource::~PhRSLidarResource() { stopDriver(); }
 
 std::unique_ptr<PhLidar>
 PhRSLidarResource::openLidar(const PhLidarConfig &common,
@@ -414,7 +408,7 @@ PhRSLidarResource::openLidar(const PhLidarConfig &common,
 }
 
 void PhRSLidarResource::configured(const char *property) {
-  restartLidar();
+  restartDriver();
   notifyPropertyChanged(property);
 }
 

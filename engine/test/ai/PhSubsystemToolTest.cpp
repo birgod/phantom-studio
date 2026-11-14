@@ -161,6 +161,32 @@ TEST(PhSubsystemTool, ReadsAMeshsGeometryAsProperties) {
             12);
 }
 
+// An agent's edit of an asset is the property panel's: one step to undo, and
+// whatever uses the asset follows it. A direct write would be neither.
+TEST(PhSubsystemTool, AnAssetSetFromOutsideIsOneEditToUndo) {
+  SubsystemToolFixture f;
+  auto box = std::make_shared<PhBoxMesh3dResource>();
+  box->setSize(PhVector3f(1.0f, 1.0f, 1.0f));
+  box->load();
+
+  f.catalog.call("object_set",
+                 {{"object", box->getId()},
+                  {"property", "size"},
+                  {"value", {{"x", 2.0}, {"y", 3.0}, {"z", 4.0}}}});
+  EXPECT_EQ(box->getSize(), PhVector3f(2.0f, 3.0f, 4.0f));
+  f.catalog.call("object_set_many",
+                 {{"object", box->getId()},
+                  {"values", {{"size", {{"x", 5.0}}}, {"name", "Boxy"}}}});
+  EXPECT_EQ(box->getSize(), PhVector3f(5.0f, 3.0f, 4.0f));
+  EXPECT_EQ(box->getName(), "Boxy");
+
+  f.commands->undo(); // both of the second call
+  EXPECT_EQ(box->getSize(), PhVector3f(2.0f, 3.0f, 4.0f));
+  EXPECT_NE(box->getName(), "Boxy");
+  f.commands->undo();
+  EXPECT_EQ(box->getSize(), PhVector3f(1.0f, 1.0f, 1.0f));
+}
+
 TEST(PhSubsystemTool, NeverLetsASecretOut) {
   SubsystemToolFixture f;
   auto vault = std::make_shared<PhToolTestVault>();

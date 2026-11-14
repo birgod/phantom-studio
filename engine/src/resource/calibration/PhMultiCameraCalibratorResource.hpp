@@ -81,7 +81,6 @@ public:
   // Which of the lenses this one is, from 0; -1 for none of them.
   int indexOfLens(const PhLensCalibratorResource *lens) const;
 
-  std::string getStatus() const;
   std::string getSolution() const;
 
 protected:

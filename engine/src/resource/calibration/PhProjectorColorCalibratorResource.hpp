@@ -115,7 +115,6 @@ public:
   std::string writeLut(const PhColorLut &lut);
   void clearMeasurements();
 
-  std::string getStatus() const;
   // What the last measurement found, in words.
   std::string getResult() const;
 

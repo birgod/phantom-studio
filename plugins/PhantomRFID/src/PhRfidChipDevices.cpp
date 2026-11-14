@@ -7,7 +7,7 @@
 
 PhMfrc522ReaderResource::PhMfrc522ReaderResource() = default;
 
-PhMfrc522ReaderResource::~PhMfrc522ReaderResource() { stopReader(); }
+PhMfrc522ReaderResource::~PhMfrc522ReaderResource() { stopDriver(); }
 
 PhRef<PhSensorSourceResource> PhMfrc522ReaderResource::getHeader() const {
   return _header.shared();
@@ -21,7 +21,7 @@ void PhMfrc522ReaderResource::setHeader(PhRef<PhSensorSourceResource> header) {
     std::lock_guard<std::mutex> lock(_mutex);
     _pins = _header ? _header->findService<PhPinAccess>() : nullptr;
   }
-  readerChanged();
+  restartDriver();
   notifyPropertyChanged("header");
 }
 
@@ -37,7 +37,7 @@ void PhMfrc522ReaderResource::setBus(int bus) {
       return;
     _bus = bus;
   }
-  readerChanged();
+  restartDriver();
   notifyPropertyChanged("bus");
 }
 
@@ -53,7 +53,7 @@ void PhMfrc522ReaderResource::setChipSelect(int chipSelect) {
       return;
     _chipSelect = chipSelect;
   }
-  readerChanged();
+  restartDriver();
   notifyPropertyChanged("chipSelect");
 }
 

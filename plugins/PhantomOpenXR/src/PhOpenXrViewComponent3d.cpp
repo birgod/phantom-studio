@@ -56,9 +56,9 @@ void PhOpenXrViewComponent3d::setFarPlane(float farPlane) {
   notifyPropertyChanged("farPlane");
 }
 
-std::string PhOpenXrViewComponent3d::getStatus() const {
+PhDiagnostic PhOpenXrViewComponent3d::getStatus() const {
   auto *device = _impl->device.get();
-  return device ? device->getStatus() : std::string("Choose a headset.");
+  return device ? device->getStatus() : PhDiagnostic::info("Choose a headset.");
 }
 
 bool PhOpenXrViewComponent3d::hasLiveContent() const { return false; }

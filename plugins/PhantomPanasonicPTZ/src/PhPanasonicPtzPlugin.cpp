@@ -14,10 +14,6 @@ bool PhPanasonicPtzPlugin::initialize() {
 void PhPanasonicPtzPlugin::finalize() {
   if (!_initialized)
     return;
-  // Their threads run this module's code, which is unmapped next.
-  PhPtzCameraResource::stopAll([](PhPtzCameraResource &camera) {
-    return dynamic_cast<PhPanasonicPtzResource *>(&camera) != nullptr;
-  });
   _initialized = false;
 }
 

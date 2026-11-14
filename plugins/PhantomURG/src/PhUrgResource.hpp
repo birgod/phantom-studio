@@ -51,13 +51,11 @@ public:
   // What the scanner says it is, once it has been opened.
   std::string getProduct() const;
   std::string getSerialNumber() const;
-  // What it is doing, or why it cannot.
-  std::string getStatus() const;
-
-  // Stop every driver thread, whose code is this module's.
-  static void stopAll();
 
 protected:
-  void onEnable() override;
-  void onDisable() override;
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
+  // A scan comes every 25 ms; a scanner silent for a second is not streaming.
+  std::chrono::milliseconds silenceTimeout() const override {
+    return std::chrono::seconds(1);
+  }
 };

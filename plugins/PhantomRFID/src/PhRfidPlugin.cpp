@@ -50,12 +50,6 @@ bool PhRfidPlugin::initialize() {
 void PhRfidPlugin::finalize() {
   if (!_initialized)
     return;
-  // The reader threads run this module's code -- the handles, the finders --
-  // and it is unmapped right after this returns.
-  PhRfidReaderResource::stopAll([](PhRfidReaderResource &reader) {
-    return dynamic_cast<PhRfidChipReaderBase *>(&reader) != nullptr ||
-           dynamic_cast<PhLogicalAccessReaderResource *>(&reader) != nullptr;
-  });
   _initialized = false;
 }
 

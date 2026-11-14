@@ -48,21 +48,18 @@ struct PhTwoBoneIkComponent3d::Impl {
   double maxStretch = 1.0;
 
   PhPoseOverride3d pose;
-
-  mutable std::mutex statusMutex;
-  std::string status;
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
-  void stop(std::string why) {
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
+  void stop(PhDiagnostic why) {
     pose.release();
     report(std::move(why));
   }
 };
 
 PhTwoBoneIkComponent3d::PhTwoBoneIkComponent3d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhTwoBoneIkComponent3d::~PhTwoBoneIkComponent3d() = default;
 
@@ -105,9 +102,8 @@ void PhTwoBoneIkComponent3d::setMaxStretch(double factor) {
   notifyPropertyChanged("maxStretch");
 }
 
-std::string PhTwoBoneIkComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhTwoBoneIkComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 std::optional<PhKinematicTargetPlacement>
@@ -154,9 +150,10 @@ void PhTwoBoneIkComponent3d::onUpdateContent() {
   PhNode3d *root = mid ? mid->getParent() : nullptr;
   const PhNode3d *target = impl.target.get();
   if (!root)
-    return impl.stop("Choose the tip: a node with two bones above it.");
+    return impl.stop(
+        PhDiagnostic::info("Choose the tip: a node with two bones above it."));
   if (!target)
-    return impl.stop("Choose the target.");
+    return impl.stop(PhDiagnostic::info("Choose the target."));
 
   // The pose under the IK -- read with the bones back where it puts them.
   const Quat rootUnder = impl.pose.under(*root).toEigen().cast<double>();
@@ -166,7 +163,7 @@ void PhTwoBoneIkComponent3d::onUpdateContent() {
                             ? impl.pose.under(*tip).toEigen().cast<double>()
                             : Quat::Identity();
   if (impl.weight <= 0.0)
-    return impl.report("Weight 0: the pose under it.");
+    return impl.report(PhDiagnostic::info("Weight 0: the pose under it."));
 
   const Vec3 a = worldPosition(*root);
   Vec3 b = worldPosition(*mid);
@@ -195,7 +192,7 @@ void PhTwoBoneIkComponent3d::onUpdateContent() {
   const Quat bR = worldRotation(mid);
 
   if ((b - a).norm() < 1e-6 || (c - b).norm() < 1e-6)
-    return impl.stop("The bones have no length.");
+    return impl.stop(PhDiagnostic::error("The bones have no length."));
   std::optional<PhVector3d> pole;
   if (const PhNode3d *poleNode = impl.pole.get())
     pole = PhVector3d(worldPosition(*poleNode));
@@ -243,7 +240,8 @@ void PhTwoBoneIkComponent3d::onUpdateContent() {
     std::snprintf(text, sizeof text, "Reached.");
   else
     std::snprintf(text, sizeof text, "%.1f mm from the target.", left * 1000.0);
-  impl.report(text);
+  impl.report(left <= 1e-3 ? PhDiagnostic::ok(text)
+                           : PhDiagnostic::warning(text));
 }
 
 void PhTwoBoneIkComponent3d::peelPose() { _impl->pose.peel(); }

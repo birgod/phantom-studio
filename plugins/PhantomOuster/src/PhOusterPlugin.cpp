@@ -15,9 +15,6 @@ bool PhOusterPlugin::initialize() {
 void PhOusterPlugin::finalize() {
   if (!_initialized)
     return;
-  // The drivers' threads run this module's code, and it is unmapped right
-  // after this returns.
-  PhOusterLidarResource::stopAll();
   _initialized = false;
 }
 

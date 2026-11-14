@@ -269,9 +269,9 @@ struct PhPhysics2dBridge::Impl {
 
   // --- Describe -------------------------------------------------------------
 
-  void say(const std::string &status) {
+  void say(PhDiagnostic status) {
     if (auto *s = settings.get())
-      s->setStatus(status);
+      s->setStatus(std::move(status));
   }
 
   void build(Gathered &g) {
@@ -286,7 +286,7 @@ struct PhPhysics2dBridge::Impl {
     snapshot = std::move(g.snapshot);
     if (snapshot.bodies.empty()) {
       world.reset();
-      say("No bodies or colliders.");
+      say(PhDiagnostic::info("No bodies or colliders."));
       return;
     }
     // A change of the world's settings (its backend, gravity) is a new world.
@@ -314,7 +314,8 @@ struct PhPhysics2dBridge::Impl {
           PH_LOG_WARN("2D physics: no backend is registered (turn on "
                       "PhantomBox2D); the scene plays without it");
         tried = true;
-        say("No 2D physics backend: turn on PhantomBox2D.");
+        say(PhDiagnostic::error(
+            "No 2D physics backend: turn on PhantomBox2D."));
         return;
       }
     }
@@ -323,8 +324,9 @@ struct PhPhysics2dBridge::Impl {
     for (auto &[id, body] : bodies)
       if (body.component)
         body.component->setLive(true);
-    say(std::format("Playing on {}: {} bodies, {} joints.", provider,
-                    snapshot.bodies.size(), snapshot.joints.size()));
+    say(PhDiagnostic::ok(std::format("Playing on {}: {} bodies, {} joints.",
+                                     provider, snapshot.bodies.size(),
+                                     snapshot.joints.size())));
   }
 
   // --- Apply ----------------------------------------------------------------
@@ -447,7 +449,7 @@ void PhPhysics2dBridge::stop() {
   for (auto &[id, body] : _impl->bodies)
     if (body.component)
       body.component->setLive(false);
-  _impl->say("Not playing.");
+  _impl->say(PhDiagnostic::info("Not playing."));
   _impl->world.reset();
   _impl->bodies.clear();
   _impl->snapshot = {};

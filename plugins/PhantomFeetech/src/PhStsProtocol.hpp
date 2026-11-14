@@ -34,7 +34,7 @@ enum class PhStsInstruction : uint8_t {
 // The STS3215 control table. Up to 39 it is EEPROM -- kept through power
 // off, written only with Lock cleared, and worn by writing -- after that RAM.
 namespace PhStsRegister {
-inline constexpr uint8_t ModelNumber = 3;   // 2 bytes
+inline constexpr uint8_t ModelNumber = 3; // 2 bytes
 inline constexpr uint8_t Id = 5;
 inline constexpr uint8_t BaudRate = 6;
 inline constexpr uint8_t ReturnDelay = 7;   // 2 us units before answering
@@ -44,13 +44,13 @@ inline constexpr uint8_t HomingOffset = 31; // 2 bytes, sign bit 11
 inline constexpr uint8_t OperatingMode = 33;
 inline constexpr uint8_t TorqueEnable = 40;
 inline constexpr uint8_t Acceleration = 41;
-inline constexpr uint8_t GoalPosition = 42;  // 2 bytes, sign bit 15
-inline constexpr uint8_t GoalVelocity = 46;  // 2 bytes, sign bit 15
+inline constexpr uint8_t GoalPosition = 42; // 2 bytes, sign bit 15
+inline constexpr uint8_t GoalVelocity = 46; // 2 bytes, sign bit 15
 inline constexpr uint8_t Lock = 55;
-inline constexpr uint8_t PresentPosition = 56; // 2 bytes, sign bit 15
-inline constexpr uint8_t PresentVelocity = 58; // 2 bytes, sign bit 15
-inline constexpr uint8_t PresentLoad = 60;     // 2 bytes, sign bit 10
-inline constexpr uint8_t PresentVoltage = 62;  // 0.1 V
+inline constexpr uint8_t PresentPosition = 56;    // 2 bytes, sign bit 15
+inline constexpr uint8_t PresentVelocity = 58;    // 2 bytes, sign bit 15
+inline constexpr uint8_t PresentLoad = 60;        // 2 bytes, sign bit 10
+inline constexpr uint8_t PresentVoltage = 62;     // 0.1 V
 inline constexpr uint8_t PresentTemperature = 63; // degrees C
 } // namespace PhStsRegister
 
@@ -80,9 +80,9 @@ std::string phStsPacket(uint8_t id, PhStsInstruction instruction,
                         std::span<const uint8_t> parameters = {});
 
 // SYNC WRITE: `length` bytes at `address` to each servo, its own bytes each.
-std::string
-phStsSyncWrite(uint8_t address, uint8_t length,
-               const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> &data);
+std::string phStsSyncWrite(
+    uint8_t address, uint8_t length,
+    const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> &data);
 
 // SYNC READ: `length` bytes at `address` from each of `ids`, answering in
 // that order.

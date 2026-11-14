@@ -43,13 +43,8 @@ struct PhPlateSourceLayerComponent::Impl {
   bool hasFrame = false;
   std::atomic<uint64_t> shown{0};
   std::atomic<uint64_t> skipped{0};
-
-  mutable std::mutex statusMutex;
-  std::string status = "No picture yet.";
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
 
   PhCameraSourceLayerComponent *layerFor(PhLayer *node) const {
     if (cameraLayer.empty())
@@ -64,7 +59,10 @@ struct PhPlateSourceLayerComponent::Impl {
 };
 
 PhPlateSourceLayerComponent::PhPlateSourceLayerComponent()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+  _impl->status.info("No picture yet.");
+}
 
 PhPlateSourceLayerComponent::~PhPlateSourceLayerComponent() = default;
 
@@ -95,9 +93,8 @@ uint64_t PhPlateSourceLayerComponent::getSkippedFrames() const {
   return _impl->skipped;
 }
 
-std::string PhPlateSourceLayerComponent::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhPlateSourceLayerComponent::getStatus() const {
+  return _impl->status.get();
 }
 
 PhTextureResource *PhPlateSourceLayerComponent::texture() const {
@@ -108,18 +105,21 @@ void PhPlateSourceLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &) {
   Impl &impl = *_impl;
   auto *layer = impl.layerFor(getLayer());
   if (!layer)
-    return impl.report("No Camera Source layer in this canvas.");
+    return impl.report(
+        PhDiagnostic::error("No Camera Source layer in this canvas."));
   auto *picture = layer->texture();
   auto *gpu = picture ? picture->getGpuTexture() : nullptr;
   if (!gpu)
-    return impl.report("The camera has drawn no picture yet.");
+    return impl.report(
+        PhDiagnostic::error("The camera has drawn no picture yet."));
   const PhFrameStamp stamp = gpu->contentStamp();
   if (!stamp.plate)
-    return impl.report("The camera's scene has no Plate.");
+    return impl.report(PhDiagnostic::error("The camera's scene has no Plate."));
   if (stamp.plateSequence == impl.shown)
     return;
   if (!stamp.plate->image)
-    return impl.report("The plate's frames are not in a form to show.");
+    return impl.report(
+        PhDiagnostic::error("The plate's frames are not in a form to show."));
 
   const uint64_t was = impl.shown;
   if (was != 0 && stamp.plateSequence > was + 1)
@@ -128,8 +128,9 @@ void PhPlateSourceLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &) {
   impl.texture->pushImage(stamp.plate->image);
   impl.texture->update();
   impl.hasFrame = true;
-  impl.report(std::format("Showing frame {}; {} never drawn for.",
-                          stamp.plateSequence, impl.skipped.load()));
+  impl.report(
+      PhDiagnostic::ok(std::format("Showing frame {}; {} never drawn for.",
+                                   stamp.plateSequence, impl.skipped.load())));
 }
 
 PH_REGISTRATION {

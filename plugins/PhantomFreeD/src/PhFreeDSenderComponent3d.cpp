@@ -75,13 +75,8 @@ struct PhFreeDSenderComponent3d::Impl {
   uint64_t linkVersion = 1;
   std::optional<std::string> pending;
   std::jthread worker;
-
-  mutable std::mutex statusMutex;
-  std::string status = "Not in use.";
-  void report(std::string text) {
-    std::lock_guard lock(statusMutex);
-    status = std::move(text);
-  }
+  PhStatus status;
+  void report(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
 
   // The worker's own.
   struct Open {
@@ -118,23 +113,25 @@ struct PhFreeDSenderComponent3d::Impl {
     open.failing = false;
     if (wanted.transport == PhFreeDTransport::Serial) {
       if (wanted.serialPort.empty()) {
-        report("No serial port: Serial Port names the line to send on.");
+        report(PhDiagnostic::info("Choose the serial port to send on."));
         return;
       }
-      open.serial = injectedSerial
-                        ? injectedSerial
-                        : PhEngine::getInstance().getSubsystem<PhSerialServer>();
+      open.serial =
+          injectedSerial
+              ? injectedSerial
+              : PhEngine::getInstance().getSubsystem<PhSerialServer>();
       if (!open.serial) {
-        report("No serial ports.");
+        report(PhDiagnostic::error("No serial ports."));
         return;
       }
       // Held open by subscribing; nothing comes back on a FreeD line.
       open.subscription = open.serial->subscribe(
           wanted.serialPort, phFreeDSerialLine(), [](const std::string &) {});
       if (!open.subscription) {
-        report(std::format("Cannot open serial port {}: it may not be there, "
-                           "or be open at another speed.",
-                           wanted.serialPort));
+        report(PhDiagnostic::error(
+            std::format("Cannot open serial port {}: it may not be there, "
+                        "or be open at another speed.",
+                        wanted.serialPort)));
         PH_LOG_WARN("FreeD: cannot open serial port {}", wanted.serialPort);
         return;
       }
@@ -148,13 +145,14 @@ struct PhFreeDSenderComponent3d::Impl {
     } else {
       const auto resolved = PhIpAddress::resolve(wanted.host);
       if (resolved.empty()) {
-        report(std::format("Cannot find {}.", wanted.host));
+        report(
+            PhDiagnostic::error(std::format("Cannot find {}.", wanted.host)));
         return;
       }
       address = resolved.front();
     }
     if (!open.socket.open(address.family())) {
-      report("Cannot open a UDP socket.");
+      report(PhDiagnostic::error("Cannot open a UDP socket."));
       return;
     }
     // A broadcast address is a usual place to send tracking to.
@@ -174,7 +172,8 @@ struct PhFreeDSenderComponent3d::Impl {
                   static_cast<long>(message.size());
     if (!sent) {
       if (!open.failing)
-        report(std::format("Cannot send to {}.", open.where));
+        report(
+            PhDiagnostic::error(std::format("Cannot send to {}.", open.where)));
       open.failing = true;
       return;
     }
@@ -187,10 +186,10 @@ struct PhFreeDSenderComponent3d::Impl {
       open.inWindow = 0;
       open.windowStart = now;
     }
-    report(open.rateHz > 0.0
-               ? std::format("Sending to {} at {:.1f} Hz.", open.where,
-                             open.rateHz)
-               : std::format("Sending to {}.", open.where));
+    report(PhDiagnostic::ok(open.rateHz > 0.0
+                                ? std::format("Sending to {} at {:.1f} Hz.",
+                                              open.where, open.rateHz)
+                                : std::format("Sending to {}.", open.where)));
   }
 
   void run(std::stop_token stop) {
@@ -220,7 +219,7 @@ struct PhFreeDSenderComponent3d::Impl {
   void start() {
     if (worker.joinable())
       return;
-    report("Waiting for the first step.");
+    report(PhDiagnostic::info("Waiting for the first step."));
     worker = std::jthread([this](std::stop_token stop) { run(stop); });
   }
 
@@ -235,7 +234,7 @@ struct PhFreeDSenderComponent3d::Impl {
       // The next worker opens afresh.
       ++linkVersion;
     }
-    report("Not in use.");
+    report(PhDiagnostic::notInUse());
   }
 
   void changeLink(const std::function<void(Link &)> &change) {
@@ -247,6 +246,7 @@ struct PhFreeDSenderComponent3d::Impl {
 
 PhFreeDSenderComponent3d::PhFreeDSenderComponent3d()
     : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
   std::lock_guard lock(gLiveMutex);
   gLive.insert(this);
 }
@@ -343,9 +343,8 @@ void PhFreeDSenderComponent3d::setIrisInSpare(bool inSpare) {
   notifyPropertyChanged("irisInSpare");
 }
 
-std::string PhFreeDSenderComponent3d::getStatus() const {
-  std::lock_guard lock(_impl->statusMutex);
-  return _impl->status;
+PhDiagnostic PhFreeDSenderComponent3d::getStatus() const {
+  return _impl->status.get();
 }
 
 void PhFreeDSenderComponent3d::setSerialServer(PhSerialServer *server) {
@@ -381,8 +380,8 @@ void PhFreeDSenderComponent3d::lateUpdateContent() {
     packet.focus =
         rawAt(camera->getFocusInEffect(), _impl->focusNear, _impl->focusFar);
     if (_impl->irisInSpare)
-      packet.spare = static_cast<uint16_t>(rawAt(
-          camera->getIrisInEffect(), _impl->irisOpen, _impl->irisClosed));
+      packet.spare = static_cast<uint16_t>(
+          rawAt(camera->getIrisInEffect(), _impl->irisOpen, _impl->irisClosed));
   } else {
     packet.zoom = rawAt(0.0f, _impl->zoomWide, _impl->zoomTele);
     packet.focus = rawAt(0.0f, _impl->focusNear, _impl->focusFar);

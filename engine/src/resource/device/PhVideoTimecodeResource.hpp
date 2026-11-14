@@ -44,7 +44,6 @@ public:
   void setFreewheel(double seconds);
 
   std::string getTimecode() const;
-  std::string getStatus() const;
 
 protected:
   void onEnable() override;

@@ -590,9 +590,8 @@ private:
   // timing.
   void confirmHeaderLockFromRuntime();
   void refreshFromResourceChange(uint64_t revision);
-  void refreshFromResourceLocalEdit(bool queueRuntimeUpdate = true);
+  void refreshFromResourceLocalEdit();
   void scheduleResourceRefresh(uint64_t revision);
-  void queueResourceRuntimeUpdate(PhResource *resource);
   void refreshNodeSnapshot(bool emitChanged);
 
   // While an edit gesture is live (slider drag / typing in a component field),

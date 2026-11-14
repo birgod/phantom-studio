@@ -104,7 +104,7 @@ TEST(PhGPhoto2Bundle, FindsItsDriversAndTakesAPicture) {
     camera->setLiveView(real);
     camera->enable();
     ASSERT_TRUE(waitFor([&] { return camera->isStreaming(); }))
-        << camera->getStatus();
+        << camera->getStatus().message;
     if (real) {
       auto sensor = camera->find<PhCameraSensor>("Live View");
       EXPECT_TRUE(waitFor([&] { return sensor->frameCount() > 2; }));

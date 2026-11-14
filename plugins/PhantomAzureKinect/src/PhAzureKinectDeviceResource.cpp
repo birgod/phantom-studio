@@ -728,14 +728,9 @@ struct PhAzureKinectDeviceResource::Impl {
 PhAzureKinectDeviceResource::PhAzureKinectDeviceResource()
     : _impl(std::make_unique<Impl>()) {}
 
-PhAzureKinectDeviceResource::~PhAzureKinectDeviceResource() { stopCamera(); }
+PhAzureKinectDeviceResource::~PhAzureKinectDeviceResource() { stopDriver(); }
 
-void PhAzureKinectDeviceResource::stopAll() {
-  PhDepthCameraResource::stopAll([](PhDepthCameraResource &camera) {
-    return dynamic_cast<PhAzureKinectDeviceResource *>(&camera) != nullptr;
-  });
-  releaseSdkLog();
-}
+void PhAzureKinectDeviceResource::shutdown() { releaseSdkLog(); }
 
 std::vector<PhDepthCameraInfo>
 PhAzureKinectDeviceResource::listCameras() const {
@@ -765,7 +760,8 @@ PhAzureKinectDeviceResource::openCamera(const PhDepthCameraConfig &config,
   return Session::start(config, source, sensors, why);
 }
 
-void PhAzureKinectDeviceResource::applyLiveSettings(PhDepthCamera &camera) {
+void PhAzureKinectDeviceResource::applyLiveCameraSettings(
+    PhDepthCamera &camera) {
   Options options;
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
@@ -783,7 +779,7 @@ PhAzureKinectInput PhAzureKinectDeviceResource::getInput() const {
 }
 void PhAzureKinectDeviceResource::setInput(PhAzureKinectInput input) {
   if (_impl->assign(&Source::input, input)) {
-    restartCamera();
+    restartDriver();
     notifyPropertyChanged("input");
   }
 }
@@ -793,7 +789,7 @@ std::string PhAzureKinectDeviceResource::getRecordingPath() const {
 }
 void PhAzureKinectDeviceResource::setRecordingPath(const std::string &path) {
   if (_impl->assign(&Source::recordingPath, path)) {
-    restartCamera();
+    restartDriver();
     notifyPropertyChanged("recordingPath");
   }
 }
@@ -803,7 +799,7 @@ bool PhAzureKinectDeviceResource::getRecordingRepeat() const {
 }
 void PhAzureKinectDeviceResource::setRecordingRepeat(bool repeat) {
   if (_impl->assign(&Source::recordingRepeat, repeat)) {
-    restartCamera();
+    restartDriver();
     notifyPropertyChanged("recordingRepeat");
   }
 }
@@ -813,7 +809,7 @@ PhAzureKinectSync PhAzureKinectDeviceResource::getSyncMode() const {
 }
 void PhAzureKinectDeviceResource::setSyncMode(PhAzureKinectSync mode) {
   if (_impl->assign(&Source::syncMode, mode)) {
-    restartCamera();
+    restartDriver();
     notifyPropertyChanged("syncMode");
   }
 }
@@ -823,7 +819,7 @@ int PhAzureKinectDeviceResource::getSubordinateDelay() const {
 }
 void PhAzureKinectDeviceResource::setSubordinateDelay(int microseconds) {
   if (_impl->assign(&Source::subordinateDelay, std::max(0, microseconds))) {
-    restartCamera();
+    restartDriver();
     notifyPropertyChanged("subordinateDelay");
   }
 }
@@ -833,7 +829,7 @@ bool PhAzureKinectDeviceResource::getStreamingLight() const {
 }
 void PhAzureKinectDeviceResource::setStreamingLight(bool on) {
   if (_impl->assign(&Source::streamingLight, on)) {
-    restartCamera();
+    restartDriver();
     notifyPropertyChanged("streamingLight");
   }
 }
@@ -843,7 +839,7 @@ bool PhAzureKinectDeviceResource::getAutoExposure() const {
 }
 void PhAzureKinectDeviceResource::setAutoExposure(bool automatic) {
   if (_impl->assign(&Options::autoExposure, automatic)) {
-    liveSettingsChanged();
+    applyLiveSettingsSoon();
     notifyPropertyChanged("autoExposure");
   }
 }
@@ -853,7 +849,7 @@ int PhAzureKinectDeviceResource::getExposureTime() const {
 }
 void PhAzureKinectDeviceResource::setExposureTime(int microseconds) {
   if (_impl->assign(&Options::exposureTime, std::max(0, microseconds))) {
-    liveSettingsChanged();
+    applyLiveSettingsSoon();
     notifyPropertyChanged("exposureTime");
   }
 }
@@ -864,7 +860,7 @@ PhAzureKinectPowerline PhAzureKinectDeviceResource::getPowerline() const {
 void PhAzureKinectDeviceResource::setPowerline(
     PhAzureKinectPowerline frequency) {
   if (_impl->assign(&Options::powerline, frequency)) {
-    liveSettingsChanged();
+    applyLiveSettingsSoon();
     notifyPropertyChanged("powerline");
   }
 }

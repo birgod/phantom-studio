@@ -62,16 +62,11 @@ public:
   std::string getProductLine() const;
   std::string getFirmware() const;
 
-  // Stop every sensor this module is driving. Called by the plugin before it
-  // is unloaded: the drivers' threads run this module's code.
-  static void stopAll();
-
 protected:
   std::unique_ptr<PhLidar> openLidar(const PhLidarConfig &config,
                                      const PhLidarSensors &sensors,
                                      std::string &why) override;
-  std::chrono::seconds
-  retryInterval(const PhLidarConfig &config) const override;
+  std::chrono::milliseconds retryInterval() const override;
 
 private:
   struct Impl;

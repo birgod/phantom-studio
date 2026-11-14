@@ -533,7 +533,7 @@ TEST_F(PhPlateMatchRender, TheyStayTogetherUnderRealTiming) {
     studio()->setThreaded(false);
     return;
   }
-  const std::string status = _plateLayer->getStatus();
+  const std::string status = _plateLayer->getStatus().message;
   const uint64_t shown = _plateLayer->getShownSequence();
   const uint64_t skipped = _plateLayer->getSkippedFrames();
   show()->setThreaded(false);

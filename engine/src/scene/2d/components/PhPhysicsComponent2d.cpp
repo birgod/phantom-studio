@@ -29,11 +29,14 @@ struct PhPhysicsWorldComponent2d::Impl {
   PhVector2f gravity{0.0f, -9.81f};
   float timeStep = 1.0f / 60.0f;
   int subSteps = 4;
-  std::string status = "Not playing.";
+  PhStatus status;
 };
 
 PhPhysicsWorldComponent2d::PhPhysicsWorldComponent2d()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+  _impl->status.info("Not playing.");
+}
 PhPhysicsWorldComponent2d::~PhPhysicsWorldComponent2d() = default;
 
 const std::string &PhPhysicsWorldComponent2d::getProviderName() const {
@@ -87,15 +90,12 @@ void PhPhysicsWorldComponent2d::setSubSteps(int count) {
   authored("subSteps");
 }
 
-const std::string &PhPhysicsWorldComponent2d::getStatus() const {
-  return _impl->status;
+PhDiagnostic PhPhysicsWorldComponent2d::getStatus() const {
+  return _impl->status.get();
 }
 
-void PhPhysicsWorldComponent2d::setStatus(std::string status) {
-  if (_impl->status == status)
-    return;
-  _impl->status = std::move(status);
-  notifyPropertyChanged("status");
+void PhPhysicsWorldComponent2d::setStatus(PhDiagnostic status) {
+  _impl->status.report(std::move(status));
 }
 
 PH_REGISTRATION {

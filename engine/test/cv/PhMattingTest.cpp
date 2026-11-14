@@ -452,8 +452,8 @@ TEST_F(PhMattingFixture, ACameraIsCutOut) {
   EXPECT_EQ(matting->sensorChoices(), "Color");
   matting->enable();
   EXPECT_TRUE(waitFor([&] {
-    return matting->getStatus().find("model") != std::string::npos;
-  })) << matting->getStatus();
+    return matting->getStatus().message.find("model") != std::string::npos;
+  })) << matting->getStatus().message;
   EXPECT_FALSE(matting->isStreaming());
 
   matting->setModel(PhRef<PhModelResource>(model("person.fakervm")));
@@ -465,7 +465,7 @@ TEST_F(PhMattingFixture, ACameraIsCutOut) {
     camera->show(picture);
     const auto frame = cutout->latest();
     return frame && frame->image;
-  })) << matting->getStatus();
+  })) << matting->getStatus().message;
   const auto cut = cutout->latest()->image;
   EXPECT_EQ(cut->format(), PhPixelFormat::RGBA8);
   EXPECT_EQ(at(*cut, 5, 5, 3), 255); // the person
@@ -475,9 +475,9 @@ TEST_F(PhMattingFixture, ACameraIsCutOut) {
   EXPECT_EQ(matte->latest()->image->format(), PhPixelFormat::R8);
   EXPECT_TRUE(matting->isStreaming());
   EXPECT_TRUE(waitFor([&] {
-    return matting->getStatus().find("Robust Video Matting") !=
+    return matting->getStatus().message.find("Robust Video Matting") !=
            std::string::npos;
-  })) << matting->getStatus();
+  })) << matting->getStatus().message;
   // It remembers the frames it has matted.
   ASSERT_TRUE(waitFor([&] {
     camera->show(picture);
@@ -495,7 +495,7 @@ TEST_F(PhMattingFixture, ACameraIsCutOut) {
   matting->setModel(PhRef<PhModelResource>(model("words.onnx.missing")));
   EXPECT_TRUE(waitFor([&] { return !matting->isStreaming(); }));
   matting->disable();
-  EXPECT_EQ(matting->getStatus(), "Not in use.");
+  EXPECT_EQ(matting->getStatus(), PhDiagnostic::notInUse());
 }
 
 TEST_F(PhMattingFixture, TheNodeCutsOutAPicture) {
@@ -619,12 +619,12 @@ TEST(PhMattingModels, AMovieIsCutOutAsItPlays) {
     matting->enable();
     const auto cutout = matting->find<PhCameraSensor>("Cutout");
     ASSERT_TRUE(waitFor([&] { return cutout->frameCount() > 0; }, 20.0))
-        << matting->getStatus();
+        << matting->getStatus().message;
     // A few seconds of it: frames keep coming, each with someone in it.
     const uint64_t first = cutout->frameCount();
     std::this_thread::sleep_for(std::chrono::seconds(4));
     const uint64_t frames = cutout->frameCount() - first;
-    EXPECT_GT(frames, 8u) << matting->getStatus();
+    EXPECT_GT(frames, 8u) << matting->getStatus().message;
     const auto picture = cutout->latest()->image;
     ASSERT_TRUE(picture);
     EXPECT_EQ(picture->format(), PhPixelFormat::RGBA8);
@@ -636,7 +636,8 @@ TEST(PhMattingModels, AMovieIsCutOutAsItPlays) {
     EXPECT_GT(share, 0.01);
     EXPECT_LT(share, 0.6);
     std::printf("%s; %.1f frames a second, %.1f%% person\n",
-                matting->getStatus().c_str(), frames / 4.0, share * 100.0);
+                matting->getStatus().message.c_str(), frames / 4.0,
+                share * 100.0);
     if (const auto dump = env("PHANTOM_MATTING_DUMP"); !dump.empty())
       picture->save((dump / "movie_cutout.png").string().c_str());
     matting->disable();

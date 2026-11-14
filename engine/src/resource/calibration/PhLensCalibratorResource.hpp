@@ -98,7 +98,6 @@ public:
   // (scaled to the picture, if it has another size).
   PhPoseSolution solveBoardPose(const PhCameraIntrinsics &intrinsics) const;
 
-  std::string getStatus() const;
   // The answer, as numbers to read.
   std::string getSolution() const;
   int getViewCount() const;

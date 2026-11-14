@@ -36,7 +36,7 @@ struct Source {
 // ── The SDK, once per process ──────────────────────────────────────────────
 // Orbbec recommends one context per process: it owns the USB and network
 // enumeration and their threads. Made when a camera is first wanted, let go
-// by stopAll() before the module is unloaded.
+// by shutdown() before the module is unloaded.
 
 std::mutex g_contextMutex;
 std::shared_ptr<ob::Context> g_context;
@@ -702,14 +702,9 @@ struct PhOrbbecDeviceResource::Impl {
 PhOrbbecDeviceResource::PhOrbbecDeviceResource()
     : _impl(std::make_unique<Impl>()) {}
 
-PhOrbbecDeviceResource::~PhOrbbecDeviceResource() { stopCamera(); }
+PhOrbbecDeviceResource::~PhOrbbecDeviceResource() { stopDriver(); }
 
-void PhOrbbecDeviceResource::stopAll() {
-  PhDepthCameraResource::stopAll([](PhDepthCameraResource &camera) {
-    return dynamic_cast<PhOrbbecDeviceResource *>(&camera) != nullptr;
-  });
-  releaseContext();
-}
+void PhOrbbecDeviceResource::shutdown() { releaseContext(); }
 
 std::vector<PhDepthCameraInfo> PhOrbbecDeviceResource::listCameras() const {
   std::vector<PhDepthCameraInfo> cameras;
@@ -752,7 +747,7 @@ void PhOrbbecDeviceResource::setInput(PhOrbbecInput input) {
       return;
     _impl->source.input = input;
   }
-  restartCamera();
+  restartDriver();
   notifyPropertyChanged("input");
 }
 
@@ -767,7 +762,7 @@ void PhOrbbecDeviceResource::setAddress(const std::string &address) {
       return;
     _impl->source.address = address;
   }
-  restartCamera();
+  restartDriver();
   notifyPropertyChanged("address");
 }
 
@@ -782,7 +777,7 @@ void PhOrbbecDeviceResource::setRecordingPath(const std::string &path) {
       return;
     _impl->source.recordingPath = path;
   }
-  restartCamera();
+  restartDriver();
   notifyPropertyChanged("recordingPath");
 }
 
@@ -797,7 +792,7 @@ void PhOrbbecDeviceResource::setRecordingRepeat(bool repeat) {
       return;
     _impl->source.recordingRepeat = repeat;
   }
-  restartCamera();
+  restartDriver();
   notifyPropertyChanged("recordingRepeat");
 }
 

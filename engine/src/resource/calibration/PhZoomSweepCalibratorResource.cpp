@@ -213,8 +213,9 @@ bool PhZoomSweepCalibratorResource::capture() {
   }
   const auto rings = sensor ? sensor->latest() : nullptr;
   if (!rings) {
-    say("The encoder has said nothing: captureAt() says where the rings are "
-        "without one.");
+    say(PhDiagnostic::warning(
+        "The encoder has said nothing: captureAt() says where the rings are "
+        "without one."));
     return false;
   }
   return captureAt(rings->zoom, rings->focus);
@@ -231,10 +232,11 @@ bool PhZoomSweepCalibratorResource::captureAt(float zoom, float focus) {
       wholeBoard = !board->getBoard().isFoundInPart();
   }
   if (found.empty() || static_cast<int>(found.front().ids.size()) < fewest) {
-    say(wholeBoard
-            ? "This pattern has to be wholly in view, and zooming in "
-              "takes it out of the frame: a sweep wants ChArUco."
-            : std::format("A stop needs {} corners of the board.", fewest));
+    say(wholeBoard ? PhDiagnostic::error(
+                         "This pattern has to be wholly in view, and zooming "
+                         "in takes it out of the frame: a sweep wants ChArUco.")
+                   : PhDiagnostic::warning(std::format(
+                         "A stop needs {} corners of the board.", fewest)));
     return false;
   }
   size_t count;
@@ -247,9 +249,10 @@ bool PhZoomSweepCalibratorResource::captureAt(float zoom, float focus) {
     _impl->views.push_back({phBoardViewOf(found.front()), zoom, focus});
     count = _impl->views.size();
   }
-  say(std::format("{} stops, the last at zoom {:.3f}, focus {:.3f}. Turn on to "
+  say(PhDiagnostic::info(
+      std::format("{} stops, the last at zoom {:.3f}, focus {:.3f}. Turn on to "
                   "the next, and rest there.",
-                  count, zoom, focus));
+                  count, zoom, focus)));
   notifyPropertyChanged("views");
   return true;
 }
@@ -263,14 +266,15 @@ void PhZoomSweepCalibratorResource::clearViews() {
     _impl->stopsLeftOut = 0;
     _impl->restingZoom = -1.0f;
   }
-  say("Stops cleared.");
+  say(PhDiagnostic::info("Stops cleared."));
   notifyPropertyChanged("views");
 }
 
 bool PhZoomSweepCalibratorResource::solve() {
   auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
   if (!server || !server->hasProvider()) {
-    say("Nothing here can solve: enable the OpenCV plugin.");
+    say(PhDiagnostic::error(
+        "Nothing here can solve: enable the OpenCV plugin."));
     return false;
   }
   PhCalibrationBoard board;
@@ -281,7 +285,7 @@ bool PhZoomSweepCalibratorResource::solve() {
     std::lock_guard lock(_impl->mutex);
     auto *resource = _impl->board.get();
     if (!resource) {
-      say("Choose a calibration board.");
+      say(PhDiagnostic::info("Choose a calibration board."));
       return false;
     }
     board = resource->getBoard();
@@ -290,17 +294,18 @@ bool PhZoomSweepCalibratorResource::solve() {
     baseNodal = _impl->baseNodalOffset;
   }
   if (!lens.get()) {
-    say("Choose a Lens asset for the answers to go into.");
+    say(PhDiagnostic::info("Choose a Lens asset for the answers to go into."));
     return false;
   }
   if (views.size() < 2) {
-    say("A sweep needs at least 2 stops.");
+    say(PhDiagnostic::info("A sweep needs at least 2 stops."));
     return false;
   }
   auto calibrator = getLensCalibrator();
   if (!calibrator.get() || !calibrator->hasSolution()) {
-    say("Solve the lens at one position with a Lens Calibrator, and choose it: "
-        "that is what the other stops are measured from.");
+    say(PhDiagnostic::info(
+        "Solve the lens at one position with a Lens Calibrator, and choose it: "
+        "that is what the other stops are measured from."));
     return false;
   }
 
@@ -324,9 +329,10 @@ bool PhZoomSweepCalibratorResource::solve() {
     spacing = _impl->stopSpacing;
   }
   if (distanceToBase(*nearest) > spacing) {
-    say(std::format("No stop at the rings the Lens Calibrator was solved at "
+    say(PhDiagnostic::error(
+        std::format("No stop at the rings the Lens Calibrator was solved at "
                     "(zoom {:.3f}, focus {:.3f}): take one there.",
-                    baseZoom, baseFocus));
+                    baseZoom, baseFocus)));
     return false;
   }
   const auto viewOf = [&](const PhZoomStopView &stop) {
@@ -344,7 +350,8 @@ bool PhZoomSweepCalibratorResource::solve() {
   const PhPoseSolution basePose =
       server->solvePose(baseLens, viewOf(views[base]));
   if (!basePose.solved) {
-    say("Could not find the board at the known stop: " + basePose.error + ".");
+    say(PhDiagnostic::error(
+        "Could not find the board at the known stop: " + basePose.error + "."));
     return false;
   }
 
@@ -389,8 +396,9 @@ bool PhZoomSweepCalibratorResource::solve() {
 
   if (lens->getPointCount() > 0 &&
       lens->getTable().distortion() != PhLensDistortion::BrownConrady) {
-    say("The Lens asset uses another distortion model: this needs "
-        "Brown-Conrady.");
+    say(PhDiagnostic::error(
+        "The Lens asset uses another distortion model: this needs "
+        "Brown-Conrady."));
     return false;
   }
   for (const Answer &answer : answers) {
@@ -399,7 +407,7 @@ bool PhZoomSweepCalibratorResource::solve() {
       written.distortion = PhLensDistortion::BrownConrady;
     if (!lens->addMeasurement(answer.zoom, answer.focus, written,
                               answer.nodal)) {
-      say("The Lens asset would not take the answers.");
+      say(PhDiagnostic::error("The Lens asset would not take the answers."));
       return false;
     }
   }
@@ -423,7 +431,7 @@ bool PhZoomSweepCalibratorResource::solve() {
     _impl->stopsLeftOut = leftOut;
     _impl->solution = text;
   }
-  say(text);
+  say(PhDiagnostic::error(text));
   notifyPropertyChanged("solution");
   return true;
 }

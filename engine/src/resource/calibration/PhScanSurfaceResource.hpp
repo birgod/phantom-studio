@@ -2,6 +2,7 @@
 
 #include "PhApi.hpp"
 #include "PhCameraIntrinsics.hpp"
+#include "PhDiagnostic.hpp"
 #include "PhGrayCode.hpp"
 #include "PhPrimitiveMesh3dResource.hpp"
 #include "PhRef.hpp"
@@ -66,7 +67,7 @@ public:
   // Takes the scan and the calibrator's solution, and makes the mesh. The
   // status says how it went.
   bool build();
-  std::string getStatus() const;
+  PhDiagnostic getStatus() const;
 
 protected:
   std::shared_ptr<PhMesh3d> buildGeometry() const override;

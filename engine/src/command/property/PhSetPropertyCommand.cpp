@@ -1,8 +1,19 @@
 #include "PhSetPropertyCommand.hpp"
+#include "PhEngine.hpp"
 #include "PhObject.hpp"
 #include "PhPropertyInfo.hpp"
+#include "PhResource.hpp"
+#include "PhResourceServer.hpp"
 #include "PhTypeInfo.hpp"
 #include "PhTypeRegistry.hpp"
+
+void phPropertyEdited(PhObject *target) {
+  auto *resource = dynamic_cast<PhResource *>(target);
+  if (!resource)
+    return;
+  if (auto *server = PhEngine::getInstance().getSubsystem<PhResourceServer>())
+    server->queueReload(*resource);
+}
 
 PhSetPropertyCommand::PhSetPropertyCommand(PhObject *target,
                                            std::string propertyName,
@@ -39,6 +50,7 @@ void PhSetPropertyCommand::applyValue(const PhVariant &value) {
   if (auto *prop = type->findProperty(_propertyName, obj, &obj)) {
     if (!prop->isReadOnly()) {
       prop->setValue(obj, value);
+      phPropertyEdited(target);
       if (_afterApply)
         _afterApply(target);
     }

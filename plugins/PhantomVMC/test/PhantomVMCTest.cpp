@@ -238,8 +238,8 @@ TEST(PhVmcReceiver, ACharacterFollowsAPerformerOverUdp) {
   retarget->setDevice(PhRef<PhSensorSourceResource>(receiver));
   world.load();
   retarget->updateContent();
-  EXPECT_NE(retarget->getStatus().find("Following"), std::string::npos)
-      << retarget->getStatus();
+  EXPECT_NE(retarget->getStatus().message.find("Following"), std::string::npos)
+      << retarget->getStatus().message;
   const auto at = [&](const std::string &name) {
     const PhMatrix4f m = nodes[name]->getWorldMatrix();
     return Vec3(m(0, 3), m(1, 3), m(2, 3));
