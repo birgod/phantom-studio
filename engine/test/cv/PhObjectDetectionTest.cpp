@@ -322,6 +322,117 @@ TEST(PhObjectDetection, ADetrIsGivenThePictureStretchedAndItsSize) {
   EXPECT_EQ(yolox.kind(), PhDetectorKind::Yolox);
 }
 
+// ---- A bare DETR head (Hugging Face's exports) ----
+
+// COCO's category ids, with the gaps the 2014 list left, as the 80.
+TEST(PhObjectDetection, CategoryIdsAreTheEightyClasses) {
+  EXPECT_EQ(phCocoIndexOfCategory(1), 0);
+  EXPECT_EQ(phCocoLabel(phCocoIndexOfCategory(3)), "car");
+  EXPECT_EQ(phCocoLabel(phCocoIndexOfCategory(8)), "truck");
+  EXPECT_EQ(phCocoLabel(phCocoIndexOfCategory(90)), "toothbrush");
+  EXPECT_EQ(phCocoIndexOfCategory(12), -1);
+  EXPECT_EQ(phCocoIndexOfCategory(0), -1);
+  EXPECT_EQ(phCocoIndexOfCategory(91), -1);
+}
+
+namespace {
+
+// Q queries of C classes: each (class, logit, cx, cy, w, h).
+struct HeadOutput {
+  std::shared_ptr<PhTensor> logits, boxes;
+
+  HeadOutput(int classes, const std::vector<std::array<float, 6>> &queries) {
+    const auto q = static_cast<int64_t>(queries.size());
+    logits = PhTensor::zeros({1, q, classes});
+    boxes = PhTensor::zeros({1, q, 4});
+    for (int64_t i = 0; i < q; ++i) {
+      float *row = logits->floatData() + i * classes;
+      std::fill(row, row + classes, -9.0f);
+      row[static_cast<int>(queries[i][0])] = queries[i][1];
+      for (int k = 0; k < 4; ++k)
+        boxes->floatData()[i * 4 + k] = queries[i][2 + k];
+    }
+  }
+};
+
+} // namespace
+
+// The logits through a sigmoid are the scores; the boxes, centre and size in
+// fractions, come back as corners and size in the picture's pixels. Class 3
+// of 91 is COCO's category 3, a car; of 80, the fourth class, a motorcycle.
+TEST(PhObjectDetection, ReadsABareHeadsQueries) {
+  const HeadOutput categories(91, {{3, 2.0f, 0.5f, 0.5f, 0.2f, 0.4f},
+                                   {8, -3.0f, 0.1f, 0.1f, 0.1f, 0.1f}});
+  const auto found = phDecodeDetrHead(*categories.logits, *categories.boxes,
+                                      100, 50, 0.3f);
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_EQ(phCocoLabel(found[0].label), "car");
+  EXPECT_NEAR(found[0].score, 1.0f / (1.0f + std::exp(-2.0f)), 1e-5f);
+  EXPECT_NEAR(found[0].x, 40.0f, 1e-3f);
+  EXPECT_NEAR(found[0].y, 15.0f, 1e-3f);
+  EXPECT_NEAR(found[0].width, 20.0f, 1e-3f);
+  EXPECT_NEAR(found[0].height, 20.0f, 1e-3f);
+
+  const HeadOutput eighty(80, {{3, 1.0f, 0.5f, 0.5f, 0.2f, 0.4f}});
+  const auto classes =
+      phDecodeDetrHead(*eighty.logits, *eighty.boxes, 100, 50, 0.3f);
+  ASSERT_EQ(classes.size(), 1u);
+  EXPECT_EQ(phCocoLabel(classes[0].label), "motorcycle");
+}
+
+namespace {
+class HeadSession final : public PhMlSession {
+public:
+  explicit HeadSession(int classes) : _classes(classes) {}
+  bool isValid() const override { return true; }
+  std::vector<PhTensorSpec> inputSpecs() const override {
+    return {{"pixel_values", {-1, 3, 512, 512}, PhTensorDType::Float32}};
+  }
+  std::vector<PhTensorSpec> outputSpecs() const override {
+    return {{"logits", {-1, 300, _classes}, PhTensorDType::Float32},
+            {"pred_boxes", {-1, 300, 4}, PhTensorDType::Float32}};
+  }
+  PhTensorMap run(const PhTensorMap &inputs) override {
+    given = inputs;
+    const HeadOutput out(_classes, {{3, 3.0f, 0.25f, 0.5f, 0.5f, 0.5f}});
+    return {{"logits", out.logits}, {"pred_boxes", out.boxes}};
+  }
+
+  PhTensorMap given;
+
+private:
+  int _classes;
+};
+} // namespace
+
+// Told by its one picture in and logits and boxes out; given the picture
+// stretched to its size, RGB 0..1.
+TEST(PhObjectDetection, ABareHeadIsGivenThePictureStretched) {
+  auto session = std::make_unique<HeadSession>(91);
+  auto *seen = session.get();
+  PhObjectDetector head(std::move(session));
+  ASSERT_TRUE(head.isValid()) << head.problem();
+  EXPECT_EQ(head.kind(), PhDetectorKind::DetrHead);
+  EXPECT_EQ(head.inputSize(), 512);
+  EXPECT_EQ(head.classCount(), 91);
+
+  PhImage picture(200, 100, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 100; ++y)
+    for (int x = 0; x < 200; ++x)
+      picture.setPixel(x, y, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  const auto found = head.detect(picture, 0.5f);
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_EQ(phCocoLabel(found[0].label), "car");
+  EXPECT_NEAR(found[0].x, 0.0f, 1e-3f);
+  EXPECT_NEAR(found[0].y, 25.0f, 1e-3f);
+  EXPECT_NEAR(found[0].width, 100.0f, 1e-3f);
+  EXPECT_NEAR(found[0].height, 50.0f, 1e-3f);
+  const auto &images = seen->given.at("pixel_values");
+  ASSERT_EQ(images->shape(), (std::vector<int64_t>{1, 3, 512, 512}));
+  EXPECT_NEAR(images->floatData()[0], 1.0f, 1e-3f); // red, 0..1
+  EXPECT_NEAR(images->floatData()[2 * 512 * 512], 0.0f, 1e-3f);
+}
+
 // The official RT-DETRv4 (or D-FINE, DEIM) export on a picture, against the
 // same steps in Python with onnxruntime and OpenCV (detr_ref.py: stretched,
 // INTER_AREA). Set PHANTOM_DETR_MODEL, PHANTOM_DETR_IMAGE and

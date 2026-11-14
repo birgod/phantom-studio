@@ -488,6 +488,10 @@ TEST(PhTrackDetectionsNode, DrawsItsTracksAndSaysWhoCameAndWent) {
 // sizes of one view share them. forward / backward are the fewest and most
 // crossings that are right (a car still on its way when the clip ends may or
 // may not be over the line).
+// Optional: "inputSize" and "imageNet" for a DETR (PhObjectDetector's free
+// input size and values), "options" for the backend ({"intraOpThreads":
+// "1"}), "stride" to track every stride-th of the pictures detected, and
+// "cache", a folder keeping what was detected for the next run.
 // Relative paths are from the JSON's folder. PHANTOM_GATE_LOG, a folder, gets
 // each clip's tracks as CSV, a file for each method.
 TEST(PhGateClips, CountWhatWasCountedByEye) {
@@ -508,9 +512,29 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
   ASSERT_NE(ml, nullptr);
   PhModelDesc desc;
   desc.path = resolve(j.at("model").get<std::string>()).string();
+  // Backend options as the manifest gives them ({"intraOpThreads": "1"}).
+  if (j.contains("options"))
+    for (const auto &[key, value] : j["options"].items())
+      desc.options[key] = value.get<std::string>();
+  {
+    const auto session = ml->createSession(desc);
+    ASSERT_TRUE(session);
+    const auto print = [](const char *what, const PhTensorSpec &spec) {
+      std::cout << "  " << what << " " << spec.name << " [";
+      for (const int64_t d : spec.shape)
+        std::cout << " " << d;
+      std::cout << " ]\n";
+    };
+    for (const auto &spec : session->inputSpecs())
+      print("in ", spec);
+    for (const auto &spec : session->outputSpecs())
+      print("out", spec);
+  }
   // Gone before the engine is: its session is the ONNX plugin's.
   auto detector = std::make_unique<PhObjectDetector>(ml->createSession(desc));
   ASSERT_TRUE(detector->isValid()) << detector->problem();
+  detector->setImageNetValues(j.value("imageNet", false));
+  detector->setFreeInputSize(j.value("inputSize", 0));
   std::cout << "detector: " << desc.path << std::endl;
 
   const float minScore = j.value("minScore", 0.1f);
@@ -544,7 +568,11 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
     std::filesystem::path cached;
     if (j.contains("cache")) {
       cached = resolve(j["cache"].get<std::string>()) /
-               (std::filesystem::path(desc.path).stem().string() + "-" +
+               (std::filesystem::path(desc.path).stem().string() +
+                (detector->imageNetValues() ? "-imagenet-" : "-") +
+                (j.contains("inputSize")
+                     ? std::to_string(detector->inputSize()) + "-"
+                     : std::string()) +
                 clip.name + "-" + std::to_string(every) + ".txt");
       if (std::ifstream in(cached); in) {
         size_t frames = 0;

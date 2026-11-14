@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <limits>
 
 namespace {
 
@@ -70,7 +71,23 @@ bool isInteger(PhTensorDType dtype) {
   return dtype == PhTensorDType::Int64 || dtype == PhTensorDType::Int32;
 }
 
+// COCO's category id of each of the 80 classes, in their order.
+constexpr std::array<int, 80> kCocoCategories = {
+    1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 13, 14, 15, 16, 17,
+    18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 31, 32, 33, 34, 35, 36,
+    37, 38, 39, 40, 41, 42, 43, 44, 46, 47, 48, 49, 50, 51, 52, 53,
+    54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 67, 70, 72, 73,
+    74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88, 89, 90};
+static_assert(kCocoCategories.back() == 90);
+
 } // namespace
+
+int phCocoIndexOfCategory(int categoryId) {
+  const auto it = std::ranges::lower_bound(kCocoCategories, categoryId);
+  return it != kCocoCategories.end() && *it == categoryId
+             ? static_cast<int>(it - kCocoCategories.begin())
+             : -1;
+}
 
 std::string_view phCocoLabel(int label) {
   return label >= 0 && label < static_cast<int>(kCoco.size()) ? kCoco[label]
@@ -237,6 +254,49 @@ std::vector<PhDetection> phDecodeDetr(const PhTensor &labels,
   return found;
 }
 
+std::vector<PhDetection> phDecodeDetrHead(const PhTensor &logits,
+                                          const PhTensor &boxes, int width,
+                                          int height, float minScore) {
+  std::vector<PhDetection> found;
+  const float *l = logits.floatData();
+  const float *b = boxes.floatData();
+  if (!l || !b || logits.rank() != 3 || boxes.rank() != 3 ||
+      boxes.dim(2) != 4 || logits.dim(1) != boxes.dim(1) || width <= 0 ||
+      height <= 0)
+    return found;
+  const int64_t queries = boxes.dim(1);
+  const int64_t classes = logits.dim(2);
+  const bool categories = classes > static_cast<int64_t>(kCoco.size());
+  // A score at least minScore is a logit at least this.
+  const float least =
+      minScore <= 0.0f   ? -std::numeric_limits<float>::infinity()
+      : minScore >= 1.0f ? std::numeric_limits<float>::infinity()
+                         : std::log(minScore / (1.0f - minScore));
+  // The first picture of the batch: the only one given.
+  for (int64_t q = 0; q < queries; ++q) {
+    const float *row = l + q * classes;
+    int best = -1;
+    float bestLogit = least;
+    for (int64_t c = 0; c < classes; ++c) {
+      const int label = categories ? phCocoIndexOfCategory(static_cast<int>(c))
+                                   : static_cast<int>(c);
+      if (label >= 0 && row[c] >= bestLogit) {
+        best = label;
+        bestLogit = row[c];
+      }
+    }
+    if (best < 0)
+      continue;
+    const float *box = b + q * 4;
+    const float w = std::max(box[2], 0.0f) * width;
+    const float h = std::max(box[3], 0.0f) * height;
+    found.push_back({box[0] * width - 0.5f * w, box[1] * height - 0.5f * h, w,
+                     h, best, 1.0f / (1.0f + std::exp(-bestLogit))});
+  }
+  std::ranges::stable_sort(found, std::greater{}, &PhDetection::score);
+  return found;
+}
+
 struct PhObjectDetector::Impl {
   std::unique_ptr<PhMlSession> session;
   PhDetectorKind kind = PhDetectorKind::Unknown;
@@ -250,11 +310,18 @@ struct PhObjectDetector::Impl {
   std::string sizesName;
   PhTensorDType sizesType = PhTensorDType::Int64;
   std::string labelsName, boxesName, scoresName;
+  // A bare head's.
+  std::string logitsName;
+  bool imageNet = false;
+  // Whether the export leaves the picture's size free.
+  bool freeWidth = false, freeHeight = false;
 
   bool readYolox(const std::vector<PhTensorSpec> &inputs,
                  const std::vector<PhTensorSpec> &outputs);
   bool readDetr(const std::vector<PhTensorSpec> &inputs,
                 const std::vector<PhTensorSpec> &outputs);
+  bool readDetrHead(const std::vector<PhTensorSpec> &inputs,
+                    const std::vector<PhTensorSpec> &outputs);
 };
 
 // One square picture in, the raw head out.
@@ -322,8 +389,48 @@ bool PhObjectDetector::Impl::readDetr(
   boxesName = boxes->name;
   scoresName = scores->name;
   // An export with a free size is given what they all are trained at.
-  height = picture->shape[2] > 0 ? static_cast<int>(picture->shape[2]) : 640;
-  width = picture->shape[3] > 0 ? static_cast<int>(picture->shape[3]) : 640;
+  freeHeight = picture->shape[2] <= 0;
+  freeWidth = picture->shape[3] <= 0;
+  height = freeHeight ? 640 : static_cast<int>(picture->shape[2]);
+  width = freeWidth ? 640 : static_cast<int>(picture->shape[3]);
+  size = width;
+  return true;
+}
+
+// One picture in; per query, logits for each class and a box out (and
+// whatever else an export adds, such as masks). Told by shape, so the names
+// each exporter chooses (logits / pred_boxes, labels / dets) read the same.
+bool PhObjectDetector::Impl::readDetrHead(
+    const std::vector<PhTensorSpec> &inputs,
+    const std::vector<PhTensorSpec> &outputs) {
+  if (inputs.size() != 1 || outputs.size() < 2)
+    return false;
+  const auto &in = inputs.front();
+  if (in.shape.size() != 4 || in.shape[1] != 3 ||
+      in.dtype != PhTensorDType::Float32)
+    return false;
+  const PhTensorSpec *boxes = nullptr, *logits = nullptr;
+  for (const auto &spec : outputs) {
+    if (spec.shape.size() != 3 || spec.dtype != PhTensorDType::Float32)
+      continue;
+    if (spec.shape[2] == 4 && !boxes)
+      boxes = &spec;
+    else if (!logits)
+      logits = &spec;
+  }
+  if (!boxes || !logits ||
+      (boxes->shape[1] > 0 && logits->shape[1] > 0 &&
+       boxes->shape[1] != logits->shape[1]))
+    return false;
+  kind = PhDetectorKind::DetrHead;
+  inputName = in.name;
+  boxesName = boxes->name;
+  logitsName = logits->name;
+  classes = logits->shape[2] > 0 ? static_cast<int>(logits->shape[2]) : 0;
+  freeHeight = in.shape[2] <= 0;
+  freeWidth = in.shape[3] <= 0;
+  height = freeHeight ? 640 : static_cast<int>(in.shape[2]);
+  width = freeWidth ? 640 : static_cast<int>(in.shape[3]);
   size = width;
   return true;
 }
@@ -339,11 +446,18 @@ PhObjectDetector::PhObjectDetector(std::unique_ptr<PhMlSession> session)
   const auto outputs = _impl->session->outputSpecs();
   if (_impl->readYolox(inputs, outputs) || _impl->readDetr(inputs, outputs))
     return;
+  // A one-picture model with one output was taken for a YOLOX and said why it
+  // is not one; a bare head has two.
+  if (outputs.size() >= 2 && _impl->readDetrHead(inputs, outputs)) {
+    _impl->problem.clear();
+    return;
+  }
   if (_impl->problem.empty())
     _impl->problem =
         "Not a detector it reads: a YOLOX one takes one picture and gives one "
         "tensor, an RT-DETR export takes the picture and its size and gives "
-        "labels, boxes and scores.";
+        "labels, boxes and scores, a bare DETR head takes one picture and "
+        "gives logits and boxes.";
 }
 
 PhObjectDetector::~PhObjectDetector() = default;
@@ -355,6 +469,21 @@ PhDetectorKind PhObjectDetector::kind() const { return _impl->kind; }
 const std::string &PhObjectDetector::problem() const { return _impl->problem; }
 int PhObjectDetector::inputSize() const { return _impl->size; }
 int PhObjectDetector::classCount() const { return _impl->classes; }
+void PhObjectDetector::setImageNetValues(bool imageNet) {
+  _impl->imageNet = imageNet;
+}
+bool PhObjectDetector::imageNetValues() const { return _impl->imageNet; }
+void PhObjectDetector::setFreeInputSize(int size) {
+  if (_impl->kind != PhDetectorKind::Detr &&
+      _impl->kind != PhDetectorKind::DetrHead)
+    return;
+  size = size > 0 ? size : 640;
+  if (_impl->freeWidth)
+    _impl->width = size;
+  if (_impl->freeHeight)
+    _impl->height = size;
+  _impl->size = _impl->width;
+}
 
 std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
                                                   float minScore,
@@ -408,6 +537,23 @@ std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
     if (!labels || !boxes || !scores)
       return {};
     return phDecodeDetr(*labels, *boxes, *scores, minScore);
+  }
+  if (_impl->kind == PhDetectorKind::DetrHead) {
+    // Stretched, RGB 0..1, as Hugging Face's RT-DETR image processor makes
+    // it; the boxes are fractions of it, so of the picture.
+    auto input = phMattingInput(*rgb, _impl->width, _impl->height, false,
+                                _impl->imageNet ? PhMattingValues::ImageNet
+                                                : PhMattingValues::Unit);
+    if (!input)
+      return {};
+    const PhTensorMap out = _impl->session->run({{_impl->inputName, input}});
+    const auto logits = out.find(_impl->logitsName);
+    const auto boxes = out.find(_impl->boxesName);
+    if (logits == out.end() || boxes == out.end() || !logits->second ||
+        !boxes->second)
+      return {};
+    return phDecodeDetrHead(*logits->second, *boxes->second, rgb->width(),
+                            rgb->height(), minScore);
   }
 
   float scale = 1.0f;

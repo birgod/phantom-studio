@@ -12,7 +12,7 @@ class PhImage;
 class PhMlSession;
 class PhTensor;
 
-// Finding things in a picture. Two kinds of detector are read, told apart by
+// Finding things in a picture. Three kinds of detector are read, told apart by
 // their inputs and outputs (no model is named in code):
 //
 // YOLOX, exported the way Megvii's repository exports it
@@ -40,8 +40,20 @@ class PhTensor;
 //
 // The labels are the classes' indices (deploy mode does not remap them to
 // COCO's category ids), so phCocoLabel reads both kinds.
+//
+// A DETR's bare head, as Hugging Face exports them (onnx-community's D-FINE,
+// RT-DETR and RF-DETR for Transformers.js): no postprocessor in the graph.
+//
+//   in   one picture [N, 3, H, W]: stretched to H x W, RGB 0..1
+//   out  [N, Q, C] logits for each query and class (through a sigmoid they
+//        are the scores), and [N, Q, 4] boxes as the centre and size, 0..1
+//        of the picture
+//
+// C is 80 for the COCO classes in order, or 91 (90, 92) for COCO's category
+// ids, which RF-DETR keeps (1 a person, 3 a car, gaps where the 2014 list
+// dropped some): those are read as the 80.
 
-enum class PhDetectorKind : uint8_t { Unknown, Yolox, Detr };
+enum class PhDetectorKind : uint8_t { Unknown, Yolox, Detr, DetrHead };
 
 struct PH_API PhDetection {
   // Pixels of the picture, (0, 0) its top-left corner.
@@ -76,6 +88,19 @@ PH_API std::vector<PhDetection> phDecodeDetr(const PhTensor &labels,
                                              const PhTensor &scores,
                                              float minScore = 0.3f);
 
+// A bare DETR head's outputs as what was found: each query's surest class, at
+// least `minScore` sure, most certain first, in the pixels of a picture
+// width x height. Class indices of COCO's category ids (C > 80) are read as
+// the 80; a category in neither is left out.
+PH_API std::vector<PhDetection> phDecodeDetrHead(const PhTensor &logits,
+                                                 const PhTensor &boxes,
+                                                 int width, int height,
+                                                 float minScore = 0.3f);
+
+// The index of COCO's category id among the 80 classes (phCocoLabel's), or -1
+// for an id none of them has.
+PH_API int phCocoIndexOfCategory(int categoryId);
+
 // Intersection over union of two boxes; 0 when either is empty.
 PH_API float phDetectionOverlap(const PhDetection &a, const PhDetection &b);
 
@@ -103,15 +128,26 @@ public:
   PhObjectDetector(const PhObjectDetector &) = delete;
   PhObjectDetector &operator=(const PhObjectDetector &) = delete;
 
-  // Whether the model is one of the two kinds above.
+  // Whether the model is one of the kinds above.
   bool isValid() const;
   PhDetectorKind kind() const;
   // Why not, when it is not.
   const std::string &problem() const;
   // The picture's side the model takes (its width, for a DETR).
   int inputSize() const;
-  // The classes it tells apart; 0 when the model does not say (a DETR).
+  // The classes it tells apart (of its output: 91 for COCO's category ids);
+  // 0 when the model does not say (an RT-DETR export).
   int classCount() const;
+
+  // How a bare DETR head wants the picture's values: 0..1 (Hugging Face's
+  // processors leave them so; the default), or less ImageNet's mean over its
+  // deviation, for an export whose graph does not do that itself.
+  void setImageNetValues(bool imageNet);
+  bool imageNetValues() const;
+  // The square a DETR whose export leaves the size free is given (its
+  // preprocessor_config's: RF-DETR-S 512, -M 576); 0 is 640, what most are
+  // trained at. A fixed size is the model's own whatever this says.
+  void setFreeInputSize(int size);
 
   // An RGB8 or RGBA8 picture; empty on failure. `overlap` is YOLOX's: a DETR
   // gives one box for one thing.

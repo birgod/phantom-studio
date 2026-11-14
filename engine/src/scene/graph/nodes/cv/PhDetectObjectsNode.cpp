@@ -40,11 +40,15 @@ struct PhDetectObjectsNode::Impl {
   float minScore = 0.1f;
   float overlap = 0.45f;
   std::string classes;
+  int inputSize = 0;
+  bool imageNet = false;
 
   // The job's.
   std::shared_ptr<PhModelResource> jobModel;
   float jobMinScore = 0.1f;
   float jobOverlap = 0.45f;
+  int jobInputSize = 0;
+  bool jobImageNet = false;
   std::vector<std::string> jobClasses;
   std::string loadedPath;
   std::unique_ptr<PhObjectDetector> detector;
@@ -107,6 +111,22 @@ void PhDetectObjectsNode::setClasses(const std::string &classes) {
   notifyPropertyChanged("classes");
 }
 
+int PhDetectObjectsNode::getInputSize() const { return _impl->inputSize; }
+void PhDetectObjectsNode::setInputSize(int size) {
+  size = std::max(size, 0);
+  if (_impl->inputSize == size)
+    return;
+  _impl->inputSize = size;
+  notifyPropertyChanged("inputSize");
+}
+bool PhDetectObjectsNode::getImageNetValues() const { return _impl->imageNet; }
+void PhDetectObjectsNode::setImageNetValues(bool imageNet) {
+  if (_impl->imageNet == imageNet)
+    return;
+  _impl->imageNet = imageNet;
+  notifyPropertyChanged("imageNetValues");
+}
+
 bool PhDetectObjectsNode::prepareJob() {
   auto picture = findInput("image")->value().getAs<PhImage>();
   if (!picture)
@@ -121,6 +141,8 @@ bool PhDetectObjectsNode::prepareJob() {
   _impl->jobMinScore = _impl->minScore;
   _impl->jobOverlap = _impl->overlap;
   _impl->jobClasses = classList(_impl->classes);
+  _impl->jobInputSize = _impl->inputSize;
+  _impl->jobImageNet = _impl->imageNet;
   return true;
 }
 
@@ -150,6 +172,8 @@ void PhDetectObjectsNode::runJob() {
     _impl->error = _impl->detector->problem();
     return;
   }
+  _impl->detector->setFreeInputSize(_impl->jobInputSize);
+  _impl->detector->setImageNetValues(_impl->jobImageNet);
   const PhPixelFormat format = _impl->picture->format();
   const auto picture =
       format == PhPixelFormat::RGB8 || format == PhPixelFormat::RGBA8
@@ -257,5 +281,18 @@ PH_REGISTRATION {
                 &PhDetectObjectsNode::setClasses)
       .meta(PhMeta::Description,
             "Class names to keep, comma-separated (\"car, truck, bus\"); "
-            "empty keeps all.");
+            "empty keeps all.")
+      .property("inputSize", &PhDetectObjectsNode::getInputSize,
+                &PhDetectObjectsNode::setInputSize)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "For a DETR exported with its picture's size left free: the "
+            "square it is given, as its preprocessor_config says (RF-DETR-S "
+            "512, -M 576). 0 is 640. A model of a fixed size ignores it.")
+      .property("imageNetValues", &PhDetectObjectsNode::getImageNetValues,
+                &PhDetectObjectsNode::setImageNetValues)
+      .meta(PhMeta::Description,
+            "For a bare DETR head whose graph does not normalise the picture "
+            "(preprocessor_config's do_normalize true): less ImageNet's mean "
+            "over its deviation, not 0..1.");
 }

@@ -151,6 +151,19 @@ PhOnnxSession::PhOnnxSession(const PhModelDesc &desc)
       const auto it = desc.options.find(key);
       return it == desc.options.end() ? nullptr : &it->second;
     };
+    //   optimization    "none", "basic", "extended" or "all" (the default):
+    //                   how much ONNX Runtime rewrites the graph first
+    if (const auto *v = option("optimization")) {
+      if (*v == "none")
+        options.SetGraphOptimizationLevel(ORT_DISABLE_ALL);
+      else if (*v == "basic")
+        options.SetGraphOptimizationLevel(ORT_ENABLE_BASIC);
+      else if (*v == "extended")
+        options.SetGraphOptimizationLevel(ORT_ENABLE_EXTENDED);
+    }
+    //   deterministic   "1": kernels that give the same result every run
+    if (const auto *v = option("deterministic"); v && *v == "1")
+      options.SetDeterministicCompute(true);
     if (const auto *v = option("intraOpThreads"))
       options.SetIntraOpNumThreads(std::stoi(*v));
     if (const auto *v = option("interOpThreads"))
