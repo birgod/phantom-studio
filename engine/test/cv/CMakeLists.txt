@@ -118,6 +118,18 @@ set_target_properties(PhObjectDetectionTest PROPERTIES
 
 ph_gtest_discover_tests(PhObjectDetectionTest)
 
+add_executable(PhDetectionTrackingTest ${CMAKE_CURRENT_SOURCE_DIR}/PhDetectionTrackingTest.cpp)
+
+target_link_libraries(PhDetectionTrackingTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhDetectionTrackingTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhDetectionTrackingTest)
+
 add_executable(PhProcessorFormsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProcessorFormsTest.cpp)
 
 target_link_libraries(PhProcessorFormsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

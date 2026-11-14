@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 
 namespace {
 
@@ -148,6 +149,18 @@ float phDetectionOverlap(const PhDetection &a, const PhDetection &b) {
   const float inter = std::max(0.0f, x1 - x0) * std::max(0.0f, y1 - y0);
   const float uni = a.width * a.height + b.width * b.height - inter;
   return uni > 0.0f ? inter / uni : 0.0f;
+}
+
+std::vector<PhDetection> phKeepSurest(std::vector<PhDetection> found,
+                                      float overlap) {
+  std::ranges::stable_sort(found, std::ranges::greater{}, &PhDetection::score);
+  std::vector<PhDetection> kept;
+  for (const PhDetection &d : found)
+    if (std::ranges::none_of(kept, [&](const PhDetection &k) {
+          return phDetectionOverlap(k, d) > overlap;
+        }))
+      kept.push_back(d);
+  return kept;
 }
 
 std::vector<PhDetection> phDecodeYolox(const PhTensor &output, int inputWidth,

@@ -1,8 +1,10 @@
 #include "PhOnnxRuntimePlugin.hpp"
 #include "PhOnnxBackend.hpp"
 #include <PhEngine.hpp>
+#include <PhLog.hpp>
 #include <PhMlServer.hpp>
 #include <PhReflection.hpp>
+#include <onnxruntime_c_api.h>
 
 struct PhOnnxRuntimePlugin::Impl {
   bool initialized = false;
@@ -15,6 +17,16 @@ PhOnnxRuntimePlugin::~PhOnnxRuntimePlugin() = default;
 bool PhOnnxRuntimePlugin::initialize() {
   if (_impl->initialized)
     return false;
+  // Another onnxruntime.dll than the one bundled -- System32's, which Windows
+  // ML ships -- does not have this API: every call would be through null.
+  if (!OrtGetApiBase()->GetApi(ORT_API_VERSION)) {
+    PH_LOG_ERROR("ONNX Runtime {} is loaded, which lacks API version {}: "
+                 "models will not run (is the plugin's onnxruntime library "
+                 "missing from its bundle?)",
+                 OrtGetApiBase()->GetVersionString(), ORT_API_VERSION);
+    _impl->initialized = true;
+    return true;
+  }
   if (auto *server = PhEngine::getInstance().getSubsystem<PhMlServer>())
     server->registerBackend(std::make_shared<PhOnnxBackend>());
   _impl->initialized = true;

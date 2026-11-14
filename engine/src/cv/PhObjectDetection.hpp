@@ -79,6 +79,12 @@ PH_API std::vector<PhDetection> phDecodeDetr(const PhTensor &labels,
 // Intersection over union of two boxes; 0 when either is empty.
 PH_API float phDetectionOverlap(const PhDetection &a, const PhDetection &b);
 
+// Of boxes overlapping more than `overlap`, only the surest, whatever class
+// each says; the surest first. What a DETR's queries want before a tracker
+// takes them: one car can be both a car query and a truck query.
+PH_API std::vector<PhDetection> phKeepSurest(std::vector<PhDetection> found,
+                                             float overlap);
+
 /**
  * @brief A detector (YOLOX or the RT-DETR family) on its own session
  *

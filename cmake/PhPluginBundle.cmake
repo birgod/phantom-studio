@@ -78,6 +78,25 @@ if(VENDOR_DEPS)
     # host's job), and so is anything of ours: PhEngine is the process that
     # loads us, and a sibling plugin is reached through its own bundle.
     string(REPLACE "|" ";" RUNTIME_DIRS "${RUNTIME_DIRS}")
+
+    # Windows looks in its own folders before ours, so a library the system
+    # ships under the same name resolves there: since 24H2, Windows ML puts an
+    # onnxruntime.dll (1.17) in System32. Left out as a system library, the
+    # plugin would load that one instead of the one it was built against. The
+    # package's own libraries are kept whichever folder they resolved in, and
+    # copied from the package below.
+    set(OWN_REGEXES "")
+    if(CMAKE_HOST_WIN32)
+        foreach(DIR ${RUNTIME_DIRS})
+            file(GLOB OWN_LIBRARIES "${DIR}/*.dll")
+            foreach(OWN_LIBRARY ${OWN_LIBRARIES})
+                get_filename_component(OWN_NAME "${OWN_LIBRARY}" NAME)
+                string(REPLACE "." "\\." OWN_NAME "${OWN_NAME}")
+                list(APPEND OWN_REGEXES "[Ss]ystem32[/\\\\]${OWN_NAME}$")
+            endforeach()
+        endforeach()
+    endif()
+
     file(GET_RUNTIME_DEPENDENCIES
         LIBRARIES "${MODULE_FILE}"
         DIRECTORIES ${RUNTIME_DIRS}
@@ -87,6 +106,7 @@ if(VENDOR_DEPS)
             "api-ms-.*" "ext-ms-.*"
             "^(libc|libm|libdl|librt|libpthread|libgcc_s|libstdc\\+\\+|ld-linux.*)\\.so.*"
             "^(kernel32|user32|advapi32|msvcrt|ucrtbase|vcruntime.*|ws2_32|shell32|ole32|oleaut32|gdi32|bcrypt|crypt32|secur32|dbghelp|setupapi|winmm|imm32|version)\\.dll$"
+        POST_INCLUDE_REGEXES ${OWN_REGEXES}
         POST_EXCLUDE_REGEXES
             "^/lib" "^/lib64" "^/usr/lib" "^/usr/lib64"
             "^/System/Library" "^/usr/local/lib/lib(System|c\\+\\+)"
@@ -96,6 +116,14 @@ if(VENDOR_DEPS)
 
     foreach(DEPENDENCY ${RESOLVED})
         get_filename_component(DEPENDENCY_NAME "${DEPENDENCY}" NAME)
+        if(DEPENDENCY MATCHES "[Ss]ystem32")
+            foreach(DIR ${RUNTIME_DIRS})
+                if(EXISTS "${DIR}/${DEPENDENCY_NAME}")
+                    set(DEPENDENCY "${DIR}/${DEPENDENCY_NAME}")
+                    break()
+                endif()
+            endforeach()
+        endif()
         file(COPY "${DEPENDENCY}" DESTINATION "${BIN_DIR}" FOLLOW_SYMLINK_CHAIN)
         list(APPEND PRELOAD_ENTRIES "  \"bin/${PLATFORM_TAG}/${DEPENDENCY_NAME}\",")
 
