@@ -331,11 +331,37 @@ std::string PhTrackingDelayResource::getStatus() const {
   return _impl->status;
 }
 
+std::vector<PhWorkflowStep> PhTrackingDelayResource::getSteps() const {
+  const bool setUp = getPicture().get() && getTracker().get();
+  const bool measured = hasPoseDelay() || hasLensDelay();
+  return {
+      {"setup",
+       "Picture and Tracker",
+       "The camera's picture and the tracker that follows the camera.",
+       phWorkflowState(true, setUp),
+       {},
+       {}},
+      {"measure",
+       "Measure",
+       "Pan and tilt the camera about, unevenly, and turn the zoom, for the "
+       "seconds it measures.",
+       phWorkflowState(setUp && !isMeasuring(), measured),
+       {},
+       {}},
+      {"apply",
+       "Apply",
+       "Gives a Tracked Pose (or a Tracked Lens) the delay measured.",
+       phWorkflowState(measured, false),
+       "TrackedPoseComponent3d TrackedLensComponent3d",
+       {"ApplyTrackingDelayCommand"}},
+  };
+}
+
 PH_REGISTRATION {
   PhType<PhTrackingDelayResource>("TrackingDelayResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhResource>()
+      .base_class<PhWorkflowResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("Tracking Delay Meter"))
@@ -346,6 +372,7 @@ PH_REGISTRATION {
       .meta("options_method", "getPictureChoices")
       .meta(PhMeta::Description,
             "The camera's picture, as the scene's plate is.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .method("getPictureSensorChoices",
               &PhTrackingDelayResource::getPictureSensorChoices)
       .property(
@@ -355,10 +382,12 @@ PH_REGISTRATION {
             c.setPictureSensor(v);
           })
       .meta("options_method", "getPictureSensorChoices")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("tracker", &PhTrackingDelayResource::getTracker,
                 &PhTrackingDelayResource::setTracker)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The device that tracks this camera.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .method("getPoseSensorListStr",
               &PhTrackingDelayResource::getPoseSensorListStr)
       .property(
@@ -368,6 +397,7 @@ PH_REGISTRATION {
             c.setPoseSensor(v);
           })
       .meta("options_method", "getPoseSensorListStr")
+      .meta(PhMeta::WorkflowStep, "setup")
       .method("getLensSensorListStr",
               &PhTrackingDelayResource::getLensSensorListStr)
       .property(
@@ -377,26 +407,35 @@ PH_REGISTRATION {
             c.setLensSensor(v);
           })
       .meta("options_method", "getLensSensorListStr")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("seconds", &PhTrackingDelayResource::getSeconds,
                 &PhTrackingDelayResource::setSeconds)
       .meta(PhMeta::Min, 2.0)
       .meta(PhMeta::Description, "How long it listens.")
+      .meta(PhMeta::WorkflowStep, "measure")
       .property("longestDelay", &PhTrackingDelayResource::getLongestDelay,
                 &PhTrackingDelayResource::setLongestDelay)
       .meta(PhMeta::Min, 0.05)
+      .meta(PhMeta::WorkflowStep, "measure")
       .readonly_property("status", &PhTrackingDelayResource::getStatus)
       .meta(PhMeta::Transient, true)
       .readonly_property("poseDelay", &PhTrackingDelayResource::getPoseDelay)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "measure")
       .readonly_property("poseMatch", &PhTrackingDelayResource::getPoseMatch)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "measure")
       .readonly_property("lensDelay", &PhTrackingDelayResource::getLensDelay)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "measure")
       .readonly_property("lensMatch", &PhTrackingDelayResource::getLensMatch)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "measure")
       .method("measure", &PhTrackingDelayResource::measure)
       .meta(PhMeta::AssetAction, "Measure")
+      .meta(PhMeta::WorkflowStep, "measure")
       .method("cancel", &PhTrackingDelayResource::cancel)
       .meta(PhMeta::AssetAction, "Cancel")
+      .meta(PhMeta::WorkflowStep, "measure")
       .method("measureAndWait", &PhTrackingDelayResource::measureAndWait);
 }

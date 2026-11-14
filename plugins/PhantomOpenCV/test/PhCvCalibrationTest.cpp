@@ -1006,10 +1006,9 @@ TEST_F(PhCvCalibrationRender, AProjectorIsCalibratedThroughACamera) {
   auto *projectorNode =
       scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
   auto projectorComponent = std::make_shared<PhProjectorComponent3d>();
-  projectorComponent->setCalibrator(
-      PhRef<PhProjectorCalibratorResource>(calibrator));
   projectorNode->addComponent(projectorComponent);
-  PhApplyProjectorCalibrationCommand apply(projectorComponent.get());
+  PhApplyProjectorCalibrationCommand apply(calibrator.get(),
+                                           projectorComponent.get());
   apply.execute();
   EXPECT_NEAR(projectorComponent->getIntrinsics().fx, found.fx, 1.0f);
   // A mark in front of the camera: both say the same of where it is. The
@@ -1258,9 +1257,8 @@ TEST_F(PhCvCalibrationRender, ACameraIsFoundOnWhatCarriesIt) {
   carrier->transform().setPosition(PhVector3f(5.0f, 1.0f, 0.0f));
   PhNode3d *cameraNode = carrier->createChild("Camera");
   auto camera = std::make_shared<PhCameraComponent3d>();
-  camera->setHandEye(PhRef<PhHandEyeCalibratorResource>(calibrator));
   cameraNode->addComponent(camera);
-  PhPlaceCameraOnCarrierCommand place(camera.get());
+  PhPlaceCameraOnCarrierCommand place(calibrator.get(), camera.get());
   place.execute();
   for (int r = 0; r < 3; ++r)
     EXPECT_NEAR(cameraNode->transform().position()(r), cameraInCarrier(r, 3),
@@ -1271,7 +1269,7 @@ TEST_F(PhCvCalibrationRender, ACameraIsFoundOnWhatCarriesIt) {
   // On the node that follows it, it would be overwritten every step: refused.
   auto tracked = std::make_shared<PhTrackedPoseComponent3d>();
   cameraNode->addComponent(tracked);
-  PhPlaceCameraOnCarrierCommand refused(camera.get());
+  PhPlaceCameraOnCarrierCommand refused(calibrator.get(), camera.get());
   refused.execute();
   EXPECT_EQ(cameraNode->transform().position(), PhVector3f::Zero());
   calibrator->disable();
@@ -1516,10 +1514,8 @@ TEST_F(PhCvCalibrationRender, AScannerIsFoundFromTheFaceOfABoard) {
   auto *scannerNode =
       scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Scanner"));
   auto sensor = std::make_shared<PhSensorComponent3d>();
-  sensor->setCameraCalibrator(
-      PhRef<PhLidarCameraCalibratorResource>(calibrator));
   scannerNode->addComponent(sensor);
-  PhPlaceScannerFromCalibratorCommand place(sensor.get());
+  PhPlaceScannerFromCalibratorCommand place(calibrator.get(), sensor.get());
   place.execute();
   const PhMatrix4f mirror = phSensorOpticalToScene();
   const PhMatrix4f deviceInWorld = scannerNode->getWorldMatrix();
@@ -2622,7 +2618,6 @@ struct WallRig {
     projector = component.get();
     projectorNode->addComponent(std::move(component));
     projector->setIntrinsics(truthLens);
-    projector->setStructuredLight(PhRef<PhStructuredLightResource>(scanner));
     projectorNode->transform().setPosition(PhVector3f(-1.0f, 0.2f, 0.4f));
   }
 
@@ -2656,7 +2651,7 @@ struct WallRig {
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setIntrinsics(k);
     node->addComponent(std::move(camera));
-    projector->setScanCamera(PhRef<PhNode3d>(node));
+    scanner->setScanCamera(node->getId());
     return node;
   }
 
@@ -2686,7 +2681,7 @@ TEST_F(PhCvCalibrationRender, AProjectorIsPlacedByAScanOfAModel) {
   const PhVector3f before = rig.projectorNode->transform().position();
   EXPECT_GT(rig.worstFromTheTruth(), 100.0f);
 
-  PhPlaceProjectorFromScanCommand place(rig.projector);
+  PhPlaceProjectorFromScanCommand place(rig.scanner.get(), rig.projector);
   place.execute();
   const PhMatrix4f eye = rig.projector->getEyeMatrix();
   const float off =
@@ -2764,9 +2759,9 @@ TEST_F(PhCvCalibrationRender, TheLensCanBeWorkedOutFromAModelWithDepth) {
   wrong.cx = 640.0f;
   wrong.cy = 400.0f;
   rig.projector->setIntrinsics(wrong);
-  rig.projector->setScanSolvesLens(true);
+  rig.scanner->setScanSolvesLens(true);
 
-  PhPlaceProjectorFromScanCommand place(rig.projector);
+  PhPlaceProjectorFromScanCommand place(rig.scanner.get(), rig.projector);
   place.execute();
   const PhCameraIntrinsics found = rig.projector->getIntrinsics();
   std::cout << "fx " << found.fx << " fy " << found.fy << " cx " << found.cx
@@ -2820,9 +2815,9 @@ TEST_F(PhCvCalibrationRender, AProjectorIsPlacedThroughA360DegreeCamera) {
   auto camera = std::make_shared<PhPanoramicCameraComponent3d>();
   camera->setLayout(PhEnvironmentLayout::Equirectangular);
   node->addComponent(std::move(camera));
-  rig.projector->setScanCamera(PhRef<PhNode3d>(node));
+  rig.scanner->setScanCamera(node->getId());
 
-  PhPlaceProjectorFromScanCommand place(rig.projector);
+  PhPlaceProjectorFromScanCommand place(rig.scanner.get(), rig.projector);
   place.execute();
   std::cout << rig.worstFromTheTruth() << " px\n";
   EXPECT_LT(rig.worstFromTheTruth(), 1.5f);
@@ -2835,7 +2830,7 @@ TEST_F(PhCvCalibrationRender, AWarpIsFittedToAModelsTexture) {
   WallRig rig;
   rig.scanWithACamera();
 
-  PhBakeScanToUvCommand bake(rig.projector);
+  PhBakeScanToUvCommand bake(rig.scanner.get(), rig.projector);
   bake.execute();
   const auto points = rig.scanner->getSurfacePoints();
   ASSERT_GT(points.size() / 4, 2000u);
@@ -2849,11 +2844,9 @@ TEST_F(PhCvCalibrationRender, AWarpIsFittedToAModelsTexture) {
   auto warp = std::make_shared<PhWarpLayerComponent>();
   auto *warpComponent = warp.get();
   layer->addComponent(std::move(warp));
-  warpComponent->setStructuredLight(
-      PhRef<PhStructuredLightResource>(rig.scanner));
-  warpComponent->setScanFit(PhWarpScanFit::ModelUv);
+  rig.scanner->setWarpFit(PhWarpScanFit::ModelUv);
 
-  PhFitWarpToScanCommand fit(warpComponent);
+  PhFitWarpToScanCommand fit(rig.scanner.get(), warpComponent);
   fit.execute();
   ASSERT_EQ(warpComponent->getGrid().x(), 17);
 
@@ -3024,14 +3017,12 @@ TEST_F(PhCvCalibrationRender, CamerasThatSawABoardTogetherArePlaced) {
         std::make_unique<PhNode3d>("Camera " + std::to_string(c + 1)));
     auto component = std::make_shared<PhCameraComponent3d>();
     lensAssets[c]->setAppliedTo(component->getId());
-    component->setMultiCamera(
-        PhRef<PhMultiCameraCalibratorResource>(calibrator));
     components.push_back(component.get());
     nodes.push_back(node);
     node->addComponent(std::move(component));
   }
   nodes[0]->transform().setPosition(PhVector3f(1.0f, 1.5f, -2.0f));
-  PhPlaceCameraFromGroupCommand place(components[2]);
+  PhPlaceCameraFromGroupCommand place(calibrator.get(), components[2]);
   place.execute();
   const PhMatrix4f mirror = phSensorOpticalToScene();
   const PhMatrix4f relation(nodes[0]->getWorldMatrix().inverse() *
@@ -3042,7 +3033,7 @@ TEST_F(PhCvCalibrationRender, CamerasThatSawABoardTogetherArePlaced) {
   place.undo();
   EXPECT_EQ(nodes[2]->transform().position(), PhVector3f::Zero());
   // The first is what the others are placed from.
-  PhPlaceCameraFromGroupCommand first(components[0]);
+  PhPlaceCameraFromGroupCommand first(calibrator.get(), components[0]);
   first.execute();
   EXPECT_EQ(nodes[0]->transform().position(), PhVector3f(1.0f, 1.5f, -2.0f));
 

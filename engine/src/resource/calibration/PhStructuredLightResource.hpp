@@ -3,7 +3,8 @@
 #include "PhApi.hpp"
 #include "PhGrayCode.hpp"
 #include "PhRef.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "PhVector.hpp"
+#include "PhWorkflowResource.hpp"
 #include <functional>
 #include <memory>
 #include <string>
@@ -11,6 +12,12 @@
 
 class PhImage;
 class PhTestPatternResource;
+
+// What a warp fitted to a scan makes the picture right from.
+//   CameraView  where the camera was: the picture fills a part of what it saw
+//   ModelUv     everywhere: the picture lies on the model by its texture
+//               coordinates (Bake Scan To UV first)
+enum class PhWarpScanFit : uint8_t { CameraView, ModelUv };
 
 // Finding out which projector pixel each camera pixel sees, by showing it: the
 // Test Pattern goes through its Gray code on the projector and the camera is
@@ -28,7 +35,7 @@ class PhTestPatternResource;
 // Other Cameras watch the same scan and each read what they see: two cameras
 // that saw the same projector pixel saw the same place, which relates them
 // with no board (a Camera Pair Calibrator). Every step waits for the slowest.
-class PH_API PhStructuredLightResource : public PhSensorSourceResource {
+class PH_API PhStructuredLightResource : public PhWorkflowResource {
 public:
   struct Impl;
 
@@ -38,6 +45,8 @@ private:
 public:
   PhStructuredLightResource();
   ~PhStructuredLightResource() override;
+
+  std::vector<PhWorkflowStep> getSteps() const override;
 
   PhRef<PhSensorSourceResource> getCamera() const;
   void setCamera(PhRef<PhSensorSourceResource> camera);
@@ -100,6 +109,25 @@ public:
   std::vector<float> getSurfacePoints() const;
   void setSurfacePoints(const std::vector<float> &points);
   void clearScan();
+
+  // Where the scan is used. The node standing where the camera stood in the
+  // scene that models the room, by id (a Camera, or a Panoramic Camera for a
+  // 360 degree one): Place From Scan and Bake Scan To UV trace rays from it.
+  // Set by its step's command (PhSetScanCameraCommand).
+  std::string getScanCamera() const;
+  void setScanCamera(const std::string &nodeId);
+  // Place From Scan works out the lens too, rather than taking the
+  // projector's. Needs a model with depth: on one flat wall a lens cannot be
+  // told from a distance.
+  bool getScanSolvesLens() const;
+  void setScanSolvesLens(bool solves);
+  // How Fit Warp To Scan fits a warp, and which part of the camera's picture
+  // (x, y, width, height in its pixels; empty, all the scan found) the warped
+  // picture fills.
+  PhWarpScanFit getWarpFit() const;
+  void setWarpFit(PhWarpScanFit fit);
+  PhVector4f getWarpRegion() const;
+  void setWarpRegion(const PhVector4f &region);
 
   std::string getStatus() const;
   // Scans that have worked since this was opened.

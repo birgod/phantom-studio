@@ -4,7 +4,7 @@
 #include "PhColorLut.hpp"
 #include "PhProjectorColor.hpp"
 #include "PhRef.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "PhWorkflowResource.hpp"
 #include <functional>
 #include <memory>
 #include <string>
@@ -25,8 +25,7 @@ class PhTestPatternResource;
 // camera, all of them are baked to one white -- the brightest each can make --
 // and, with Match Black, one black: projectors side by side, or blended,
 // stop looking different.
-class PH_API PhProjectorColorCalibratorResource
-    : public PhSensorSourceResource {
+class PH_API PhProjectorColorCalibratorResource : public PhWorkflowResource {
 public:
   struct Impl;
 
@@ -36,6 +35,8 @@ private:
 public:
   PhProjectorColorCalibratorResource();
   ~PhProjectorColorCalibratorResource() override;
+
+  std::vector<PhWorkflowStep> getSteps() const override;
 
   PhRef<PhSensorSourceResource> getCamera() const;
   void setCamera(PhRef<PhSensorSourceResource> camera);

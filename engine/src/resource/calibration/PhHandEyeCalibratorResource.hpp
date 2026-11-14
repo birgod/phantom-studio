@@ -31,6 +31,8 @@ public:
   PhHandEyeCalibratorResource();
   ~PhHandEyeCalibratorResource() override;
 
+  std::vector<PhWorkflowStep> getSteps() const override;
+
   PhRef<PhCalibrationBoardResource> getBoard() const;
   void setBoard(PhRef<PhCalibrationBoardResource> board);
   PhRef<PhSensorSourceResource> getTracker() const;

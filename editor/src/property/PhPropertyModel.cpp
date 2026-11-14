@@ -2770,8 +2770,12 @@ QVariantList PhPropertyModel::workflowSteps() const {
 QVariantList PhPropertyModel::workflowTargets(const QString &typeName) const {
   QVariantList targets;
   auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  PhTypeInfo *wanted = PhTypeRegistry::getTypeByName(typeName.toStdString());
-  if (!scenes || !wanted)
+  // One type, or several separated by spaces.
+  std::vector<PhTypeInfo *> wanted;
+  for (const QString &name : typeName.split(' ', Qt::SkipEmptyParts))
+    if (PhTypeInfo *type = PhTypeRegistry::getTypeByName(name.toStdString()))
+      wanted.push_back(type);
+  if (!scenes || wanted.empty())
     return targets;
   for (const PhSceneInfo &info : scenes->getSceneInfos()) {
     const PhSceneObjectDirectory directory =
@@ -2788,7 +2792,9 @@ QVariantList PhPropertyModel::workflowTargets(const QString &typeName) const {
         std::filesystem::path(info.name).stem().string();
     for (const auto &entry : directory.objects) {
       PhTypeInfo *type = PhTypeRegistry::getTypeByName(entry.typeName);
-      if (!type || !PhTypeRegistry::isDerivedFrom(type, wanted))
+      if (!type || std::ranges::none_of(wanted, [type](PhTypeInfo *one) {
+            return PhTypeRegistry::isDerivedFrom(type, one);
+          }))
         continue;
       // The editor's own furniture (its camera) is nothing to apply to.
       if (entry.hiddenInHierarchy || hidden.contains(entry.parentId))

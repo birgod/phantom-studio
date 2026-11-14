@@ -147,16 +147,6 @@ public:
   PhRef<PhPointAlignResource> getPointAlign() const;
   void setPointAlign(PhRef<PhPointAlignResource> align);
 
-  // Where the card's commands take their answer. Nothing follows it by itself.
-  PhRef<PhHandEyeCalibratorResource> getHandEye() const;
-  void setHandEye(PhRef<PhHandEyeCalibratorResource> calibrator);
-  // Where the card's Place From Pair takes its answer.
-  PhRef<PhCameraPairCalibratorResource> getCameraPair() const;
-  void setCameraPair(PhRef<PhCameraPairCalibratorResource> pair);
-  // Where the card's Place From Multi-Camera takes its answer.
-  PhRef<PhMultiCameraCalibratorResource> getMultiCamera() const;
-  void setMultiCamera(PhRef<PhMultiCameraCalibratorResource> group);
-
   void setViewport(float x, float y, float width, float height);
   PhVector4f getViewport() const;
 

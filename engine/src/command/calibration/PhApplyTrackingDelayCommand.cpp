@@ -7,29 +7,26 @@
 #include "PhTrackingDelayResource.hpp"
 #include <algorithm>
 
-PhApplyTrackingDelayCommand::PhApplyTrackingDelayCommand(PhObject *component)
-    : _component(component) {}
+PhApplyTrackingDelayCommand::PhApplyTrackingDelayCommand(PhObject *workflow,
+                                                         PhObject *target)
+    : _workflow(workflow), _component(target) {}
 
 PhApplyTrackingDelayCommand::~PhApplyTrackingDelayCommand() = default;
 
 void PhApplyTrackingDelayCommand::execute() {
   PhObject *component = _component.get();
-  if (!component)
+  auto *meter = dynamic_cast<PhTrackingDelayResource *>(_workflow.get());
+  if (!component || !meter)
     return;
   if (!_set) {
     bool has = false;
     double seconds = 0.0;
-    if (auto *pose = dynamic_cast<PhTrackedPoseComponent3d *>(component)) {
-      if (auto meter = pose->getDelayMeter(); meter.get()) {
-        has = meter->hasPoseDelay();
-        seconds = meter->getPoseDelay();
-      }
-    } else if (auto *lens =
-                   dynamic_cast<PhTrackedLensComponent3d *>(component)) {
-      if (auto meter = lens->getDelayMeter(); meter.get()) {
-        has = meter->hasLensDelay();
-        seconds = meter->getLensDelay();
-      }
+    if (dynamic_cast<PhTrackedPoseComponent3d *>(component)) {
+      has = meter->hasPoseDelay();
+      seconds = meter->getPoseDelay();
+    } else if (dynamic_cast<PhTrackedLensComponent3d *>(component)) {
+      has = meter->hasLensDelay();
+      seconds = meter->getLensDelay();
     }
     if (!has) {
       PH_LOG_WARN(
@@ -45,11 +42,16 @@ void PhApplyTrackingDelayCommand::execute() {
         component, "delay", PhVariant(std::max(seconds, 0.0)));
   }
   _set->execute();
+  _previousTarget = meter->getAppliedTo();
+  meter->setAppliedTo(component->getId());
 }
 
 void PhApplyTrackingDelayCommand::undo() {
-  if (_set && _component.get())
-    _set->undo();
+  if (!_set || !_component.get())
+    return;
+  _set->undo();
+  if (auto *meter = dynamic_cast<PhTrackingDelayResource *>(_workflow.get()))
+    meter->setAppliedTo(_previousTarget);
 }
 
 PH_REGISTRATION {
@@ -58,6 +60,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Apply Measured Delay"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 }

@@ -8,6 +8,13 @@
 
 enum class PhWorkflowState : uint8_t { NotReady, Ready, Done };
 
+// A step that can start once `ready`, and is finished once `done`.
+inline PhWorkflowState phWorkflowState(bool ready, bool done) {
+  return !ready ? PhWorkflowState::NotReady
+         : done ? PhWorkflowState::Done
+                : PhWorkflowState::Ready;
+}
+
 // One step of a workflow, as the workflow says it is now.
 struct PH_API PhWorkflowStep {
   std::string name; // what PhMeta::WorkflowStep names on its rows and actions

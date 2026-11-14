@@ -833,12 +833,40 @@ void PhProjectorColorCalibratorResource::onDisable() {
   }
 }
 
+std::vector<PhWorkflowStep>
+PhProjectorColorCalibratorResource::getSteps() const {
+  const bool setUp = getCamera().get() && getPattern().get();
+  const bool measured = !getMeasurements().empty();
+  return {
+      {"setup",
+       "Camera and Pattern",
+       "The camera, its exposure and white balance fixed, and the Test "
+       "Pattern the projector shows.",
+       phWorkflowState(true, setUp),
+       {},
+       {}},
+      {"measure",
+       "Measure",
+       "Shows colours and reads what the camera sees of them.",
+       phWorkflowState(setUp, measured),
+       {},
+       {}},
+      {"bake",
+       "Bake LUT",
+       "Writes the LUT that corrects this projector (and those matched with "
+       "it), for a Color Adjust in front of it.",
+       phWorkflowState(measured, !getResult().empty()),
+       {},
+       {}},
+  };
+}
+
 PH_REGISTRATION {
   using R = PhProjectorColorCalibratorResource;
   PhType<R>("ProjectorColorCalibratorResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhSensorSourceResource>()
+      .base_class<PhWorkflowResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "palette")
       .type_meta(PhMeta::AssetPreview, "media")
@@ -848,39 +876,47 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The camera that sees where the projector lands. Fix its exposure "
             "and white balance first: what it sees is all that is measured.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property(
           "sensor", [](const R &r) { return r.getSensor(); },
           [](R &r, const std::string &v) { r.setSensor(v); })
       .meta("options_method", "getSensorListStr")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("pattern", &R::getPattern, &R::setPattern)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The Test Pattern shown through the projector's output, which "
             "this goes through the colours of by itself.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("settle", &R::getSettle, &R::setSettle)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Seconds to wait after each colour, for it to have left the "
             "projector and reached the camera. 0 measures it.")
+      .meta(PhMeta::WorkflowStep, "measure")
       .readonly_property("measuredSettle", &R::getMeasuredSettle)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "measure")
       .property("framesPerStep", &R::getFramesPerStep, &R::setFramesPerStep)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 32)
       .meta(PhMeta::Description,
             "Pictures averaged for each colour, against the camera's grain.")
+      .meta(PhMeta::WorkflowStep, "measure")
       .property("minContrast", &R::getMinContrast, &R::setMinContrast)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Description,
             "How many levels white has to be above black for a camera pixel "
             "to be measured.")
+      .meta(PhMeta::WorkflowStep, "measure")
       .property("rampLevels", &R::getRampLevels, &R::setRampLevels)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, 64)
       .meta(PhMeta::Description,
             "Steps of each channel shown alone: what its curve is found from.")
+      .meta(PhMeta::WorkflowStep, "measure")
       .property("gridLevels", &R::getGridLevels, &R::setGridLevels)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, 9)
@@ -888,6 +924,7 @@ PH_REGISTRATION {
             "Steps a side of the lattice of mixed colours: what is found of "
             "how the channels mix (a white segment, light leaking between "
             "them). 2 is the corners; each more is many more colours.")
+      .meta(PhMeta::WorkflowStep, "measure")
       .property("cameraGamma", &R::getCameraGamma, &R::setCameraGamma)
       .meta(PhMeta::Step, 0.05f)
       .meta(PhMeta::Min, 0.2f)
@@ -896,6 +933,7 @@ PH_REGISTRATION {
             "The camera's own curve, undone before anything is measured: 1 "
             "for one that reads light linearly (raw, a machine vision camera "
             "set so), about 2.2 for one that sends video.")
+      .meta(PhMeta::WorkflowStep, "measure")
       .property("targetGamma", &R::getTargetGamma, &R::setTargetGamma)
       .meta(PhMeta::Step, 0.05f)
       .meta(PhMeta::Min, 0.2f)
@@ -903,21 +941,25 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The curve the pictures are made for: 2.2 for what is made for a "
             "display.")
+      .meta(PhMeta::WorkflowStep, "bake")
       .property("matchWith", &R::getMatchWith, &R::setMatchWith)
       .meta(PhMeta::RefElement, "ProjectorColorCalibratorResource")
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Other projectors' calibrators, measured by the same camera: Bake "
             "LUT then writes all of their tables, to one white.")
+      .meta(PhMeta::WorkflowStep, "bake")
       .property("matchBlack", &R::getMatchBlack, &R::setMatchBlack)
       .meta(PhMeta::Description,
             "Also one black for all of them, the highest any has: what "
             "overlapping projectors need for their blacks not to show "
             "seams, at the cost of the darkest's black.")
+      .meta(PhMeta::WorkflowStep, "bake")
       .property("lutSize", &R::getLutSize, &R::setLutSize)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, 65)
       .meta(PhMeta::Description, "Entries a side of the table written.")
+      .meta(PhMeta::WorkflowStep, "bake")
       .property(
           "lutPath", [](const R &r) { return r.getLutPath(); },
           [](R &r, const std::string &v) { r.setLutPath(v); })
@@ -937,6 +979,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("result", &R::getResult)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "bake")
       .readonly_property("status", &R::getStatus)
       .meta(PhMeta::Transient, true)
       .method("startMeasure", &R::startMeasure)
@@ -944,14 +987,18 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Shows each colour and reads what the camera sees. Nothing may "
             "move, and no other light change, until it is done.")
+      .meta(PhMeta::WorkflowStep, "measure")
       .method("measureAndWait", &R::measureAndWait)
       .method("cancelMeasure", &R::cancelMeasure)
       .meta(PhMeta::AssetAction, "Stop")
+      .meta(PhMeta::WorkflowStep, "measure")
       .method("bakeLut", &R::bakeLut)
       .meta(PhMeta::AssetAction, "Bake LUT")
       .meta(PhMeta::Description,
             "Writes the table (and those of Match With) and brings it into "
             "the project, for a Color Adjust before the projector.")
+      .meta(PhMeta::WorkflowStep, "bake")
       .method("clearMeasurements", &R::clearMeasurements)
-      .meta(PhMeta::AssetAction, "Clear");
+      .meta(PhMeta::AssetAction, "Clear")
+      .meta(PhMeta::WorkflowStep, "measure");
 }

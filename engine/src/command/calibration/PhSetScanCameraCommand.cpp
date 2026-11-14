@@ -1,0 +1,49 @@
+#include "PhSetScanCameraCommand.hpp"
+#include "PhLog.hpp"
+#include "PhNode3d.hpp"
+#include "PhNodeComponent.hpp"
+#include "PhReflection.hpp"
+#include "PhStructuredLightResource.hpp"
+
+PhSetScanCameraCommand::PhSetScanCameraCommand(PhObject *workflow,
+                                               PhObject *target)
+    : _workflow(workflow), _target(target) {}
+
+void PhSetScanCameraCommand::execute() {
+  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_workflow.get());
+  PhObject *target = _target.get();
+  if (!scanner || !target)
+    return;
+  // A component is known by the node it is on: that is what the rays leave.
+  PhObject *node = target;
+  if (auto *component = dynamic_cast<PhNodeComponent *>(target))
+    node = component->ownerNode();
+  if (!dynamic_cast<PhNode3d *>(node)) {
+    PH_LOG_WARN("Set Scan Camera: that is not a camera in a 3D scene.");
+    return;
+  }
+  _previous = scanner->getScanCamera();
+  scanner->setScanCamera(node->getId());
+  _previousTarget = scanner->getAppliedTo();
+  scanner->setAppliedTo(target->getId());
+  _done = true;
+}
+
+void PhSetScanCameraCommand::undo() {
+  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_workflow.get());
+  if (!_done || !scanner)
+    return;
+  scanner->setScanCamera(_previous);
+  scanner->setAppliedTo(_previousTarget);
+  _done = false;
+}
+
+PH_REGISTRATION {
+  PhType<PhSetScanCameraCommand>("SetScanCameraCommand")
+      .module("Command")
+      .type_meta(PhMeta::Category, "Calibration")
+      .base_class<PhCommand>()
+      .type_meta("label", std::string("Set Scan Camera"))
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
+}

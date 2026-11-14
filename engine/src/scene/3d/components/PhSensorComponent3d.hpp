@@ -48,9 +48,6 @@ public:
 
   PhRef<PhSensorSourceResource> getDevice() const;
 
-  // Where the card's commands take their answer. Nothing follows it by itself.
-  PhRef<PhLidarCameraCalibratorResource> getCameraCalibrator() const;
-  void setCameraCalibrator(PhRef<PhLidarCameraCalibratorResource> calibrator);
   void setDevice(PhRef<PhSensorSourceResource> device);
 
   // Show only this sensor of the device, by name; empty shows them all.

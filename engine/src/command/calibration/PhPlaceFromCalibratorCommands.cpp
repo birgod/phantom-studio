@@ -11,6 +11,7 @@
 #include "PhLog.hpp"
 #include "PhMultiCameraCalibratorResource.hpp"
 #include "PhNode3d.hpp"
+#include "PhObjectRegistry.hpp"
 #include "PhProjectionScan3d.hpp"
 #include "PhProjectorCalibratorResource.hpp"
 #include "PhProjectorComponent3d.hpp"
@@ -21,6 +22,7 @@
 #include "PhStructuredLightResource.hpp"
 #include "PhTrackedPoseComponent3d.hpp"
 #include "PhTransform.hpp"
+#include "PhWorkflowResource.hpp"
 
 namespace {
 
@@ -52,10 +54,17 @@ PhMatrix4f cameraEye(const PhNode3d &node, const PhLensCalibratorResource *lens,
   return PhMatrix4f::Identity();
 }
 
+// The node standing where a scan's camera stood, in the scene.
+const PhNode3d *scanCameraOf(const PhStructuredLightResource &scanner) {
+  return dynamic_cast<const PhNode3d *>(
+      PhObjectRegistry::resolve(scanner.getScanCamera()));
+}
+
 } // namespace
 
-PhPlaceFromCalibratorCommand::PhPlaceFromCalibratorCommand(PhObject *component)
-    : _component(component) {}
+PhPlaceFromCalibratorCommand::PhPlaceFromCalibratorCommand(PhObject *workflow,
+                                                           PhObject *target)
+    : _workflow(workflow), _component(target) {}
 
 PhPlaceFromCalibratorCommand::~PhPlaceFromCalibratorCommand() = default;
 
@@ -83,6 +92,10 @@ void PhPlaceFromCalibratorCommand::execute() {
   _position->execute();
   _rotation->execute();
   apply(*component, true);
+  if (auto *tool = workflow<PhWorkflowResource>()) {
+    _previousTarget = tool->getAppliedTo();
+    tool->setAppliedTo(component->getId());
+  }
 }
 
 void PhPlaceFromCalibratorCommand::undo() {
@@ -92,6 +105,8 @@ void PhPlaceFromCalibratorCommand::undo() {
   apply(*component, false);
   _rotation->undo();
   _position->undo();
+  if (auto *tool = workflow<PhWorkflowResource>())
+    tool->setAppliedTo(_previousTarget);
 }
 
 PhNode3d *PhPlaceProjectorFromScanCommand::nodeOf(PhObject &component) const {
@@ -108,15 +123,16 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
   auto *projector = dynamic_cast<PhProjectorComponent3d *>(&component);
   PhNode3d *node = projector->getNode();
   auto *scene = dynamic_cast<PhScene3d *>(node->getScene());
-  const auto scanner = projector->getStructuredLight();
-  const auto camera = projector->getScanCamera();
-  if (!scene || !scanner.get() || !camera.get()) {
-    PH_LOG_WARN("{}: choose a Structured Light asset and the camera's node.",
+  auto *scanner = workflow<PhStructuredLightResource>();
+  const PhNode3d *camera = scanner ? scanCameraOf(*scanner) : nullptr;
+  if (!scene || !scanner || !camera) {
+    PH_LOG_WARN("{}: the Structured Light has no camera in the scene: Set Scan "
+                "Camera on it first.",
                 kName);
     return false;
   }
   const PhProjectionSamples samples = scanner->getSamples();
-  const PhScanTrace trace = phTraceScan(*scene, *camera.get(), samples, kRays);
+  const PhScanTrace trace = phTraceScan(*scene, *camera, samples, kRays);
   if (!trace.error.empty()) {
     PH_LOG_WARN("{}: {}.", kName, trace.error);
     return false;
@@ -135,7 +151,7 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
   PhMatrix4f pose;
   double rms = 0.0;
   size_t agreed = 0;
-  if (projector->getScanSolvesLens()) {
+  if (scanner->getScanSolvesLens()) {
     const PhProjectionSolution solution = phSolveProjectionAllowingStrays(
         objects, pixels, samples.projectorWidth, samples.projectorHeight);
     if (!solution.solved) {
@@ -188,8 +204,9 @@ void PhPlaceProjectorFromScanCommand::apply(PhObject &component, bool done) {
     projector->setIntrinsics(done ? *_lens : *_previous);
 }
 
-PhBakeScanToUvCommand::PhBakeScanToUvCommand(PhObject *component)
-    : _component(component) {}
+PhBakeScanToUvCommand::PhBakeScanToUvCommand(PhObject *workflow,
+                                             PhObject *target)
+    : _workflow(workflow), _component(target) {}
 
 void PhBakeScanToUvCommand::execute() {
   // Dense: a warp's grid is fitted from those nearest each node.
@@ -198,17 +215,20 @@ void PhBakeScanToUvCommand::execute() {
   auto *projector = dynamic_cast<PhProjectorComponent3d *>(_component.get());
   if (!projector || !projector->getNode())
     return;
-  const auto scanner = projector->getStructuredLight();
+  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_workflow.get());
+  if (!scanner)
+    return;
   if (!_worked) {
-    const auto camera = projector->getScanCamera();
+    const PhNode3d *camera = scanCameraOf(*scanner);
     auto *scene = dynamic_cast<PhScene3d *>(projector->getNode()->getScene());
-    if (!scene || !scanner.get() || !camera.get()) {
-      PH_LOG_WARN("{}: choose a Structured Light asset and the camera's node.",
+    if (!scene || !camera) {
+      PH_LOG_WARN("{}: the Structured Light has no camera in the scene: Set "
+                  "Scan Camera on it first.",
                   kName);
       return;
     }
     const PhScanTrace trace =
-        phTraceScan(*scene, *camera.get(), scanner->getSamples(), kRays);
+        phTraceScan(*scene, *camera, scanner->getSamples(), kRays);
     if (!trace.error.empty()) {
       PH_LOG_WARN("{}: {}.", kName, trace.error);
       return;
@@ -230,10 +250,8 @@ void PhBakeScanToUvCommand::execute() {
 }
 
 void PhBakeScanToUvCommand::undo() {
-  auto *projector = dynamic_cast<PhProjectorComponent3d *>(_component.get());
-  if (!_worked || !projector)
-    return;
-  if (const auto scanner = projector->getStructuredLight(); scanner.get())
+  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_workflow.get());
+  if (_worked && scanner)
     scanner->setSurfacePoints(_previous);
 }
 
@@ -246,9 +264,9 @@ PhApplyProjectorCalibrationCommand::nodeOf(PhObject &component) const {
 bool PhApplyProjectorCalibrationCommand::work(PhObject &component,
                                               PhMatrix4f &world) {
   auto *projector = dynamic_cast<PhProjectorComponent3d *>(&component);
-  auto calibrator = projector->getCalibrator();
-  if (!calibrator.get() || !calibrator->hasSolution()) {
-    PH_LOG_WARN("Apply Calibration: the projector's calibrator has no answer.");
+  auto *calibrator = workflow<PhProjectorCalibratorResource>();
+  if (!calibrator || !calibrator->hasSolution()) {
+    PH_LOG_WARN("Apply Calibration: the Projector Calibrator has no answer.");
     return false;
   }
   PhNode3d *node = projector->getNode();
@@ -279,9 +297,9 @@ PhNode3d *PhPlaceCameraOnCarrierCommand::nodeOf(PhObject &component) const {
 bool PhPlaceCameraOnCarrierCommand::work(PhObject &component,
                                          PhMatrix4f &world) {
   auto *camera = dynamic_cast<PhCameraComponent3d *>(&component);
-  auto calibrator = camera->getHandEye();
-  if (!calibrator.get() || !calibrator->hasSolution()) {
-    PH_LOG_WARN("Place On Carrier: the camera's calibrator has no answer.");
+  auto *calibrator = workflow<PhHandEyeCalibratorResource>();
+  if (!calibrator || !calibrator->hasSolution()) {
+    PH_LOG_WARN("Place On Carrier: the Hand-Eye Calibrator has no answer.");
     return false;
   }
   PhNode3d *node = camera->getNode();
@@ -310,10 +328,9 @@ bool PhPlaceCameraFromPairCommand::work(PhObject &component,
                                         PhMatrix4f &world) {
   constexpr const char *kName = "Place From Pair";
   auto *camera = dynamic_cast<PhCameraComponent3d *>(&component);
-  const auto pair = camera->getCameraPair();
-  if (!pair.get() || !pair->hasSolution()) {
-    PH_LOG_WARN("{}: the camera's Camera Pair Calibrator has no answer.",
-                kName);
+  auto *pair = workflow<PhCameraPairCalibratorResource>();
+  if (!pair || !pair->hasSolution()) {
+    PH_LOG_WARN("{}: the Camera Pair Calibrator has no answer.", kName);
     return false;
   }
   const auto first = pair->getFirstLens();
@@ -342,10 +359,9 @@ bool PhPlaceCameraFromGroupCommand::work(PhObject &component,
                                          PhMatrix4f &world) {
   constexpr const char *kName = "Place From Multi-Camera";
   auto *camera = dynamic_cast<PhCameraComponent3d *>(&component);
-  const auto group = camera->getMultiCamera();
-  if (!group.get() || !group->hasSolution()) {
-    PH_LOG_WARN("{}: the camera's Multi-Camera Calibrator has no answer.",
-                kName);
+  auto *group = workflow<PhMultiCameraCalibratorResource>();
+  if (!group || !group->hasSolution()) {
+    PH_LOG_WARN("{}: the Multi-Camera Calibrator has no answer.", kName);
     return false;
   }
   const auto lenses = group->getLenses();
@@ -385,9 +401,10 @@ PhPlaceScannerFromCalibratorCommand::nodeOf(PhObject &component) const {
 bool PhPlaceScannerFromCalibratorCommand::work(PhObject &component,
                                                PhMatrix4f &world) {
   auto *sensor = dynamic_cast<PhSensorComponent3d *>(&component);
-  auto calibrator = sensor->getCameraCalibrator();
-  if (!calibrator.get() || !calibrator->hasSolution()) {
-    PH_LOG_WARN("Place From Camera: the sensor's calibrator has no answer.");
+  auto *calibrator = workflow<PhLidarCameraCalibratorResource>();
+  if (!calibrator || !calibrator->hasSolution()) {
+    PH_LOG_WARN(
+        "Place From Camera: the LiDAR Camera Calibrator has no answer.");
     return false;
   }
   world = phCameraWorldFromPose(
@@ -408,48 +425,48 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place From Scan"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 
   PhType<PhBakeScanToUvCommand>("BakeScanToUvCommand")
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Bake Scan To UV"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 
   PhType<PhApplyProjectorCalibrationCommand>("ApplyProjectorCalibrationCommand")
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Apply Calibration"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 
   PhType<PhPlaceCameraOnCarrierCommand>("PlaceCameraOnCarrierCommand")
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place On Carrier"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 
   PhType<PhPlaceCameraFromPairCommand>("PlaceCameraFromPairCommand")
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place From Pair"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 
   PhType<PhPlaceCameraFromGroupCommand>("PlaceCameraFromGroupCommand")
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place From Multi-Camera"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 
   PhType<PhPlaceScannerFromCalibratorCommand>(
       "PlaceScannerFromCalibratorCommand")
@@ -457,6 +474,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
       .type_meta("label", std::string("Place From Camera"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 }

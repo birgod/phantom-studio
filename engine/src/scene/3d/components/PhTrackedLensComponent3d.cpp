@@ -20,7 +20,6 @@ constexpr int64_t kQuietNs = 500'000'000;
 } // namespace
 
 struct PhTrackedLensComponent3d::Impl {
-  PhRef<PhTrackingDelayResource> delayMeter;
   PhRef<PhSensorSourceResource> device;
   std::string sensor;
   double delay = 0.0;
@@ -149,31 +148,11 @@ void PhTrackedLensComponent3d::onEnabledChanged(bool enabled) {
   _impl->driving = false;
 }
 
-PhRef<PhTrackingDelayResource> PhTrackedLensComponent3d::getDelayMeter() const {
-  return _impl->delayMeter;
-}
-
-void PhTrackedLensComponent3d::setDelayMeter(
-    PhRef<PhTrackingDelayResource> meter) {
-  _impl->delayMeter = std::move(meter);
-  notifyPropertyChanged("delayMeter");
-}
-
 PH_REGISTRATION {
   PhType<PhTrackedLensComponent3d>("TrackedLensComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta(PhMeta::ComponentCommands, "ApplyTrackingDelayCommand")
-      .property("delayMeter", &PhTrackedLensComponent3d::getDelayMeter,
-                &PhTrackedLensComponent3d::setDelayMeter)
-      .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::Description,
-            "Where the card's Apply Measured Delay takes its answer. Nothing "
-            "follows it by itself.")
-      .type_meta(PhMeta::PresetCategory, "Sensor")
-      .type_meta(PhMeta::RequiresComponents, "CameraComponent3d")
-      .type_meta(PhMeta::Unique, true)
       .property("device", &PhTrackedLensComponent3d::getDevice,
                 &PhTrackedLensComponent3d::setDevice)
       .meta(PhMeta::Description,

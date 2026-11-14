@@ -3,7 +3,7 @@
 #include "PhApi.hpp"
 #include "PhCalibration.hpp"
 #include "PhRef.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "PhWorkflowResource.hpp"
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,7 +18,7 @@ class PhLensCalibratorResource;
 //
 // A view is captured by hand: these need the board and whatever it is being
 // related to held still together, which only the person holding them knows.
-class PH_API PhBoardCalibratorResource : public PhSensorSourceResource {
+class PH_API PhBoardCalibratorResource : public PhWorkflowResource {
 public:
   struct Impl;
 

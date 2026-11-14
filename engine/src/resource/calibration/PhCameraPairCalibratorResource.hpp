@@ -5,7 +5,7 @@
 #include "PhGrayCode.hpp"
 #include "PhMatrix.hpp"
 #include "PhRef.hpp"
-#include "PhResource.hpp"
+#include "PhWorkflowResource.hpp"
 #include <memory>
 #include <string>
 
@@ -23,7 +23,7 @@ class PhStructuredLightResource;
 // anything is. The answer is where the second camera is from the first, which
 // a camera takes with Place From Pair, and what a Scan Surface triangulates
 // between them.
-class PH_API PhCameraPairCalibratorResource : public PhResource {
+class PH_API PhCameraPairCalibratorResource : public PhWorkflowResource {
 public:
   struct Impl;
 
@@ -33,6 +33,8 @@ private:
 public:
   PhCameraPairCalibratorResource();
   ~PhCameraPairCalibratorResource() override;
+
+  std::vector<PhWorkflowStep> getSteps() const override;
 
   PhRef<PhStructuredLightResource> getStructuredLight() const;
   void setStructuredLight(PhRef<PhStructuredLightResource> scanner);

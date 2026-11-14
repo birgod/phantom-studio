@@ -198,15 +198,14 @@ TEST_F(PhStructuredLightRender, AFittedWarpLooksSquareFromTheCamera) {
   auto warp = std::make_shared<PhWarpLayerComponent>();
   auto *warpComponent = warp.get();
   canvas.layer->addComponent(std::move(warp));
-  warpComponent->setStructuredLight(PhRef<PhStructuredLightResource>(scanner));
   warpComponent->setTessellation(8);
   const PhVector4f region(120.0f, 60.0f, 400.0f, 240.0f);
-  warpComponent->setScanRegion(region);
+  scanner->setWarpRegion(region);
 
   const auto before = canvas.read();
   ASSERT_NE(before, nullptr);
 
-  PhFitWarpToScanCommand fit(warpComponent);
+  PhFitWarpToScanCommand fit(scanner.get(), warpComponent);
   fit.execute();
   EXPECT_EQ(warpComponent->getWarpMode(), PhWarpMode::Warp);
   EXPECT_EQ(warpComponent->getGrid().x(), 17);

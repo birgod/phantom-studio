@@ -189,10 +189,6 @@ float visualizationHitDistance(const ProjectionVisualization &visualization,
 } // namespace
 
 struct PhProjectorComponent3d::Impl {
-  PhRef<PhStructuredLightResource> structuredLight;
-  PhRef<PhNode3d> scanCamera;
-  bool scanSolvesLens = false;
-  PhRef<PhProjectorCalibratorResource> calibrator;
   PhRef<PhPointAlignResource> pointAlign;
   PhProjection3d projection;
   PhLensedOptics optics;
@@ -698,50 +694,6 @@ void PhProjectorComponent3d::onUpdate(double deltaTime) {
     _impl->texture->update();
 }
 
-PhRef<PhProjectorCalibratorResource>
-PhProjectorComponent3d::getCalibrator() const {
-  return _impl->calibrator;
-}
-
-void PhProjectorComponent3d::setCalibrator(
-    PhRef<PhProjectorCalibratorResource> calibrator) {
-  _impl->calibrator = std::move(calibrator);
-  notifyPropertyChanged("calibrator");
-}
-
-PhRef<PhStructuredLightResource>
-PhProjectorComponent3d::getStructuredLight() const {
-  return _impl->structuredLight;
-}
-
-void PhProjectorComponent3d::setStructuredLight(
-    PhRef<PhStructuredLightResource> scanner) {
-  if (_impl->structuredLight.shared() == scanner.shared())
-    return;
-  _impl->structuredLight = std::move(scanner);
-  notifyPropertyChanged("structuredLight");
-}
-
-PhRef<PhNode3d> PhProjectorComponent3d::getScanCamera() const {
-  return _impl->scanCamera;
-}
-
-void PhProjectorComponent3d::setScanCamera(PhRef<PhNode3d> camera) {
-  _impl->scanCamera = std::move(camera);
-  notifyPropertyChanged("scanCamera");
-}
-
-bool PhProjectorComponent3d::getScanSolvesLens() const {
-  return _impl->scanSolvesLens;
-}
-
-void PhProjectorComponent3d::setScanSolvesLens(bool solves) {
-  if (_impl->scanSolvesLens == solves)
-    return;
-  _impl->scanSolvesLens = solves;
-  notifyPropertyChanged("scanSolvesLens");
-}
-
 void PhProjectorComponent3d::aimEye(PhNode3d &rig,
                                     PhCameraComponent3d &eye) const {
   rig.transform() = PhTransformf(getEyeMatrix());
@@ -764,32 +716,7 @@ PH_REGISTRATION {
       .base_class<PhLightSource3d>()
       .type_meta(PhMeta::NodePreset, "Projector")
       .type_meta(PhMeta::PresetCategory, "Rendering")
-      .type_meta(PhMeta::ComponentCommands,
-                 "ApplyProjectorCalibrationCommand PlaceFromPointsCommand "
-                 "PlaceProjectorFromScanCommand BakeScanToUvCommand")
-      .property("structuredLight", &PhProjectorComponent3d::getStructuredLight,
-                &PhProjectorComponent3d::setStructuredLight)
-      .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::Description,
-            "A scan of this projector, for Place From Scan and Bake Scan To "
-            "UV. Nothing follows it by itself.")
-      .property("scanCamera", &PhProjectorComponent3d::getScanCamera,
-                &PhProjectorComponent3d::setScanCamera)
-      .meta(PhMeta::Description,
-            "The node of the camera the scan looked through, placed where it "
-            "was in the room this scene models. A Camera, or a Panoramic "
-            "Camera for a 360 degree one.")
-      .property("scanSolvesLens", &PhProjectorComponent3d::getScanSolvesLens,
-                &PhProjectorComponent3d::setScanSolvesLens)
-      .meta(PhMeta::Description,
-            "Place From Scan works out the lens too. Needs a model with depth: "
-            "on one flat wall a lens cannot be told from a distance.")
-      .property("calibrator", &PhProjectorComponent3d::getCalibrator,
-                &PhProjectorComponent3d::setCalibrator)
-      .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::Description,
-            "Where the card's Apply Calibration takes its answer. Nothing "
-            "follows it by itself.")
+      .type_meta(PhMeta::ComponentCommands, "PlaceFromPointsCommand")
       .property("pointAlign", &PhProjectorComponent3d::getPointAlign,
                 &PhProjectorComponent3d::setPointAlign)
       .meta(PhMeta::NoClaim, true)

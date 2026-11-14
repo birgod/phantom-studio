@@ -633,12 +633,49 @@ void PhMultiCameraCalibratorResource::onDisable() {
   }
 }
 
+std::vector<PhWorkflowStep> PhMultiCameraCalibratorResource::getSteps() const {
+  const auto cameras = getCameras();
+  const auto lenses = getLenses();
+  const bool setUp = cameras.size() >= 2 && lenses.size() == cameras.size() &&
+                     getBoard().get();
+  const int views = getViewCount();
+  return {
+      {"setup",
+       "Cameras and Lenses",
+       "The cameras, and in the same order the Lens Calibrator of each, "
+       "solved and applied to its camera in the scene.",
+       phWorkflowState(true, setUp),
+       {},
+       {}},
+      {"capture",
+       "Capture Views",
+       "Hold the board where two or more cameras see it, near and tilted, "
+       "for each pair of cameras that meet.",
+       phWorkflowState(setUp, views > 0),
+       {},
+       {}},
+      {"solve",
+       "Solve",
+       "Every camera from the first.",
+       phWorkflowState(views > 0, hasSolution()),
+       {},
+       {}},
+      {"apply",
+       "Apply",
+       "Puts a camera where it is from the first: the camera of one of the "
+       "lenses above.",
+       phWorkflowState(hasSolution(), false),
+       "CameraComponent3d",
+       {"PlaceCameraFromGroupCommand"}},
+  };
+}
+
 PH_REGISTRATION {
   using R = PhMultiCameraCalibratorResource;
   PhType<R>("MultiCameraCalibratorResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhSensorSourceResource>()
+      .base_class<PhWorkflowResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "camera-plus")
       .type_meta(PhMeta::AssetPreview, "media")
@@ -647,6 +684,7 @@ PH_REGISTRATION {
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The cameras, the first of which the others are placed from.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("lenses", &R::getLenses, &R::setLenses)
       .meta(PhMeta::RefElement, "LensCalibratorResource")
       .meta(PhMeta::NoClaim, true)
@@ -654,21 +692,25 @@ PH_REGISTRATION {
             "Each camera's solved Lens Calibrator, in the same order. A "
             "camera in the scene is matched to its place here by the Lens "
             "Calibrator it has.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property(
           "sensor", [](const R &r) { return r.getSensor(); },
           [](R &r, const std::string &v) { r.setSensor(v); })
       .meta(PhMeta::Description, "Each camera's picture. Empty is its first.")
       .property("board", &R::getBoard, &R::setBoard)
       .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("minCorners", &R::getMinCorners, &R::setMinCorners)
       .meta(PhMeta::Min, 4)
       .meta(PhMeta::Description,
             "The fewest corners a camera has to see for its picture of a "
             "place to count.")
+      .meta(PhMeta::WorkflowStep, "capture")
       .property("views", &R::getViews, &R::setViews)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("viewCount", &R::getViewCount)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "capture")
       .property("placements", &R::getPlacements, &R::setPlacements)
       .meta(PhMeta::EditorVisible, false)
       .property("rms", &R::getRms, &R::setRms)
@@ -681,6 +723,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("solution", &R::getSolution)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "solve")
       .readonly_property("status", &R::getStatus)
       .meta(PhMeta::Transient, true)
       .method("startCapture", &R::startCapture)
@@ -688,15 +731,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Takes every camera's picture now, and keeps what two or more see "
             "of the board. Hold it still.")
+      .meta(PhMeta::WorkflowStep, "capture")
       .method("captureAndWait", &R::captureAndWait)
       .method("solve", &R::solve)
       .meta(PhMeta::AssetAction, "Solve")
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("removeWorstView", &R::removeWorstView)
       .meta(PhMeta::AssetAction, "Remove Worst View")
       .meta(PhMeta::Description,
             "Drops the place the last solution fitted worst, and solves again.")
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("clearViews", &R::clearViews)
       .meta(PhMeta::AssetAction, "Clear")
+      .meta(PhMeta::WorkflowStep, "capture")
       .method("getFromFirst", &R::getFromFirst)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

@@ -64,6 +64,10 @@ struct PhStructuredLightResource::Impl {
   std::vector<std::shared_ptr<PhSensorSourceResource>> others;
   std::vector<PhProjectionSamples> otherSamples;
   std::vector<float> surfacePoints;
+  std::string scanCamera;
+  bool scanSolvesLens = false;
+  PhWarpScanFit warpFit = PhWarpScanFit::CameraView;
+  PhVector4f warpRegion = PhVector4f::Zero();
   std::atomic<uint64_t> scans{0};
 
   std::jthread preview;
@@ -551,11 +555,118 @@ void PhStructuredLightResource::onDisable() {
   std::lock_guard lock(_impl->mutex);
 }
 
+std::string PhStructuredLightResource::getScanCamera() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->scanCamera;
+}
+
+void PhStructuredLightResource::setScanCamera(const std::string &nodeId) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->scanCamera == nodeId)
+      return;
+    _impl->scanCamera = nodeId;
+  }
+  notifyPropertyChanged("scanCamera");
+}
+
+bool PhStructuredLightResource::getScanSolvesLens() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->scanSolvesLens;
+}
+
+void PhStructuredLightResource::setScanSolvesLens(bool solves) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->scanSolvesLens == solves)
+      return;
+    _impl->scanSolvesLens = solves;
+  }
+  notifyPropertyChanged("scanSolvesLens");
+}
+
+PhWarpScanFit PhStructuredLightResource::getWarpFit() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->warpFit;
+}
+
+void PhStructuredLightResource::setWarpFit(PhWarpScanFit fit) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->warpFit == fit)
+      return;
+    _impl->warpFit = fit;
+  }
+  notifyPropertyChanged("warpFit");
+}
+
+PhVector4f PhStructuredLightResource::getWarpRegion() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->warpRegion;
+}
+
+void PhStructuredLightResource::setWarpRegion(const PhVector4f &region) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->warpRegion = region;
+  }
+  notifyPropertyChanged("warpRegion");
+}
+
+std::vector<PhWorkflowStep> PhStructuredLightResource::getSteps() const {
+  const bool setUp = getCamera().get() && getPattern().get();
+  const bool scanned = getSamples().isValid();
+  const bool located = !getScanCamera().empty();
+  return {
+      {"setup",
+       "Camera and Pattern",
+       "The camera, its exposure fixed, and the Test Pattern the projector "
+       "shows.",
+       phWorkflowState(true, setUp),
+       {},
+       {}},
+      {"scan",
+       "Scan",
+       "Shows the Gray code and reads the camera after each picture. Nothing "
+       "may move until it is done.",
+       phWorkflowState(setUp, scanned),
+       {},
+       {}},
+      {"warp",
+       "Fit a Warp",
+       "Fits a warp so the picture looks right from where the camera was, or "
+       "lies on the model (ModelUv, after Bake Scan To UV).",
+       phWorkflowState(scanned, false),
+       "WarpLayerComponent",
+       {"FitWarpToScanCommand"}},
+      {"camera",
+       "Camera in the Scene",
+       "For placing the projector by the room's model: the node standing "
+       "where the camera stood.",
+       phWorkflowState(scanned, located),
+       "CameraComponent3d "
+       "PanoramicCameraComponent3d",
+       {"SetScanCameraCommand"}},
+      {"projector",
+       "Place the Projector",
+       "Puts a projector where the model and the scan agree it is, or keeps "
+       "which place on the model's texture each projector pixel lights.",
+       phWorkflowState(scanned && located, false),
+       "ProjectorComponent3d",
+       {"PlaceProjectorFromScanCommand", "BakeScanToUvCommand"}},
+  };
+}
+
 PH_REGISTRATION {
+  PhEnum<PhWarpScanFit>("WarpScanFit")
+      .module("Resource")
+      .value("CameraView", PhWarpScanFit::CameraView)
+      .value("ModelUv", PhWarpScanFit::ModelUv);
+
   PhType<PhStructuredLightResource>("StructuredLightResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhSensorSourceResource>()
+      .base_class<PhWorkflowResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "scan")
       .type_meta(PhMeta::AssetPreview, "media")
@@ -566,6 +677,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The camera that sees what the projector lights. Fix its exposure "
             "first.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property(
           "sensor",
           [](const PhStructuredLightResource &r) { return r.getSensor(); },
@@ -574,6 +686,7 @@ PH_REGISTRATION {
           })
       .meta("options_method", "getSensorListStr")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("otherCameras", &PhStructuredLightResource::getOtherCameras,
                 &PhStructuredLightResource::setOtherCameras)
       .meta(PhMeta::RefElement, "SensorSourceResource")
@@ -582,12 +695,14 @@ PH_REGISTRATION {
             "of the projector at once. Two cameras that saw the same projector "
             "pixels see the same places: a Camera Pair Calibrator relates them "
             "from that, with no board.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("pattern", &PhStructuredLightResource::getPattern,
                 &PhStructuredLightResource::setPattern)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The Test Pattern shown through the projector's output, which this "
             "goes through by itself.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("settle", &PhStructuredLightResource::getSettle,
                 &PhStructuredLightResource::setSettle)
       .meta(PhMeta::Step, 0.01f)
@@ -595,21 +710,25 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds to wait after each change of picture, for it to have left "
             "the projector and reached the camera. 0 measures it.")
+      .meta(PhMeta::WorkflowStep, "scan")
       .readonly_property("measuredSettle",
                          &PhStructuredLightResource::getMeasuredSettle)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "scan")
       .property("framesPerStep", &PhStructuredLightResource::getFramesPerStep,
                 &PhStructuredLightResource::setFramesPerStep)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 32)
       .meta(PhMeta::Description,
             "Pictures averaged for each step, against the camera's grain.")
+      .meta(PhMeta::WorkflowStep, "scan")
       .property("minContrast", &PhStructuredLightResource::getMinContrast,
                 &PhStructuredLightResource::setMinContrast)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Description,
             "How many levels white has to be above black for a pixel to "
             "count.")
+      .meta(PhMeta::WorkflowStep, "scan")
       .property("window", &PhStructuredLightResource::getWindow,
                 &PhStructuredLightResource::setWindow)
       .meta(PhMeta::Min, 1)
@@ -617,17 +736,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Camera pixels each side to fit each answer from. More smooths "
             "more, and loses more around the edges of things.")
+      .meta(PhMeta::WorkflowStep, "scan")
       .property("sampleSpacing", &PhStructuredLightResource::getSampleSpacing,
                 &PhStructuredLightResource::setSampleSpacing)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 256)
       .meta(PhMeta::Description,
             "How many camera pixels apart what is kept with the project is.")
+      .meta(PhMeta::WorkflowStep, "scan")
       .property("showMap", &PhStructuredLightResource::getShowMap,
                 &PhStructuredLightResource::setShowMap)
       .meta(PhMeta::Description,
             "Shows what was found, red across and green down, rather than the "
             "camera's picture.")
+      .meta(PhMeta::WorkflowStep, "scan")
       .property("samples", &PhStructuredLightResource::getSamples,
                 &PhStructuredLightResource::setSamples)
       .meta(PhMeta::EditorVisible, false)
@@ -650,9 +772,38 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Goes through the pattern and reads what the camera sees. Nothing "
             "may move until it is done.")
+      .meta(PhMeta::WorkflowStep, "scan")
       .method("scanAndWait", &PhStructuredLightResource::scanAndWait)
       .method("cancelScan", &PhStructuredLightResource::cancelScan)
       .meta(PhMeta::AssetAction, "Stop")
+      .meta(PhMeta::WorkflowStep, "scan")
       .method("clearScan", &PhStructuredLightResource::clearScan)
-      .meta(PhMeta::AssetAction, "Clear");
+      .meta(PhMeta::AssetAction, "Clear")
+      .meta(PhMeta::WorkflowStep, "scan")
+      .property("scanSolvesLens", &PhStructuredLightResource::getScanSolvesLens,
+                &PhStructuredLightResource::setScanSolvesLens)
+      .meta(PhMeta::Description,
+            "Place From Scan works out the lens too. Needs a model with depth: "
+            "on one flat wall a lens cannot be told from a distance.")
+      .meta(PhMeta::WorkflowStep, "projector")
+      .property("warpFit", &PhStructuredLightResource::getWarpFit,
+                &PhStructuredLightResource::setWarpFit)
+      .meta(PhMeta::Description,
+            "CameraView: right from where the camera was. ModelUv: the picture "
+            "lies on the model by its texture coordinates, right from "
+            "anywhere: Bake Scan To UV first.")
+      .meta(PhMeta::WorkflowStep, "warp")
+      .property("warpRegion", &PhStructuredLightResource::getWarpRegion,
+                &PhStructuredLightResource::setWarpRegion)
+      .meta(PhMeta::Description,
+            "Which part of the camera's picture the warped picture should "
+            "fill: x, y, width, height in its pixels. Empty is all that the "
+            "scan found.")
+      .meta(PhMeta::WorkflowStep, "warp")
+      .property("scanCamera", &PhStructuredLightResource::getScanCamera,
+                &PhStructuredLightResource::setScanCamera)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "The id of the node standing where the camera stood in the scene: "
+            "set by the Camera in the Scene step.");
 }

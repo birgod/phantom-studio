@@ -13,8 +13,10 @@
 #include <PhProjectorComponent3d.hpp>
 #include <PhReflectedCommand.hpp>
 #include <PhReflectionArchive.hpp>
+#include <PhTypeChain.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
+#include <PhWorkflowResource.hpp>
 #include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -555,5 +557,43 @@ TEST(PhCalibrationCommands, EveryCardCommandCanBeMadeByName) {
       ++commands;
     }
   }
-  EXPECT_GE(commands, 8u);
+  EXPECT_GE(commands, 2u);
+}
+
+// A tool's steps name commands made from {workflow, target}: each must exist
+// and take them, and say what it applies to.
+TEST(PhCalibrationCommands, EveryWorkflowCommandCanBeMadeByName) {
+  PhNode3d node("Node");
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  node.addComponent(camera);
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("WorkflowResource");
+  ASSERT_NE(base, nullptr);
+  size_t tools = 0;
+  size_t commands = 0;
+  for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
+    if (type->getConstructorCount() == 0)
+      continue;
+    PhVariant made = type->create();
+    auto *tool = static_cast<PhWorkflowResource *>(
+        PhTypeChain::upcast(type, base, made.getObjectRef().get()));
+    ASSERT_NE(tool, nullptr) << type->getName();
+    ++tools;
+    const auto steps = tool->getSteps();
+    EXPECT_FALSE(steps.empty()) << type->getName() << " has no steps";
+    for (const PhWorkflowStep &step : steps) {
+      EXPECT_EQ(step.commands.empty(), step.targetType.empty())
+          << type->getName() << " / " << step.name;
+      for (const std::string &command : step.commands) {
+        std::string why;
+        const nlohmann::json params = {
+            {"args", nlohmann::json::array({{{"$ref", tool->getId()}},
+                                            {{"$ref", camera->getId()}}})}};
+        EXPECT_NE(phCreateCommand(command, params, &why), nullptr)
+            << type->getName() << " names " << command << ": " << why;
+        ++commands;
+      }
+    }
+  }
+  EXPECT_GE(tools, 10u);
+  EXPECT_GE(commands, 11u);
 }

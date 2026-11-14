@@ -776,7 +776,7 @@ Rectangle {
                     label: "Apply To"
                     labelColumn: root.labels
                     property var targets: stepCard.step.targets || []
-                    model: targets.length > 0 ? targets : [{ id: "", label: "No " + stepCard.step.targetType + " in an open scene" }]
+                    model: targets.length > 0 ? targets : [{ id: "", label: "Nothing in an open scene to apply this to" }]
                     textRole: "label"
                     currentIndex: Math.max(0, targets.findIndex(t => t.id === stepCard.step.target))
                     onActivated: index => currentIndex = index

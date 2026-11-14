@@ -211,9 +211,6 @@ float aspectRatioOf(const PhVector2i &resolution) {
 } // namespace
 
 struct PhCameraComponent3d::Impl {
-  PhRef<PhHandEyeCalibratorResource> handEye;
-  PhRef<PhCameraPairCalibratorResource> cameraPair;
-  PhRef<PhMultiCameraCalibratorResource> multiCamera;
   PhRef<PhPointAlignResource> pointAlign;
   PhProjection3d projection; // as typed
   PhVector2i resolution = PhVector2i(1920, 1080);
@@ -659,38 +656,6 @@ bool PhCameraComponent3d::pickRect(const PhRectPickContext &context) const {
 
 void PhCameraComponent3d::onUpdate(double deltaTime) { (void)deltaTime; }
 
-PhRef<PhCameraPairCalibratorResource>
-PhCameraComponent3d::getCameraPair() const {
-  return _impl->cameraPair;
-}
-
-void PhCameraComponent3d::setCameraPair(
-    PhRef<PhCameraPairCalibratorResource> pair) {
-  _impl->cameraPair = std::move(pair);
-  notifyPropertyChanged("cameraPair");
-}
-
-PhRef<PhMultiCameraCalibratorResource>
-PhCameraComponent3d::getMultiCamera() const {
-  return _impl->multiCamera;
-}
-
-void PhCameraComponent3d::setMultiCamera(
-    PhRef<PhMultiCameraCalibratorResource> group) {
-  _impl->multiCamera = std::move(group);
-  notifyPropertyChanged("multiCamera");
-}
-
-PhRef<PhHandEyeCalibratorResource> PhCameraComponent3d::getHandEye() const {
-  return _impl->handEye;
-}
-
-void PhCameraComponent3d::setHandEye(
-    PhRef<PhHandEyeCalibratorResource> calibrator) {
-  _impl->handEye = std::move(calibrator);
-  notifyPropertyChanged("handEye");
-}
-
 PH_REGISTRATION {
   PhType<PhCameraComponent3d>("CameraComponent3d")
       .module("Scene3d")
@@ -699,9 +664,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Camera")
       .type_meta(PhMeta::PresetCategory, "Rendering")
       .type_meta(PhMeta::Unique, true)
-      .type_meta(PhMeta::ComponentCommands,
-                 "PlaceFromPointsCommand PlaceCameraOnCarrierCommand "
-                 "PlaceCameraFromPairCommand PlaceCameraFromGroupCommand")
+      .type_meta(PhMeta::ComponentCommands, "PlaceFromPointsCommand")
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)
@@ -833,25 +796,6 @@ PH_REGISTRATION {
       .property("targetTexture", &PhCameraComponent3d::getTargetTexture,
                 &PhCameraComponent3d::setTargetTexture)
       .meta(PhMeta::NoClaim, true)
-      .property("handEye", &PhCameraComponent3d::getHandEye,
-                &PhCameraComponent3d::setHandEye)
-      .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::Description,
-            "Where the card's Place On Carrier takes its answer. Nothing "
-            "follows it by itself.")
-      .property("cameraPair", &PhCameraComponent3d::getCameraPair,
-                &PhCameraComponent3d::setCameraPair)
-      .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::Description,
-            "Where the card's Place From Pair takes its answer. Nothing "
-            "follows it by itself.")
-      .property("multiCamera", &PhCameraComponent3d::getMultiCamera,
-                &PhCameraComponent3d::setMultiCamera)
-      .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::Description,
-            "Where the card's Place From Multi-Camera takes its answer: this "
-            "camera's place among its lenses is that of the Lens Calibrator "
-            "last applied to it. Nothing follows it by itself.")
       .property("pointAlign", &PhCameraComponent3d::getPointAlign,
                 &PhCameraComponent3d::setPointAlign)
       .meta(PhMeta::NoClaim, true)

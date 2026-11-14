@@ -215,11 +215,12 @@ void PhBoardCalibratorResource::onDisable() {
 PH_REGISTRATION {
   PhType<PhBoardCalibratorResource>("BoardCalibratorResource")
       .module("Resource")
-      .base_class<PhSensorSourceResource>()
+      .base_class<PhWorkflowResource>()
       .method("getSensorListStr", &PhBoardCalibratorResource::getSensorListStr)
       .property("camera", &PhBoardCalibratorResource::getCamera,
                 &PhBoardCalibratorResource::setCamera)
       .meta(PhMeta::Description, "The camera that sees the board.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property(
           "sensor",
           [](const PhBoardCalibratorResource &c) { return c.getSensor(); },
@@ -228,11 +229,13 @@ PH_REGISTRATION {
           })
       .meta("options_method", "getSensorListStr")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("lensCalibrator", &PhBoardCalibratorResource::getLensCalibrator,
                 &PhBoardCalibratorResource::setLensCalibrator)
       .meta(PhMeta::Description,
             "The Lens Calibrator that solved this camera's lens. With none, "
             "what the camera says of itself.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .readonly_property("status", &PhBoardCalibratorResource::getStatus)
       .meta(PhMeta::Transient, true);
 }

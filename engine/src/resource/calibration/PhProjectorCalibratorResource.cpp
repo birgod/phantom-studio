@@ -676,6 +676,44 @@ std::string PhProjectorCalibratorResource::getSolution() const {
       k.fx, k.fy, k.cx, k.cy, inCamera(0, 3), inCamera(1, 3), inCamera(2, 3));
 }
 
+std::vector<PhWorkflowStep> PhProjectorCalibratorResource::getSteps() const {
+  const bool setUp = getCamera().get() && getPrintedBoard().get() &&
+                     (getProjectedBoard().get() || getStructuredLight().get());
+  const auto views = static_cast<size_t>(getViewCount());
+  return {
+      {"setup",
+       "Camera and Boards",
+       "The camera, the printed board on the surface, and what the projector "
+       "shows: a projected board, or a Structured Light scan.",
+       phWorkflowState(true, setUp),
+       {},
+       {}},
+      {"capture",
+       "Capture Views",
+       std::format("Move the surface between views, the printed board and the "
+                   "projection both in sight: {} or more. Solve From Scan "
+                   "needs none.",
+                   kFewestViews),
+       phWorkflowState(setUp, views >= kFewestViews),
+       {},
+       {}},
+      {"solve",
+       "Solve",
+       "The projector's lens and where it is from the camera. From the views, "
+       "or from one scan of something with depth (Solve From Scan).",
+       phWorkflowState(setUp, hasSolution()),
+       {},
+       {}},
+      {"apply",
+       "Apply",
+       "Gives a projector the lens and puts it where it is, from the camera "
+       "the camera's Lens Calibrator was applied to.",
+       phWorkflowState(hasSolution(), false),
+       "ProjectorComponent3d",
+       {"ApplyProjectorCalibrationCommand"}},
+  };
+}
+
 PH_REGISTRATION {
   PhType<PhProjectorView>("ProjectorView")
       .module("Calibration")
@@ -699,6 +737,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The board printed and fixed flat on the surface, which says where "
             "the surface is.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("projectedBoard",
                 &PhProjectorCalibratorResource::getProjectedBoard,
                 &PhProjectorCalibratorResource::setProjectedBoard)
@@ -706,6 +745,7 @@ PH_REGISTRATION {
             "The board the projector shows, sized to its screen, with another "
             "dictionary than the printed one. Show it through the projector's "
             "output on a Sprite.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("structuredLight",
                 &PhProjectorCalibratorResource::getStructuredLight,
                 &PhProjectorCalibratorResource::setStructuredLight)
@@ -714,9 +754,11 @@ PH_REGISTRATION {
             "Scans what the projector puts on the printed board, instead of "
             "showing a projected board: thousands of points in place of some "
             "dozens, and the surface has to hold still through each.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("minCorners", &PhProjectorCalibratorResource::getMinCorners,
                 &PhProjectorCalibratorResource::setMinCorners)
       .meta(PhMeta::Min, 4)
+      .meta(PhMeta::WorkflowStep, "capture")
       .property("views", &PhProjectorCalibratorResource::getViews,
                 &PhProjectorCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
@@ -727,31 +769,38 @@ PH_REGISTRATION {
             "Works out how the projector's lens bends too (radially: k1 and "
             "k2), which its light and the picture rendered for it then draw. "
             "Off, a straight lens.")
+      .meta(PhMeta::WorkflowStep, "solve")
       .readonly_property("viewCount",
                          &PhProjectorCalibratorResource::getViewCount)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "capture")
       .readonly_property("solution",
                          &PhProjectorCalibratorResource::getSolution)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("capture", &PhProjectorCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")
       .meta(PhMeta::Description, "Counts what is in view now.")
+      .meta(PhMeta::WorkflowStep, "capture")
       .readonly_property("viewErrors",
                          &PhProjectorCalibratorResource::getViewErrors)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Each view's error as last solved, in pixels: the one far above "
             "the rest is the one to drop (-1: not used).")
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("removeWorstView",
               &PhProjectorCalibratorResource::removeWorstView)
       .meta(PhMeta::AssetAction, "Remove Worst View")
       .meta(PhMeta::Description,
             "Drops the view the last solution fitted worst, and solves again.")
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("scanView", &PhProjectorCalibratorResource::scanView)
       .meta(PhMeta::AssetAction, "Scan View")
       .meta(PhMeta::Description,
             "Scans the surface through the Structured Light asset, and counts "
             "what it finds on the printed board. Hold it still until it says.")
+      .meta(PhMeta::WorkflowStep, "capture")
       .property("baseline", &PhProjectorCalibratorResource::getBaseline,
                 &PhProjectorCalibratorResource::setBaseline)
       .meta(PhMeta::Min, 0.0f)
@@ -759,6 +808,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "For Solve From Scan: metres between the camera's lens and the "
             "projector's, measured. Nothing seen says how big things are.")
+      .meta(PhMeta::WorkflowStep, "solve")
       .property("throwRatio", &PhProjectorCalibratorResource::getThrowRatio,
                 &PhProjectorCalibratorResource::setThrowRatio)
       .meta(PhMeta::Min, 0.0f)
@@ -766,23 +816,29 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "For Solve From Scan: the projector's throw distance over its "
             "picture's width, from its specification. 0 solves it.")
+      .meta(PhMeta::WorkflowStep, "solve")
       .property("lensShift", &PhProjectorCalibratorResource::getLensShift,
                 &PhProjectorCalibratorResource::setLensShift)
       .meta(PhMeta::Description,
             "For Solve From Scan: the projector's lens shift, as a share of "
             "half its picture. Across is taken as given; up and down too, "
             "unless Solve Shift.")
+      .meta(PhMeta::WorkflowStep, "solve")
       .property("solveShift", &PhProjectorCalibratorResource::getSolveShift,
                 &PhProjectorCalibratorResource::setSolveShift)
       .meta(PhMeta::Description,
             "For Solve From Scan: works out the lens shift up and down.")
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("solve", &PhProjectorCalibratorResource::solve)
       .meta(PhMeta::AssetAction, "Solve")
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("solveFromScan", &PhProjectorCalibratorResource::solveFromScan)
       .meta(PhMeta::AssetAction, "Solve From Scan")
       .meta(PhMeta::Description,
             "Solves from the Structured Light asset's last scan of something "
             "with depth, with no board: give the Baseline first.")
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("clearViews", &PhProjectorCalibratorResource::clearViews)
-      .meta(PhMeta::AssetAction, "Clear Views");
+      .meta(PhMeta::AssetAction, "Clear Views")
+      .meta(PhMeta::WorkflowStep, "capture");
 }

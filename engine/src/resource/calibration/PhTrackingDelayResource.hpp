@@ -2,8 +2,8 @@
 
 #include "PhApi.hpp"
 #include "PhRef.hpp"
-#include "PhResource.hpp"
 #include "PhSensorSourceResource.hpp"
+#include "PhWorkflowResource.hpp"
 #include <memory>
 #include <string>
 
@@ -15,7 +15,7 @@
 //
 // Nothing changes until a Tracked Pose or Tracked Lens that names this takes
 // the answer (Apply Measured Delay, on its card).
-class PH_API PhTrackingDelayResource : public PhResource {
+class PH_API PhTrackingDelayResource : public PhWorkflowResource {
 public:
   struct Impl;
 
@@ -25,6 +25,8 @@ private:
 public:
   PhTrackingDelayResource();
   ~PhTrackingDelayResource() override;
+
+  std::vector<PhWorkflowStep> getSteps() const override;
 
   // The camera's picture: a device or a media input, as a plate is.
   PhRef<PhResource> getPicture() const;

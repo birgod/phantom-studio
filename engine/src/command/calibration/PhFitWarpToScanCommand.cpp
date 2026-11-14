@@ -17,31 +17,28 @@ constexpr int kRows = 11;
 
 } // namespace
 
-PhFitWarpToScanCommand::PhFitWarpToScanCommand(PhObject *component)
-    : _component(component) {}
+PhFitWarpToScanCommand::PhFitWarpToScanCommand(PhObject *workflow,
+                                               PhObject *target)
+    : _workflow(workflow), _component(target) {}
 
 PhFitWarpToScanCommand::~PhFitWarpToScanCommand() = default;
 
 void PhFitWarpToScanCommand::execute() {
   auto *warpComponent = dynamic_cast<PhWarpLayerComponent *>(_component.get());
-  if (!warpComponent)
+  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_workflow.get());
+  if (!warpComponent || !scanner)
     return;
   if (!_set) {
-    const auto scanner = warpComponent->getStructuredLight();
-    if (!scanner.get()) {
-      PH_LOG_WARN("Fit Warp To Scan: choose a Structured Light asset first.");
-      return;
-    }
     const PhProjectionSamples samples = scanner->getSamples();
     PhWarp2d warp = warpComponent->getWarp();
     const bool plain = warp.gridCols() <= 2 && warp.gridRows() <= 2;
     const int columns = plain ? kColumns : warp.gridCols();
     const int rows = plain ? kRows : warp.gridRows();
-    const bool onModel = warpComponent->getScanFit() == PhWarpScanFit::ModelUv;
+    const bool onModel = scanner->getWarpFit() == PhWarpScanFit::ModelUv;
     std::vector<PhVector2f> grid =
         onModel ? phFitGridToSurface(scanner->getSurfacePoints(), samples,
                                      columns, rows)
-                : phFitGridToProjection(samples, warpComponent->getScanRegion(),
+                : phFitGridToProjection(samples, scanner->getWarpRegion(),
                                         columns, rows);
     if (grid.empty()) {
       PH_LOG_WARN(
@@ -67,11 +64,17 @@ void PhFitWarpToScanCommand::execute() {
         warpComponent, "warp", PhVariant(std::make_shared<PhWarp2d>(warp)));
   }
   _set->execute();
+  _previousTarget = scanner->getAppliedTo();
+  scanner->setAppliedTo(warpComponent->getId());
 }
 
 void PhFitWarpToScanCommand::undo() {
-  if (_set && _component.get())
-    _set->undo();
+  if (!_set || !_component.get())
+    return;
+  _set->undo();
+  if (auto *scanner =
+          dynamic_cast<PhStructuredLightResource *>(_workflow.get()))
+    scanner->setAppliedTo(_previousTarget);
 }
 
 PH_REGISTRATION {
@@ -80,6 +83,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Fit Warp To Scan"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 }

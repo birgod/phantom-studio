@@ -800,9 +800,8 @@ TEST(PhCameraPairCalibrator, RelatesTwoCamerasThatWatchedOneScan) {
   auto secondCamera = std::make_shared<PhCameraComponent3d>();
   secondNode->addComponent(secondCamera);
   secondLens->setAppliedTo(secondCamera->getId());
-  secondCamera->setCameraPair(PhRef<PhCameraPairCalibratorResource>(pair));
 
-  PhPlaceCameraFromPairCommand placing(secondCamera.get());
+  PhPlaceCameraFromPairCommand placing(pair.get(), secondCamera.get());
   placing.execute();
   const PhMatrix4f wanted =
       phCameraWorldFromPose(truth, firstCamera->getEyeMatrix());
@@ -820,8 +819,7 @@ TEST(PhCameraPairCalibrator, RelatesTwoCamerasThatWatchedOneScan) {
   EXPECT_EQ(secondNode->transform().position(), PhVector3f::Zero());
 
   // The first camera is what the second is placed from.
-  firstCamera->setCameraPair(PhRef<PhCameraPairCalibratorResource>(pair));
-  PhPlaceCameraFromPairCommand wrong(firstCamera.get());
+  PhPlaceCameraFromPairCommand wrong(pair.get(), firstCamera.get());
   wrong.execute();
   EXPECT_EQ(firstNode->transform().position(), PhVector3f(1.0f, 1.5f, -2.0f));
 }

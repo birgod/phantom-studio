@@ -42,10 +42,6 @@ public:
   // a scene with a plate (PhScene3d::getPlate) it is behind that frame's time
   // instead: how much sooner the tracker hears of a moment than the picture of
   // it arrives.
-  // Where the card's Apply Measured Delay takes its answer. Nothing follows it
-  // by itself.
-  PhRef<PhTrackingDelayResource> getDelayMeter() const;
-  void setDelayMeter(PhRef<PhTrackingDelayResource> meter);
   double getDelay() const;
   void setDelay(double seconds);
 

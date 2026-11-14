@@ -53,6 +53,8 @@ public:
   PhProjectorCalibratorResource();
   ~PhProjectorCalibratorResource() override;
 
+  std::vector<PhWorkflowStep> getSteps() const override;
+
   PhRef<PhCalibrationBoardResource> getPrintedBoard() const;
   void setPrintedBoard(PhRef<PhCalibrationBoardResource> board);
   PhRef<PhCalibrationBoardResource> getProjectedBoard() const;

@@ -14,12 +14,13 @@ class PhNode3d;
 class PhObject;
 class PhSetPropertyCommand;
 
-// What a card's command does with what a calibrator solved: moves a node there,
-// as one undoable step. It works the place out on the first execute, so a redo
-// puts it where it was put, whatever has moved since.
+// What a tool's step does with what it solved: moves the target's node there,
+// as one undoable step, and the tool remembers the target (appliedTo). Made
+// from {workflow, target}. It works the place out on the first execute, so a
+// redo puts it where it was put, whatever has moved since.
 class PH_API PhPlaceFromCalibratorCommand : public PhCommand {
 public:
-  explicit PhPlaceFromCalibratorCommand(PhObject *component);
+  PhPlaceFromCalibratorCommand(PhObject *workflow, PhObject *target);
   ~PhPlaceFromCalibratorCommand() override;
 
   void execute() override;
@@ -36,16 +37,24 @@ protected:
   }
   virtual PhNode3d *nodeOf(PhObject &component) const = 0;
 
+  // The tool, as its type; null when it is another.
+  template <typename T> T *workflow() const {
+    return dynamic_cast<T *>(_workflow.get());
+  }
+
+  PhRef<PhObject> _workflow;
   PhRef<PhObject> _component;
 
 private:
   std::unique_ptr<PhSetPropertyCommand> _position;
   std::unique_ptr<PhSetPropertyCommand> _rotation;
+  std::string _previousTarget;
 };
 
-// Puts a projector where the room's model and a scan agree it is: each place
-// the camera saw its pixels land, by the camera's place in the scene and what
-// the rays from it hit. Takes the lens from the projector, or works it out too.
+// Puts a projector where the room's model and a Structured Light scan agree it
+// is: each place the camera saw its pixels land, by the camera's place in the
+// scene (the scan's scanCamera) and what the rays from it hit. Takes the lens
+// from the projector, or works it out too (the scan's scanSolvesLens).
 class PH_API PhPlaceProjectorFromScanCommand
     : public PhPlaceFromCalibratorCommand {
 public:
@@ -66,21 +75,22 @@ private:
 // lights, for a warp to fit itself to. One undoable step.
 class PH_API PhBakeScanToUvCommand : public PhCommand {
 public:
-  explicit PhBakeScanToUvCommand(PhObject *component);
+  PhBakeScanToUvCommand(PhObject *workflow, PhObject *target);
 
   void execute() override;
   void undo() override;
   std::string getName() const override { return "Bake Scan To UV"; }
 
 private:
+  PhRef<PhObject> _workflow;
   PhRef<PhObject> _component;
   bool _worked = false;
   std::vector<float> _points;
   std::vector<float> _previous;
 };
 
-// Gives a projector the lens its calibrator solved, and puts it where it is
-// relative to the scene's camera.
+// Gives a projector the lens a Projector Calibrator solved, and puts it where
+// it is relative to the scene's camera.
 class PH_API PhApplyProjectorCalibrationCommand
     : public PhPlaceFromCalibratorCommand {
 public:
@@ -97,8 +107,8 @@ private:
   std::optional<PhCameraIntrinsics> _previous;
 };
 
-// Puts a camera's node under the node that follows its carrier, where its Hand-
-// Eye Calibrator says it is on it.
+// Puts a camera's node under the node that follows its carrier, where a
+// Hand-Eye Calibrator says it is on it.
 class PH_API PhPlaceCameraOnCarrierCommand
     : public PhPlaceFromCalibratorCommand {
 public:
@@ -110,8 +120,8 @@ protected:
   PhNode3d *nodeOf(PhObject &component) const override;
 };
 
-// Puts a camera where its Camera Pair Calibrator says it is from the first
-// camera of the pair: the scene's camera that has the first's Lens Calibrator.
+// Puts a camera where a Camera Pair Calibrator says it is from the first camera
+// of the pair: the scene's camera the first's Lens Calibrator was applied to.
 class PH_API PhPlaceCameraFromPairCommand
     : public PhPlaceFromCalibratorCommand {
 public:
@@ -123,9 +133,9 @@ protected:
   PhNode3d *nodeOf(PhObject &component) const override;
 };
 
-// Puts a camera where its Multi-Camera Calibrator says it is from the first
-// camera: its place among the calibrator's lenses is its own Lens
-// Calibrator's, and the first is the scene's camera with the first lens.
+// Puts a camera where a Multi-Camera Calibrator says it is from the first
+// camera: its place among the calibrator's lenses is that of the lens applied
+// to it, and the first is the scene's camera the first lens was applied to.
 class PH_API PhPlaceCameraFromGroupCommand
     : public PhPlaceFromCalibratorCommand {
 public:
@@ -137,7 +147,8 @@ protected:
   PhNode3d *nodeOf(PhObject &component) const override;
 };
 
-// Puts a scanner's node where it is relative to the scene's camera.
+// Puts a scanner's node where a LiDAR Camera Calibrator says it is relative to
+// the scene's camera.
 class PH_API PhPlaceScannerFromCalibratorCommand
     : public PhPlaceFromCalibratorCommand {
 public:

@@ -436,6 +436,37 @@ void PhZoomSweepCalibratorResource::onDisable() {
   PhBoardCalibratorResource::onDisable();
 }
 
+std::vector<PhWorkflowStep> PhZoomSweepCalibratorResource::getSteps() const {
+  const bool setUp = getCamera().get() && getBoard().get() &&
+                     getEncoder().get() && getLens().get() &&
+                     getLensCalibrator().get();
+  const int stops = getViewCount();
+  return {
+      {"setup",
+       "Camera, Board, Encoder and Lens",
+       "The camera on a fixed tripod, a tilted board, the lens encoder, the "
+       "Lens asset to fill and the Lens Calibrator solved at one ring "
+       "position.",
+       phWorkflowState(true, setUp),
+       {},
+       {}},
+      {"capture",
+       "Turn the Zoom",
+       "Turn the ring slowly and stop now and then: a stop is taken every "
+       "Stop Spacing.",
+       phWorkflowState(setUp, stops >= 2),
+       {},
+       {}},
+      {"solve",
+       "Solve And Add To Lens",
+       "Solves every stop against the one already known and adds them to "
+       "the Lens asset.",
+       phWorkflowState(stops >= 2, getStopsSolved() > 0),
+       {},
+       {}},
+  };
+}
+
 PH_REGISTRATION {
   PhType<PhZoomStopView>("ZoomStopView")
       .module("Calibration")
@@ -457,9 +488,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Tilted, and in view from the first stop to the last. It need not "
             "all be seen at the long end.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("encoder", &PhZoomSweepCalibratorResource::getEncoder,
                 &PhZoomSweepCalibratorResource::setEncoder)
       .meta(PhMeta::Description, "What says where the rings are.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .method("getEncoderSensorListStr",
               &PhZoomSweepCalibratorResource::getEncoderSensorListStr)
       .property(
@@ -471,45 +504,57 @@ PH_REGISTRATION {
             c.setEncoderSensor(v);
           })
       .meta("options_method", "getEncoderSensorListStr")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("lens", &PhZoomSweepCalibratorResource::getLens,
                 &PhZoomSweepCalibratorResource::setLens)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The Lens asset the answers go into.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("autoCapture", &PhZoomSweepCalibratorResource::getAutoCapture,
                 &PhZoomSweepCalibratorResource::setAutoCapture)
+      .meta(PhMeta::WorkflowStep, "capture")
       .property("stopSpacing", &PhZoomSweepCalibratorResource::getStopSpacing,
                 &PhZoomSweepCalibratorResource::setStopSpacing)
       .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How far along a ring from the last stop before the next.")
+      .meta(PhMeta::WorkflowStep, "capture")
       .property("restSeconds", &PhZoomSweepCalibratorResource::getRestSeconds,
                 &PhZoomSweepCalibratorResource::setRestSeconds)
       .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::WorkflowStep, "capture")
       .property("minCorners", &PhZoomSweepCalibratorResource::getMinCorners,
                 &PhZoomSweepCalibratorResource::setMinCorners)
       .meta(PhMeta::Min, 6)
+      .meta(PhMeta::WorkflowStep, "capture")
       .property("baseNodalOffset",
                 &PhZoomSweepCalibratorResource::getBaseNodalOffset,
                 &PhZoomSweepCalibratorResource::setBaseNodalOffset)
       .meta(PhMeta::Description,
             "How far forward of the camera's node the picture is seen from at "
             "the known stop, in metres. The others are measured from it.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("views", &PhZoomSweepCalibratorResource::getViews,
                 &PhZoomSweepCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("viewCount",
                          &PhZoomSweepCalibratorResource::getViewCount)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "capture")
       .readonly_property("solution",
                          &PhZoomSweepCalibratorResource::getSolution)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("capture", &PhZoomSweepCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")
+      .meta(PhMeta::WorkflowStep, "capture")
       .method("captureAt", &PhZoomSweepCalibratorResource::captureAt)
       .params({"zoom", "focus"})
       .method("solve", &PhZoomSweepCalibratorResource::solve)
       .meta(PhMeta::AssetAction, "Solve And Add To Lens")
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("clearViews", &PhZoomSweepCalibratorResource::clearViews)
-      .meta(PhMeta::AssetAction, "Clear Stops");
+      .meta(PhMeta::AssetAction, "Clear Stops")
+      .meta(PhMeta::WorkflowStep, "capture");
 }

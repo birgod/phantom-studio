@@ -6,9 +6,6 @@
 
 struct PhWarpLayerComponent::Impl {
   PhWarp2d warp;
-  PhRef<PhStructuredLightResource> scanner;
-  PhVector4f scanRegion = PhVector4f::Zero();
-  PhWarpScanFit scanFit = PhWarpScanFit::CameraView;
   PhShape2d shape; // cached warp mesh (PosUV)
   bool meshDirty = true;
   uint64_t revision = 0;
@@ -89,39 +86,6 @@ void PhWarpLayerComponent::setTessellation(int tessellation) {
   notifyPropertyChanged("warp");
 }
 
-PhRef<PhStructuredLightResource>
-PhWarpLayerComponent::getStructuredLight() const {
-  return _impl->scanner;
-}
-
-void PhWarpLayerComponent::setStructuredLight(
-    PhRef<PhStructuredLightResource> scanner) {
-  if (_impl->scanner.shared() == scanner.shared())
-    return;
-  _impl->scanner = std::move(scanner);
-  notifyPropertyChanged("structuredLight");
-}
-
-PhVector4f PhWarpLayerComponent::getScanRegion() const {
-  return _impl->scanRegion;
-}
-
-void PhWarpLayerComponent::setScanRegion(const PhVector4f &region) {
-  _impl->scanRegion = region;
-  notifyPropertyChanged("scanRegion");
-}
-
-PhWarpScanFit PhWarpLayerComponent::getScanFit() const {
-  return _impl->scanFit;
-}
-
-void PhWarpLayerComponent::setScanFit(PhWarpScanFit fit) {
-  if (_impl->scanFit == fit)
-    return;
-  _impl->scanFit = fit;
-  notifyPropertyChanged("scanFit");
-}
-
 const PhShape2d *PhWarpLayerComponent::shape() const { return &_impl->shape; }
 
 void PhWarpLayerComponent::onUpdateContent() {
@@ -133,10 +97,6 @@ void PhWarpLayerComponent::onLoad() { _impl->warp.ensureConsistent(); }
 void PhWarpLayerComponent::onStart() { _impl->meshDirty = true; }
 
 PH_REGISTRATION {
-  PhEnum<PhWarpScanFit>("WarpScanFit")
-      .module("SceneComposite")
-      .value("CameraView", PhWarpScanFit::CameraView)
-      .value("ModelUv", PhWarpScanFit::ModelUv);
 
   PhType<PhWarpLayerComponent>("WarpLayerComponent")
       .module("SceneComposite")
@@ -148,7 +108,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhShapeProvider2d::Role))
       .type_meta(PhMeta::EditComponent, "WarpEditLayerComponent")
-      .type_meta(PhMeta::ComponentCommands, "FitWarpToScanCommand")
       // Flat warp settings shown in the inspector (enum dropdowns / ints). The
       // data lives in the `warp` object below, so these are not serialized.
       .property("warpMode", &PhWarpLayerComponent::getWarpMode,
@@ -179,24 +138,5 @@ PH_REGISTRATION {
       // be an empty row.
       .property("warp", &PhWarpLayerComponent::getWarp,
                 &PhWarpLayerComponent::setWarp)
-      .meta(PhMeta::EditorVisible, false)
-      .property("structuredLight", &PhWarpLayerComponent::getStructuredLight,
-                &PhWarpLayerComponent::setStructuredLight)
-      .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::Description,
-            "A scan of the projector this layer goes out through, which Fit "
-            "Warp To Scan fits it to: seen from where the camera was, the "
-            "picture is then flat and square whatever it falls on.")
-      .property("scanFit", &PhWarpLayerComponent::getScanFit,
-                &PhWarpLayerComponent::setScanFit)
-      .meta(PhMeta::Description,
-            "CameraView: right from where the camera was. ModelUv: the picture "
-            "lies on the model by its texture coordinates, right from "
-            "anywhere; bake the scan on the projector's card first.")
-      .property("scanRegion", &PhWarpLayerComponent::getScanRegion,
-                &PhWarpLayerComponent::setScanRegion)
-      .meta(PhMeta::Description,
-            "Which part of the camera's picture this picture should fill: x, "
-            "y, width, height in its pixels. Empty is all that the scan "
-            "found.");
+      .meta(PhMeta::EditorVisible, false);
 }

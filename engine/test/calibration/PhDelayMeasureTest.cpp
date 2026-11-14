@@ -369,24 +369,22 @@ TEST(PhTrackingDelayResource, MeasuresARigAndGivesTheAnswersToWhatFollowsIt) {
   EXPECT_NEAR(meter->getLensDelay(), lensTruth, 0.03);
 
   auto pose = std::make_shared<PhTrackedPoseComponent3d>();
-  pose->setDelayMeter(PhRef<PhTrackingDelayResource>(meter));
   pose->setDelay(0.02);
-  PhApplyTrackingDelayCommand applyPose(pose.get());
+  PhApplyTrackingDelayCommand applyPose(meter.get(), pose.get());
   applyPose.execute();
   EXPECT_NEAR(pose->getDelay(), meter->getPoseDelay(), 1e-6);
   applyPose.undo();
   EXPECT_DOUBLE_EQ(pose->getDelay(), 0.02);
 
   auto lens = std::make_shared<PhTrackedLensComponent3d>();
-  lens->setDelayMeter(PhRef<PhTrackingDelayResource>(meter));
-  PhApplyTrackingDelayCommand applyLens(lens.get());
+  PhApplyTrackingDelayCommand applyLens(meter.get(), lens.get());
   applyLens.execute();
   EXPECT_NEAR(lens->getDelay(), meter->getLensDelay(), 1e-6);
 
-  // A card with no meter does nothing, and says so in the log.
+  // Without a meter it does nothing, and says so in the log.
   auto none = std::make_shared<PhTrackedPoseComponent3d>();
   none->setDelay(0.01);
-  PhApplyTrackingDelayCommand nothing(none.get());
+  PhApplyTrackingDelayCommand nothing(nullptr, none.get());
   nothing.execute();
   nothing.undo();
   EXPECT_DOUBLE_EQ(none->getDelay(), 0.01);

@@ -261,6 +261,41 @@ void PhHandEyeCalibratorResource::onDisable() {
   PhBoardCalibratorResource::onDisable();
 }
 
+std::vector<PhWorkflowStep> PhHandEyeCalibratorResource::getSteps() const {
+  const bool setUp =
+      getCamera().get() && getBoard().get() && getTracker().get();
+  const auto views = static_cast<size_t>(getViewCount());
+  return {
+      {"setup",
+       "Camera, Board and Tracker",
+       "The camera on its carrier, the board it will see and the tracker that "
+       "says where the carrier is.",
+       phWorkflowState(true, setUp),
+       {},
+       {}},
+      {"capture",
+       "Capture Views",
+       std::format("Hold the carrier still with the board in view, and turn "
+                   "it about two axes between views: {} or more.",
+                   kFewestViews),
+       phWorkflowState(setUp, views >= kFewestViews),
+       {},
+       {}},
+      {"solve",
+       "Solve",
+       "Where the camera is on its carrier.",
+       phWorkflowState(views >= kFewestViews, hasSolution()),
+       {},
+       {}},
+      {"apply",
+       "Apply",
+       "Puts a camera's node there, under the node that follows the carrier.",
+       phWorkflowState(hasSolution(), false),
+       "CameraComponent3d",
+       {"PlaceCameraOnCarrierCommand"}},
+  };
+}
+
 PH_REGISTRATION {
   PhType<PhHandEyeView>("HandEyeView")
       .module("Calibration")
@@ -280,11 +315,13 @@ PH_REGISTRATION {
       .property("board", &PhHandEyeCalibratorResource::getBoard,
                 &PhHandEyeCalibratorResource::setBoard)
       .meta(PhMeta::Description, "The board, standing still throughout.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("tracker", &PhHandEyeCalibratorResource::getTracker,
                 &PhHandEyeCalibratorResource::setTracker)
       .meta(PhMeta::Description,
             "The device that says where the carrier is: a tracked head. A "
             "script or a robot can hand poses in instead (captureAt).")
+      .meta(PhMeta::WorkflowStep, "setup")
       .method("getPoseSensorListStr",
               &PhHandEyeCalibratorResource::getPoseSensorListStr)
       .property(
@@ -296,24 +333,31 @@ PH_REGISTRATION {
             c.setPoseSensor(v);
           })
       .meta("options_method", "getPoseSensorListStr")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("minCorners", &PhHandEyeCalibratorResource::getMinCorners,
                 &PhHandEyeCalibratorResource::setMinCorners)
       .meta(PhMeta::Min, 4)
+      .meta(PhMeta::WorkflowStep, "capture")
       .property("views", &PhHandEyeCalibratorResource::getViews,
                 &PhHandEyeCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("viewCount",
                          &PhHandEyeCalibratorResource::getViewCount)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "capture")
       .readonly_property("solution", &PhHandEyeCalibratorResource::getSolution)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("capture", &PhHandEyeCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")
       .meta(PhMeta::Description, "Counts what is in view now.")
+      .meta(PhMeta::WorkflowStep, "capture")
       .method("captureAt", &PhHandEyeCalibratorResource::captureAt)
       .params({"position", "rotation"})
       .method("solve", &PhHandEyeCalibratorResource::solve)
       .meta(PhMeta::AssetAction, "Solve")
+      .meta(PhMeta::WorkflowStep, "solve")
       .method("clearViews", &PhHandEyeCalibratorResource::clearViews)
-      .meta(PhMeta::AssetAction, "Clear Views");
+      .meta(PhMeta::AssetAction, "Clear Views")
+      .meta(PhMeta::WorkflowStep, "capture");
 }
