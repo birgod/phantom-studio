@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../common/controls"
+import PhantomEditor
 
 // One row of the conversation: a message, a tool call, or a note.
 Item {

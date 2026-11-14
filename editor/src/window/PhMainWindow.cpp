@@ -920,7 +920,8 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
   }
   DockPanel *panel =
       createPanel(id, desc.title, desc.qmlUrl, desc.contextObjects, placement);
-  applyPanelIcon(panel, panelIconName(desc.title));
+  applyPanelIcon(panel,
+                 desc.icon.isEmpty() ? panelIconName(desc.title) : desc.icon);
   // (A layout restored before the plugin arrived may have kept the panel's
   // place, and registering it put it there.) Not over the welcome page: it
   // comes out with the others when a project opens.

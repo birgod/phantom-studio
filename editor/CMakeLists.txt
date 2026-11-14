@@ -50,6 +50,30 @@ qt6_standard_project_setup(REQUIRES 6.9)
 
 qt6_add_library(PhEditor SHARED ${SOURCES} ${INCLUDES})
 
+# The Ph* palette is the QML module PhantomEditor (qrc:/qt/qml is on every
+# engine's import path): what the editor's own QML and a plugin's QML import
+# alike, the one way to look like the rest of the editor.
+file(GLOB CONTROL_FILES CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
+    src/common/controls/*.qml src/common/controls/*.js)
+list(REMOVE_ITEM QML_FILES ${CONTROL_FILES})
+set(CONTROL_QMLDIR "module PhantomEditor\n")
+foreach(file ${CONTROL_FILES})
+    get_filename_component(name ${file} NAME)
+    get_filename_component(type ${file} NAME_WE)
+    set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})
+    if(name MATCHES "\\.qml$")
+        string(APPEND CONTROL_QMLDIR "${type} 1.0 ${name}\n")
+    endif()
+endforeach()
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/PhantomEditor/qmldir
+    CONTENT "${CONTROL_QMLDIR}")
+set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/PhantomEditor/qmldir
+    PROPERTIES QT_RESOURCE_ALIAS qmldir)
+qt_add_resources(PhEditor "controls"
+    PREFIX "/qt/qml/PhantomEditor"
+    FILES ${CONTROL_FILES} ${CMAKE_CURRENT_BINARY_DIR}/PhantomEditor/qmldir
+)
+
 qt_add_resources(PhEditor "qml"
     PREFIX "/"
     FILES ${QML_FILES}

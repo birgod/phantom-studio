@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../common/controls"
+import PhantomEditor
 
 // What the centre shows while no document is docked there: project creation,
 // opening and the recent projects while none is open, an empty surface

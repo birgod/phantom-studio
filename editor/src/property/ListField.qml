@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../common/controls"
+import PhantomEditor
 
 // Generic editor for a sequential-container property (the "list" descriptor
 // produced by PhPropertyModel). Renders one editable row per element, with

@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
-import "../common/controls"
+import PhantomEditor
 
 // The live preview strip under a graph node: what one of its pins carries,
 // drawn by kind (PhGraphModel::nodePreviews) -- a picture, the waveform of

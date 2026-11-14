@@ -1,4 +1,6 @@
 #include "PhSettingsModel.hpp"
+#include "PhEditor.hpp"
+#include "PhEditorExtensions.hpp"
 #include "PhEditorUiState.hpp"
 #include "PhPropertyEdits.hpp"
 #include "PhReflectedProperties.hpp"
@@ -59,8 +61,12 @@ QVariantList PhSettingsModel::sections() const {
         QString::fromStdString(type->metaString(PhMeta::Description));
     // A section whose values a property grid cannot express names its own page
     // (a plugin list, a live server status). Empty for almost all of them.
-    section["page"] =
+    // A plugin's page is in its bundle; the engine's are the editor's own.
+    const QString page =
         QString::fromStdString(type->metaString(PhMeta::SettingsPage));
+    const auto *extensions = PhEditor::getInstance().extensions();
+    section["page"] =
+        extensions ? extensions->settingsPageUrl(type->getName(), page) : page;
     out.append(section);
   }
   return out;

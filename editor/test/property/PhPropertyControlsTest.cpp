@@ -252,7 +252,7 @@ protected:
     component.setData(R"(
 import QtQuick
 import "qrc:/src/property"
-import "qrc:/src/common/controls"
+import PhantomEditor
 Column {
     width: 400
     property alias panelWidth: column.availableWidth

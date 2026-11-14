@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import "../common/controls"
+import PhantomEditor
 
 // The Timeline panel: a Timeline component's tracks of clips, arranged in
 // time. Reads read-only snapshots from timelineModel (context property) and

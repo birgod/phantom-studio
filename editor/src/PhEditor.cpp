@@ -1,4 +1,5 @@
 #include "PhEditor.hpp"
+#include "PhEditorExtensions.hpp"
 #include "PhEditorSettings.hpp"
 #include "PhInputForwarder.hpp"
 #include "PhMainWindow.hpp"
@@ -257,6 +258,10 @@ bool PhEditor::initialize() {
 
   _mainWindow = std::make_unique<PhMainWindow>();
   setHost(_mainWindow.get());
+  // After the window, so a plugin's panels are realized at once and its editor
+  // module finds the editor whole.
+  _extensions = std::make_unique<PhEditorExtensions>();
+  _extensions->load(*this);
 
   _engineUpdateTimer = std::make_unique<QTimer>();
   _engineUpdateTimer->setTimerType(Qt::PreciseTimer);
@@ -286,6 +291,9 @@ void PhEditor::finalize() {
 
   setHost(nullptr);
   _mainWindow.reset();
+  // Every panel is gone; the editor modules go before the engine's do.
+  _extensions.reset();
+  _engine.reset();
   _theme.reset();
   _initialized = false;
 }
@@ -491,6 +499,16 @@ void PhEditor::setHost(PhEditorHost *host) {
   for (const auto &desc : _pendingPanels)
     _host->realizePanel(desc);
   _pendingPanels.clear();
+}
+
+PhEngineBridge *PhEditor::engine() const {
+  if (!_engine)
+    _engine = std::make_unique<PhEngineBridge>();
+  return _engine.get();
+}
+
+QString PhEditor::widgetUrl(const QString &name) const {
+  return _extensions ? _extensions->widgetUrl(name) : QString();
 }
 
 void PhEditor::registerPanel(const PhPanelDescriptor &desc) {

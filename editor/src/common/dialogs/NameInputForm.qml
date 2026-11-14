@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import "../controls"
+import PhantomEditor
 import QtQuick.Layouts
 
 // Single text-field form. Context props: `label`, `initialText`.

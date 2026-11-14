@@ -1,5 +1,5 @@
 import QtQuick
-import "../common/controls"
+import PhantomEditor
 import QtQuick.Controls
 
 // A navigation tool in the manner of Blender's viewport buttons: pressing it

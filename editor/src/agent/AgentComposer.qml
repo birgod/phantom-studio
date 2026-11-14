@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../common/controls"
+import PhantomEditor
 
 // Where a message is written: what is attached, the text, and how the agent
 // is asked (provider, model, approval).

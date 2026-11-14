@@ -1,5 +1,5 @@
 import QtQuick
-import "../common/controls"
+import PhantomEditor
 
 // Small toggle/momentary button of the viewport overlays (the 2D toolbar, the
 // graph's home). Shows `icon` when set (a bundled Tabler name,

@@ -2,6 +2,7 @@
 
 // Complete type, not a forward declaration: the `theme` Q_PROPERTY below is a
 // QObject pointer, which moc can only register for a fully-defined type.
+#include "common/PhEngineBridge.hpp"
 #include "theme/PhTheme.hpp"
 
 #include <QColor>
@@ -33,6 +34,8 @@ struct PhPanelDescriptor {
   QString id;
   QString title;
   QString qmlUrl;
+  // Tabler icon name for the tab; empty picks one from the title.
+  QString icon;
   // Published as QML context properties. Panels share one QML engine, and so
   // one root context: pick names unique across all panels (prefix them with
   // the plugin), or two panels using the same name will overwrite each other.
@@ -64,6 +67,8 @@ public:
 // Things intrinsically tied to the host window (native dialogs, file pickers,
 // window creation) live here directly. Orthogonal future services (theme,
 // shortcuts, ...) should instead be owned as member services.
+class PhEditorExtensions;
+
 class PhEditor : public QObject {
   Q_OBJECT
 
@@ -87,6 +92,11 @@ public:
   // QML bindings). No restart needed.
   Q_INVOKABLE bool setTheme(const QString &id);
 
+  // The engine, the way an MCP agent reaches it (see PhEngineBridge): what a
+  // plugin's QML reads and edits it through. Never null.
+  Q_PROPERTY(PhEngineBridge *engine READ engine CONSTANT)
+  PhEngineBridge *engine() const;
+
   bool initialize();
   void finalize();
   bool isInitialized() const { return _initialized; }
@@ -99,6 +109,13 @@ public:
   // host is attached, otherwise queued until one is (e.g. a plugin loaded by
   // the engine before the main window exists).
   void registerPanel(const PhPanelDescriptor &desc);
+
+  // What plugins add to the editor (panels, widgets, settings pages, editor
+  // modules), read once after the main window is up.
+  PhEditorExtensions *extensions() const { return _extensions.get(); }
+  // The QML a plugin gave for a PhMeta::Widget name; empty for none. What
+  // PropertyField asks before its own widgets.
+  Q_INVOKABLE QString widgetUrl(const QString &name) const;
 
   // Native QDialog hosting a QML form (see PhUserDialog), centered on the host.
   // Returns the form's `result` map, or an empty map on cancel.
@@ -271,5 +288,7 @@ private:
   std::unique_ptr<PhRhiSlotFlip> _rhiSlotFlip;
   PhEditorHost *_host = nullptr;
   std::vector<PhPanelDescriptor> _pendingPanels;
+  mutable std::unique_ptr<PhEngineBridge> _engine;
+  std::unique_ptr<PhEditorExtensions> _extensions;
   QString _activeDrag;
 };

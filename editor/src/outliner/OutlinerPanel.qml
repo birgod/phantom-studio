@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../common/controls"
+import PhantomEditor
 
 Rectangle {
     id: outlinerPanel

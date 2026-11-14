@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import "../common/controls"
+import PhantomEditor
 
 // What this build is. The values come from PhVersion (stamped in by CMake), so
 // nothing here spells out a name or a number -- except the credits, which are

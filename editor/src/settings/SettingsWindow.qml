@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import "../common/controls"
+import PhantomEditor
 import "../property"
 
 // Project and user settings.

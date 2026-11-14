@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import "../common/controls"
+import PhantomEditor
 import QtQuick.Layouts
 
 Rectangle {

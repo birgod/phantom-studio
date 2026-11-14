@@ -1,0 +1,76 @@
+#pragma once
+
+#include <QString>
+#include <QVariantList>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhEditor;
+class PhEditorPlugin;
+class QLibrary;
+
+// What plugins add to the editor, read from each active plugin's
+// [extensions.editor] table:
+//
+//   [extensions.editor]
+//   api = "1"                                       # PH_EDITOR_API_EPOCH
+//   panels = [{ id = "foo", title = "Foo", qml = "qml/FooPanel.qml",
+//               area = "Right", icon = "tool" }]
+//   widgets = { fooPicker = "qml/FooPicker.qml" }   # PhMeta::Widget names
+//   module.linux-x64 = "bin/linux-x64/libPhantomFoo.Editor.so"
+//
+// Three tiers, and most plugins need only the first: reflection metadata the
+// editor draws by itself (no table at all); QML from the bundle that reaches
+// the engine through editor.engine and imports PhantomEditor (panels, widgets,
+// a settings page); a C++ editor module (PhEditorPlugin) for what QML cannot.
+//
+// Paths are bundle-relative. Plugins are loaded once per run (turning one on
+// or off asks for a restart), so this is read once, after the main window.
+class PhEditorExtensions {
+public:
+  PhEditorExtensions();
+  ~PhEditorExtensions();
+
+  // Every active plugin's [extensions.editor].
+  void load(PhEditor &editor);
+  // One plugin's, given its table as TOML text (what load() reads from the
+  // plugin server).
+  void loadPlugin(PhEditor &editor, const std::string &plugin,
+                  const std::string &name, const std::string &bundleDir,
+                  const std::string &table);
+  // Before the engine goes down: each module's finalize, then its unmapping.
+  void unload();
+
+  // The QML file a plugin gave for a PhMeta::Widget name, as a URL; empty
+  // when no plugin did (the editor's own widgets are not in this table).
+  QString widgetUrl(const QString &name) const;
+  // A PhMeta::SettingsPage as the settings window loads it: relative to the
+  // bundle of the plugin that registered the section, and as given (one of
+  // the editor's own pages) for the engine's sections.
+  QString settingsPageUrl(const std::string &typeName,
+                          const QString &page) const;
+
+  // [{ plugin, kind: "panel"|"widget"|"module", name, source, error }] --
+  // what each plugin contributed, and why something it asked for is not there.
+  QVariantList contributions() const;
+
+private:
+  struct Module {
+    std::string plugin;
+    std::unique_ptr<QLibrary> library;
+    PhEditorPlugin *instance = nullptr;
+    void (*destroy)(PhEditorPlugin *) = nullptr;
+  };
+
+  void loadModule(PhEditor &editor, const std::string &plugin,
+                  const std::string &path);
+  void note(const std::string &plugin, const char *kind,
+            const std::string &name, const std::string &source,
+            const std::string &error = {});
+
+  std::map<QString, QString> _widgets;
+  std::vector<Module> _modules;
+  QVariantList _contributions;
+};

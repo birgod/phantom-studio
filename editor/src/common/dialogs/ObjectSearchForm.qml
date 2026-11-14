@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import "../controls"
+import PhantomEditor
 import QtQuick.Layouts
 
 // Object search form (see PhObjectField). Context props: `candidates`

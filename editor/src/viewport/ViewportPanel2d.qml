@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import "../common/controls"
+import PhantomEditor
 import Phantom 1.0
 
 // The editor's view of a 2D scene: select, move / turn / stretch with the

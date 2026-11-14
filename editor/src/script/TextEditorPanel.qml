@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import "../common/controls"
+import PhantomEditor
 
 // Editing surface for text and script assets. One panel per open document; the
 // document itself is `textEditorModel`, set per instance from PhMainWindow.

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../common/controls"
+import PhantomEditor
 
 // The open scenes, laid out the way pictures flow between them, and what each
 // output receives. A scene sits one column right of the scenes it draws with;

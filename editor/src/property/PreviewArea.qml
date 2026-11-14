@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Phantom 1.0
-import "../common/controls"
+import PhantomEditor
 import "../viewport"
 
 // Unity-style preview footer for PropertiesPanel: collapsible, shown only for

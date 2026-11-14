@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import "../common/controls"
+import PhantomEditor
 import QtQuick.Layouts
 
 // Single reflection-driven property editor row, shared by every inspectable
@@ -143,6 +143,24 @@ RowLayout {
         return editor
     }
 
+    // A row drawn outside the editor (a test, a dialog with no `editor`) has
+    // only the editor's own widgets.
+    function pluginWidgetUrl() {
+        return pMeta.widget && typeof editor !== "undefined"
+                ? editor.widgetUrl(pMeta.widget) : ""
+    }
+
+    // The editor's own widgets for a string, by PhMeta::Widget name.
+    readonly property var stringWidgets: ({
+        "path": pathEditor,
+        "serialPort": serialPortEditor,
+        "audioOutputDevice": audioDeviceEditor,
+        "audioInputDevice": audioDeviceEditor,
+        "audioBus": audioBusEditor,
+        "code": codeEditor,
+        "multiline": textAreaEditor
+    })
+
     function fullEditorFor() {
         if (pType === "ref")
             return pRefEditable ? refEditor : readonlyEditor
@@ -154,6 +172,10 @@ RowLayout {
             return secretEditor
         if (pReadonly)
             return readonlyEditor
+        // A widget a plugin's bundle gives ([extensions.editor] widgets),
+        // for a value of any type.
+        if (pluginWidgetUrl() !== "")
+            return pluginWidgetEditor
         switch (pType) {
         case "bool": return boolEditor
         case "enum": return enumEditor
@@ -163,19 +185,7 @@ RowLayout {
             return numberEditor
         case "float": case "double": return numberEditor
         case "string":
-            if (pMeta.widget === "path")
-                return pathEditor
-            if (pMeta.widget === "serialPort")
-                return serialPortEditor
-            if (pMeta.widget === "audioOutputDevice" || pMeta.widget === "audioInputDevice")
-                return audioDeviceEditor
-            if (pMeta.widget === "audioBus")
-                return audioBusEditor
-            if (pMeta.widget === "code")
-                return codeEditor
-            if (pMeta.widget === "multiline")
-                return textAreaEditor
-            return stringEditor
+            return stringWidgets[pMeta.widget] ?? stringEditor
         case "stringOptions":
             return pMeta.widget === "editableOptions" ? editableOptionsEditor
                                                      : optionsEditor
@@ -371,6 +381,24 @@ RowLayout {
         } }
 
     // Path opt-in via widget meta (+ optional pathMode/pathFilter).
+    // A plugin's widget: its root has `property var row` (this descriptor:
+    // value, meta, readonly, options ...) and the signals commit(value),
+    // editBegin() and editEnd().
+    Component { id: pluginWidgetEditor
+        Loader {
+            id: pluginWidget
+            Layout.fillWidth: true
+            source: field.pluginWidgetUrl()
+            onLoaded: item.row = Qt.binding(() => field.prop)
+            Connections {
+                target: pluginWidget.item
+                ignoreUnknownSignals: true
+                function onCommit(value) { field.doCommit(value) }
+                function onEditBegin() { field.doEditBegin() }
+                function onEditEnd() { field.doEditEnd() }
+            }
+        } }
+
     Component { id: pathEditor
         PhPathField {
             mode: pMeta.pathMode ?? "open"
