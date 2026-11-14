@@ -51,6 +51,7 @@ PhHttpRequestNode::PhHttpRequestNode() : _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
   addExecInput("trigger");
   addInput("body", "string");
+  addInput("url", "string");
   addOutput("status", "number");
   addOutput("response", "string");
   addExecOutput("done");
@@ -101,8 +102,12 @@ bool PhHttpRequestNode::prepareJob() {
   if (!detectTrigger(triggerValue))
     return false;
 
-  // Snapshot inputs/properties for the worker thread.
-  _impl->jobUrl = _impl->url;
+  // Snapshot inputs/properties for the worker thread. A URL on the input, made
+  // per request (Format Text), stands in for the property's.
+  const PhVariant urlValue = ins.size() > 2 ? ins[2]->value() : PhVariant();
+  const std::string url =
+      urlValue.isString() ? urlValue.toString() : std::string();
+  _impl->jobUrl = url.empty() ? _impl->url : url;
   _impl->jobMethod = _impl->method;
   _impl->jobContentType = _impl->contentType;
   _impl->jobBody = ins.size() > 1 ? ins[1]->value().toString() : "";

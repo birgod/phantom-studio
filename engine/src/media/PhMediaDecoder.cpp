@@ -6,6 +6,7 @@
 #include "PhLog.hpp"
 #include "PhVideoFramePool.hpp"
 #include "PhYuvConversion.hpp"
+#include <algorithm>
 #include <avbridge.h>
 #include <cstring>
 #include <libyuv/convert_argb.h>
@@ -420,6 +421,22 @@ static std::shared_ptr<PhImage> frameToRgba(const avb_video_frame &frame,
   return image;
 }
 
+// A path as the log may show it: a URL's password (a camera's
+// rtsp://user:password@host) as "***".
+static std::string redacted(const std::string &path) {
+  const size_t scheme = path.find("://");
+  if (scheme == std::string::npos)
+    return path;
+  const size_t start = scheme + 3;
+  const size_t end = std::min(path.find_first_of("/?#", start), path.size());
+  const size_t at = path.rfind('@', end == 0 ? 0 : end - 1);
+  const size_t colon = path.find(':', start);
+  if (at == std::string::npos || at < start || colon == std::string::npos ||
+      colon > at)
+    return path;
+  return path.substr(0, colon + 1) + "***" + path.substr(at);
+}
+
 // What decoded a frame, for the log: which of the two it was is otherwise
 // invisible -- both show the same picture.
 static const char *decodeDeviceName(avb_hardware_device device) {
@@ -512,7 +529,8 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
     } else {
       _impl->error = "open failed";
     }
-    PH_LOG_WARN("PhMediaDecoder: failed to open '{}': {}", path, _impl->error);
+    PH_LOG_WARN("PhMediaDecoder: failed to open '{}': {}", redacted(path),
+                _impl->error);
     return false;
   }
 
@@ -529,7 +547,7 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
     info.sampleRate = mi.audio.sample_rate;
     info.channels = mi.audio.channels;
   }
-  _impl->path = path;
+  _impl->path = redacted(path); // for the log only
   _impl->decodeDeviceLogged = false;
   return true;
 }

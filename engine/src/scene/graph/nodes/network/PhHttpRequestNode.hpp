@@ -6,7 +6,8 @@
 #include <string>
 
 // Performs an HTTP(S) request when executed. The blocking request runs off the
-// graph thread. Inputs: "trigger" (exec), "body" (POST payload). Outputs:
+// graph thread. Inputs: "trigger" (exec), "body" (POST payload), "url" (when
+// not empty, instead of the property: a URL made per request). Outputs:
 // "status" (int), "response" (body), "done" and "failed" (exec).
 class PH_API PhHttpRequestNode : public PhAsyncGraphNode {
 private:

@@ -41,6 +41,10 @@ public:
 
   using Handler = std::function<void(const Request &, Reply &)>;
   using SseHandler = std::function<void(PhHttpSseSink &)>;
+  // Writes the next bytes of a streamed response; false once the client has
+  // gone or the server is stopping. Zero bytes only asks whether to go on.
+  using StreamWriter = std::function<bool(const char *, size_t)>;
+  using StreamHandler = std::function<void(const Request &, StreamWriter &)>;
 
   PhHttpServer();
   ~PhHttpServer();
@@ -53,6 +57,13 @@ public:
   void put(const std::string &pattern, Handler handler);
   void del(const std::string &pattern, Handler handler);
   void sse(const std::string &pattern, SseHandler handler);
+  // A GET answered as it goes (chunked), for as long as the handler keeps
+  // writing: a Motion JPEG, a log's tail. The handler runs on a connection's
+  // thread and must return once its writer says false -- stop() waits for it
+  // -- so one that waits for something to send asks the writer (zero bytes)
+  // now and then.
+  void stream(const std::string &pattern, const std::string &contentType,
+              StreamHandler handler);
 
   // Serve over HTTPS. Must be called before start().
   bool enableTls(const std::string &certPath, const std::string &keyPath);

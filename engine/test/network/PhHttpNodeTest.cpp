@@ -1,13 +1,20 @@
 #include "PhEndpoint.hpp"
+#include "PhFormatTextNode.hpp"
 #include "PhGraphPort.hpp"
+#include "PhHttpClient.hpp"
 #include "PhHttpRequestNode.hpp"
 #include "PhHttpServer.hpp"
+#include "PhImage.hpp"
 #include "PhIpAddress.hpp"
+#include "PhMjpegServerNode.hpp"
 #include "PhVariant.hpp"
+#include <atomic>
 #include <chrono>
 #include <gtest/gtest.h>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -170,4 +177,204 @@ TEST_F(HttpFixture, NoTriggerNoRequest) {
   EXPECT_EQ(responseOf(node), "");
 
   node.stop();
+}
+
+// A URL made per request -- a count's type and class into the query, as the
+// parking web's insertAction wants it -- goes where the input says, not to
+// the property's.
+TEST(PhHttpRequestNode, TheUrlInputStandsInForTheProperty) {
+  PhHttpServer server;
+  std::mutex mutex;
+  std::vector<std::string> asked;
+  server.get("/api/insertAction", [&](const PhHttpServer::Request &request,
+                                      PhHttpServer::Reply &reply) {
+    std::lock_guard lock(mutex);
+    asked.push_back(request.param("type") + " " + request.param("category") +
+                    " " + request.param("count"));
+    reply.set(200, R"({"ok":true})", "application/json");
+  });
+  ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+  const std::string base = "http://127.0.0.1:" + std::to_string(server.port());
+
+  PhFormatTextNode url;
+  url.setFormat(base + "/api/insertAction?type={a}&category={b}&count={c}");
+  url.setUrlEncode(true);
+  PhHttpRequestNode request;
+  request.setUrl(base + "/nowhere");
+  request.start();
+  int pulse = 0;
+  for (const auto &[type, category] :
+       {std::pair{"enter", "car"}, std::pair{"exit", "truck"}}) {
+    url.findInput("a")->setValue(PhVariant(std::string(type)));
+    url.findInput("b")->setValue(PhVariant(std::string(category)));
+    url.findInput("c")->setValue(PhVariant(1.0));
+    url.process();
+    request.findInput("url")->setValue(url.findOutput("text")->value());
+    const int before = donePulseOf(request);
+    // An exec output counts its pulses: each is a new value.
+    request.findInput("trigger")->receivePulse(PhVariant(++pulse));
+    for (int i = 0; i < 300 && donePulseOf(request) == before; ++i) {
+      request.process();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_EQ(statusOf(request), 200);
+  }
+  request.stop();
+  server.stop();
+  std::lock_guard lock(mutex);
+  EXPECT_EQ(asked, (std::vector<std::string>{"enter car 1", "exit truck 1"}));
+}
+
+TEST(PhFormatTextNode, PutsTheValuesInThePattern) {
+  PhFormatTextNode node;
+  node.setFormat("{a} went {b} {c} times {{literally}} {e}");
+  node.findInput("a")->setValue(PhVariant(std::string("a car")));
+  node.findInput("b")->setValue(PhVariant(std::string("in&out")));
+  node.findInput("c")->setValue(PhVariant(3.0));
+  node.process();
+  EXPECT_EQ(node.findOutput("text")->value().toString(),
+            "a car went in&out 3 times {literally} {e}");
+  node.setUrlEncode(true);
+  node.process();
+  EXPECT_EQ(node.findOutput("text")->value().toString(),
+            "a%20car went in%26out 3 times {literally} {e}");
+  node.findInput("c")->setValue(PhVariant(2.5));
+  node.process();
+  EXPECT_NE(node.findOutput("text")->value().toString().find("2.5"),
+            std::string::npos);
+}
+
+// ── Streamed responses ─────────────────────────────────────────────────────
+
+namespace {
+
+// A port nothing is on, for a node that takes a fixed one.
+uint16_t freePort() {
+  PhHttpServer probe;
+  probe.get("/", [](const PhHttpServer::Request &, PhHttpServer::Reply &) {});
+  EXPECT_TRUE(probe.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+  const uint16_t port = probe.port();
+  probe.stop();
+  return port;
+}
+
+size_t countOf(const std::string &text, const std::string &what) {
+  size_t n = 0;
+  for (size_t at = text.find(what); at != std::string::npos;
+       at = text.find(what, at + what.size()))
+    ++n;
+  return n;
+}
+
+} // namespace
+
+// What a handler writes arrives as it is written; a handler that waits for
+// something to send is let go when the server stops, rather than holding the
+// stop up.
+TEST(PhHttpServer, StreamsAsItWritesAndLetsAWaitingHandlerGo) {
+  PhHttpServer server;
+  server.stream("/count", "text/plain",
+                [](const PhHttpServer::Request &,
+                   PhHttpServer::StreamWriter &write) {
+                  for (int i = 0; i < 3; ++i) {
+                    const std::string line = std::to_string(i) + "\n";
+                    if (!write(line.data(), line.size()))
+                      return;
+                  }
+                });
+  std::atomic<bool> waiting{false};
+  server.stream("/wait", "text/plain",
+                [&](const PhHttpServer::Request &,
+                    PhHttpServer::StreamWriter &write) {
+                  waiting = true;
+                  while (write(nullptr, 0))
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                });
+  ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+  const std::string base = "http://127.0.0.1:" + std::to_string(server.port());
+
+  PhHttpClient client(base);
+  std::string got;
+  EXPECT_EQ(client.getStream("/count",
+                             [&](const char *data, size_t size) {
+                               got.append(data, size);
+                               return true;
+                             }),
+            200);
+  EXPECT_EQ(got, "0\n1\n2\n");
+
+  std::thread watcher([&] {
+    PhHttpClient c(base);
+    c.setReadTimeout(5);
+    c.getStream("/wait", [](const char *, size_t) { return true; });
+  });
+  for (int i = 0; i < 200 && !waiting; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  ASSERT_TRUE(waiting);
+  const auto began = std::chrono::steady_clock::now();
+  server.stop();
+  EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(2));
+  watcher.join();
+}
+
+// Each new picture reaches a client watching as a JPEG part of a
+// multipart/x-mixed-replace stream; pictures wider than the most are shrunk;
+// stopping the graph lets the client go.
+TEST(PhMjpegServerNode, SendsEachNewPictureToItsClients) {
+  PhMjpegServerNode node;
+  const uint16_t port = freePort();
+  node.setPort(port);
+  node.setMaxRate(0.0f);
+  node.setMaxWidth(32);
+  node.start();
+  ASSERT_EQ(node.findOutput("error")->value().toString(), "");
+
+  std::mutex mutex;
+  std::string got;
+  std::atomic<bool> enough{false};
+  std::thread viewer([&] {
+    PhHttpClient c("http://127.0.0.1:" + std::to_string(port));
+    c.setReadTimeout(5);
+    c.getStream("/video_feed", [&](const char *data, size_t size) {
+      std::lock_guard lock(mutex);
+      got.append(data, size);
+      if (countOf(got, "--frame\r\n") >= 3)
+        enough = true;
+      return !enough;
+    });
+  });
+  for (int i = 0; i < 300 && node.clientCount() == 0; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  ASSERT_EQ(node.clientCount(), 1);
+
+  for (int i = 0; i < 100 && !enough; ++i) {
+    auto picture = std::make_shared<PhImage>(64, 48, PhPixelFormat::RGB8);
+    for (int y = 0; y < 48; ++y)
+      for (int x = 0; x < 64; ++x)
+        picture->setPixel(x, y, PhColor(i % 2 ? 1.0f : 0.0f, 0.5f, 0.2f, 1.0f));
+    node.findInput("image")->setValue(PhVariant(picture));
+    node.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  viewer.join();
+  ASSERT_TRUE(enough);
+  {
+    std::lock_guard lock(mutex);
+    const size_t part = got.find("\r\n\r\n");
+    ASSERT_NE(part, std::string::npos);
+    EXPECT_NE(got.find("Content-Type: image/jpeg"), std::string::npos);
+    const std::string jpeg = got.substr(part + 4);
+    ASSERT_GE(jpeg.size(), 2u);
+    EXPECT_EQ(static_cast<uint8_t>(jpeg[0]), 0xff);
+    EXPECT_EQ(static_cast<uint8_t>(jpeg[1]), 0xd8);
+    PhImage decoded;
+    const size_t length = got.find("\r\n--frame", part);
+    ASSERT_TRUE(decoded.load(reinterpret_cast<const uint8_t *>(jpeg.data()),
+                             length - part - 4));
+    EXPECT_EQ(decoded.width(), 32);
+    EXPECT_EQ(decoded.height(), 24);
+  }
+  const auto began = std::chrono::steady_clock::now();
+  node.stop();
+  EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(2));
 }

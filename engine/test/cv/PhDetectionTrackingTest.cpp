@@ -504,9 +504,12 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
     GTEST_SKIP() << "PHANTOM_GATE_CLIPS is not set";
   const std::filesystem::path base =
       std::filesystem::path(manifest).parent_path();
+  // A URL (a camera's rtsp://) as it is; a relative path from the manifest's
+  // folder.
   const auto resolve = [&](const std::string &p) {
     const std::filesystem::path q(p);
-    return q.is_absolute() ? q : base / q;
+    return q.is_absolute() || p.find("://") != std::string::npos ? q
+                                                                 : base / q;
   };
   const char *logDir = std::getenv("PHANTOM_GATE_LOG");
   const auto j = nlohmann::json::parse(std::ifstream(manifest));

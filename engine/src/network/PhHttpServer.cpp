@@ -1,8 +1,10 @@
 #include "PhHttpServer.hpp"
 #include "PhHttpSseSink.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <httplib.h>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -42,6 +44,12 @@ struct Route {
 struct SseRoute {
   std::string pattern;
   PhHttpServer::SseHandler handler;
+};
+
+struct StreamRoute {
+  std::string pattern;
+  std::string contentType;
+  PhHttpServer::StreamHandler handler;
 };
 
 PhHttpServer::Request toRequest(const httplib::Request &req) {
@@ -93,6 +101,27 @@ void installSse(httplib::Server &server, const SseRoute &route) {
   });
 }
 
+void installStream(httplib::Server &server, const StreamRoute &route,
+                   const std::shared_ptr<std::atomic<bool>> &stopping) {
+  server.Get(route.pattern, [route, stopping](const httplib::Request &req,
+                                              httplib::Response &res) {
+    res.set_chunked_content_provider(
+        route.contentType,
+        [handler = route.handler, request = toRequest(req),
+         stopping](size_t /*offset*/, httplib::DataSink &sink) {
+          PhHttpServer::StreamWriter write = [&](const char *data,
+                                                 size_t size) {
+            if (*stopping || (sink.is_writable && !sink.is_writable()))
+              return false;
+            return size == 0 || sink.write(data, size);
+          };
+          handler(request, write);
+          sink.done();
+          return true;
+        });
+  });
+}
+
 } // namespace
 
 struct PhHttpServer::Impl {
@@ -100,6 +129,11 @@ struct PhHttpServer::Impl {
   std::jthread thread;
   std::vector<Route> routes;
   std::vector<SseRoute> sseRoutes;
+  std::vector<StreamRoute> streamRoutes;
+  // Read by streamed responses' writers, so they end before stop() waits for
+  // them.
+  std::shared_ptr<std::atomic<bool>> stopping =
+      std::make_shared<std::atomic<bool>>(false);
   std::string certPath;
   std::string keyPath;
   bool tls = false;
@@ -124,6 +158,11 @@ void PhHttpServer::del(const std::string &pattern, Handler handler) {
 }
 void PhHttpServer::sse(const std::string &pattern, SseHandler handler) {
   _impl->sseRoutes.push_back({pattern, std::move(handler)});
+}
+void PhHttpServer::stream(const std::string &pattern,
+                          const std::string &contentType,
+                          StreamHandler handler) {
+  _impl->streamRoutes.push_back({pattern, contentType, std::move(handler)});
 }
 
 bool PhHttpServer::enableTls(const std::string &certPath,
@@ -154,6 +193,10 @@ bool PhHttpServer::start(const PhEndpoint &endpoint) {
   }
   for (const auto &route : _impl->sseRoutes) {
     installSse(*_impl->server, route);
+  }
+  *_impl->stopping = false;
+  for (const auto &route : _impl->streamRoutes) {
+    installStream(*_impl->server, route, _impl->stopping);
   }
 
   // ⚠️ Not the library's default, SO_REUSEPORT: a second server on the port
@@ -193,6 +236,8 @@ bool PhHttpServer::start(const PhEndpoint &endpoint) {
 }
 
 void PhHttpServer::stop() {
+  // Streamed responses first: the server waits for their handlers.
+  *_impl->stopping = true;
   if (_impl->server) {
     _impl->server->stop();
   }

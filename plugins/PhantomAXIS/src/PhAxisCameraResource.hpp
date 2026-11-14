@@ -1,17 +1,27 @@
 #pragma once
 
 #include <PhDeviceResource.hpp>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 
+// How the picture comes from the camera.
+enum class PhAxisStream : uint8_t {
+  Mjpeg, // Motion JPEG over HTTP: each picture whole, more bytes
+  H264,  // H.264 over RTSP: a tenth of the bytes, decoded here
+};
+
 // An AXIS network camera as a device asset, over VAPIX.
 //
 // What it offers:
-//   "Color"  camera sensor (PhCameraSensor): the camera's Motion JPEG
-//            (axis-cgi/mjpg/video.cgi) at the resolution, rate and
-//            compression asked for, as decoded (RGB8), with intrinsics from
-//            the horizontal field of view
+//   "Color"  camera sensor (PhCameraSensor): the camera's video at the
+//            resolution, rate and compression asked for, with intrinsics from
+//            the horizontal field of view. Either Motion JPEG over HTTP
+//            (axis-cgi/mjpg/video.cgi; RGB8), or H.264 over RTSP
+//            (axis-media/media.amp), decoded on the GPU where it can be --
+//            a tenth of the bytes at 1080p, which two cameras over Wi-Fi
+//            want
 //
 // The connection is opened while anything uses the asset, and opened again
 // when it drops: a camera rebooting, a cable pulled. The model and AXIS OS
@@ -42,6 +52,11 @@ public:
   void setPort(int port);
   std::string getUser() const;
   void setUser(const std::string &user);
+  PhAxisStream getStream() const;
+  void setStream(PhAxisStream stream);
+  // The camera's RTSP port, for H.264 (554 unless changed on the camera).
+  int getRtspPort() const;
+  void setRtspPort(int port);
 
   // "1920x1080"; empty is the camera's own default.
   std::string getResolution() const;
@@ -66,7 +81,8 @@ public:
   // Pictures received since it was opened.
   uint64_t getFrameCount() const;
 
-  // The request the picture comes from, path and query.
+  // The request the picture comes from, path and query: video.cgi's or
+  // media.amp's, as the stream is.
   std::string videoUri() const;
 
 protected:

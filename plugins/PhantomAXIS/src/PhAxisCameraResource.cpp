@@ -5,11 +5,13 @@
 #include <PhImage.hpp>
 #include <PhImageOps.hpp>
 #include <PhLog.hpp>
+#include <PhMediaDecoder.hpp>
 #include <PhReflection.hpp>
 #include <PhSensors.hpp>
 #include <PhSettingsServer.hpp>
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <mutex>
@@ -21,6 +23,8 @@ struct Settings {
   std::string host;
   int port = 80;
   std::string user = "root";
+  PhAxisStream stream = PhAxisStream::Mjpeg;
+  int rtspPort = 554;
   std::string resolution = "1920x1080";
   int fps = 15;
   int compression = -1;
@@ -28,9 +32,12 @@ struct Settings {
   float horizontalFov = 90.0f;
 };
 
+// video.cgi and media.amp take the same parameters.
 std::string videoUriOf(const Settings &s) {
-  std::string uri = "/axis-cgi/mjpg/video.cgi?camera=" +
-                    std::to_string(std::max(s.channel, 1));
+  std::string uri = s.stream == PhAxisStream::H264
+                        ? "/axis-media/media.amp?videocodec=h264&camera="
+                        : "/axis-cgi/mjpg/video.cgi?camera=";
+  uri += std::to_string(std::max(s.channel, 1));
   if (!s.resolution.empty())
     uri += "&resolution=" + s.resolution;
   if (s.fps > 0)
@@ -38,6 +45,33 @@ std::string videoUriOf(const Settings &s) {
   if (s.compression >= 0)
     uri += "&compression=" + std::to_string(std::min(s.compression, 100));
   return uri;
+}
+
+// For a user or password in a URL (RFC 3986's unreserved left as they are).
+std::string urlEncoded(const std::string &text) {
+  std::string out;
+  for (const char ch : text) {
+    const auto c = static_cast<unsigned char>(ch);
+    if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~') {
+      out += static_cast<char>(c);
+    } else {
+      static constexpr char kHex[] = "0123456789ABCDEF";
+      out += '%';
+      out += kHex[c >> 4];
+      out += kHex[c & 15];
+    }
+  }
+  return out;
+}
+
+// The RTSP URL, the user and password in it: the decoder takes them out and
+// answers the camera's challenge with them (libavbridge's Media Foundation
+// network source). Never logged as it is.
+std::string rtspUrlOf(const Settings &s, const std::string &password) {
+  std::string url = "rtsp://";
+  if (!s.user.empty())
+    url += urlEncoded(s.user) + ":" + urlEncoded(password) + "@";
+  return url + s.host + ":" + std::to_string(s.rtspPort) + videoUriOf(s);
 }
 
 std::string passwordFor(const std::string &user, const std::string &host) {
@@ -92,7 +126,11 @@ struct PhAxisCameraResource::Impl {
     if (!image->load(reinterpret_cast<const uint8_t *>(jpeg.data()),
                      jpeg.size()))
       return;
-    // As the decoder gives it (RGB8, what a colour camera frame is); only
+    publish(std::move(image), fov);
+  }
+
+  void publish(std::shared_ptr<PhImage> image, float fov) {
+    // As the decoder gives it (RGB8 from a JPEG, RGBA8 from H.264); only
     // something else is converted.
     const PhPixelFormat format = image->format();
     std::shared_ptr<const PhImage> picture =
@@ -107,6 +145,37 @@ struct PhAxisCameraResource::Impl {
     frame.image = std::move(picture);
     color->publish(std::move(frame));
     owner->setStreaming(true);
+  }
+
+  // H.264 over RTSP until it ends, is stopped, or a setting changes; then a
+  // pause before the next try, unless it was a setting.
+  void receiveH264(std::stop_token stop, const Settings &s, uint64_t made,
+                   const std::string &name) {
+    PhMediaDecoder decoder;
+    status().info("Opening " + name + "'s H.264 at " + s.host + ":" +
+                  std::to_string(s.rtspPort) + "...");
+    if (!decoder.open(rtspUrlOf(s, passwordFor(s.user, s.host)), true,
+                      false)) {
+      status().error("The camera's RTSP stream does not open: " +
+                     decoder.lastError());
+      owner->setStreaming(false);
+      pause(stop, 2.0);
+      return;
+    }
+    status().ok("Receiving H.264 from " + name + " at " + s.host + ".");
+    while (!stop.stop_requested() && generation == made) {
+      auto picture = decoder.readVideoFrame();
+      if (!picture)
+        break;
+      publish(std::move(picture), s.horizontalFov);
+    }
+    decoder.close();
+    owner->setStreaming(false);
+    if (stop.stop_requested() || generation != made)
+      return;
+    status().warning("The RTSP stream from " + s.host +
+                     " ended; trying again.");
+    pause(stop, 1.0);
   }
 
   void run(std::stop_token stop) {
@@ -148,12 +217,17 @@ struct PhAxisCameraResource::Impl {
                       info->firmware);
       }
 
+      const std::string name =
+          info->model.empty() ? std::string("the camera") : info->model;
+      if (s.stream == PhAxisStream::H264) {
+        receiveH264(stop, s, made, name);
+        continue;
+      }
+
       PhAxisMjpegParser parser(
           [&](std::string_view jpeg) { publish(jpeg, s.horizontalFov); });
-      status().ok(
-          "Receiving from " +
-          (info->model.empty() ? std::string("the camera") : info->model) +
-          " at " + s.host + ".");
+      status().ok("Receiving Motion JPEG from " + name + " at " + s.host +
+                  ".");
       const int answered =
           client.stream(videoUriOf(s), [&](const char *data, size_t size) {
             if (stop.stop_requested() || generation != made)
@@ -220,6 +294,9 @@ void PhAxisCameraResource::onDisable() {
   }
 PH_AXIS_SETTING(int, getPort, setPort, port, "port",
                 std::clamp(value, 1, 65535))
+PH_AXIS_SETTING(PhAxisStream, getStream, setStream, stream, "stream", value)
+PH_AXIS_SETTING(int, getRtspPort, setRtspPort, rtspPort, "rtspPort",
+                std::clamp(value, 1, 65535))
 PH_AXIS_SETTING(int, getFrameRate, setFrameRate, fps, "frameRate",
                 std::clamp(value, 0, 60))
 PH_AXIS_SETTING(int, getCompression, setCompression, compression, "compression",
@@ -271,6 +348,11 @@ std::string PhAxisCameraResource::videoUri() const {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhAxisStream>("AxisStream")
+      .module("AXIS")
+      .value("MJPEG", PhAxisStream::Mjpeg)
+      .value("H264", PhAxisStream::H264);
+
   PhType<PhAxisCameraResource>("AxisCameraResource")
       .module("AXIS")
       .constructor<>()
@@ -293,6 +375,18 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The camera's user. Its password is in the AXIS settings under "
             "\"user@host\" (or \"host\"), never in the project.")
+      .property("stream", &PhAxisCameraResource::getStream,
+                &PhAxisCameraResource::setStream)
+      .meta(PhMeta::Description,
+            "MJPEG: Motion JPEG over HTTP, each picture whole. H264: H.264 "
+            "over RTSP, a tenth of the bytes, decoded here (on the GPU where "
+            "it can be) -- for 1080p from several cameras over Wi-Fi.")
+      .property("rtspPort", &PhAxisCameraResource::getRtspPort,
+                &PhAxisCameraResource::setRtspPort)
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 65535)
+      .meta(PhMeta::Description,
+            "The camera's RTSP port, for H264: 554 unless changed on it.")
       .property("resolution", &PhAxisCameraResource::getResolution,
                 &PhAxisCameraResource::setResolution)
       .meta(PhMeta::Description,

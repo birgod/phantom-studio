@@ -304,6 +304,56 @@ TEST(PhAxisCameraResource, PublishesTheCamerasPictures) {
   EXPECT_EQ(fake.streams, streams);
 }
 
+// The request each stream comes from: video.cgi for Motion JPEG, media.amp
+// for H.264, with the same parameters.
+TEST(PhAxisCameraResource, AsksForTheStreamChosen) {
+  PhAxisCameraResource camera;
+  camera.setResolution("1920x1080");
+  camera.setFrameRate(15);
+  EXPECT_EQ(camera.videoUri(),
+            "/axis-cgi/mjpg/video.cgi?camera=1&resolution=1920x1080&fps=15");
+  camera.setStream(PhAxisStream::H264);
+  camera.setCompression(30);
+  EXPECT_EQ(camera.videoUri(), "/axis-media/media.amp?videocodec=h264&camera=1"
+                               "&resolution=1920x1080&fps=15&compression=30");
+}
+
+// H.264 over RTSP, behind the camera's authentication, through the engine's
+// decoder. Needs an RTSP server: PHANTOM_AXIS_RTSP_PORT names the port of one
+// on 127.0.0.1 that serves axis-media/media.amp to root / pass (mediamtx with
+// a publisher, for instance); without it, skipped.
+TEST(PhAxisCameraResource, ReceivesH264OverRtsp) {
+  const char *rtspPort = std::getenv("PHANTOM_AXIS_RTSP_PORT");
+  if (!rtspPort || !*rtspPort)
+    GTEST_SKIP() << "PHANTOM_AXIS_RTSP_PORT is not set";
+  FakeCamera fake; // the VAPIX side: what the camera is
+#ifdef _WIN32
+  _putenv_s("PHANTOM_AXIS_PASSWORD", "pass");
+#else
+  setenv("PHANTOM_AXIS_PASSWORD", "pass", 1);
+#endif
+  PhAxisCameraResource camera;
+  camera.setHost("127.0.0.1");
+  camera.setPort(fake.port());
+  camera.setStream(PhAxisStream::H264);
+  camera.setRtspPort(std::atoi(rtspPort));
+  camera.setResolution("");
+  camera.setFrameRate(0);
+  const auto color = camera.find<PhCameraSensor>("Color");
+  ASSERT_TRUE(color);
+  camera.enable();
+  ASSERT_TRUE(waitFor([&] { return camera.getFrameCount() >= 10; }, 15000))
+      << camera.getStatus().message;
+  const auto frame = color->latest();
+  ASSERT_TRUE(frame && frame->image);
+  EXPECT_GT(frame->image->width(), 0);
+  EXPECT_NE(camera.getStatus().message.find("H.264"), std::string::npos)
+      << camera.getStatus().message;
+  const auto began = std::chrono::steady_clock::now();
+  camera.disable();
+  EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(4));
+}
+
 // A camera that is not there is said to be so, and does not hold up being
 // let go.
 TEST(PhAxisCameraResource, SaysWhenTheCameraIsNotThere) {
