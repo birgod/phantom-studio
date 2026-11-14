@@ -1,9 +1,11 @@
 #pragma once
 
-#include <PhMediaResource.hpp>
+#include <PhDeviceResource.hpp>
 #include <PhVideoFrame.hpp>
 #include <memory>
 #include <string>
+
+class PhMediaSource;
 
 // An NDI stream as a project resource.
 //
@@ -17,7 +19,7 @@
 // stream, so two connections to it) is answered underneath instead: the
 // receiver comes from PhNdiSources, keyed by name, so two resources naming one
 // stream share one connection.
-class PhNdiInputResource : public PhMediaResource {
+class PhNdiInputResource : public PhDeviceResource {
 public:
   PhNdiInputResource();
   ~PhNdiInputResource() override;
@@ -44,10 +46,7 @@ public:
 
   // The shared receiver. Two resources naming one stream already share one
   // connection (PhNdiSources), so this hands out what is running.
-  std::shared_ptr<PhMediaSource> openSource() override;
-
-  // A capture: a stream has only "now", nothing to seek to.
-  bool isPositioned() const override { return false; }
+  std::shared_ptr<PhMediaSource> openSource();
 
 protected:
   void onEnable() override;

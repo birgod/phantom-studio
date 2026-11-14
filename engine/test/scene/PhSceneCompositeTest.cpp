@@ -3,6 +3,7 @@
 #include <PhCanvasLayerComponent.hpp>
 #include <PhCropEditLayerComponent.hpp>
 #include <PhCursor.hpp>
+#include <PhDeviceResource.hpp>
 #include <PhEvent.hpp>
 #include <PhFileFontResource.hpp>
 #include <PhImageTextureResource.hpp>
@@ -10,7 +11,7 @@
 #include <PhLayerComponent.hpp>
 #include <PhLayerRenderTarget.hpp>
 #include <PhMediaPlayerLayerComponent.hpp>
-#include <PhMediaResource.hpp>
+#include <PhMediaService.hpp>
 #include <PhMediaSource.hpp>
 #include <PhRendererLayerComponent.hpp>
 #include <PhSceneComposite.hpp>
@@ -97,10 +98,13 @@ public:
   ~CountingLayer() override { ++destroyed; }
 };
 
-class EmptyMediaResource : public PhMediaResource {
+class EmptyMediaResource : public PhDeviceResource {
 public:
-  std::shared_ptr<PhMediaSource> openSource() override { return {}; }
-  bool isPositioned() const override { return false; }
+  EmptyMediaResource() {
+    setServices(
+        {std::make_shared<PhMediaService>([this] { return openSource(); })});
+  }
+  std::shared_ptr<PhMediaSource> openSource() { return {}; }
 };
 
 } // namespace

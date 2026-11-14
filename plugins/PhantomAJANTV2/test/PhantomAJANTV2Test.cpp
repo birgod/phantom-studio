@@ -4,10 +4,11 @@
 #include "PhAjaOutputTarget.hpp"
 #include "PhAjaVideoConverter.hpp"
 
+#include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhImage.hpp>
 #include <PhMediaPlayerLayerComponent.hpp>
-#include <PhMediaResource.hpp>
+#include <PhMediaService.hpp>
 #include <PhTextureResource.hpp>
 #include <gtest/gtest.h>
 
@@ -37,12 +38,15 @@ protected:
 
 bool PhantomAJANTV2Test::_engineReady = false;
 
-struct OpenCaptureResource : PhMediaResource {
+struct OpenCaptureResource : public PhDeviceResource {
+public:
   explicit OpenCaptureResource(std::shared_ptr<PhAjaCapture> value)
-      : capture(std::move(value)) {}
+      : capture(std::move(value)) {
+    setServices(
+        {std::make_shared<PhMediaService>([this] { return openSource(); })});
+  }
 
-  std::shared_ptr<PhMediaSource> openSource() override { return capture; }
-  bool isPositioned() const override { return false; }
+  std::shared_ptr<PhMediaSource> openSource() { return capture; }
 
   std::shared_ptr<PhAjaCapture> capture;
 };

@@ -2,6 +2,7 @@
 #include "PhDeckLinkCapture.hpp"
 #include "PhDeckLinkCaptures.hpp"
 #include <PhImage.hpp>
+#include <PhMediaService.hpp>
 #include <PhReflection.hpp>
 #include <chrono>
 
@@ -54,7 +55,12 @@ struct PhDeckLinkInputResource::Impl {
 };
 
 PhDeckLinkInputResource::PhDeckLinkInputResource()
-    : _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {
+  // Read as a media source (sound and timecode with the picture), not as a
+  // sensor.
+  setServices(
+      {std::make_shared<PhMediaService>([this] { return openSource(); })});
+}
 
 PhDeckLinkInputResource::~PhDeckLinkInputResource() = default;
 
@@ -206,7 +212,8 @@ PH_REGISTRATION {
   PhType<PhDeckLinkInputResource>("DeckLinkInputResource")
       .module("DeckLink")
       .constructor<>()
-      .base_class<PhMediaResource>()
+      .base_class<PhDeviceResource>()
+      .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#ff9d5c")
       .method("getDeviceOptions", &PhDeckLinkInputResource::getDeviceOptions)

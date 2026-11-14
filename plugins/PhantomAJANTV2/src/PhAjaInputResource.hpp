@@ -1,12 +1,14 @@
 #pragma once
 
-#include <PhMediaResource.hpp>
+#include <PhDeviceResource.hpp>
 #include <PhVideoFrame.hpp>
 
 #include <memory>
 #include <string>
 
-class PhAjaInputResource : public PhMediaResource {
+class PhMediaSource;
+
+class PhAjaInputResource : public PhDeviceResource {
 public:
   PhAjaInputResource();
   ~PhAjaInputResource() override;
@@ -38,10 +40,7 @@ public:
   uint64_t frameCount() const;
   PhVideoFrame acquireFrame() const;
   int readAudio(float *out, int frames, int channels);
-  std::shared_ptr<PhMediaSource> openSource() override;
-
-  // A capture: a card has only "now", nothing to seek to.
-  bool isPositioned() const override { return false; }
+  std::shared_ptr<PhMediaSource> openSource();
 
 protected:
   void onEnable() override;

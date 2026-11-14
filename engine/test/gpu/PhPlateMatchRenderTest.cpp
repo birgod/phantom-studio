@@ -1,6 +1,7 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhCameraSourceLayerComponent.hpp>
 #include <PhCanvasLayerComponent.hpp>
+#include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhFrameStamp.hpp>
 #include <PhGpuCommandBuffer.hpp>
@@ -11,7 +12,7 @@
 #include <PhLayer.hpp>
 #include <PhLightComponent3d.hpp>
 #include <PhMediaPlayerLayerComponent.hpp>
-#include <PhMediaResource.hpp>
+#include <PhMediaService.hpp>
 #include <PhMediaSource.hpp>
 #include <PhMesh3dResource.hpp>
 #include <PhMeshComponent3d.hpp>
@@ -106,11 +107,14 @@ private:
   uint64_t _count = 0;
 };
 
-class PlateResource : public PhMediaResource {
+class PlateResource : public PhDeviceResource {
 public:
+  PlateResource() {
+    setServices(
+        {std::make_shared<PhMediaService>([this] { return openSource(); })});
+  }
   std::shared_ptr<PlateSource> source = std::make_shared<PlateSource>();
-  std::shared_ptr<PhMediaSource> openSource() override { return source; }
-  bool isPositioned() const override { return false; }
+  std::shared_ptr<PhMediaSource> openSource() { return source; }
 };
 
 class TrackerDevice : public PhSensorSourceResource {

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhApi.hpp"
-#include "PhResource.hpp"
+#include "PhDeviceResource.hpp"
 #include <memory>
 #include <string>
 
@@ -25,7 +25,7 @@ class PhAudioBuffer;
  * thread drains what was captured into one PhAudioBuffer block per tick. To
  * hear an input in the mix, see PhAudioInputLayerComponent.
  */
-class PH_API PhMicrophoneResource : public PhResource {
+class PH_API PhMicrophoneResource : public PhDeviceResource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

@@ -61,13 +61,14 @@ public:
   // for a media asset.
   std::string sensorChoices() const;
 
-  // Whether the source is a device (what shows the sensor row) and whether it
-  // has a position (a movie: what shows the transport rows). Neither needs the
-  // source open.
+  // Whether the source is a device read through its sensors (what shows the
+  // sensor row; a device with a PhMediaService is not) and whether it has a
+  // position (a movie: what shows the transport rows). Neither needs the source
+  // open.
   bool isDeviceSource() const;
   bool isPositioned() const;
 
-  // Whether an asset of this type can be a source: a media input, or a device
+  // Whether an asset of this type can be a source: a media file, or a device
   // whose preview is a live picture (PhMeta::AssetPreview "media").
   static bool isSourceType(const std::string &typeName);
   // The project's assets that can be a source -- media inputs and devices that

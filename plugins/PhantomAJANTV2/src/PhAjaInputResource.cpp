@@ -1,6 +1,7 @@
 #include "PhAjaInputResource.hpp"
 #include "PhAjaCapture.hpp"
 #include "PhAjaCaptures.hpp"
+#include <PhMediaService.hpp>
 
 #include <PhReflection.hpp>
 
@@ -58,7 +59,12 @@ bool optionListContains(const std::string &options, const std::string &value) {
 
 } // namespace
 
-PhAjaInputResource::PhAjaInputResource() : _impl(std::make_unique<Impl>()) {}
+PhAjaInputResource::PhAjaInputResource() : _impl(std::make_unique<Impl>()) {
+  // Read as a media source (sound and timecode with the picture), not as a
+  // sensor.
+  setServices(
+      {std::make_shared<PhMediaService>([this] { return openSource(); })});
+}
 
 PhAjaInputResource::~PhAjaInputResource() = default;
 
@@ -197,7 +203,8 @@ PH_REGISTRATION {
   PhType<PhAjaInputResource>("AjaInputResource")
       .module("AJANTV2")
       .constructor<>()
-      .base_class<PhMediaResource>()
+      .base_class<PhDeviceResource>()
+      .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#d52b1e")
       .method("getDeviceListStr", &PhAjaInputResource::getDeviceListStr)

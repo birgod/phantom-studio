@@ -1,6 +1,7 @@
+#include <PhDeviceResource.hpp>
 #include <PhFrameStamp.hpp>
 #include <PhGraphPort.hpp>
-#include <PhMediaResource.hpp>
+#include <PhMediaService.hpp>
 #include <PhMediaSource.hpp>
 #include <PhResourceClaim.hpp>
 #include <PhSensorNodes.hpp>
@@ -204,11 +205,14 @@ private:
   uint64_t count = 0;
 };
 
-class Card : public PhMediaResource {
+class Card : public PhDeviceResource {
 public:
+  Card() {
+    setServices(
+        {std::make_shared<PhMediaService>([this] { return openSource(); })});
+  }
   std::shared_ptr<Feed> feed = std::make_shared<Feed>();
-  std::shared_ptr<PhMediaSource> openSource() override { return feed; }
-  bool isPositioned() const override { return false; }
+  std::shared_ptr<PhMediaSource> openSource() { return feed; }
 };
 
 struct VideoTimecode : public ::testing::Test {

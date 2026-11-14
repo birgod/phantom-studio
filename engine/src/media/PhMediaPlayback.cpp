@@ -3,6 +3,7 @@
 #include "PhAssetTypeDesc.hpp"
 #include "PhEngine.hpp"
 #include "PhMediaResource.hpp"
+#include "PhMediaService.hpp"
 #include "PhMediaSource.hpp"
 #include "PhResourceClaim.hpp"
 #include "PhSensorPictureSource.hpp"
@@ -84,9 +85,29 @@ struct PhMediaPlayback::Impl {
       t->play();
   }
 
+  // A device that hands out a media source (a stream, a capture card).
+  std::shared_ptr<PhMediaService> mediaService() const {
+    auto *device = this->device();
+    return device ? device->findService<PhMediaService>() : nullptr;
+  }
+
+  // A live input is asked again every frame: the resource swaps its capture
+  // underneath when the device or the stream name changes, and holding the
+  // old one would keep showing something nobody selected any more.
+  void follow(std::shared_ptr<PhMediaSource> next) {
+    if (next == opened)
+      return;
+    release();
+    adopt(std::move(next));
+  }
+
   void ensureSource() {
     if (!source.isActive()) {
       release();
+      return;
+    }
+    if (const auto service = mediaService()) {
+      follow(service->openSource());
       return;
     }
     if (auto *device = this->device()) {
@@ -107,17 +128,10 @@ struct PhMediaPlayback::Impl {
       release();
       return;
     }
-    // A live input is asked again every frame: the resource swaps its capture
-    // underneath when the device or the stream name changes, and holding the
-    // old one would keep showing something nobody selected any more. A playhead
-    // is ours and is never rebuilt behind our back.
+    // A playhead is ours and is never rebuilt behind our back.
     if (opened && !opened->isLive())
       return;
-    auto next = resource->openSource();
-    if (next == opened)
-      return;
-    release();
-    adopt(std::move(next));
+    follow(resource->openSource());
   }
 };
 
@@ -154,17 +168,18 @@ const std::string &PhMediaPlayback::sensor() const { return _impl->sensor; }
 
 std::string PhMediaPlayback::sensorChoices() const {
   auto *device = _impl->device();
-  return device ? PhSensorPictureSource::pictureSensorList(*device)
-                : std::string();
+  return device && !_impl->mediaService()
+             ? PhSensorPictureSource::pictureSensorList(*device)
+             : std::string();
 }
 
+// Whether the sensor row means anything: a device read through its sensors.
 bool PhMediaPlayback::isDeviceSource() const {
-  return _impl->device() != nullptr;
+  return _impl->device() != nullptr && !_impl->mediaService();
 }
 
 bool PhMediaPlayback::isPositioned() const {
-  auto *media = _impl->media();
-  return media && media->isPositioned();
+  return _impl->media() != nullptr; // a file; a device is live
 }
 
 bool PhMediaPlayback::isSourceType(const std::string &typeName) {

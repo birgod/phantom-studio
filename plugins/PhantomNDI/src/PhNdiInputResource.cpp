@@ -2,6 +2,7 @@
 #include "PhNdiReceiver.hpp"
 #include "PhNdiSources.hpp"
 #include <PhImage.hpp>
+#include <PhMediaService.hpp>
 #include <PhReflection.hpp>
 #include <chrono>
 
@@ -27,7 +28,12 @@ struct PhNdiInputResource::Impl {
   }
 };
 
-PhNdiInputResource::PhNdiInputResource() : _impl(std::make_unique<Impl>()) {}
+PhNdiInputResource::PhNdiInputResource() : _impl(std::make_unique<Impl>()) {
+  // Read as a media source (sound and timecode with the picture), not as a
+  // sensor.
+  setServices(
+      {std::make_shared<PhMediaService>([this] { return openSource(); })});
+}
 
 PhNdiInputResource::~PhNdiInputResource() = default;
 
@@ -105,7 +111,8 @@ PH_REGISTRATION {
   PhType<PhNdiInputResource>("NdiInputResource")
       .module("NDI")
       .constructor<>()
-      .base_class<PhMediaResource>()
+      .base_class<PhDeviceResource>()
+      .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#4fc1ff")
       .method("getSourceListStr", &PhNdiInputResource::getSourceListStr)

@@ -1,15 +1,17 @@
 #pragma once
 
-#include <PhMediaResource.hpp>
+#include <PhDeviceResource.hpp>
 #include <PhVideoFrame.hpp>
 #include <memory>
 #include <string>
+
+class PhMediaSource;
 
 // A DeckLink input as a project resource.
 //
 // The same two levels as the NDI input: a media resource that
 // owns the capture, and texture/graph consumers that reference it.
-class PhDeckLinkInputResource : public PhMediaResource {
+class PhDeckLinkInputResource : public PhDeviceResource {
 public:
   PhDeckLinkInputResource();
   ~PhDeckLinkInputResource() override;
@@ -46,10 +48,7 @@ public:
   int readAudio(float *out, int frames, int channels);
 
   // The shared capture: one card, one signal, one stream of frames.
-  std::shared_ptr<PhMediaSource> openSource() override;
-
-  // A capture: a card has only "now", nothing to seek to.
-  bool isPositioned() const override { return false; }
+  std::shared_ptr<PhMediaSource> openSource();
 
 protected:
   void onEnable() override;

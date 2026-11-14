@@ -1,12 +1,13 @@
 #include <PhCameraComponent3d.hpp>
 #include <PhCameraControllerComponent3d.hpp>
 #include <PhComponent3d.hpp>
+#include <PhDeviceResource.hpp>
 #include <PhEngine.hpp>
 #include <PhGpuCommandBuffer.hpp>
 #include <PhImageTextureResource.hpp>
 #include <PhLightComponent3d.hpp>
 #include <PhMediaPlayerComponent3d.hpp>
-#include <PhMediaResource.hpp>
+#include <PhMediaService.hpp>
 #include <PhMediaSource.hpp>
 #include <PhMesh3d.hpp>
 #include <PhMesh3dResource.hpp>
@@ -2097,12 +2098,15 @@ struct CountingMediaSource : PhMediaSource {
   }
 };
 
-struct CountingMediaResource : PhMediaResource {
+struct CountingMediaResource : public PhDeviceResource {
+public:
+  CountingMediaResource() {
+    setServices(
+        {std::make_shared<PhMediaService>([this] { return openSource(); })});
+  }
   std::shared_ptr<CountingMediaSource> source =
       std::make_shared<CountingMediaSource>();
-  std::shared_ptr<PhMediaSource> openSource() override { return source; }
-  // Matches its source, which declares no transport.
-  bool isPositioned() const override { return false; }
+  std::shared_ptr<PhMediaSource> openSource() { return source; }
 };
 
 } // namespace
