@@ -6,7 +6,6 @@
 #include <memory>
 #include <string>
 
-class PhTrackingDelayResource;
 class PhSensorSourceResource;
 
 // Keeps this node where a device's Pose sensor says: a camera on a tracked

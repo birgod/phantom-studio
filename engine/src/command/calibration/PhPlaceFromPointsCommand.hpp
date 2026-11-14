@@ -11,12 +11,12 @@
 class PhObject;
 class PhSetPropertyCommand;
 
-// Puts a camera or a projector where its Point Align says it has to be for each
+// Puts a camera or a projector where a Point Align says it has to be for each
 // of the places marked to land on its pixel, as one undoable step. With Solve
-// Lens, gives it the lens as well.
+// Lens, gives it the lens as well. Made from {workflow, target}.
 class PH_API PhPlaceFromPointsCommand : public PhCommand {
 public:
-  explicit PhPlaceFromPointsCommand(PhObject *component);
+  PhPlaceFromPointsCommand(PhObject *workflow, PhObject *target);
   ~PhPlaceFromPointsCommand() override;
 
   void execute() override;
@@ -24,7 +24,9 @@ public:
   std::string getName() const override { return "Place From Points"; }
 
 private:
+  PhRef<PhObject> _workflow;
   PhRef<PhObject> _component;
+  std::string _previousTarget;
   // Made on the first execute: redo puts it where it was put, wherever the
   // points have gone since.
   std::unique_ptr<PhSetPropertyCommand> _position;

@@ -6,7 +6,6 @@
 #include <memory>
 #include <string>
 
-class PhTrackingDelayResource;
 class PhSensorSourceResource;
 
 // Turns the rings of this node's camera from a device's LensEncoder sensor: a

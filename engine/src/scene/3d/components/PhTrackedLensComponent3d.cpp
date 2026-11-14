@@ -6,7 +6,6 @@
 #include "PhScene3d.hpp"
 #include "PhSensorSourceResource.hpp"
 #include "PhSensors.hpp"
-#include "PhTrackingDelayResource.hpp"
 #include <algorithm>
 #include <format>
 #include <mutex>

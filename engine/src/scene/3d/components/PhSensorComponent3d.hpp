@@ -8,7 +8,6 @@
 #include <memory>
 #include <string>
 
-class PhLidarCameraCalibratorResource;
 class PhSensorSourceResource;
 
 // Places a device in a 3D scene and shows what it measures, and where its

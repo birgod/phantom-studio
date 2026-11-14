@@ -13,6 +13,7 @@
 #include <PhProjectorComponent3d.hpp>
 #include <PhReflectedCommand.hpp>
 #include <PhReflectionArchive.hpp>
+#include <PhTestPatternResource.hpp>
 #include <PhTypeChain.hpp>
 #include <PhTypeInfo.hpp>
 #include <PhTypeRegistry.hpp>
@@ -418,15 +419,15 @@ TEST(PhPointAlign, APlacedProjectorThrowsEachPlaceOntoItsPixel) {
   auto component = std::make_shared<PhProjectorComponent3d>();
   PhProjectorComponent3d *projector = component.get();
   node->addComponent(component);
-  projector->setPointAlign(PhRef<PhPointAlignResource>(align));
   world.load();
 
   const PhVector3f before = node->transform().position();
   const PhVector2f shiftBefore = projector->getLensShift();
-  PhPlaceFromPointsCommand command(projector);
+  PhPlaceFromPointsCommand command(align.get(), projector);
   command.execute();
   EXPECT_NE(align->getStatus().find("Placed from 9 points"), std::string::npos)
       << align->getStatus();
+  EXPECT_EQ(align->getAppliedTo(), projector->getId());
 
   const PhMatrix4f throwing = projector->getViewProjectionMatrix();
   for (size_t i = 0; i < places.size(); ++i) {
@@ -456,20 +457,25 @@ TEST(PhPointAlign, TooFewPointsSayWhyAndMoveNothing) {
   auto align = std::make_shared<PhPointAlignResource>();
   align->setSolveLens(true);
   align->addPoint();
-  component->setPointAlign(PhRef<PhPointAlignResource>(align));
   const PhVector3f before = node->transform().position();
-  PhPlaceFromPointsCommand command(component.get());
+  PhPlaceFromPointsCommand command(align.get(), component.get());
   command.execute();
   EXPECT_EQ(node->transform().position(), before);
   EXPECT_NE(align->getStatus().find("Not placed"), std::string::npos);
 }
 
-TEST(PhPointAlign, ThePictureIsACrosshairOnTheCursor) {
+// The crosshair is drawn by the Test Pattern the tool shows it on, which it
+// sets to Crosshair; the pixels are of the pattern's area.
+TEST(PhPointAlign, ThePatternShowsACrosshairOnTheCursor) {
+  auto pattern = std::make_shared<PhTestPatternResource>();
+  pattern->setWidth(64);
+  pattern->setHeight(36);
   PhPointAlignResource align;
-  align.setWidth(64);
-  align.setHeight(36);
+  align.setPattern(PhRef<PhTestPatternResource>(pattern));
+  EXPECT_EQ(pattern->getPattern(), PhTestPatternKind::Crosshair);
+  EXPECT_EQ(align.getPictureSize(), PhVector2i(64, 36));
   align.setCursor(PhVector2f(20.0f, 10.0f));
-  const auto image = align.acquireImage();
+  const auto image = pattern->acquireImage();
   ASSERT_NE(image, nullptr);
   ASSERT_EQ(image->width(), 64);
   const auto at = [&](int x, int y) {
@@ -479,7 +485,7 @@ TEST(PhPointAlign, ThePictureIsACrosshairOnTheCursor) {
   EXPECT_EQ(at(50, 10), 255);
   EXPECT_EQ(at(50, 30), 0);
   align.setCursor(PhVector2f(40.0f, 10.0f));
-  const auto moved = align.acquireImage();
+  const auto moved = pattern->acquireImage();
   EXPECT_EQ(moved->data()[(static_cast<size_t>(30) * 64 + 40) * 4], 255);
   EXPECT_EQ(moved->data()[(static_cast<size_t>(30) * 64 + 20) * 4], 0);
 }
@@ -594,6 +600,6 @@ TEST(PhCalibrationCommands, EveryWorkflowCommandCanBeMadeByName) {
       }
     }
   }
-  EXPECT_GE(tools, 10u);
-  EXPECT_GE(commands, 11u);
+  EXPECT_GE(tools, 11u);
+  EXPECT_GE(commands, 13u);
 }

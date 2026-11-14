@@ -10,11 +10,7 @@
 #include <optional>
 #include <vector>
 
-class PhCameraPairCalibratorResource;
-class PhMultiCameraCalibratorResource;
-class PhHandEyeCalibratorResource;
 class PhLensResource;
-class PhPointAlignResource;
 class PhRenderTextureResource;
 
 class PH_API PhCameraComponent3d : public PhComponent3d {
@@ -142,10 +138,6 @@ public:
   // Where it really sees from: the node, moved along its axis by the lens's
   // nodal offset. The view matrix is this one's.
   PhMatrix4f getEyeMatrix() const;
-
-  // Where Place From Points takes its answer. Nothing follows it by itself.
-  PhRef<PhPointAlignResource> getPointAlign() const;
-  void setPointAlign(PhRef<PhPointAlignResource> align);
 
   void setViewport(float x, float y, float width, float height);
   PhVector4f getViewport() const;

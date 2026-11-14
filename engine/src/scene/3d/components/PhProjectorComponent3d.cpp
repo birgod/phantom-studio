@@ -8,12 +8,9 @@
 #include "PhLensResource.hpp"
 #include "PhLensedOptics.hpp"
 #include "PhNode3d.hpp"
-#include "PhPointAlignResource.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
-#include "PhProjectorCalibratorResource.hpp"
 #include "PhReflection.hpp"
-#include "PhStructuredLightResource.hpp"
 #include "PhTextureResource.hpp"
 #include "PhTransform.hpp"
 #include <algorithm>
@@ -189,7 +186,6 @@ float visualizationHitDistance(const ProjectionVisualization &visualization,
 } // namespace
 
 struct PhProjectorComponent3d::Impl {
-  PhRef<PhPointAlignResource> pointAlign;
   PhProjection3d projection;
   PhLensedOptics optics;
   const PhProjection3d &effective() const {
@@ -268,15 +264,6 @@ PhMatrix4f PhProjectorComponent3d::getViewMatrix() const {
   if (!getNode())
     return PhMatrix4f::Identity();
   return PhProjection3d::getGpuViewMatrix(getEyeMatrix());
-}
-
-PhRef<PhPointAlignResource> PhProjectorComponent3d::getPointAlign() const {
-  return _impl->pointAlign;
-}
-
-void PhProjectorComponent3d::setPointAlign(PhRef<PhPointAlignResource> align) {
-  _impl->pointAlign = std::move(align);
-  notifyPropertyChanged("pointAlign");
 }
 
 PhMatrix4f PhProjectorComponent3d::getEyeMatrix() const {
@@ -716,13 +703,6 @@ PH_REGISTRATION {
       .base_class<PhLightSource3d>()
       .type_meta(PhMeta::NodePreset, "Projector")
       .type_meta(PhMeta::PresetCategory, "Rendering")
-      .type_meta(PhMeta::ComponentCommands, "PlaceFromPointsCommand")
-      .property("pointAlign", &PhProjectorComponent3d::getPointAlign,
-                &PhProjectorComponent3d::setPointAlign)
-      .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::Description,
-            "Where the card's Place From Points takes its answer. Nothing "
-            "follows it by itself.")
       .begin_enum<PhProjectorComponent3d::BlendMode>("ProjectorBlendMode")
       .value("Normal", PhProjectorComponent3d::BlendMode::Normal)
       .value("Additive", PhProjectorComponent3d::BlendMode::Additive)

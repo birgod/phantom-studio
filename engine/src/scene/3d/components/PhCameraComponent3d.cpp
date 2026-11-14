@@ -1,12 +1,8 @@
 #include "PhCameraComponent3d.hpp"
-#include "PhCameraPairCalibratorResource.hpp"
 #include "PhComponent3d.hpp"
-#include "PhHandEyeCalibratorResource.hpp"
 #include "PhLensResource.hpp"
 #include "PhLensedOptics.hpp"
-#include "PhMultiCameraCalibratorResource.hpp"
 #include "PhNode3d.hpp"
-#include "PhPointAlignResource.hpp"
 #include "PhPrimitiveBatch.hpp"
 #include "PhProjection3d.hpp"
 #include "PhReflection.hpp"
@@ -211,7 +207,6 @@ float aspectRatioOf(const PhVector2i &resolution) {
 } // namespace
 
 struct PhCameraComponent3d::Impl {
-  PhRef<PhPointAlignResource> pointAlign;
   PhProjection3d projection; // as typed
   PhVector2i resolution = PhVector2i(1920, 1080);
   PhLensedOptics optics;
@@ -295,15 +290,6 @@ PhMatrix4f PhCameraComponent3d::getViewMatrix() const {
   }
 
   return PhProjection3d::getGpuViewMatrix(getEyeMatrix());
-}
-
-PhRef<PhPointAlignResource> PhCameraComponent3d::getPointAlign() const {
-  return _impl->pointAlign;
-}
-
-void PhCameraComponent3d::setPointAlign(PhRef<PhPointAlignResource> align) {
-  _impl->pointAlign = std::move(align);
-  notifyPropertyChanged("pointAlign");
 }
 
 PhMatrix4f PhCameraComponent3d::getEyeMatrix() const {
@@ -664,7 +650,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Camera")
       .type_meta(PhMeta::PresetCategory, "Rendering")
       .type_meta(PhMeta::Unique, true)
-      .type_meta(PhMeta::ComponentCommands, "PlaceFromPointsCommand")
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)
@@ -795,11 +780,5 @@ PH_REGISTRATION {
             "1920x1200 camera takes about 110 MB more.")
       .property("targetTexture", &PhCameraComponent3d::getTargetTexture,
                 &PhCameraComponent3d::setTargetTexture)
-      .meta(PhMeta::NoClaim, true)
-      .property("pointAlign", &PhCameraComponent3d::getPointAlign,
-                &PhCameraComponent3d::setPointAlign)
-      .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::Description,
-            "Where the card's Place From Points takes its answer. Nothing "
-            "follows it by itself.");
+      .meta(PhMeta::NoClaim, true);
 }

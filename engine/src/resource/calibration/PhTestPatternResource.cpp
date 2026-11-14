@@ -1,5 +1,6 @@
 #include "PhTestPatternResource.hpp"
 #include "PhImage.hpp"
+#include "PhImagePainter.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <atomic>
@@ -66,6 +67,26 @@ void fillArea(PhImage &image, const PhGrayCodeLayout &area,
     }
 }
 
+// The cursor across the whole area, so it can be found from anywhere in a dark
+// room; each mark a small cross.
+void drawCrosshair(PhImage &image, const PhGrayCodeLayout &area,
+                   const PhVector2f &cursor,
+                   const std::vector<PhVector2f> &marks) {
+  const PhImagePainter painter{image.data(), image.width(), image.height()};
+  const PhImagePainter::Colour cursorColour{255, 255, 255};
+  const PhImagePainter::Colour markColour{60, 220, 120};
+  const float left = static_cast<float>(area.left);
+  const float top = static_cast<float>(area.top);
+  for (const PhVector2f &mark : marks)
+    painter.cross(left + mark.x(), top + mark.y(), 12, markColour);
+  const float x = left + cursor.x();
+  const float y = top + cursor.y();
+  painter.line(x, top, x, top + static_cast<float>(area.height - 1), 1,
+               cursorColour);
+  painter.line(left, y, left + static_cast<float>(area.width - 1), y, 1,
+               cursorColour);
+}
+
 } // namespace
 
 struct PhTestPatternResource::Impl {
@@ -80,6 +101,8 @@ struct PhTestPatternResource::Impl {
   float circleDiameter = 25.0f;
   bool darkOnLight = false;
   PhColor color{1.0f, 1.0f, 1.0f, 1.0f};
+  PhVector2f cursor = PhVector2f(960.0f, 540.0f);
+  std::vector<PhVector2f> marks;
   std::shared_ptr<const PhImage> image;
   std::atomic<bool> stale{true};
   std::atomic<bool> uploaded{false};
@@ -132,6 +155,11 @@ struct PhTestPatternResource::Impl {
       picture = phDrawGrayCode(where, 0);
       if (picture)
         fillArea(*picture, where, color);
+      break;
+    case PhTestPatternKind::Crosshair:
+      picture = phDrawGrayCode(where, 0);
+      if (picture)
+        drawCrosshair(*picture, where, cursor, marks);
       break;
     }
     image = picture;
@@ -189,6 +217,38 @@ void PhTestPatternResource::setColor(const PhColor &color) {
     _impl->stale = true;
   }
   notifyPropertyChanged("color");
+}
+
+PhVector2f PhTestPatternResource::getCursor() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->cursor;
+}
+
+void PhTestPatternResource::setCursor(const PhVector2f &pixel) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->cursor == pixel)
+      return;
+    _impl->cursor = pixel;
+    _impl->stale = true;
+  }
+  notifyPropertyChanged("cursor");
+}
+
+std::vector<PhVector2f> PhTestPatternResource::getMarks() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->marks;
+}
+
+void PhTestPatternResource::setMarks(const std::vector<PhVector2f> &pixels) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->marks == pixels)
+      return;
+    _impl->marks = pixels;
+    _impl->stale = true;
+  }
+  notifyPropertyChanged("marks");
 }
 
 // A setting clamped before it is compared.
@@ -317,6 +377,7 @@ PH_REGISTRATION {
   constexpr int kGrayCode = static_cast<int>(PhTestPatternKind::GrayCode);
   constexpr int kCircles = static_cast<int>(PhTestPatternKind::CircleGrid);
   constexpr int kColor = static_cast<int>(PhTestPatternKind::Color);
+  constexpr int kCrosshair = static_cast<int>(PhTestPatternKind::Crosshair);
 
   PhEnum<PhTestPatternKind>("TestPatternKind")
       .module("Resource")
@@ -324,7 +385,8 @@ PH_REGISTRATION {
       .value("White", PhTestPatternKind::White)
       .value("GrayCode", PhTestPatternKind::GrayCode)
       .value("CircleGrid", PhTestPatternKind::CircleGrid)
-      .value("Color", PhTestPatternKind::Color);
+      .value("Color", PhTestPatternKind::Color)
+      .value("Crosshair", PhTestPatternKind::Crosshair);
 
   PhEnum<PhTestPatternArea>("TestPatternArea")
       .module("Resource")
@@ -402,5 +464,17 @@ PH_REGISTRATION {
       .method("next", &PhTestPatternResource::next)
       .meta(PhMeta::AssetAction, "Next")
       .method("previous", &PhTestPatternResource::previous)
-      .meta(PhMeta::AssetAction, "Previous");
+      .meta(PhMeta::AssetAction, "Previous")
+      .property("cursor", &PhTestPatternResource::getCursor,
+                &PhTestPatternResource::setCursor)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisibleWhen, "pattern")
+      .meta(PhMeta::EditorVisibleEquals, kCrosshair)
+      .meta(PhMeta::Description,
+            "Where Crosshair crosses, in the area's pixels. A Point Align that "
+            "shows this pattern moves it.")
+      .property("marks", &PhTestPatternResource::getMarks,
+                &PhTestPatternResource::setMarks)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false);
 }

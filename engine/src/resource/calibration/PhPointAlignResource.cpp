@@ -1,15 +1,14 @@
 #include "PhPointAlignResource.hpp"
-#include "PhImage.hpp"
-#include "PhImagePainter.hpp"
 #include "PhReflection.hpp"
+#include "PhTestPatternResource.hpp"
 #include <algorithm>
 #include <format>
 #include <mutex>
 
 namespace {
 
-const PhImagePainter::Colour kCursor{255, 255, 255};
-const PhImagePainter::Colour kMarked{60, 220, 120};
+constexpr size_t kFewestPoints = 4;
+constexpr size_t kFewestForLens = 6;
 
 } // namespace
 
@@ -25,40 +24,11 @@ struct PhPointAlignResource::Impl {
   std::vector<double> errors;
   std::string status = "Mark a pixel for each known place.";
 
-  std::shared_ptr<const PhImage> image;
-  bool stale = true;
-  bool enabled = false;
-
-  // The cursor across the whole picture, so it can be found from anywhere in a
-  // dark room; what is marked as small crosses.
-  std::shared_ptr<const PhImage> drawn() {
-    std::lock_guard lock(mutex);
-    if (image && !stale)
-      return image;
-    auto picture = std::make_shared<PhImage>(
-        std::max(width, 1), std::max(height, 1), PhPixelFormat::RGBA8);
-    std::fill_n(picture->data(), picture->totalBytes(), uint8_t{0});
-    for (int i = 0; i < picture->width() * picture->height(); ++i)
-      picture->data()[static_cast<size_t>(i) * 4 + 3] = 255;
-    const PhImagePainter painter{picture->data(), picture->width(),
-                                 picture->height()};
-    for (const PhAlignPoint &point : points)
-      painter.cross(point.pixel.x(), point.pixel.y(), 12, kMarked);
-    const float x = cursor.x();
-    const float y = cursor.y();
-    painter.line(x, 0.0f, x, static_cast<float>(picture->height() - 1), 1,
-                 kCursor);
-    painter.line(0.0f, y, static_cast<float>(picture->width() - 1), y, 1,
-                 kCursor);
-    image = std::move(picture);
-    stale = false;
-    return image;
-  }
+  PhRef<PhTestPatternResource> pattern;
 };
 
 PhPointAlignResource::PhPointAlignResource()
-    : PhTextureResource(PhTextureWrap::ClampToEdge),
-      _impl(std::make_unique<Impl>()) {}
+    : _impl(std::make_unique<Impl>()) {}
 
 PhPointAlignResource::~PhPointAlignResource() = default;
 
@@ -73,7 +43,6 @@ PhPointAlignResource::~PhPointAlignResource() = default;
       if (_impl->member == value)                                              \
         return;                                                                \
       _impl->member = value;                                                   \
-      _impl->stale = true;                                                     \
     }                                                                          \
     notifyPropertyChanged(property);                                           \
   }
@@ -91,9 +60,9 @@ void PhPointAlignResource::setCursor(const PhVector2f &pixel) {
     if (_impl->cursor == pixel)
       return;
     _impl->cursor = pixel;
-    _impl->stale = true;
   }
   notifyPropertyChanged("cursor");
+  show();
 }
 
 const std::string &PhPointAlignResource::getCursorAnchor() const {
@@ -131,9 +100,9 @@ void PhPointAlignResource::setPoints(const std::vector<PhAlignPoint> &points) {
     std::lock_guard lock(_impl->mutex);
     _impl->points = points;
     _impl->errors.clear();
-    _impl->stale = true;
   }
   notifyPropertyChanged("points");
+  show();
 }
 
 void PhPointAlignResource::addPoint() {
@@ -142,11 +111,11 @@ void PhPointAlignResource::addPoint() {
     _impl->points.push_back(
         {_impl->cursorAnchor, _impl->cursorPosition, _impl->cursor});
     _impl->errors.clear();
-    _impl->stale = true;
     _impl->status = std::format("{} points.", _impl->points.size());
   }
   notifyPropertyChanged("points");
   notifyPropertyChanged("status");
+  show();
 }
 
 void PhPointAlignResource::removeLastPoint() {
@@ -156,11 +125,11 @@ void PhPointAlignResource::removeLastPoint() {
       return;
     _impl->points.pop_back();
     _impl->errors.clear();
-    _impl->stale = true;
     _impl->status = std::format("{} points.", _impl->points.size());
   }
   notifyPropertyChanged("points");
   notifyPropertyChanged("status");
+  show();
 }
 
 void PhPointAlignResource::clearPoints() { setPoints({}); }
@@ -197,28 +166,83 @@ void PhPointAlignResource::report(const std::string &status,
   notifyPropertyChanged("status");
 }
 
-void PhPointAlignResource::prepareGpuResources() {
-  _impl->enabled = true;
-  if (const auto image = _impl->drawn())
-    uploadImageToGpu(*image);
+PhRef<PhTestPatternResource> PhPointAlignResource::getPattern() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->pattern;
 }
 
-void PhPointAlignResource::update() {
-  if (!_impl->enabled)
-    return;
-  bool stale;
+void PhPointAlignResource::setPattern(PhRef<PhTestPatternResource> pattern) {
   {
     std::lock_guard lock(_impl->mutex);
-    stale = _impl->stale;
+    if (_impl->pattern.shared() == pattern.shared())
+      return;
+    _impl->pattern = std::move(pattern);
   }
-  if (stale) {
-    markGpuDirty();
-    prepareGpuResources();
+  notifyPropertyChanged("pattern");
+  show();
+}
+
+void PhPointAlignResource::show() {
+  PhRef<PhTestPatternResource> pattern;
+  PhVector2f cursor;
+  std::vector<PhVector2f> marks;
+  {
+    std::lock_guard lock(_impl->mutex);
+    pattern = _impl->pattern;
+    cursor = _impl->cursor;
+    for (const PhAlignPoint &point : _impl->points)
+      marks.push_back(point.pixel);
+  }
+  // Outside the lock: the pattern tells whoever watches it.
+  if (auto *shown = pattern.get()) {
+    shown->setPattern(PhTestPatternKind::Crosshair);
+    shown->setCursor(cursor);
+    shown->setMarks(marks);
   }
 }
 
-std::shared_ptr<const PhImage> PhPointAlignResource::acquireImage() const {
-  return _impl->drawn();
+PhVector2i PhPointAlignResource::getPictureSize() const {
+  PhRef<PhTestPatternResource> pattern;
+  PhVector2i size;
+  {
+    std::lock_guard lock(_impl->mutex);
+    pattern = _impl->pattern;
+    size = PhVector2i(_impl->width, _impl->height);
+  }
+  if (const auto *shown = pattern.get()) {
+    const PhGrayCodeLayout area = shown->getLayout();
+    return PhVector2i(area.width, area.height);
+  }
+  return size;
+}
+
+std::vector<PhWorkflowStep> PhPointAlignResource::getSteps() const {
+  const size_t points = getPoints().size();
+  const size_t enough = getSolveLens() ? kFewestForLens : kFewestPoints;
+  return {
+      {"setup",
+       "Picture",
+       "For a projector, the Test Pattern on its output that shows the "
+       "crosshair; for a camera, the size of its picture.",
+       phWorkflowState(true, true),
+       {},
+       {}},
+      {"mark",
+       "Mark Points",
+       std::format("For each known place, choose it (a node, or a position), "
+                   "move the cursor onto it and Add Point: {} or more{}.",
+                   enough, getSolveLens() ? ", not all on one plane" : ""),
+       phWorkflowState(true, points >= enough),
+       {},
+       {}},
+      {"apply",
+       "Apply",
+       "Puts a camera or a projector where each place lands on its pixel; "
+       "with Solve Lens, gives it the lens too.",
+       phWorkflowState(points >= enough, false),
+       "CameraComponent3d ProjectorComponent3d",
+       {"PlaceFromPointsCommand"}},
+  };
 }
 
 PH_REGISTRATION {
@@ -232,22 +256,33 @@ PH_REGISTRATION {
   PhType<PhPointAlignResource>("PointAlignResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhTextureResource>()
+      .base_class<PhWorkflowResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("Point Align"))
+      .property("pattern", &PhPointAlignResource::getPattern,
+                &PhPointAlignResource::setPattern)
+      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::Description,
+            "The Test Pattern on the projector's output that shows the "
+            "crosshair: it is set to Crosshair and follows the cursor. Empty "
+            "for a camera.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("width", &PhPointAlignResource::getWidth,
                 &PhPointAlignResource::setWidth)
       .meta(PhMeta::Description, "The width of the picture the pixels are of.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("height", &PhPointAlignResource::getHeight,
                 &PhPointAlignResource::setHeight)
       .meta(PhMeta::Description, "The height of the picture the pixels are of.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("cursor", &PhPointAlignResource::getCursor,
                 &PhPointAlignResource::setCursor)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
-            "The pixel to mark. This asset is a picture of it: shown through "
-            "a projector, the crosshair lands on what it is aimed at.")
+            "The pixel to mark. The pattern shows it: through a projector, the "
+            "crosshair lands on what it is aimed at.")
+      .meta(PhMeta::WorkflowStep, "mark")
       .property(
           "cursorAnchor",
           [](const PhPointAlignResource &r) { return r.getCursorAnchor(); },
@@ -259,28 +294,35 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The node that marks the place in the scene. With none, Cursor "
             "Position is the place.")
+      .meta(PhMeta::WorkflowStep, "mark")
       .property("cursorPosition", &PhPointAlignResource::getCursorPosition,
                 &PhPointAlignResource::setCursorPosition)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "The place, in the scene, with no node.")
+      .meta(PhMeta::WorkflowStep, "mark")
       .property("solveLens", &PhPointAlignResource::getSolveLens,
                 &PhPointAlignResource::setSolveLens)
       .meta(PhMeta::Description,
             "Solve the lens as well as the place: a projector's throw and lens "
             "shift. Needs six points, not on one plane.")
+      .meta(PhMeta::WorkflowStep, "setup")
       .property("points", &PhPointAlignResource::getPoints,
                 &PhPointAlignResource::setPoints)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("pointList", &PhPointAlignResource::getPointList)
       .meta(PhMeta::Transient, true)
+      .meta(PhMeta::WorkflowStep, "mark")
       .method("addPoint", &PhPointAlignResource::addPoint)
       .meta(PhMeta::AssetAction, "Add Point")
       .meta(PhMeta::Description,
             "Takes the cursor as the pixel of the place set above.")
+      .meta(PhMeta::WorkflowStep, "mark")
       .method("removeLastPoint", &PhPointAlignResource::removeLastPoint)
       .meta(PhMeta::AssetAction, "Remove Last Point")
+      .meta(PhMeta::WorkflowStep, "mark")
       .method("clearPoints", &PhPointAlignResource::clearPoints)
       .meta(PhMeta::AssetAction, "Clear Points")
+      .meta(PhMeta::WorkflowStep, "mark")
       .readonly_property("status", &PhPointAlignResource::getStatus)
       .meta(PhMeta::Transient, true);
 }

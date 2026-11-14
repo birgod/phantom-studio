@@ -8,7 +8,6 @@
 #include <memory>
 
 class PhShape2d;
-class PhStructuredLightResource;
 
 // Contributes a deformed shape (keystone / spline warp) to the node's renderer.
 // A PhShapeProvider2d: it builds a warp mesh from a PhWarp2d;

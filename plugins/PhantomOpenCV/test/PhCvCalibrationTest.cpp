@@ -1556,7 +1556,6 @@ TEST_F(PhCvCalibrationRender, PointsOnAWallPlaceACameraOfKnownLens) {
   auto align = std::make_shared<PhPointAlignResource>();
   align->setWidth(lens.width);
   align->setHeight(lens.height);
-  camera->setPointAlign(PhRef<PhPointAlignResource>(align));
 
   const PhMatrix4f pose = makePose(0.2f, -0.3f, 0.05f, 0.4f, -0.2f, 3.0f);
   for (const PhVector3f &wall :
@@ -1569,7 +1568,7 @@ TEST_F(PhCvCalibrationRender, PointsOnAWallPlaceACameraOfKnownLens) {
     align->setCursorPosition(wall);
     align->addPoint();
   }
-  PhPlaceFromPointsCommand place(camera.get());
+  PhPlaceFromPointsCommand place(align.get(), camera.get());
   place.execute();
   EXPECT_NE(align->getStatus().find("Placed from 5 points"), std::string::npos)
       << align->getStatus();

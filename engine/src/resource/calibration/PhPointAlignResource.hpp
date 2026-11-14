@@ -2,8 +2,9 @@
 
 #include "PhApi.hpp"
 #include "PhCalibrationSolve.hpp"
-#include "PhTextureResource.hpp"
+#include "PhRef.hpp"
 #include "PhVector.hpp"
+#include "PhWorkflowResource.hpp"
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,17 +19,20 @@ struct PH_API PhAlignPoint {
   bool operator==(const PhAlignPoint &) const = default;
 };
 
+class PhTestPatternResource;
+
 // Putting a camera or a projector in the world from what it is seen to see:
-// mark a pixel for each of some known places. A projector shows this asset --
-// it is a texture, a crosshair at the cursor -- and the cursor is walked onto
-// each physical mark in turn. A camera's pixels are read off its picture.
+// mark a pixel for each of some known places. For a projector, a Test Pattern
+// on its output shows a crosshair at the cursor (this tool draws it there), and
+// the cursor is walked onto each physical mark in turn. A camera's pixels are
+// read off its picture, with no pattern.
 //
 // With four or more points and the lens as it is, gives where it is. With six
 // or more that do not lie on one plane, Solve Lens gives the lens as well: a
 // projector's throw and lens shift, without a calibration of their own.
 //
-// A camera or a projector takes the answer (PhPlaceFromPointsCommand).
-class PH_API PhPointAlignResource : public PhTextureResource {
+// Its last step puts a camera or a projector there (PhPlaceFromPointsCommand).
+class PH_API PhPointAlignResource : public PhWorkflowResource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -37,7 +41,14 @@ public:
   PhPointAlignResource();
   ~PhPointAlignResource() override;
 
-  // The picture the pixels are of.
+  std::vector<PhWorkflowStep> getSteps() const override;
+
+  // The Test Pattern that shows the crosshair, on the projector's output. Its
+  // area is then the picture the pixels are of.
+  PhRef<PhTestPatternResource> getPattern() const;
+  void setPattern(PhRef<PhTestPatternResource> pattern);
+
+  // The picture the pixels are of, with no pattern.
   int getWidth() const;
   void setWidth(int pixels);
   int getHeight() const;
@@ -68,7 +79,11 @@ public:
   std::string getStatus() const;
   void report(const std::string &status, const std::vector<double> &errors);
 
-  void prepareGpuResources() override;
-  void update() override;
-  std::shared_ptr<const PhImage> acquireImage() const override;
+  // The size of the picture the pixels are of: the pattern's area, or the
+  // width and height above.
+  PhVector2i getPictureSize() const;
+
+private:
+  // Puts the cursor and the points on the pattern, if there is one.
+  void show();
 };

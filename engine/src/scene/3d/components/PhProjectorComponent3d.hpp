@@ -10,12 +10,9 @@
 #include <memory>
 #include <vector>
 
-class PhStructuredLightResource;
 class PhCameraComponent3d;
 class PhNode3d;
-class PhProjectorCalibratorResource;
 class PhLensResource;
-class PhPointAlignResource;
 class PhTextureResource;
 class PhGpuTexture;
 
@@ -128,10 +125,6 @@ public:
   float getTypedPixelAspect() const;
   bool isWithoutLens() const;
   PhMatrix4f getEyeMatrix() const;
-
-  // Where Place From Points takes its answer. Nothing follows it by itself.
-  PhRef<PhPointAlignResource> getPointAlign() const;
-  void setPointAlign(PhRef<PhPointAlignResource> align);
 
   // Makes `eye` see what this does, from `rig`: both outside any scene.
   void aimEye(PhNode3d &rig, PhCameraComponent3d &eye) const;

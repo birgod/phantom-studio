@@ -1,6 +1,5 @@
 #include "PhSensorComponent3d.hpp"
 #include "PhActuatorGlyph.hpp"
-#include "PhLidarCameraCalibratorResource.hpp"
 #include "PhNode3d.hpp"
 #include "PhPointCloudResource.hpp"
 #include "PhPrimitiveBatch.hpp"

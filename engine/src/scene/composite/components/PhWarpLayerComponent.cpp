@@ -2,7 +2,6 @@
 #include "PhComponentRules.hpp"
 #include "PhReflection.hpp"
 #include "PhShape2d.hpp"
-#include "PhStructuredLightResource.hpp"
 
 struct PhWarpLayerComponent::Impl {
   PhWarp2d warp;

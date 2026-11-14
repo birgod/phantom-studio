@@ -4,17 +4,22 @@
 #include "PhColor.hpp"
 #include "PhGrayCode.hpp"
 #include "PhTextureResource.hpp"
+#include "PhVector.hpp"
 #include <memory>
 #include <string>
+#include <vector>
 
 // What a projector or a screen is shown to line it up or to measure it.
 // Color is one colour over the area: what a Projector Color Calibrator shows.
+// Crosshair is a line through the cursor each way and a cross on each mark:
+// what a Point Align shows, walking the cursor onto marks in the room.
 enum class PhTestPatternKind : uint8_t {
   Black,
   White,
   GrayCode,
   CircleGrid,
   Color,
+  Crosshair,
 };
 
 // Which part of the picture shows it. One output can feed several projectors, a
@@ -71,6 +76,12 @@ public:
   // What Color shows, as sent to the projector (alpha is not used).
   PhColor getColor() const;
   void setColor(const PhColor &color);
+
+  // What Crosshair shows, in the area's pixels. A Point Align sets them.
+  PhVector2f getCursor() const;
+  void setCursor(const PhVector2f &pixel);
+  std::vector<PhVector2f> getMarks() const;
+  void setMarks(const std::vector<PhVector2f> &pixels);
 
   // Where the Gray code goes. Safe from any thread.
   PhGrayCodeLayout getLayout() const;

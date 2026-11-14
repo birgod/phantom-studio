@@ -37,8 +37,9 @@ PhVector3f toObject(const PhVector3f &world) {
 
 } // namespace
 
-PhPlaceFromPointsCommand::PhPlaceFromPointsCommand(PhObject *component)
-    : _component(component) {}
+PhPlaceFromPointsCommand::PhPlaceFromPointsCommand(PhObject *workflow,
+                                                   PhObject *target)
+    : _workflow(workflow), _component(target) {}
 
 PhPlaceFromPointsCommand::~PhPlaceFromPointsCommand() = default;
 
@@ -59,17 +60,17 @@ void PhPlaceFromPointsCommand::execute() {
                                : nullptr;
   if (!node)
     return;
+  auto *align = dynamic_cast<PhPointAlignResource *>(_workflow.get());
+  if (!align) {
+    PH_LOG_WARN("Place From Points: no Point Align to take it from.");
+    return;
+  }
   if (_position) {
     _position->execute();
     _rotation->execute();
     if (_lens)
       setLens(*_lens);
-    return;
-  }
-  const PhRef<PhPointAlignResource> align =
-      camera ? camera->getPointAlign() : projector->getPointAlign();
-  if (!align.get()) {
-    PH_LOG_WARN("Place From Points: no Point Align to take it from.");
+    align->setAppliedTo(component->getId());
     return;
   }
 
@@ -79,8 +80,9 @@ void PhPlaceFromPointsCommand::execute() {
     view.objectPoints.push_back(toObject(placeOf(point)));
     view.imagePoints.push_back(point.pixel);
   }
-  const int width = align->getWidth();
-  const int height = align->getHeight();
+  const PhVector2i picture = align->getPictureSize();
+  const int width = picture.x();
+  const int height = picture.y();
   const PhCameraIntrinsics current =
       camera ? camera->getIntrinsics() : projector->getIntrinsics();
 
@@ -155,6 +157,8 @@ void PhPlaceFromPointsCommand::execute() {
     _previousLens = current;
     setLens(lens);
   }
+  _previousTarget = align->getAppliedTo();
+  align->setAppliedTo(component->getId());
 }
 
 void PhPlaceFromPointsCommand::undo() {
@@ -164,6 +168,8 @@ void PhPlaceFromPointsCommand::undo() {
   _position->undo();
   if (_previousLens)
     setLens(*_previousLens);
+  if (auto *align = dynamic_cast<PhPointAlignResource *>(_workflow.get()))
+    align->setAppliedTo(_previousTarget);
 }
 
 PH_REGISTRATION {
@@ -172,6 +178,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
       .type_meta("label", std::string("Place From Points"))
-      .constructor<PhObject *>()
-      .params({"component"});
+      .constructor<PhObject *, PhObject *>()
+      .params({"workflow", "target"});
 }
