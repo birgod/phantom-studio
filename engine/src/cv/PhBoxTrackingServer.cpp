@@ -1,5 +1,6 @@
 #include "PhBoxTrackingServer.hpp"
 #include "PhHeldSteps.hpp"
+#include "PhProvided.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <mutex>
@@ -63,6 +64,10 @@ void PhBoxTrackingServer::registerProvider(
     return;
   std::unique_lock lock(_impl->mutex);
   const std::string name = provider->name();
+  // Projects name the methods, not the provider.
+  PhProvided::note("boxTracking", name);
+  for (const auto &method : provider->methods())
+    PhProvided::note("boxTracking", method.name);
   for (auto &existing : _impl->providers)
     if (existing->name() == name) {
       _impl->held.drop(name);

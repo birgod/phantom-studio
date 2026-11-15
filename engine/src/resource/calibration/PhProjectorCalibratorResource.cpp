@@ -746,6 +746,7 @@ PH_REGISTRATION {
       .property("scanHeight", &PhProjectorView::scanHeight);
 
   PhType<PhProjectorCalibratorResource>("ProjectorCalibratorResource")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
       .base_class<PhBoardCalibratorResource>()

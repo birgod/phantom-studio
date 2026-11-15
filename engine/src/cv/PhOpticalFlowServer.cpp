@@ -2,6 +2,7 @@
 #include "PhFlowModel.hpp"
 #include "PhHeldSteps.hpp"
 #include "PhOpticalFlow.hpp"
+#include "PhProvided.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <mutex>
@@ -102,6 +103,10 @@ void PhOpticalFlowServer::registerProvider(
     return;
   std::unique_lock lock(_impl->mutex);
   const std::string name = provider->name();
+  // Projects name the methods, not the provider.
+  PhProvided::note("opticalFlow", name);
+  for (const auto &method : provider->methods())
+    PhProvided::note("opticalFlow", method.name);
   for (auto &existing : _impl->providers)
     if (existing->name() == name) {
       _impl->held.drop(name);

@@ -116,6 +116,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("providerName", &PhPhysicsWorldComponent2d::getProviderName,
                 &PhPhysicsWorldComponent2d::setProviderName)
+      .meta(PhMeta::ProviderKind, "physics2d")
       .meta("options_method", "getProviderOptions")
       .meta(PhMeta::Description,
             "The backend (\"box2d\"); empty is the first registered")

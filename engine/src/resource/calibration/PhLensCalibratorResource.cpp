@@ -927,6 +927,7 @@ std::vector<PhWorkflowStep> PhLensCalibratorResource::getSteps() const {
 
 PH_REGISTRATION {
   PhType<PhLensCalibratorResource>("LensCalibratorResource")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
       .base_class<PhWorkflowResource>()

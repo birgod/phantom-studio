@@ -432,6 +432,7 @@ PH_REGISTRATION {
           [](PhOpticalFlowResource &r, const std::string &v) {
             r.setMethod(v);
           })
+      .meta(PhMeta::ProviderKind, "opticalFlow")
       .meta("options_method", "methodChoices")
       .meta(PhMeta::Description,
             "How the flow is found: OpenCV DIS (quick, for live video), OpenCV "

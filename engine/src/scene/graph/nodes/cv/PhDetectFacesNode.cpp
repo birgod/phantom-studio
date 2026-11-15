@@ -230,6 +230,7 @@ PH_REGISTRATION {
           "detector",
           [](const PhDetectFacesNode &n) { return n.getDetector(); },
           [](PhDetectFacesNode &n, const std::string &v) { n.setDetector(v); })
+      .meta(PhMeta::ProviderKind, "face")
       .meta("options_method", "detectorChoices")
       .meta(PhMeta::Description, "How faces are found (as a Face Tracker's).")
       .property("detectorModel", &PhDetectFacesNode::getDetectorModel,
@@ -240,6 +241,7 @@ PH_REGISTRATION {
           "landmarks",
           [](const PhDetectFacesNode &n) { return n.getLandmarks(); },
           [](PhDetectFacesNode &n, const std::string &v) { n.setLandmarks(v); })
+      .meta(PhMeta::ProviderKind, "face")
       .meta("options_method", "landmarkChoices")
       .property("landmarkModel", &PhDetectFacesNode::getLandmarkModel,
                 &PhDetectFacesNode::setLandmarkModel)
@@ -251,6 +253,7 @@ PH_REGISTRATION {
           [](PhDetectFacesNode &n, const std::string &v) {
             n.setRecogniser(v);
           })
+      .meta(PhMeta::ProviderKind, "face")
       .meta("options_method", "recogniserChoices")
       .meta(PhMeta::Description,
             "With one, the largest face's descriptor comes out on "

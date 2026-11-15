@@ -185,6 +185,16 @@ inline constexpr std::string_view Secret = "secret";
 // on the machine, so an agent must not be able to turn it on for itself.
 inline constexpr std::string_view LocalOnly = "localOnly";
 
+// --- What a project needs to run --------------------------------------------
+// Property-level. The value is the name of a provider of this kind
+// (PhProvided: "physics", "ml", "face" ...), empty for the kind's default. A
+// project export reads it to ship the plugin that brings that provider.
+inline constexpr std::string_view ProviderKind = "providerKind";
+// Type-level. Any object of this type works through some provider of these
+// kinds (space separated) without naming one: a calibrator solves with
+// whichever calibration provider there is.
+inline constexpr std::string_view UsesProviders = "usesProviders";
+
 // Method-level. This method returns whatever type its first parameter names,
 // among the ones deriving from the type named here ("Subsystem"). The engine
 // already behaves that way -- getSubsystem("ResourceServer") hands back a

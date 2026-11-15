@@ -246,6 +246,7 @@ PH_REGISTRATION {
       .property("pixel", &PhAlignPoint::pixel);
 
   PhType<PhPointAlignResource>("PointAlignResource")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
       .base_class<PhWorkflowResource>()

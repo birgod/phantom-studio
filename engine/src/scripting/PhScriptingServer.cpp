@@ -5,6 +5,7 @@
 #include "PhFile.hpp"
 #include "PhFilePath.hpp"
 #include "PhLog.hpp"
+#include "PhProvided.hpp"
 #include "PhReflection.hpp"
 #include "PhResourceServer.hpp"
 #include "PhScriptDomain.hpp"
@@ -168,6 +169,7 @@ void PhScriptingServer::registerLanguage(
     return;
 
   _impl->languageBackends[name] = backend;
+  PhProvided::note("scripting", name);
   refreshScriptAssetExtensions(_impl->languageBackends);
 }
 

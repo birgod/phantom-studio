@@ -198,6 +198,7 @@ PH_REGISTRATION {
       .property(
           "backend", [](const PhTrainNode &n) { return n.backend(); },
           [](PhTrainNode &n, const std::string &v) { n.setBackend(v); })
+      .meta(PhMeta::ProviderKind, "ml")
       .property(
           "objective", [](const PhTrainNode &n) { return n.objective(); },
           [](PhTrainNode &n, const std::string &v) { n.setObjective(v); })

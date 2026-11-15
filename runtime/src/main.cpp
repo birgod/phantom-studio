@@ -4,12 +4,15 @@
 // same User settings the editor uses). It runs until SIGINT / SIGTERM (or the
 // console closing on Windows).
 //
-//   PhantomRuntime <project folder | phantom.toml>
+//   PhantomRuntime [project folder | phantom.toml]
 //                  [--scene <scene asset>]...  instead of the launch scenes
 //                  [--user-dir <folder>]   settings, logs and cache of
 //                                          this machine (default: the user's)
 //                  [--safe-mode] [--disable-plugin <id>]...
+//                  [--export <folder>]     write the project as a folder that
+//                                          runs on its own, and stop
 //
+// Without a project it opens the one an export put beside it (project/).
 // Exit codes: 0 stopped as asked, 1 could not start, 2 nothing to run,
 // 64 not used right.
 
@@ -17,6 +20,7 @@
 #include <PhFilePath.hpp>
 #include <PhLog.hpp>
 #include <PhMcpServer.hpp>
+#include <PhPluginServer.hpp>
 #include <PhSceneServer.hpp>
 #include <algorithm>
 #include <cstdio>
@@ -47,16 +51,17 @@ struct Arguments {
   std::vector<std::string> scenes;
   std::vector<std::string> disabledPlugins;
   std::string userDir;
+  std::string exportFolder;
   bool safeMode = false;
 };
 
 void printUsage() {
   std::fprintf(
-      stderr,
-      "Usage: PhantomRuntime <project folder | phantom.toml>\n"
-      "                      [--scene <scene asset>]...\n"
-      "                      [--user-dir <folder>]\n"
-      "                      [--safe-mode] [--disable-plugin <id>]...\n");
+      stderr, "Usage: PhantomRuntime [project folder | phantom.toml]\n"
+              "                      [--scene <scene asset>]...\n"
+              "                      [--user-dir <folder>]\n"
+              "                      [--safe-mode] [--disable-plugin <id>]...\n"
+              "                      [--export <folder>]\n");
 }
 
 bool parse(int argc, char *argv[], Arguments &out) {
@@ -66,6 +71,8 @@ bool parse(int argc, char *argv[], Arguments &out) {
       out.scenes.push_back(argv[++i]);
     else if (argument == "--user-dir" && i + 1 < argc)
       out.userDir = argv[++i];
+    else if (argument == "--export" && i + 1 < argc)
+      out.exportFolder = argv[++i];
     else if (argument == "--disable-plugin" && i + 1 < argc)
       out.disabledPlugins.push_back(argv[++i]);
     else if (argument == "--safe-mode")
@@ -78,6 +85,13 @@ bool parse(int argc, char *argv[], Arguments &out) {
       std::fprintf(stderr, "PhantomRuntime: what is '%s'?\n", argv[i]);
       return false;
     }
+  }
+  // An export puts its project beside the runtime.
+  if (out.project.empty()) {
+    std::error_code error;
+    const fs::path bundled = PhFilePath::exeRoot() / "project";
+    if (fs::exists(bundled / "phantom.toml", error))
+      out.project = PhFilePath::toUtf8(bundled);
   }
   return !out.project.empty();
 }
@@ -163,6 +177,33 @@ void handleStopRequests() {
 #endif
 }
 
+// The export's account, for a person at a terminal or a build log.
+int exportProject(PhPluginServer &plugins, const std::string &folder) {
+  const PhExportReport report = plugins.exportProject(folder);
+  for (const auto &plugin : report.plugins) {
+    std::printf("  ships %s\n", plugin.id.c_str());
+    for (const auto &reason : plugin.reasons)
+      std::printf("        %s\n", reason.c_str());
+  }
+  if (!report.leftOut.empty()) {
+    std::string ids;
+    for (const auto &id : report.leftOut)
+      ids += (ids.empty() ? "" : ", ") + id;
+    std::printf("  leaves out %s\n", ids.c_str());
+  }
+  for (const auto &file : report.copied)
+    std::printf("  copies in %s\n", file.c_str());
+  for (const auto &warning : report.warnings)
+    std::printf("  warning: %s\n", warning.c_str());
+  for (const auto &error : report.errors)
+    std::fprintf(stderr, "  error: %s\n", error.c_str());
+  if (!report.succeeded)
+    return kCouldNotStart;
+  std::printf("Exported to %s (%lld MB)\n", report.folder.c_str(),
+              static_cast<long long>(report.bytes >> 20));
+  return kStopped;
+}
+
 void finished() {
 #ifdef _WIN32
   if (g_finished)
@@ -203,6 +244,9 @@ int main(int argc, char *argv[]) {
     PH_LOG_ERROR("PhantomRuntime: could not load the project '{}'",
                  PhFilePath::toUtf8(projectFile));
     code = kCouldNotStart;
+  } else if (!arguments.exportFolder.empty()) {
+    if (auto *plugins = engine.getSubsystem<PhPluginServer>())
+      code = exportProject(*plugins, arguments.exportFolder);
   } else {
     // Remote management, if this machine's settings serve it (MCP > In the
     // Runtime; off unless asked for).

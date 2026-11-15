@@ -8,6 +8,7 @@
 #include "PhLog.hpp"
 #include "PhPlugin.hpp"
 #include "PhPluginSettings.hpp"
+#include "PhProvided.hpp"
 #include "PhReflection.hpp"
 #include "PhSensorSourceResource.hpp"
 #include "PhSettingsServer.hpp"
@@ -896,7 +897,13 @@ void PhPluginServer::initializePlugins() {
       assets->mountPluginAssets(plugin.info.id, PhFilePath::toUtf8(root));
     }
 
-    if (plugin.instance && plugin.instance->initialize()) {
+    // What it registers by name is noted as its own (PhProvided).
+    bool initialized = false;
+    if (plugin.instance) {
+      PhProvided::Scope scope(plugin.info.id);
+      initialized = plugin.instance->initialize();
+    }
+    if (initialized) {
       plugin.initialized = true;
       plugin.info.state = PhPluginState::Active;
     } else {
@@ -963,6 +970,12 @@ std::string PhPluginServer::pluginForType(const std::string &typeName) const {
                                                          : std::string{};
 }
 
+PhExportReport PhPluginServer::planExport() const { return phPlanExport(); }
+
+PhExportReport PhPluginServer::exportProject(const std::string &folder) {
+  return phExportProject(folder);
+}
+
 std::vector<std::string>
 PhPluginServer::typesOf(const std::string &pluginId) const {
   const auto *plugin = _impl->find(pluginId);
@@ -1002,6 +1015,20 @@ PH_REGISTRATION {
             "statusMessage, so this answers why something is unavailable as "
             "well as what the build has. providedTypes is taken from the "
             "registry as the plugin loaded: what it really provides.")
+      .method("planExport", &PhPluginServer::planExport)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "What exporting the open project would ship: the plugins it "
+            "needs and why each, the ones left out, and what to look at "
+            "first. Writes nothing.")
+      .method("exportProject", &PhPluginServer::exportProject)
+      .params({"folder"})
+      .meta(PhMeta::Description,
+            "Writes the open project as a folder that runs on its own: "
+            "PhantomRuntime, the plugins the project needs and a copy of the "
+            "project, with files it only pointed at brought in. The folder "
+            "must be empty, absent, or an earlier export. Reads the project "
+            "as saved.")
       .method("pluginInfo", &PhPluginServer::pluginInfo)
       .meta(PhMeta::ReadOnly, true)
       .params({"id"})

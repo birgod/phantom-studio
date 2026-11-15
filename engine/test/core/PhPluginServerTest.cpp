@@ -2,6 +2,7 @@
 #include <PhPluginAbi.hpp>
 #include <PhPluginManifest.hpp>
 #include <PhPluginServer.hpp>
+#include <PhProvided.hpp>
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -654,4 +655,31 @@ TEST_F(PluginDependencies, DeclaredLicensesReachThePluginInfo) {
   EXPECT_EQ(info->licenses[0].name, "zlib");
   EXPECT_EQ(info->licenses[0].spdx, "Zlib");
   EXPECT_EQ(info->licenses[0].file, "licenses/third_party/zlib/LICENSE");
+}
+
+// What a server is handed by name is whoever's scope was open, so an export
+// can tell which plugin brought "jolt". Outside a scope it is the engine's.
+TEST(PhProvided, ANameIsOwnedByThePluginThatRegisteredIt) {
+  {
+    PhProvided::Scope scope("TestPhysics");
+    PhProvided::note("test-physics", "springy");
+    PhProvided::Scope inner("TestFaces");
+    PhProvided::note("test-face", "squint");
+  }
+  PhProvided::note("test-physics", "builtin");
+
+  EXPECT_EQ(PhProvided::ownerOf("test-physics", "springy"), "TestPhysics");
+  EXPECT_EQ(PhProvided::ownerOf("test-face", "squint"), "TestFaces");
+  EXPECT_TRUE(PhProvided::isKnown("test-physics", "builtin"));
+  EXPECT_EQ(PhProvided::ownerOf("test-physics", "builtin"), "");
+  // A name in one kind says nothing about another.
+  EXPECT_FALSE(PhProvided::isKnown("test-face", "springy"));
+  EXPECT_EQ(PhProvided::ownersOf("test-physics"),
+            std::vector<std::string>{"TestPhysics"});
+
+  EXPECT_EQ(PhProvided::defaultOf("test-physics"), "");
+  PhProvided::setDefault("test-physics", [] { return std::string("springy"); });
+  EXPECT_EQ(PhProvided::defaultOf("test-physics"), "springy");
+  PhProvided::setDefault("test-physics", {});
+  EXPECT_EQ(PhProvided::defaultOf("test-physics"), "");
 }

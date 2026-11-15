@@ -907,6 +907,26 @@ type Physics.RayHit2d
   property normal: Vector2f
   property point: Vector2f
   property shape: string
+type Plugin.ExportPlugin
+  constructor()
+  property bundle: string
+  property id: string
+  property reasons: List<string>
+type Plugin.ExportReport
+  constructor()
+  property bytes: long
+  property copied: List<string>
+  property errors: List<string>
+  property folder: string
+  property leftOut: List<string>
+  property plugins: List<ExportPlugin>
+  property project: string
+  property succeeded: bool
+  property warnings: List<string>
+type Plugin.ExportSettings : Settings
+  constructor()
+  property exclude: List<string>
+  property include: List<string>
 type Plugin.LocalPluginSettings : Settings
   constructor()
   property disabled: List<string>
@@ -963,6 +983,7 @@ type Plugin.PluginServer : Subsystem, Object
   constructor()
   method bundleDir(arg0: string) -> string [reads]
   method discoverPlugins(arg0: string) -> void [internal]
+  method exportProject(folder: string) -> ExportReport
   method extension(arg0: string, arg1: string) -> string [reads]
   method finalize() -> void
   method finalizePlugins() -> void [internal]
@@ -973,6 +994,7 @@ type Plugin.PluginServer : Subsystem, Object
   method loadDiscoveredPlugins() -> void [internal]
   method loadPluginsFromDirectory(arg0: string) -> void [internal]
   method loadedPluginCount() -> unsigned long [reads]
+  method planExport() -> ExportReport [reads]
   method pluginInfo(id: string) -> PluginInfo [reads]
   method plugins() -> List<PluginInfo> [reads]
   method unloadPlugin(arg0: string) -> void [internal]

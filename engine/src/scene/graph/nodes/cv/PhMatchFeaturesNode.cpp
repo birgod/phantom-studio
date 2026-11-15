@@ -131,6 +131,7 @@ void PhMatchFeaturesNode::onAsyncReset() {
 
 PH_REGISTRATION {
   PhType<PhMatchFeaturesNode>("MatchFeaturesNode")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhAsyncGraphNode>()

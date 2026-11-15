@@ -1,5 +1,6 @@
 #include "PhCalibrationServer.hpp"
 #include "PhImage.hpp"
+#include "PhProvided.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <cmath>
@@ -37,6 +38,7 @@ void PhCalibrationServer::registerProvider(
     return;
   std::unique_lock lock(_impl->mutex);
   const std::string name = provider->name();
+  PhProvided::note("calibration", name);
   for (auto &existing : _impl->providers)
     if (existing->name() == name) {
       existing = std::move(provider);

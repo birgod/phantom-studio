@@ -1,0 +1,68 @@
+#pragma once
+
+#include "PhApi.hpp"
+#include "PhSettings.hpp"
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// Turns the open project into a folder that runs on its own: PhantomRuntime,
+// the engine, the plugins the project uses and a copy of the project.
+//
+//   <folder>/PhantomRuntime     opens project/ when started without arguments
+//   <folder>/plugins/<id>/      only the plugins the project needs
+//   <folder>/project/           phantom.toml, settings.toml, the assets
+//   <folder>/export.toml        what was shipped and why
+//
+// Which plugins: every type the project's files name, the codec that reads
+// each asset's source file, the provider a property names (PhMeta::
+// ProviderKind), what a type works through (PhMeta::UsesProviders), and the
+// manifests' dependencies. PhExportSettings adds and removes by id for what
+// none of that sees.
+
+// Plugins the export ships whatever it finds (include) or never (exclude).
+// Project scope: the same project ships the same set from any machine.
+class PH_API PhExportSettings : public PhSettings {
+public:
+  std::vector<std::string> include;
+  std::vector<std::string> exclude;
+};
+
+struct PH_API PhExportPlugin {
+  std::string id;
+  // The bundle that is copied.
+  std::string bundle;
+  // Where it was found to be needed, a few at most: "assets/Show.scene:
+  // PhysicsWorldComponent3d uses physics 'jolt'".
+  std::vector<std::string> reasons;
+};
+
+struct PH_API PhExportReport {
+  // False when there were errors; nothing is written then.
+  bool succeeded = false;
+  // The project exported, and where to.
+  std::string project;
+  std::string folder;
+  std::vector<PhExportPlugin> plugins;
+  // Installed plugins that are not shipped.
+  std::vector<std::string> leftOut;
+  // Files from outside the project that were copied in.
+  std::vector<std::string> copied;
+  std::vector<std::string> warnings;
+  std::vector<std::string> errors;
+  int64_t bytes = 0;
+};
+
+// What exporting the open project would ship, without writing anything. On
+// the thread the engine runs on: it asks the servers.
+PH_API PhExportReport phPlanExport();
+
+// Writes what a plan says into `folder`, which must be empty, absent, or an
+// earlier export (it is replaced). Only files: any thread, so a window can
+// stay responsive while hundreds of megabytes are copied. Reads the project
+// as saved.
+PH_API PhExportReport phWriteExport(PhExportReport plan,
+                                    const std::string &folder);
+
+// Both, one after the other.
+PH_API PhExportReport phExportProject(const std::string &folder);

@@ -189,6 +189,7 @@ void PhBoardCalibratorResource::onDisable() { stopWorker(); }
 
 PH_REGISTRATION {
   PhType<PhBoardCalibratorResource>("BoardCalibratorResource")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .base_class<PhWorkflowResource>()
       .method("getSensorListStr", &PhBoardCalibratorResource::getSensorListStr)

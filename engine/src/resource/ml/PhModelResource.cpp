@@ -142,6 +142,7 @@ PH_REGISTRATION {
       .property(
           "backend", [](const PhModelResource &r) { return r.backend(); },
           [](PhModelResource &r, const std::string &v) { r.setBackend(v); })
+      .meta(PhMeta::ProviderKind, "ml")
       .property(
           "device",
           [](const PhModelResource &r) { return static_cast<int>(r.device()); },

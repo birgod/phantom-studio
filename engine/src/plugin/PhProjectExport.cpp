@@ -1,0 +1,702 @@
+#include "PhProjectExport.hpp"
+#include "PhArchiveFile.hpp"
+#include "PhAssetServer.hpp"
+#include "PhCodecs.hpp"
+#include "PhEngine.hpp"
+#include "PhFile.hpp"
+#include "PhFilePath.hpp"
+#include "PhLog.hpp"
+#include "PhMlServer.hpp"
+#include "PhPluginManifest.hpp"
+#include "PhPluginServer.hpp"
+#include "PhPluginSettings.hpp"
+#include "PhProvided.hpp"
+#include "PhReflection.hpp"
+#include "PhSceneServer.hpp"
+#include "PhScriptingServer.hpp"
+#include "PhSettingsServer.hpp"
+#include "PhTypeChain.hpp"
+#include <algorithm>
+#include <format>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <toml++/toml.hpp>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// Reasons kept per plugin: enough to see why, not the whole project.
+constexpr size_t kReasonsShown = 4;
+
+// The report's own file, which also marks a folder as an earlier export that
+// may be replaced.
+constexpr const char *kReportFile = "export.toml";
+
+// What the engine's build lists as the runtime's own files, relative to the
+// application directory (runtime/CMakeLists.txt writes it).
+constexpr const char *kRuntimeFiles = "exe://runtime.files";
+
+// The files a project is made of that hold types and provider names.
+bool isArchiveFile(const fs::path &path) {
+  const auto ext = path.extension();
+  return ext == ".asset" || ext == ".res" || ext == ".scene" ||
+         ext == ".prefab";
+}
+
+std::optional<PhArchive> readArchive(const fs::path &path) {
+  const std::string file = PhFilePath::toUtf8(path);
+  // Scenes are YAML or TOML by kind and say neither in their name.
+  if (auto toml = PhArchiveFile::read(file, PhArchive::Format::TOML))
+    return toml;
+  return PhArchiveFile::read(file, PhArchive::Format::YAML);
+}
+
+std::string extensionOf(const fs::path &path) {
+  std::string ext = PhFilePath::toUtf8(path.extension());
+  if (!ext.empty() && ext.front() == '.')
+    ext.erase(0, 1);
+  std::ranges::transform(ext, ext.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return ext;
+}
+
+std::string typeNameOf(const std::type_info &type) {
+  const PhTypeInfo *info = PhTypeRegistry::getType(&type);
+  return info ? info->getName() : std::string{};
+}
+
+PhPropertyInfo *propertyInChain(PhTypeInfo *type, std::string_view name) {
+  PhPropertyInfo *found = nullptr;
+  PhTypeChain::walk(type, [&](PhTypeInfo *t) {
+    found = t->getProperty(name);
+    return found != nullptr;
+  });
+  return found;
+}
+
+struct Planner {
+  PhPluginServer &plugins;
+  fs::path root;
+  fs::path assets;
+  PhExportReport report;
+
+  // plugin -> why; ordered so the report reads the same each time.
+  std::map<std::string, std::set<std::string>> needs;
+  std::map<std::string, std::string> unknownTypes;
+  bool hasMovies = false;
+
+  std::string relative(const fs::path &path) const {
+    return PhFilePath::toUtf8(path.lexically_relative(root));
+  }
+
+  void need(const std::string &plugin, std::string reason) {
+    if (!plugin.empty())
+      needs[plugin].insert(std::move(reason));
+  }
+
+  void type(const std::string &name, const std::string &where) {
+    if (name.empty())
+      return;
+    if (const std::string owner = plugins.pluginForType(name); !owner.empty()) {
+      need(owner, std::format("{}: {}", where, name));
+      return;
+    }
+    PhTypeInfo *info = PhTypeRegistry::getTypeByName(name);
+    if (!info) {
+      unknownTypes.emplace(name, where);
+      return;
+    }
+    if (PhTypeChain::derivesFrom(name, "MovieResource"))
+      hasMovies = true;
+    const std::string kinds =
+        PhTypeChain::metadataString(info, PhMeta::UsesProviders, "");
+    std::istringstream words(kinds);
+    for (std::string kind; words >> kind;)
+      for (const auto &owner : PhProvided::ownersOf(kind))
+        need(owner, std::format("{}: {} works through a {} provider", where,
+                                name, kind));
+  }
+
+  void provider(const std::string &kind, std::string name,
+                const std::string &where) {
+    const bool named = !name.empty();
+    if (!named)
+      name = PhProvided::defaultOf(kind);
+    if (name.empty())
+      return;
+    if (!PhProvided::isKnown(kind, name)) {
+      report.warnings.push_back(
+          std::format("{} names {} '{}', which nothing installed here "
+                      "provides",
+                      where, kind, name));
+      return;
+    }
+    need(PhProvided::ownerOf(kind, name),
+         std::format("{}: {} '{}'{}", where, kind, name,
+                     named ? "" : " (the default)"));
+  }
+
+  // Types and provider names anywhere in one file's tree.
+  void archive(const PhArchive &node, PhTypeInfo *owner,
+               const std::string &where) {
+    if (node.isArray()) {
+      for (const auto &element : node.elements())
+        archive(element, owner, where);
+      return;
+    }
+    if (!node.isObject())
+      return;
+
+    if (const PhArchive *declared = node.find("__type");
+        declared && declared->isString()) {
+      type(declared->asString(), where);
+      owner = PhTypeRegistry::getTypeByName(declared->asString());
+    }
+
+    for (const auto &[key, value] : node.members()) {
+      if (owner && value.isString())
+        if (PhPropertyInfo *property = propertyInChain(owner, key))
+          if (const PhVariant kind =
+                  property->getMetadata(PhMeta::ProviderKind);
+              kind.isValid())
+            provider(kind.toString(), value.asString(), where);
+      // Below here the keys are a value's own, not this type's.
+      archive(value, nullptr, where);
+    }
+  }
+
+  // Who reads an asset's source file: the codec the engine would pick for it,
+  // or the ML backend for a model.
+  void source(const fs::path &file, const std::string &assetType,
+              const std::string &where) {
+    const std::string ext = extensionOf(file);
+    std::vector<uint8_t> header(64);
+    size_t headerSize = 0;
+    if (std::ifstream in(file, std::ios::binary); in) {
+      in.read(reinterpret_cast<char *>(header.data()),
+              static_cast<std::streamsize>(header.size()));
+      headerSize = static_cast<size_t>(in.gcount());
+    }
+
+    const auto codec = [&](const auto *found) {
+      if (found)
+        need(plugins.pluginForType(typeNameOf(typeid(*found))),
+             std::format("{}: .{} is read by {}", where, ext,
+                         typeNameOf(typeid(*found))));
+    };
+    codec(Ph3dCodecForExtension(ext));
+    codec(PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
+      return c.canDecode(header.data(), headerSize, ext.c_str());
+    }));
+    codec(PhPointCloudCodecs().findIf([&](const PhPointCloudCodecInterface &c) {
+      return c.canDecode(ext.c_str());
+    }));
+    codec(PhAudioCodecFor(header.data(), headerSize, ext));
+
+    if (PhTypeChain::derivesFrom(assetType, "ModelResource"))
+      if (auto *ml = PhEngine::getInstance().getSubsystem<PhMlServer>())
+        if (const PhMlBackend *backend =
+                ml->findBackendForPath(PhFilePath::toUtf8(file)))
+          provider("ml", backend->name(), where);
+  }
+
+  void asset(const fs::path &path, const PhArchive &doc) {
+    const std::string where = relative(path);
+    const std::string assetType =
+        doc.find("type") ? doc.find("type")->asString() : std::string{};
+    type(assetType, where);
+    const PhArchive *src = doc.find("source");
+    if (!src || src->asString().empty())
+      return;
+    const fs::path file =
+        PhFilePath::fromUtf8(PhFile::resolvePath(src->asString()));
+    if (PhFile::exists(PhFilePath::toUtf8(file)))
+      source(file, assetType, where);
+  }
+
+  void script(const fs::path &path) {
+    auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    if (!scripting)
+      return;
+    const std::string language =
+        scripting->getLanguageForExtension(extensionOf(path));
+    if (language.empty())
+      return;
+    const std::string where = relative(path);
+    provider("scripting", language, where);
+    if (scripting->languageCaps(language).compile)
+      report.warnings.push_back(std::format(
+          "{} is {}, which is built on the machine that runs it: that "
+          "machine needs the {} toolchain",
+          where, language, language));
+  }
+
+  void scan() {
+    std::error_code error;
+    std::set<std::string> scriptsSeen;
+    for (auto it = fs::recursive_directory_iterator(
+             assets, fs::directory_options::skip_permission_denied, error);
+         it != fs::recursive_directory_iterator(); it.increment(error)) {
+      if (error)
+        break;
+      const fs::path &path = it->path();
+      if (it->is_directory() && path.filename() == ".phantom") {
+        it.disable_recursion_pending();
+        continue;
+      }
+      if (!it->is_regular_file())
+        continue;
+      if (isArchiveFile(path)) {
+        auto doc = readArchive(path);
+        if (!doc) {
+          report.warnings.push_back(
+              std::format("{} could not be read", relative(path)));
+          continue;
+        }
+        if (path.extension() == ".asset")
+          asset(path, *doc);
+        else
+          archive(*doc, nullptr, relative(path));
+      } else {
+        script(path);
+      }
+    }
+  }
+
+  // What the settings, the manifests and the machine add to what was found.
+  void settle() {
+    const auto *settings = PhSettingsServer::section<PhExportSettings>();
+    const auto *project = PhSettingsServer::section<PhPluginSettings>();
+
+    if (settings)
+      for (const auto &id : settings->include)
+        need(id, "Export settings: include");
+
+    // Dependencies to a fixed point.
+    for (bool grew = true; grew;) {
+      grew = false;
+      for (const auto &[id, reasons] : std::map(needs)) {
+        const PhPluginManifest *manifest = plugins.manifestOf(id);
+        if (!manifest)
+          continue;
+        for (const auto &dependency : manifest->depends)
+          if (!dependency.optional && !needs.contains(dependency.id)) {
+            need(dependency.id, std::format("needed by {}", id));
+            grew = true;
+          }
+      }
+    }
+
+    for (const auto &[id, reasons] : needs) {
+      const std::string why = *reasons.begin();
+      if (settings &&
+          std::ranges::find(settings->exclude, id) != settings->exclude.end()) {
+        if (!reasons.contains("Export settings: include"))
+          report.warnings.push_back(std::format(
+              "{} is left out (Export settings) although {}", id, why));
+        continue;
+      }
+      if (project && project->isDisabled(id)) {
+        report.warnings.push_back(std::format(
+            "{} is needed ({}) but is turned off for this project, so the "
+            "runtime would not load it",
+            id, why));
+        continue;
+      }
+      const PhPluginInfo *info = plugins.pluginInfo(id);
+      if (!info || info->bundleDir.empty()) {
+        report.errors.push_back(std::format(
+            "{} is needed ({}) but is not installed here", id, why));
+        continue;
+      }
+      if (info->state != PhPluginState::Active)
+        report.warnings.push_back(std::format(
+            "{} is shipped but did not run here: {}", id, info->statusMessage));
+
+      PhExportPlugin shipped{.id = id, .bundle = info->bundleDir};
+      for (const auto &reason : reasons) {
+        if (shipped.reasons.size() == kReasonsShown) {
+          shipped.reasons.push_back(
+              std::format("and {} more", reasons.size() - kReasonsShown));
+          break;
+        }
+        shipped.reasons.push_back(reason);
+      }
+      report.plugins.push_back(std::move(shipped));
+    }
+
+    for (const auto &info : plugins.plugins())
+      if (std::ranges::find(report.plugins, info.id, &PhExportPlugin::id) ==
+          report.plugins.end())
+        report.leftOut.push_back(info.id);
+
+    // A movie's video codec is chosen by what is inside the file, which a
+    // scan by name cannot see.
+    if (hasMovies) {
+      PhTypeInfo *base = PhTypeRegistry::getTypeByName("VideoCodecInterface");
+      for (PhTypeInfo *codec : PhTypeRegistry::getAllDerivedTypes(base))
+        if (const std::string owner = plugins.pluginForType(codec->getName());
+            !owner.empty() &&
+            std::ranges::find(report.leftOut, owner) != report.leftOut.end())
+          report.warnings.push_back(std::format(
+              "Movies encoded for {} need it: name it in Export settings' "
+              "include if any are",
+              owner));
+    }
+
+    for (const auto &[name, where] : unknownTypes)
+      report.warnings.push_back(std::format(
+          "{} names {}, which no plugin installed here provides", where, name));
+  }
+};
+
+PhExportReport plan() {
+  auto &engine = PhEngine::getInstance();
+  auto *plugins = engine.getSubsystem<PhPluginServer>();
+  PhExportReport empty;
+  if (!plugins || engine.getProjectRoot().empty()) {
+    empty.errors.push_back("No project is open");
+    return empty;
+  }
+
+  Planner planner{.plugins = *plugins,
+                  .root = PhFilePath::fromUtf8(engine.getProjectRoot()),
+                  .assets = PhFilePath::assetsRoot()};
+  planner.scan();
+  planner.settle();
+
+  if (auto *scenes = engine.getSubsystem<PhSceneServer>();
+      scenes && !scenes->getModifiedScenes().empty())
+    planner.report.warnings.push_back(
+        "Some scenes have unsaved changes, which are not exported");
+  if (auto *assets = engine.getSubsystem<PhAssetServer>();
+      assets && !assets->getModifiedAssets().empty())
+    planner.report.warnings.push_back(
+        "Some assets have unsaved changes, which are not exported");
+
+  planner.report.project = PhFilePath::toUtf8(planner.root);
+  planner.report.succeeded = planner.report.errors.empty();
+  return std::move(planner.report);
+}
+
+int64_t copyTree(const fs::path &from, const fs::path &to,
+                 std::error_code &error, const fs::path &skip = {}) {
+  int64_t bytes = 0;
+  if (fs::is_regular_file(from, error)) {
+    fs::create_directories(to.parent_path(), error);
+    fs::copy_file(from, to, fs::copy_options::overwrite_existing, error);
+    if (!error) {
+      // The run permission is the one that matters, and not every
+      // implementation carries it across.
+      fs::permissions(to, fs::status(from).permissions(), error);
+      bytes += static_cast<int64_t>(fs::file_size(to, error));
+    }
+    return bytes;
+  }
+  fs::create_directories(to, error);
+  for (auto it = fs::recursive_directory_iterator(from, error);
+       !error && it != fs::recursive_directory_iterator();
+       it.increment(error)) {
+    if (!skip.empty() && it->is_directory() && it->path().filename() == skip) {
+      it.disable_recursion_pending();
+      continue;
+    }
+    const fs::path target = to / it->path().lexically_relative(from);
+    if (it->is_directory()) {
+      fs::create_directories(target, error);
+    } else if (it->is_symlink()) {
+      // Versioned libraries are a file and links to it; the links stay links.
+      fs::copy_symlink(it->path(), target, error);
+    } else if (it->is_regular_file()) {
+      bytes += copyTree(it->path(), target, error);
+    }
+    if (error)
+      break;
+  }
+  return bytes;
+}
+
+// The folder is fine to write into: absent, empty, or an earlier export.
+bool prepareFolder(const fs::path &folder, const fs::path &project,
+                   PhExportReport &report) {
+  std::error_code error;
+  const fs::path out = fs::weakly_canonical(folder, error);
+  const fs::path in = fs::weakly_canonical(project, error);
+  const auto inside = [](const fs::path &child, const fs::path &parent) {
+    const auto rel = child.lexically_relative(parent);
+    return !rel.empty() && *rel.begin() != "..";
+  };
+  if (out == in || inside(out, in) || inside(in, out)) {
+    report.errors.push_back("The export folder and the project overlap");
+    return false;
+  }
+  if (!fs::exists(out, error))
+    return true;
+  if (!fs::is_directory(out, error)) {
+    report.errors.push_back(
+        std::format("{} is a file, not a folder", PhFilePath::toUtf8(out)));
+    return false;
+  }
+  if (fs::is_empty(out, error))
+    return true;
+  if (!fs::exists(out / kReportFile, error)) {
+    report.errors.push_back(
+        std::format("{} is not empty and is not an earlier export",
+                    PhFilePath::toUtf8(out)));
+    return false;
+  }
+  for (const auto &entry : fs::directory_iterator(out, error))
+    fs::remove_all(entry.path(), error);
+  if (error) {
+    report.errors.push_back(std::format(
+        "Could not clear {}: {}", PhFilePath::toUtf8(out), error.message()));
+    return false;
+  }
+  return true;
+}
+
+void copyRuntime(const fs::path &folder, PhExportReport &report) {
+  // exe:// does not move while a program runs, so any thread may ask.
+  const fs::path list = PhFilePath::resolve(kRuntimeFiles);
+  std::ifstream in(list);
+  if (!in) {
+    report.errors.push_back(std::format(
+        "{} is missing: this program does not know which files are the "
+        "runtime's",
+        PhFilePath::toUtf8(list)));
+    return;
+  }
+  const fs::path exe = PhFilePath::exeRoot();
+  std::error_code error;
+  for (std::string line; std::getline(in, line);) {
+    if (line.empty())
+      continue;
+    const fs::path from = exe / PhFilePath::fromUtf8(line);
+    if (!fs::exists(from, error)) {
+      report.warnings.push_back(
+          std::format("{} is not beside this program", line));
+      continue;
+    }
+    report.bytes += copyTree(from, folder / PhFilePath::fromUtf8(line), error);
+    if (error) {
+      report.errors.push_back(
+          std::format("Could not copy {}: {}", line, error.message()));
+      return;
+    }
+  }
+}
+
+void copyPlugins(const fs::path &folder, PhExportReport &report) {
+  std::error_code error;
+  for (const auto &plugin : report.plugins) {
+    const fs::path bundle = PhFilePath::fromUtf8(plugin.bundle);
+    report.bytes +=
+        copyTree(bundle, folder / "plugins" / bundle.filename(), error);
+    if (error) {
+      report.errors.push_back(std::format("Could not copy plugin {}: {}",
+                                          plugin.id, error.message()));
+      return;
+    }
+  }
+}
+
+// A file name beside `dir` that nothing else uses yet.
+fs::path freeName(const fs::path &dir, const fs::path &name) {
+  fs::path candidate = dir / name;
+  for (int n = 1; fs::exists(candidate); ++n)
+    candidate = dir / PhFilePath::fromUtf8(std::format(
+                          "{} ({}){}", PhFilePath::toUtf8(name.stem()), n,
+                          PhFilePath::toUtf8(name.extension())));
+  return candidate;
+}
+
+// Brings files the project only points at into the copy, and makes their
+// assets say so: on the machine that runs the show they are not where they
+// were.
+void bringReferencesIn(const fs::path &assets, PhExportReport &report) {
+  std::error_code error;
+  std::vector<fs::path> assetFiles;
+  for (auto it = fs::recursive_directory_iterator(assets, error);
+       !error && it != fs::recursive_directory_iterator(); it.increment(error))
+    if (it->is_regular_file() && it->path().extension() == ".asset")
+      assetFiles.push_back(it->path());
+
+  for (const auto &path : assetFiles) {
+    const std::string file = PhFilePath::toUtf8(path);
+    auto doc = PhArchiveFile::read(file, PhArchive::Format::TOML);
+    if (!doc)
+      continue;
+    const PhArchive *mode = doc->find("mode");
+    const PhArchive *src = doc->find("source");
+    if (!mode || mode->asString() != "Reference" || !src)
+      continue;
+
+    // Copied out: writing the asset below replaces the node it is read from.
+    const std::string original = src->asString();
+    const fs::path source = PhFilePath::fromUtf8(original);
+    if (!fs::is_regular_file(source, error)) {
+      report.warnings.push_back(
+          std::format("{} points at {}, which is not on this machine",
+                      PhFilePath::toUtf8(path.filename()), original));
+      continue;
+    }
+    const fs::path target = freeName(path.parent_path(), source.filename());
+    report.bytes += copyTree(source, target, error);
+    if (error) {
+      report.errors.push_back(
+          std::format("Could not copy {}: {}", original, error.message()));
+      return;
+    }
+    (*doc)["mode"] = PhArchive(std::string("Copy"));
+    (*doc)["source"] = PhArchive(
+        "assets://" + PhFilePath::toUtf8(target.lexically_relative(assets)));
+    PhArchiveFile::write(file, std::move(*doc), PhArchive::Format::TOML);
+    report.copied.push_back(original);
+    const std::string ext = extensionOf(source);
+    if (ext == "gltf" || ext == "obj")
+      report.warnings.push_back(std::format(
+          "{} may name files beside it, which are not copied: import it "
+          "with Copy instead",
+          original));
+  }
+}
+
+void copyProject(const fs::path &folder, PhExportReport &report) {
+  const fs::path root = PhFilePath::fromUtf8(report.project);
+  fs::path assets = root / "assets";
+  // Where the project keeps its assets, as its file says.
+  if (auto doc = PhArchiveFile::read(PhFilePath::toUtf8(root / "phantom.toml"),
+                                     PhArchive::Format::TOML))
+    if (const PhArchive *paths = doc->find("paths"))
+      if (const PhArchive *dir = paths->find("assets"); dir && dir->isString())
+        assets = root / PhFilePath::fromUtf8(dir->asString());
+  const fs::path out = folder / "project";
+  std::error_code error;
+
+  for (const char *name : {"phantom.toml", "settings.toml"})
+    if (fs::exists(root / name, error))
+      report.bytes += copyTree(root / name, out / name, error);
+
+  fs::path rel = assets.lexically_relative(root);
+  if (rel.empty() || *rel.begin() == "..") {
+    // Assets kept outside the project come in as its assets folder.
+    rel = "assets";
+    if (auto doc = PhArchiveFile::read(PhFilePath::toUtf8(out / "phantom.toml"),
+                                       PhArchive::Format::TOML)) {
+      (*doc)["paths"]["assets"] = PhArchive(std::string("assets"));
+      PhArchiveFile::write(PhFilePath::toUtf8(out / "phantom.toml"),
+                           std::move(*doc), PhArchive::Format::TOML);
+    }
+  }
+  report.bytes += copyTree(assets, out / rel, error, ".phantom");
+  if (error) {
+    report.errors.push_back(
+        std::format("Could not copy the project: {}", error.message()));
+    return;
+  }
+  bringReferencesIn(out / rel, report);
+}
+
+void writeReport(const fs::path &folder, const PhExportReport &report) {
+  toml::table root;
+  const auto list = [](const std::vector<std::string> &items) {
+    toml::array array;
+    for (const auto &item : items)
+      array.push_back(item);
+    return array;
+  };
+  toml::array plugins;
+  for (const auto &plugin : report.plugins)
+    plugins.push_back(
+        toml::table{{"id", plugin.id}, {"reasons", list(plugin.reasons)}});
+  root.insert("plugins", std::move(plugins));
+  root.insert("leftOut", list(report.leftOut));
+  root.insert("copied", list(report.copied));
+  root.insert("warnings", list(report.warnings));
+  root.insert("bytes", report.bytes);
+
+  std::ostringstream text;
+  text << "# Written by Phantom Studio's export. The folder runs on its "
+          "own: start PhantomRuntime.\n";
+  text << root;
+  std::ofstream(folder / kReportFile) << text.str();
+}
+
+} // namespace
+
+PhExportReport phPlanExport() { return plan(); }
+
+PhExportReport phWriteExport(PhExportReport report,
+                             const std::string &folderPath) {
+  const fs::path folder = fs::absolute(PhFilePath::fromUtf8(folderPath));
+  report.folder = PhFilePath::toUtf8(folder);
+  if (!report.errors.empty() ||
+      !prepareFolder(folder, PhFilePath::fromUtf8(report.project), report)) {
+    report.succeeded = false;
+    return report;
+  }
+
+  for (auto step : {copyRuntime, copyPlugins, copyProject}) {
+    step(folder, report);
+    if (!report.errors.empty()) {
+      report.succeeded = false;
+      return report;
+    }
+  }
+  writeReport(folder, report);
+  report.succeeded = true;
+  PH_LOG_INFO("Exported {} plugins and the project to {} ({} MB)",
+              report.plugins.size(), report.folder, report.bytes >> 20);
+  return report;
+}
+
+PhExportReport phExportProject(const std::string &folder) {
+  return phWriteExport(plan(), folder);
+}
+
+PH_REGISTRATION {
+  PhType<PhExportSettings>("ExportSettings")
+      .module("Plugin")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "Project")
+      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .type_meta(PhMeta::Category, "Export")
+      .property("include", &PhExportSettings::include)
+      .meta(PhMeta::Description,
+            "Plugins the export ships even when the project's files do not "
+            "show it needs them (a movie's video codec, a provider a script "
+            "asks for by name).")
+      .property("exclude", &PhExportSettings::exclude)
+      .meta(PhMeta::Description,
+            "Plugins the export never ships, even when it finds them used.");
+
+  PhType<PhExportPlugin>("ExportPlugin")
+      .module("Plugin")
+      .constructor<>()
+      .property("id", &PhExportPlugin::id)
+      .property("bundle", &PhExportPlugin::bundle)
+      .property("reasons", &PhExportPlugin::reasons)
+      .meta(PhMeta::Description, "Where it was found to be needed");
+
+  PhType<PhExportReport>("ExportReport")
+      .module("Plugin")
+      .constructor<>()
+      .property("succeeded", &PhExportReport::succeeded)
+      .property("project", &PhExportReport::project)
+      .property("folder", &PhExportReport::folder)
+      .property("plugins", &PhExportReport::plugins)
+      .meta(PhMeta::Description, "The plugins shipped, and why each")
+      .property("leftOut", &PhExportReport::leftOut)
+      .meta(PhMeta::Description, "Installed plugins that are not shipped")
+      .property("copied", &PhExportReport::copied)
+      .meta(PhMeta::Description,
+            "Files from outside the project that were copied in")
+      .property("warnings", &PhExportReport::warnings)
+      .property("errors", &PhExportReport::errors)
+      .property("bytes", &PhExportReport::bytes);
+}

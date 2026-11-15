@@ -310,6 +310,7 @@ PH_REGISTRATION {
       .property("rotation", &PhHandEyeView::rotation);
 
   PhType<PhHandEyeCalibratorResource>("HandEyeCalibratorResource")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
       .base_class<PhBoardCalibratorResource>()

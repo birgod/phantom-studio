@@ -98,5 +98,6 @@ PH_REGISTRATION {
           [](const PhKnowledgeBaseResource &r) { return r.provider(); },
           [](PhKnowledgeBaseResource &r, const std::string &v) {
             r.setProvider(v);
-          });
+          })
+      .meta(PhMeta::ProviderKind, "ai");
 }

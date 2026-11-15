@@ -598,6 +598,7 @@ PH_REGISTRATION {
       .property(
           "method", [](const PhOpticalFlowNode &n) { return n.getMethod(); },
           [](PhOpticalFlowNode &n, const std::string &v) { n.setMethod(v); })
+      .meta(PhMeta::ProviderKind, "opticalFlow")
       .meta("options_method", "methodChoices")
       .meta(PhMeta::Description, kMethodText)
       .readonly_property("methodNeedsModel",
@@ -716,6 +717,7 @@ PH_REGISTRATION {
       .property(
           "method", [](const PhTrackPointsNode &n) { return n.getMethod(); },
           [](PhTrackPointsNode &n, const std::string &v) { n.setMethod(v); })
+      .meta(PhMeta::ProviderKind, "opticalFlow")
       .meta("options_method", "methodChoices")
       .meta(PhMeta::Description,
             "How the points are followed: OpenCV Lucas-Kanade (each point by "

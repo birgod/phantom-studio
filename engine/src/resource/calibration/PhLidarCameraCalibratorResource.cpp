@@ -344,6 +344,7 @@ PH_REGISTRATION {
       .property("distance", &PhLidarCameraView::distance);
 
   PhType<PhLidarCameraCalibratorResource>("LidarCameraCalibratorResource")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
       .base_class<PhBoardCalibratorResource>()

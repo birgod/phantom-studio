@@ -4,6 +4,7 @@
 #include "PhObject.hpp"
 #include "PhPluginManifest.hpp"
 #include "PhPluginTypes.hpp"
+#include "PhProjectExport.hpp"
 #include "PhSubsystem.hpp"
 #include <memory>
 #include <string>
@@ -109,6 +110,11 @@ public:
   // scene referring to a type nobody registered is exactly when someone needs
   // to be told which plugin is missing.
   std::string pluginForType(const std::string &typeName) const;
+
+  // The open project as a folder that runs on its own (PhProjectExport):
+  // what it would ship, and the export itself.
+  PhExportReport planExport() const;
+  PhExportReport exportProject(const std::string &folder);
   // Reflected type names a plugin registered, in registration order.
   std::vector<std::string> typesOf(const std::string &pluginId) const;
 };

@@ -345,6 +345,7 @@ PH_REGISTRATION {
       .property(
           "method", [](const PhTrackBoxNode &n) { return n.getMethod(); },
           [](PhTrackBoxNode &n, const std::string &v) { n.setMethod(v); })
+      .meta(PhMeta::ProviderKind, "boxTracking")
       .meta("options_method", "methodChoices")
       .meta(PhMeta::Description,
             "How the box is followed: OpenCV CSRT (sure, slower), OpenCV KCF "

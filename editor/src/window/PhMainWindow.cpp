@@ -48,6 +48,7 @@
 #include <PhMeta.hpp>
 #include <PhNode3d.hpp>
 #include <PhPreviewServer.hpp>
+#include <PhProjectExport.hpp>
 #include <PhPropertyInfo.hpp>
 #include <PhResourceServer.hpp>
 #include <PhScene2d.hpp>
@@ -90,6 +91,8 @@
 #include <QPalette>
 #include <QPointer>
 #include <QProcess>
+#include <QProgressDialog>
+#include <QPushButton>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -117,6 +120,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -1819,6 +1823,10 @@ void PhMainWindow::setupMenuBar() {
   connect(actSaveAs, &QAction::triggered, this, &PhMainWindow::saveProjectAs);
   fileMenu->addAction(actSaveAs);
 
+  auto *actExport = new QAction(tr("&Export Project..."), this);
+  connect(actExport, &QAction::triggered, this, &PhMainWindow::exportProject);
+  fileMenu->addAction(actExport);
+
   fileMenu->addSeparator();
 
   auto *actSettings = new QAction(tr("Se&ttings..."), this);
@@ -2031,6 +2039,121 @@ bool PhMainWindow::saveProject() {
                          tr("Failed to save scenes:\n%1")
                              .arg(failedScenes.join(QStringLiteral("\n"))));
   return ok && failedScenes.isEmpty();
+}
+
+namespace {
+
+// What an export did, in the words of its report: a line to read and the
+// whole account behind "Show Details".
+void showExportReport(QWidget *parent, const PhExportReport &report) {
+  QStringList details;
+  for (const auto &plugin : report.plugins) {
+    details << QObject::tr("Ships %1").arg(QString::fromStdString(plugin.id));
+    for (const auto &reason : plugin.reasons)
+      details << QStringLiteral("    ") + QString::fromStdString(reason);
+  }
+  if (!report.leftOut.empty()) {
+    QStringList ids;
+    for (const auto &id : report.leftOut)
+      ids << QString::fromStdString(id);
+    details << QObject::tr("Leaves out %1").arg(ids.join(QStringLiteral(", ")));
+  }
+  for (const auto &file : report.copied)
+    details << QObject::tr("Copies in %1").arg(QString::fromStdString(file));
+  for (const auto &warning : report.warnings)
+    details << QObject::tr("Warning: %1").arg(QString::fromStdString(warning));
+  for (const auto &error : report.errors)
+    details << QObject::tr("Error: %1").arg(QString::fromStdString(error));
+
+  QMessageBox box(parent);
+  box.setWindowTitle(QObject::tr("Export Project"));
+  if (report.succeeded) {
+    box.setIcon(report.warnings.empty() ? QMessageBox::Information
+                                        : QMessageBox::Warning);
+    box.setText(QObject::tr("Exported with %n plugin(s), %1 MB.", nullptr,
+                            static_cast<int>(report.plugins.size()))
+                    .arg(report.bytes >> 20));
+    box.setInformativeText(
+        report.warnings.empty()
+            ? QObject::tr("Start PhantomRuntime in the folder to run it.")
+            : QObject::tr("%n warning(s): see the details.", nullptr,
+                          static_cast<int>(report.warnings.size())));
+  } else {
+    box.setIcon(QMessageBox::Critical);
+    box.setText(QObject::tr("The project was not exported."));
+    box.setInformativeText(QString::fromStdString(
+        report.errors.empty() ? std::string() : report.errors.front()));
+  }
+  box.setDetailedText(details.join(QLatin1Char('\n')));
+  QPushButton *show = nullptr;
+  if (report.succeeded)
+    show = box.addButton(QObject::tr("Show Folder"), QMessageBox::ActionRole);
+  box.addButton(QMessageBox::Close);
+  box.exec();
+  if (show && box.clickedButton() == show)
+    QDesktopServices::openUrl(
+        QUrl::fromLocalFile(QString::fromStdString(report.folder)));
+}
+
+} // namespace
+
+void PhMainWindow::exportProject() {
+  if (_phantomTomlPath.isEmpty())
+    return;
+
+  // An export reads the project as saved.
+  auto &engine = PhEngine::getInstance();
+  auto *scenes = engine.getSubsystem<PhSceneServer>();
+  auto *assets = engine.getSubsystem<PhAssetServer>();
+  if ((scenes && !scenes->getModifiedScenes().empty()) ||
+      (assets && !assets->getModifiedAssets().empty())) {
+    const auto answer = QMessageBox::question(
+        this, tr("Export Project"),
+        tr("The project has unsaved changes, which an export does not "
+           "include. Save them first?"),
+        QMessageBox::Save | QMessageBox::Ignore | QMessageBox::Cancel,
+        QMessageBox::Save);
+    if (answer == QMessageBox::Cancel)
+      return;
+    if (answer == QMessageBox::Save && !saveProject())
+      return;
+  }
+
+  const QString name = QFileInfo(_phantomTomlPath).absoluteDir().dirName();
+  const QString folder = QFileDialog::getSaveFileName(
+      this, tr("Export Project To"),
+      QDir(lastBrowseDir()).filePath(tr("%1 Runtime").arg(name)), QString(),
+      nullptr, QFileDialog::DontConfirmOverwrite);
+  if (folder.isEmpty())
+    return;
+
+  PhExportReport plan = phPlanExport();
+  if (!plan.succeeded) {
+    showExportReport(this, plan);
+    return;
+  }
+
+  QPointer<QProgressDialog> progress = new QProgressDialog(
+      tr("Exporting %1...").arg(name), QString(), 0, 0, this);
+  progress->setWindowTitle(tr("Export Project"));
+  progress->setWindowModality(Qt::WindowModal);
+  progress->setMinimumDuration(0);
+  progress->show();
+
+  QPointer<PhMainWindow> self(this);
+  std::thread([self, progress, plan = std::move(plan),
+               folder = folder.toStdString()]() mutable {
+    PhExportReport report = phWriteExport(std::move(plan), folder);
+    QMetaObject::invokeMethod(
+        qApp,
+        [self, progress, report = std::move(report)] {
+          if (progress)
+            progress->deleteLater();
+          if (self)
+            showExportReport(self, report);
+        },
+        Qt::QueuedConnection);
+  }).detach();
 }
 
 void PhMainWindow::saveProjectAs() {

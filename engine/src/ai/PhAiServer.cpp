@@ -1,5 +1,6 @@
 #include "PhAiServer.hpp"
 #include "PhAiProvider.hpp"
+#include "PhProvided.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <mutex>
@@ -127,6 +128,7 @@ void PhAiServer::registerProvider(
     return;
   _impl->providers[name] = provider;
   _impl->providerOrder.push_back(name);
+  PhProvided::note("ai", name);
   if (_impl->defaultProvider.empty())
     _impl->defaultProvider = name;
 }

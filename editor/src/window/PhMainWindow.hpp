@@ -90,6 +90,9 @@ private slots:
   // False when something could not be written, which it has already said.
   bool saveProject();
   void saveProjectAs();
+  // The project as a folder that runs on its own (PhProjectExport). The
+  // copying happens off this thread; the report comes back here.
+  void exportProject();
   void openSceneAsset(const QString &assetPath);
   // Route an asset that declares an editor surface to the document view that
   // provides it. Unknown surfaces are ignored, so a type can name one before

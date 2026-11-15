@@ -400,6 +400,7 @@ PH_REGISTRATION {
       .value("Custom", PhCalibrationBoardSizing::Custom);
 
   PhType<PhCalibrationBoardResource>("CalibrationBoardResource")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
       .base_class<PhTextureResource>()

@@ -1,4 +1,5 @@
 #include "PhMlServer.hpp"
+#include "PhProvided.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <cctype>
@@ -120,6 +121,7 @@ void PhMlServer::registerBackend(const std::shared_ptr<PhMlBackend> &backend) {
     return;
   _impl->backends[name] = backend;
   _impl->order.push_back(name);
+  PhProvided::note("ml", name);
   if (_impl->defaultBackend.empty())
     _impl->defaultBackend = name;
 }

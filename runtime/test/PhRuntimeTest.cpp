@@ -3,18 +3,24 @@
 #include <PhFile.hpp>
 #include <PhFilePath.hpp>
 #include <PhHttpClient.hpp>
+#include <PhImage.hpp>
 #include <PhLaunchSettings.hpp>
+#include <PhNode2d.hpp>
 #include <PhProcess.hpp>
+#include <PhProvided.hpp>
+#include <PhScene2d.hpp>
 #include <PhSceneRuntime.hpp>
 #include <PhSceneServer.hpp>
 #include <PhSettingsServer.hpp>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <random>
 #include <string>
 #include <thread>
+#include <toml++/toml.hpp>
 #include <vector>
 
 // The runtime as a process: it plays what the project opens at launch until it
@@ -221,4 +227,120 @@ TEST_F(PhRuntimeTest, ItsEndpointLooksButDoesNotEdit) {
 
   process.terminate();
   EXPECT_EQ(exitCode(process), 0) << seen;
+}
+
+// An export is a folder that runs on its own: the runtime, the plugins the
+// project uses and nothing else, and the project with what it only pointed at
+// brought in. Started without arguments it plays the project beside it.
+TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
+  makeProject(true);
+  auto &engine = PhEngine::getInstance();
+  auto *assets = engine.getSubsystem<PhAssetServer>();
+  auto *scenes = engine.getSubsystem<PhSceneServer>();
+
+  // A picture that lives outside the project, only pointed at.
+  fs::create_directories(root / "outside");
+  const fs::path picture = root / "outside" / "picture.png";
+  ASSERT_TRUE(PhImage::createSolid(4, 4, PhColor(1.0f, 0.0f, 0.0f, 1.0f))
+                  ->save(PhFilePath::toUtf8(picture).c_str()));
+  ASSERT_TRUE(assets
+                  ->importAsset(PhFilePath::toUtf8(picture),
+                                PhFilePath::toUtf8(root / "project" / "assets"),
+                                PhAssetMode::Reference)
+                  .succeeded);
+
+  // A 2D scene with a physics world that names no backend: it runs on the
+  // default one, which is whatever plugin brings 2D physics.
+  const std::string world =
+      PhFilePath::toUtf8(root / "project" / "assets" / "World.asset");
+  ASSERT_TRUE(assets->createAsset("Scene2d", world));
+  scenes->getRuntimeForSceneId(scenes->openSceneAsset(world))
+      ->runTaskSync([](PhScene &scene) {
+        static_cast<PhScene2d &>(scene).createNodeWithComponent(
+            "PhysicsWorldComponent2d", "World");
+      });
+  ASSERT_TRUE(scenes->saveSceneAsset(world));
+  scenes->unregisterScene(world);
+  const std::string physics2d = PhProvided::defaultOf("physics2d");
+  const std::string physicsPlugin =
+      physics2d.empty() ? std::string()
+                        : PhProvided::ownerOf("physics2d", physics2d);
+
+  const fs::path out = root / "export";
+  {
+    PhProcess process;
+    ASSERT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
+                                "--export", PhFilePath::toUtf8(out)}));
+    std::string seen;
+    waitForLine(process, "Exported to", 300s, seen);
+    ASSERT_EQ(exitCode(process), 0) << seen;
+  }
+
+  // Only the runtime's own files: no editor beside it.
+  const fs::path runtime =
+      out / PhFilePath::fromUtf8(executable("PhantomRuntime")).filename();
+  EXPECT_TRUE(fs::exists(runtime));
+  EXPECT_FALSE(fs::exists(out / "PhantomStudio"));
+  EXPECT_TRUE(fs::exists(out / "shader"));
+  EXPECT_TRUE(fs::exists(out / "LICENSE"));
+
+  // The plugins shipped are the report's, each with its reasons.
+  const auto report = toml::parse_file(PhFilePath::toUtf8(out / "export.toml"));
+  std::vector<std::string> shipped;
+  for (const auto &plugin : *report["plugins"].as_array()) {
+    const auto &table = *plugin.as_table();
+    shipped.push_back(table["id"].value_or(std::string()));
+    EXPECT_GT(table["reasons"].as_array()->size(), 0u);
+  }
+  size_t bundles = 0;
+  if (fs::exists(out / "plugins"))
+    for ([[maybe_unused]] const auto &entry :
+         fs::directory_iterator(out / "plugins"))
+      ++bundles;
+  EXPECT_EQ(bundles, shipped.size());
+  if (!physicsPlugin.empty())
+    EXPECT_NE(std::ranges::find(shipped, physicsPlugin), shipped.end())
+        << physicsPlugin << " brings the 2D physics the world runs on";
+
+  // The picture came in, and its asset says it is the project's now.
+  EXPECT_TRUE(fs::exists(out / "project" / "assets" / "picture.png"));
+  const auto asset = toml::parse_file(
+      PhFilePath::toUtf8(out / "project" / "assets" / "picture.asset"));
+  EXPECT_EQ(asset["mode"].value_or(std::string()), "Copy");
+  EXPECT_EQ(asset["source"].value_or(std::string()), "assets://picture.png");
+
+  // Moved away from where it was made, it still runs: nothing in it points
+  // back at the project or at this build.
+  fs::rename(root / "project", root / "project-gone");
+  fs::rename(root / "outside", root / "outside-gone");
+  {
+    PhProcess process;
+    ASSERT_TRUE(process.start(
+        PhFilePath::toUtf8(runtime),
+        {"--user-dir", PhFilePath::toUtf8(root / "user")},
+        {{"SDL_VIDEO_DRIVER", "offscreen"}, {"SDL_AUDIO_DRIVER", "dummy"}}));
+    std::string seen;
+    ASSERT_TRUE(waitForLine(process, "PhantomRuntime: running", 120s, seen))
+        << seen;
+    process.terminate();
+    EXPECT_EQ(exitCode(process), 0) << seen;
+  }
+}
+
+// An export writes only into a folder that is empty, absent, or an earlier
+// export: it never clears someone's files.
+TEST_F(PhRuntimeTest, AnExportDoesNotWriteOverAFolderOfSomethingElse) {
+  makeProject(true);
+  const fs::path out = root / "taken";
+  fs::create_directories(out);
+  {
+    std::ofstream(out / "keep.txt") << "mine";
+  }
+  PhProcess process;
+  ASSERT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"), "--export",
+                              PhFilePath::toUtf8(out)}));
+  std::string seen;
+  waitForLine(process, "not an earlier export", 300s, seen);
+  EXPECT_EQ(exitCode(process), 1) << seen;
+  EXPECT_TRUE(fs::exists(out / "keep.txt"));
 }

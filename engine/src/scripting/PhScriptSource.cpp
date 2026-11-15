@@ -88,6 +88,7 @@ PH_REGISTRATION {
       .property(
           "language", [](const PhScriptSource &s) { return s.language; },
           [](PhScriptSource &s, const std::string &v) { s.language = v; })
+      .meta(PhMeta::ProviderKind, "scripting")
       .property(
           "className", [](const PhScriptSource &s) { return s.className; },
           [](PhScriptSource &s, const std::string &v) { s.className = v; })

@@ -484,6 +484,7 @@ PH_REGISTRATION {
       .property("focus", &PhZoomStopView::focus);
 
   PhType<PhZoomSweepCalibratorResource>("ZoomSweepCalibratorResource")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
       .base_class<PhBoardCalibratorResource>()

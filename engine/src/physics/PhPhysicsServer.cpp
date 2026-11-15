@@ -1,4 +1,5 @@
 #include "PhPhysicsServer.hpp"
+#include "PhProvided.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <mutex>
@@ -86,6 +87,12 @@ bool PhPhysicsServer::initialize() {
   if (_impl->initialized)
     return false;
   _impl->initialized = true;
+  PhProvided::setDefault("physics", [this] { return _impl->defaultProvider; });
+  PhProvided::setDefault("physics2d", [this] {
+    std::lock_guard lock(_impl->mutex2d);
+    return _impl->providers2d.empty() ? std::string()
+                                      : _impl->providers2d.front()->name();
+  });
   return true;
 }
 
@@ -97,6 +104,8 @@ void PhPhysicsServer::finalize() {
   _impl->providers.clear();
   _impl->providerOrder.clear();
   _impl->defaultProvider.clear();
+  PhProvided::setDefault("physics", {});
+  PhProvided::setDefault("physics2d", {});
   _impl->initialized = false;
 }
 
@@ -109,6 +118,7 @@ void PhPhysicsServer::registerProvider(
     return;
   _impl->providers[name] = provider;
   _impl->providerOrder.push_back(name);
+  PhProvided::note("physics", name);
   if (_impl->defaultProvider.empty())
     _impl->defaultProvider = name;
 }
@@ -177,6 +187,7 @@ void PhPhysicsServer::register2dProvider(
     if (existing->name() == provider->name())
       return;
   _impl->providers2d.push_back(provider);
+  PhProvided::note("physics2d", provider->name());
 }
 
 void PhPhysicsServer::unregister2dProvider(const std::string &name) {

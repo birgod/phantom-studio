@@ -705,6 +705,7 @@ void PhCameraRigResource::onDisable() { stopWorker(); }
 
 PH_REGISTRATION {
   PhType<PhCameraRigResource>("CameraRigResource")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
       .base_class<PhProcessorResource>()

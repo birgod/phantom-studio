@@ -299,6 +299,7 @@ PH_REGISTRATION {
           [](PhFullBodyIkComponent3d &c, const std::string &v) {
             c.setProvider(v);
           })
+      .meta(PhMeta::ProviderKind, "kinematics")
       .meta(PhMeta::Description,
             "The solver, by name (KinematicsServer.getProviderNames); empty is "
             "the engine's own.")

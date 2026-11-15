@@ -1,4 +1,5 @@
 #include "PhKinematicsServer.hpp"
+#include "PhProvided.hpp"
 #include "PhReflection.hpp"
 #include <algorithm>
 #include <mutex>
@@ -92,6 +93,7 @@ void PhKinematicsServer::registerProvider(
     return;
   std::lock_guard lock(_impl->mutex);
   const std::string name = provider->name();
+  PhProvided::note("kinematics", name);
   auto &list = _impl->providers;
   const auto it = std::ranges::find_if(
       list, [&](const auto &entry) { return entry->name() == name; });

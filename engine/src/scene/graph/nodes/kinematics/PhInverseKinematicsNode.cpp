@@ -184,6 +184,7 @@ PH_REGISTRATION {
           [](PhInverseKinematicsNode &n, const std::string &v) {
             n.setProvider(v);
           })
+      .meta(PhMeta::ProviderKind, "kinematics")
       .meta(PhMeta::Description,
             "The solver, by name (KinematicsServer.getProviderNames); empty is "
             "the engine's own.");

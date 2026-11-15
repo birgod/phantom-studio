@@ -648,6 +648,7 @@ PH_REGISTRATION {
           [](PhFaceTrackerResource &r, const std::string &v) {
             r.setDetector(v);
           })
+      .meta(PhMeta::ProviderKind, "face")
       .meta("options_method", "detectorChoices")
       .meta(PhMeta::Description,
             "How faces are found: dlib HOG (quick, faces turned to the "
@@ -673,6 +674,7 @@ PH_REGISTRATION {
           [](PhFaceTrackerResource &r, const std::string &v) {
             r.setLandmarks(v);
           })
+      .meta(PhMeta::ProviderKind, "face")
       .meta("options_method", "landmarkChoices")
       .meta(PhMeta::Description,
             "How the points on each face are found. Expressions need 68 "
@@ -696,6 +698,7 @@ PH_REGISTRATION {
           [](PhFaceTrackerResource &r, const std::string &v) {
             r.setRecogniser(v);
           })
+      .meta(PhMeta::ProviderKind, "face")
       .meta("options_method", "recogniserChoices")
       .meta(PhMeta::Description,
             "How people are told apart: dlib ResNet (needs dlib Landmarks), "

@@ -667,6 +667,7 @@ std::vector<PhWorkflowStep> PhMultiCameraCalibratorResource::getSteps() const {
 PH_REGISTRATION {
   using R = PhMultiCameraCalibratorResource;
   PhType<R>("MultiCameraCalibratorResource")
+      .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
       .base_class<PhWorkflowResource>()
