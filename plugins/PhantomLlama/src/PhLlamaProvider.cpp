@@ -21,6 +21,23 @@ void ensureBackend() {
   std::call_once(g_backendOnce, [] { llama_backend_init(); });
 }
 
+// One piece of text into tokens. Special tokens are read only in the
+// template's own text: in what the user wrote they are plain text.
+bool appendTokens(const llama_vocab *vocab, const std::string &text,
+                  bool addSpecial, bool parseSpecial,
+                  std::vector<llama_token> &tokens) {
+  const int32_t needed =
+      -llama_tokenize(vocab, text.c_str(), (int32_t)text.size(), nullptr, 0,
+                      addSpecial, parseSpecial);
+  if (needed < 0)
+    return false;
+  const size_t at = tokens.size();
+  tokens.resize(at + needed);
+  return llama_tokenize(vocab, text.c_str(), (int32_t)text.size(),
+                        tokens.data() + at, needed, addSpecial,
+                        parseSpecial) == needed;
+}
+
 const char *roleName(PhAiRole role) {
   switch (role) {
   case PhAiRole::System:
@@ -201,7 +218,7 @@ struct PhLlamaProvider::Impl {
     for (const auto &m : request.messages)
       prompt += std::string(roleName(m.role)) + ": " + m.content + "\n";
     prompt += "assistant:";
-    params.prompt = std::move(prompt);
+    params.prompt = common_chat_prompt(std::move(prompt));
     params.format = COMMON_CHAT_FORMAT_CONTENT_ONLY;
     return params;
   }
@@ -252,20 +269,19 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
   llama_memory_clear(llama_get_memory(ctx), true);
 
   const common_chat_params params = _impl->buildPrompt(request);
-  const std::string &prompt = params.prompt;
-
-  // Tokenize (size probe, then fill).
-  int32_t needed =
-      -llama_tokenize(vocab, prompt.c_str(), (int32_t)prompt.size(), nullptr, 0,
-                      /*add_special=*/true,
-                      /*parse_special=*/true);
-  if (needed <= 0) {
+  std::vector<llama_token> tokens;
+  for (size_t i = 0; i < params.prompt.parts.size(); ++i) {
+    const auto &part = params.prompt.parts[i];
+    if (!appendTokens(vocab, part.text, /*addSpecial=*/i == 0,
+                      /*parseSpecial=*/!part.is_input, tokens)) {
+      response.errorMessage = "Tokenization failed";
+      return response;
+    }
+  }
+  if (tokens.empty()) {
     response.errorMessage = "Tokenization failed";
     return response;
   }
-  std::vector<llama_token> tokens(needed);
-  llama_tokenize(vocab, prompt.c_str(), (int32_t)prompt.size(), tokens.data(),
-                 (int32_t)tokens.size(), true, true);
   response.promptTokens = (int)tokens.size();
 
   // Decode the prompt in n_batch-sized chunks (positions auto-tracked).
@@ -292,6 +308,9 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
 
   const int maxTokens = request.maxTokens > 0 ? request.maxTokens : 512;
   std::string text;
+  // What the parser reads: the same output with its tokens, special ones
+  // spelled out (tool-call markers often are special tokens).
+  common_chat_input output;
   int generated = 0;
   bool stopped = false;
   for (; generated < maxTokens && !stopped; ++generated) {
@@ -307,12 +326,18 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
       if (onToken)
         onToken(std::string(piece, pn));
     }
+    char spelled[256];
+    const int32_t sn =
+        llama_token_to_piece(vocab, id, spelled, sizeof(spelled), 0, true);
+    output.append(sn > 0 ? std::string(spelled, sn) : std::string(), id);
 
     // Stop at any template-provided stop string.
     for (const auto &stop : params.additional_stops) {
       const size_t at = text.find(stop);
       if (at != std::string::npos) {
         text.erase(at);
+        if (const size_t cut = output.text.find(stop); cut != std::string::npos)
+          output.truncate(cut);
         stopped = true;
         break;
       }
@@ -329,14 +354,14 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
   response.completionTokens = generated;
   response.message.role = PhAiRole::Assistant;
   try {
-    // The format comes over by conversion; the template's parser, when it has
-    // one, does not.
+    // The format comes over by conversion; the template's parser and the
+    // tokens of the generation prompt do not.
     common_chat_parser_params syntax(params);
-    syntax.parse_tool_calls = true;
-    if (!params.parser.empty())
-      syntax.parser.load(params.parser);
+    syntax.generation_prompt =
+        common_chat_input_tokenize(vocab, params.generation_prompt);
+    syntax.parser = params.parser;
     common_chat_msg parsed =
-        common_chat_parse(text, /*is_partial=*/false, syntax);
+        common_chat_parse(output, /*is_partial=*/false, syntax);
 
     if (!parsed.tool_calls.empty()) {
       response.message.content = parsed.content;
