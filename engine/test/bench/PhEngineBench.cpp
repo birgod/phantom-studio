@@ -3,7 +3,9 @@
 // is given, depth). Not a test: run it by hand before and after a change,
 // pinned to one core (`taskset -c 2 PhEngineBench`; a machine with
 // performance and efficiency cores otherwise gives either). An argument keeps
-// only the cases whose name contains it.
+// only the cases whose name contains it. A case that runs through the SIMD
+// kernels (simd/) is timed on each instruction set; PH_SIMD_TARGET does not
+// apply.
 #include "audio/PhResample.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
@@ -15,12 +17,15 @@
 #include "cv/PhUndistort.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "math/PhCameraIntrinsics.hpp"
+#include "simd/PhSimd.hpp"
+#include "simd/PhSimdBlend.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <functional>
 #include <string>
 #include <vector>
@@ -43,8 +48,19 @@ void bench(const char *name, int runs, const std::function<void()> &work) {
                         .count());
   }
   std::sort(times.begin(), times.end());
-  std::printf("%-34s %9.3f ms  (median %9.3f)\n", name, times.front(),
+  std::printf("%-40s %9.3f ms  (median %9.3f)\n", name, times.front(),
               times[times.size() / 2]);
+}
+
+// The same on each instruction set the SIMD kernels have here (and the plain
+// loop, "scalar"): what a case that runs through simd/ gains on each.
+void benchEachTarget(const char *name, int runs,
+                     const std::function<void()> &work) {
+  for (const std::string &target : phSimdTargets()) {
+    phSimdUseTarget(target);
+    bench(std::format("{} [{}]", name, target).c_str(), runs, work);
+  }
+  phSimdUseTarget("");
 }
 
 // Bytes that look like nothing in particular, the same on every run.
@@ -94,10 +110,17 @@ int main(int argc, char **argv) {
         [&] { PhImageOps::convert(rgba, PhPixelFormat::R8); });
   bench("convert NV12 -> RGBA 1080p", 15,
         [&] { PhImageOps::convert(nv12, PhPixelFormat::RGBA8); });
-  bench("blend normal 1080p", 7,
-        [&] { PhImageOps::blend(rgba, over, BlendMode::Normal, 0.5f); });
-  bench("blend multiply 1080p", 7,
-        [&] { PhImageOps::blend(rgba, over, BlendMode::Multiply, 1.0f); });
+  benchEachTarget("blend normal 1080p", 7, [&] {
+    PhImageOps::blend(rgba, over, BlendMode::Normal, 0.5f);
+  });
+  benchEachTarget("blend multiply 1080p", 7, [&] {
+    PhImageOps::blend(rgba, over, BlendMode::Multiply, 1.0f);
+  });
+  std::vector<uint8_t> row(rgba.data(), rgba.data() + rgba.totalBytes());
+  benchEachTarget("blend kernel alone 1080p", 15, [&] {
+    phSimdBlendRgba8(row.data(), over.data(), 1920 * 1080,
+                     PhSimdBlendMode::Normal, 0.5f);
+  });
 
   PhCameraIntrinsics lens;
   lens.width = 1920;

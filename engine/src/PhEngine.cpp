@@ -35,6 +35,7 @@
 #include "serial/PhSerialServer.hpp"
 #include "serialization/PhArchiveFile.hpp"
 #include "settings/PhSettingsServer.hpp"
+#include "simd/PhSimd.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -279,7 +280,7 @@ bool PhEngine::initialize() {
   pluginServer->initializePlugins();
 
   _impl->initialized = true;
-  PH_LOG_INFO("PhEngine initialized");
+  PH_LOG_INFO("PhEngine initialized (SIMD: {})", phSimdTarget());
   return true;
 }
 

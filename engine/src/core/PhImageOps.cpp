@@ -2,6 +2,7 @@
 
 #include "core/PhBlockCompression.hpp"
 #include "core/PhYuvConversion.hpp"
+#include "simd/PhSimdBlend.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -101,13 +102,6 @@ inline uint8_t roundToByte(float value) {
   return static_cast<uint8_t>(value + 0x1.fffffep-2f);
 }
 
-inline float unitOf(uint8_t value) {
-  return static_cast<float>(value) / 255.0f;
-}
-inline uint8_t byteOf(float value) {
-  return static_cast<uint8_t>(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
-}
-
 // Bilinear rows of a BPP-byte format: each column's two source pixels and
 // weight worked out once, not once a pixel and channel.
 struct Column {
@@ -198,38 +192,6 @@ template <typename Fn> bool withPixelBytes(int bytes, Fn &&fn) {
     return true;
   default:
     return false;
-  }
-}
-
-template <PhImageOps::BlendMode Mode>
-float blendChannel(float base, float over) {
-  if constexpr (Mode == PhImageOps::BlendMode::Add)
-    return std::min(1.0f, base + over);
-  else if constexpr (Mode == PhImageOps::BlendMode::Multiply)
-    return base * over;
-  else if constexpr (Mode == PhImageOps::BlendMode::Screen)
-    return 1.0f - (1.0f - base) * (1.0f - over);
-  else
-    return over;
-}
-
-// `over` onto the RGBA8 rows of `dst` (which hold base already), where the two
-// overlap: the mode chosen once, not once a channel.
-template <PhImageOps::BlendMode Mode>
-void blendRows(uint8_t *dst, int dstW, const uint8_t *over, int overW,
-               int width, int height, float opacity) {
-  for (int y = 0; y < height; ++y) {
-    uint8_t *d = dst + static_cast<size_t>(y) * dstW * 4;
-    const uint8_t *o = over + static_cast<size_t>(y) * overW * 4;
-    for (int x = 0; x < width; ++x, d += 4, o += 4) {
-      const float a = unitOf(o[3]) * opacity;
-      for (int c = 0; c < 3; ++c) {
-        const float bc = unitOf(d[c]);
-        d[c] =
-            byteOf(blendChannel<Mode>(bc, unitOf(o[c])) * a + bc * (1.0f - a));
-      }
-      d[3] = byteOf(a + unitOf(d[3]) * (1.0f - a));
-    }
   }
 }
 
@@ -353,27 +315,22 @@ std::shared_ptr<PhImage> blend(const PhImage &base, const PhImage &over,
     return nullptr;
   std::memcpy(dst->data(), b.data(), b.totalBytes());
 
+  static_assert(static_cast<int>(BlendMode::Normal) ==
+                    static_cast<int>(PhSimdBlendMode::Normal) &&
+                static_cast<int>(BlendMode::Add) ==
+                    static_cast<int>(PhSimdBlendMode::Add) &&
+                static_cast<int>(BlendMode::Multiply) ==
+                    static_cast<int>(PhSimdBlendMode::Multiply) &&
+                static_cast<int>(BlendMode::Screen) ==
+                    static_cast<int>(PhSimdBlendMode::Screen));
   opacity = std::clamp(opacity, 0.0f, 1.0f);
   const int width = std::min(w, o.width());
   const int height = std::min(h, o.height());
-  auto run = [&](auto rows) {
-    rows(dst->data(), w, o.data(), o.width(), width, height, opacity);
-  };
-  switch (mode) {
-  case BlendMode::Add:
-    run(blendRows<BlendMode::Add>);
-    break;
-  case BlendMode::Multiply:
-    run(blendRows<BlendMode::Multiply>);
-    break;
-  case BlendMode::Screen:
-    run(blendRows<BlendMode::Screen>);
-    break;
-  case BlendMode::Normal:
-  default:
-    run(blendRows<BlendMode::Normal>);
-    break;
-  }
+  for (int y = 0; y < height; ++y)
+    phSimdBlendRgba8(dst->data() + static_cast<size_t>(y) * w * 4,
+                     o.data() + static_cast<size_t>(y) * o.width() * 4,
+                     static_cast<size_t>(width),
+                     static_cast<PhSimdBlendMode>(mode), opacity);
   return dst;
 }
 
