@@ -32,6 +32,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("mcap/2.2.0")
         self.requires("zstd/1.5.7")
         self.requires("lz4/1.11.1")
+        self.requires("highway/1.4.0")
         if not self.options.use_system_sdl:
             self.requires("sdl/3.4.20")
 

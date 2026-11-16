@@ -39,6 +39,7 @@ find_package(meshoptimizer REQUIRED CONFIG)
 find_package(mcap REQUIRED CONFIG)
 find_package(zstd REQUIRED CONFIG)
 find_package(lz4 REQUIRED CONFIG)
+find_package(highway REQUIRED CONFIG)
 
 # Shader compiler selection. Shaders are authored in HLSL (the SDL GPU canonical
 # form). Windows (DXIL) and Linux (SPIR-V) only need the standalone `dxc` CLI, so
@@ -261,6 +262,17 @@ file(GLOB_RECURSE ENGINE_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp
 )
 
+# The SIMD kernels (src/simd/) give the same bytes on every instruction set,
+# and as their plain loops do: a compiler must not fuse a multiply and an add,
+# which it may otherwise (GCC's default for C++, wherever the set has FMA --
+# AVX2, and every arm64 build). Without the precompiled header, whose flags
+# would then differ.
+file(GLOB PH_SIMD_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/simd/*.cpp)
+set_source_files_properties(${PH_SIMD_SOURCES} PROPERTIES
+    SKIP_PRECOMPILE_HEADERS ON
+    COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
+
 # Group files for IDE
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${ENGINE_SOURCES} ${ENGINE_HEADERS})
 
@@ -320,7 +332,8 @@ file(GENERATE
 # with.
 #
 # zstd and lz4 (sensor recordings) are the same case: GStreamer and others load
-# the system's copies.
+# the system's copies. Highway (the SIMD kernels, simd/) too: other libraries
+# bring their own.
 #
 # Only these: excluding every archive would also hide the symbols SDL reaches
 # libdecor through, which breaks linking against this library.
@@ -330,7 +343,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "LINKER:--exclude-libs,libxkbcommon-x11.a"
         "LINKER:--exclude-libs,libxkbregistry.a"
         "LINKER:--exclude-libs,libzstd.a"
-        "LINKER:--exclude-libs,liblz4.a")
+        "LINKER:--exclude-libs,liblz4.a"
+        "LINKER:--exclude-libs,libhwy.a")
 endif()
 
 # One include root: a header is reached by its path from src/
@@ -377,6 +391,7 @@ target_link_libraries(PhEngine
         mcap::mcap
         zstd::libzstd_static
         LZ4::lz4_static
+        highway::hwy
         Freetype::Freetype
         Fontconfig::Fontconfig
         avbridge
